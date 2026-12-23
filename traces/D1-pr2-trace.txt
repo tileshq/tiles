@@ -1,0 +1,28 @@
+tiles session 1873c58fccd35d18 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: on
+      9.2 838590 whole: rows 5 to 43 from screen row 0
+      9.2 838590 drawn in its block at row 0
+      9.2 838590 sent settled, 68527 bytes
+     11.3 rows 38 to 38 written back from column 0 over 70 columns
+     22.3 838590 answers the pointer
+   4933.7 838590 sent again for its legend, 66183 bytes
+   4933.7 838590 legend toggled, 66206 bytes 9.19 ms after the press
+   5633.7 838590 sent again for its legend, 68527 bytes
+   5633.8 838590 legend toggled, 68550 bytes 9.54 ms after the press
+   6334.4 838590 sent again for its legend, 64238 bytes
+   6334.4 838590 legend toggled, 64261 bytes 10.00 ms after the press
+   7052.6 838590 sent again for its legend, 56996 bytes
+   7052.7 838590 legend toggled, 57019 bytes 9.64 ms after the press
+   7816.2 838590 sent again for its legend, 62466 bytes
+   7816.2 838590 legend toggled, 62489 bytes 8.77 ms after the press
+   8551.4 838590 sent again for its legend, 56996 bytes
+   8551.4 838590 legend toggled, 57019 bytes 9.11 ms after the press
+   9057.7 838590 legend not toggled: no legend entry there
+   9659.1 838590 legend not toggled: no legend entry there
+  10267.7 838590 sent again for its legend, 64238 bytes
+  10267.8 838590 legend toggled, 64261 bytes 10.21 ms after the press
+  10883.9 838590 sent again for its legend, 68527 bytes
+  10883.9 838590 legend toggled, 68550 bytes 9.82 ms after the press
+  11521.7 rows 36 to 37 written back from column 0 over 70 columns
+  11581.9 rows 34 to 35 written back from column 0 over 70 columns
+  11650.0 rows 32 to 33 written back from column 0 over 70 columns

@@ -1,0 +1,14 @@
+tiles session 187157972821dbe8 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: on
+      8.2 d170b5 whole: rows 5 to 43 from screen row 0
+      8.2 d170b5 drawn in its block at row 0
+      8.2 d170b5 sent settled, 68528 bytes
+      9.3 rows 38 to 38 written back from column 0 over 70 columns
+     19.4 d170b5 answers the pointer
+   4367.1 d170b5 sent again for its legend, 64239 bytes
+   4367.2 d170b5 legend toggled, 64262 bytes 9.78 ms after the press
+   5031.3 d170b5 sent again for its legend, 56997 bytes
+   5031.4 d170b5 legend toggled, 57020 bytes 9.39 ms after the press
+   6395.4 rows 36 to 37 written back from column 0 over 70 columns
+   6455.0 rows 34 to 35 written back from column 0 over 70 columns
+   6521.1 rows 32 to 33 written back from column 0 over 70 columns

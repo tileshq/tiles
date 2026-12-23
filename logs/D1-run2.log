@@ -1,0 +1,243 @@
+D1 start Wed Dec 23 06:48:26 PST 2026
+plain build; PR 168 2136bcfb vs main 9b08a38f
+live main moved to e518a8504c5e1bc9c4440e4876816825bc2fef30; built and tested 9b08a38f anyway
+Grok weekly %: N/A
+stand-in: S1 plus mouse-on 1003/1006; mouse reports recorded, not echoed
+coords paidW7=350,200 org=355,258 ref=355,538 legRef=448,538
+mline:
+{
+  "v": 1,
+  "form": "multi-line",
+  "title": "Paid overtook organic in W6",
+  "claim": {
+    "kind": "compare",
+    "tone": "good"
+  },
+  "fields": {
+    "x": "week",
+    "y": "signups",
+    "series": "channel"
+  },
+  "data": {
+    "rows": [
+      {"week": "W1", "channel": "Paid", "signups": 180},
+      {"week": "W2", "channel": "Paid", "signups": 220},
+      {"week": "W3", "channel": "Paid", "signups": 270},
+      {"week": "W4", "channel": "Paid", "signups": 330},
+      {"week": "W5", "channel": "Paid", "signups": 400},
+      {"week": "W6", "channel": "Paid", "signups": 482},
+      {"week": "W7", "channel": "Paid", "signups": 530},
+      {"week": "W8", "channel": "Paid", "signups": 566},
+      {"week": "W1", "channel": "Organic", "signups": 410},
+      {"week": "W2", "channel": "Organic", "signups": 430},
+      {"week": "W3", "channel": "Organic", "signups": 445},
+      {"week": "W4", "channel": "Organic", "signups": 450},
+      {"week": "W5", "channel": "Organic", "signups": 462},
+      {"week": "W6", "channel": "Organic", "signups": 470},
+      {"week": "W7", "channel": "Organic", "signups": 476},
+      {"week": "W8", "channel": "Organic", "signups": 488},
+      {"week": "W1", "channel": "Referral", "signups": 150},
+      {"week": "W2", "channel": "Referral", "signups": 160},
+      {"week": "W3", "channel": "Referral", "signups": 140},
+      {"week": "W4", "channel": "Referral", "signups": 170},
+      {"week": "W5", "channel": "Referral", "signups": 180},
+      {"week": "W6", "channel": "Referral", "signups": 120},
+      {"week": "W7", "channel": "Referral", "signups": 150},
+      {"week": "W8", "channel": "Referral", "signups": 160}
+    ]
+  }
+}
+=== D1 main plain build ===
+card cdf0b8 70 x 43 Paid overtook organic in W6
+Ghostty pid 29614
+trace head main:
+tiles session 18805c676c116ee8 on the kitty-placeholders route, 40 rows by 120 columns
+     13.1 cdf0b8 whole: rows 5 to 43 from screen row 0
+     13.1 cdf0b8 drawn in its block at row 0
+still D1-main-card window=477 06:48:31.680385000
+still D1-main-off window=477 06:48:32.114518000
+still D1-main-w7 window=477 06:48:32.698488000
+still D1-main-org window=477 06:48:33.283547000
+still D1-main-ref window=477 06:48:33.872529000
+still D1-main-off2 window=477 06:48:34.358353000
+still D1-main-leg1 window=477 06:48:35.030174000
+still D1-main-leg2 window=477 06:48:35.674887000
+still D1-main-leg3 window=477 06:48:36.257230000
+still D1-main-leg4 window=477 06:48:36.844558000
+still D1-main-typed window=477 06:48:37.713210000
+typed main:
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 4 5 ; 1 2 M 
+
+ 033 [ < 3 5 ; 4 5 ; 2 8 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 m 
+
+ 033 [ < 0 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 m 
+
+ 033 [ < 3 5 ; 5 5 ; 7 M 
+
+ 033 [ < 0 ; 5 5 ; 7 M 
+
+ 033 [ < 0 ; 5 5 ; 7 m 
+
+ 033 [ < 3 5 ; 5 7 ; 1 1 M 
+
+ 033 [ < 0 ; 5 7 ; 1 1 M 
+
+ 033 [ < 0 ; 5 7 ; 1 1 m 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ o 
+
+ k 
+
+trace main:
+tiles session 18805c676c116ee8 on the kitty-placeholders route, 40 rows by 120 columns
+     13.1 cdf0b8 whole: rows 5 to 43 from screen row 0
+     13.1 cdf0b8 drawn in its block at row 0
+     13.1 cdf0b8 sent settled, 68527 bytes
+     14.6 rows 38 to 38 written back from column 0 over 70 columns
+=== D1 pr plain build ===
+card 022bb5 70 x 43 Paid overtook organic in W6
+Ghostty pid 30396
+trace head pr:
+tiles session 18852a6a6846a3e8 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: on
+     13.2 022bb5 whole: rows 5 to 43 from screen row 0
+still D1-pr-card window=488 06:48:43.327552000
+still D1-pr-off window=488 06:48:43.766983000
+still D1-pr-w7 window=488 06:48:44.357453000
+still D1-pr-org window=488 06:48:44.942701000
+still D1-pr-ref window=488 06:48:45.531189000
+still D1-pr-off2 window=488 06:48:46.032836000
+still D1-pr-leg1 window=488 06:48:46.680322000
+still D1-pr-leg2 window=488 06:48:47.332055000
+still D1-pr-leg3 window=488 06:48:47.917745000
+still D1-pr-leg4 window=488 06:48:48.510954000
+still D1-pr-typed window=488 06:48:49.369198000
+typed pr:
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 4 5 ; 1 2 M 
+
+ 033 [ < 3 5 ; 4 5 ; 2 8 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 5 6 ; 2 8 M 
+
+ 033 [ < 3 5 ; 5 5 ; 7 M 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ o 
+
+ k 
+
+trace pr:
+tiles session 18852a6a6846a3e8 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: on
+     13.2 022bb5 whole: rows 5 to 43 from screen row 0
+     13.2 022bb5 drawn in its block at row 0
+     13.2 022bb5 sent settled, 68528 bytes
+     14.2 rows 38 to 38 written back from column 0 over 70 columns
+     24.5 022bb5 answers the pointer
+     56.7 022bb5 hover readout placed, 15633 bytes
+     56.8 022bb5 hover 15656 bytes 1.25 ms after the report
+   3734.0 022bb5 hover readout taken away
+   4174.8 022bb5 hover readout placed, 15633 bytes
+   4174.8 022bb5 hover 15656 bytes 0.08 ms after the report
+   4763.9 022bb5 hover readout placed, 16350 bytes
+   4764.0 022bb5 hover 16373 bytes 1.12 ms after the report
+   5350.5 022bb5 hover readout placed, 16057 bytes
+   5350.6 022bb5 hover 16080 bytes 0.89 ms after the report
+   5937.0 022bb5 hover readout taken away
+   6465.8 022bb5 sent again for its legend, 62467 bytes
+   6465.8 022bb5 legend toggled, 62490 bytes 11.17 ms after the press
+   7115.8 022bb5 sent again for its legend, 68528 bytes
+   7115.9 022bb5 legend toggled, 68551 bytes 11.48 ms after the press
+   7765.9 022bb5 sent again for its legend, 66184 bytes
+   7765.9 022bb5 legend toggled, 66207 bytes 11.55 ms after the press
+=== D1 pr-hoveroff plain build ===
+card e4c2dd 70 x 43 Paid overtook organic in W6
+Ghostty pid 30955
+trace head pr-hoveroff:
+tiles session 188b1a6d1d69f430 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: off because TILES_HOVER=off
+     13.9 e4c2dd whole: rows 5 to 43 from screen row 0
+still D1-pr-hoveroff-card window=499 06:48:54.950616000
+still D1-pr-hoveroff-off window=499 06:48:55.390713000
+still D1-pr-hoveroff-w7 window=499 06:48:56.027637000
+still D1-pr-hoveroff-org window=499 06:48:56.612600000
+still D1-pr-hoveroff-ref window=499 06:48:57.204241000
+still D1-pr-hoveroff-off2 window=499 06:48:57.685217000
+still D1-pr-hoveroff-leg1 window=499 06:48:58.323535000
+still D1-pr-hoveroff-leg2 window=499 06:48:59.032122000
+still D1-pr-hoveroff-leg3 window=499 06:48:59.612665000
+still D1-pr-hoveroff-leg4 window=499 06:49:00.201335000
+still D1-pr-hoveroff-typed window=499 06:49:01.078767000
+typed pr-hoveroff:
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 4 5 ; 1 2 M 
+
+ 033 [ < 3 5 ; 4 5 ; 2 8 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 m 
+
+ 033 [ < 0 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 m 
+
+ 033 [ < 3 5 ; 5 5 ; 7 M 
+
+ 033 [ < 0 ; 5 5 ; 7 M 
+
+ 033 [ < 3 2 ; 5 7 ; 1 1 M 
+
+ 033 [ < 0 ; 5 7 ; 1 1 M 
+
+ 033 [ < 0 ; 5 7 ; 1 1 m 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ o 
+
+ k 
+
+trace pr-hoveroff:
+tiles session 188b1a6d1d69f430 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: off because TILES_HOVER=off
+     13.9 e4c2dd whole: rows 5 to 43 from screen row 0
+     13.9 e4c2dd drawn in its block at row 0
+     13.9 e4c2dd sent settled, 68528 bytes
+     15.0 rows 38 to 38 written back from column 0 over 70 columns
+D1 wall_s 36.2
+D1 done

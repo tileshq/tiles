@@ -1,0 +1,43 @@
+D1 PR 168 hover and legend clicks at 1x
+plain build
+Grok weekly %: N/A
+
+Heads:
+  listed main 9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574
+  live main moved to e518a8504c5e1bc9c4440e4876816825bc2fef30; built and tested listed sha anyway
+  PR 168 2136bcfb0960dd9df4ac279dc0a7e3bb42f25d55
+
+Builds:
+  main 9b08a38f release wall 68.2 s
+  PR 168 2136bcfb release wall 38.7 s
+Doctor CELL=8x17; scale 1 device px a CSS px
+
+Card: mline.json (logs/mline.json), TILES_COLS=80, TILES_CELL_PX=8x17
+  main, PR, hoveroff: 70 x 43, title "Paid overtook organic in W6"
+Stand-in: S1 plus mouse-on \033[?1003h\033[?1006h, because Ghostty sends no mouse reports until the harness asks. Mouse reports were recorded in typed.txt and not echoed.
+Ghostty 120x40. Trace head on PR 168: pointer: on
+
+Hover, PR 168, plain build:
+  W7 Paid: ring and tooltip on the mark. Tooltip text drawn: W7 / signups 530 / channel Paid
+  ring centre 353,182 px; Paid W7 point centre 357,179 px; delta -4,+3
+  Organic W7 tooltip: W7 / signups 476 / channel Organic
+  Referral W7 tooltip: W7 / signups 150 / channel Referral
+  off card: ring and tooltip gone (D1-pr-off, D1-pr-off2)
+  typed.txt holds o and k
+
+Legend:
+  Referral click hid Referral (D1-pr-leg1). Second click restored it.
+  D1-pr-leg2 vs D1-pr-off2: 0 px changed. The first card still D1-pr-card already had the hover readout, because the pointer was left on W7 from setup; the plain card is D1-pr-off2.
+  Click on the Paid label at screen 440,180 (cell row 7) hid Organic, not Paid (D1-pr2-paid, D1-pr-leg3). A second click on the same spot restored Organic (D1-pr2-paid2).
+  Click on the Organic label hid Organic (D1-pr3-hideorg).
+  Last series: after Organic and Referral were hidden, Paid stayed drawn and the trace wrote no further legend toggle (D1-pr3-lastpaid).
+  ok reached S1 while the pointer was on a mark.
+
+TILES_HOVER=off: trace pointer: off because TILES_HOVER=off. No ring. Clicks reached S1 (press and release in typed.txt). ok reached S1.
+
+Main 9b08a38f: no pointer: on line, no ring, legend clicks reached S1, card unchanged.
+
+FAIL: Paid label click at 1x hid Organic (D1-pr2-paid). Hover, Referral restore, last-series stay, keys, hover-off, and main contrast otherwise matched the row.
+
+Stills: D1-main-*, D1-pr-*, D1-pr-hoveroff-*, D1-pr2-*, D1-pr3-*
+job wall first run 36.2 s; recheck and last-series runs followed

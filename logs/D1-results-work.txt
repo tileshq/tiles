@@ -1,0 +1,162 @@
+D1 start Wed Dec 23 06:48:26 PST 2026
+plain build; PR 168 2136bcfb vs main 9b08a38f
+live main moved to e518a8504c5e1bc9c4440e4876816825bc2fef30; built and tested 9b08a38f anyway
+Grok weekly %: N/A
+stand-in: S1 plus mouse-on 1003/1006; mouse reports recorded, not echoed
+coords paidW7=350,200 org=355,258 ref=355,538 legRef=448,538
+mline:
+=== D1 main plain build ===
+trace head main:
+tiles session 18805c676c116ee8 on the kitty-placeholders route, 40 rows by 120 columns
+     13.1 cdf0b8 whole: rows 5 to 43 from screen row 0
+     13.1 cdf0b8 drawn in its block at row 0
+typed main:
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 4 5 ; 1 2 M 
+
+ 033 [ < 3 5 ; 4 5 ; 2 8 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 m 
+
+ 033 [ < 0 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 m 
+
+ 033 [ < 3 5 ; 5 5 ; 7 M 
+
+ 033 [ < 0 ; 5 5 ; 7 M 
+
+ 033 [ < 0 ; 5 5 ; 7 m 
+
+ 033 [ < 3 5 ; 5 7 ; 1 1 M 
+
+ 033 [ < 0 ; 5 7 ; 1 1 M 
+
+ 033 [ < 0 ; 5 7 ; 1 1 m 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ o 
+
+ k 
+
+trace main:
+tiles session 18805c676c116ee8 on the kitty-placeholders route, 40 rows by 120 columns
+     13.1 cdf0b8 whole: rows 5 to 43 from screen row 0
+     13.1 cdf0b8 drawn in its block at row 0
+     13.1 cdf0b8 sent settled, 68527 bytes
+     14.6 rows 38 to 38 written back from column 0 over 70 columns
+=== D1 pr plain build ===
+trace head pr:
+tiles session 18852a6a6846a3e8 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: on
+     13.2 022bb5 whole: rows 5 to 43 from screen row 0
+typed pr:
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 4 5 ; 1 2 M 
+
+ 033 [ < 3 5 ; 4 5 ; 2 8 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 5 6 ; 2 8 M 
+
+ 033 [ < 3 5 ; 5 5 ; 7 M 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ o 
+
+ k 
+
+trace pr:
+tiles session 18852a6a6846a3e8 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: on
+     13.2 022bb5 whole: rows 5 to 43 from screen row 0
+     13.2 022bb5 drawn in its block at row 0
+     13.2 022bb5 sent settled, 68528 bytes
+     14.2 rows 38 to 38 written back from column 0 over 70 columns
+     24.5 022bb5 answers the pointer
+     56.7 022bb5 hover readout placed, 15633 bytes
+     56.8 022bb5 hover 15656 bytes 1.25 ms after the report
+   3734.0 022bb5 hover readout taken away
+   4174.8 022bb5 hover readout placed, 15633 bytes
+   4174.8 022bb5 hover 15656 bytes 0.08 ms after the report
+   4763.9 022bb5 hover readout placed, 16350 bytes
+   4764.0 022bb5 hover 16373 bytes 1.12 ms after the report
+   5350.5 022bb5 hover readout placed, 16057 bytes
+   5350.6 022bb5 hover 16080 bytes 0.89 ms after the report
+   5937.0 022bb5 hover readout taken away
+   6465.8 022bb5 sent again for its legend, 62467 bytes
+   6465.8 022bb5 legend toggled, 62490 bytes 11.17 ms after the press
+   7115.8 022bb5 sent again for its legend, 68528 bytes
+   7115.9 022bb5 legend toggled, 68551 bytes 11.48 ms after the press
+   7765.9 022bb5 sent again for its legend, 66184 bytes
+   7765.9 022bb5 legend toggled, 66207 bytes 11.55 ms after the press
+=== D1 pr-hoveroff plain build ===
+trace head pr-hoveroff:
+tiles session 188b1a6d1d69f430 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: off because TILES_HOVER=off
+     13.9 e4c2dd whole: rows 5 to 43 from screen row 0
+typed pr-hoveroff:
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ 033 [ < 3 5 ; 4 5 ; 1 2 M 
+
+ 033 [ < 3 5 ; 4 5 ; 2 8 M 
+
+ 033 [ < 3 5 ; 8 8 ; 2 0 M 
+
+ 033 [ < 3 5 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 m 
+
+ 033 [ < 0 ; 5 6 ; 2 8 M 
+
+ 033 [ < 0 ; 5 6 ; 2 8 m 
+
+ 033 [ < 3 5 ; 5 5 ; 7 M 
+
+ 033 [ < 0 ; 5 5 ; 7 M 
+
+ 033 [ < 3 2 ; 5 7 ; 1 1 M 
+
+ 033 [ < 0 ; 5 7 ; 1 1 M 
+
+ 033 [ < 0 ; 5 7 ; 1 1 m 
+
+ 033 [ < 3 5 ; 4 4 ; 9 M 
+
+ o 
+
+ k 
+
+trace pr-hoveroff:
+tiles session 188b1a6d1d69f430 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: off because TILES_HOVER=off
+     13.9 e4c2dd whole: rows 5 to 43 from screen row 0
+     13.9 e4c2dd drawn in its block at row 0
+     13.9 e4c2dd sent settled, 68528 bytes
+     15.0 rows 38 to 38 written back from column 0 over 70 columns
+D1 wall_s 36.2
+D1 done

@@ -1,0 +1,26 @@
+tiles session 18852a6a6846a3e8 on the kitty-placeholders route, 40 rows by 120 columns; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty
+pointer: on
+     13.2 022bb5 whole: rows 5 to 43 from screen row 0
+     13.2 022bb5 drawn in its block at row 0
+     13.2 022bb5 sent settled, 68528 bytes
+     14.2 rows 38 to 38 written back from column 0 over 70 columns
+     24.5 022bb5 answers the pointer
+     56.7 022bb5 hover readout placed, 15633 bytes
+     56.8 022bb5 hover 15656 bytes 1.25 ms after the report
+   3734.0 022bb5 hover readout taken away
+   4174.8 022bb5 hover readout placed, 15633 bytes
+   4174.8 022bb5 hover 15656 bytes 0.08 ms after the report
+   4763.9 022bb5 hover readout placed, 16350 bytes
+   4764.0 022bb5 hover 16373 bytes 1.12 ms after the report
+   5350.5 022bb5 hover readout placed, 16057 bytes
+   5350.6 022bb5 hover 16080 bytes 0.89 ms after the report
+   5937.0 022bb5 hover readout taken away
+   6465.8 022bb5 sent again for its legend, 62467 bytes
+   6465.8 022bb5 legend toggled, 62490 bytes 11.17 ms after the press
+   7115.8 022bb5 sent again for its legend, 68528 bytes
+   7115.9 022bb5 legend toggled, 68551 bytes 11.48 ms after the press
+   7765.9 022bb5 sent again for its legend, 66184 bytes
+   7765.9 022bb5 legend toggled, 66207 bytes 11.55 ms after the press
+   9849.9 rows 36 to 37 written back from column 0 over 70 columns
+   9922.1 rows 34 to 35 written back from column 0 over 70 columns
+   9993.2 rows 32 to 33 written back from column 0 over 70 columns
