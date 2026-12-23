@@ -626,6 +626,45 @@ fn a_binary_that_does_not_say_its_version_is_not_installed() {
     m.assert_clean();
 }
 
+/// A new binary's first launch can take more than 5 s on a slow Mac, so
+/// one that answers `--version` after 6 s is still installed.
+#[test]
+fn a_new_binary_slow_to_say_its_version_is_installed() {
+    let m = Machine::new("slow-new");
+    let releases = m.root.join("releases");
+    std::fs::remove_dir_all(&releases).unwrap();
+    std::fs::create_dir_all(&releases).unwrap();
+    release_running(&releases, "9.9.9", "sleep 6\necho \"tiles 9.9.9\"");
+    assert!(m.run(&Args::default()).is_ok());
+    assert!(m.installed_says().starts_with("tiles 9.9.9"));
+    m.assert_clean();
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+/// A new binary that never answers `--version` is refused once the wait
+/// is over, not waited on for ever.
+#[test]
+fn a_new_binary_that_never_says_its_version_is_refused_in_time() {
+    let m = Machine::new("silent-new");
+    let releases = m.root.join("releases");
+    std::fs::remove_dir_all(&releases).unwrap();
+    std::fs::create_dir_all(&releases).unwrap();
+    release_running(&releases, "9.9.9", "exec sleep 600");
+    let started = std::time::Instant::now();
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        "the new binary's --version does not say 9.9.9; nothing was replaced"
+    );
+    assert!(
+        started.elapsed() < super::NEW_PATIENCE + std::time::Duration::from_secs(15),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
 #[test]
 fn an_older_release_needs_allow_older_and_the_same_one_is_left() {
     let mut m = Machine::new("older");
@@ -2036,6 +2075,37 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
         ["tiles 9.9.9 is already release v9.9.9; nothing to update"]
     );
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+/// The `tiles` cargo just built can take more than 5 s to answer
+/// `--version` on its first launch; that is still a success.
+#[test]
+fn a_cargo_build_slow_to_say_its_version_is_a_success() {
+    let mut m = Machine::new("cargo-slow");
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.3.1'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.3.1";
+    let cargo = m.root.join("tools/cargo");
+    std::fs::create_dir_all(m.root.join("tools")).unwrap();
+    script(
+        &cargo,
+        &format!(
+            "printf '#!/bin/sh\\nsleep 6\\necho \"tiles %s\"\\n' \"$TILES_VERSION\" > '{new}'\nchmod 755 '{new}'\nmv '{new}' '{tiles}'",
+            new = home.join("bin/tiles.new").display(),
+            tiles = cargos.display(),
+        ),
+    );
+    m.cargo = Some(cargo);
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        [format!("tiles at {} is version 9.9.9", cargos.display())]
+    );
     let _ = std::fs::remove_dir_all(&m.root);
 }
 
