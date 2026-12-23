@@ -297,7 +297,8 @@ fn named_by_term(term: &str) -> Option<Terminal> {
 
 /// What a command that did not end in time is said to have done: [`Run`]
 /// says `<program> did not answer`, and Ghostty's script `Ghostty did not
-/// answer: ...` of an Apple event with no reply.
+/// answer: ...` of an Apple event with no reply. Only the command that asks
+/// for the split is read for it.
 pub const NO_ANSWER: &str = "did not answer";
 
 /// How opening ended.
@@ -311,6 +312,38 @@ pub enum Opened {
     Unanswered,
     /// Nothing was split, for this reason; the user runs the command.
     ByHand(String),
+}
+
+/// Why an opener split nothing.
+enum Unsplit {
+    /// The command that asks for the split did not answer in time.
+    Unanswered,
+    /// Nothing was split, for this reason.
+    Why(String),
+}
+
+impl From<String> for Unsplit {
+    fn from(why: String) -> Self {
+        Self::Why(why)
+    }
+}
+
+impl From<&str> for Unsplit {
+    fn from(why: &str) -> Self {
+        Self::Why(why.into())
+    }
+}
+
+/// What the command that asks for the split said: one that did not answer
+/// may have split all the same.
+fn asked(said: Result<String, String>) -> Result<String, Unsplit> {
+    said.map_err(|why| {
+        if why.contains(NO_ANSWER) {
+            Unsplit::Unanswered
+        } else {
+            Unsplit::Why(why)
+        }
+    })
 }
 
 /// Opens a split to the right of this session running `start`, or says why
@@ -330,16 +363,18 @@ pub fn open(
     let get = |k: &str| env(k).filter(|v| !v.is_empty());
     let need = |k: &str| get(k).ok_or_else(|| format!("{k} is not set"));
     let done = match place {
-        Place::Herdr => herdr(&get, &need, &line, run),
+        Place::Herdr => herdr(&get, &need, &line, run).map_err(Unsplit::Why),
         Place::Tmux => Err(
             "tmux shows no pictures, so the pane would stay blank in any split or window of it"
                 .into(),
         ),
         Place::Terminal(Terminal::Rex) => need("REX_BLOCK")
-            .and_then(|block| run(&rex(get("REX_BIN_DIR").as_deref(), &block, words)).map(drop)),
-        Place::Terminal(Terminal::Wezterm) => {
-            need("WEZTERM_PANE").and_then(|pane| wezterm(&pane, words, run, pid))
-        }
+            .map_err(Unsplit::Why)
+            .and_then(|block| asked(run(&rex(get("REX_BIN_DIR").as_deref(), &block, words))))
+            .map(drop),
+        Place::Terminal(Terminal::Wezterm) => need("WEZTERM_PANE")
+            .map_err(Unsplit::Why)
+            .and_then(|pane| wezterm(&pane, words, run, pid)),
         Place::Terminal(Terminal::Kitty) => kitty(&get, &need, words, run),
         Place::Terminal(Terminal::Iterm2) => iterm2(&line, run, pid),
         Place::Terminal(Terminal::Ghostty) => ghostty(&get, start, run, pid),
@@ -357,8 +392,8 @@ pub fn open(
     };
     match done {
         Ok(()) => Opened::Split,
-        Err(why) if why.contains(NO_ANSWER) => Opened::Unanswered,
-        Err(why) => Opened::ByHand(why),
+        Err(Unsplit::Unanswered) => Opened::Unanswered,
+        Err(Unsplit::Why(why)) => Opened::ByHand(why),
     }
 }
 
@@ -385,7 +420,7 @@ fn wezterm_cli(args: &[&str]) -> Cmd {
     Cmd::new("wezterm", &[&["cli", "--no-auto-start"], args].concat())
 }
 
-fn wezterm(pane: &str, words: &[String], run: &Run<'_>, pid: u32) -> Result<(), String> {
+fn wezterm(pane: &str, words: &[String], run: &Run<'_>, pid: u32) -> Result<(), Unsplit> {
     let said = run(&wezterm_cli(&["list", "--format", "json"]))?;
     let panes: Vec<serde_json::Value> = serde_json::from_str(&said).unwrap_or_default();
     let tty = panes
@@ -398,9 +433,18 @@ fn wezterm(pane: &str, words: &[String], run: &Run<'_>, pid: u32) -> Result<(), 
         .and_then(|p| p["tty_name"].as_str());
     let above = Above::of(run, pid);
     if !tty.is_some_and(|tty| above.ttys().contains(&tty)) {
-        return Err(above.why("the WezTerm pane in WEZTERM_PANE is not the one this session is in"));
+        return Err(above
+            .why("the WezTerm pane in WEZTERM_PANE is not the one this session is in")
+            .into());
     }
-    run(&wezterm_cli(&["split-pane", "--pane-id", pane, "--right", "--"]).then(words))?;
+    asked(run(&wezterm_cli(&[
+        "split-pane",
+        "--pane-id",
+        pane,
+        "--right",
+        "--",
+    ])
+    .then(words)))?;
     // The split takes the focus; give it back to the agent.
     let _ = run(&wezterm_cli(&["activate-pane", "--pane-id", pane]));
     Ok(())
@@ -417,7 +461,7 @@ fn kitty(
     need: &dyn Fn(&str) -> Result<String, String>,
     words: &[String],
     run: &Run<'_>,
-) -> Result<(), String> {
+) -> Result<(), Unsplit> {
     let socket = get("KITTY_LISTEN_ON")
         .filter(|s| !s.starts_with("fd:"))
         .ok_or(
@@ -432,9 +476,10 @@ fn kitty(
             .then(words)
     };
     match run(&launch(&[&base[..], &["--next-to", &window]].concat())) {
-        Err(why) if why.contains("Unknown option: --next-to") => run(&launch(&base)).map(drop),
-        done => done.map(drop),
+        Err(why) if why.contains("Unknown option: --next-to") => asked(run(&launch(&base))),
+        done => asked(done),
     }
+    .map(drop)
 }
 
 fn herdr(
@@ -490,21 +535,10 @@ struct Ancestor {
 }
 
 /// Whether `command` is `tiles run`, whose wrapper gives the harness a tty
-/// of its own inside the terminal's: run as `tiles`, or as `own`, the name
-/// of this program, which a copy of Tiles kept under another name has.
-fn is_wrapper(command: &str, own: Option<&str>) -> bool {
+/// of its own inside the terminal's.
+fn is_wrapper(command: &str) -> bool {
     let mut words = command.split_whitespace();
-    words
-        .next()
-        .and_then(|w| w.rsplit('/').next())
-        .is_some_and(|name| name == "tiles" || Some(name) == own)
-        && words.next() == Some("run")
-}
-
-/// The file name of this program.
-fn own_name() -> Option<String> {
-    let exe = std::env::current_exe().ok()?;
-    Some(exe.file_name()?.to_str()?.to_string())
+    words.next().and_then(|w| w.rsplit('/').next()) == Some("tiles") && words.next() == Some("run")
 }
 
 /// This process and its ancestors, as `ps` lists them.
@@ -513,14 +547,11 @@ struct Above {
     chain: Vec<Ancestor>,
     /// Why the list ends before the first process, when it does.
     failed: Option<String>,
-    /// The file name of this program, a `tiles run` under which is crossed.
-    own: Option<String>,
 }
 
 impl Above {
     /// `pid` and its ancestors.
     fn of(run: &Run<'_>, pid: u32) -> Self {
-        let own = own_name();
         let mut chain = Vec::new();
         let mut at = pid;
         while chain.len() < MAX_ANCESTORS && at > 1 {
@@ -533,7 +564,6 @@ impl Above {
                     return Self {
                         chain,
                         failed: Some(e),
-                        own,
                     };
                 }
             }
@@ -541,7 +571,6 @@ impl Above {
         Self {
             chain,
             failed: None,
-            own,
         }
     }
 
@@ -558,7 +587,7 @@ impl Above {
             if out.last() == Some(&tty) {
                 continue;
             }
-            if !out.is_empty() && !is_wrapper(&a.command, self.own.as_deref()) {
+            if !out.is_empty() && !is_wrapper(&a.command) {
                 break;
             }
             out.push(tty);
@@ -597,13 +626,13 @@ fn ancestor(run: &Run<'_>, pid: u32) -> Result<(Ancestor, u32), String> {
     Ok((found, parent))
 }
 
-fn iterm2(line: &str, run: &Run<'_>, pid: u32) -> Result<(), String> {
+fn iterm2(line: &str, run: &Run<'_>, pid: u32) -> Result<(), Unsplit> {
     let above = Above::of(run, pid);
     let mut words = vec![line.to_string()];
     words.extend(above.ttys().into_iter().map(String::from));
-    match run(&Cmd::new(OSASCRIPT, &["-e", ITERM2]).then(&words))?.trim() {
+    match asked(run(&Cmd::new(OSASCRIPT, &["-e", ITERM2]).then(&words)))?.trim() {
         "ok" => Ok(()),
-        _ => Err(above.why("iTerm2 lists no session on this terminal")),
+        _ => Err(above.why("iTerm2 lists no session on this terminal").into()),
     }
 }
 
@@ -618,7 +647,7 @@ fn ghostty(
     start: &Start,
     run: &Run<'_>,
     pid: u32,
-) -> Result<(), String> {
+) -> Result<(), Unsplit> {
     if !cfg!(target_os = "macos") && !cfg!(test) {
         return Err("Ghostty can be split by a command on macOS only".into());
     }
@@ -632,7 +661,8 @@ fn ghostty(
         return Err(format!(
             "Ghostty {} cannot be split by a command; 1.3 and newer can",
             tiles_term::sanitize::line(v, 20)
-        ));
+        )
+        .into());
     }
     // Ghostty types it into the split's shell, whose history may keep it, so
     // the address and the directories go in the split's environment; the
@@ -701,7 +731,7 @@ fn ghostty(
     let line = format!("{LINE_ENV}={}", start.address);
     let mut split = vec!["split", &pane, &here, &typed, &line];
     split.extend(start.vars.iter().map(String::as_str));
-    match ask(&split)?.trim() {
+    match asked(ask(&split))?.trim() {
         "ok" => Ok(()),
         _ => Err("Ghostty did not open the split".into()),
     }

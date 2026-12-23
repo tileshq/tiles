@@ -973,39 +973,6 @@ fn healthy(cmd: &Cmd) -> String {
     }
 }
 
-// Grok b26: a `tiles run` is crossed to the terminal's own tty under the name
-// `tiles`, or under this program's own name, as a copy of Tiles kept under
-// another name runs both; under any other name it is another program.
-#[test]
-fn tiles_run_is_crossed_under_its_name_or_this_programs_own() {
-    let own = super::own_name().unwrap();
-    assert_ne!(own, "tiles");
-    for (wrapper, ttys) in [
-        (
-            "/opt/tiles run claude",
-            &["/dev/ttys003", "/dev/ttys001"][..],
-        ),
-        (
-            &format!("/opt/{own} run claude"),
-            &["/dev/ttys003", "/dev/ttys001"],
-        ),
-        ("/opt/tiles-old run claude", &["/dev/ttys003"]),
-        (&format!("/opt/{own} mcp"), &["/dev/ttys003"]),
-        (&format!("/opt/{own}x run claude"), &["/dev/ttys003"]),
-    ] {
-        let run = |cmd: &Cmd| {
-            Ok(match cmd.args.last().map(String::as_str) {
-                Some("400") => "  390 ??       /opt/tiles mcp\n".into(),
-                Some("390") => "  380 ttys003  claude\n".into(),
-                Some("380") => format!("  370 ttys001  {wrapper}\n"),
-                Some("370") => "    1 ttys001  -zsh\n".into(),
-                _ => String::new(),
-            })
-        };
-        assert_eq!(Above::of(&run, PID).ttys(), ttys, "{wrapper}");
-    }
-}
-
 #[test]
 fn where_ps_cannot_run_the_reason_is_ps_and_not_another_pane() {
     let places = [
@@ -1145,6 +1112,90 @@ fn a_command_that_did_not_answer_may_have_split() {
     });
     assert_eq!(how, Opened::Unanswered);
     assert_eq!(ran[1].args[4..6], ["9", "split"]);
+    // WezTerm's split-pane, and a kitty too old for --next-to asked again.
+    let tree = processes("wezterm-gui");
+    let (_, how, ran) = opened(&WEZTERM, |cmd: &Cmd| {
+        tree(cmd).map_or_else(
+            || match cmd.args[2].as_str() {
+                "list" => Ok(WEZTERM_LIST.into()),
+                _ => Err("wezterm did not answer".into()),
+            },
+            Ok,
+        )
+    });
+    assert_eq!(how, Opened::Unanswered);
+    assert_eq!(ran[1].args[2], "split-pane");
+    let kitty = [
+        ("TERM", "xterm-kitty"),
+        ("KITTY_WINDOW_ID", "2"),
+        ("KITTY_LISTEN_ON", "unix:/k"),
+    ];
+    let (_, how, ran) = opened(&kitty, |cmd: &Cmd| {
+        Err(if cmd.args.iter().any(|a| a == "--next-to") {
+            OLD_KITTEN.into()
+        } else {
+            "kitten did not answer".into()
+        })
+    });
+    assert_eq!(how, Opened::Unanswered);
+    assert_eq!(ran.len(), 2);
+}
+
+// A step before the split is asked for, or after it was closed, that did not
+// answer opened no split: the user is left the command with that reason.
+#[test]
+fn a_step_that_did_not_answer_around_the_split_opened_none() {
+    // ps, before WezTerm, iTerm2 or Ghostty is asked for a split.
+    for pairs in [
+        &WEZTERM[..],
+        &[("TERM_PROGRAM", "iTerm.app")][..],
+        &[("TERM_PROGRAM", "ghostty")][..],
+    ] {
+        let (_, how, _) = opened(pairs, |cmd: &Cmd| {
+            if cmd.program == PS {
+                return Err("ps did not answer".into());
+            }
+            Ok(healthy(cmd))
+        });
+        let reason = by_hand(how);
+        assert!(
+            reason.contains("since ps did not answer"),
+            "{pairs:?}: {reason}"
+        );
+    }
+    // WezTerm's list.
+    let tree = processes("wezterm-gui");
+    let (_, how, ran) = opened(&WEZTERM, |cmd: &Cmd| {
+        tree(cmd).ok_or_else(|| "wezterm did not answer".to_string())
+    });
+    assert_eq!(by_hand(how), "wezterm did not answer");
+    assert_eq!(ran.len(), 1);
+    // Ghostty's list, by its script or by osascript's wait.
+    for said in [
+        "osascript failed: Error: Ghostty did not answer: AppleEvent timed out.",
+        "osascript did not answer",
+    ] {
+        let tree = processes(GHOSTTY_APP);
+        let (_, how, ran) = opened(&[("TERM_PROGRAM", "ghostty")], |cmd: &Cmd| {
+            tree(cmd).ok_or_else(|| said.to_string())
+        });
+        assert_eq!(by_hand(how), said);
+        assert_eq!(ran.len(), 1);
+        assert_eq!(ran[0].args[5], "list");
+    }
+    // herdr's split, which names no pane to run in, and its run, after which
+    // the split is closed.
+    let herdr = [("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")];
+    let (_, how, ran) = opened(&herdr, |_: &Cmd| Err("herdr did not answer".into()));
+    assert_eq!(by_hand(how), "herdr did not answer");
+    assert_eq!(ran.len(), 1);
+    let (_, how, ran) = opened(&herdr, |cmd: &Cmd| match cmd.args[1].as_str() {
+        "split" => Ok(r#"{"result":{"pane":{"pane_id":"w1:p2"}}}"#.into()),
+        "run" => Err("herdr did not answer".into()),
+        _ => Ok(String::new()),
+    });
+    assert_eq!(by_hand(how), "herdr did not answer");
+    assert_eq!(spelled(&ran[2]), "herdr | pane | close | w1:p2");
 }
 
 #[test]
