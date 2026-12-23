@@ -94,6 +94,7 @@ pub fn report(call: &Call, state: &State, shared: &[String]) -> Report {
                 title: text(&request.title),
                 rows,
                 labels,
+                labels_cut: false,
             });
         }
     };
@@ -253,6 +254,9 @@ impl Report {
             "sort": sort,
             "drill": drill,
         });
+        if self.picks.iter().any(|p| p.labels_cut) {
+            card["labels_left_out"] = json!(true);
+        }
         if self.left_out > 0 {
             card["left_out"] = json!(self.left_out);
         }
@@ -268,7 +272,7 @@ impl Report {
     /// The picks, each on a line of its own.
     fn listed(&self) -> String {
         let mut out = String::new();
-        let mut held_back = false;
+        let (mut held_back, mut cut) = (false, false);
         let s = |n: usize| if n == 1 { "" } else { "s" };
         for p in &self.picks {
             let what = match &p.what {
@@ -304,13 +308,19 @@ impl Report {
                     out.push_str(" and maybe more");
                 }
             }
-            held_back |=
-                p.rows.is_empty() && p.labels.is_empty() && !matches!(p.what, What::Sort { .. });
+            held_back |= p.rows.is_empty()
+                && p.labels.is_empty()
+                && !p.labels_cut
+                && !matches!(p.what, What::Sort { .. });
+            cut |= p.labels_cut;
         }
-        if held_back && !self.labels_cut {
+        if held_back {
             out.push_str(
                 "\nThe labels stayed on this machine; the user can tell you which one it is.",
             );
+        }
+        if cut {
+            out.push_str("\nLabels the user shared were left out: the report was too long.");
         }
         if self.left_out > 0 {
             let n = self.left_out;
@@ -534,6 +544,7 @@ mod tests {
                 title: "Orders by region".into(),
                 rows: vec![2, 3],
                 labels: Vec::new(),
+                labels_cut: false,
             }
         );
         assert_eq!(
@@ -605,6 +616,7 @@ mod tests {
                 title: hostile.into(),
                 rows: Vec::new(),
                 labels: vec![hostile.into()],
+                labels_cut: false,
             }],
             ..Report::default()
         };

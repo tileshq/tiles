@@ -20,9 +20,6 @@ pub struct Report {
     /// How many picks were left out so that it fits on a line.
     #[serde(default)]
     pub left_out: usize,
-    /// Its labels were left out so that it fits on a line.
-    #[serde(default)]
-    pub labels_cut: bool,
 }
 
 /// One pick.
@@ -40,6 +37,9 @@ pub struct Pick {
     pub rows: Vec<usize>,
     /// The labels it is about: empty unless the user opted in.
     pub labels: Vec<String>,
+    /// The labels the user shared were left out so that it fits on a line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub labels_cut: bool,
 }
 
 /// The kind of a [`Pick`].
@@ -219,8 +219,8 @@ impl Say {
                 break;
             };
             if std::mem::take(&mut labels) {
-                report.labels_cut = report.picks.iter().any(|p| !p.labels.is_empty());
                 for pick in &mut report.picks {
+                    pick.labels_cut |= !pick.labels.is_empty();
                     pick.labels.clear();
                 }
             } else if report.picks.pop().is_some() {

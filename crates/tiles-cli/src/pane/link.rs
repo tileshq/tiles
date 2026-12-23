@@ -530,6 +530,7 @@ mod tests {
             title: format!("Orders by region, card {i}"),
             rows: vec![i + 1],
             labels: vec!["é".repeat(200); labels],
+            labels_cut: false,
         };
         let labelled = Report {
             title: "Orders".into(),
@@ -579,16 +580,20 @@ mod tests {
         else {
             panic!("{said:?}");
         };
-        let unlabelled: Vec<Pick> = (0..3).map(|i| pick(i, 0)).collect();
+        let unlabelled: Vec<Pick> = (0..3)
+            .map(|i| Pick {
+                labels_cut: true,
+                ..pick(i, 0)
+            })
+            .collect();
         assert_eq!(one.picks, unlabelled);
-        assert_eq!((one.title.as_str(), one.cards), ("Orders", 3));
-        assert_eq!((one.left_out, one.labels_cut), (0, true));
+        assert_eq!(
+            (one.title.as_str(), one.cards, one.left_out),
+            ("Orders", 3, 0)
+        );
         assert!(!two.picks.is_empty() && two.picks.len() < 600);
         assert_eq!(two.picks[..], many.picks[..two.picks.len()]);
-        assert_eq!(
-            (two.left_out, two.labels_cut),
-            (600 - two.picks.len(), false)
-        );
+        assert_eq!(two.left_out, 600 - two.picks.len());
     }
 
     #[test]
