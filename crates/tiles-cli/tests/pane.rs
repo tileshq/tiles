@@ -2137,15 +2137,20 @@ fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
     signal("CONT");
     let status = pane.exit();
     assert!(status.success(), "{status:?}");
-    let mut raw = tcgetattr(&next).unwrap();
-    raw.make_raw();
-    tcsetattr(&next, OptionalActions::Now, &raw).unwrap();
-    let mut left = [0u8; 256];
-    assert_eq!(
-        rustix::io::read(&next, &mut left),
-        Err(rustix::io::Errno::AGAIN),
-        "left for the next reader"
-    );
+    // macOS revokes a session leader's terminal when it exits, so `next`
+    // is no terminal any more there and what is left cannot be read: the
+    // discard is checked off macOS only. The pane's trace does not record it.
+    if !cfg!(target_os = "macos") {
+        let mut raw = tcgetattr(&next).unwrap();
+        raw.make_raw();
+        tcsetattr(&next, OptionalActions::Now, &raw).unwrap();
+        let mut left = [0u8; 256];
+        assert_eq!(
+            rustix::io::read(&next, &mut left),
+            Err(rustix::io::Errno::AGAIN),
+            "left for the next reader"
+        );
+    }
     let (_, out, _) = pane.finish();
     assert!(out.ends_with(LEAVE));
 }
