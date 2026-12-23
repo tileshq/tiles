@@ -11,7 +11,7 @@ Tiles <version> setup
       run claude mcp add --scope user tiles -e TILES_DRAW=text -- <tiles> mcp, which changes <scratch>/home/.claude.json
   Codex          (would configure)
       <scratch>/path/codex
-      run codex mcp add tiles --env TILES_DRAW=text -- <tiles> mcp
+      run codex mcp add tiles --env TILES_DRAW=text -- <tiles> mcp, which changes <scratch>/home/.codex/config.toml
       set default_tools_approval_mode = "prompt" under [mcp_servers.tiles] in <scratch>/home/.codex/config.toml
       write <scratch>/home/.codex/skills/tiles-theme/SKILL.md
   OpenCode       (would configure)

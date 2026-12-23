@@ -807,9 +807,10 @@ pub struct Report {
     pub copies: Copies,
     /// The shell wiring, `None` when no zsh, bash or fish was found.
     pub shell: Option<crate::shell::Plan>,
-    /// Claude Code's `.claude.json` ([`claude_json`]), which its `mcp add`
-    /// and `mcp remove` change; `None` when not looked for.
-    pub claude_file: Option<PathBuf>,
+    /// The file each harness's own command changes, by its program: Claude
+    /// Code's `.claude.json` ([`claude_json`]) and Codex's `config.toml`;
+    /// empty when not looked for.
+    pub run_files: Vec<(&'static str, PathBuf)>,
 }
 
 impl Report {
@@ -922,7 +923,7 @@ pub fn report(
         left,
         copies: copies.clone(),
         shell: None,
-        claude_file: None,
+        run_files: Vec::new(),
     }
 }
 
@@ -1005,16 +1006,20 @@ enum Change<'a> {
 }
 
 /// The step for `harness` with `plan`, where `change` says how far a harness
-/// with something to change has got, naming `report`'s Claude Code file as
-/// the one a `claude` command changes.
+/// with something to change has got, naming the file `report` says a
+/// harness's own command changes.
 fn harness_row(report: &Report, harness: Harness, plan: &Plan, change: Change<'_>) -> Row {
     let label = title(harness);
     let shown = |p: &Path| p.display().to_string();
-    let described = |step: &Step| match (step, &report.claude_file) {
-        (Step::Run(program, _), Some(file)) if program == "claude" => {
-            format!("{}, which changes {}", step.describe(), shown(file))
+    let described = |step: &Step| {
+        let file = match step {
+            Step::Run(program, _) => report.run_files.iter().find(|(p, _)| p == program),
+            _ => None,
+        };
+        match file {
+            Some((_, file)) => format!("{}, which changes {}", step.describe(), shown(file)),
+            None => step.describe(),
         }
-        _ => step.describe(),
     };
     match plan {
         Plan::Missing => Row::new(Mark::Skipped, label, "skipped: not on PATH"),
@@ -1946,10 +1951,13 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     data.extend(sources.iter().filter_map(|s| s.found()));
     let mut report = report(plans, terminal(&crate::serve::env), &copies, &data);
     add_cards(&mut report, &crate::serve::env);
-    report.claude_file = Some(claude_json(
-        &dirs.home,
-        crate::serve::env("CLAUDE_CONFIG_DIR"),
-    ));
+    report.run_files = vec![
+        (
+            "claude",
+            claude_json(&dirs.home, crate::serve::env("CLAUDE_CONFIG_DIR")),
+        ),
+        ("codex", dirs.codex_file()),
+    ];
     report.shell = crate::shell::plan(
         &crate::shell::Places::new(&dirs, &crate::serve::env),
         &crate::serve::env,
