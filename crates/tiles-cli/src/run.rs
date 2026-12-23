@@ -726,7 +726,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let mut asked = Asked::start(args.harness, args.dry_run);
     let env = overridden(&args);
     // Read while the terminal is asked, and waited for at the setup below
-    // no longer than its deadline from here (ADR-030).
+    // no longer than its deadline from here (ADR-182).
     let reduce_motion = crate::motion::Read::unless_chosen(&env);
     let mut session = Session::start();
     let knows = detect::names(&env, None);
