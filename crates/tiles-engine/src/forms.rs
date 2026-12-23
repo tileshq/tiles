@@ -573,9 +573,10 @@ const NEAREST: &[(&[&str], &str, &str)] = &[
 
 /// The form nearest an unknown form name, and what it draws: the form the
 /// name spells once case, spaces, underscores, a trailing `chart`, `graph`
-/// or `plot` and a plural `s` are set aside, else the form [`NEAREST`]
-/// lists for it with what it draws. `None` when neither names a form in
-/// `forms`.
+/// or `plot` and a plural `s` are set aside (a suffix written without its
+/// hyphen is also tried with it, so `boxplot` spells `box-plot`), else the
+/// form [`NEAREST`] lists for it with what it draws. `None` when neither
+/// names a form in `forms`.
 #[must_use]
 pub fn nearest<'a>(name: &str, forms: &'a [Form]) -> Option<(&'a str, Option<&'static str>)> {
     let spelled = name
