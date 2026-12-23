@@ -1,0 +1,13 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running tests/late_answers.rs (/Users/lume/b16/target-test-e44725f1/debug/deps/late_answers-70051480f176a4a1)
+
+running 5 tests
+test keys_typed_while_tiles_waits_reach_the_agent_in_order ... ok
+test late_answers_never_reach_the_screen_or_the_harness_on_any_way_out ... ok
+test late_answers_are_read_and_prove_the_scale ... ok
+test a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows ... ok
+test every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not_kept ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.08s
+
+wall_s 18.238
