@@ -64,9 +64,14 @@ The reasons are in [ADR-007](adr/ADR-007-stack-and-delivery.md) for engineering,
 23. **A release binary carries no readable form, token or colour and no source path.** The forms and tokens ship sealed, and a release build remaps every source path (ADR-022).
     Checked by: script `scripts/check-release-binary.py` · script `scripts/release-rustflags.sh` · ci `release-binary`
 
+## Words
+
+24. **The words a user reads are true and can be followed.** A command a message tells the user to run names the argument it needs, and no message names an internal word, record number, code symbol or source path. What Tiles says of an Omni login it cannot use is held whole in a golden text, so a change to it is a diff a reviewer reads.
+    Checked by: script `scripts/check-words.py` · test `scripts/test_policy_scripts.py` · test `crates/tiles-cli/src/setup/words_tests.rs` · file `crates/tiles-cli/tests/words/omni-login.txt` · ci `policy` · maintainer review
+
 ## Keeping this file honest
 
-24. **Every point and every playbook rule names a check that exists, and every doc link resolves.** The policy scripts have tests that show each one fails on the case it exists to catch.
+25. **Every point and every playbook rule names a check that exists, and every doc link resolves.** The policy scripts have tests that show each one fails on the case it exists to catch.
     Checked by: script `scripts/check-docs.py` · test `scripts/test_policy_scripts.py` · ci `policy`
-25. **No plans, research notes or scratch files are committed**; the merged PR is the record.
+26. **No plans, research notes or scratch files are committed**; the merged PR is the record.
     Checked by: file `.gitignore` · maintainer review

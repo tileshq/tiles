@@ -1972,3 +1972,6 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod words_tests;

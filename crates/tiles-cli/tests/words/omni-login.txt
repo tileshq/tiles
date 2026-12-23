@@ -1,0 +1,200 @@
+# What Tiles says of an Omni login it cannot use. Written by
+# crates/tiles-cli/src/setup/words_tests.rs; scripts/check-words.py lints each line.
+
+## Missing("URL")
+error: Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (docs/omni.md)
+session: no login
+
+## Missing("API key")
+error: no Omni API key: set TILES_OMNI_API_KEY, OMNI_API_TOKEN, or run tiles omni set-key <your Omni URL> (docs/omni.md)
+session: no login
+
+## MixedSources("TILES_OMNI_URL")
+error: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md)
+session: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md)
+setup: TILES_OMNI_URL names acme.omniapp.co but TILES_OMNI_API_KEY is not set; to finish: set TILES_OMNI_API_KEY beside TILES_OMNI_URL, or remove TILES_OMNI_URL and run tiles omni set-key https://acme.omniapp.co; then tiles setup again
+install pi: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Pi asks before it fetches from Omni
+install opencode: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md)
+run claude: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+run claude, TILES_OMNI_URL in its settings: there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md). Claude Code's settings name TILES_OMNI_URL. Tiles' tools in claude ask before each call; fix it, start claude again, and !tiles doctor in the session shows the login
+
+## MixedSources("TILES_OMNI_API_KEY")
+error: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md)
+session: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md)
+setup: TILES_OMNI_API_KEY is set without TILES_OMNI_URL; to finish: set TILES_OMNI_URL to your Omni URL beside TILES_OMNI_API_KEY; then tiles setup again
+install pi: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Pi asks before it fetches from Omni
+install opencode: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md)
+run claude: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+run claude, TILES_OMNI_API_KEY in its settings: there is an Omni login, but it cannot be used: TILES_OMNI_API_KEY is set but not TILES_OMNI_URL; set both, or unset it to use the Keychain (docs/omni.md). Claude Code's settings name TILES_OMNI_API_KEY. Tiles' tools in claude ask before each call; fix it, start claude again, and !tiles doctor in the session shows the login
+
+## MixedSources("OMNI_BASE_URL")
+error: OMNI_BASE_URL is set but not OMNI_API_TOKEN; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md)
+session: OMNI_BASE_URL is set but not OMNI_API_TOKEN; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md)
+setup: OMNI_BASE_URL names acme.omniapp.co but OMNI_API_TOKEN is not set; to finish: set OMNI_API_TOKEN beside OMNI_BASE_URL, or run tiles omni set-key https://acme.omniapp.co; then tiles setup again
+run pi: there is an Omni login, but it cannot be used: OMNI_BASE_URL is set but not OMNI_API_TOKEN; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Pi asks before it fetches from Omni
+run opencode: there is an Omni login, but it cannot be used: OMNI_BASE_URL is set but not OMNI_API_TOKEN; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+run claude: there is an Omni login, but it cannot be used: OMNI_BASE_URL is set but not OMNI_API_TOKEN; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: OMNI_BASE_URL is set but not OMNI_API_TOKEN; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: OMNI_BASE_URL is set but not OMNI_API_TOKEN; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: OMNI_BASE_URL is set but not OMNI_API_TOKEN; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+run claude, OMNI_BASE_URL in its settings: there is an Omni login, but it cannot be used: OMNI_BASE_URL is set but not OMNI_API_TOKEN; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Claude Code's settings name OMNI_BASE_URL. Tiles' tools in claude ask before each call; fix it, start claude again, and !tiles doctor in the session shows the login
+
+## MixedSources("OMNI_API_TOKEN")
+error: OMNI_API_TOKEN is set but not OMNI_BASE_URL; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md)
+session: OMNI_API_TOKEN is set but not OMNI_BASE_URL; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md)
+setup: OMNI_API_TOKEN is set without OMNI_BASE_URL; to finish: set OMNI_BASE_URL to your Omni URL beside OMNI_API_TOKEN; then tiles setup again
+run pi: there is an Omni login, but it cannot be used: OMNI_API_TOKEN is set but not OMNI_BASE_URL; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Pi asks before it fetches from Omni
+run opencode: there is an Omni login, but it cannot be used: OMNI_API_TOKEN is set but not OMNI_BASE_URL; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+run claude: there is an Omni login, but it cannot be used: OMNI_API_TOKEN is set but not OMNI_BASE_URL; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: OMNI_API_TOKEN is set but not OMNI_BASE_URL; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: OMNI_API_TOKEN is set but not OMNI_BASE_URL; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: OMNI_API_TOKEN is set but not OMNI_BASE_URL; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+run claude, OMNI_API_TOKEN in its settings: there is an Omni login, but it cannot be used: OMNI_API_TOKEN is set but not OMNI_BASE_URL; set both, or run tiles omni set-key <your Omni URL> (docs/omni.md). Claude Code's settings name OMNI_API_TOKEN. Tiles' tools in claude ask before each call; fix it, start claude again, and !tiles doctor in the session shows the login
+
+## NoKeyFor("acme.omniapp.co")
+error: the Keychain holds no Omni API key for acme.omniapp.co; run tiles omni set-key https://acme.omniapp.co (docs/omni.md)
+session: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>
+setup: the Keychain names acme.omniapp.co but holds no API key for it; to finish: tiles omni set-key https://acme.omniapp.co; then tiles setup again
+install pi: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>. Pi asks before it fetches from Omni
+install opencode: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>
+run claude: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+
+## NoUrlForKey
+error: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL> (docs/omni.md)
+session: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>
+setup: the Keychain holds an Omni API key but no Omni URL; to finish: tiles omni set-key <your Omni URL>; then tiles setup again
+install pi: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>. Pi asks before it fetches from Omni
+install opencode: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>
+run claude: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+
+## KeychainWrite { account: "url", code: Some(-25308) }
+error: the Keychain refused to store tiles.omni/url (status -25308)
+session: no login
+
+## KeychainWrite { account: "url", code: None }
+error: there is no Keychain to store tiles.omni/url in; use TILES_OMNI_URL and TILES_OMNI_API_KEY (or OMNI_BASE_URL and OMNI_API_TOKEN)
+session: no login
+
+## BadUrl("must start with https://")
+error: the Omni URL must start with https://
+session: the Omni URL must start with https://
+setup: TILES_OMNI_URL is set, but the Omni URL must start with https://; to finish: set TILES_OMNI_URL to your Omni URL; then tiles setup again
+install pi: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Pi asks before it fetches from Omni
+install opencode: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there is an Omni login, but it cannot be used: the Omni URL must start with https://
+run claude: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+
+## BadUrl("must start with https://")
+error: the Omni URL must start with https://
+session: the Omni URL must start with https://
+setup: the Keychain's Omni URL must start with https://; to finish: tiles omni set-key <your Omni URL>; then tiles setup again
+install pi: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Pi asks before it fetches from Omni
+install opencode: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there is an Omni login, but it cannot be used: the Omni URL must start with https://
+run claude: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: the Omni URL must start with https://. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+
+## BadKey(NotVisibleAscii)
+error: the Omni API key holds spaces, control characters or non-ASCII text
+session: the Omni API key holds spaces, control characters or non-ASCII text
+setup: the Omni API key holds spaces, control characters or non-ASCII text; to finish: tiles omni set-key <your Omni URL>; then tiles setup again
+install pi: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Pi asks before it fetches from Omni
+install opencode: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text
+run claude: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+
+## BadModelId
+error: TILES_OMNI_MODEL_ID is not a model UUID
+session: TILES_OMNI_MODEL_ID is not a model UUID
+setup: TILES_OMNI_MODEL_ID is not a model UUID; to finish: tiles omni set-key <your Omni URL>; then tiles setup again
+install pi: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Pi asks before it fetches from Omni
+install opencode: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID
+run claude: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+
+## Keychain { account: "url", code: Some(-25308) }
+error: the Keychain refused to read tiles.omni/url (status -25308); unlock the login Keychain, or allow tiles in Keychain Access
+session: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access
+setup: the Keychain refused to read Tiles' Omni login (status -25308); to finish: unlock the login Keychain, or allow tiles in Keychain Access; then tiles setup again
+install pi: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access. Pi asks before it fetches from Omni
+install opencode: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access
+run claude: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there may be an Omni login, but it cannot be used: the Keychain refused to read Tiles' Omni login (status -25308); unlock the login Keychain, or allow tiles in Keychain Access. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+
+## Keychain { account: "api-key@acme.omniapp.co", code: None }
+error: the Keychain item tiles.omni/api-key@acme.omniapp.co is not text
+session: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>
+setup: an item of Tiles' Omni login in the Keychain is not text; to finish: tiles omni set-key <your Omni URL>; then tiles setup again
+install pi: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
+run pi: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>. Pi asks before it fetches from Omni
+install opencode: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+install --dry-run opencode: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
+run opencode: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
+install claude: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>
+run claude: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
+install codex: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+install --dry-run codex: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
+run codex: there is an Omni login, but it cannot be used: an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
+
+## What an Omni call says of an error status
+omni 401: POST /v1/query/run answered 401; Omni refused the API key, check TILES_OMNI_API_KEY, OMNI_API_TOKEN or run tiles omni set-key <your Omni URL> again
+omni 403: POST /v1/query/run answered 403; the key lacks permission for this model or topic
+omni 404: POST /v1/query/run answered 404; the model or topic does not exist or the key cannot see it
+omni 429: POST /v1/query/run answered 429; Omni's rate limit is 60 requests a minute, wait and retry

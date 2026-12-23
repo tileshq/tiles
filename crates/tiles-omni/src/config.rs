@@ -694,14 +694,14 @@ impl fmt::Display for ConfigError {
             ),
             Self::Missing(_) => write!(
                 f,
-                "no Omni API key: set {ENV_API_KEY}, {ENV_CLI_TOKEN}, or run tiles omni set-key (docs/omni.md)"
+                "no Omni API key: set {ENV_API_KEY}, {ENV_CLI_TOKEN}, or run tiles omni set-key <your Omni URL> (docs/omni.md)"
             ),
             Self::MixedSources(var) => {
                 let (other, fallback) = match *var {
                     ENV_URL => (ENV_API_KEY, "unset it to use the Keychain"),
                     ENV_API_KEY => (ENV_URL, "unset it to use the Keychain"),
-                    ENV_CLI_URL => (ENV_CLI_TOKEN, "run tiles omni set-key"),
-                    ENV_CLI_TOKEN => (ENV_CLI_URL, "run tiles omni set-key"),
+                    ENV_CLI_URL => (ENV_CLI_TOKEN, "run tiles omni set-key <your Omni URL>"),
+                    ENV_CLI_TOKEN => (ENV_CLI_URL, "run tiles omni set-key <your Omni URL>"),
                     _ => (ENV_URL, "unset it"),
                 };
                 write!(
