@@ -643,11 +643,23 @@ fn login_shells() -> Vec<&'static str> {
     out
 }
 
+/// The line a new tab prints once its startup files are read, before the
+/// line a test runs there. What the machine's own startup files print comes
+/// before it, such as the sudo hint Ubuntu's `/etc/bash.bashrc` gives a
+/// user in the sudo group, and no test reads that.
+const STARTED: &str = "tiles test: startup files read";
+
 /// Runs `line` in a new login shell, as a new terminal tab starts `shell`:
-/// a fresh `PATH` and the startup files in `HOME`.
+/// a fresh `PATH` and the startup files in `HOME`. Its stdout holds only
+/// what `line` printed.
 fn new_tab(root: &Path, shell: &str, line: &str) -> Output {
-    Command::new(shell)
-        .args(["-l", "-i", "-c", line])
+    let mut tab = Command::new(shell)
+        .args([
+            "-l",
+            "-i",
+            "-c",
+            &format!("printf '%s\\n' '{STARTED}'; {line}"),
+        ])
         .env_clear()
         .env("HOME", root.join("home"))
         .env("SHELL", shell)
@@ -656,7 +668,15 @@ fn new_tab(root: &Path, shell: &str, line: &str) -> Output {
         .current_dir(root)
         .stdin(Stdio::null())
         .output()
-        .unwrap()
+        .unwrap();
+    let mark = format!("{STARTED}\n");
+    let at = tab
+        .stdout
+        .windows(mark.len())
+        .position(|w| w == mark.as_bytes())
+        .unwrap_or_else(|| panic!("{shell} never ran {line:?}: {}", text(&tab)));
+    tab.stdout.drain(..at + mark.len());
+    tab
 }
 
 /// `tiles shell off` after setup put the folder of `installed` on `PATH`:

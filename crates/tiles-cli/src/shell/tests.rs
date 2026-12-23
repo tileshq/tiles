@@ -791,13 +791,23 @@ function __tiles_start {{
 
 /// Where `command -v tiles` finds `tiles` in a new login shell of each zsh
 /// and bash here, as a new terminal tab starts it, with `root` as `HOME`.
+/// The shell prints a line of its own once its startup files are read, and
+/// only what follows it counts: what the machine's own startup files print
+/// comes before it, such as the sudo hint Ubuntu's `/etc/bash.bashrc`
+/// gives a user in the sudo group.
 fn new_tab_finds(root: &Path) -> Vec<(&'static str, String)> {
+    const STARTED: &str = "tiles test: startup files read";
     ["/bin/zsh", "/bin/bash"]
         .into_iter()
         .filter(|s| Path::new(s).exists())
         .map(|shell| {
             let out = std::process::Command::new(shell)
-                .args(["-l", "-i", "-c", "command -v tiles"])
+                .args([
+                    "-l",
+                    "-i",
+                    "-c",
+                    &format!("printf '%s\\n' '{STARTED}'; command -v tiles"),
+                ])
                 .env_clear()
                 .env("HOME", root)
                 .env("PATH", "/usr/bin:/bin")
@@ -805,10 +815,11 @@ fn new_tab_finds(root: &Path) -> Vec<(&'static str, String)> {
                 .stdin(std::process::Stdio::null())
                 .output()
                 .unwrap();
-            (
-                shell,
-                String::from_utf8_lossy(&out.stdout).trim().to_string(),
-            )
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let Some((_, found)) = stdout.split_once(&format!("{STARTED}\n")) else {
+                panic!("{shell} never ran command -v tiles: {stdout:?}");
+            };
+            (shell, found.trim().to_string())
         })
         .collect()
 }
