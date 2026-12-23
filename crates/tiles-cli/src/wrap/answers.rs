@@ -6,19 +6,25 @@
 //! back on the keyboard's side of the terminal, so passed on as it came it
 //! reaches the harness as keys after every card.
 //!
-//! An answer is `ESC _ G`, printable bytes, then `ESC \`. Bytes that may
-//! begin one are held until it is whole, and dropped; as soon as they cannot
-//! be one, they go on as they came. Only an answer cut between two reads is
-//! held across them, and for [`CUT`] at most: past that, what was held goes
-//! on, as a lone Esc key must. Cut before its `G`, it is held only when the
-//! read filled its buffer: else that Esc, or Alt with `_`, is the person's
-//! and goes on at once, never joined to the next key.
+//! What an answer is, whole or cut, is the terminal's answers' one
+//! definition ([`answer`]); of those, only the graphics ones (`ESC _ G`) are
+//! taken out here, as every other answer is to the harness's own question.
+//! Bytes that may begin one are held until it is whole, and dropped; as soon
+//! as they cannot be one, they go on as they came. Only an answer cut
+//! between two reads is held across them, for [`CUT`] and [`LONGEST`] bytes
+//! at most: past either, what was held goes on, as a lone Esc key must. Cut
+//! before its `G`, it is held only when the read filled its buffer: else
+//! that Esc, or Alt with `_`, is the person's and goes on at once, never
+//! joined to the next key.
 
 use std::io::Write;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-const ESC: u8 = 0x1b;
+use tiles_term::detect::{Answer, answer};
+
+/// How an answer to a graphics command starts.
+const GRAPHICS: &[u8] = b"\x1b_G";
 
 /// What a read of the keys holds at most (`wrap::read_keys`).
 const BUFFER: usize = 4096;
@@ -27,8 +33,8 @@ const BUFFER: usize = 4096;
 /// the invisible screen's input waits for the rest of a cut sequence.
 pub const CUT: Duration = Duration::from_millis(50);
 
-/// The longest answer taken out: a kitty error names its code and a short
-/// reason. Anything longer is the person's.
+/// The most bytes of a cut answer held: a kitty error names its code and a
+/// short reason. Past that, what was held is the person's.
 const LONGEST: usize = 256;
 
 /// The keys' state between reads: the start of an answer, held.
@@ -47,12 +53,24 @@ impl Answers {
 
     /// The keys among `bytes`, one read, the graphics answers taken out.
     pub fn take(&mut self, bytes: &[u8]) -> Vec<u8> {
-        let mut keys = Vec::with_capacity(bytes.len());
-        for &b in bytes {
-            self.step(b, &mut keys);
-        }
-        if bytes.len() < BUFFER && matches!(self.held.as_slice(), [ESC] | [ESC, b'_']) {
-            keys.append(&mut self.held);
+        let full = bytes.len() >= BUFFER;
+        let mut read = std::mem::take(&mut self.held);
+        read.extend_from_slice(bytes);
+        let mut keys = Vec::with_capacity(read.len());
+        let mut i = 0;
+        while let Some(rest) = read.get(i..).filter(|r| !r.is_empty()) {
+            match answer(rest) {
+                Some(Answer::Own(n)) if rest.starts_with(GRAPHICS) => i += n,
+                Some(Answer::Cut) if held(rest, full) => {
+                    self.held = rest.to_vec();
+                    break;
+                }
+                // A key, or a byte of an answer to the harness's question.
+                _ => {
+                    keys.push(rest[0]);
+                    i += 1;
+                }
+            }
         }
         keys
     }
@@ -61,42 +79,15 @@ impl Answers {
     pub fn flush(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.held)
     }
+}
 
-    fn step(&mut self, b: u8, keys: &mut Vec<u8>) {
-        let fits = match (self.held.as_slice(), b) {
-            ([], ESC) | ([ESC], b'_') | ([ESC, b'_'], b'G') => true,
-            ([ESC, b'_', b'G', .., ESC], b'\\') => {
-                self.held.clear();
-                return;
-            }
-            ([ESC, b'_', b'G', .., ESC], _) => false,
-            ([ESC, b'_', b'G', ..], ESC | 0x20..=0x7e) => self.held.len() < LONGEST,
-            ([], _) => {
-                keys.push(b);
-                return;
-            }
-            _ => false,
-        };
-        if fits {
-            self.held.push(b);
-            return;
-        }
-        // No answer: what was held goes on, but an Esc that ended it may
-        // begin another sequence, read again with `b`.
-        let again = self.held.len() > 1 && self.held.last() == Some(&ESC);
-        if again {
-            self.held.pop();
-        }
-        keys.append(&mut self.held);
-        if again {
-            self.held.push(ESC);
-            self.step(b, keys);
-        } else if b == ESC {
-            self.held.push(b);
-        } else {
-            keys.push(b);
-        }
-    }
+/// Whether `rest`, which the read ends in and an answer cut by that end
+/// ([`Answer::Cut`]), is held for the rest of a graphics answer: it starts
+/// as one, is no longer than [`LONGEST`], and reaches its `G` unless the
+/// read was `full`.
+fn held(rest: &[u8], full: bool) -> bool {
+    let n = rest.len().min(GRAPHICS.len());
+    rest[..n] == GRAPHICS[..n] && rest.len() <= LONGEST && (full || n == GRAPHICS.len())
 }
 
 /// Writes `typed`, then every read on `keys`, to the harness through `to`,
@@ -187,23 +178,35 @@ mod tests {
             b"\x1b_Gi=0;OK\x1b",
             b"\x1b_Gi=0;OK\x1b[A",
             b"\x1b_Gi\r",
-            b"\x1b_G\x1b_Gi=0;OK\x1b\\".as_slice(),
-            "\x1b_Gcaf\u{e9}\x1b\\".as_bytes(),
+            // The harness's own questions' answers.
             b"\x1b]11;rgb:1/2/3\x1b\\",
             b"\x1bP>|x\x1b\\",
+            b"\x1b[?1u\x1b[?62;4c",
+            b"\x1b]a",
         ] {
-            let mut want = keys.to_vec();
-            // The second, whole answer of the one case that holds one.
-            if keys.ends_with(OK) && keys.len() > OK.len() {
-                want.truncate(keys.len() - OK.len());
-            }
-            assert_eq!(harness_gets(&[keys]), want, "{keys:?}");
+            assert_eq!(harness_gets(&[keys]), keys, "{keys:?}");
             // Byte by byte, each its own read: no Esc waits for the next.
             let reads: Vec<&[u8]> = keys.chunks(1).collect();
             assert_eq!(harness_gets(&reads), keys, "{keys:?} byte by byte");
         }
+    }
+
+    #[test]
+    fn a_graphics_answer_runs_to_its_first_st_as_every_answer_does() {
+        // Alt with `_` and `G`, then an answer, in one read: one APC string
+        // to the answer's ST, as the terminal's answers are read everywhere.
+        let joined = [b"\x1b_G".as_slice(), OK].concat();
+        assert_eq!(harness_gets(&[&joined]), b"");
+        assert_eq!(harness_gets(&["\x1b_Gcaf\u{e9}\x1b\\".as_bytes()]), b"");
+        // An answer to the harness's own question, then iTerm2's.
+        let both = [b"\x1b]a".as_slice(), OK].concat();
+        assert_eq!(harness_gets(&[&both]), b"\x1b]a");
+        // A whole answer of any length is one; a cut one is held for no
+        // more than the longest answer.
         let long = [b"\x1b_G".as_slice(), &[b'a'; 300], b"\x1b\\"].concat();
-        assert_eq!(harness_gets(&[&long]), long, "longer than any answer");
+        assert_eq!(harness_gets(&[&long]), b"");
+        let (head, tail) = long.split_at(290);
+        assert_eq!(harness_gets(&[head, tail]), long, "cut past the longest");
     }
 
     #[test]
