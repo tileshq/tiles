@@ -184,7 +184,7 @@ pub fn choose(
 }
 
 /// What the run needs beyond the terminal.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Run<'a> {
     /// What is started.
     pub launch: &'a Launch,
@@ -529,7 +529,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let Run {
         launch,
         route,
-        motion,
+        ref motion,
         cache,
         frames,
         split,
@@ -588,7 +588,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let own_cell = std::env::var_os("TILES_CELL_PX").is_some();
     let mut cell_window = winsize_cell_px();
     note(run, at, cell);
-    let mut trace = open_trace(motion.session, route, at);
+    let mut trace = open_trace(motion.session, route, at, motion);
     if let (Some(file), Some(why)) = (&mut trace, &recorder.2) {
         let _ = writeln!(
             file,
@@ -1189,7 +1189,7 @@ struct Wires<'a> {
 /// the harness's bytes pass through, cards are drawn over its blocks.
 fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u16, u16)) -> i32 {
     use super::paint::{Painter, TICK};
-    let motion = run.motion;
+    let motion = &run.motion;
     let mut painter = Painter::new(at.0, at.1, run.route, pictures)
         .with_panel(motion.panel)
         .with_session(motion.session);

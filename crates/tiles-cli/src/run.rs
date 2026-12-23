@@ -703,6 +703,8 @@ fn run_composed(
             session: setup.session,
             panel: harness.side_panel(),
             hover: false,
+            terminal: wrap::trace_terminal(&setup.detected),
+            pointer: wrap::trace_pointer(Some("the invisible screen draws no readout")),
         },
         cache: &setup.cache,
         frames: setup.motion.frames(),
@@ -847,8 +849,12 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
                 session: setup.session,
                 panel: args.harness.side_panel(),
                 hover: crate::hover::wanted(args.harness, &detected, &env),
+                terminal: wrap::trace_terminal(&detected),
+                pointer: wrap::trace_pointer(
+                    crate::hover::off_because(args.harness, &detected, &env).as_deref(),
+                ),
             };
-            wrap::run(session, &plan.launch, detected.route, motion, &cache)
+            wrap::run(session, &plan.launch, detected.route, &motion, &cache)
                 .map_err(|e| e.to_string())
         }
         // Keys typed while the terminal answered reach the harness first
