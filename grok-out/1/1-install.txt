@@ -1,0 +1,6 @@
+Tiles install
+  Archive    (from TILES_ARCHIVE)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /Users/lume/b17/home/.local/bin/tiles, tiles 0.3.2 (chart schema 1))
+Next: run tiles setup, which sets Tiles up for every harness it finds after one question.

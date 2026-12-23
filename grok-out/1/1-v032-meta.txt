@@ -1,0 +1,28 @@
+=== job1 step3 after v0.3.2 install 2026-12-23T11:25:23Z ===
+--- tiles --version ---
+tiles 0.3.2 (chart schema 1)
+--- command -v -a tiles ---
+tiles is /Users/lume/b17/home/.local/bin/tiles
+count: 1
+--- file ---
+/Users/lume/b17/home/.local/bin/tiles: Mach-O 64-bit executable arm64
+--- shasum ---
+ab707fc62187ba017f56f394cb8ad4877b4191a5bf55377221b9a33710de96c2  /Users/lume/b17/home/.local/bin/tiles
+--- size ---
+21750624
+--- ls scratch bin ---
+total 42488
+drwxr-xr-x  3 lume  staff        96 Dec 23 03:25 .
+drwxr-xr-x  3 lume  staff        96 Dec 23 03:22 ..
+-rwxr-xr-x  1 lume  staff  21750624 Dec 23 03:25 tiles
+--- xattr ---
+--- codesign ---
+Executable=/Users/lume/b17/home/.local/bin/tiles
+Identifier=tiles-e7b91baeb56f0e43
+Format=Mach-O thin (arm64)
+CodeDirectory v=20400 size=168760 flags=0x20002(adhoc,linker-signed) hashes=5270+0 location=embedded
+Signature=adhoc
+Info.plist=not bound
+TeamIdentifier=not set
+Sealed Resources=none
+Internal requirements=none

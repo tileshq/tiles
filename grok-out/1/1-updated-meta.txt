@@ -1,0 +1,27 @@
+--- tiles --version ---
+tiles 0.3.3 (chart schema 1)
+--- type -a tiles ---
+tiles is /Users/lume/b17/home/.local/bin/tiles
+--- file ---
+/Users/lume/b17/home/.local/bin/tiles: Mach-O 64-bit executable arm64
+--- shasum ---
+3f563d1b46a5e6e702eaf423bcde2d8ba30291eca835dd8a8d492ad411ba4323  /Users/lume/b17/home/.local/bin/tiles
+--- size ---
+22102256
+--- ls ---
+total 43176
+drwxr-xr-x  3 lume  staff        96 Dec 23 03:28 .
+drwxr-xr-x  3 lume  staff        96 Dec 23 03:22 ..
+-rwxr-xr-x  1 lume  staff  22102256 Dec 23 03:28 tiles
+--- xattr ---
+--- codesign ---
+Executable=/Users/lume/b17/home/.local/bin/tiles
+Identifier=tiles-6ab23c0b13a2baaa
+Format=Mach-O thin (arm64)
+CodeDirectory v=20400 size=171480 flags=0x20002(adhoc,linker-signed) hashes=5355+0 location=embedded
+Signature=adhoc
+Info.plist=not bound
+TeamIdentifier=not set
+Sealed Resources=none
+Internal requirements=none
+update_exit=0

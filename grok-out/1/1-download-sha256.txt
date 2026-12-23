@@ -1,0 +1,5 @@
+=== v0.3.2 download sha256 2026-12-23T11:25:13Z ===
+da9e538f2da5f211ff5c598b19f54840f59643f1941a42500b024b56494b9f0f  /Users/lume/b17/home/dl/v0.3.2/install.sh
+cd561219f7035ed92511e08de4428d3fc58de5f86913090c1ae675ad383d8cf7  /Users/lume/b17/home/dl/v0.3.2/tiles-v0.3.2-aarch64-apple-darwin.tar.gz
+c7b7fa890baaefb674bd981a01ed487068ebae1738a17770eefcf5428078d87e  /Users/lume/b17/home/dl/v0.3.2/SHA256SUMS
+9b2e8408db8a2f52dd30f2afd4f81dee194efed66ee16138fe4d9d82aed3e312  /Users/lume/b17/home/dl/v0.3.2/SHA256SUMS.sig

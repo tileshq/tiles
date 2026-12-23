@@ -1,0 +1,18 @@
+=== first plain tiles update (scratch PATH, no gh) ===
+
+tiles: gh is not on PATH, so tiles update cannot download the release itself. Download it by hand:
+  1. open https://github.com/tileshq/tiles/releases/latest in a browser signed in to GitHub as an account that can read tileshq/tiles
+  2. download tiles-<tag>-aarch64-apple-darwin.tar.gz, SHA256SUMS and SHA256SUMS.sig
+  3. run TILES_ARCHIVE=~/Downloads/tiles-<tag>-aarch64-apple-darwin.tar.gz TILES_SUMS=~/Downloads/SHA256SUMS tiles update
+     with <tag> the release's tag, such as v0.1.5
+tiles update checks SHA256SUMS.sig against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds. Or install gh, run gh auth login, then tiles update
+real 0.00
+user 0.00
+sys 0.00
+
+=== by-hand TILES_ARCHIVE tiles update (v0.3.2 printed this fallback; no gh, no sign-in) ===
+updated tiles from 0.3.2 to 0.3.3 at /Users/lume/b17/home/.local/bin/tiles
+=== time ===
+real 3.73
+user 0.05
+sys 0.05

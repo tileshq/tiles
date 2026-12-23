@@ -1,0 +1,35 @@
+job: 1
+branch: scratch/grok-b17-1
+verdict: PASS
+binary: published v0.3.3 (updated from published v0.3.2)
+weekly_usage_pct: N/A (checked by parent: 1.9% pre-launch)
+
+install: signature checked out ("Signature (matches the release key)"); tiles 0.3.2 installed
+install_wall_s: 0.44
+plain_tiles_update: FAIL on scratch PATH (gh is not on PATH; scratch PATH excludes /opt/homebrew/bin; no gh auth login)
+plain_tiles_update_wall_s: 0.00
+plain_tiles_update_output: |
+  tiles: gh is not on PATH, so tiles update cannot download the release itself. Download it by hand:
+    1. open https://github.com/tileshq/tiles/releases/latest in a browser signed in to GitHub as an account that can read tileshq/tiles
+    2. download tiles-<tag>-aarch64-apple-darwin.tar.gz, SHA256SUMS and SHA256SUMS.sig
+    3. run TILES_ARCHIVE=~/Downloads/tiles-<tag>-aarch64-apple-darwin.tar.gz TILES_SUMS=~/Downloads/SHA256SUMS tiles update
+byhand_tiles_update: TILES_ARCHIVE + TILES_SUMS (v0.3.2 printed fallback; no sign-in)
+update_wall_s: 3.73
+update_output: updated tiles from 0.3.2 to 0.3.3 at /Users/lume/b17/home/.local/bin/tiles
+version_after: tiles 0.3.3 (chart schema 1)
+file: Mach-O 64-bit executable arm64
+tiles_on_scratch_path: exactly one, /Users/lume/b17/home/.local/bin/tiles
+sha256_v032: ab707fc62187ba017f56f394cb8ad4877b4191a5bf55377221b9a33710de96c2
+sha256_v033: 3f563d1b46a5e6e702eaf423bcde2d8ba30291eca835dd8a8d492ad411ba4323
+size_before_bytes: 21750624
+size_after_bytes: 22102256
+tiles_check_exit: 0
+cache_clear_asked: 0
+gatekeeper_or_damaged_on_tiles: none
+sign_in_keychain_permission: none
+render_route: n/a (plain shell; later Terminal.app check named apple-terminal, route text)
+
+stills:
+  /Users/lume/b17/out/1-v032.png
+  /Users/lume/b17/out/1-updated.png
+  /Users/lume/b17/out/1-check.png

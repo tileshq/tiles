@@ -1,0 +1,19 @@
+tiles 0.3.3 (chart schema 1)
+terminal: unknown, route text (nothing identified it)
+  answers: not asked (stdin and stdout are not terminals)
+  cell size: not reported; cards use 16x32 device px
+  scale: 2 device px a CSS px, as the terminal proves none
+  pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       not found on PATH
+  opencode /Users/lume/.opencode/bin/opencode  2.6.7 (tested with 2.0.32)  Tiles not installed; tiles run opencode loads it per session
+           OpenCode 2.6.7, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; tested with 2.0.32
+  claude   not found on PATH
+  codex    not found on PATH
+  shell: Tiles is not in zsh yet, so a coding tool typed there starts without it; run tiles setup
+cards: /Users/lume/b17/home/Library/Caches/tiles/cards, 0 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: on (TILES_UPDATE_CHECK unset; off, 0, false or no turns it off), last run 0 min ago, latest release of tileshq/tiles seen v0.3.3
+network: only the daily update check (api.github.com)
