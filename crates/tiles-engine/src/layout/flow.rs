@@ -666,8 +666,9 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
 
     // Labels: a stage's blocks spread apart in node order, each level with
     // its node where that keeps it clear of every named flow and otherwise
-    // at the nearest place above or below that does, so no label ever
-    // covers the flow the title names. A line that still crosses a named
+    // at the nearest place above or below that does while its count stays
+    // level with its own bar, so no label ever covers the flow the title
+    // names or sits beside another node. A line that still crosses a named
     // flow, or misses its room, is left to the node's hover.
     let name_dy = line / 2.0 + (MIDDLE * ls.size).round();
     let value_dy = line * 1.5 + (MIDDLE * vs.size).round();
@@ -714,8 +715,11 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             (name.is_empty() || clear(&line_rect(*nw, top + name_dy, ls)))
                 && (value.is_empty() || clear(&line_rect(*vw, top + value_dy, vs)))
         };
-        // The clear top nearest `want` between `a` and `b`, if any.
+        // The clear top nearest `want` between `a` and `b` where the
+        // block's count still overlaps its own node's height, if any.
         let nearest = |j: usize, want: f32, a: f32, b: f32| -> Option<f32> {
+            let n = st[j];
+            let (a, b) = (a.max(y0[n] - block), b.min(y1[n] - line));
             if a > b {
                 return None;
             }

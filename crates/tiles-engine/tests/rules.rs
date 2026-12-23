@@ -14691,6 +14691,51 @@ fn four_stage_flow() -> serde_json::Value {
     intent("flow", &fields, &rows)
 }
 
+/// Each node count written beside a bar, with the node it belongs to: the
+/// bar of that count just beside it. A count sits level with its own bar,
+/// within half its height, never beside another node's.
+fn counts_beside_own_bars(e: &Engine, s: &Scene, case: &str) -> Vec<(String, skia_safe::Rect)> {
+    let bars: Vec<(String, String, skia_safe::Rect)> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .filter_map(|m| {
+            let head = m.tip.as_deref()?.lines().next()?;
+            let (name, count) = head.rsplit_once(": ")?;
+            Some((name.to_string(), count.to_string(), rect(m)))
+        })
+        .collect();
+    s.part(Part::Value)
+        .filter_map(|i| match &i.shape {
+            Shape::Text { text, anchor, .. } if *anchor != Anchor::Middle => {
+                Some((text.clone(), *anchor, text_box(e, i)))
+            }
+            _ => None,
+        })
+        .map(|(text, anchor, b)| {
+            let count = text.split(" · ").next().unwrap_or_default();
+            let beside = |bar: &skia_safe::Rect| {
+                let d = if anchor == Anchor::End {
+                    bar.left - b.right
+                } else {
+                    b.left - bar.right
+                };
+                (0.0..20.0).contains(&d)
+            };
+            let off = |bar: &skia_safe::Rect| (b.top - bar.bottom).max(bar.top - b.bottom);
+            let (name, _, bar) = bars
+                .iter()
+                .filter(|(_, c, bar)| c == count && beside(bar))
+                .min_by(|x, y| off(&x.2).total_cmp(&off(&y.2)))
+                .unwrap_or_else(|| panic!("M25 {case}: {text:?} beside no bar of its count"));
+            assert!(
+                off(bar) < b.height() / 2.0,
+                "M25 {case}: {text:?} at {b:?} is not level with its own bar {name:?} at {bar:?}"
+            );
+            (name.clone(), b)
+        })
+        .collect()
+}
+
 #[test]
 #[allow(clippy::too_many_lines)] // One rule's parts, checked in turn.
 fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
@@ -14706,7 +14751,16 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
     let mut first = fixture("flow");
     first["title"] = "310 of 1,240 CI runs failed first, a quarter of them".into();
     first["highlight"] = serde_json::json!(["failed first"]);
-    for v in [fixture("flow"), worst, one, four_stage_flow(), first] {
+    // Two sources into one node, the named flow the whole of the first.
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let rows: Vec<serde_json::Value> = [("Ads", "Signup", 500.0), ("Organic", "Signup", 750.0)]
+        .iter()
+        .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+        .collect();
+    let mut ads = intent("flow", &fields, &rows);
+    ads["title"] = "500 of 1,250 signups came from Ads".into();
+    ads["highlight"] = serde_json::json!(["Ads", "Signup"]);
+    for v in [fixture("flow"), worst, one, four_stage_flow(), first, ads] {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         for width in [
             tiles_engine::MIN_WIDTH,
@@ -14730,6 +14784,7 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
                 )
                 .unwrap();
             let (nodes, _) = flow_parts(&s);
+            counts_beside_own_bars(&e, &s, &format!("{width} px"));
             let lines: Vec<&Item> = s
                 .items
                 .iter()
@@ -14825,6 +14880,23 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
             );
         }
     }
+}
+
+#[test]
+fn a_flow_sent_no_subtitle_names_its_columns_unless_they_are_from_and_to() {
+    // Columns named `from` and `to` say nothing a flow does not: the line
+    // reads "runs by stage", never "runs from from to to". Other names are
+    // the line, as every form's default subtitle writes them.
+    let mut v = fixture("flow");
+    v.as_object_mut().unwrap().remove("subtitle");
+    let s = scene_of(&v).unwrap();
+    assert_eq!(texts(&s, Part::Subtitle), ["runs by stage"]);
+    let fields = serde_json::json!({"x": "From", "to": "TO", "y": "runs"});
+    let rows = [serde_json::json!({"From": "A", "TO": "B", "runs": 3})];
+    let s = scene_of(&intent("flow", &fields, &rows)).unwrap();
+    assert_eq!(texts(&s, Part::Subtitle), ["runs by stage"]);
+    let s = scene_of(&four_stage_flow()).unwrap();
+    assert_eq!(texts(&s, Part::Subtitle), ["n from a to b"]);
 }
 
 #[test]
@@ -15037,28 +15109,32 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                     i.text()
                 );
             }
-            if let Some(bar) = through_bar {
-                let beside: Vec<_> = lines
-                    .iter()
-                    .map(|i| text_box(&e, i))
-                    .filter(|b| (b.center_y() - bar.center_y()).abs() < 40.0)
-                    .filter(|b| {
-                        (b.left - bar.right).abs() < 20.0 || (b.right - bar.left).abs() < 20.0
-                    })
-                    .collect();
+            let counts = counts_beside_own_bars(&e, &s, &format!("{case} at {width} px"));
+            if let (Some(t), Some(bar)) = (through, through_bar) {
                 assert!(
-                    beside.iter().all(|b| b.left >= bar.right),
+                    counts
+                        .iter()
+                        .filter(|(n, _)| n == *t)
+                        .all(|(_, b)| b.left >= bar.right),
                     "M25 {case}: the stage both named flows pass writes right of its bars at {width} px"
                 );
             }
+            // From 800 px each node writes its count and share, but for a
+            // stage named flows enter and leave across its whole height,
+            // whose label has no clear place level with it and is left to
+            // its hover.
             if width >= 800.0 {
                 let values: Vec<&str> = lines
                     .iter()
                     .filter(|i| i.part == Part::Value)
                     .filter_map(|i| i.text())
                     .collect();
+                let written: Vec<&str> = counts.iter().map(|(n, _)| n.as_str()).collect();
                 assert!(
-                    values.len() == nodes.len() && values.iter().all(|t| t.contains(" · ")),
+                    nodes
+                        .iter()
+                        .all(|(n, _)| *through == Some(n.as_str()) || written.contains(&n.as_str()))
+                        && values.iter().all(|t| t.contains(" · ")),
                     "M25 {case}: each node's count and share at {width} px: {values:?}"
                 );
             }
