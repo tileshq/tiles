@@ -46,10 +46,6 @@ const MIN_RUN: f32 = 24.0;
 /// Steps a ribbon's edge is sampled at, to test text against it.
 const SAMPLES: usize = 48;
 
-/// The step a label block moves by, up or down, to find a place clear of
-/// the named flow.
-const STEP: f32 = 2.0;
-
 /// One node: a name in one stage, with the count through it.
 #[derive(Debug, Clone)]
 struct Node {
@@ -664,12 +660,13 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         );
     }
 
-    // Labels: a stage's blocks spread apart in node order, each level with
-    // its node where that keeps it clear of every named flow and otherwise
-    // at the nearest place above or below that does while its count stays
-    // level with its own bar, so no label ever covers the flow the title
-    // names or sits beside another node. A line that still crosses a named
-    // flow, or misses its room, is left to the node's hover.
+    // Labels: each node's block level with its node, a stage's blocks
+    // spread apart in node order. A block that level with its node would
+    // cross a named flow is left to the node's hover and holds no place in
+    // the spread; a block the spread pushes off its own node, or onto a
+    // named flow, is left to the hover too. Labels never move to dodge the
+    // named flow, so none covers it or sits beside another node. A line
+    // that misses its room is left to the hover as well.
     let name_dy = line / 2.0 + (MIDDLE * ls.size).round();
     let value_dy = line * 1.5 + (MIDDLE * vs.size).round();
     let clear = |r: &Rect| {
@@ -677,7 +674,6 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             .iter()
             .any(|(_, b)| b.crosses(&r.with_outset((1.0, 1.0))))
     };
-    let (lo, hi) = (c.top, bottom + PAD - block);
     let mut boxes: Vec<Rect> = Vec::new();
     for (s, st) in stages.iter().enumerate() {
         let (x, anchor) = if on_right[s] {
@@ -715,65 +711,36 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             (name.is_empty() || clear(&line_rect(*nw, top + name_dy, ls)))
                 && (value.is_empty() || clear(&line_rect(*vw, top + value_dy, vs)))
         };
-        // The tops at which a block's count overlaps its own node's height.
-        let level = |j: usize| (y0[st[j]] - block, y1[st[j]] - line);
-        // The clear top nearest `want` between `a` and `b` where the
-        // block's count still overlaps its own node's height, if any.
-        let nearest = |j: usize, want: f32, a: f32, b: f32| -> Option<f32> {
-            let (a, b) = (a.max(level(j).0), b.min(level(j).1));
-            if a > b {
-                return None;
-            }
-            let want = want.clamp(a, b);
-            if block_clear(j, want) {
-                return Some(want);
-            }
-            let mut d = STEP;
-            while want - d >= a || want + d <= b {
-                for t in [want - d, want + d] {
-                    if (a..=b).contains(&t) && block_clear(j, t) {
-                        return Some(t);
-                    }
-                }
-                d += STEP;
-            }
-            None
+        // Whether a block at `top` has its count overlap its own node's
+        // height and crosses no named flow.
+        let written = |j: usize, top: f32| {
+            let n = st[j];
+            (y0[n] - block..=y1[n] - line).contains(&top) && block_clear(j, top)
         };
-        let centres: Vec<f32> = st
+        let level: Vec<f32> = st
             .iter()
-            .enumerate()
-            .map(|(j, &n)| {
-                let want = f32::midpoint(y0[n], y1[n]) - block / 2.0;
-                nearest(j, want, lo, hi).unwrap_or(want) + block / 2.0
-            })
+            .map(|&n| f32::midpoint(y0[n], y1[n]) - block / 2.0)
             .collect();
-        let mut tops = spread(&centres, block, LABEL_GAP, c.top, bottom + PAD);
-        // Spreading can push a block back onto a named flow, or off its own
-        // node: it then takes the nearest clear place level with its node
-        // that its neighbours leave it, and a block pushed off its node
-        // that finds none is left to the node's hover.
-        let mut hover = vec![false; tops.len()];
-        for j in 0..tops.len() {
-            let (a, b) = level(j);
-            let beside = (a..=b).contains(&tops[j]);
-            if beside && block_clear(j, tops[j]) {
-                continue;
-            }
-            let a = j.checked_sub(1).map_or(lo, |p| tops[p] + block + LABEL_GAP);
-            let b = tops.get(j + 1).map_or(hi, |t| t - block - LABEL_GAP);
-            match nearest(j, tops[j], a, b) {
-                Some(t) => tops[j] = t,
-                None => hover[j] = !beside,
-            }
+        let kept: Vec<usize> = (0..st.len()).filter(|&j| written(j, level[j])).collect();
+        let centres: Vec<f32> = kept.iter().map(|&j| level[j] + block / 2.0).collect();
+        let mut tops: Vec<Option<f32>> = vec![None; st.len()];
+        for (&j, top) in kept
+            .iter()
+            .zip(spread(&centres, block, LABEL_GAP, c.top, bottom + PAD))
+        {
+            tops[j] = written(j, top).then_some(top);
         }
         for (j, &n) in st.iter().enumerate() {
+            let Some(top) = tops[j] else {
+                continue;
+            };
             let hl = c.is_highlight(&g.nodes[n].label);
             let [(name, nw), (value, vw)] = texts[j].clone();
             let lines: [(Line, f32); 2] = [
                 (
                     (
                         name,
-                        tops[j] + name_dy,
+                        top + name_dy,
                         ls,
                         Part::AxisLabel,
                         (Emphasis::Muted, c.pal.muted),
@@ -781,19 +748,13 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                     nw,
                 ),
                 (
-                    (
-                        value,
-                        tops[j] + value_dy,
-                        vs,
-                        Part::Value,
-                        c.value_color(hl),
-                    ),
+                    (value, top + value_dy, vs, Part::Value, c.value_color(hl)),
                     vw,
                 ),
             ];
             for ((text, y, style, part, color), w) in lines {
                 let r = text_rect(w, x, y, style, anchor);
-                if hover[j] || text.is_empty() || !clear(&r) {
+                if text.is_empty() {
                     continue;
                 }
                 boxes.push(r);

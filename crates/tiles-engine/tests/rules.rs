@@ -14736,6 +14736,41 @@ fn counts_beside_own_bars(e: &Engine, s: &Scene, case: &str) -> Vec<(String, ski
         .collect()
 }
 
+/// A node left to its hover: neither its name nor its count is written,
+/// and its bar's hover text still carries its count.
+fn assert_hovered(s: &Scene, name: &str, count: &str, case: &str) {
+    assert!(
+        !s.items.iter().any(|i| {
+            let beside = matches!(
+                i.shape,
+                Shape::Text {
+                    anchor: Anchor::Start | Anchor::End,
+                    ..
+                }
+            );
+            beside
+                && (i.part == Part::AxisLabel && i.text() == Some(name)
+                    || i.part == Part::Value
+                        && i.text()
+                            .is_some_and(|t| t.split(" · ").next() == Some(count)))
+        }),
+        "M25 {case}: {name} writes no label"
+    );
+    let tip = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .find_map(|m| {
+            m.tip
+                .as_deref()
+                .filter(|t| t.starts_with(&format!("{name}: ")))
+        })
+        .unwrap_or_else(|| panic!("M25 {case}: no bar for {name}"));
+    assert!(
+        tip.starts_with(&format!("{name}: {count}\n")),
+        "M25 {case}: {name}'s hover carries its count: {tip:?}"
+    );
+}
+
 #[test]
 #[allow(clippy::too_many_lines)] // One rule's parts, checked in turn.
 fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
@@ -14763,24 +14798,35 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
     // A big node whose named flow covers most of it, over a node of
     // almost nothing: the first's block moves down, the next one's must
     // not be pushed off its own bar.
-    let pushed: Vec<serde_json::Value> = [875.0, 880.0, 885.0]
+    let most_of_a = |rows: &[(&str, &str, f64)]| {
+        let rows: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+            .collect();
+        let mut v = intent("flow", &fields, &rows);
+        v["title"] = "Most of A went to P".into();
+        v["highlight"] = serde_json::json!(["A", "P"]);
+        v
+    };
+    let mut pushed: Vec<serde_json::Value> = [875.0, 880.0, 885.0]
         .iter()
         .map(|&p| {
-            let rows: Vec<serde_json::Value> = [
+            most_of_a(&[
                 ("A", "P", p),
                 ("A", "Q", 120.0),
                 ("B", "Q", 5.0),
                 ("C", "R", 500.0),
-            ]
-            .iter()
-            .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
-            .collect();
-            let mut v = intent("flow", &fields, &rows);
-            v["title"] = "Most of A went to P".into();
-            v["highlight"] = serde_json::json!(["A", "P"]);
-            v
+            ])
         })
         .collect();
+    let abcd = most_of_a(&[
+        ("A", "P", 880.0),
+        ("A", "Q", 120.0),
+        ("B", "Q", 5.0),
+        ("C", "Q", 5.0),
+        ("D", "R", 500.0),
+    ]);
+    pushed.push(abcd.clone());
     for v in [fixture("flow"), worst, one, four_stage_flow(), first, ads]
         .into_iter()
         .chain(pushed)
@@ -14807,7 +14853,7 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
                     },
                 )
                 .unwrap();
-            let (nodes, _) = flow_parts(&s);
+            let (nodes, ribbons) = flow_parts(&s);
             counts_beside_own_bars(&e, &s, &format!("{width} px"));
             let lines: Vec<&Item> = s
                 .items
@@ -14815,6 +14861,23 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
                 .filter(|i| i.text().is_some() && !matches!(i.part, Part::Title | Part::Subtitle))
                 .collect();
             let boxes: Vec<skia_safe::Rect> = lines.iter().map(|i| text_box(&e, i)).collect();
+            for (i, b) in lines.iter().zip(&boxes) {
+                let beside = matches!(
+                    i.shape,
+                    Shape::Text {
+                        anchor: Anchor::Start | Anchor::End,
+                        ..
+                    }
+                );
+                assert!(
+                    !beside
+                        || !ribbons
+                            .iter()
+                            .any(|r| ACCENT.contains(&r.3.emphasis) && ribbon_crosses(r, b)),
+                    "M25: {:?} covers the named flow on a {width} px card",
+                    i.text()
+                );
+            }
             assert!(
                 !s.items.iter().any(|i| i.part == Part::Knockout),
                 "M25: a patch is cut into a ribbon on a {width} px card"
@@ -14843,6 +14906,21 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
             }
         }
     }
+    // A, whose named flow runs through the middle of its bar, is left to
+    // its hover and pushes nothing: B and C, each a sliver under it, write
+    // their counts level with their own bars.
+    let s = scene_of(&abcd).unwrap();
+    let written: Vec<String> = counts_beside_own_bars(&e, &s, "A/B/C/D")
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    for n in ["B", "C", "D"] {
+        assert!(
+            written.iter().any(|w| w == n),
+            "M25: {n}'s count is written: {written:?}"
+        );
+    }
+    assert_hovered(&s, "A", "1,000", "A/B/C/D");
     let v: serde_json::Value =
         serde_json::from_str(include_str!("intents/worst-case/flow-worst.json")).unwrap();
     let s = scene_of(&v).unwrap();
@@ -14991,6 +15069,15 @@ fn ribbon_crosses(ribbon: &Ribbon<'_>, r: &skia_safe::Rect) -> bool {
     })
 }
 
+/// A named-flow case: its name, intent, the middle stage named flows pass
+/// through, and the node left to its hover with its count.
+type Case<'a> = (
+    &'a str,
+    serde_json::Value,
+    Option<&'a str>,
+    Option<(&'a str, &'a str)>,
+);
+
 #[test]
 #[allow(clippy::too_many_lines)] // One table of cases, checked in turn.
 fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
@@ -15024,18 +15111,26 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
     let mut two = intent("flow", &fields, &rows);
     two["title"] = "1,140 of 4,140 Visitors Started a trial".into();
     two["highlight"] = serde_json::json!(["Visitors", "Started a trial"]);
-    // (case, intent, a middle stage the named flow passes through)
-    let cases: Vec<(&str, serde_json::Value, Option<&str>)> = vec![
+    // (case, intent, a middle stage the named flow passes through, a node
+    // whose label level with it crosses a named flow, with its count)
+    let cases: Vec<Case<'_>> = vec![
         (
             "three stages, named flow leaves the middle",
             fixture("flow"),
             None,
+            None,
         ),
-        ("three stages, named flow enters the middle", enters, None),
+        (
+            "three stages, named flow enters the middle",
+            enters,
+            None,
+            None,
+        ),
         (
             "two stages, named flow through the middle of the first node",
             two,
             None,
+            Some(("Visitors", "4,140")),
         ),
         (
             "four stages, named flow enters the first middle",
@@ -15043,6 +15138,7 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                 "4.57M website visitors signed up for a trial",
                 &["Website visitors", "Signed up for a trial"],
             ),
+            None,
             None,
         ),
         (
@@ -15056,6 +15152,7 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                 ],
             ),
             Some("Signed up for a trial"),
+            Some(("Signed up for a trial", "4.57M")),
         ),
         (
             "four stages, named flow from one middle to the next",
@@ -15063,6 +15160,7 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                 "3.46M who signed up for a trial activated a workspace",
                 &["Signed up for a trial", "Activated a workspace"],
             ),
+            None,
             None,
         ),
         (
@@ -15076,9 +15174,23 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                 ],
             ),
             Some("Activated a workspace"),
+            Some(("Activated a workspace", "3.46M")),
+        ),
+        (
+            "four stages, named flow through the first middle and out of its foot",
+            four(
+                "1.11M website visitors signed up for a trial and never came back",
+                &[
+                    "Website visitors",
+                    "Signed up for a trial",
+                    "Never came back",
+                ],
+            ),
+            Some("Signed up for a trial"),
+            None,
         ),
     ];
-    for (case, v, through) in &cases {
+    for (case, v, through, hovered) in &cases {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         for width in [
             tiles_engine::MIN_WIDTH,
@@ -15143,11 +15255,9 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                     "M25 {case}: the stage both named flows pass writes right of its bars at {width} px"
                 );
             }
-            // From 800 px each node writes its count and share, but for the
-            // first middle stage the named flow enters and leaves across its
-            // whole height, whose label has no clear place level with it
-            // and is left to its hover.
-            let hidden = case.ends_with("through the first middle");
+            // From 800 px each node writes its count and share, but for one
+            // whose label, level with it, would cross a named flow: that one
+            // is left to its hover.
             if width >= 800.0 {
                 let values: Vec<&str> = lines
                     .iter()
@@ -15157,10 +15267,13 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                 let written: Vec<&str> = counts.iter().map(|(n, _)| n.as_str()).collect();
                 assert!(
                     nodes.iter().all(|(n, _)| {
-                        hidden && *through == Some(n.as_str()) || written.contains(&n.as_str())
+                        hovered.is_some_and(|h| h.0 == n) || written.contains(&n.as_str())
                     }) && values.iter().all(|t| t.contains(" · ")),
                     "M25 {case}: each node's count and share at {width} px: {values:?}"
                 );
+                if let Some((name, count)) = hovered {
+                    assert_hovered(&s, name, count, &format!("{case} at {width} px"));
+                }
             }
         }
     }
