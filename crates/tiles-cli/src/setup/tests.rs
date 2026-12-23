@@ -952,7 +952,6 @@ fn a_launcher_reads_nothing_to_install_and_is_set_up() {
 struct Store {
     url: Option<&'static str>,
     key: bool,
-    model: Option<&'static str>,
     read: RefCell<Vec<String>>,
 }
 
@@ -962,7 +961,6 @@ impl SecretStore for Store {
         Ok(match account {
             "url" => self.url.map(str::to_string),
             "api-key@acme.omniapp.co" if self.key => Some("omni_planted_key_7Yq2".into()),
-            "model-id" => self.model.map(str::to_string),
             _ => None,
         })
     }
@@ -980,79 +978,8 @@ fn store(url: Option<&'static str>, key: bool) -> Store {
     Store {
         url,
         key,
-        model: None,
         read: RefCell::new(Vec::new()),
     }
-}
-
-/// A key or model id that cannot be used names the step that changes what is
-/// read: `TILES_OMNI_API_KEY` and `TILES_OMNI_MODEL_ID` are read before the
-/// Keychain ([`OmniConfig::resolve`]), so `tiles omni set-key`, which writes the
-/// Keychain, cannot fix either, and fixes a key read from the Keychain or
-/// from the Omni CLI's variables, read after it. It writes no model id, so a
-/// bad one in the Keychain's `model-id` item is that item to fix.
-#[test]
-fn a_key_or_model_id_that_cannot_be_used_names_the_step_that_fixes_it() {
-    let next = |source, e| super::omni(&|_| None, &Login::Unreadable(source, e)).next;
-    let set_key = vec!["tiles omni set-key <your Omni URL>".to_string()];
-    let bad_key = ConfigError::BadKey(tiles_omni::KeyProblem::NotVisibleAscii);
-    assert_eq!(
-        next(Source::Environment, bad_key.clone()),
-        vec!["fix or unset TILES_OMNI_API_KEY"]
-    );
-    assert_eq!(next(Source::Keychain, bad_key.clone()), set_key);
-    assert_eq!(next(Source::OmniCli, bad_key), set_key);
-    for source in [Source::Environment, Source::Keychain, Source::OmniCli] {
-        assert_eq!(
-            next(source, ConfigError::BadModelId("TILES_OMNI_MODEL_ID")),
-            vec!["fix or unset TILES_OMNI_MODEL_ID"],
-            "{source:?}"
-        );
-        assert_eq!(
-            next(source, ConfigError::BadModelId("model-id")),
-            vec!["fix or delete the Keychain item tiles.omni/model-id"],
-            "{source:?}"
-        );
-    }
-
-    // With a whole login in the Keychain, as set-key leaves it, either
-    // variable still stops it, and a bad model-id item stops it while the
-    // variable is not set.
-    let keychain = Store {
-        model: Some("not-a-uuid"),
-        ..store(Some("https://acme.omniapp.co"), true)
-    };
-    let read = |vars: &[(&str, &str)]| {
-        let env = |k: &str| {
-            vars.iter()
-                .find(|(name, _)| *name == k)
-                .map(|(_, v)| (*v).to_string())
-        };
-        OmniConfig::read(&env, &|k| env(k).is_some(), &keychain)
-    };
-    let url = ("TILES_OMNI_URL", "https://acme.omniapp.co");
-    assert!(matches!(
-        read(&[url, ("TILES_OMNI_API_KEY", "omni key")]),
-        Login::Unreadable(Source::Environment, ConfigError::BadKey(_))
-    ));
-    assert!(matches!(
-        read(&[("TILES_OMNI_MODEL_ID", "../x")]),
-        Login::Unreadable(
-            Source::Keychain,
-            ConfigError::BadModelId("TILES_OMNI_MODEL_ID")
-        )
-    ));
-    assert!(matches!(
-        read(&[]),
-        Login::Unreadable(Source::Keychain, ConfigError::BadModelId("model-id"))
-    ));
-    assert!(matches!(
-        read(&[(
-            "TILES_OMNI_MODEL_ID",
-            "4f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01"
-        )]),
-        Login::Found(_)
-    ));
 }
 
 /// ADR-072: with the Omni CLI's login, a Codex set up before it is out of

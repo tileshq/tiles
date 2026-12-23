@@ -980,6 +980,35 @@ mod tests {
         )
         .expect_err("bad model");
         assert_eq!(bad_model, ConfigError::BadModelId(super::ENV_MODEL_ID));
+        assert_eq!(
+            bad_model.to_string(),
+            "TILES_OMNI_MODEL_ID is not a model UUID"
+        );
+    }
+
+    /// The model id is read from `TILES_OMNI_MODEL_ID` first and the Keychain
+    /// account `model-id` second (docs/omni.md), and a bad one names the
+    /// place it was read from, so the fix is made there.
+    #[test]
+    fn a_bad_model_id_names_where_it_was_read() {
+        let store = Fake(HashMap::from([
+            ("url", "https://keychain.omniapp.co"),
+            ("api-key@keychain.omniapp.co", PLANTED),
+            ("model-id", "not-a-uuid"),
+        ]));
+        let from_keychain = OmniConfig::resolve(env(&[]), &store).expect_err("bad model-id");
+        assert_eq!(from_keychain, ConfigError::BadModelId("model-id"));
+        assert_eq!(
+            from_keychain.to_string(),
+            "the Keychain's tiles.omni/model-id is not a model UUID"
+        );
+        let from_env = OmniConfig::resolve(env(&[("TILES_OMNI_MODEL_ID", "../x")]), &store)
+            .expect_err("bad variable");
+        assert_eq!(from_env, ConfigError::BadModelId("TILES_OMNI_MODEL_ID"));
+        let uuid = "4f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01";
+        let set = OmniConfig::resolve(env(&[("TILES_OMNI_MODEL_ID", uuid)]), &store)
+            .expect("the variable is read first");
+        assert_eq!(set.model.as_ref().map(ModelId::as_str), Some(uuid));
     }
 
     #[test]

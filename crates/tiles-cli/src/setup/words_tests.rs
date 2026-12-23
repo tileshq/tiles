@@ -1,7 +1,8 @@
 //! The words Tiles says of an Omni login it cannot use, compared with a
 //! golden text: each error as `tiles doctor` and an Omni call say it, what a
 //! session's server tells the model, and what `tiles setup`, `tiles install`
-//! and `tiles run` say of a login that is there and cannot be used. Reviews
+//! and `tiles run` say of a login that is there and cannot be used, each only
+//! for an error it can meet. Reviews
 //! kept finding these sentences half true or naming a command a user cannot
 //! type as printed; with every one in one file, a change to any of them is a
 //! diff a reviewer reads, and `scripts/check-words.py` lints each line.
@@ -35,9 +36,9 @@ fn bad_url() -> &'static str {
     }
 }
 
-/// Every kind of error, one of each and a key or model id that cannot be
-/// used from two sources, with the source it comes from when a login can be
-/// found with it unreadable (`None` for an error only a write or a missing
+/// Every kind of error, one of each and a model id that cannot be used from
+/// both places it is read, with the source it comes from when a login can be
+/// read with it unreadable (`None` for an error only a write or a missing
 /// setting gives).
 fn cases() -> Vec<(Option<Source>, ConfigError)> {
     let all = vec![
@@ -79,10 +80,6 @@ fn cases() -> Vec<(Option<Source>, ConfigError)> {
         (Some(Source::Keychain), ConfigError::BadUrl(bad_url())),
         (
             Some(Source::Environment),
-            ConfigError::BadKey(KeyProblem::NotVisibleAscii),
-        ),
-        (
-            Some(Source::Keychain),
             ConfigError::BadKey(KeyProblem::NotVisibleAscii),
         ),
         (
@@ -133,6 +130,21 @@ fn env(name: &str) -> Option<String> {
         .then(|| format!("https://{HOST}"))
 }
 
+/// Whether `tiles setup` and `tiles install` can meet `e`: they find the login
+/// without reading its key or model id ([`tiles_omni::OmniConfig::find`]).
+fn found_without_reading(e: &ConfigError) -> bool {
+    match e {
+        ConfigError::BadKey(_) | ConfigError::BadModelId(_) => false,
+        ConfigError::Missing(_)
+        | ConfigError::MixedSources(_)
+        | ConfigError::NoKeyFor(_)
+        | ConfigError::NoUrlForKey
+        | ConfigError::KeychainWrite { .. }
+        | ConfigError::BadUrl(_)
+        | ConfigError::Keychain { .. } => true,
+    }
+}
+
 /// Everything the cases say, as the golden text holds it.
 fn said() -> String {
     let mut out = String::from(
@@ -150,17 +162,22 @@ fn said() -> String {
             continue;
         };
         let found: login::Found = Login::Unreadable(source, e.clone());
-        let row = data_row(&super::omni(&env, &found));
-        let _ = writeln!(out, "setup: {}", row.state);
+        let found = found_without_reading(&e).then_some(found);
+        if let Some(found) = &found {
+            let row = data_row(&super::omni(&env, found));
+            let _ = writeln!(out, "setup: {}", row.state);
+        }
         for harness in Harness::ALL {
             let name = harness.name();
-            let note = login::note(&found, harness, false);
-            if let Some(note) = &note {
-                let _ = writeln!(out, "install {name}: {note}");
-            }
-            let dry_run = login::note(&found, harness, true);
-            if let Some(said) = dry_run.filter(|said| Some(said) != note.as_ref()) {
-                let _ = writeln!(out, "install --dry-run {name}: {said}");
+            if let Some(found) = &found {
+                let note = login::note(found, harness, false);
+                if let Some(note) = &note {
+                    let _ = writeln!(out, "install {name}: {note}");
+                }
+                let dry_run = login::note(found, harness, true);
+                if let Some(said) = dry_run.filter(|said| Some(said) != note.as_ref()) {
+                    let _ = writeln!(out, "install --dry-run {name}: {said}");
+                }
             }
             let session = Login::Unreadable(source, e.clone());
             if let Some(note) = login::run_note(&session, harness, false, &[]) {

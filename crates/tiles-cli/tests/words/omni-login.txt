@@ -136,61 +136,25 @@ run codex: there is an Omni login, but it cannot be used: the Omni URL must star
 ## BadKey(NotVisibleAscii) from Environment
 error: the Omni API key holds spaces, control characters or non-ASCII text
 session: the Omni API key holds spaces, control characters or non-ASCII text
-setup: the Omni API key holds spaces, control characters or non-ASCII text; to finish: fix or unset TILES_OMNI_API_KEY; then tiles setup again
-install pi: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
 run pi: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Pi asks before it fetches from Omni
-install opencode: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
-install --dry-run opencode: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
 run opencode: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
-install claude: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text
 run claude: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
-install codex: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
-install --dry-run codex: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
-run codex: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
-
-## BadKey(NotVisibleAscii) from Keychain
-error: the Omni API key holds spaces, control characters or non-ASCII text
-session: the Omni API key holds spaces, control characters or non-ASCII text
-setup: the Omni API key holds spaces, control characters or non-ASCII text; to finish: tiles omni set-key <your Omni URL>; then tiles setup again
-install pi: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
-run pi: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Pi asks before it fetches from Omni
-install opencode: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
-install --dry-run opencode: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
-run opencode: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
-install claude: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text
-run claude: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
-install codex: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
-install --dry-run codex: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
 run codex: there is an Omni login, but it cannot be used: the Omni API key holds spaces, control characters or non-ASCII text. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
 
 ## BadModelId("TILES_OMNI_MODEL_ID") from Environment
 error: TILES_OMNI_MODEL_ID is not a model UUID
 session: TILES_OMNI_MODEL_ID is not a model UUID
-setup: TILES_OMNI_MODEL_ID is not a model UUID; to finish: fix or unset TILES_OMNI_MODEL_ID; then tiles setup again
-install pi: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
 run pi: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Pi asks before it fetches from Omni
-install opencode: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
-install --dry-run opencode: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
 run opencode: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
-install claude: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID
 run claude: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
-install codex: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
-install --dry-run codex: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
 run codex: there is an Omni login, but it cannot be used: TILES_OMNI_MODEL_ID is not a model UUID. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
 
 ## BadModelId("model-id") from Keychain
 error: the Keychain's tiles.omni/model-id is not a model UUID
 session: the Keychain's tiles.omni/model-id is not a model UUID
-setup: the Keychain's tiles.omni/model-id is not a model UUID; to finish: fix or delete the Keychain item tiles.omni/model-id; then tiles setup again
-install pi: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID. Pi asks before it fetches from Omni; run tiles install pi again once tiles doctor shows the login you want, or none
 run pi: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID. Pi asks before it fetches from Omni
-install opencode: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
-install --dry-run opencode: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID. Tiles' tools in opencode would ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none
 run opencode: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID. Tiles' tools in opencode ask before each call; start it again once tiles doctor shows the login you want, or none
-install claude: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID
 run claude: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID. Tiles' tools in claude ask before each call; start it again once tiles doctor shows the login you want, or none
-install codex: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
-install --dry-run codex: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID. Tiles' tools in codex would ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none
 run codex: there is an Omni login, but it cannot be used: the Keychain's tiles.omni/model-id is not a model UUID. Tiles' tools in codex ask before each call; start it again once tiles doctor shows the login you want, or none
 
 ## Keychain { account: "url", code: Some(-25308) } from Keychain
