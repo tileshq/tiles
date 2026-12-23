@@ -1,0 +1,1 @@
+id=bc6282 stdout_cols_rows=70 x 46 geom=70 x 46 block_lines=46

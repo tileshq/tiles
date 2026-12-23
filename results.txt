@@ -1,0 +1,74 @@
+GROK-B23 job A1
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: N/A
+job wall: 48.8 s (rerun after S1 typed.txt fix; first attempt archived with empty typed.txt)
+
+SHAs run
+- main base e518a8504c5e1bc9c4440e4876816825bc2fef30 -> tiles-e518a850
+- PR 203 abd973beb4c35848acaadded36e60e9fe2df7cde -> tiles-abd973be
+ls-remote at batch start and at A1:
+- refs/heads/main c57c1669dd6c3ce65b07a07a3ed5858b771accd2 (logged only; not built)
+- refs/heads/scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+- refs/pull/203/head abd973beb4c35848acaadded36e60e9fe2df7cde
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Build (plain build, release, --locked, full fetch)
+- tiles-e518a850 wall 281.4 s
+- tiles-abd973be wall 53.5 s
+
+Ghostty
+- version 1.4.0 (matches expected 1.4.0)
+- SUEnableAutomaticChecks=0
+- SUAutomaticallyDownloadUpdates=0
+- SUHasLaunchedBefore=1
+
+Doctor (tiles-abd973be, scratch Ghostty --config-default-files=false, clean env)
+- terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+- cell size: 8x17 device px, from the terminal's cell-size reply
+- scale: 2 device px a CSS px, as the terminal proves none and the displays gave none (mixed scales, or no answer); on a 1x display, set it to 1 with tiles setup --scale 1
+- CELL=8x17
+- Ghostty 100x40 launched as 39 rows by 100 columns (trace)
+
+Card cols x rows (from cards/<id>.json): 70 x 46 for every A1 position and both builds. TILES_COLS=60 TILES_CELL_PX=8x17 TILES_DRAW=block.
+
+prompts_now at job start: no SecurityAgent, Gatekeeper, password, or Automation dialog. A1-start.png taken. Finder frontmost. python3 background-activity notification present; not clicked.
+
+Codex 0.150.0 notice (seen on every exit still):
+Tiles was proved on Codex 0.179.0, and this is 0.150.0; if a card misdraws, run tiles check
+
+typed.txt od -c (all six rows): three newline bytes (`\n \n \n`). No `^[[...R` cursor report.
+
+A1-main-top FAIL
+- trace: drawn in its block at row 0; whole: rows 9 to 46 from screen row 0
+- still: chart fills the 39-row window; "after the block" sits under the visible card; notice and stand-in reply scrolled off
+- exit: [Return 1..3], Codex notice, [tiles exited 0]
+
+A1-main-mid FAIL
+- same placement at row 0; seq 1..15 not intact on screen
+- pictures/A1-main-mid.png saved
+
+A1-main-last FAIL
+- same placement at row 0; seq 1..200 not intact on screen
+
+A1-pr-top FAIL
+- trace: drawn in its block at row 0; whole: rows 9 to 46 from screen row 0
+- still matches main: card covers the window from the top; earlier lines not visible
+- after the block is under the visible card
+- exit notice + [tiles exited 0] under after the block after Returns
+
+A1-pr-mid FAIL
+- same as PR top; seq 1..15 not intact
+- pictures/A1-pr-mid.png saved
+
+A1-pr-last FAIL
+- same as PR top; seq 1..200 not intact
+
+PASS rule for PR (all 3 positions): card covers exact block rows under notice + stand-in reply; after the block right under card; earlier seq lines intact; exit notice + [tiles exited 0] under after the block.
+Result: FAIL on top, mid, and last. PR traces place the 46-row card at screen row 0 on a 39-row Ghostty window, same as main.
+
+Stills: A1-start.png, A1-main-top.png, A1-main-top-exit.png, A1-main-mid.png, A1-main-mid-exit.png, A1-main-last.png, A1-main-last-exit.png, A1-pr-top.png, A1-pr-top-exit.png, A1-pr-mid.png, A1-pr-mid-exit.png, A1-pr-last.png, A1-pr-last-exit.png
+pictures/: A1-main-mid.png, A1-pr-mid.png
+All still descriptions: plain build.
+
+Grok % after job: N/A

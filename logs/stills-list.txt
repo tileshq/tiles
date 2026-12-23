@@ -1,0 +1,13 @@
+A1-start.png
+A1-main-top.png
+A1-main-top-exit.png
+A1-main-mid.png
+A1-main-mid-exit.png
+A1-main-last.png
+A1-main-last-exit.png
+A1-pr-top.png
+A1-pr-top-exit.png
+A1-pr-mid.png
+A1-pr-mid-exit.png
+A1-pr-last.png
+A1-pr-last-exit.png

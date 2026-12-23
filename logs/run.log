@@ -1,0 +1,199 @@
+JOB A1 start Wed Dec 23 09:03:43 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: N/A
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+prompts_now at 17:03:43Z
+frontmost: 520	Finder	com.apple.finder
+still A1-start -> /Users/lume/b23/jobs/A1/stills/A1-start.png (plain build)
+CELL=8x17
+Ghostty version 1.4.0 (expected 1.4.0)
+=== A1-main-top ===
+prompts_now at 17:03:44Z
+frontmost: 520	Finder	com.apple.finder
+started pid 8326
+after_block seen for A1-main-top
+prompts_now at 17:03:48Z
+frontmost: 8326	Ghostty	com.mitchellh.ghostty
+still_front A1-main-top window 133 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A1-main-top-exit window 133 (plain build)
+typed.txt od -c A1-main-top:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-main-top:
+tiles session 18d350c985a00f40 on the kitty-placeholders route, 39 rows by 100 columns
+     13.4 c712e8 whole: rows 9 to 46 from screen row 0
+     13.4 c712e8 drawn in its block at row 0
+     13.4 c712e8 sent settled, 63978 bytes
+     15.8 rows 37 to 37 written back from column 0 over 70 columns
+trace placement lines A1-main-top:
+tiles session 18d350c985a00f40 on the kitty-placeholders route, 39 rows by 100 columns
+     13.4 c712e8 whole: rows 9 to 46 from screen row 0
+     13.4 c712e8 drawn in its block at row 0
+     15.8 rows 37 to 37 written back from column 0 over 70 columns
+   3984.7 rows 35 to 36 written back from column 0 over 70 columns
+   4223.6 rows 33 to 34 written back from column 0 over 70 columns
+   4443.6 rows 31 to 32 written back from column 0 over 70 columns
+stopping pid 8326
+=== A1-main-mid ===
+prompts_now at 17:03:52Z
+frontmost: 520	Finder	com.apple.finder
+started pid 8507
+after_block seen for A1-main-mid
+prompts_now at 17:03:56Z
+frontmost: 8507	Ghostty	com.mitchellh.ghostty
+still_front A1-main-mid window 143 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A1-main-mid-exit window 143 (plain build)
+typed.txt od -c A1-main-mid:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-main-mid:
+tiles session 18d2a7cb66b4b8b8 on the kitty-placeholders route, 39 rows by 100 columns
+      7.7 8b982d whole: rows 9 to 46 from screen row 0
+      7.7 8b982d drawn in its block at row 0
+      7.7 8b982d sent settled, 63978 bytes
+      9.3 rows 37 to 37 written back from column 0 over 70 columns
+trace placement lines A1-main-mid:
+tiles session 18d2a7cb66b4b8b8 on the kitty-placeholders route, 39 rows by 100 columns
+      7.7 8b982d whole: rows 9 to 46 from screen row 0
+      7.7 8b982d drawn in its block at row 0
+      9.3 rows 37 to 37 written back from column 0 over 70 columns
+   4024.2 rows 36 to 36 written back from column 0 over 70 columns
+   4024.9 rows 35 to 35 written back from column 0 over 70 columns
+   4251.0 rows 33 to 34 written back from column 0 over 70 columns
+   4485.0 rows 31 to 32 written back from column 0 over 70 columns
+stopping pid 8507
+=== A1-main-last ===
+prompts_now at 17:04:00Z
+frontmost: 520	Finder	com.apple.finder
+started pid 8691
+after_block seen for A1-main-last
+prompts_now at 17:04:04Z
+frontmost: 8691	Ghostty	com.mitchellh.ghostty
+still_front A1-main-last window 153 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A1-main-last-exit window 153 (plain build)
+typed.txt od -c A1-main-last:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-main-last:
+tiles session 18d1fdcd48e6fb78 on the kitty-placeholders route, 39 rows by 100 columns
+      8.9 bc6282 whole: rows 9 to 46 from screen row 0
+      8.9 bc6282 drawn in its block at row 0
+      8.9 bc6282 sent settled, 63979 bytes
+     10.1 rows 37 to 37 written back from column 0 over 70 columns
+trace placement lines A1-main-last:
+tiles session 18d1fdcd48e6fb78 on the kitty-placeholders route, 39 rows by 100 columns
+      8.9 bc6282 whole: rows 9 to 46 from screen row 0
+      8.9 bc6282 drawn in its block at row 0
+     10.1 rows 37 to 37 written back from column 0 over 70 columns
+   4027.8 rows 35 to 36 written back from column 0 over 70 columns
+   4248.1 rows 33 to 34 written back from column 0 over 70 columns
+   4472.5 rows 31 to 32 written back from column 0 over 70 columns
+stopping pid 8691
+=== A1-pr-top ===
+prompts_now at 17:04:08Z
+frontmost: 520	Finder	com.apple.finder
+started pid 8862
+after_block seen for A1-pr-top
+prompts_now at 17:04:12Z
+frontmost: 8862	Ghostty	com.mitchellh.ghostty
+still_front A1-pr-top window 163 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A1-pr-top-exit window 163 (plain build)
+typed.txt od -c A1-pr-top:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-pr-top:
+tiles session 18d14ccf293e63b8 on the kitty-placeholders route, 39 rows by 100 columns
+      7.9 803f89 whole: rows 9 to 46 from screen row 0
+      7.9 803f89 drawn in its block at row 0
+      7.9 803f89 sent settled, 63979 bytes
+      8.8 rows 37 to 37 written back from column 0 over 70 columns
+trace placement lines A1-pr-top:
+tiles session 18d14ccf293e63b8 on the kitty-placeholders route, 39 rows by 100 columns
+      7.9 803f89 whole: rows 9 to 46 from screen row 0
+      7.9 803f89 drawn in its block at row 0
+      8.8 rows 37 to 37 written back from column 0 over 70 columns
+   3991.9 rows 35 to 36 written back from column 0 over 70 columns
+   4222.8 rows 33 to 34 written back from column 0 over 70 columns
+   4443.9 rows 31 to 32 written back from column 0 over 70 columns
+stopping pid 8862
+=== A1-pr-mid ===
+prompts_now at 17:04:16Z
+frontmost: 520	Finder	com.apple.finder
+started pid 9042
+after_block seen for A1-pr-mid
+prompts_now at 17:04:20Z
+frontmost: 9042	Ghostty	com.mitchellh.ghostty
+still_front A1-pr-mid window 173 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A1-pr-mid-exit window 173 (plain build)
+typed.txt od -c A1-pr-mid:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-pr-mid:
+tiles session 18d09dd10911daa0 on the kitty-placeholders route, 39 rows by 100 columns
+      7.4 02dff8 whole: rows 9 to 46 from screen row 0
+      7.4 02dff8 drawn in its block at row 0
+      7.4 02dff8 sent settled, 63979 bytes
+      8.4 rows 37 to 37 written back from column 0 over 70 columns
+trace placement lines A1-pr-mid:
+tiles session 18d09dd10911daa0 on the kitty-placeholders route, 39 rows by 100 columns
+      7.4 02dff8 whole: rows 9 to 46 from screen row 0
+      7.4 02dff8 drawn in its block at row 0
+      8.4 rows 37 to 37 written back from column 0 over 70 columns
+   4090.7 rows 35 to 36 written back from column 0 over 70 columns
+   4310.0 rows 33 to 34 written back from column 0 over 70 columns
+   4540.1 rows 31 to 32 written back from column 0 over 70 columns
+stopping pid 9042
+=== A1-pr-last ===
+prompts_now at 17:04:24Z
+frontmost: 520	Finder	com.apple.finder
+started pid 9215
+after_block seen for A1-pr-last
+prompts_now at 17:04:28Z
+frontmost: 9215	Ghostty	com.mitchellh.ghostty
+still_front A1-pr-last window 183 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A1-pr-last-exit window 183 (plain build)
+typed.txt od -c A1-pr-last:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-pr-last:
+tiles session 18d7e9d2eb31c9f8 on the kitty-placeholders route, 39 rows by 100 columns
+      8.8 5b890b whole: rows 9 to 46 from screen row 0
+      8.8 5b890b drawn in its block at row 0
+      8.8 5b890b sent settled, 63978 bytes
+      9.9 rows 37 to 37 written back from column 0 over 70 columns
+trace placement lines A1-pr-last:
+tiles session 18d7e9d2eb31c9f8 on the kitty-placeholders route, 39 rows by 100 columns
+      8.8 5b890b whole: rows 9 to 46 from screen row 0
+      8.8 5b890b drawn in its block at row 0
+      9.9 rows 37 to 37 written back from column 0 over 70 columns
+   4045.4 rows 35 to 36 written back from column 0 over 70 columns
+   4274.4 rows 33 to 34 written back from column 0 over 70 columns
+   4495.4 rows 31 to 32 written back from column 0 over 70 columns
+stopping pid 9215
+A1 windows done wall=48.8s
+pushing scratch/grok-b23-A1

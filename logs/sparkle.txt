@@ -1,0 +1,3 @@
+SUEnableAutomaticChecks=0
+SUAutomaticallyDownloadUpdates=0
+SUHasLaunchedBefore=1
