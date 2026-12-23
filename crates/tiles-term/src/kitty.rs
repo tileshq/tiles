@@ -360,6 +360,13 @@ impl CardImages {
         self.ids.insert(card.to_string(), id);
         id
     }
+
+    /// Lets card `card` go from its id: the next [`CardImages::id`] gives it
+    /// a new one, so a picture sent again under it never shows in the
+    /// placeholder cells left under the old.
+    pub fn forget(&mut self, card: &str) {
+        self.ids.remove(card);
+    }
 }
 
 #[cfg(test)]
@@ -569,6 +576,17 @@ mod tests {
         assert_eq!(ids.id("5fab86"), a);
         assert_eq!(CardImages::new(0x1111).id("5fab86"), a, "the same session");
         assert_ne!(CardImages::new(0x1112).id("5fab86"), a, "another session");
+    }
+
+    #[test]
+    fn a_card_let_go_takes_a_new_id() {
+        let mut ids = CardImages::new(0x1111);
+        let (a, b) = (ids.id("5fab86"), ids.id("5fab87"));
+        ids.forget("5fab86");
+        let again = ids.id("5fab86");
+        assert!(![a, b].contains(&again), "{again} is new");
+        assert_eq!(ids.id("5fab86"), again);
+        assert_eq!(ids.id("5fab87"), b, "the other card keeps its id");
     }
 
     #[test]

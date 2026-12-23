@@ -91,7 +91,7 @@ impl Term {
                 let vt100::Color::Rgb(r, g, b) = cell.fgcolor() else {
                     continue;
                 };
-                let image = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
+                let image = (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b);
                 let mut chars = cell.contents().chars();
                 if chars.next() != Some('\u{10EEEE}') || !self.images.contains(&image) {
                     continue;
@@ -118,12 +118,7 @@ impl Term {
             .filter(|(_, cells)| {
                 let at: HashSet<(i32, i32)> = cells
                     .iter()
-                    .map(|&(y, x, r, c)| {
-                        (
-                            i32::from(y) - i32::from(r),
-                            i32::from(x) - i32::from(c),
-                        )
-                    })
+                    .map(|&(y, x, r, c)| (i32::from(y) - i32::from(r), i32::from(x) - i32::from(c)))
                     .collect();
                 at.len() > 1
             })
@@ -177,7 +172,9 @@ fn a_narrowing_past_a_card_leaves_no_strips_of_it_when_the_harness_is_quiet() {
         cells: vt100::Parser::new(10, 40, 0),
         images: term.images.clone(),
     };
-    rewrapped.cells.process(&term.cells.screen().contents_formatted());
+    rewrapped
+        .cells
+        .process(&term.cells.screen().contents_formatted());
     rewrapped.narrow(10, 20);
     assert_eq!(
         rewrapped.in_pieces(),
@@ -204,8 +201,11 @@ fn a_card_cut_by_a_narrowing_comes_back_under_a_new_image_where_its_block_is_wri
     // keeps in its scrollback, which still name the old id, stay empty.
     let (mut p, mut term) = drawn(30);
     let _ = narrow(&mut p, &mut term, 10, 20);
-    let again = [b"\x1b[H\x1b[2J".as_slice(), BLOCK].concat();
-    let out = p.feed(&again);
+    // Its block, as a harness lays it out 20 columns wide: the title,
+    // which no longer fits beside the first token, is left out.
+    let again =
+        b"\x1b[H\x1b[2J[tile:a1b2c3 01/03]\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
+    let out = p.feed(again);
     term.process(&out);
     assert!(
         !contains(&out, format!("i={FIRST_CARD},").as_bytes()),
@@ -217,7 +217,10 @@ fn a_card_cut_by_a_narrowing_comes_back_under_a_new_image_where_its_block_is_wri
     let image = *images[0];
     assert_ne!(image, FIRST_CARD);
     assert!(
-        contains(&out, format!("a=T,f=100,t=d,q=2,U=1,i={image},c=30,r=3").as_bytes()),
+        contains(
+            &out,
+            format!("a=T,f=100,t=d,q=2,U=1,i={image},c=30,r=3").as_bytes()
+        ),
         "the card is sent again under its new id"
     );
     assert_eq!(shown[&image].len(), 20 * 3, "its left 20 columns");
@@ -230,10 +233,21 @@ fn a_narrowing_that_cuts_no_card_keeps_its_picture() {
     // longer than the new width, so the card stays and is not sent again.
     let (mut p, mut term) = drawn(20);
     let out = narrow(&mut p, &mut term, 10, 30);
-    assert!(!contains(&out, b"a=d"), "{:?}", String::from_utf8_lossy(&out));
+    assert!(
+        !contains(&out, b"a=d"),
+        "{:?}",
+        String::from_utf8_lossy(&out)
+    );
     let out = p.feed(b"\x1b[14t");
-    assert!(!contains(&out, b"a=T"), "{:?}", String::from_utf8_lossy(&out));
-    assert!(contains(&out, kitty::placeholder_rows(FIRST_CARD, 20, 3)[0].as_bytes()));
+    assert!(
+        !contains(&out, b"a=T"),
+        "{:?}",
+        String::from_utf8_lossy(&out)
+    );
+    assert!(contains(
+        &out,
+        kitty::placeholder_rows(FIRST_CARD, 20, 3)[0].as_bytes()
+    ));
 }
 
 #[test]
@@ -255,5 +269,9 @@ fn a_card_drawn_only_on_the_alternate_screen_is_left_to_the_harness() {
     p.pictures.cols = 30;
     let _ = p.feed(BLOCK);
     let out = [p.resize(10, 20), p.tick(p.now + Duration::from_millis(100))].concat();
-    assert!(!contains(&out, b"a=d"), "{:?}", String::from_utf8_lossy(&out));
+    assert!(
+        !contains(&out, b"a=d"),
+        "{:?}",
+        String::from_utf8_lossy(&out)
+    );
 }
