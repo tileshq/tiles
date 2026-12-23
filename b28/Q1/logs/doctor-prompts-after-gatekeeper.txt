@@ -1,0 +1,14 @@
+prompts_now at 19:57:10Z
+lib dlg:
+CoreServicesUIAgent: 
+frontmost: Finder
+windows:
+188	Window Server	2147483630	1091,1 29x28	StatusIndicator
+188	Window Server	2147483630	1091,1 29x28	StatusIndicator
+527	Control Center	25	1041,0 31x30	Item-0
+527	Control Center	25	1072,0 42x30	BentoBox-0
+527	Control Center	25	1114,0 166x30	Clock
+188	Window Server	24	0,0 1280x30	Menubar
+575	Notification Center	21	0,0 1280x800	Notification Center
+525	Dock	20	0,0 1280x800	Dock
+432	CoreServicesUIAgent	8	510,136 260x274	

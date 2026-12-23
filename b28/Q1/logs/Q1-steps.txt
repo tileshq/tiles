@@ -1,0 +1,48 @@
+page count start scroll_writes=0
+Down 57 added no kind=scroll; stop
+M=56 lines=39 page_rows=94
+wheel 1 last read: 39331.009 read bytes=3 reports=0
+wheel 2 last read: 39331.009 read bytes=3 reports=0
+wheel 3 last read: 39331.009 read bytes=3 reports=0
+wheel 4 last read: 39331.009 read bytes=3 reports=0
+wheel 5 last read: 39331.009 read bytes=3 reports=0
+End scroll writes before=118 after=118
+Down at foot scroll writes before=118 after=118
+End again scroll writes before=118 after=118
+Q1-5-end vs Q1-5-end2 px_changed=0
+Up at top scroll writes before=120 after=120
+Q1-6-home vs Q1-6-up px_changed=146
+step7 stills=21
+wheel 1 scroll 182->186 last_read=67475.753 read bytes=14 reports=1
+wheel 2 scroll 186->190 last_read=68058.911 read bytes=28 reports=2
+wheel 3 scroll 190->194 last_read=68625.837 read bytes=28 reports=2
+wheel 4 scroll 194->198 last_read=69193.817 read bytes=28 reports=2
+wheel 5 scroll 198->202 last_read=69792.097 read bytes=28 reports=2
+resize ask 20 rows height 376
+804x376 asked=804x376
+given after 20: 804x376 rect 0 30 804 376
+resize ask back 39 rows height 699
+804x698 asked=804x699
+given after back: 804x698 rect 0 30 804 698
+210664.753 begin update=120 kind=resize
+210666.522 draw update=120 kind=resize card=0
+210667.287 draw update=120 kind=resize card=1
+210667.961 draw update=120 kind=resize card=2
+210669.009 draw update=120 kind=resize card=3
+210669.962 draw update=120 kind=resize card=4
+210670.727 draw update=120 kind=resize card=5
+210672.104 draw update=120 kind=resize card=6
+210673.137 draw update=120 kind=resize card=7
+210674.075 draw update=120 kind=resize card=8
+210677.697 write update=120 kind=resize bytes=233670 cards=9
+212232.005 begin update=122 kind=resize
+212234.267 draw update=122 kind=resize card=0
+212234.857 draw update=122 kind=resize card=1
+212235.345 draw update=122 kind=resize card=2
+212236.136 draw update=122 kind=resize card=3
+212236.976 draw update=122 kind=resize card=4
+212237.639 draw update=122 kind=resize card=5
+212238.886 draw update=122 kind=resize card=6
+212239.692 draw update=122 kind=resize card=7
+212240.497 draw update=122 kind=resize card=8
+212242.160 write update=122 kind=resize bytes=233672 cards=9

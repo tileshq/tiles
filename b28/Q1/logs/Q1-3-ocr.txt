@@ -1,0 +1,39 @@
+54.0 10.0 54.0 12.0 Ghostty
+126.0 8.0 24.0 12.0 File
+168.0 8.0 26.0 14.0 Edit
+212.0 8.0 30.0 12.0 View
+262.0 8.0 50.0 14.0 Window
+84.0 42.0 150.0 12.0 /Users/lume/b28/Q1.sh
+30.0 74.0 268.0 20.0 Payments, Q2 2026, on a long page
+330.0 8.0 30.0 14.0 Help
+1050.0 8.0 212.0 16.0 Q 8 Wed 23 Dec 11:58AM
+978.0 60.0 170.0 12.0 Dock Tile Extension Added
+978.0 76.0 260.0 14.0 "Ghostty" added 1 Dock tile extension. You
+978.0 92.0 244.0 14.0 can manage extensions in Login Items &
+978.0 110.0 70.0 12.0 Extensions.
+28.0 132.0 326.0 12.0 Fixture data: eight cards in four rows, taller than one screen
+48.0 178.0 220.0 14.0 Revenue reached €1.30M in Q2
+52.0 210.0 86.0 32.0 1.3M
+52.0 248.0 168.0 12.0 +0.116M (+9.8%) vs Q1 26
+440.0 178.0 156.0 16.0 Orders grew to 18,400
+443.9 209.7 102.2 32.6 18.4K
+444.0 248.0 148.0 14.0 +1.5K (+8.9%) vs Q1 26
+48.0 382.0 224.0 18.0 Active merchants passed 2,900
+50.0 414.0 82.0 34.0 2.9K
+52.0 452.0 166.0 14.0 +0.155K (+5.6%) vs Q1 26
+48.0 586.0 236.0 16.0 Germany leads revenue by region
+440.0 586.0 230.0 16.0 Germany places the most orders
+458.0 620.0 34.0 10.0 6,900
+68.0 634.0 50.0 12.0 Germany
+332.0 634.0 38.0 12.0 2.29M
+80.0 678.0 38.0 12.0 France
+18.0 712.0 258.0 14.0 tiles pane • tall-dashboard.json
+268.0 677.9 38.0 12.1 1.58M
+298.0 712.0 114.0 12.0 click to focus
+520.0 702.0 34.0 12.0 4.300
+514.0 712.0 34.0 14.0 quit
+586.0 712.0 42.0 12.0 reset
+484.0 760.0 26.0 18.0 23
+666.0 712.0 34.0 12.0 sort
+674.0 756.0 32.0 16.0 etv
+738.0 712.0 40.0 12.0 drill

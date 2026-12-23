@@ -1,0 +1,27 @@
+54.0 10.0 52.0 12.0 Ghostty
+126.0 8.0 24.0 12.0 File
+168.0 8.0 26.0 12.0 Edit
+212.0 8.0 30.0 12.0 View
+84.0 40.0 150.0 14.0 /Users/lume/b28/Q1.sh
+262.0 8.0 50.0 12.0 Window
+330.0 8.0 30.0 14.0 Help
+48.0 348.0 254.0 16.0 Card leads payments in four regions
+52.0 376.0 94.0 12.0 • Card • iDEAL
+155.9 375.7 52.1 12.6 • PayPal
+18.0 388.0 82.0 14.0 tiles pane
+102.0 390.0 174.0 14.0 tall-dashboard.json
+296.0 388.0 114.0 14.0 click to focus
+1076.0 8.0 186.0 16.0 8 Wed 23 Dec 12:01PM
+978.0 60.0 170.0 14.0 Dock Tile Extension Added
+976.0 76.0 262.0 14.0 "Ghostty" added 1 Dock tile extension. You
+978.0 92.0 244.0 14.0 can manage extensions in Login Items &
+978.0 110.0 70.0 12.0 Extensions.
+440.0 348.0 214.0 16.0 Spain refunds the most orders
+482.0 390.0 70.0 14.0 qquit
+560.0 390.0 12.0 12.0 r
+584.0 390.0 44.0 12.0 reset
+664.0 390.0 116.0 12.0 sort d drill
+490.0 750.0 16.0 8.0 Wed
+484.0 760.0 26.0 18.0 23
+674.0 756.0 32.0 16.0 etv
+914.0 752.0 16.0 24.0 Q

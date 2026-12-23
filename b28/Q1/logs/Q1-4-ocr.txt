@@ -1,0 +1,20 @@
+=== OCR Q1-4-before heading/card ===
+30.0 74.0 268.0 20.0 Payments, Q2 2026, on a long page
+48.0 178.0 220.0 14.0 Revenue reached €1.30M in Q2
+440.0 178.0 156.0 16.0 Orders grew to 18,400
+48.0 382.0 224.0 18.0 Active merchants passed 2,900
+48.0 586.0 236.0 16.0 Germany leads revenue by region
+440.0 586.0 230.0 16.0 Germany places the most orders
+=== OCR Q1-4-1 heading/card ===
+48.0 228.0 224.0 18.0 Active merchants passed 2,900
+48.0 434.0 236.0 14.0 Germany leads revenue by region
+440.0 434.0 230.0 14.0 Germany places the most orders
+=== OCR Q1-4-2 heading/card ===
+48.0 76.0 224.0 16.0 Active merchants passed 2,900
+48.0 280.0 238.0 16.0 Germany leads revenue by region
+440.0 280.0 230.0 16.0 Germany places the most orders
+=== OCR Q1-4-3 heading/card ===
+48.0 126.0 238.0 16.0 Germany leads revenue by region
+440.0 126.0 230.0 16.0 Germany places the most orders
+=== OCR Q1-4-4 heading/card ===
+=== OCR Q1-4-5 heading/card ===

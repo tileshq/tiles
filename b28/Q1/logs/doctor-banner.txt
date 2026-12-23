@@ -1,0 +1,2 @@
+plain notification banner at doctor-start: App Background Activity / python3 can run in the background. You can manage background activity in Login Items & Extensions. Not a dialog; not clicked.
+plain notification banners after doctor: Ghostty Notifications; App Background Activity python3. Not clicked.

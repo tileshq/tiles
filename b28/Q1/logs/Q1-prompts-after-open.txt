@@ -1,0 +1,12 @@
+prompts_now at 19:58:22Z
+lib dlg:
+frontmost: ghostty
+windows:
+188	Window Server	2147483630	695,376 28x40	Cursor
+527	Control Center	25	1041,0 31x30	Item-0
+527	Control Center	25	1072,0 42x30	BentoBox-0
+527	Control Center	25	1114,0 166x30	Clock
+188	Window Server	24	0,0 1280x30	Menubar
+575	Notification Center	21	0,0 1280x800	Notification Center
+525	Dock	20	0,0 1280x800	Dock
+5735	Ghostty	0	0,30 804x699	/Users/lume/b28/Q1.sh

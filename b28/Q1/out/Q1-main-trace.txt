@@ -1,0 +1,944 @@
+25.659 start terminal=ghostty pixels=yes cell=8x17 scale=1
+25.858 begin update=1 kind=first
+29.005 rss kb=19648
+29.038 cpu ms=30.0
+34.742 draw update=1 kind=first card=0
+35.791 draw update=1 kind=first card=1
+36.449 draw update=1 kind=first card=2
+37.442 draw update=1 kind=first card=3
+38.405 draw update=1 kind=first card=4
+39.287 draw update=1 kind=first card=5
+40.991 draw update=1 kind=first card=6
+42.039 draw update=1 kind=first card=7
+43.071 draw update=1 kind=first card=8
+47.250 write update=1 kind=first bytes=233875 cards=9
+1036.886 rss kb=25872
+1036.933 cpu ms=50.0
+2041.756 rss kb=25872
+2041.822 cpu ms=50.0
+3047.410 rss kb=25872
+3047.455 cpu ms=50.0
+4058.549 rss kb=25872
+4058.739 cpu ms=50.0
+5063.721 rss kb=25872
+5063.764 cpu ms=50.0
+6072.156 rss kb=25856
+6072.220 cpu ms=50.0
+7086.164 rss kb=25856
+7086.287 cpu ms=50.0
+8097.941 rss kb=25856
+8098.012 cpu ms=50.0
+9111.056 rss kb=25856
+9111.140 cpu ms=60.0
+10120.677 rss kb=25856
+10120.753 cpu ms=60.0
+11135.600 rss kb=25856
+11135.785 cpu ms=60.0
+12150.620 rss kb=25856
+12150.755 cpu ms=60.0
+13162.876 rss kb=25856
+13162.935 cpu ms=60.0
+14170.225 rss kb=25856
+14170.265 cpu ms=60.0
+15179.028 rss kb=25856
+15179.102 cpu ms=60.0
+16196.747 rss kb=25856
+16196.791 cpu ms=60.0
+16590.034 read bytes=3 reports=0
+17040.433 read bytes=3 reports=0
+17040.469 begin update=2 kind=scroll
+17040.511 write update=2 kind=scroll bytes=429 cards=0
+17201.551 rss kb=25856
+17201.590 cpu ms=60.0
+17419.071 read bytes=3 reports=0
+17419.113 begin update=3 kind=scroll
+17419.144 write update=3 kind=scroll bytes=429 cards=0
+17804.577 read bytes=3 reports=0
+17804.620 begin update=4 kind=scroll
+17804.652 write update=4 kind=scroll bytes=429 cards=0
+18204.077 read bytes=3 reports=0
+18204.119 begin update=5 kind=scroll
+18204.172 write update=5 kind=scroll bytes=429 cards=0
+18206.922 rss kb=25856
+18206.957 cpu ms=70.0
+18576.987 read bytes=3 reports=0
+18577.042 begin update=6 kind=scroll
+18577.140 write update=6 kind=scroll bytes=391 cards=0
+18980.992 read bytes=3 reports=0
+18981.040 begin update=7 kind=scroll
+18981.075 write update=7 kind=scroll bytes=363 cards=0
+19217.745 rss kb=25856
+19217.826 cpu ms=70.0
+19384.712 read bytes=3 reports=0
+19384.762 begin update=8 kind=scroll
+19384.794 write update=8 kind=scroll bytes=363 cards=0
+19783.280 read bytes=3 reports=0
+19783.363 begin update=9 kind=scroll
+19783.436 write update=9 kind=scroll bytes=363 cards=0
+20184.019 read bytes=3 reports=0
+20184.065 begin update=10 kind=scroll
+20184.222 write update=10 kind=scroll bytes=362 cards=0
+20220.121 rss kb=25856
+20220.162 cpu ms=70.0
+20576.832 read bytes=3 reports=0
+20576.880 begin update=11 kind=scroll
+20576.936 write update=11 kind=scroll bytes=362 cards=0
+20976.318 read bytes=3 reports=0
+20976.361 begin update=12 kind=scroll
+20976.479 write update=12 kind=scroll bytes=364 cards=0
+21234.704 rss kb=25856
+21234.842 cpu ms=70.0
+21381.315 read bytes=3 reports=0
+21381.417 begin update=13 kind=scroll
+21381.588 write update=13 kind=scroll bytes=362 cards=0
+21782.002 read bytes=3 reports=0
+21782.056 begin update=14 kind=scroll
+21782.144 write update=14 kind=scroll bytes=430 cards=0
+22195.570 read bytes=3 reports=0
+22195.610 begin update=15 kind=scroll
+22195.663 write update=15 kind=scroll bytes=430 cards=0
+22237.579 rss kb=25856
+22237.618 cpu ms=70.0
+22576.853 read bytes=3 reports=0
+22576.907 begin update=16 kind=scroll
+22576.967 write update=16 kind=scroll bytes=430 cards=0
+22972.703 read bytes=3 reports=0
+22972.760 begin update=17 kind=scroll
+22972.794 write update=17 kind=scroll bytes=430 cards=0
+23248.381 rss kb=25856
+23248.455 cpu ms=70.0
+23363.631 read bytes=3 reports=0
+23363.690 begin update=18 kind=scroll
+23363.743 write update=18 kind=scroll bytes=351 cards=0
+23760.346 read bytes=3 reports=0
+23760.399 begin update=19 kind=scroll
+23760.519 write update=19 kind=scroll bytes=293 cards=0
+24168.877 read bytes=3 reports=0
+24168.925 begin update=20 kind=scroll
+24168.995 write update=20 kind=scroll bytes=293 cards=0
+24260.802 rss kb=25856
+24260.851 cpu ms=70.0
+24554.320 read bytes=3 reports=0
+24554.363 begin update=21 kind=scroll
+24554.414 write update=21 kind=scroll bytes=293 cards=0
+24952.688 read bytes=3 reports=0
+24952.731 begin update=22 kind=scroll
+24952.782 write update=22 kind=scroll bytes=291 cards=0
+25267.548 rss kb=25856
+25267.587 cpu ms=70.0
+25321.747 read bytes=3 reports=0
+25321.798 begin update=23 kind=scroll
+25321.838 write update=23 kind=scroll bytes=291 cards=0
+25699.926 read bytes=3 reports=0
+25699.970 begin update=24 kind=scroll
+25700.012 write update=24 kind=scroll bytes=292 cards=0
+26093.398 read bytes=3 reports=0
+26093.447 begin update=25 kind=scroll
+26093.530 write update=25 kind=scroll bytes=291 cards=0
+26275.553 rss kb=25856
+26275.584 cpu ms=70.0
+26459.766 read bytes=3 reports=0
+26459.836 begin update=26 kind=scroll
+26459.943 write update=26 kind=scroll bytes=291 cards=0
+26855.470 read bytes=3 reports=0
+26855.579 begin update=27 kind=scroll
+26855.656 write update=27 kind=scroll bytes=291 cards=0
+27243.655 read bytes=3 reports=0
+27243.713 begin update=28 kind=scroll
+27243.754 write update=28 kind=scroll bytes=291 cards=0
+27285.217 rss kb=25856
+27285.259 cpu ms=80.0
+27623.572 read bytes=3 reports=0
+27623.618 begin update=29 kind=scroll
+27623.721 write update=29 kind=scroll bytes=291 cards=0
+28004.869 read bytes=3 reports=0
+28004.966 begin update=30 kind=scroll
+28005.021 write update=30 kind=scroll bytes=252 cards=0
+28301.507 rss kb=25856
+28301.680 cpu ms=80.0
+28394.816 read bytes=3 reports=0
+28394.858 begin update=31 kind=scroll
+28394.909 write update=31 kind=scroll bytes=224 cards=0
+28783.632 read bytes=3 reports=0
+28783.677 begin update=32 kind=scroll
+28783.710 write update=32 kind=scroll bytes=224 cards=0
+29187.919 read bytes=3 reports=0
+29187.970 begin update=33 kind=scroll
+29188.001 write update=33 kind=scroll bytes=224 cards=0
+29309.486 rss kb=25856
+29309.535 cpu ms=80.0
+29564.845 read bytes=3 reports=0
+29564.896 begin update=34 kind=scroll
+29564.931 write update=34 kind=scroll bytes=224 cards=0
+29950.456 read bytes=3 reports=0
+29950.550 begin update=35 kind=scroll
+29950.589 write update=35 kind=scroll bytes=361 cards=0
+30318.362 rss kb=25856
+30318.410 cpu ms=80.0
+30353.198 read bytes=3 reports=0
+30353.243 begin update=36 kind=scroll
+30353.279 write update=36 kind=scroll bytes=363 cards=0
+30735.797 read bytes=3 reports=0
+30735.842 begin update=37 kind=scroll
+30735.880 write update=37 kind=scroll bytes=363 cards=0
+31130.178 read bytes=3 reports=0
+31130.220 begin update=38 kind=scroll
+31130.256 write update=38 kind=scroll bytes=363 cards=0
+31325.007 rss kb=25856
+31325.062 cpu ms=80.0
+31548.348 read bytes=3 reports=0
+31548.397 begin update=39 kind=scroll
+31548.444 write update=39 kind=scroll bytes=363 cards=0
+31939.387 read bytes=3 reports=0
+31939.439 begin update=40 kind=scroll
+31939.502 write update=40 kind=scroll bytes=365 cards=0
+32332.341 rss kb=25856
+32332.408 cpu ms=80.0
+32343.436 read bytes=3 reports=0
+32343.464 begin update=41 kind=scroll
+32343.523 write update=41 kind=scroll bytes=365 cards=0
+32725.584 read bytes=3 reports=0
+32725.630 begin update=42 kind=scroll
+32725.664 write update=42 kind=scroll bytes=365 cards=0
+33111.939 read bytes=3 reports=0
+33111.983 begin update=43 kind=scroll
+33112.017 write update=43 kind=scroll bytes=364 cards=0
+33343.162 rss kb=25856
+33343.223 cpu ms=80.0
+33520.647 read bytes=3 reports=0
+33520.697 begin update=44 kind=scroll
+33520.750 write update=44 kind=scroll bytes=364 cards=0
+33905.517 read bytes=3 reports=0
+33905.560 begin update=45 kind=scroll
+33905.692 write update=45 kind=scroll bytes=364 cards=0
+34298.139 read bytes=3 reports=0
+34298.188 begin update=46 kind=scroll
+34298.297 write update=46 kind=scroll bytes=362 cards=0
+34351.594 rss kb=25856
+34351.639 cpu ms=80.0
+34695.090 read bytes=3 reports=0
+34695.137 begin update=47 kind=scroll
+34695.169 write update=47 kind=scroll bytes=362 cards=0
+35077.691 read bytes=3 reports=0
+35077.729 begin update=48 kind=scroll
+35077.822 write update=48 kind=scroll bytes=362 cards=0
+35370.273 rss kb=25856
+35370.396 cpu ms=90.0
+35473.041 read bytes=3 reports=0
+35473.092 begin update=49 kind=scroll
+35473.224 write update=49 kind=scroll bytes=362 cards=0
+35836.786 read bytes=3 reports=0
+35836.825 begin update=50 kind=scroll
+35836.852 write update=50 kind=scroll bytes=362 cards=0
+36233.276 read bytes=3 reports=0
+36233.358 begin update=51 kind=scroll
+36233.518 write update=51 kind=scroll bytes=283 cards=0
+36381.498 rss kb=25856
+36381.531 cpu ms=90.0
+36618.125 read bytes=3 reports=0
+36618.250 begin update=52 kind=scroll
+36618.297 write update=52 kind=scroll bytes=224 cards=0
+36985.701 read bytes=3 reports=0
+36985.731 begin update=53 kind=scroll
+36985.753 write update=53 kind=scroll bytes=224 cards=0
+37382.006 read bytes=3 reports=0
+37382.044 begin update=54 kind=scroll
+37382.105 write update=54 kind=scroll bytes=224 cards=0
+37389.574 rss kb=25856
+37389.605 cpu ms=90.0
+37749.999 read bytes=3 reports=0
+37750.068 begin update=55 kind=scroll
+37750.096 write update=55 kind=scroll bytes=224 cards=0
+38138.817 read bytes=3 reports=0
+38138.930 begin update=56 kind=scroll
+38138.983 write update=56 kind=scroll bytes=224 cards=0
+38401.305 rss kb=25856
+38401.376 cpu ms=90.0
+38543.864 read bytes=3 reports=0
+38543.922 begin update=57 kind=scroll
+38544.088 write update=57 kind=scroll bytes=225 cards=0
+38926.732 read bytes=3 reports=0
+39331.009 read bytes=3 reports=0
+39331.179 begin update=58 kind=scroll
+39331.213 write update=58 kind=scroll bytes=518 cards=0
+39411.649 rss kb=25856
+39411.684 cpu ms=90.0
+40416.958 rss kb=25856
+40417.043 cpu ms=90.0
+41422.561 rss kb=25856
+41422.601 cpu ms=90.0
+42409.696 read bytes=4 reports=0
+42409.736 begin update=59 kind=scroll
+42409.842 write update=59 kind=scroll bytes=483 cards=0
+42429.719 rss kb=25856
+42429.758 cpu ms=90.0
+42929.188 read bytes=4 reports=0
+42929.324 begin update=60 kind=scroll
+42929.493 write update=60 kind=scroll bytes=285 cards=0
+43432.833 read bytes=4 reports=0
+43434.504 rss kb=25856
+43434.529 cpu ms=90.0
+43946.435 read bytes=3 reports=0
+44439.606 rss kb=25856
+44439.635 cpu ms=90.0
+44500.961 read bytes=3 reports=0
+45011.923 read bytes=3 reports=0
+45447.088 rss kb=25856
+45447.116 cpu ms=90.0
+46184.637 read bytes=3 reports=0
+46184.680 begin update=61 kind=scroll
+46184.710 write update=61 kind=scroll bytes=518 cards=0
+46454.404 rss kb=25856
+46454.442 cpu ms=100.0
+46777.750 read bytes=3 reports=0
+47464.683 rss kb=25856
+47464.720 cpu ms=100.0
+47725.615 read bytes=3 reports=0
+48235.219 read bytes=3 reports=0
+48235.288 begin update=62 kind=scroll
+48235.321 write update=62 kind=scroll bytes=429 cards=0
+48359.395 read bytes=3 reports=0
+48359.431 begin update=63 kind=scroll
+48359.469 write update=63 kind=scroll bytes=429 cards=0
+48469.858 rss kb=25856
+48469.886 cpu ms=100.0
+48476.624 read bytes=3 reports=0
+48476.657 begin update=64 kind=scroll
+48476.691 write update=64 kind=scroll bytes=429 cards=0
+48603.679 read bytes=3 reports=0
+48603.718 begin update=65 kind=scroll
+48603.844 write update=65 kind=scroll bytes=429 cards=0
+48715.798 read bytes=3 reports=0
+48715.833 begin update=66 kind=scroll
+48715.865 write update=66 kind=scroll bytes=391 cards=0
+48835.744 read bytes=3 reports=0
+48835.779 begin update=67 kind=scroll
+48835.810 write update=67 kind=scroll bytes=363 cards=0
+48960.029 read bytes=3 reports=0
+48960.077 begin update=68 kind=scroll
+48960.137 write update=68 kind=scroll bytes=363 cards=0
+49076.428 read bytes=3 reports=0
+49076.470 begin update=69 kind=scroll
+49076.519 write update=69 kind=scroll bytes=363 cards=0
+49193.232 read bytes=3 reports=0
+49193.262 begin update=70 kind=scroll
+49193.416 write update=70 kind=scroll bytes=362 cards=0
+49318.390 read bytes=3 reports=0
+49318.417 begin update=71 kind=scroll
+49318.499 write update=71 kind=scroll bytes=362 cards=0
+49434.297 read bytes=3 reports=0
+49434.330 begin update=72 kind=scroll
+49434.363 write update=72 kind=scroll bytes=364 cards=0
+49476.806 rss kb=25856
+49476.839 cpu ms=100.0
+49556.010 read bytes=3 reports=0
+49556.085 begin update=73 kind=scroll
+49556.184 write update=73 kind=scroll bytes=362 cards=0
+49672.883 read bytes=3 reports=0
+49673.104 begin update=74 kind=scroll
+49673.188 write update=74 kind=scroll bytes=430 cards=0
+49792.288 read bytes=3 reports=0
+49792.321 begin update=75 kind=scroll
+49792.365 write update=75 kind=scroll bytes=430 cards=0
+49905.960 read bytes=3 reports=0
+49906.000 begin update=76 kind=scroll
+49906.067 write update=76 kind=scroll bytes=430 cards=0
+50033.463 read bytes=3 reports=0
+50033.514 begin update=77 kind=scroll
+50033.618 write update=77 kind=scroll bytes=430 cards=0
+50147.424 read bytes=3 reports=0
+50147.457 begin update=78 kind=scroll
+50147.483 write update=78 kind=scroll bytes=351 cards=0
+50269.565 read bytes=3 reports=0
+50269.634 begin update=79 kind=scroll
+50269.764 write update=79 kind=scroll bytes=293 cards=0
+50396.763 read bytes=3 reports=0
+50396.784 begin update=80 kind=scroll
+50396.859 write update=80 kind=scroll bytes=293 cards=0
+50483.670 rss kb=25856
+50483.705 cpu ms=100.0
+50509.768 read bytes=3 reports=0
+50509.818 begin update=81 kind=scroll
+50509.901 write update=81 kind=scroll bytes=293 cards=0
+50628.519 read bytes=3 reports=0
+50628.632 begin update=82 kind=scroll
+50628.670 write update=82 kind=scroll bytes=291 cards=0
+50751.850 read bytes=3 reports=0
+50751.882 begin update=83 kind=scroll
+50751.977 write update=83 kind=scroll bytes=291 cards=0
+50872.549 read bytes=3 reports=0
+50872.592 begin update=84 kind=scroll
+50872.625 write update=84 kind=scroll bytes=292 cards=0
+50989.274 read bytes=3 reports=0
+50989.354 begin update=85 kind=scroll
+50989.414 write update=85 kind=scroll bytes=291 cards=0
+51109.875 read bytes=3 reports=0
+51109.904 begin update=86 kind=scroll
+51110.052 write update=86 kind=scroll bytes=291 cards=0
+51231.443 read bytes=3 reports=0
+51231.485 begin update=87 kind=scroll
+51231.522 write update=87 kind=scroll bytes=291 cards=0
+51350.802 read bytes=3 reports=0
+51350.839 begin update=88 kind=scroll
+51350.889 write update=88 kind=scroll bytes=291 cards=0
+51471.736 read bytes=3 reports=0
+51471.769 begin update=89 kind=scroll
+51471.847 write update=89 kind=scroll bytes=291 cards=0
+51488.164 rss kb=25856
+51488.187 cpu ms=100.0
+51600.127 read bytes=3 reports=0
+51600.167 begin update=90 kind=scroll
+51600.232 write update=90 kind=scroll bytes=252 cards=0
+51718.851 read bytes=3 reports=0
+51718.889 begin update=91 kind=scroll
+51718.936 write update=91 kind=scroll bytes=224 cards=0
+52498.094 rss kb=25856
+52498.153 cpu ms=100.0
+53510.096 rss kb=25856
+53510.146 cpu ms=100.0
+54522.297 rss kb=25856
+54522.432 cpu ms=110.0
+55532.315 rss kb=25856
+55532.351 cpu ms=110.0
+56547.225 rss kb=25856
+56547.359 cpu ms=110.0
+57556.686 rss kb=25856
+57556.729 cpu ms=110.0
+58563.855 rss kb=25856
+58563.891 cpu ms=110.0
+59568.936 rss kb=25856
+59568.975 cpu ms=110.0
+60578.969 rss kb=25856
+60579.008 cpu ms=110.0
+61586.168 rss kb=25856
+61586.205 cpu ms=110.0
+62595.365 rss kb=25856
+62595.402 cpu ms=110.0
+63606.667 rss kb=25856
+63606.719 cpu ms=110.0
+64611.777 rss kb=25856
+64611.818 cpu ms=110.0
+65616.160 rss kb=25856
+65616.201 cpu ms=110.0
+66622.712 rss kb=25856
+66622.749 cpu ms=110.0
+66688.938 read bytes=3 reports=0
+66688.995 begin update=92 kind=scroll
+66689.028 write update=92 kind=scroll bytes=458 cards=0
+67237.222 read bytes=14 reports=1
+67475.555 read bytes=28 reports=2
+67475.612 begin update=93 kind=scroll
+67475.671 write update=93 kind=scroll bytes=393 cards=0
+67475.753 read bytes=14 reports=1
+67475.778 begin update=94 kind=scroll
+67475.809 write update=94 kind=scroll bytes=362 cards=0
+67628.443 rss kb=25856
+67628.499 cpu ms=110.0
+68058.799 read bytes=14 reports=1
+68058.844 begin update=95 kind=scroll
+68058.881 write update=95 kind=scroll bytes=362 cards=0
+68058.911 read bytes=28 reports=2
+68058.929 begin update=96 kind=scroll
+68058.968 write update=96 kind=scroll bytes=353 cards=0
+68625.712 read bytes=14 reports=1
+68625.765 begin update=97 kind=scroll
+68625.800 write update=97 kind=scroll bytes=291 cards=0
+68625.837 read bytes=28 reports=2
+68625.858 begin update=98 kind=scroll
+68625.885 write update=98 kind=scroll bytes=291 cards=0
+68637.587 rss kb=25856
+68637.620 cpu ms=120.0
+69193.696 read bytes=14 reports=1
+69193.745 begin update=99 kind=scroll
+69193.782 write update=99 kind=scroll bytes=254 cards=0
+69193.817 read bytes=28 reports=2
+69193.840 begin update=100 kind=scroll
+69193.884 write update=100 kind=scroll bytes=363 cards=0
+69645.041 rss kb=25856
+69645.070 cpu ms=120.0
+69792.008 read bytes=14 reports=1
+69792.038 begin update=101 kind=scroll
+69792.067 write update=101 kind=scroll bytes=365 cards=0
+69792.097 read bytes=28 reports=2
+69792.115 begin update=102 kind=scroll
+69792.151 write update=102 kind=scroll bytes=362 cards=0
+70652.595 rss kb=25856
+70652.633 cpu ms=120.0
+71660.194 rss kb=25856
+71660.225 cpu ms=120.0
+72668.511 rss kb=25856
+72668.546 cpu ms=120.0
+73677.206 rss kb=25856
+73677.241 cpu ms=120.0
+74685.494 rss kb=25856
+74685.526 cpu ms=120.0
+75691.083 rss kb=25856
+75691.110 cpu ms=120.0
+76698.873 rss kb=25856
+76698.903 cpu ms=120.0
+77707.250 rss kb=25856
+77707.283 cpu ms=120.0
+78713.334 rss kb=25856
+78713.361 cpu ms=120.0
+79717.922 rss kb=25856
+79717.950 cpu ms=120.0
+80720.280 rss kb=25856
+80720.311 cpu ms=120.0
+81723.706 rss kb=25856
+81723.735 cpu ms=120.0
+82731.056 rss kb=25856
+82731.084 cpu ms=120.0
+83739.244 rss kb=25856
+83739.278 cpu ms=120.0
+84743.445 rss kb=25856
+84743.477 cpu ms=120.0
+85751.451 rss kb=25856
+85751.494 cpu ms=120.0
+86758.860 rss kb=25856
+86758.896 cpu ms=120.0
+87767.004 rss kb=25856
+87767.039 cpu ms=120.0
+88214.856 read bytes=3 reports=0
+88214.911 begin update=103 kind=scroll
+88214.950 write update=103 kind=scroll bytes=285 cards=0
+88770.826 rss kb=25856
+88770.858 cpu ms=120.0
+89778.894 rss kb=25856
+89778.938 cpu ms=130.0
+90781.480 rss kb=25856
+90781.515 cpu ms=130.0
+91788.862 rss kb=25856
+91788.905 cpu ms=130.0
+92797.229 rss kb=25856
+92797.265 cpu ms=130.0
+93804.525 rss kb=25856
+93804.560 cpu ms=130.0
+94813.002 rss kb=25856
+94813.035 cpu ms=130.0
+95820.684 rss kb=25856
+95820.716 cpu ms=130.0
+96823.014 rss kb=25856
+96823.055 cpu ms=130.0
+97830.436 rss kb=25856
+97830.473 cpu ms=130.0
+98838.501 rss kb=25856
+98838.549 cpu ms=130.0
+98882.749 read bytes=14 reports=1
+98882.806 begin update=104 kind=hover
+98883.957 draw update=104 kind=hover card=overlay
+98884.092 write update=104 kind=hover bytes=7439 cards=0
+98960.343 read bytes=13 reports=1
+98960.651 begin update=105 kind=click
+98962.747 draw update=105 kind=click card=4
+98963.743 draw update=105 kind=click card=5
+98965.514 draw update=105 kind=click card=6
+98966.566 draw update=105 kind=click card=8
+98967.449 draw update=105 kind=click card=0
+98967.828 draw update=105 kind=click card=overlay
+98969.808 write update=105 kind=click bytes=153472 cards=5
+98969.880 read bytes=13 reports=1
+99845.330 rss kb=26320
+99845.378 cpu ms=140.0
+100852.876 rss kb=26320
+100852.920 cpu ms=140.0
+101857.262 rss kb=26320
+101857.302 cpu ms=140.0
+102864.390 rss kb=26320
+102864.430 cpu ms=140.0
+103872.188 rss kb=26320
+103872.233 cpu ms=140.0
+104879.900 rss kb=26320
+104879.935 cpu ms=140.0
+105887.842 rss kb=26320
+105887.887 cpu ms=140.0
+106892.705 rss kb=26320
+106892.773 cpu ms=140.0
+107900.520 rss kb=26320
+107900.562 cpu ms=140.0
+108907.815 rss kb=26320
+108907.864 cpu ms=140.0
+109918.023 rss kb=26320
+109918.064 cpu ms=140.0
+110295.743 read bytes=3 reports=0
+110295.931 begin update=106 kind=scroll
+110301.565 write update=106 kind=scroll bytes=128181 cards=6
+110926.279 rss kb=26336
+110926.318 cpu ms=150.0
+111933.904 rss kb=26336
+111933.950 cpu ms=150.0
+112942.081 rss kb=26336
+112942.115 cpu ms=150.0
+113947.188 rss kb=26336
+113947.226 cpu ms=150.0
+114956.040 rss kb=26336
+114956.079 cpu ms=150.0
+115962.367 rss kb=26336
+115962.401 cpu ms=150.0
+116969.964 rss kb=26336
+116970.003 cpu ms=150.0
+117977.055 rss kb=26336
+117977.094 cpu ms=150.0
+118987.408 rss kb=26336
+118987.455 cpu ms=150.0
+119892.886 read bytes=13 reports=1
+119977.240 read bytes=12 reports=1
+119977.323 begin update=107 kind=click
+119979.283 draw update=107 kind=click card=4
+119980.195 draw update=107 kind=click card=5
+119982.009 draw update=107 kind=click card=6
+119983.000 draw update=107 kind=click card=8
+119983.801 draw update=107 kind=click card=0
+119986.127 write update=107 kind=click bytes=141212 cards=5
+119986.192 read bytes=12 reports=1
+119994.896 rss kb=26384
+119994.936 cpu ms=160.0
+121002.145 rss kb=26384
+121002.183 cpu ms=160.0
+122008.374 rss kb=26384
+122008.424 cpu ms=160.0
+123015.424 rss kb=26384
+123015.455 cpu ms=160.0
+124022.567 rss kb=26384
+124022.600 cpu ms=160.0
+125030.182 rss kb=26384
+125030.214 cpu ms=160.0
+126037.516 rss kb=26384
+126037.547 cpu ms=170.0
+126943.573 read bytes=3 reports=0
+127045.179 rss kb=26384
+127045.213 cpu ms=170.0
+128056.708 rss kb=26384
+128056.741 cpu ms=170.0
+129060.947 rss kb=26384
+129060.976 cpu ms=170.0
+130066.935 rss kb=26384
+130066.979 cpu ms=170.0
+131073.550 rss kb=26384
+131073.597 cpu ms=170.0
+132079.442 rss kb=26384
+132079.501 cpu ms=170.0
+133093.305 rss kb=26384
+133093.332 cpu ms=170.0
+134104.216 rss kb=26384
+134104.345 cpu ms=170.0
+135114.994 rss kb=26384
+135115.071 cpu ms=170.0
+136129.619 rss kb=26384
+136129.771 cpu ms=170.0
+137145.035 rss kb=26384
+137145.163 cpu ms=180.0
+138152.552 rss kb=26384
+138152.578 cpu ms=180.0
+139161.038 rss kb=26384
+139161.072 cpu ms=180.0
+139793.090 read bytes=14 reports=1
+139793.129 begin update=108 kind=hover
+139794.105 draw update=108 kind=hover card=overlay
+139794.328 write update=108 kind=hover bytes=8438 cards=0
+140169.262 rss kb=26448
+140169.296 cpu ms=180.0
+141177.031 rss kb=26448
+141177.068 cpu ms=180.0
+142192.302 rss kb=26448
+142192.365 cpu ms=180.0
+143199.383 rss kb=26448
+143199.469 cpu ms=180.0
+144209.571 rss kb=26448
+144209.642 cpu ms=180.0
+145221.967 rss kb=26448
+145222.081 cpu ms=180.0
+146236.127 rss kb=26448
+146236.221 cpu ms=180.0
+147255.080 rss kb=26448
+147255.272 cpu ms=190.0
+148263.758 rss kb=26448
+148263.793 cpu ms=190.0
+149280.598 rss kb=26448
+149280.848 cpu ms=190.0
+150288.485 rss kb=26448
+150288.524 cpu ms=190.0
+151297.559 rss kb=26448
+151297.619 cpu ms=190.0
+152313.167 rss kb=26448
+152313.267 cpu ms=190.0
+152635.469 read bytes=3 reports=0
+152635.521 begin update=109 kind=scroll
+152636.403 draw update=109 kind=scroll card=overlay
+152636.578 write update=109 kind=scroll bytes=8988 cards=0
+153320.590 rss kb=26448
+153320.635 cpu ms=190.0
+154328.034 rss kb=26448
+154328.080 cpu ms=190.0
+155345.040 rss kb=26448
+155345.106 cpu ms=190.0
+156355.581 rss kb=26448
+156355.642 cpu ms=200.0
+157364.148 rss kb=26448
+157364.185 cpu ms=200.0
+158385.784 rss kb=26448
+158386.103 cpu ms=200.0
+159401.554 rss kb=26448
+159401.736 cpu ms=200.0
+160417.205 rss kb=26448
+160417.282 cpu ms=200.0
+161429.132 rss kb=26448
+161429.246 cpu ms=200.0
+162439.578 rss kb=26448
+162439.696 cpu ms=210.0
+163449.970 rss kb=26448
+163450.011 cpu ms=210.0
+164463.319 rss kb=26448
+164463.471 cpu ms=210.0
+165480.174 rss kb=26448
+165480.325 cpu ms=210.0
+166496.259 rss kb=26448
+166499.331 cpu ms=210.0
+167506.503 rss kb=26448
+167506.534 cpu ms=210.0
+168524.462 rss kb=26448
+168524.508 cpu ms=210.0
+169536.238 rss kb=26448
+169536.317 cpu ms=220.0
+170552.720 rss kb=26448
+170552.805 cpu ms=220.0
+171564.980 rss kb=26448
+171565.091 cpu ms=220.0
+172572.908 rss kb=26448
+172572.956 cpu ms=220.0
+173584.438 rss kb=26448
+173584.518 cpu ms=220.0
+174599.776 rss kb=26448
+174599.942 cpu ms=220.0
+175617.108 rss kb=26448
+175617.257 cpu ms=220.0
+176633.295 rss kb=26448
+176633.430 cpu ms=220.0
+177642.300 rss kb=26448
+177642.361 cpu ms=230.0
+178655.854 rss kb=26448
+178655.986 cpu ms=230.0
+179676.326 rss kb=26448
+179676.492 cpu ms=230.0
+180693.408 rss kb=26448
+180693.605 cpu ms=230.0
+181703.722 rss kb=26448
+181703.858 cpu ms=230.0
+182718.326 rss kb=26448
+182718.415 cpu ms=230.0
+183731.807 rss kb=26448
+183731.935 cpu ms=240.0
+184741.803 rss kb=26448
+184741.865 cpu ms=240.0
+184881.098 read bytes=3 reports=0
+184881.154 begin update=110 kind=scroll
+184882.071 draw update=110 kind=scroll card=overlay
+184882.277 write update=110 kind=scroll bytes=9080 cards=0
+185748.206 rss kb=26448
+185748.253 cpu ms=240.0
+185988.196 read bytes=3 reports=0
+185988.246 begin update=111 kind=scroll
+185989.093 draw update=111 kind=scroll card=overlay
+185989.314 write update=111 kind=scroll bytes=9164 cards=0
+186757.563 rss kb=26448
+186757.606 cpu ms=240.0
+187077.018 read bytes=3 reports=0
+187077.067 begin update=112 kind=scroll
+187077.916 draw update=112 kind=scroll card=overlay
+187078.132 write update=112 kind=scroll bytes=9252 cards=0
+187769.415 rss kb=26448
+187769.458 cpu ms=240.0
+188166.604 read bytes=3 reports=0
+188166.638 begin update=113 kind=scroll
+188167.439 draw update=113 kind=scroll card=overlay
+188167.743 write update=113 kind=scroll bytes=9298 cards=0
+188778.506 rss kb=26448
+188778.576 cpu ms=240.0
+189256.022 read bytes=3 reports=0
+189256.080 begin update=114 kind=scroll
+189256.898 draw update=114 kind=scroll card=overlay
+189257.150 write update=114 kind=scroll bytes=9346 cards=0
+189785.169 rss kb=26464
+189785.206 cpu ms=250.0
+190351.559 read bytes=3 reports=0
+190351.599 begin update=115 kind=scroll
+190352.458 draw update=115 kind=scroll card=overlay
+190352.746 write update=115 kind=scroll bytes=9446 cards=0
+190791.544 rss kb=26464
+190791.567 cpu ms=250.0
+191443.121 read bytes=3 reports=0
+191443.197 begin update=116 kind=scroll
+191443.987 draw update=116 kind=scroll card=overlay
+191444.216 write update=116 kind=scroll bytes=9518 cards=0
+191797.554 rss kb=26464
+191797.603 cpu ms=250.0
+192517.953 read bytes=3 reports=0
+192518.039 begin update=117 kind=scroll
+192518.803 draw update=117 kind=scroll card=overlay
+192519.068 write update=117 kind=scroll bytes=9725 cards=0
+192808.275 rss kb=26464
+192808.332 cpu ms=250.0
+193596.172 read bytes=3 reports=0
+193596.208 begin update=118 kind=scroll
+193597.017 draw update=118 kind=scroll card=overlay
+193597.138 write update=118 kind=scroll bytes=9726 cards=0
+193816.495 rss kb=26464
+193816.547 cpu ms=250.0
+194823.738 rss kb=26464
+194823.775 cpu ms=250.0
+195835.250 rss kb=26464
+195835.325 cpu ms=250.0
+196852.817 rss kb=26464
+196852.945 cpu ms=260.0
+197862.169 rss kb=26464
+197862.239 cpu ms=260.0
+198879.742 rss kb=26464
+198879.869 cpu ms=260.0
+199887.442 rss kb=26464
+199887.476 cpu ms=260.0
+200896.459 rss kb=26464
+200896.493 cpu ms=260.0
+201904.752 rss kb=26464
+201904.781 cpu ms=260.0
+202911.268 rss kb=26464
+202911.297 cpu ms=260.0
+203918.916 rss kb=26464
+203918.948 cpu ms=260.0
+204925.902 rss kb=26464
+204925.936 cpu ms=260.0
+205932.964 rss kb=26464
+205933.006 cpu ms=260.0
+206935.591 rss kb=26464
+206935.629 cpu ms=260.0
+207942.988 rss kb=26464
+207943.018 cpu ms=260.0
+208948.287 rss kb=26464
+208948.327 cpu ms=260.0
+209931.966 read bytes=3 reports=0
+209932.012 begin update=119 kind=scroll
+209936.645 write update=119 kind=scroll bytes=111740 cards=3
+209953.172 rss kb=26512
+209953.215 cpu ms=270.0
+210664.753 begin update=120 kind=resize
+210666.522 draw update=120 kind=resize card=0
+210667.287 draw update=120 kind=resize card=1
+210667.961 draw update=120 kind=resize card=2
+210669.009 draw update=120 kind=resize card=3
+210669.962 draw update=120 kind=resize card=4
+210670.727 draw update=120 kind=resize card=5
+210672.104 draw update=120 kind=resize card=6
+210673.137 draw update=120 kind=resize card=7
+210674.075 draw update=120 kind=resize card=8
+210677.697 write update=120 kind=resize bytes=233670 cards=9
+210677.785 read bytes=9 reports=0
+210956.457 rss kb=26560
+210956.489 cpu ms=280.0
+211592.805 read bytes=3 reports=0
+211592.858 begin update=121 kind=scroll
+211592.977 write update=121 kind=scroll bytes=185 cards=0
+211964.072 rss kb=26560
+211964.107 cpu ms=280.0
+212232.005 begin update=122 kind=resize
+212234.267 draw update=122 kind=resize card=0
+212234.857 draw update=122 kind=resize card=1
+212235.345 draw update=122 kind=resize card=2
+212236.136 draw update=122 kind=resize card=3
+212236.976 draw update=122 kind=resize card=4
+212237.639 draw update=122 kind=resize card=5
+212238.886 draw update=122 kind=resize card=6
+212239.692 draw update=122 kind=resize card=7
+212240.497 draw update=122 kind=resize card=8
+212242.160 write update=122 kind=resize bytes=233672 cards=9
+212242.215 read bytes=9 reports=0
+212971.484 rss kb=26560
+212971.524 cpu ms=290.0
+213100.839 read bytes=3 reports=0
+213978.435 rss kb=26560
+213978.489 cpu ms=290.0
+214987.149 rss kb=26560
+214987.178 cpu ms=290.0
+215994.744 rss kb=26560
+215994.781 cpu ms=290.0
+217002.179 rss kb=26560
+217002.214 cpu ms=290.0
+218011.977 rss kb=26560
+218012.013 cpu ms=290.0
+219020.777 rss kb=26560
+219020.820 cpu ms=290.0
+220029.076 rss kb=26560
+220029.114 cpu ms=290.0
+221036.049 rss kb=26560
+221036.100 cpu ms=290.0
+222043.414 rss kb=26544
+222043.462 cpu ms=290.0
+223051.192 rss kb=26544
+223051.229 cpu ms=290.0
+224058.823 rss kb=26544
+224058.854 cpu ms=290.0
+225066.389 rss kb=26544
+225066.418 cpu ms=300.0
+226071.361 rss kb=26544
+226071.393 cpu ms=300.0
+227078.673 rss kb=26512
+227078.696 cpu ms=300.0
+228086.028 rss kb=26512
+228086.056 cpu ms=300.0
+229088.571 rss kb=26512
+229088.607 cpu ms=300.0
+230096.835 rss kb=26512
+230096.866 cpu ms=300.0
+231102.505 rss kb=26512
+231102.538 cpu ms=300.0
+231408.953 read bytes=13 reports=1
+232109.933 rss kb=26512
+232109.961 cpu ms=300.0
+233118.029 rss kb=26512
+233118.073 cpu ms=300.0
+234125.302 rss kb=26512
+234125.331 cpu ms=300.0
+235130.354 rss kb=26512
+235130.403 cpu ms=300.0
+236138.127 rss kb=26512
+236138.164 cpu ms=300.0
+237145.664 rss kb=26512
+237145.706 cpu ms=300.0
+238154.358 rss kb=26512
+238154.400 cpu ms=300.0
+239163.292 rss kb=26512
+239163.332 cpu ms=300.0
+240171.169 rss kb=26512
+240171.214 cpu ms=300.0
+241178.568 rss kb=26512
+241178.606 cpu ms=300.0
+242185.888 rss kb=26512
+242185.928 cpu ms=300.0
+243194.504 rss kb=26512
+243194.549 cpu ms=300.0
+244201.983 rss kb=26512
+244202.019 cpu ms=300.0
+245211.158 rss kb=26512
+245211.198 cpu ms=300.0
+246218.580 rss kb=26512
+246218.622 cpu ms=310.0
+247226.020 rss kb=26512
+247226.062 cpu ms=310.0
+248237.308 rss kb=26512
+248237.423 cpu ms=310.0
+249248.076 rss kb=26512
+249248.161 cpu ms=310.0
+250255.499 rss kb=26512
+250255.534 cpu ms=310.0
+251268.350 rss kb=26512
+251268.527 cpu ms=310.0
+252279.089 rss kb=26512
+252279.247 cpu ms=310.0
+253291.811 rss kb=26512
+253291.883 cpu ms=310.0
+254300.424 rss kb=26512
+254300.463 cpu ms=310.0
+255304.267 rss kb=26512
+255304.305 cpu ms=310.0
+256319.299 rss kb=26512
+256319.448 cpu ms=320.0
+257326.284 rss kb=26512
+257326.323 cpu ms=320.0
+257436.883 read bytes=1 reports=0

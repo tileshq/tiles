@@ -1,0 +1,184 @@
+Q1 PR 190 pane scroll, G7 steps 3-11 at a true 1x
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: 37.5% at launch (2026-12-23 19:50 UTC); not re-readable on this VM
+
+Heads (ls-remote before build, 2026-12-23T19:55:57Z):
+  main ba0acd636f14f78918ac9fe75d9213593e046e3e
+  PR 190 fa4cb1dda5ac3cf536d0f0ca3f74952f931f85d8 (unchanged)
+Heads (ls-remote at Q1 end):
+  main ba0acd636f14f78918ac9fe75d9213593e046e3e
+  PR 190 fa4cb1dda5ac3cf536d0f0ca3f74952f931f85d8
+Built sha fa4cb1dda5ac3cf536d0f0ca3f74952f931f85d8 --profile pane, wall 55.4 s, exit 0
+Binary tiles-fa4cb1dd-pane
+--version: tiles 0.0.0
+
+Token check: pushed empty scratch/grok-b28-token-check, then deleted it. ls-remote at Q1 end shows that branch gone.
+Did not delete scratch/grok-b26-* or scratch/grok-b27-*.
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b28/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Ghostty:
+  fresh VM; Ghostty was not installed
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults written before the first Ghostty window, read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+
+Doctor (scratch Ghostty, TILES_SCALE=1):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+  doctor tput cols lines: 99 35 (taken before the window settled; later Ghostty window 804x698)
+  still doctor-window: doctor stdout was redirected to doctor.txt, so the window shows a blank terminal after doctor exited; doctor.txt holds the lines above
+  Gatekeeper: still ghostty-gatekeeper; text: "Ghostty" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 11:55 AM. Apple checked it for malicious software and none was detected. Buttons Cancel, Open. Clicked Open once under the Ghostty Gatekeeper rule. First lib $M c click had no down/up gap and did not dismiss; a CGEvent click with a short down/up gap then dismissed Open.
+  prompts_now after doctor: empty of dialogs
+  banners logged, not clicked: App Background Activity python3; Ghostty Notifications
+
+Q1 pre-job check:
+  prompts_now at 19:58:16Z: no dialog (Finder frontmost; Control Center, menubar, Notification Center, Dock only)
+  still Q1-start: desktop, no dialog or sheet
+  banner: Dock Tile Extension Added / Ghostty added 1 Dock tile extension. Not a dialog; not clicked.
+  no Automation prompt, no password prompt, no Keychain prompt, no anyrun-guest-agent-launcher prompt
+
+Window:
+  asked --window-width=100 --window-height=40
+  given tput cols lines: 100 39
+  screen rect 0,30 804x699
+  size is inside G7 40 give or take 2
+
+env.txt TILES_* :
+  TILES_UPDATE_CHECK=off
+  TILES_CACHE_DIR=/Users/lume/b28/ws/Q1-main/cache
+  TILES_SCALE=1
+trace start: 25.659 start terminal=ghostty pixels=yes cell=8x17 scale=1
+
+Page count (Q1-main, from Home, Down until no kind=scroll):
+  M=56 lines=39 page_rows=94
+  Down 57 added no kind=scroll
+  page does not fit; M>0
+
+Step 3 first frame, still Q1-3: PASS
+  heading "Payments, Q2 2026, on a long page" on row 1 (OCR y 74, height box 20; white glyph y 75-89, 15 px, about one 17 px cell)
+  Ghostty title text white glyph y 42-52, 11 px
+  cards below, crisp, not double-size
+  status line on the last row with keys at the right (OCR y 712)
+  no region / Germany / France as terminal text on the status line
+  page rows 94
+
+Step 4 wheel, five CGEvent events, stills Q1-4-1..5: PASS on the FAIL signs; NOTE on rows a report
+  first wheel pass was invalid (driver reused M as the page-count variable and overwrote the mouse helper path); stills and numbers below are the redo
+  event 1: reads reports=1 then reports=2 then reports=1; Active merchants y 382 -> 228; 154 px / 17 = 9.06 rows
+  event 2: reads reports=1 then reports=2; Active merchants y 228 -> 76; 152 px / 17 = 8.94 rows
+  event 3: reads reports=1 then reports=2; Germany leads y 280 -> 126; 154 px / 17 = 9.06 rows
+  event 4: reads reports=1 then reports=2; Germany's revenue y 484 -> 330; 154 px / 17 = 9.06 rows
+  event 5: reads reports=1 then reports=2; Germany's revenue y 330 -> 178; 152 px / 17 = 8.94 rows
+  heading and cards moved together
+  card leaving the top is cut from its top; rest crisp, not squashed (Q1-4-1, Q1-4-5)
+  nothing drawn over the status line
+  no card drawn whole over others, no squashed crop, no card left at its old place, no blank card
+  NOTE: expected 3 rows a report (WHEEL_ROWS). Each synthetic event produced more than one report and about 9 rows. A synthetic event is not a physical notch; rows are not judged against 9.
+
+Step 5 Page Down x3, End, Down, End, stills Q1-5-pd1..3, Q1-5-end, Q1-5-down, Q1-5-end2: PASS
+  Page Down 1 moved; Page Down 2 and 3 were already at the foot (same last-card layout)
+  at End the lollipop last row sits just above the status line (Q1-5-end)
+  Down at foot: scroll writes 118 -> 118
+  End again: scroll writes 118 -> 118
+  Q1-5-end vs Q1-5-end2 window 0,30 804x699: 0 px changed
+
+Step 6 Home, then Up, stills Q1-6-home, Q1-6-up: PASS
+  Home put the heading back on row 1
+  Up at top: scroll writes 120 -> 120
+  Q1-6-home vs Q1-6-up window: 0 px changed
+  full-screen compare 146 px (banner/clock outside the window)
+
+Step 7 flicker, 30 Down keys 40 ms apart, stills Q1-7-01..21: PASS
+  sampled stills 01, 02, 05, 07, 10, 12, 15, 18, 21: no gap between cards, no missing card, no two copies of one card
+
+Step 8 click after scroll, stills Q1-8-click, Q1-8-home, Q1-8-clear: PASS
+  End, then click top stem of "Spain refunds the most orders"
+  status: 1 value focused, 4 cards
+  Spain stem and matching marks turned accent
+  status names no region, Spain, or Germany
+  Home: heading chip "region Spain ×"
+  click chip × : Q1-8-clear has heading, no chip, status back to click to focus
+
+Step 9 hover at the foot, stills Q1-9-cut, Q1-9-hover, Q1-9-down, Q1-9-whole-1..9, Q1-9-whole-hover, Q1-9-off: FAIL
+  at Home the Germany column base is already cut by the status line; seek presses = 0
+  Q1-9-cut: pointer off every card
+  Q1-9-hover: ring on the Germany column; cyan top y 620, bottom y 709; status line starts y 712; ring stops at the status line
+  status-line band x0 y712 w804 h17, Q1-9-cut vs Q1-9-hover: 0 px changed
+  same band plus 11 px below the window content (y712 h28): 0 px changed
+  Q1-3 vs Q1-9-hover last row: 0 px changed; last row+pad: 0 px changed
+  tooltip whole: "Germany / orders 6,900 / click to focus Germany" OCR y 623.8 / 657.6 / 680, inside the view, not cut by the status line or the window top
+  Down once, pointer unmoved, Q1-9-down:
+    card title "Germany places the most orders" y 586 -> 570 (16 px OCR)
+    column value 6,900 y 620 -> 602 (18 px)
+    cyan ring top y 620 -> 603 (17 px)
+    tooltip OCR y 623.8 / 657.6 / 680 -> 623.8 / 657.9 / 680 (0 px; tooltip stayed with the pointer)
+  FAIL: ring moved 17 px with the column; tooltip did not move 17 px. Still Q1-9-down
+  9 further Downs until the column was whole; Q1-9-whole-hover: tooltip whole, sits over the lower bars and the Italy label
+  NOTE: place_tip engine placement over other bars/labels; PR does not touch the engine; not a FAIL
+  Q1-9-off: first off-card move left the window and the hover stayed; a later in-window move cleared hover only after step 10, so the saved Q1-9-off.png is the later End state, not the off-hover frame. Trace has no hover-off write between update 108 and End update 119. NOTE, still not usable for the off check.
+
+Step 10 resize first half, stills Q1-10-before-resize, Q1-10-20, Q1-10-20-end, Q1-10-back: FAIL
+  End first: Q1-10-before-resize, lollipop foot above the status line
+  resize ask 20 rows, height 376, width 804
+  given 804x376, rect 0,30 804x376
+  Q1-10-20: last cards cut at the bottom; lollipop foot is not on the row above the status line; card titles sit on the status line
+  trace: 210664.753 begin update=120 kind=resize ... write update=120 kind=resize bytes=233670 cards=9
+  then End: 211592.858 begin update=121 kind=scroll; write bytes=185 cards=0
+  Q1-10-20-end: foot restored above the status line
+  resize back ask 39 rows, height 699
+  given 804x698, rect 0,30 804x698
+  Q1-10-back: lollipop foot above the status line; cards cut only at the window top
+  trace: 212232.005 begin update=122 kind=resize ... write update=122 kind=resize bytes=233672 cards=9
+  FAIL: after the shrink from End, the foot did not stay above the status line until End was pressed again. Still Q1-10-20
+
+Step 11 quit, still Q1-11-quit: PASS with NOTE
+  typed q; pane exited; Ghostty window closed because the row script execs the pane, so no shell prompt returned
+  pane-trace.py table (Ghostty-1x-scroll): all measured rows go
+  cards>0 scroll writes:
+    update 106 cards=6 after click (step 8) then Home; came after the first hover/click
+    update 119 cards=3 after later End (step 10), after hover and click
+  no cards>0 scroll write before the first hover or click
+  updates 109-118 kind=scroll drew card=overlay and wrote cards=0 (hover still on during step 9 Downs)
+
+Step 12 extra F1, fresh run Q1-12, stills Q1-12-end, Q1-12-hover1, Q1-12-hover2, Q1-12-home, Q1-12-quit: NOTE, not a PR 190 FAIL
+  size 100x39; env TILES_SCALE=1; start 14.403 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  End, hover Spain stem, 1 s, hover nearby mark, 1 s, pointer off, Home
+  Q1-12-home: heading and top cards crisp; no blank card
+  Home update:
+    4067.144 begin update=6 kind=scroll
+    4074.330 write update=6 kind=scroll bytes=122018 cards=6
+    7.186 ms between begin and write
+  r2 read expected about cards=6 and ~380 KB; this run wrote cards=6 and 122018 bytes
+  q closed the Q1-12 window
+
+pane-trace.py Q1-main:
+Terminal: Ghostty-1x-scroll; cell 8x17, scale 1, pixel mouse yes
+
+| Measure | Value | Go | Result | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | 1.3 ms | 16 ms or less | go | 2 hover updates |
+| Bytes per hover update | 8.2 KB | 64 KB or less | go | largest of 2; p95 8.2 KB |
+| One card redrawn after a click, p95 | 2.4 ms | 16 ms or less | go | 10 cards over 2 clicks; whole click p95 9.5 ms |
+| Eight-card dashboard redrawn | 12.9 ms | 50 ms or less | go | slowest of 2 resizes of 8 or more cards |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | 1.1 ms | 33 ms or less | go | 115 scroll steps |
+| Start to first full frame | 47.2 ms | 200 ms or less | go | process start to the first frame written |
+| Resident memory, steady | 25.8 MB | 100 MB or less | go | median of 253 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | 0.08 % | under 1% | go | 194 idle seconds, sampler included |
+
+VERDICT: FAIL
+  FAIL step 9, still Q1-9-down: tooltip did not move 17 px with the column
+  FAIL step 10, still Q1-10-20: shrink from End did not keep the lollipop foot above the status line
+  steps 3-8 and 11 hold at scale=1, with the notes above
+
+job wall: start epoch 1798055900.51; Q1-12 quit about 1798056366; about 466 s including step 12 and logging
