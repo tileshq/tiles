@@ -715,11 +715,12 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             (name.is_empty() || clear(&line_rect(*nw, top + name_dy, ls)))
                 && (value.is_empty() || clear(&line_rect(*vw, top + value_dy, vs)))
         };
+        // The tops at which a block's count overlaps its own node's height.
+        let level = |j: usize| (y0[st[j]] - block, y1[st[j]] - line);
         // The clear top nearest `want` between `a` and `b` where the
         // block's count still overlaps its own node's height, if any.
         let nearest = |j: usize, want: f32, a: f32, b: f32| -> Option<f32> {
-            let n = st[j];
-            let (a, b) = (a.max(y0[n] - block), b.min(y1[n] - line));
+            let (a, b) = (a.max(level(j).0), b.min(level(j).1));
             if a > b {
                 return None;
             }
@@ -747,16 +748,22 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             })
             .collect();
         let mut tops = spread(&centres, block, LABEL_GAP, c.top, bottom + PAD);
-        // Spreading can push a block back onto a named flow: it then takes
-        // the nearest clear place its neighbours leave it.
+        // Spreading can push a block back onto a named flow, or off its own
+        // node: it then takes the nearest clear place level with its node
+        // that its neighbours leave it, and a block pushed off its node
+        // that finds none is left to the node's hover.
+        let mut hover = vec![false; tops.len()];
         for j in 0..tops.len() {
-            if block_clear(j, tops[j]) {
+            let (a, b) = level(j);
+            let beside = (a..=b).contains(&tops[j]);
+            if beside && block_clear(j, tops[j]) {
                 continue;
             }
             let a = j.checked_sub(1).map_or(lo, |p| tops[p] + block + LABEL_GAP);
             let b = tops.get(j + 1).map_or(hi, |t| t - block - LABEL_GAP);
-            if let Some(t) = nearest(j, tops[j], a, b) {
-                tops[j] = t;
+            match nearest(j, tops[j], a, b) {
+                Some(t) => tops[j] = t,
+                None => hover[j] = !beside,
             }
         }
         for (j, &n) in st.iter().enumerate() {
@@ -786,7 +793,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             ];
             for ((text, y, style, part, color), w) in lines {
                 let r = text_rect(w, x, y, style, anchor);
-                if text.is_empty() || !clear(&r) {
+                if hover[j] || text.is_empty() || !clear(&r) {
                     continue;
                 }
                 boxes.push(r);

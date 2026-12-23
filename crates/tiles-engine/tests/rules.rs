@@ -14760,7 +14760,31 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
     let mut ads = intent("flow", &fields, &rows);
     ads["title"] = "500 of 1,250 signups came from Ads".into();
     ads["highlight"] = serde_json::json!(["Ads", "Signup"]);
-    for v in [fixture("flow"), worst, one, four_stage_flow(), first, ads] {
+    // A big node whose named flow covers most of it, over a node of
+    // almost nothing: the first's block moves down, the next one's must
+    // not be pushed off its own bar.
+    let pushed: Vec<serde_json::Value> = [875.0, 880.0, 885.0]
+        .iter()
+        .map(|&p| {
+            let rows: Vec<serde_json::Value> = [
+                ("A", "P", p),
+                ("A", "Q", 120.0),
+                ("B", "Q", 5.0),
+                ("C", "R", 500.0),
+            ]
+            .iter()
+            .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+            .collect();
+            let mut v = intent("flow", &fields, &rows);
+            v["title"] = "Most of A went to P".into();
+            v["highlight"] = serde_json::json!(["A", "P"]);
+            v
+        })
+        .collect();
+    for v in [fixture("flow"), worst, one, four_stage_flow(), first, ads]
+        .into_iter()
+        .chain(pushed)
+    {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         for width in [
             tiles_engine::MIN_WIDTH,
@@ -15119,10 +15143,11 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                     "M25 {case}: the stage both named flows pass writes right of its bars at {width} px"
                 );
             }
-            // From 800 px each node writes its count and share, but for a
-            // stage named flows enter and leave across its whole height,
-            // whose label has no clear place level with it and is left to
-            // its hover.
+            // From 800 px each node writes its count and share, but for the
+            // first middle stage the named flow enters and leaves across its
+            // whole height, whose label has no clear place level with it
+            // and is left to its hover.
+            let hidden = case.ends_with("through the first middle");
             if width >= 800.0 {
                 let values: Vec<&str> = lines
                     .iter()
@@ -15131,10 +15156,9 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                     .collect();
                 let written: Vec<&str> = counts.iter().map(|(n, _)| n.as_str()).collect();
                 assert!(
-                    nodes
-                        .iter()
-                        .all(|(n, _)| *through == Some(n.as_str()) || written.contains(&n.as_str()))
-                        && values.iter().all(|t| t.contains(" · ")),
+                    nodes.iter().all(|(n, _)| {
+                        hidden && *through == Some(n.as_str()) || written.contains(&n.as_str())
+                    }) && values.iter().all(|t| t.contains(" · ")),
                     "M25 {case}: each node's count and share at {width} px: {values:?}"
                 );
             }
