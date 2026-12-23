@@ -287,8 +287,10 @@ grep -qF "  Tiles      (downgraded $work/binnew/tiles from 10.0.0 to 5.0.0, the 
 # Homebrew has Tiles (ADR-178): install.sh runs brew upgrade tileshq/tap/tiles
 # with its input away from the piped script, installs nothing beside it,
 # moves Tiles' own older copy in ~/.local/bin aside, names the tiles a
-# terminal runs, and never downloads or calls gh. A fake brew answers
-# --cellar and --prefix for a prefix in $work/hb and logs the rest.
+# terminal runs, and reads only the latest release's tag: it never
+# downloads or calls gh. A fake brew answers --cellar, --prefix and
+# --repository for a prefix in $work/hb, which has no tap, and logs the
+# rest.
 hb="$work/hb"
 mkdir -p "$hb/Cellar/tiles/9.9.9/bin" "$hb/bin" "$work/hbhome/.local/bin"
 printf '#!/bin/sh\necho "tiles 9.9.9 (intent schema 1)"\n' > "$hb/Cellar/tiles/9.9.9/bin/tiles"
@@ -298,7 +300,7 @@ cat > "$hb/bin/brew" <<BREW
 #!/bin/sh
 case "\$1" in
   --cellar) echo "$hb/Cellar" ;;
-  --prefix) echo "$hb" ;;
+  --prefix|--repository) echo "$hb" ;;
   *) echo "\$*" >> "$work/brew.log"
      if read -r line; then echo "brew read the script: \$line" >> "$work/brew.log"; fi
      exit \${BREW_EXIT:-0} ;;
@@ -322,7 +324,7 @@ for row in \
   grep -qF "$row" "$work/hb.txt" || { cat "$work/hb.txt"; echo "FAIL: no step line: $row"; exit 1; }
 done
 [ "$(tail -n 1 "$work/hb.txt")" = "Next time: tiles update" ] || { cat "$work/hb.txt"; echo "FAIL: the Homebrew run does not end with the command for next time"; exit 1; }
-[ ! -s "$work/curl.log" ] && [ ! -e "$work/gh.log" ] || { cat "$work/curl.log"; echo "FAIL: downloaded or called gh beside Homebrew"; exit 1; }
+[ "$(cat "$work/curl.log" | wc -l)" -eq 1 ] && grep -q "https://github.com/tileshq/tiles/releases/latest\$" "$work/curl.log" && [ ! -e "$work/gh.log" ] || { cat "$work/curl.log"; echo "FAIL: read more than the latest release's tag, or called gh, beside Homebrew"; exit 1; }
 # A failed brew upgrade stops there, the old copy kept.
 : > "$work/brew.log"
 old_copy
@@ -378,4 +380,106 @@ PATH="$hb/bin:$PATH" HOME="$work/hbhome" TILES_ARCHIVE="$work/release/$name.tar.
 grep -qF "  Tiles      (updated $work/hbhome/.local/bin/tiles from 0.3.1, tiles 5.0.0" "$work/hbdir.txt" || { cat "$work/hbdir.txt"; echo "FAIL: TILES_BIN_DIR beside Homebrew did not update in place"; exit 1; }
 [ ! -s "$work/brew.log" ] || { cat "$work/brew.log"; echo "FAIL: brew ran with TILES_BIN_DIR set"; exit 1; }
 
-echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, and every run ends with tiles update for next time"
+# Already the latest release (the fake curl's v5.0.0), it says so in one
+# line and changes nothing: no brew, no download, well inside the time the
+# fake brew below sleeps. Then an older Homebrew tiles is upgraded with
+# Homebrew's own auto-update off, once only Tiles' tap has been brought up
+# to date: another tap is left as it was, and a tap that cannot be fast-
+# forwarded is left as it was and brew updates as it always does.
+hb2="$work/hb2"
+brewed2() { # <version>: Homebrew's tiles in $hb2 prints it
+  rm -rf "$hb2/Cellar/tiles" "$hb2/bin/tiles"
+  mkdir -p "$hb2/Cellar/tiles/$1/bin" "$hb2/bin"
+  printf '#!/bin/sh\necho "tiles %s (chart schema 1)"\n' "$1" > "$hb2/Cellar/tiles/$1/bin/tiles"
+  chmod +x "$hb2/Cellar/tiles/$1/bin/tiles"
+  ln -s "../Cellar/tiles/$1/bin/tiles" "$hb2/bin/tiles"
+}
+brewed2 5.0.0
+mkdir -p "$work/hb2home/.local/bin"
+# Its upgrade sleeps 3 s, logs Homebrew's auto-update setting and installs
+# 5.0.0.
+cat > "$hb2/bin/brew" <<BREW
+#!/bin/sh
+case "\$1" in
+  --cellar) echo "$hb2/Cellar" ;;
+  --prefix|--repository) echo "$hb2" ;;
+  *) echo "HOMEBREW_NO_AUTO_UPDATE=\${HOMEBREW_NO_AUTO_UPDATE:-} \$*" >> "$work/brew2.log"
+     sleep 3
+     rm -rf "$hb2/Cellar/tiles" "$hb2/bin/tiles"
+     mkdir -p "$hb2/Cellar/tiles/5.0.0/bin"
+     printf '#!/bin/sh\necho "tiles 5.0.0 (chart schema 1)"\n' > "$hb2/Cellar/tiles/5.0.0/bin/tiles"
+     chmod +x "$hb2/Cellar/tiles/5.0.0/bin/tiles"
+     ln -s ../Cellar/tiles/5.0.0/bin/tiles "$hb2/bin/tiles" ;;
+esac
+BREW
+chmod +x "$hb2/bin/brew"
+current() { # <label> <PATH> <HOME> <expected tiles>: one line, nothing run
+  : > "$work/curl.log"
+  rm -f "$work/brew2.log"
+  start="$(date +%s)"
+  cat "$installer" | PATH="$2" HOME="$3" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO sh > "$work/now-$1.txt" 2>&1 || { cat "$work/now-$1.txt"; echo "FAIL: $1: install.sh with the latest release installed failed"; exit 1; }
+  took=$(($(date +%s) - start))
+  [ ! -e "$work/brew2.log" ] || { cat "$work/brew2.log"; echo "FAIL: $1: brew ran though the latest release is installed"; exit 1; }
+  [ "$(cat "$work/now-$1.txt")" = "tiles at $4 is already 5.0.0, the latest release; nothing to do" ] || { cat "$work/now-$1.txt"; echo "FAIL: $1: not one line that says there is nothing to do"; exit 1; }
+  [ "$(cat "$work/curl.log" | wc -l)" -eq 1 ] && grep -q "https://github.com/tileshq/tiles/releases/latest\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: $1: more than the latest release's tag was read"; exit 1; }
+  [ "$took" -lt 3 ] || { echo "FAIL: $1: took $took s with the latest release installed"; exit 1; }
+}
+current homebrew "$work/fakebin:$hb2/bin:$PATH" "$work/hb2home" "$hb2/bin/tiles"
+# The same for install.sh's own copy, Homebrew's bin off PATH, and for both
+# at the release, Homebrew's first.
+printf '#!/bin/sh\necho "tiles 5.0.0 (chart schema 1)"\n' > "$work/hb2home/.local/bin/tiles"
+chmod +x "$work/hb2home/.local/bin/tiles"
+cp -p "$work/hb2home/.local/bin/tiles" "$work/own-current"
+current own "$work/fakebin:$work/hb2home/.local/bin:$PATH" "$work/hb2home" "$work/hb2home/.local/bin/tiles"
+current both "$work/fakebin:$hb2/bin:$work/hb2home/.local/bin:$PATH" "$work/hb2home" "$hb2/bin/tiles"
+cmp -s "$work/own-current" "$work/hb2home/.local/bin/tiles" && [ "$(ls -A "$work/hb2home/.local/bin")" = tiles ] || { ls -la "$work/hb2home/.local/bin"; echo "FAIL: the copy at the latest release was changed"; exit 1; }
+# The owner's laptop: Homebrew's tiles is the latest release, an older
+# copy of install.sh's first on PATH. No brew runs; the old copy is moved
+# aside.
+printf '#!/bin/sh\necho "tiles 0.3.1 (intent schema 1)"\n' > "$work/hb2home/.local/bin/tiles"
+rm -f "$work/brew2.log"
+cat "$installer" | PATH="$work/fakebin:$work/hb2home/.local/bin:$hb2/bin:$PATH" HOME="$work/hb2home" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO sh > "$work/hbold.txt" 2>&1 || { cat "$work/hbold.txt"; echo "FAIL: install.sh with Homebrew's tiles current and an older copy first failed"; exit 1; }
+[ ! -e "$work/brew2.log" ] || { cat "$work/brew2.log"; echo "FAIL: brew ran though Homebrew's tiles is the latest release"; exit 1; }
+for row in \
+  "  Homebrew   (has Tiles 5.0.0, the latest release; no brew upgrade needed)" \
+  "  Old copy   (moved $work/hb2home/.local/bin/tiles, tiles 0.3.1, aside to $work/hb2home/.local/bin/tiles-0.3.1-old)"; do
+  grep -qF "$row" "$work/hbold.txt" || { cat "$work/hbold.txt"; echo "FAIL: no step line: $row"; exit 1; }
+done
+rm "$work/hb2home/.local/bin/tiles-0.3.1-old"
+# Homebrew's tiles older than the release: Tiles' tap, a clone of its
+# origin, fast-forwards to the origin's new commit; another tap with a new
+# commit upstream is not fetched; brew upgrades with its auto-update off.
+command -v git >/dev/null || { echo "FAIL: git is not on PATH"; exit 1; }
+g() { git -c user.name=Tiles -c user.email=tiles@example.invalid -c init.defaultBranch=main "$@"; }
+tap_pair() { # <origin> <tap>: a clone at the origin's first commit, then a second commit upstream
+  g init -q "$1"
+  g -C "$1" commit -q --allow-empty -m first
+  mkdir -p "$(dirname "$2")"
+  g clone -q "$1" "$2"
+  g -C "$1" commit -q --allow-empty -m second
+}
+tap_pair "$work/tap-origin" "$hb2/Library/Taps/tileshq/homebrew-tap"
+tap_pair "$work/other-origin" "$hb2/Library/Taps/acme/homebrew-other"
+other_was="$(git -C "$hb2/Library/Taps/acme/homebrew-other" rev-parse HEAD)"
+brewed2 4.0.0
+rm -f "$work/brew2.log"
+: > "$work/curl.log"
+cat "$installer" | PATH="$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh > "$work/hbup.txt" 2>&1 || { cat "$work/hbup.txt"; echo "FAIL: install.sh with an older Homebrew tiles failed"; exit 1; }
+[ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE=1 upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not run once with Homebrew's auto-update off"; exit 1; }
+[ "$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)" = "$(git -C "$work/tap-origin" rev-parse HEAD)" ] || { echo "FAIL: Tiles' tap was not brought up to date before brew upgrade"; exit 1; }
+[ "$(git -C "$hb2/Library/Taps/acme/homebrew-other" rev-parse HEAD)" = "$other_was" ] || { echo "FAIL: another tap was changed"; exit 1; }
+[ -z "$(git -C "$hb2/Library/Taps/acme/homebrew-other" for-each-ref refs/remotes --contains "$(git -C "$work/other-origin" rev-parse HEAD)" 2>/dev/null)" ] || { echo "FAIL: another tap was fetched"; exit 1; }
+grep -qF "  Tiles      (Homebrew's $hb2/bin/tiles, tiles 5.0.0)" "$work/hbup.txt" || { cat "$work/hbup.txt"; echo "FAIL: the upgraded Homebrew tiles is not named"; exit 1; }
+! grep -q "/download/" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: downloaded beside Homebrew"; exit 1; }
+# A tap with a commit of the user's own is never rewritten: it stays as it
+# was and brew upgrades with its own auto-update, as before.
+brewed2 4.0.0
+rm -f "$work/brew2.log"
+g -C "$hb2/Library/Taps/tileshq/homebrew-tap" commit -q --allow-empty -m mine
+g -C "$work/tap-origin" commit -q --allow-empty -m third
+mine="$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)"
+PATH="$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO -u HOMEBREW_NO_AUTO_UPDATE sh "$installer" > "$work/hbmine.txt" 2>&1 < /dev/null || { cat "$work/hbmine.txt"; echo "FAIL: install.sh with a tap of the user's own failed"; exit 1; }
+[ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not update as it always does when Tiles' tap cannot fast-forward"; exit 1; }
+[ "$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)" = "$mine" ] || { echo "FAIL: a tap with the user's own commit was rewritten"; exit 1; }
+
+echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew and downloads nothing, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, and every run ends with tiles update for next time"

@@ -5,14 +5,17 @@
 //! Homebrew's copy later on `PATH`. It runs the prefix's `brew upgrade
 //! tileshq/tap/tiles` (a fake that logs its arguments) in place of a
 //! download, moves the copy in `~/.local/bin` aside unless it is newer
-//! than Homebrew's, and names the one a terminal runs. A signed-in fake
-//! `gh` first on `PATH` logs any call. Never the real Homebrew or the
-//! network. Nothing here needs a release build for this machine, so this
-//! runs on every platform.
+//! than Homebrew's, and names the one a terminal runs; with Homebrew's
+//! `tiles` already the latest release it runs no `brew`. A signed-in fake
+//! `gh` first on `PATH` logs any call and names the latest release, since
+//! a proxy nothing listens on stops the read of the public release page.
+//! Never the real Homebrew or the network. Nothing here needs a release
+//! build for this machine, so this runs on every platform.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
@@ -33,8 +36,10 @@ fn place(to: &Path) {
 /// A machine with Homebrew's `tiles` in `prefix/Cellar/tiles/9.9.8`, linked
 /// from `prefix/bin/tiles` (the binary under test unless `brewed_says`
 /// names a version for a script to print), a `brew` in `prefix/bin` that
-/// logs to `brew.log` and exits `brew_exit`, an empty home and temporary
-/// directory, and a signed-in `gh` in `path/` that logs to `gh.log`.
+/// names `prefix` as its repository, which has no tap, logs the rest to
+/// `brew.log` and exits `brew_exit`, an empty home and temporary directory,
+/// and a signed-in `gh` in `path/` that logs to `gh.log` and names v9.9.9
+/// as the latest release.
 fn machine(name: &str, brewed_says: Option<&str>, brew_exit: u8) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "tiles-update-homebrew-{name}-{}",
@@ -55,7 +60,8 @@ fn machine(name: &str, brewed_says: Option<&str>, brew_exit: u8) -> PathBuf {
     script(
         &root.join("prefix/bin/brew"),
         &format!(
-            "echo \"$*\" >> '{}'\nexit {brew_exit}",
+            "{}echo \"$*\" >> '{}'\nexit {brew_exit}",
+            repository(&root),
             root.join("brew.log").display()
         ),
     );
@@ -72,8 +78,18 @@ fn machine(name: &str, brewed_says: Option<&str>, brew_exit: u8) -> PathBuf {
     root
 }
 
+/// The start of a fake `brew` that answers `--repository` with `root`'s
+/// prefix.
+fn repository(root: &Path) -> String {
+    format!(
+        "[ \"$1\" = --repository ] && {{ echo '{}'; exit 0; }}\n",
+        root.join("prefix").display()
+    )
+}
+
 /// Runs `tiles update` and `args` through `tiles` with `PATH` naming
-/// `path/`, then each of `bins` under `root`.
+/// `path/`, then each of `bins` under `root`. A proxy nothing listens on
+/// keeps curl off the network.
 fn update(root: &Path, tiles: &Path, bins: &[&str], args: &[&str]) -> std::process::Output {
     let mut path = vec![root.join("path")];
     path.extend(bins.iter().map(|b| root.join(b)));
@@ -85,6 +101,12 @@ fn update(root: &Path, tiles: &Path, bins: &[&str], args: &[&str]) -> std::proce
         .env("HOME", root.join("home"))
         .env("TMPDIR", root.join("tmp"))
         .env("NO_COLOR", "1")
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env_remove("HOMEBREW_NO_AUTO_UPDATE")
         .env_remove("TILES_BIN_DIR")
         .env_remove("TILES_ARCHIVE")
         .env_remove("TILES_SUMS")
@@ -106,7 +128,8 @@ fn upgrades_to(root: &Path, version: &str, tail: &str) {
     script(
         &root.join("prefix/bin/brew"),
         &format!(
-            "echo \"$*\" >> '{log}'\nmkdir -p '{p}/Cellar/tiles/{version}/bin'\nprintf '#!/bin/sh\\necho \"tiles {version}{tail}\"\\n' > '{p}/Cellar/tiles/{version}/bin/tiles'\nchmod 755 '{p}/Cellar/tiles/{version}/bin/tiles'\nrm -f '{p}/bin/tiles'\nln -s ../Cellar/tiles/{version}/bin/tiles '{p}/bin/tiles'",
+            "{r}echo \"$*\" >> '{log}'\nmkdir -p '{p}/Cellar/tiles/{version}/bin'\nprintf '#!/bin/sh\\necho \"tiles {version}{tail}\"\\n' > '{p}/Cellar/tiles/{version}/bin/tiles'\nchmod 755 '{p}/Cellar/tiles/{version}/bin/tiles'\nrm -f '{p}/bin/tiles'\nln -s ../Cellar/tiles/{version}/bin/tiles '{p}/bin/tiles'",
+            r = repository(root),
             log = root.join("brew.log").display(),
             p = root.join("prefix").display()
         ),
@@ -133,7 +156,10 @@ fn tiles_update_from_homebrew_runs_brew_upgrade_and_moves_tiles_own_copy_aside()
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(log(&root, "brew.log"), "upgrade tileshq/tap/tiles\n");
-    assert_eq!(log(&root, "gh.log"), "", "gh was asked for a release");
+    assert!(
+        !log(&root, "gh.log").contains("release download"),
+        "gh downloaded a release"
+    );
     let aside = root.join("home/.local/bin/tiles-0.3.1-old");
     assert_eq!(
         said,
@@ -257,7 +283,8 @@ fn with_homebrews_bin_off_path_and_its_tap_behind_nothing_is_rewired_to_it() {
     script(
         &root.join("prefix/bin/brew"),
         &format!(
-            "echo \"$*\" >> '{log}'\nrm -f '{k}'\nprintf '#!/bin/sh\\necho \"tiles 0.3.2 (intent schema 1)\"\\n' > '{k}'\nchmod 755 '{k}'",
+            "{r}echo \"$*\" >> '{log}'\nrm -f '{k}'\nprintf '#!/bin/sh\\necho \"tiles 0.3.2 (intent schema 1)\"\\n' > '{k}'\nchmod 755 '{k}'",
+            r = repository(&root),
             log = root.join("brew.log").display(),
             k = keg.display()
         ),
@@ -339,5 +366,163 @@ fn a_failed_brew_or_a_named_release_changes_nothing() {
         "brew ran once"
     );
     assert!(local.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The binary under test at `off/tiles`, a folder off `PATH`, so that the
+/// `tiles` on `PATH` is Homebrew's alone.
+fn off_path(root: &Path) -> PathBuf {
+    let off = root.join("off/tiles");
+    place(&off);
+    off
+}
+
+/// The machine's `brew upgrade` sleeps 3 s, logs Homebrew's auto-update
+/// setting with its arguments, and installs 9.9.9.
+fn slow_upgrade(root: &Path) {
+    script(
+        &root.join("prefix/bin/brew"),
+        &format!(
+            "{r}echo \"HOMEBREW_NO_AUTO_UPDATE=${{HOMEBREW_NO_AUTO_UPDATE:-}} $*\" >> '{log}'\nsleep 3\nmkdir -p '{p}/Cellar/tiles/9.9.9/bin'\nprintf '#!/bin/sh\\necho \"tiles 9.9.9 (chart schema 1)\"\\n' > '{p}/Cellar/tiles/9.9.9/bin/tiles'\nchmod 755 '{p}/Cellar/tiles/9.9.9/bin/tiles'\nrm -f '{p}/bin/tiles'\nln -s ../Cellar/tiles/9.9.9/bin/tiles '{p}/bin/tiles'",
+            r = repository(root),
+            log = root.join("brew.log").display(),
+            p = root.join("prefix").display()
+        ),
+    );
+}
+
+#[test]
+fn with_homebrews_tiles_already_the_latest_release_no_brew_runs_and_one_line_says_so() {
+    // Homebrew's tiles is v9.9.9, the latest release gh names: tiles update
+    // says so at once and runs no brew, whose upgrade would take 3 s.
+    let root = machine("current", Some("9.9.9 (chart schema 1)"), 0);
+    slow_upgrade(&root);
+    let off = off_path(&root);
+    let started = Instant::now();
+    let out = update(&root, &off, &["prefix/bin"], &[]);
+    let took = started.elapsed();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(log(&root, "brew.log"), "", "brew ran");
+    assert_eq!(
+        said,
+        format!(
+            "tiles at {} is already 9.9.9, the latest release; nothing to do\n",
+            root.join("prefix/bin/tiles").display()
+        )
+    );
+    assert!(took < Duration::from_secs(3), "took {took:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `git` with a fixed identity and first branch, in `dir`.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=Tiles",
+            "-c",
+            "user.email=tiles@example.invalid",
+            "-c",
+            "init.defaultBranch=main",
+            "-C",
+        ])
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// A clone at `tap` of a new repository at `origin` with one commit, then a
+/// second commit in `origin`.
+fn tap_pair(origin: &Path, tap: &Path) {
+    std::fs::create_dir_all(origin).unwrap();
+    git(origin, &["init", "-q"]);
+    git(origin, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    std::fs::create_dir_all(tap.parent().unwrap()).unwrap();
+    let to = tap.display().to_string();
+    git(origin, &["clone", "-q", ".", &to]);
+    git(origin, &["commit", "-q", "--allow-empty", "-m", "second"]);
+}
+
+#[test]
+fn an_older_homebrew_tiles_upgrades_with_only_tiles_tap_brought_up_to_date() {
+    // Homebrew's tiles is 9.9.8, behind v9.9.9: git fast-forwards Tiles' tap
+    // alone, and brew upgrades with its own auto-update off. Another tap
+    // with a new commit upstream is not fetched.
+    let root = machine("tap-only", Some("9.9.8 (chart schema 1)"), 0);
+    slow_upgrade(&root);
+    let taps = root.join("prefix/Library/Taps");
+    let tap = taps.join("tileshq/homebrew-tap");
+    let other = taps.join("acme/homebrew-other");
+    tap_pair(&root.join("tap-origin"), &tap);
+    tap_pair(&root.join("other-origin"), &other);
+    let other_was = git(&other, &["rev-parse", "HEAD"]);
+    let off = off_path(&root);
+    let out = update(&root, &off, &["prefix/bin"], &[]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        log(&root, "brew.log"),
+        "HOMEBREW_NO_AUTO_UPDATE=1 upgrade tileshq/tap/tiles\n"
+    );
+    assert_eq!(
+        git(&tap, &["rev-parse", "HEAD"]),
+        git(&root.join("tap-origin"), &["rev-parse", "HEAD"]),
+        "Tiles' tap was not brought up to date"
+    );
+    assert_eq!(git(&other, &["rev-parse", "HEAD"]), other_was);
+    let upstream = git(&root.join("other-origin"), &["rev-parse", "HEAD"]);
+    let fetched = Command::new("git")
+        .arg("-C")
+        .arg(&other)
+        .args(["cat-file", "-e", &upstream])
+        .status()
+        .unwrap();
+    assert!(!fetched.success(), "another tap was fetched");
+    assert!(
+        said.contains(&format!(
+            "tiles at {} is version 9.9.9\n",
+            root.join("prefix/bin/tiles").display()
+        )),
+        "{said}"
+    );
+
+    // A tap with a commit of the user's own is never rewritten: it stays,
+    // and brew upgrades as it always does, auto-update included.
+    std::fs::remove_file(root.join("brew.log")).unwrap();
+    script(
+        &root.join("prefix/Cellar/tiles/9.9.8/bin/tiles"),
+        "echo 'tiles 9.9.8 (chart schema 1)'",
+    );
+    std::fs::remove_file(root.join("prefix/bin/tiles")).unwrap();
+    std::os::unix::fs::symlink(
+        "../Cellar/tiles/9.9.8/bin/tiles",
+        root.join("prefix/bin/tiles"),
+    )
+    .unwrap();
+    git(&tap, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+    git(
+        &root.join("tap-origin"),
+        &["commit", "-q", "--allow-empty", "-m", "third"],
+    );
+    let mine = git(&tap, &["rev-parse", "HEAD"]);
+    let out = update(&root, &off, &["prefix/bin"], &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        log(&root, "brew.log"),
+        "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles\n"
+    );
+    assert_eq!(git(&tap, &["rev-parse", "HEAD"]), mine);
     let _ = std::fs::remove_dir_all(&root);
 }

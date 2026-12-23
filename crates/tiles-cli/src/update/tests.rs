@@ -690,8 +690,32 @@ fn an_older_release_needs_allow_older_and_the_same_one_is_left() {
     m.current = "9.9.9";
     assert_eq!(
         m.run(&Args::default()).unwrap(),
-        ["tiles 9.9.9 is already release v9.9.9; nothing to update"]
+        ["tiles is already 9.9.9, the latest release; nothing to do"]
     );
+    m.assert_clean();
+}
+
+#[test]
+fn a_tiles_already_at_the_latest_public_release_stops_before_gh_or_a_download() {
+    // One read of the public release page says v9.9.9, this tiles' own
+    // version: nothing else runs, though gh is signed in.
+    let mut m = Machine::new("current");
+    m.current = "9.9.9";
+    let releases = Releases::serve(&m.root.join("releases"), "v9.9.9");
+    m.host.clone_from(&releases.host);
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        ["tiles is already 9.9.9, the latest release; nothing to do"]
+    );
+    assert_eq!(gh_log(&m.root), "", "gh was asked");
+    assert_eq!(
+        releases.requests(),
+        [
+            "/tileshq/tiles/releases/latest",
+            "/tileshq/tiles/releases/tag/v9.9.9"
+        ]
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
     m.assert_clean();
 }
 
@@ -2080,7 +2104,7 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
     m.current = "9.9.9";
     assert_eq!(
         m.run(&Args::default()).unwrap(),
-        ["tiles 9.9.9 is already release v9.9.9; nothing to update"]
+        ["tiles is already 9.9.9, the latest release; nothing to do"]
     );
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
     let _ = std::fs::remove_dir_all(&m.root);
