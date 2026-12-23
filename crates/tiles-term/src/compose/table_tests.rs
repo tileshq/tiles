@@ -408,6 +408,22 @@ fn a_number_past_32_bits_is_65535_as_in_xterm() {
 }
 
 #[test]
+fn a_long_number_beside_a_stray_byte_is_dropped_as_a_short_one_is() {
+    for ask in [
+        "\x1b[2;5>H",
+        "\x1b[2;99999999999>H",
+        "\x1b[?5!$p",
+        "\x1b[?99999999999!$p",
+    ] {
+        let mut lab = Lab::new();
+        lab.feed(ask);
+        assert_eq!(lab.drawn(), "", "{ask:?}");
+        assert_eq!(lab.agent(), "", "{ask:?}");
+        assert_eq!(lab.counted(), 1, "{ask:?}");
+    }
+}
+
+#[test]
 fn a_subparameter_past_32_bits_is_65535_too() {
     let (mut long, mut max) = (Lab::new(), Lab::new());
     long.feed("\x1b[38:2::1:99999999999:3m\x1b[4:99999999999m");

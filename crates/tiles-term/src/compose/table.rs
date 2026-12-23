@@ -350,7 +350,10 @@ fn params(body: &[u8]) -> Option<Vec<Vec<u16>>> {
                     }
                     match std::str::from_utf8(n).ok()?.parse::<u32>() {
                         Ok(n) => Some(u16::try_from(n).unwrap_or(u16::MAX)),
-                        Err(e) if *e.kind() == std::num::IntErrorKind::PosOverflow => {
+                        Err(e)
+                            if *e.kind() == std::num::IntErrorKind::PosOverflow
+                                && n.iter().all(u8::is_ascii_digit) =>
+                        {
                             Some(u16::MAX)
                         }
                         Err(_) => None,
