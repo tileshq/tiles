@@ -14,13 +14,12 @@ bound ADR-181 measured from repeated runs of the same commit against itself,
 in most rounds: in every round when there are fewer than five, else in more
 than half of them, so one noisy round fails nothing. The table shows the
 median ratio and how many rounds were over; raising the bound means editing
-BOUND. Each side's bytes,
-one count a round, are shown beside its time and never judged; when both sides
-wrote the same count every round and the head's is below the base's, the row is
-flagged, so a faster head that does less work shows. A side whose count varies
-across rounds shows its range and "varies", and its bench is never flagged. A bench only
-one side has is listed, not judged, and a base with no benches passes with a
-note.
+BOUND. Each side's bytes, one count a round, are shown beside its time and
+never judged; when both sides wrote the same count every round and the head's
+is below the base's, the row is flagged, so a faster head that does less work
+shows. A side whose count varies across rounds shows its range and "varies",
+and its bench is never flagged. A bench only one side has is listed, not
+judged, and a base with no benches passes with a note.
 
     bench-gate.py --base <checkout> --head <checkout> [--rounds N] [--json OUT]
 
