@@ -1,0 +1,37 @@
+C2 PR 119 keep the box where the agent draws it after a held resize
+plain build
+Grok weekly %: N/A
+
+Heads:
+  main listed 9b08a38f (live main moved to b4afd01e; built listed sha)
+  PR 119 7878277ac86258c5fe288c0dca914300badc58e8
+Builds:
+  main 9b08a38f release wall 68.2 s (no compose; TILES_COMPOSE absent)
+  PR 119 7878277a release wall 36.9 s (no compose)
+  C2 re-build with --features compose, TILES_DESIGN_PACK unset:
+    main-compose wall 38.8 s
+    PR 119-compose wall 44.3 s
+Doctor CELL=8x17; scale 1
+
+Display limit: 1280x800 at 8x17 cannot show 48 rows. --window-height=48 measured 43 rows. C2 started Ghostty --window-height=40 (40 rows) so a grow was possible.
+
+Card: multi-line.json TILES_COLS=80 TILES_ROWS=32 -> 34 x 22
+TILES_COLS alone did not change rows on this Mac (always 46 without TILES_ROWS).
+S2; TILES_COMPOSE=1; TILES_COMPOSE_EARLY unset
+
+Resize: System Events window geometry, +1 row grow (716->733 px), up-and-back +4 then -4 (716->753->685).
+
+Trace hold counts, every case:
+  hold: resized = 0
+  hold: resized, as typed = 0
+  hold: 4 s = 0
+  hold: stalled = 0
+Traces stop at "early: cut"; no hold lines were written.
+
+Stills (grow and ub, 20 frames each):
+  After S2 redrew, input box sat on the new foot: grow "> input box (41 rows)"; ub end "> input box (38 rows)".
+  Same on main and PR 119. Main did not keep the box at the old size's row.
+
+VOID/incomplete on the hold-trace check: expected one "hold: resized" per resize; none appeared.
+Visual: PR 119 box stayed on S2's last row after redraw. Main showed the same, so the expected main contrast was not shown.
+job wall 73.5 s

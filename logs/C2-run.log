@@ -1,0 +1,166 @@
+C2 start Wed Dec 23 06:40:39 PST 2026
+plain build; compose feature enabled because release has no TILES_COMPOSE
+PR 119 7878277a vs main 9b08a38f
+Grok weekly %: N/A
+display 1280x800; --window-height=48 yields 43 rows max; C2 starts at 40 and grows by 1 / +4-4
+card multi-line TILES_COLS=80 TILES_ROWS=32 -> 34 x 22
+=== C2 main-grow ===
+saved 1f9350 cols 34 rows 22 tile_rows 22
+Ghostty pid 22098
+first tile/draw in trace after 1
+still C2-main-grow-before window=318 06:40:44.807357000
+window before main-grow 804 716
+resize try 1 delta_rows=1 from 804x716 to 804x733 now=804 733
+still C2-main-grow-01 window=318 06:40:45.385713000
+still C2-main-grow-02 window=318 06:40:45.667282000
+still C2-main-grow-03 window=318 06:40:45.930355000
+still C2-main-grow-04 window=318 06:40:46.199704000
+still C2-main-grow-05 window=318 06:40:46.484406000
+still C2-main-grow-06 window=318 06:40:46.776275000
+still C2-main-grow-07 window=318 06:40:47.056404000
+still C2-main-grow-08 window=318 06:40:47.332247000
+still C2-main-grow-09 window=318 06:40:47.604565000
+still C2-main-grow-10 window=318 06:40:47.874994000
+still C2-main-grow-11 window=318 06:40:48.161205000
+still C2-main-grow-12 window=318 06:40:48.429772000
+still C2-main-grow-13 window=318 06:40:48.722978000
+still C2-main-grow-14 window=318 06:40:49.028202000
+still C2-main-grow-15 window=318 06:40:49.296362000
+still C2-main-grow-16 window=318 06:40:49.563507000
+still C2-main-grow-17 window=318 06:40:49.845236000
+still C2-main-grow-18 window=318 06:40:50.132216000
+still C2-main-grow-19 window=318 06:40:50.421357000
+still C2-main-grow-20 window=318 06:40:50.699080000
+still C2-main-grow-end window=318 06:40:56.028309000
+window end main-grow 804 733
+trace counts main-grow:
+  hold: resized, as typed = 0
+  hold: resized = 0
+  hold: 4 s = 0
+  hold: stalled = 0
+trace main-grow:
+tiles session 18a5b1fadd87a7f8 on the kitty-placeholders route, 40 rows by 100 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    357.0 early: cut
+=== C2 main-ub ===
+saved 539495 cols 34 rows 22 tile_rows 22
+Ghostty pid 22582
+first tile/draw in trace after 1
+still C2-main-ub-before window=331 06:41:03.035822000
+window before main-ub 804 716
+resize try 1 delta_rows=4 from 804x716 to 804x784 now=804 753
+resize try 1 delta_rows=-4 from 804x753 to 804x685 now=804 685
+still C2-main-ub-01 window=331 06:41:04.067236000
+still C2-main-ub-02 window=331 06:41:04.346707000
+still C2-main-ub-03 window=331 06:41:04.627799000
+still C2-main-ub-04 window=331 06:41:04.901885000
+still C2-main-ub-05 window=331 06:41:05.175045000
+still C2-main-ub-06 window=331 06:41:05.449019000
+still C2-main-ub-07 window=331 06:41:05.725135000
+still C2-main-ub-08 window=331 06:41:06.026792000
+still C2-main-ub-09 window=331 06:41:06.299389000
+still C2-main-ub-10 window=331 06:41:06.573253000
+still C2-main-ub-11 window=331 06:41:06.843541000
+still C2-main-ub-12 window=331 06:41:07.126205000
+still C2-main-ub-13 window=331 06:41:07.397022000
+still C2-main-ub-14 window=331 06:41:07.668240000
+still C2-main-ub-15 window=331 06:41:08.162656000
+still C2-main-ub-16 window=331 06:41:08.443537000
+still C2-main-ub-17 window=331 06:41:08.714080000
+still C2-main-ub-18 window=331 06:41:09.006002000
+still C2-main-ub-19 window=331 06:41:09.277854000
+still C2-main-ub-20 window=331 06:41:09.552529000
+still C2-main-ub-end window=331 06:41:14.838287000
+window end main-ub 804 685
+trace counts main-ub:
+  hold: resized, as typed = 0
+  hold: resized = 0
+  hold: 4 s = 0
+  hold: stalled = 0
+trace main-ub:
+tiles session 18abd5ff0595cdc0 on the kitty-placeholders route, 40 rows by 100 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    360.4 early: cut
+=== C2 pr-grow ===
+saved a9b834 cols 34 rows 22 tile_rows 22
+Ghostty pid 23108
+first tile/draw in trace after 1
+still C2-pr-grow-before window=344 06:41:21.917495000
+window before pr-grow 804 716
+resize try 1 delta_rows=1 from 804x716 to 804x733 now=804 733
+still C2-pr-grow-01 window=344 06:41:22.528941000
+still C2-pr-grow-02 window=344 06:41:22.805079000
+still C2-pr-grow-03 window=344 06:41:23.080655000
+still C2-pr-grow-04 window=344 06:41:23.355743000
+still C2-pr-grow-05 window=344 06:41:23.627215000
+still C2-pr-grow-06 window=344 06:41:23.901192000
+still C2-pr-grow-07 window=344 06:41:24.175682000
+still C2-pr-grow-08 window=344 06:41:24.452411000
+still C2-pr-grow-09 window=344 06:41:24.731608000
+still C2-pr-grow-10 window=344 06:41:25.028537000
+still C2-pr-grow-11 window=344 06:41:25.308744000
+still C2-pr-grow-12 window=344 06:41:25.581643000
+still C2-pr-grow-13 window=344 06:41:25.852867000
+still C2-pr-grow-14 window=344 06:41:26.125003000
+still C2-pr-grow-15 window=344 06:41:26.395575000
+still C2-pr-grow-16 window=344 06:41:26.666884000
+still C2-pr-grow-17 window=344 06:41:26.941242000
+still C2-pr-grow-18 window=344 06:41:27.214099000
+still C2-pr-grow-19 window=344 06:41:27.483524000
+still C2-pr-grow-20 window=344 06:41:27.757589000
+still C2-pr-grow-end window=344 06:41:33.042385000
+window end pr-grow 804 733
+trace counts pr-grow:
+  hold: resized, as typed = 0
+  hold: resized = 0
+  hold: 4 s = 0
+  hold: stalled = 0
+trace pr-grow:
+tiles session 18a9a5036c151ac0 on the kitty-placeholders route, 40 rows by 100 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    347.9 early: cut
+=== C2 pr-ub ===
+saved cbd168 cols 34 rows 22 tile_rows 22
+Ghostty pid 23613
+first tile/draw in trace after 1
+still C2-pr-ub-before window=357 06:41:40.029222000
+window before pr-ub 804 716
+resize try 1 delta_rows=4 from 804x716 to 804x784 now=804 753
+resize try 1 delta_rows=-4 from 804x753 to 804x685 now=804 685
+still C2-pr-ub-01 window=357 06:41:41.058127000
+still C2-pr-ub-02 window=357 06:41:41.332553000
+still C2-pr-ub-03 window=357 06:41:41.605324000
+still C2-pr-ub-04 window=357 06:41:41.877529000
+still C2-pr-ub-05 window=357 06:41:42.150345000
+still C2-pr-ub-06 window=357 06:41:42.423339000
+still C2-pr-ub-07 window=357 06:41:42.692782000
+still C2-pr-ub-08 window=357 06:41:43.025963000
+still C2-pr-ub-09 window=357 06:41:43.301388000
+still C2-pr-ub-10 window=357 06:41:43.575746000
+still C2-pr-ub-11 window=357 06:41:43.848045000
+still C2-pr-ub-12 window=357 06:41:44.122725000
+still C2-pr-ub-13 window=357 06:41:44.396853000
+still C2-pr-ub-14 window=357 06:41:44.673846000
+still C2-pr-ub-15 window=357 06:41:44.949995000
+still C2-pr-ub-16 window=357 06:41:45.221894000
+still C2-pr-ub-17 window=357 06:41:45.501708000
+still C2-pr-ub-18 window=357 06:41:45.775298000
+still C2-pr-ub-19 window=357 06:41:46.046349000
+still C2-pr-ub-20 window=357 06:41:46.318600000
+still C2-pr-ub-end window=357 06:41:51.643842000
+window end pr-ub 804 685
+trace counts pr-ub:
+  hold: resized, as typed = 0
+  hold: resized = 0
+  hold: 4 s = 0
+  hold: stalled = 0
+trace pr-ub:
+tiles session 18afad07a5461f98 on the kitty-placeholders route, 40 rows by 100 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    341.7 early: cut
+C2 wall_s 73.5
+C2 done
