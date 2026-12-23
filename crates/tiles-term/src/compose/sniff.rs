@@ -51,6 +51,8 @@ enum State {
     Csi,
     Str(Kind),
     StrEsc(Kind),
+    /// A character an escape ended at, dropped whole.
+    Char,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +72,12 @@ impl Splitter {
     pub fn feed(&mut self, bytes: &[u8], sink: &mut dyn FnMut(Item<'_>)) {
         let mut i = 0;
         while i < bytes.len() {
+            if self.state == State::Char {
+                if self.drop_char(bytes[i]) {
+                    i += 1;
+                }
+                continue;
+            }
             if self.state == State::Ground {
                 let end = bytes[i..]
                     .iter()
@@ -106,7 +114,7 @@ impl Splitter {
 
     fn step(&mut self, b: u8, sink: &mut dyn FnMut(Item<'_>)) {
         match self.state {
-            State::Ground => {}
+            State::Ground | State::Char => {}
             State::Esc => match b {
                 0x1b => self.start_esc(),
                 0x18 | 0x1a => self.state = State::Ground,
@@ -132,10 +140,14 @@ impl Splitter {
                         sink(Item::Esc(self.inter, b));
                     }
                 }
-                // A character is no part of an escape, and the terminal
-                // reads past it: the escape stays open, as in xterm and
-                // `vte`.
-                0x7f.. => {}
+                0x7f => {}
+                // A character ends the escape and is dropped with it, as in
+                // xterm and kitty.
+                0x80.. => {
+                    self.state = State::Char;
+                    self.buf.clear();
+                    self.drop_char(b);
+                }
             },
             State::Csi => match b {
                 0x1b => self.start_esc(),
@@ -181,6 +193,20 @@ impl Splitter {
                 }
             }
         }
+    }
+
+    /// Takes `b` into the character being dropped; false when `b` is no
+    /// part of it, so the character ended before it.
+    fn drop_char(&mut self, b: u8) -> bool {
+        self.buf.push(b);
+        let part = match std::str::from_utf8(&self.buf) {
+            Err(e) if e.error_len().is_none() => return true,
+            Err(e) => e.error_len() == Some(self.buf.len()),
+            Ok(_) => true,
+        };
+        self.state = State::Ground;
+        self.buf.clear();
+        part
     }
 
     fn keep(&mut self, b: u8, max: usize) {

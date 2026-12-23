@@ -1844,6 +1844,17 @@ fn modelled(bytes: &[u8], step: usize) -> Vec<String> {
 /// so a broken character is a U+FFFD wherever it stands and a character
 /// is never part of a sequence. `vt100` draws no U+FFFD, so `¿` stands
 /// for it on both sides; a character not yet whole is not drawn.
+/// Whether a non-ASCII byte may follow an escape's ESC and intermediates.
+fn char_after_escape(bytes: &[u8]) -> bool {
+    bytes.iter().enumerate().any(|(at, &b)| {
+        b == 0x1b
+            && bytes[at + 1..]
+                .iter()
+                .find(|&&c| c > 0x2f)
+                .is_some_and(|&c| c >= 0x80)
+    })
+}
+
 fn shown(bytes: &[u8]) -> Vec<String> {
     let end = (bytes.len().saturating_sub(3)..bytes.len())
         .find(|&at| {
@@ -1893,11 +1904,15 @@ fn a_letter_after_a_cancelled_sequence_is_drawn() {
 #[test]
 fn malformed_bytes_leave_the_screen_a_terminal_shows() {
     for (bytes, row) in [
-        // A character is no part of an escape: the escape reads on to its
-        // end, here ESC 7, which saves the cursor.
-        ("ab\x1b\u{4e16}7cd".as_bytes(), "abcd"),
-        ("ab\x1b \u{e9}Fcd".as_bytes(), "abcd"),
-        (b"ab\x1b\xff7cd", "abcd"),
+        // A character ends an escape and is dropped with it, as xterm and
+        // kitty do: the byte after it is text again.
+        ("ab\x1b\u{4e16}7cd".as_bytes(), "ab7cd"),
+        ("ab\x1b \u{e9}Fcd".as_bytes(), "abFcd"),
+        ("ab\x1b\u{e9}xcd".as_bytes(), "abxcd"),
+        (b"ab\x1b\xff7cd", "ab7cd"),
+        // A character cut short there ends where its bytes stop.
+        (b"ab\x1b\xe4\xb87cd", "ab7cd"),
+        (b"ab\x1b\xe4\x1b7cd", "abcd"),
         // A character cut by a sequence is one U+FFFD there, and the bytes
         // after it are no part of it.
         (
@@ -1944,7 +1959,9 @@ fn malformed_bytes_leave_the_screen_a_terminal_shows() {
 /// Random streams of controls, sequences cut and cancelled and broken
 /// characters give the rows a terminal shows, whole and in small reads. Left out are what `vt100` lacks and the model has: line
 /// drawing, `REP` and the moves of `a` and `e`, a highlight `T`, autowrap
-/// off; and C1 bytes, which `vt100` reads as controls inside a character.
+/// off; C1 bytes, which `vt100` reads as controls inside a character; and a
+/// character right after an escape, which `vt100` reads past and xterm drops
+/// with the escape.
 #[test]
 fn random_malformed_streams_give_the_rows_a_terminal_shows() {
     const PIECES: &[&[u8]] = &[
@@ -2001,6 +2018,9 @@ fn random_malformed_streams_give_the_rows_a_terminal_shows() {
         let mut bytes = Vec::new();
         for _ in 0..2 + below(12) {
             bytes.extend_from_slice(PIECES[below(PIECES.len())]);
+        }
+        if char_after_escape(&bytes) {
+            continue;
         }
         let want = shown(&bytes);
         for step in [bytes.len(), 1, 3] {
