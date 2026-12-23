@@ -5,8 +5,8 @@ Reviews kept finding the same faults in what Tiles prints: a sentence that
 tells the user to run a command without the argument the command needs
 ("run tiles omni set-key", which only prints usage), and internal names a
 user has no use for. This lint reads every string literal of the shipped Rust
-source (crates/*/src; comments, attributes, test modules, test items and
-test files left out) and every line of the golden texts under
+source (crates/*/src; comments, attributes, test modules, test items, test
+files and the CI-only crates/tiles-bench left out) and every line of the golden texts under
 crates/*/tests/words/, which hold whole sentences as Tiles composes them.
 
     W1  A command the text tells the user to run ("run tiles ...", "run `tiles
@@ -170,12 +170,19 @@ def literals(text: str) -> list[tuple[int, str]]:
     return out
 
 
+# Crates no user runs: tiles-bench holds the benches CI compares between a
+# pull request and its base, so its words are read only by developers.
+NOT_SHIPPED = {"tiles-bench"}
+
+
 def shipped_sources(root: Path) -> list[Path]:
-    """The Rust files of every crate's src/ that ship: not a tests.rs, a
-    *_tests.rs or anything under a tests/ folder."""
+    """The Rust files of every crate's src/ that ship: not a crate in
+    NOT_SHIPPED, a tests.rs, a *_tests.rs or anything under a tests/ folder."""
     files = []
     for path in sorted((root / "crates").glob("*/src/**/*.rs")):
         rel = path.relative_to(root / "crates")
+        if rel.parts[0] in NOT_SHIPPED:
+            continue
         if "tests" in rel.parts[2:-1] or path.name == "tests.rs" or path.name.endswith("_tests.rs"):
             continue
         files.append(path)

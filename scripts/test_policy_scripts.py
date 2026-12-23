@@ -4198,6 +4198,15 @@ class CheckWords(unittest.TestCase):
         })
         self.assertEqual(check_words.check(root)[0], [])
 
+    def test_skips_the_bench_crate_no_user_runs(self):
+        root = words_tree({
+            "tiles-bench/src/bin/bench-paint.rs": 'fn f(n: &str) { assert!(false, "{}: the painter panicked", n); }\n',
+            "tiles-bench/src/lib.rs": 'const T: &str = "run tiles omni set-key";\n',
+        })
+        self.assertEqual(check_words.check(root)[0], [])
+        root = words_tree({"tiles-mcp/src/bin/paint.rs": 'const T: &str = "the painter panicked";\n'})
+        self.assertEqual(len(check_words.check(root)[0]), 1)
+
     def test_code_after_a_test_item_is_still_read(self):
         source = '#[cfg(test)]\nmod tests;\nconst X: &str = "run tiles omni set-key";\n'
         self.assertEqual(len(self.problems(source)), 1)
