@@ -101,7 +101,7 @@ pub fn run(cmd: &Cmd) -> Result<String, String> {
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("{name} did not answer"));
+                return Err(format!("{name} {}", open::NO_ANSWER));
             }
         }
     };
@@ -785,7 +785,7 @@ impl<'a> Agent<'a> {
                 tiles_term::sanitize::line(&why, 300),
                 tiles_mcp::pane::STATE_TOOL,
             ),
-            Opened::Split => {
+            opened @ (Opened::Split | Opened::Unanswered) => {
                 let mut stands = pane.hear_until(START_WAIT, |p| p.pid.is_some());
                 if pane.pid.is_some() && matches!(stands, Standing::On) {
                     stands = pane.hear_until(READY_WAIT, |p| p.ready || !p.runs());
@@ -806,6 +806,14 @@ impl<'a> Agent<'a> {
                     Standing::On if pane.pid.is_some() => format!(
                         "The pane is open on card {id}, {at} in {name}, and is still loading its \
                          rows."
+                    ),
+                    Standing::On if opened == Opened::Unanswered => format!(
+                        "Tiles asked {name} for a split, and it did not answer in time, so a \
+                         split may have opened with no pane started in it yet. If the user sees \
+                         no pane {at}, ask them to open {by_hand} and run this command there, \
+                         exactly as written:\n\n{line}\n\nOnce it runs, {} reads what they \
+                         pick.",
+                        tiles_mcp::pane::STATE_TOOL,
                     ),
                     Standing::On => format!(
                         "{name} opened a split, and the pane in it has not started yet. If the \

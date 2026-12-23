@@ -94,6 +94,7 @@ fn by_hand(how: Opened) -> String {
     match how {
         Opened::ByHand(why) => why,
         Opened::Split => panic!("a split opened"),
+        Opened::Unanswered => panic!("the terminal did not answer"),
     }
 }
 
@@ -972,6 +973,39 @@ fn healthy(cmd: &Cmd) -> String {
     }
 }
 
+// Grok b26: a `tiles run` is crossed to the terminal's own tty under the name
+// `tiles`, or under this program's own name, as a copy of Tiles kept under
+// another name runs both; under any other name it is another program.
+#[test]
+fn tiles_run_is_crossed_under_its_name_or_this_programs_own() {
+    let own = super::own_name().unwrap();
+    assert_ne!(own, "tiles");
+    for (wrapper, ttys) in [
+        (
+            "/opt/tiles run claude",
+            &["/dev/ttys003", "/dev/ttys001"][..],
+        ),
+        (
+            &format!("/opt/{own} run claude"),
+            &["/dev/ttys003", "/dev/ttys001"],
+        ),
+        ("/opt/tiles-old run claude", &["/dev/ttys003"]),
+        (&format!("/opt/{own} mcp"), &["/dev/ttys003"]),
+        (&format!("/opt/{own}x run claude"), &["/dev/ttys003"]),
+    ] {
+        let run = |cmd: &Cmd| {
+            Ok(match cmd.args.last().map(String::as_str) {
+                Some("400") => "  390 ??       /opt/tiles mcp\n".into(),
+                Some("390") => "  380 ttys003  claude\n".into(),
+                Some("380") => format!("  370 ttys001  {wrapper}\n"),
+                Some("370") => "    1 ttys001  -zsh\n".into(),
+                _ => String::new(),
+            })
+        };
+        assert_eq!(Above::of(&run, PID).ttys(), ttys, "{wrapper}");
+    }
+}
+
 #[test]
 fn where_ps_cannot_run_the_reason_is_ps_and_not_another_pane() {
     let places = [
@@ -1072,6 +1106,45 @@ fn a_command_that_fails_leaves_the_user_the_command() {
         assert_eq!(by_hand(how), "it could not be run", "{pairs:?}");
         assert_eq!(ran.len(), 1, "{pairs:?}");
     }
+}
+
+// Grok b27: iTerm2 split behind a sheet of its own and answered too late. A
+// command that did not answer may have split, so it does not leave the user
+// the command the way one that failed does; the pane, if it starts, says so.
+#[test]
+fn a_command_that_did_not_answer_may_have_split() {
+    for pairs in [
+        &[("TERM_PROGRAM", "rex"), ("REX_BLOCK", "b")][..],
+        &[
+            ("TERM", "xterm-kitty"),
+            ("KITTY_WINDOW_ID", "2"),
+            ("KITTY_LISTEN_ON", "unix:/k"),
+        ][..],
+        &[("TERM_PROGRAM", "iTerm.app")][..],
+    ] {
+        let tree = processes("iTerm2");
+        let (_, how, ran) = opened(pairs, |cmd: &Cmd| {
+            tree(cmd).ok_or_else(|| "osascript did not answer".to_string())
+        });
+        assert_eq!(how, Opened::Unanswered, "{pairs:?}");
+        assert_eq!(ran.len(), 1, "{pairs:?}");
+    }
+    // Ghostty's own script, of a split it asked for and got no reply to.
+    let tree = processes(GHOSTTY_APP);
+    let (_, how, ran) = opened(&[("TERM_PROGRAM", "ghostty")], |cmd: &Cmd| {
+        tree(cmd).map_or_else(
+            || match cmd.args[5].as_str() {
+                "list" => Ok("B\t/dev/ttys001\n".into()),
+                _ => Err(
+                    "osascript failed: Error: Ghostty did not answer: AppleEvent timed out."
+                        .to_string(),
+                ),
+            },
+            Ok,
+        )
+    });
+    assert_eq!(how, Opened::Unanswered);
+    assert_eq!(ran[1].args[4..6], ["9", "split"]);
 }
 
 #[test]

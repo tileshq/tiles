@@ -1543,7 +1543,12 @@ impl Session {
 
     /// Calls `tool` and returns its text.
     fn call(&mut self, tool: &str, args: &serde_json::Value) -> String {
-        use std::io::BufRead as _;
+        self.ask(tool, args);
+        self.reply()
+    }
+
+    /// Calls `tool`, whose text [`Self::reply`] reads.
+    fn ask(&mut self, tool: &str, args: &serde_json::Value) {
         let request = serde_json::json!({
             "jsonrpc": "2.0", "id": self.next, "method": "tools/call",
             "params": { "name": tool, "arguments": args },
@@ -1551,6 +1556,11 @@ impl Session {
         self.next += 1;
         let mut to = self.child.stdin.as_ref().unwrap();
         writeln!(to, "{request}").unwrap();
+    }
+
+    /// The text of the call asked last.
+    fn reply(&mut self) -> String {
+        use std::io::BufRead as _;
         let mut line = String::new();
         self.replies.read_line(&mut line).unwrap();
         let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
@@ -1772,6 +1782,89 @@ fn in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it() {
     pane.wait_trace("kind=click bytes", 1);
     let said = session.call("pane_state", &serde_json::json!({}));
     assert!(said.contains(": focused a mark by region, row"), "{said}");
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    let said = session.call("pane_state", &serde_json::json!({}));
+    assert!(said.starts_with("The user closed the pane"), "{said}");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-073, Grok b27: a terminal whose split command does not answer in time
+// may have split all the same (iTerm2 did, behind a sheet of its own). The
+// pane that starts in that split is what says so: the agent is told it is
+// open, and is not given a command for a second one.
+#[cfg(debug_assertions)]
+#[test]
+fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = std::env::temp_dir().join(format!("tiles-pane-unanswereds-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (bin, cache) = (dir.join("bin"), dir.join("cache"));
+    std::fs::create_dir_all(&bin).unwrap();
+    let asked = dir.join("asked");
+    // Rex, which splits, says what it was asked to run in the split, and
+    // never answers.
+    let rex = bin.join("rex");
+    std::fs::write(
+        &rex,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'\nexec sleep 60\n",
+            asked.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut session = Session::start_with(
+        &cache,
+        &[
+            ("PATH", "/usr/bin:/bin"),
+            ("TERM_PROGRAM", "rex"),
+            ("REX_BLOCK", "b1"),
+            ("REX_BIN_DIR", bin.to_str().unwrap()),
+        ],
+    );
+    let chart: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
+    let drawn = session.call("chart", &chart);
+    let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
+    session.ask("pane_open", &serde_json::json!({ "card": id }));
+    let start = Instant::now();
+    let words = loop {
+        if let Ok(words) = std::fs::read_to_string(&asked) {
+            break words;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "rex was never run"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let words: Vec<&str> = words.lines().collect();
+    assert_eq!(
+        words[..6],
+        ["split", "--block", "b1", "--split", "right", "--"]
+    );
+    let [.., "pane", card, "--agent", agent] = words[..] else {
+        panic!("{words:?}");
+    };
+    assert_eq!(card, id);
+    let mut pane = Pane::start(
+        "unanswered",
+        Path::new(&id),
+        &[
+            ("TILES_CACHE_DIR", cache.to_str().unwrap()),
+            ("TILES_TEST_AGENT", agent),
+            ("TILES_TEST_CWD", dir.to_str().unwrap()),
+        ],
+    );
+    pane.first_frame();
+    let said = session.reply();
+    assert_eq!(
+        said,
+        format!("The pane is open on card {id}, in a split to the right in Rex.")
+    );
     pane.send(b"q");
     let (status, _, _) = pane.finish();
     assert!(status.success(), "{status:?}");

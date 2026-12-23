@@ -295,11 +295,20 @@ fn named_by_term(term: &str) -> Option<Terminal> {
     })
 }
 
+/// What a command that did not end in time is said to have done: [`Run`]
+/// says `<program> did not answer`, and Ghostty's script `Ghostty did not
+/// answer: ...` of an Apple event with no reply.
+pub const NO_ANSWER: &str = "did not answer";
+
 /// How opening ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opened {
     /// A split runs the command.
     Split,
+    /// The terminal did not answer in time, so a split may have opened all
+    /// the same: iTerm2 opens one behind a sheet of its own and answers
+    /// late. Only the pane, once it starts, says that it did.
+    Unanswered,
     /// Nothing was split, for this reason; the user runs the command.
     ByHand(String),
 }
@@ -348,6 +357,7 @@ pub fn open(
     };
     match done {
         Ok(()) => Opened::Split,
+        Err(why) if why.contains(NO_ANSWER) => Opened::Unanswered,
         Err(why) => Opened::ByHand(why),
     }
 }
@@ -480,10 +490,21 @@ struct Ancestor {
 }
 
 /// Whether `command` is `tiles run`, whose wrapper gives the harness a tty
-/// of its own inside the terminal's.
-fn is_wrapper(command: &str) -> bool {
+/// of its own inside the terminal's: run as `tiles`, or as `own`, the name
+/// of this program, which a copy of Tiles kept under another name has.
+fn is_wrapper(command: &str, own: Option<&str>) -> bool {
     let mut words = command.split_whitespace();
-    words.next().and_then(|w| w.rsplit('/').next()) == Some("tiles") && words.next() == Some("run")
+    words
+        .next()
+        .and_then(|w| w.rsplit('/').next())
+        .is_some_and(|name| name == "tiles" || Some(name) == own)
+        && words.next() == Some("run")
+}
+
+/// The file name of this program.
+fn own_name() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.file_name()?.to_str()?.to_string())
 }
 
 /// This process and its ancestors, as `ps` lists them.
@@ -492,11 +513,14 @@ struct Above {
     chain: Vec<Ancestor>,
     /// Why the list ends before the first process, when it does.
     failed: Option<String>,
+    /// The file name of this program, a `tiles run` under which is crossed.
+    own: Option<String>,
 }
 
 impl Above {
     /// `pid` and its ancestors.
     fn of(run: &Run<'_>, pid: u32) -> Self {
+        let own = own_name();
         let mut chain = Vec::new();
         let mut at = pid;
         while chain.len() < MAX_ANCESTORS && at > 1 {
@@ -509,6 +533,7 @@ impl Above {
                     return Self {
                         chain,
                         failed: Some(e),
+                        own,
                     };
                 }
             }
@@ -516,6 +541,7 @@ impl Above {
         Self {
             chain,
             failed: None,
+            own,
         }
     }
 
@@ -532,7 +558,7 @@ impl Above {
             if out.last() == Some(&tty) {
                 continue;
             }
-            if !out.is_empty() && !is_wrapper(&a.command) {
+            if !out.is_empty() && !is_wrapper(&a.command, self.own.as_deref()) {
                 break;
             }
             out.push(tty);

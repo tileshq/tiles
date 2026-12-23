@@ -1251,6 +1251,87 @@ fn without_a_split_the_result_is_the_command_and_the_pane_it_starts_is_read() {
     user.join().unwrap();
 }
 
+fn iterm2(k: &str) -> Option<String> {
+    (k == "TERM_PROGRAM").then(|| "iTerm.app".into())
+}
+
+/// iTerm2 asked to split, which answers too late for `run` whatever it did:
+/// the pane it started, if `starts`, is kept for the test.
+fn unanswered(starts: bool, held: &RefCell<Option<Guest>>, cmd: &Cmd) -> Result<String, String> {
+    if cmd.program != "/usr/bin/osascript" {
+        // ps: this process, on the terminal's own tty, with no parent above.
+        return Ok("    1 ttys001  -zsh\n".into());
+    }
+    if starts {
+        let (card, address) = named(&cmd.args[2]);
+        let g = Guest::open(&address, &card).unwrap();
+        g.say(&Say::Ready);
+        *held.borrow_mut() = Some(g);
+    }
+    Err("osascript did not answer".into())
+}
+
+// Grok b27: iTerm2 opened the split behind a sheet of its own and answered
+// only after `run` gave up on it. A terminal that does not answer may have
+// split all the same, so the pane that starts is what says it did, and the
+// agent is never told to have the user open a second one.
+#[test]
+fn a_split_that_did_not_answer_in_time_is_open_once_its_pane_starts() {
+    let held = RefCell::new(None);
+    let start = |cmd: &Cmd| unanswered(true, &held, cmd);
+    let said = Agent::new(&iterm2, &start, tiles(), None)
+        .open(ID, ROWS, &[])
+        .unwrap();
+    assert_eq!(
+        said,
+        "The pane is open on card a1b2c3, in a split to the right in iTerm2."
+    );
+    assert!(held.borrow().is_some());
+}
+
+// No pane started: whether a split opened is not known, so the result says
+// so before the command, and the pane the user runs is still read.
+#[test]
+fn a_split_that_did_not_answer_and_started_no_pane_leaves_the_command() {
+    let held = RefCell::new(None);
+    let start = |cmd: &Cmd| unanswered(false, &held, cmd);
+    let agent = Agent::new(&iterm2, &start, tiles(), None);
+    let said = agent.open(ID, ROWS, &[]).unwrap();
+    let (reason, rest) = said.split_once("\n\n").unwrap();
+    assert_eq!(
+        reason,
+        "Tiles asked iTerm2 for a split, and it did not answer in time, so a split may have \
+         opened with no pane started in it yet. If the user sees no pane in a split to the \
+         right, ask them to open a split beside this one and run this command there, exactly \
+         as written:"
+    );
+    let line = rest.lines().next().unwrap();
+    assert!(
+        line.starts_with("/opt/tiles pane a1b2c3 --agent "),
+        "{said}"
+    );
+    assert!(!said.contains("could not split"), "{said}");
+    assert!(
+        agent
+            .state(None, &[])
+            .unwrap()
+            .0
+            .contains("has not started")
+    );
+    let user = pane(line, focus());
+    let start = Instant::now();
+    let said = loop {
+        let said = agent.state(None, &[]).unwrap().0;
+        if !said.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
+            break said;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(said.contains("focused a mark by region"), "{said}");
+    drop(agent);
+    user.join().unwrap();
+}
+
 // The pane would stay blank there, so nothing is run, and what the model
 // relays is the reason and then the linked command for a split outside it.
 #[test]
