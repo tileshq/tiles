@@ -14883,6 +14883,14 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
                 !s.items.iter().any(|i| i.part == Part::Knockout),
                 "M25: a patch is cut into a ribbon on a {width} px card"
             );
+            // A name cut to nothing but its ellipsis keeps no start: it
+            // misses its room and is left to the node's hover.
+            assert!(
+                !s.items
+                    .iter()
+                    .any(|i| i.part == Part::AxisLabel && i.text() == Some("…")),
+                "M25: a node's name is written as a lone ellipsis on a {width} px card"
+            );
             for (i, a) in boxes.iter().enumerate() {
                 assert!(
                     a.left >= s.card.left && a.right <= s.card.right,

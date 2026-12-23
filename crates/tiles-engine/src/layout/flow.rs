@@ -720,14 +720,15 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         let share = if c.width > 0.0 { space / c.width } else { 0.0 };
         let shown = c.fit_all(&names, ls, share);
         // Each node's two lines with their widths, a line too wide for its
-        // room taking none.
+        // room taking none. A name cut to its ellipsis alone keeps no start,
+        // so it has missed its room too and is left to the node's hover.
         let texts: Vec<[(String, f32); 2]> = st
             .iter()
             .enumerate()
             .map(|(j, &n)| {
                 let measured = |text: String, style: Style| {
                     let w = c.width_of(&text, style);
-                    if text.is_empty() || w > space {
+                    if text.is_empty() || text.trim() == "…" || w > space {
                         (String::new(), 0.0)
                     } else {
                         (text, w)
