@@ -316,6 +316,11 @@ pub struct Session {
     /// Keys typed while Tiles waited for the terminal's answers, for the
     /// harness before any typed later.
     typed: Vec<u8>,
+    /// What the terminal sent after those answers that Tiles read while it
+    /// asked where the cursor is, the answer taken out: keys the harness
+    /// gets once it has started, as it would have had them unread, with no
+    /// hand-over of kept keys ([`keys_input`]).
+    unread: Vec<u8>,
 }
 
 /// Keys kept that no harness took, the session gone (`tiles run` stopped
@@ -324,7 +329,7 @@ pub struct Session {
 impl Drop for Session {
     fn drop(&mut self) {
         drop(std::mem::replace(&mut self.raw, RawGuard(None)));
-        if !self.typed.is_empty() {
+        if !self.typed.is_empty() || !self.unread.is_empty() {
             eprintln!("{}", crate::KEYS_NOT_KEPT);
         }
     }
@@ -341,14 +346,18 @@ impl Session {
         Some(Self {
             raw: RawGuard::enter(),
             typed: Vec::new(),
+            unread: Vec::new(),
         })
     }
 
     /// The terminal's saved line settings and the kept keys, for a way on
-    /// that gives the keys to the harness.
+    /// that gives the keys to the harness. Keys left [`Session::unread`]
+    /// follow them: only the wrapper's [`run`] passes those on apart.
     fn into_parts(mut self) -> (RawGuard, Vec<u8>) {
         let raw = std::mem::replace(&mut self.raw, RawGuard(None));
-        (raw, std::mem::take(&mut self.typed))
+        let mut typed = std::mem::take(&mut self.typed);
+        typed.append(&mut self.unread);
+        (raw, typed)
     }
 
     /// Gives the terminal back with no harness to take the kept keys:
@@ -397,18 +406,19 @@ impl Session {
     /// model starts there and not at the top left. Waits as
     /// [`Session::query`] does, where the terminal is `named` or not, until
     /// the device attributes reply that ends the answer. `None` when the
-    /// terminal reported no position, or a question cannot be written; keys
-    /// typed meanwhile are kept for the harness.
+    /// terminal reported no position, or a question cannot be written. What
+    /// else is read meanwhile, sent after the first answers, is left
+    /// [`Session::unread`]: it reaches the harness as it would have unread.
     pub fn cursor(&mut self, named: bool) -> Option<(u16, u16)> {
         let (keys, cut) = typed_ahead(rustix::stdio::stdin());
-        self.typed.extend(keys);
+        self.unread.extend(keys);
         let mut out = io::stdout();
         out.write_all(tiles_term::detect::CURSOR_QUESTION.as_bytes())
             .and_then(|()| out.flush())
             .ok()?;
         let wait = if named { NAMED_WAIT } else { ANSWER_WAIT };
         let (at, typed) = collect_cursor_by(rustix::stdio::stdin(), wait, cut, ready);
-        self.typed.extend(typed);
+        self.unread.extend(typed);
         at
     }
 }
@@ -966,12 +976,15 @@ fn painter<P: paint::Pictures>(
 ///
 /// When the pseudo-terminal cannot be opened or the harness cannot start.
 pub fn run(
-    session: Session,
+    mut session: Session,
     launch: &Launch,
     route: Route,
     motion: Motion,
     cache_dir: &std::path::Path,
 ) -> io::Result<i32> {
+    // Taken first: they are no kept keys, and do not make the harness's
+    // terminal raw before it starts.
+    let unread = std::mem::take(&mut session.unread);
     let (raw, typed) = session.into_parts();
     let (rows, cols) = size();
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
@@ -993,8 +1006,10 @@ pub fn run(
     let master = pty.as_fd().try_clone_to_owned()?;
     let mut to_child = std::fs::File::from(master);
     let keys = read_keys();
-    // The keys typed while Tiles asked the terminal, then the rest.
-    std::thread::spawn(move || answers::pass_keys(&typed, &keys, &mut to_child));
+    // The keys typed while Tiles asked the terminal, then those it read
+    // while it asked where the cursor is, then the rest.
+    let ahead = [typed.as_slice(), unread.as_slice()].concat();
+    std::thread::spawn(move || answers::pass_keys(&ahead, &keys, &mut to_child));
     let (tx, rx) = mpsc::channel();
     let reader = pty.as_fd().try_clone_to_owned()?;
     let out_tx = tx.clone();

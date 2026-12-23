@@ -1010,13 +1010,15 @@ const WAYS: &[&str] = &[
 ];
 
 /// Runs `line` in a pseudo-terminal with only `vars` naming the terminal,
-/// which answers device attributes once asked; returns every byte written.
+/// which answers device attributes whenever asked; returns every byte
+/// written.
 fn typed(lab: &Lab, line: &str, vars: Vars) -> Vec<u8> {
     typed_answering(lab, line, vars, b"\x1b[?1;2c")
 }
 
-/// [`typed`] in a terminal that answers `answer` once asked device
-/// attributes.
+/// [`typed`] in a terminal that answers `answer` when first asked device
+/// attributes, and as a terminal does after that: where its cursor is, from
+/// its screen, when asked, and device attributes each time.
 fn typed_answering(lab: &Lab, line: &str, vars: Vars, answer: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
@@ -1037,17 +1039,34 @@ fn typed_answering(lab: &Lab, line: &str, vars: Vars, answer: &[u8]) -> Vec<u8> 
         .spawn(pts)
         .unwrap();
     let mut out = Vec::new();
+    let mut screen = vt100::Parser::new(40, 120, 0);
     let mut buf = vec![0u8; 65536];
-    let mut answered = false;
+    let (mut reported, mut attributes) = (0, 0);
+    let count =
+        |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         match pty.read(&mut buf) {
             Ok(0) | Err(_) => break,
-            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Ok(n) => {
+                out.extend_from_slice(&buf[..n]);
+                screen.process(&buf[..n]);
+            }
         }
-        if !answered && has(&out, b"\x1b[c") {
-            answered = true;
-            pty.write_all(answer).unwrap();
+        while reported < count(&out, b"\x1b[6n") {
+            reported += 1;
+            let (y, x) = screen.screen().cursor_position();
+            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
+                .unwrap();
+        }
+        while attributes < count(&out, b"\x1b[c") {
+            attributes += 1;
+            pty.write_all(if attributes == 1 {
+                answer
+            } else {
+                b"\x1b[?1;2c"
+            })
+            .unwrap();
         }
     }
     let _ = child.wait();
@@ -1271,6 +1290,22 @@ fn doctor_and_check_ask_and_name_the_terminal_the_route_is_for() {
 /// terminal that answers device attributes and the cursor's position as it
 /// stands when asked; with every byte written.
 fn run_on_screen(lab: &Lab, terminal: &str, lines: u16) -> (vt100::Parser, Vec<u8>) {
+    let (screen, out, _) = run_answering(lab, terminal, lines, true, b"");
+    (screen, out)
+}
+
+/// [`run_on_screen`], where the terminal answers where its cursor is only
+/// if it `reports` (if not, it answers nothing to that question, device
+/// attributes included), and `keys` are typed once it is asked where its
+/// cursor is; with how long after the start the harness first wrote `got `.
+/// A `tiles run` still going after 30 s is stopped.
+fn run_answering(
+    lab: &Lab,
+    terminal: &str,
+    lines: u16,
+    reports: bool,
+    keys: &[u8],
+) -> (vt100::Parser, Vec<u8>, Option<Duration>) {
     use std::io::Write as _;
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(40, 120)).unwrap();
@@ -1304,34 +1339,56 @@ fn run_on_screen(lab: &Lab, terminal: &str, lines: u16) -> (vt100::Parser, Vec<u
     }
     let count =
         |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
-    let (mut reported, mut attributes) = (0, 0);
-    let mut out = Vec::new();
+    let (mut reported, mut attributes, mut typed) = (0, 0, false);
+    let (mut out, mut got) = (Vec::new(), None);
     let mut buf = vec![0u8; 65536];
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < deadline {
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(30);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        // Read only what has come, so a run that hangs silent still ends.
+        let left = rustix::event::Timespec::try_from(left.min(Duration::from_millis(100))).unwrap();
+        let mut fds = [rustix::event::PollFd::new(
+            &pty,
+            rustix::event::PollFlags::IN,
+        )];
+        if rustix::event::poll(&mut fds, Some(&left)).unwrap_or(0) == 0 {
+            continue;
+        }
         match pty.read(&mut buf) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 out.extend_from_slice(&buf[..n]);
                 screen.process(&buf[..n]);
+                if got.is_none() && has(&out, b"got ") {
+                    got = Some(start.elapsed());
+                }
             }
         }
         // A terminal answers in order: the cursor's position as it stands
         // once everything before the question is on the screen, then device
         // attributes.
-        while reported < count(&out, b"\x1b[6n") {
+        let asked = count(&out, b"\x1b[6n");
+        if asked > 0 && !typed {
+            typed = true;
+            pty.write_all(keys).unwrap();
+        }
+        while reports && reported < asked {
             reported += 1;
             let (y, x) = screen.screen().cursor_position();
             pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
                 .unwrap();
         }
-        while attributes < count(&out, b"\x1b[c") {
+        let questions = count(&out, b"\x1b[c") - if reports { 0 } else { asked };
+        while attributes < questions {
             attributes += 1;
             pty.write_all(b"\x1b[?62;c").unwrap();
         }
     }
+    if Instant::now() >= deadline {
+        let _ = child.kill();
+    }
     let _ = child.wait();
-    (screen, out)
+    (screen, out, got)
 }
 
 /// The rows of `screen` that hold a kitty placeholder cell.
@@ -1423,6 +1480,56 @@ fn the_card_and_the_cursor_land_where_the_harness_wrote_after_lines_already_on_s
         }
         done(&lab);
     }
+}
+
+/// A terminal that answers its first questions but nothing when asked where
+/// its cursor is still starts the harness, once the wait for a named
+/// terminal is over, and the card lands where its block is, counted from
+/// the top. Keys typed while Tiles waits for that answer reach the harness
+/// as keys typed after the first answers always have, once it starts: a
+/// harness that reads a line before it takes its terminal raw gets it.
+#[test]
+fn a_terminal_that_never_says_where_its_cursor_is_starts_the_harness_and_draws_from_the_top() {
+    let lab = lab("no-cursor");
+    std::fs::write(
+        lab.bin.join("codex"),
+        fake_harness("\"$TILES_SESSION\"").replacen(
+            "sed ",
+            "read -r line\nprintf 'got %s\\n' \"$line\"\nsed ",
+            1,
+        ),
+    )
+    .unwrap();
+    let card: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&lab.card).unwrap()).unwrap();
+    let rows = u16::try_from(card["rows"].as_u64().unwrap()).unwrap();
+    let (screen, out, got) = run_answering(&lab, "ghostty", 0, false, b"ls\r");
+    let screen = screen.screen();
+    let shown = screen.contents();
+    assert!(has(&out, b"\x1b[6n"), "the cursor was not asked");
+    let got = got.unwrap_or_else(|| panic!("the harness never had the typed line:\n{shown}"));
+    // The wait for a named terminal's answer, 10 s, and room for a slow host.
+    assert!(
+        got < Duration::from_secs(20),
+        "the harness started after {got:?}"
+    );
+    assert!(shown.contains("got ls"), "{shown}");
+    let text: Vec<String> = screen.rows(0, 120).collect();
+    let reply = text
+        .iter()
+        .position(|r| r.starts_with("assistant reply"))
+        .unwrap_or_else(|| panic!("no reply on screen:\n{shown}"));
+    let reply = u16::try_from(reply).unwrap();
+    assert_eq!(
+        placeholder_rows(screen),
+        (reply + 1..=reply + rows).collect::<Vec<_>>(),
+        "the card is not on the block's rows:\n{shown}"
+    );
+    assert!(
+        text[usize::from(reply + rows + 1)].starts_with("done"),
+        "the harness's next text is not below the card:\n{shown}"
+    );
+    done(&lab);
 }
 
 /// A terminal that answered nothing when first asked is not asked where
