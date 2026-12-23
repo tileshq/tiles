@@ -15031,6 +15031,22 @@ fn m29_a_size_key_names_what_the_areas_count() {
         size_key(&scene_of(&plain).unwrap()).is_none(),
         "M29: a scatter without a size draws no key"
     );
+    let worst = scene_of(&worst_case("scatter-bubble-worst")).unwrap();
+    assert_eq!(
+        texts(&worst, Part::Subtitle),
+        ["errors against latency"],
+        "M29: a sized scatter's default subtitle is the plain scatter's"
+    );
+    assert_eq!(
+        worst
+            .items
+            .iter()
+            .filter_map(Item::text)
+            .filter(|t| t.contains("calls"))
+            .collect::<Vec<_>>(),
+        ["Bubble area is calls, largest 1,000.0"],
+        "M29: the size key alone names the size"
+    );
     for width in (280..=900).step_by(2).map(|w: u16| f32::from(w)) {
         for (among, mended) in [(false, false), (true, false), (false, true), (true, true)] {
             let s = scatter_at(&v, width, among, mended);
