@@ -14248,6 +14248,84 @@ fn m26_a_target_keeps_the_decimals_it_was_sent_with() {
     assert!(names.contains(&"SLO 300.5 ms".into()), "{names:?}");
 }
 
+/// The scale reaches a target above every value (ADR-165): on a line, a
+/// multi-line, a band line sent its bounds and one that computes them from
+/// one row per request, a target ten times the largest value draws its
+/// dashed rule on the plot, not above it, and every line or band stays on
+/// the plot under it.
+#[test]
+fn m26_the_scale_reaches_a_target_above_every_value() {
+    let mut rows = Vec::new();
+    for (w, label) in ["10:00", "10:15", "10:30", "10:45"].iter().enumerate() {
+        for k in 0..20 {
+            rows.push(serde_json::json!({"window": label, "latency": 250 + 5 * k + 50 * w}));
+        }
+    }
+    let mut computed = intent(
+        "band-line",
+        &serde_json::json!({"x": "window", "y": "latency"}),
+        &rows,
+    );
+    computed["unit"] = "ms".into();
+    let mut cards = vec![
+        ("line", fixture("line"), 15_000),
+        ("multi-line-target", fixture("multi-line-target"), 5_000),
+        ("band-line", fixture("band-line"), 5_000),
+        ("band-line computed", computed, 5_000),
+    ];
+    for (name, v, value) in &mut cards {
+        v["target"] = serde_json::json!({"value": *value, "label": "Goal"});
+        let s = scene_of(v).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let ys: Vec<f32> = s
+            .part(Part::Guide)
+            .flat_map(|i| match &i.shape {
+                Shape::Dashed { points, .. } => points.iter().map(|p| p.1).collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        assert!(!ys.is_empty(), "{name}: a dashed rule");
+        let ty = ys[0];
+        assert!(
+            ty >= s.plot.top - 0.5 && ty <= s.plot.bottom + 0.5,
+            "{name}: the rule at y {ty} is on the plot {:?}",
+            s.plot
+        );
+        for m in s.marks() {
+            let b = m.bounds();
+            assert!(
+                b.top >= ty - 0.5 && b.bottom <= s.plot.bottom + 0.5,
+                "{name}: a mark at {b:?} leaves the plot under the rule at {ty}"
+            );
+        }
+    }
+}
+
+/// A rule at zero or below has no place on a log scale (ADR-165): a line
+/// or multi-line on a log scale refuses a target of 0 or -5 on key target,
+/// whether the target is a bare number or has a label, and draws one of 5.
+#[test]
+fn m26_a_log_scale_refuses_a_target_at_zero_or_below() {
+    for form in ["line", "multi-line-target"] {
+        let mut v = fixture(form);
+        v["scale"] = "log".into();
+        for target in [
+            serde_json::json!(0),
+            serde_json::json!(-5),
+            serde_json::json!({"value": 0, "label": "Floor"}),
+        ] {
+            v["target"] = target.clone();
+            let e = scene_of(&v).unwrap_err().to_string();
+            assert!(
+                e.starts_with("target: ")
+                    && e.contains("is not above zero, which a log scale needs"),
+                "{form} with target {target}: {e}"
+            );
+        }
+        v["target"] = 5.into();
+        scene_of(&v).unwrap_or_else(|e| panic!("{form} with target 5: {e}"));
+    }
+}
+
 /// A step line holds a series' last value to the plot's end only when that
 /// value is the last period's (ADR-165): on a multi-line whose login series
 /// stops on Dec 18, three days before the others, login's steps end at the
