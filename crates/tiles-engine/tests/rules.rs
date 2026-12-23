@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use tiles_engine::color::Rgba;
 use tiles_engine::forms::RoleKind;
 use tiles_engine::hit::{hit_at, hit_map};
-use tiles_engine::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
+use tiles_engine::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
 use tiles_engine::tokens::Palette;
 use tiles_engine::{Engine, Moment, Options, RenderError, Scene, Theme};
 
@@ -13605,4 +13605,908 @@ fn m27_a_timeline_of_dates_reads_on_a_time_axis_in_days() {
         (rule - day(3.0)).abs() < 0.01,
         "M27: today stands at 25 Dec"
     );
+}
+
+/// A filled band's two edges, each left to right: the outline runs along
+/// its upper edge, then back along its lower edge.
+#[allow(clippy::type_complexity)] // Two edges of points.
+fn band_edges(item: &Item) -> (Vec<(f32, f32)>, Vec<(f32, f32)>) {
+    let Shape::Path { ops } = &item.shape else {
+        panic!("not a band: {:?}", item.shape)
+    };
+    let pts: Vec<(f32, f32)> = ops
+        .iter()
+        .filter_map(|op| match op {
+            PathOp::Move(x, y) | PathOp::Line(x, y) => Some((*x, *y)),
+            _ => None,
+        })
+        .collect();
+    let (upper, lower) = pts.split_at(pts.len() / 2);
+    (upper.to_vec(), lower.iter().rev().copied().collect())
+}
+
+/// A fixture's named marks survive the MCP route's mend, which leaves out a
+/// highlight its title does not name: mended, the default theme's scene
+/// marks the same items with the same emphasis as the scene drawn without
+/// mend, and marks at least one.
+fn assert_mend_keeps_named(form: &str, v: &serde_json::Value) {
+    let named = |s: &Scene| -> Vec<String> {
+        s.marks()
+            .filter(|m| m.highlighted)
+            .map(|m| format!("{:?} {:?}", m.bounds(), m.emphasis))
+            .collect()
+    };
+    let e = engine();
+    let mut intent =
+        tiles_intent::parse(&v.to_string()).unwrap_or_else(|err| panic!("{form}: {err}"));
+    let sent = intent.highlight.clone();
+    e.mend(&mut intent);
+    assert_eq!(
+        intent.highlight, sent,
+        "{form}: the title names every highlight: {:?}",
+        intent.notes
+    );
+    let mended = e
+        .scene(&intent, &Options::default())
+        .unwrap_or_else(|err| panic!("{form}: {err}"));
+    let drawn = scene_of(v).unwrap_or_else(|err| panic!("{form}: {err}"));
+    assert!(
+        !named(&mended).is_empty(),
+        "{form}: mended, the card still names a mark"
+    );
+    assert_eq!(
+        named(&mended),
+        named(&drawn),
+        "{form}: mend keeps the named marks"
+    );
+}
+
+/// A band line's outer band, inner band (when drawn), line, and stretches
+/// past its target, in that order.
+#[allow(clippy::type_complexity)] // Four kinds of mark.
+fn band_line_marks(s: &Scene) -> (&Item, Option<&Item>, &Item, Vec<&Item>) {
+    let bands: Vec<&Item> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Path { .. }) && !m.highlighted)
+        .collect();
+    let past = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Path { .. }) && m.highlighted)
+        .collect();
+    let line = s
+        .marks()
+        .find(|m| matches!(m.shape, Shape::Line { .. }))
+        .expect("a band line draws its line");
+    (bands[0], bands.get(1).copied(), line, past)
+}
+
+fn polyline(item: &Item) -> Vec<(f32, f32)> {
+    match &item.shape {
+        Shape::Line { points, .. } => points.clone(),
+        other => panic!("not a line: {other:?}"),
+    }
+}
+
+/// M16, M4 (ADR-165): the 96-window band line nests its inner band inside
+/// its outer band and its line inside the inner band at every window, the
+/// line firm in the accent over both bands in the accent at low strength,
+/// one hover target per window naming it, and the line and bands named at
+/// their right ends.
+#[test]
+fn m16_m4_a_band_line_nests_its_inner_band_and_line_inside_its_outer_band() {
+    let v = fixture("band-line");
+    assert_eq!(v["data"]["rows"].as_array().unwrap().len(), 96);
+    let s = scene("band-line");
+    assert_mend_keeps_named("band-line", &v);
+    let (outer, inner, line, _) = band_line_marks(&s);
+    let inner = inner.expect("the fixture sends an inner band");
+    let (ou, ol) = band_edges(outer);
+    let (iu, il) = band_edges(inner);
+    let pts = polyline(line);
+    assert_eq!((ou.len(), iu.len(), pts.len()), (96, 96, 96));
+    for i in 0..96 {
+        assert!(
+            (ou[i].0 - iu[i].0).abs() < 0.01 && (ou[i].0 - pts[i].0).abs() < 0.01,
+            "M16: window {i} sits at one x"
+        );
+        // Up the card is a smaller y.
+        assert!(
+            ou[i].1 <= iu[i].1 + 0.01,
+            "M16: window {i}'s inner top is in the outer band"
+        );
+        assert!(
+            il[i].1 <= ol[i].1 + 0.01,
+            "M16: window {i}'s inner foot is in the outer band"
+        );
+        assert!(
+            iu[i].1 <= pts[i].1 + 0.01 && pts[i].1 <= il[i].1 + 0.01,
+            "M16: window {i}'s line is in the inner band"
+        );
+    }
+    let p = engine().tokens().palette(s.theme).clone();
+    assert_eq!(
+        (line.emphasis, line.color),
+        (Emphasis::Accent, p.accent),
+        "M4: the line is the accent"
+    );
+    for band in [outer, inner] {
+        assert_eq!(band.emphasis, Emphasis::Accent);
+        assert_eq!(
+            Rgba {
+                a: 255,
+                ..band.color
+            },
+            Rgba { a: 255, ..p.accent }
+        );
+    }
+    assert!(
+        outer.color.a < inner.color.a && inner.color.a < 255,
+        "M4: the bands are the accent at low strength, the inner one darker"
+    );
+    let rows = v["data"]["rows"].as_array().unwrap();
+    let hits = hit_map(&s, 2.0);
+    for (r, row) in rows.iter().enumerate() {
+        let window = row["window"].as_str().unwrap();
+        let hit = hits
+            .iter()
+            .find(|h| h.row == Some(r))
+            .unwrap_or_else(|| panic!("window {window} has a hover target"));
+        assert!(
+            hit.tip.starts_with(window) && hit.tip.contains("p50: "),
+            "{:?}",
+            hit.tip
+        );
+    }
+    let names = texts(&s, Part::Legend);
+    for want in ["p5–p95", "p25–p75", "p50"] {
+        assert!(names.iter().any(|n| n == want), "{want} in {names:?}");
+    }
+    assert!(names.iter().any(|n| n.starts_with("SLO 300")), "{names:?}");
+}
+
+/// K2 (ADR-165): the stretch of the outer band past the target is red, and
+/// its peak written in red over it, only when the claim is bad; it stays
+/// between the target's rule and the outer band's top; a claim that is not
+/// bad marks it in the accent, and a target nothing passes marks nothing.
+#[test]
+fn k2_a_band_lines_stretch_past_its_target_is_red_only_for_a_bad_claim() {
+    let e = engine();
+    let s = scene("band-line");
+    assert_mend_keeps_named("band-line", &fixture("band-line"));
+    let (outer, _, _, past) = band_line_marks(&s);
+    assert_eq!(past.len(), 1, "one stretch passes the SLO");
+    let stretch = past[0];
+    assert_eq!(stretch.emphasis, Emphasis::Bad, "K2: red for a bad claim");
+    let rule = s
+        .part(Part::Guide)
+        .find_map(|i| match &i.shape {
+            Shape::Dashed { points, .. } => Some(points[0].1),
+            _ => None,
+        })
+        .expect("the target draws a dashed rule");
+    let (top, foot) = band_edges(stretch);
+    let (ou, _) = band_edges(outer);
+    let highest = ou.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+    for &(_, y) in top.iter().chain(&foot) {
+        assert!(
+            y <= rule + 0.01 && y >= highest - 0.01,
+            "the stretch lies past the rule: {y}"
+        );
+    }
+    let red: Vec<&Item> = s
+        .items
+        .iter()
+        .filter(|i| i.emphasis == Emphasis::Bad)
+        .collect();
+    assert_eq!(
+        red.len(),
+        2,
+        "K2: red marks the stretch and its peak only: {red:?}"
+    );
+    let peak = red
+        .iter()
+        .find(|i| i.part == Part::Value)
+        .expect("the peak is written");
+    assert_eq!(peak.text(), Some("548 ms"));
+    assert!(
+        text_box(&e, peak).bottom <= highest + 0.5,
+        "the peak sits over the band"
+    );
+
+    let mut v = fixture("band-line");
+    v["claim"]["tone"] = "neutral".into();
+    let s = scene_of(&v).unwrap();
+    let (_, _, _, past) = band_line_marks(&s);
+    assert_eq!(past.len(), 1);
+    assert_eq!(
+        past[0].emphasis,
+        Emphasis::Accent,
+        "K2: no red without a bad claim"
+    );
+    assert!(s.items.iter().all(|i| i.emphasis != Emphasis::Bad));
+
+    v["claim"]["tone"] = "bad".into();
+    v["target"]["value"] = 600.into();
+    let s = scene_of(&v).unwrap();
+    assert!(
+        band_line_marks(&s).3.is_empty(),
+        "nothing passes a target of 600"
+    );
+    assert!(s.items.iter().all(|i| i.emphasis != Emphasis::Bad));
+    v.as_object_mut().unwrap().remove("target");
+    let s = scene_of(&v).unwrap();
+    assert!(s.part(Part::Guide).next().is_none(), "no target, no rule");
+}
+
+/// The `p` quantile as box-plot computes it: interpolated between ranks.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)] // A few ranks.
+fn quantile_of(sorted: &[f64], p: f64) -> f64 {
+    let at = p * (sorted.len() - 1) as f64;
+    let i = (at.floor() as usize).min(sorted.len() - 2);
+    sorted[i] + (sorted[i + 1] - sorted[i]) * (at - i as f64)
+}
+
+/// M16 (ADR-165): sent one row per value, a band line draws each period's
+/// median, middle half and 5th to 95th percentile as box-plot computes
+/// quartiles, the same as the percentiles sent in lo, hi and the inner
+/// pair, and names them p50, p25–p75 and p5–p95.
+#[test]
+#[allow(clippy::cast_precision_loss)] // Twenty values.
+fn m16_a_band_line_computes_its_percentiles_from_one_row_per_value() {
+    let windows = ["09:00", "09:15", "09:30"];
+    let mut raw = Vec::new();
+    let mut sent = Vec::new();
+    for (w, label) in windows.iter().enumerate() {
+        let mut values: Vec<f64> = (0..20)
+            .map(|k| f64::from(k * k) + 40.0 * w as f64)
+            .collect();
+        for v in &values {
+            raw.push(serde_json::json!({"window": label, "ms": v}));
+        }
+        values.sort_by(f64::total_cmp);
+        let q = |p| quantile_of(&values, p);
+        sent.push(
+            serde_json::json!({"window": label, "p5": q(0.05), "p25": q(0.25),
+            "p50": q(0.5), "p75": q(0.75), "p95": q(0.95)}),
+        );
+    }
+    let computed = scene_of(&intent(
+        "band-line",
+        &serde_json::json!({"x": "window", "y": "ms"}),
+        &raw,
+    ))
+    .unwrap();
+    let given = scene_of(&intent(
+        "band-line",
+        &serde_json::json!({"x": "window", "y": "p50", "lo": "p5", "hi": "p95", "inner_lo": "p25", "inner_hi": "p75"}),
+        &sent,
+    ))
+    .unwrap();
+    let (a, b) = (band_line_marks(&computed), band_line_marks(&given));
+    let near = |p: &[(f32, f32)], q: &[(f32, f32)]| {
+        p.len() == q.len()
+            && p.iter()
+                .zip(q)
+                .all(|(p, q)| (p.0 - q.0).abs() < 0.01 && (p.1 - q.1).abs() < 0.01)
+    };
+    assert!(
+        near(&polyline(a.2), &polyline(b.2)),
+        "the line is each period's median"
+    );
+    for (x, y) in [(a.0, b.0), (a.1.unwrap(), b.1.unwrap())] {
+        let ((xu, xl), (yu, yl)) = (band_edges(x), band_edges(y));
+        assert!(
+            near(&xu, &yu) && near(&xl, &yl),
+            "the bands are the percentiles"
+        );
+    }
+    let names = texts(&computed, Part::Legend);
+    assert_eq!(names, ["p5–p95", "p50", "p25–p75"], "{names:?}");
+    let hits = hit_map(&computed, 2.0);
+    assert!(
+        hits.iter().any(|h| h.tip.contains("20 values")),
+        "the hover counts the values"
+    );
+}
+
+/// A band line refuses what it cannot draw true, each with one line naming
+/// the fix (ADR-165).
+#[test]
+fn m16_a_band_line_refuses_bounds_it_cannot_nest() {
+    let row = |w: &str, v: [f64; 5]| serde_json::json!({"w": w, "p5": v[0], "p25": v[1], "p50": v[2], "p75": v[3], "p95": v[4]});
+    let all = serde_json::json!({"x": "w", "y": "p50", "lo": "p5", "hi": "p95", "inner_lo": "p25", "inner_hi": "p75"});
+    let good = [
+        row("a", [1.0, 2.0, 3.0, 4.0, 5.0]),
+        row("b", [1.0, 2.0, 3.0, 4.0, 5.0]),
+    ];
+    assert!(scene_of(&intent("band-line", &all, &good)).is_ok());
+    let refused = |fields: &serde_json::Value, rows: &[serde_json::Value]| {
+        scene_of(&intent("band-line", fields, rows))
+            .unwrap_err()
+            .to_string()
+    };
+    let swapped = [row("a", [1.0, 2.0, 4.5, 4.0, 5.0]), good[1].clone()];
+    assert_eq!(
+        refused(&all, &swapped),
+        "data.rows[0]: y is above inner_hi; send each period's bounds in order, lo up to hi with y between, as the bands nest"
+    );
+    let twice = [good[0].clone(), good[0].clone()];
+    assert!(
+        refused(&all, &twice).starts_with("data.rows[1]: repeats the period of an earlier row")
+    );
+    let mut gap = good.clone();
+    gap[1]["p95"] = serde_json::Value::Null;
+    assert!(refused(&all, &gap).starts_with("data.rows[1]: has no number for hi"));
+    let one = [good[0].clone()];
+    assert_eq!(
+        refused(&all, &one),
+        "data.rows: band-line needs at least two periods in x; add rows for a second period, or use range-bands for one period"
+    );
+    let lone_lo = serde_json::json!({"x": "w", "y": "p50", "lo": "p5"});
+    assert!(
+        refused(&lone_lo, &good).starts_with("fields.lo: an outer band needs hi as well as lo"),
+        "{}",
+        refused(&lone_lo, &good)
+    );
+    let lone_inner =
+        serde_json::json!({"x": "w", "y": "p50", "lo": "p5", "hi": "p95", "inner_lo": "p25"});
+    assert!(
+        refused(&lone_inner, &good).starts_with("fields.inner_lo: an inner band needs inner_hi")
+    );
+    let unbounded = serde_json::json!({"x": "w", "y": "p50", "inner_lo": "p25", "inner_hi": "p75"});
+    assert!(refused(&unbounded, &good).starts_with("fields.inner_lo: needs lo and hi"));
+}
+
+/// The names at a band line's right ends, and a target's text beside its
+/// rule, stay on one line each, on the card, right of the plot and clear of
+/// each other at every width from the narrowest a card is drawn, for the
+/// fixture, its worst case and a multi-line with a target (ADR-165).
+#[test]
+fn m16_end_labels_stay_clear_of_each_other_on_a_narrow_card() {
+    let e = engine();
+    let worst: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/intents/worst-case/band-line-worst.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_mend_keeps_named("band-line-worst", &worst);
+    for (name, v) in [
+        ("band-line", fixture("band-line")),
+        ("band-line-worst", worst),
+        ("multi-line-target", fixture("multi-line-target")),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            320.0,
+            384.0,
+            448.0,
+            512.0,
+            640.0,
+            800.0,
+            1280.0,
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{name} at {width}: {err}"));
+            let ends: Vec<skia_safe::Rect> =
+                s.part(Part::Legend).map(|i| text_box(&e, i)).collect();
+            assert!(ends.len() >= 3, "{name} at {width}: {} names", ends.len());
+            for (i, a) in ends.iter().enumerate() {
+                assert!(
+                    a.left >= s.plot.right && a.right <= s.card.right - 0.5,
+                    "{name} at {width}: a name at {a:?} leaves the room right of the plot {:?}",
+                    s.plot
+                );
+                for b in &ends[i + 1..] {
+                    assert!(!overlaps(a, b), "{name} at {width}: two names touch");
+                }
+            }
+        }
+    }
+}
+
+/// A long target text keeps the card usable at the narrowest width a card
+/// is drawn, 280 px (ADR-165): a band line in dollars to the cent with a
+/// `Budget ceiling` target, whose peak past it is written over the plot, a
+/// multi-line and a five-column card with the same label each draw; the
+/// target's text keeps its value whole and takes no more than the end
+/// names' share of the card, 35% halved, or the value alone no more than
+/// one bar name's 35%; the plot keeps over a third of the card's width;
+/// the texts right of the plot stay there, on the card, clear of each other
+/// and of every value; and every value stays on the card.
+#[test]
+fn m16_a_long_target_keeps_the_plot_usable_on_the_narrowest_card() {
+    let e = engine();
+    let mut band = fixture("band-line");
+    let keys = ["p5", "p25", "p50", "p75", "p95"];
+    let top = band["data"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| keys.iter().filter_map(|k| r[*k].as_f64()))
+        .fold(0.0, f64::max);
+    for r in band["data"]["rows"].as_array_mut().unwrap() {
+        for k in keys {
+            let n = r[k].as_f64().unwrap();
+            r[k] = ((n * 987_654.32 / top * 100.0).round() / 100.0).into();
+        }
+    }
+    band["unit"] = "usd".into();
+    band["target"] = serde_json::json!({"value": 500_000, "label": "Budget ceiling"});
+    let mut multi = fixture("multi-line-target");
+    multi["target"] = serde_json::json!({"value": 300.25, "label": "Budget ceiling"});
+    let mut column = fixture("column-target");
+    column["data"]["rows"].as_array_mut().unwrap().truncate(5);
+    column["target"] = serde_json::json!({"value": 95.25, "label": "Budget ceiling"});
+    for (name, v, value) in [
+        ("band-line", band, "$500,000"),
+        ("multi-line", multi, "300.25 ms"),
+        ("column", column, "95.25%"),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let width = tiles_engine::MIN_WIDTH;
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        let label = s
+            .part(Part::Legend)
+            .find(|i| i.text().is_some_and(|t| t.ends_with(value)))
+            .unwrap_or_else(|| panic!("{name}: the target's text ends {value}"));
+        let b = text_box(&e, label);
+        let share = if label.text() == Some(value) {
+            0.35
+        } else {
+            0.35 / 2.0
+        };
+        assert!(
+            b.width() <= width * share + 0.5,
+            "{name}: {:?} is {} px wide",
+            label.text(),
+            b.width()
+        );
+        assert!(
+            s.plot.width() > s.card.width() / 3.0,
+            "{name}: the plot is {} px wide",
+            s.plot.width()
+        );
+        let names: Vec<skia_safe::Rect> = s.part(Part::Legend).map(|i| text_box(&e, i)).collect();
+        let values: Vec<skia_safe::Rect> = s.part(Part::Value).map(|i| text_box(&e, i)).collect();
+        for (i, a) in names.iter().enumerate() {
+            assert!(
+                a.left >= s.plot.right && a.right <= s.card.right + 0.5,
+                "{name}: a name at {a:?} leaves the room right of the plot"
+            );
+            for b in names[i + 1..].iter().chain(&values) {
+                assert!(!overlaps(a, b), "{name}: two texts touch at {a:?}, {b:?}");
+            }
+        }
+        for a in &values {
+            assert!(
+                a.left >= s.card.left - 0.5 && a.right <= s.card.right + 0.5,
+                "{name}: a value at {a:?} leaves the card"
+            );
+        }
+    }
+}
+
+/// The target rule (ADR-165): a muted dashed rule at the target's value
+/// across the plot, its label and value written in the measure's unit
+/// right of the plot, broken around any value written over it, and the
+/// scale stretched to hold it; a form with no such axis refuses target.
+#[test]
+fn m26_a_target_draws_a_dashed_rule_at_its_value_with_its_label() {
+    let e = engine();
+    for (form, text) in [
+        ("column-target", "Target 95%"),
+        ("multi-line-target", "SLO 300"),
+        ("band-line", "SLO 300"),
+    ] {
+        assert_mend_keeps_named(form, &fixture(form));
+        let s = scene(form);
+        let p = e.tokens().palette(s.theme);
+        let dashes: Vec<&Item> = s
+            .part(Part::Guide)
+            .filter(|i| matches!(i.shape, Shape::Dashed { .. }))
+            .collect();
+        assert!(!dashes.is_empty(), "{form}: a dashed rule");
+        let ys: Vec<f32> = dashes
+            .iter()
+            .flat_map(|i| match &i.shape {
+                Shape::Dashed { points, .. } => points.iter().map(|p| p.1).collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        assert!(
+            ys.iter().all(|y| (y - ys[0]).abs() < 0.01),
+            "{form}: the rule is level"
+        );
+        assert!(
+            ys[0] > s.plot.top - 0.5 && ys[0] < s.plot.bottom,
+            "{form}: the rule is on the plot"
+        );
+        for d in &dashes {
+            assert_eq!(
+                (d.emphasis, d.color),
+                (Emphasis::Muted, p.muted),
+                "{form}: muted"
+            );
+            let b = d.bounds();
+            assert!(
+                b.left >= s.plot.left - 0.5 && b.right <= s.plot.right + 0.5,
+                "{form}"
+            );
+            for v in s.part(Part::Value) {
+                assert!(
+                    !overlaps(&b, &text_box(&e, v)),
+                    "{form}: the rule crosses {:?}",
+                    v.text()
+                );
+            }
+        }
+        let label = s
+            .part(Part::Legend)
+            .find(|i| i.text().is_some_and(|t| t.starts_with(text)))
+            .unwrap_or_else(|| panic!("{form}: {text} beside the rule"));
+        let b = text_box(&e, label);
+        assert!(
+            b.left >= s.plot.right,
+            "{form}: the label sits right of the plot"
+        );
+        assert!(
+            b.top <= ys[0] + 12.0 && b.bottom >= ys[0] - 12.0,
+            "{form}: the label sits at its rule"
+        );
+    }
+    // The rule's value stays on the plot, above every column.
+    let mut v = fixture("column-target");
+    v["target"]["value"] = 140.into();
+    let s = scene_of(&v).unwrap();
+    let ty = s
+        .part(Part::Guide)
+        .find_map(|i| match &i.shape {
+            Shape::Dashed { points, .. } => Some(points[0].1),
+            _ => None,
+        })
+        .unwrap();
+    assert!(ty >= s.plot.top - 0.5, "the scale holds the target");
+    assert!(
+        s.marks().all(|m| m.bounds().top > ty),
+        "every column sits under 140"
+    );
+    // A bare number reads Target.
+    v["target"] = 99.into();
+    assert!(texts(&scene_of(&v).unwrap(), Part::Legend).contains(&"Target 99%".into()));
+    // A form with no value axis up the side refuses it, or mends it out.
+    let mut bar = fixture("bar");
+    bar["target"] = 5.into();
+    let e2 = scene_of(&bar).unwrap_err().to_string();
+    assert!(
+        e2.starts_with("target: form bar draws no target rule"),
+        "{e2}"
+    );
+    let mut intent = tiles_intent::parse(&bar.to_string()).unwrap();
+    engine().mend(&mut intent);
+    assert!(intent.target.is_none());
+    assert!(
+        intent
+            .notes
+            .contains(&"Form bar draws no target rule, so Tiles left target out.".into())
+    );
+}
+
+/// The target is a value the person typed, so its text keeps the decimals
+/// it was sent with, not the precision of the values on the card: a band
+/// line computed from one row per request, whose percentiles fall between
+/// whole milliseconds, writes `SLO 300 ms` as the plan's mockup does, and a
+/// target of 300.5 keeps its one decimal (ADR-165).
+#[test]
+fn m26_a_target_keeps_the_decimals_it_was_sent_with() {
+    let mut rows = Vec::new();
+    for (w, label) in ["10:00", "10:15", "10:30", "10:45"].iter().enumerate() {
+        for k in 0..20 {
+            rows.push(serde_json::json!({"window": label, "latency": 250 + 5 * k + 50 * w}));
+        }
+    }
+    let mut v = intent(
+        "band-line",
+        &serde_json::json!({"x": "window", "y": "latency"}),
+        &rows,
+    );
+    v["unit"] = "ms".into();
+    v["target"] = serde_json::json!({"value": 300, "label": "SLO"});
+    let s = scene_of(&v).unwrap();
+    // The computed percentiles do hold fractions: the 95th of a window is
+    // 250 + 5 × 18.05 = 340.25.
+    assert!(
+        hit_map(&s, 2.0).iter().any(|h| h.tip.contains(".25")),
+        "the percentiles hold fractions"
+    );
+    let names = texts(&s, Part::Legend);
+    assert!(names.contains(&"SLO 300 ms".into()), "{names:?}");
+    v["target"]["value"] = 300.5.into();
+    let names = texts(&scene_of(&v).unwrap(), Part::Legend);
+    assert!(names.contains(&"SLO 300.5 ms".into()), "{names:?}");
+}
+
+/// The scale reaches a target above every value (ADR-165): on a line, a
+/// multi-line, a band line sent its bounds and one that computes them from
+/// one row per request, a target ten times the largest value draws its
+/// dashed rule on the plot, not above it, and every line or band stays on
+/// the plot under it.
+#[test]
+fn m26_the_scale_reaches_a_target_above_every_value() {
+    let mut rows = Vec::new();
+    for (w, label) in ["10:00", "10:15", "10:30", "10:45"].iter().enumerate() {
+        for k in 0..20 {
+            rows.push(serde_json::json!({"window": label, "latency": 250 + 5 * k + 50 * w}));
+        }
+    }
+    let mut computed = intent(
+        "band-line",
+        &serde_json::json!({"x": "window", "y": "latency"}),
+        &rows,
+    );
+    computed["unit"] = "ms".into();
+    let mut cards = vec![
+        ("line", fixture("line"), 15_000),
+        ("multi-line-target", fixture("multi-line-target"), 5_000),
+        ("band-line", fixture("band-line"), 5_000),
+        ("band-line computed", computed, 5_000),
+    ];
+    for (name, v, value) in &mut cards {
+        v["target"] = serde_json::json!({"value": *value, "label": "Goal"});
+        let s = scene_of(v).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let ys: Vec<f32> = s
+            .part(Part::Guide)
+            .flat_map(|i| match &i.shape {
+                Shape::Dashed { points, .. } => points.iter().map(|p| p.1).collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        assert!(!ys.is_empty(), "{name}: a dashed rule");
+        let ty = ys[0];
+        assert!(
+            ty >= s.plot.top - 0.5 && ty <= s.plot.bottom + 0.5,
+            "{name}: the rule at y {ty} is on the plot {:?}",
+            s.plot
+        );
+        for m in s.marks() {
+            let b = m.bounds();
+            assert!(
+                b.top >= ty - 0.5 && b.bottom <= s.plot.bottom + 0.5,
+                "{name}: a mark at {b:?} leaves the plot under the rule at {ty}"
+            );
+        }
+    }
+}
+
+/// A rule at zero or below has no place on a log scale (ADR-165): a line
+/// or multi-line on a log scale refuses a target of 0 or -5 on key target,
+/// whether the target is a bare number or has a label, and draws one of 5.
+#[test]
+fn m26_a_log_scale_refuses_a_target_at_zero_or_below() {
+    for form in ["line", "multi-line-target"] {
+        let mut v = fixture(form);
+        v["scale"] = "log".into();
+        for target in [
+            serde_json::json!(0),
+            serde_json::json!(-5),
+            serde_json::json!({"value": 0, "label": "Floor"}),
+        ] {
+            v["target"] = target.clone();
+            let e = scene_of(&v).unwrap_err().to_string();
+            assert!(
+                e.starts_with("target: ")
+                    && e.contains("is not above zero, which a log scale needs"),
+                "{form} with target {target}: {e}"
+            );
+        }
+        v["target"] = 5.into();
+        scene_of(&v).unwrap_or_else(|e| panic!("{form} with target 5: {e}"));
+    }
+}
+
+/// A step line holds a series' last value to the plot's end only when that
+/// value is the last period's (ADR-165): on a multi-line whose login series
+/// stops on Dec 18, three days before the others, login's steps end at the
+/// x its Dec 18 point takes on the same card drawn as plain lines, never
+/// across the days it sent nothing, while checkout, which runs to the last
+/// day, still holds to the plot's end.
+#[test]
+fn m4_a_step_series_that_stops_early_ends_at_its_last_point() {
+    let mut v = fixture("multi-line-target");
+    let rows = v["data"]["rows"].as_array_mut().unwrap();
+    rows.retain(|r| {
+        r["service"] != "login"
+            || !["Dec 19", "Dec 20", "Dec 21"].contains(&r["day"].as_str().unwrap())
+    });
+    // The lowest line, login's, and the named one, checkout's.
+    let ends = |s: &Scene| {
+        let lines: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Line { .. }))
+            .collect();
+        let login = lines
+            .iter()
+            .map(|l| polyline(l))
+            .max_by(|a, b| a[0].1.total_cmp(&b[0].1))
+            .unwrap();
+        let checkout = polyline(lines.iter().find(|l| l.highlighted).unwrap());
+        (*login.last().unwrap(), *checkout.last().unwrap())
+    };
+    let plain = scene_of(&v).unwrap();
+    let (dec18, _) = ends(&plain);
+    v["step"] = true.into();
+    let s = scene_of(&v).unwrap();
+    let (login, checkout) = ends(&s);
+    assert!(dec18.0 < s.plot.right - 1.0, "login stops before the end");
+    assert!(
+        (login.0 - dec18.0).abs() < 0.01 && (login.1 - dec18.1).abs() < 0.01,
+        "login ends on its Dec 18 point {dec18:?}, not {login:?}"
+    );
+    assert!(
+        (checkout.0 - s.plot.right).abs() < 0.5,
+        "checkout holds to the end: {checkout:?}"
+    );
+}
+
+/// The step line (ADR-165): each value held level until the next period,
+/// where the line rises or falls straight, the last held to the plot's
+/// end, with points only where the title names a period, and the area under
+/// it following the steps; a form with no line refuses step.
+#[test]
+fn m4_a_step_line_holds_each_value_until_the_next() {
+    let s = scene("step-line");
+    assert_mend_keeps_named("step-line", &fixture("step-line"));
+    let line = s
+        .marks()
+        .find(|m| matches!(m.shape, Shape::Line { .. }))
+        .unwrap();
+    let pts = polyline(line);
+    for pair in pts.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        assert!(
+            (a.0 - b.0).abs() < 0.01 || (a.1 - b.1).abs() < 0.01,
+            "every stretch is level or upright: {a:?} to {b:?}"
+        );
+    }
+    assert!(
+        (pts.last().unwrap().0 - s.plot.right).abs() < 0.5,
+        "the last value holds to the end"
+    );
+    let area = s
+        .marks()
+        .find(|m| matches!(m.shape, Shape::Area { .. }))
+        .unwrap();
+    let Shape::Area { points, .. } = &area.shape else {
+        unreachable!()
+    };
+    assert_eq!(points, &pts, "the area follows the steps");
+    let dots: Vec<&Item> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Circle { .. }))
+        .collect();
+    assert!(
+        !dots.is_empty() && dots.iter().all(|d| d.highlighted),
+        "only the named period has a point"
+    );
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["9"],
+        "the named period's value is written"
+    );
+    let mut column = fixture("column");
+    column["step"] = true.into();
+    let e = scene_of(&column).unwrap_err().to_string();
+    assert!(
+        e.starts_with("step: form column draws no line to step"),
+        "{e}"
+    );
+    let mut intent = tiles_intent::parse(&column.to_string()).unwrap();
+    engine().mend(&mut intent);
+    assert!(!intent.step);
+    assert!(
+        intent
+            .notes
+            .contains(&"Form column draws no line to step, so Tiles left step out.".into())
+    );
+}
+
+/// Whether the segment from `from` to `to` passes through `rect`, sampled
+/// every quarter pixel along it.
+fn segment_crosses(from: (f32, f32), to: (f32, f32), rect: &skia_safe::Rect) -> bool {
+    let length = (to.0 - from.0).hypot(to.1 - from.1).max(0.25);
+    let step = 0.25 / length;
+    let mut along = 0.0_f32;
+    while along <= 1.0 {
+        let (px, py) = (
+            from.0 + (to.0 - from.0) * along,
+            from.1 + (to.1 - from.1) * along,
+        );
+        if px > rect.left && px < rect.right && py > rect.top && py < rect.bottom {
+            return true;
+        }
+        along += step;
+    }
+    false
+}
+
+/// M4 (ADR-165): a value a band line writes, over a named period's point
+/// or over the stretch past its target, never sits on its middle line,
+/// which would strike through it: on the fixture and the worst case, whose
+/// named Q1 point starts a steep climb, at every width from the narrowest a
+/// card is drawn, 280 px, to 1280 px.
+#[test]
+fn m4_a_band_lines_written_values_keep_clear_of_its_line() {
+    let e = engine();
+    let worst: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/intents/worst-case/band-line-worst.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for (name, v) in [
+        ("band-line", fixture("band-line")),
+        ("band-line-worst", worst),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let mut written = 0;
+        let widths = std::iter::successors(Some(tiles_engine::MIN_WIDTH), |w| Some(w + 8.0))
+            .take_while(|w| *w <= 1280.0);
+        for width in widths {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{name} at {width}: {err}"));
+            let (_, _, line, _) = band_line_marks(&s);
+            let half = match &line.shape {
+                Shape::Line { width, .. } => width / 2.0,
+                _ => unreachable!(),
+            };
+            let pts = polyline(line);
+            for item in s.part(Part::Value) {
+                written += 1;
+                let b = text_box(&e, item);
+                let b = skia_safe::Rect::from_ltrb(
+                    b.left - half,
+                    b.top - half,
+                    b.right + half,
+                    b.bottom + half,
+                );
+                assert!(
+                    !pts.windows(2).any(|p| segment_crosses(p[0], p[1], &b)),
+                    "{name} at {width} px: the line strikes through {:?}",
+                    item.text()
+                );
+            }
+        }
+        assert!(written > 0, "{name}: writes values");
+    }
 }

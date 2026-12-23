@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "form": "column",
+  "title": "On-time delivery fell under the 95% target on Thu and Fri",
+  "subtitle": "Orders delivered by the promised day, last week",
+  "claim": {
+    "kind": "target",
+    "tone": "bad"
+  },
+  "fields": {
+    "x": "day",
+    "y": "on_time"
+  },
+  "highlight": [
+    "Thu",
+    "Fri"
+  ],
+  "unit": "percent",
+  "target": {
+    "value": 95,
+    "label": "Target"
+  },
+  "data": {
+    "rows": [
+      {
+        "day": "Mon",
+        "on_time": 97.2
+      },
+      {
+        "day": "Tue",
+        "on_time": 96.4
+      },
+      {
+        "day": "Wed",
+        "on_time": 95.8
+      },
+      {
+        "day": "Thu",
+        "on_time": 91.3
+      },
+      {
+        "day": "Fri",
+        "on_time": 93.6
+      },
+      {
+        "day": "Sat",
+        "on_time": 98.1
+      },
+      {
+        "day": "Sun",
+        "on_time": 97.7
+      }
+    ]
+  }
+}

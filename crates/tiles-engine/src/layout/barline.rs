@@ -999,7 +999,7 @@ fn clear_of_line_and_dots(
 }
 
 /// Analytic Liang-Barsky segment-versus-rectangle intersection test.
-fn segment_hits_rect(a: (f32, f32), b: (f32, f32), r: Rect) -> bool {
+pub(super) fn segment_hits_rect(a: (f32, f32), b: (f32, f32), r: Rect) -> bool {
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
     let mut t0 = 0.0_f32;
