@@ -1,0 +1,2 @@
+The pane is open on card cc0531, "Payments, Q2 2026" (8 cards). The user has picked nothing.
+As JSON: {"cc0531":{"cards":8,"drill":[],"focus":null,"hidden":[],"sort":[],"title":"Payments, Q2 2026"}}

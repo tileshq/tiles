@@ -1,0 +1,45 @@
+PROCESS CoreServicesUIAgent
+PROCESS UserNotificationCenter
+PROCESS iTerm2
+WINDOW  
+DESC standard window
+TEXT ⌥⌘4
+TEXT ⌥⌘4
+TEXT  
+TEXT  
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+SHEET missing value
+TEXT No valid UNIX locale exists for your computer’s current language and country. This may cause command-line apps to misbehave. Please select one from the list below.
+TEXT 
+BUTTON OK
+BUTTON Use Minimal POSIX Locale
+WINDOW -zsh
+DESC standard window
+TEXT ⌥⌘3
+TEXT ⌥⌘3
+TEXT -zsh
+TEXT -zsh
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+WINDOW -zsh
+DESC standard window
+TEXT ⌥⌘2
+TEXT ⌥⌘2
+TEXT -zsh
+TEXT -zsh
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+WINDOW -zsh
+DESC standard window
+TEXT ⌥⌘1
+TEXT ⌥⌘1
+TEXT -zsh
+TEXT -zsh
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+

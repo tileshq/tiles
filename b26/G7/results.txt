@@ -1,0 +1,40 @@
+GROK-B26 job G7
+plain build
+TILES_DESIGN_PACK unset
+TILES_SCALE=1
+Grok weekly %: not readable from VM
+job start Wed Dec 23 10:43:45 PST 2026
+job end Wed Dec 23 10:48 PST 2026
+
+SHA: PR 197 c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 --profile pane -> tiles-c3342e05-pane
+iTerm2 3.7.10
+CARD_JSON=/Users/lume/b26/src/c3342e05/fixtures/pane/dashboard.json
+S3 stand-in
+
+prompts_now at start: no dialog. G7-start.png (plain build).
+Locale sheet on Cmd+N: clicked OK.
+Locale sheet on Cmd+D split: still G7-r3-locale.png, English (Australia), UTF-8, clicked OK.
+No Automation prompt. Still G7-automation-prompt.png shows the iTerm window only (plain build). secs since o: 8 on first run.
+No scrollback banner.
+
+Window asked enlarged to 1240x740, given cols=173 rows=38.
+
+pane_open
+- answer: "Tiles could not split iTerm2: iTerm2 lists no session on this terminal."
+- elapsed 0.440s on the clean rerun
+- fallback: Cmd+D, typed the printed pane command in the new pane
+- pane opened on card cc0531
+
+pane_state
+- before pick: The user has picked nothing
+- after click at 1050,310: The user has picked nothing
+- still G7-r3-pick.png footer still says click a mark (plain build)
+
+FAIL: pane_open did not split iTerm2; no Automation prompt; pick did not land.
+PASS: fallback pane opened; pane_state answered; q quit both sides.
+
+Automation grant: none. TCC AppleEvents has no iTerm row from this job.
+
+Stills (plain build): G7-start, G7-card, G7-automation-prompt, G7-after-open, G7-r3-*
+
+Grok % after job: not readable from VM

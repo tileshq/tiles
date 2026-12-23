@@ -1,0 +1,25 @@
+tiles session 189f754514780c60 on the kitty-placeholders route, 38 rows by 173 columns
+    125.2 f00353 drawn in its block at row 2
+    125.2 f00353 sent settled, 184954 bytes
+    140.3 row 37 written back from column 0 over 12 columns
+    143.9 f00353 whole: rows 26 to 61 from screen row 0
+    143.9 rows 36 to 36 written back from column 0 over 165 columns
+    146.2 rows 35 to 35 written back from column 0 over 165 columns
+    146.2 row 36 written back from column 0 over 3 columns
+   7663.5 rows 28 to 34 written back from column 0 over 165 columns
+   7663.5 row 35 written back from column 0 over 3 columns
+ 134454.0 f00353 drawn in its block at row 0
+ 136977.8 rows 0 to 22 written back from column 0 over 84 columns
+ 136977.8 row 23 written back from column 0 over 3 columns
+tiles session 1881e87942b77190 on the kitty-placeholders route, 38 rows by 173 columns
+    168.5 cc0531 drawn in its block at row 2
+    168.5 cc0531 sent settled, 184953 bytes
+    203.6 cc0531 whole: rows 26 to 61 from screen row 0
+    203.6 rows 36 to 36 written back from column 0 over 165 columns
+    205.9 rows 35 to 35 written back from column 0 over 165 columns
+    205.9 row 36 written back from column 0 over 3 columns
+  17666.7 rows 28 to 34 written back from column 0 over 165 columns
+  17666.7 row 35 written back from column 0 over 3 columns
+  56331.4 cc0531 drawn in its block at row 0
+  58763.7 rows 0 to 22 written back from column 0 over 84 columns
+  58763.7 row 23 written back from column 0 over 3 columns
