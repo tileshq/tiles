@@ -1,0 +1,15 @@
+T4 PR 199 cd439383 plain build
+(a) defaults read com.apple.universalaccess reduceMotion x150
+first exit 1; domain/default pair does not exist
+--- summary ---
+n 150
+min 0.004235
+median 0.004512
+p90 0.005033
+max 0.009792
+over_1s 0
+over_5s 0
+mean 0.004740
+
+(b) last cargo test -p tiles-cli --lib motion --locked
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 709 filtered out; finished in 0.54s

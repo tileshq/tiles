@@ -1,0 +1,25 @@
+job: T4
+status: PASS
+plain build: yes
+sha: cd439383b9f8f48d84b9d6798a06c71b2e64f6d9
+PR: 199
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 0.3% baseline at 10:45 Lisbon 23 Dec 2026 (live meter not readable on this VM)
+Grok weekly % after: live meter not readable on this VM
+job wall time: 42s
+release build time cd439383: 38.394s
+(a) defaults read com.apple.universalaccess reduceMotion 150 times
+first exit code: 1
+first output: The domain/default pair of (com.apple.universalaccess, reduceMotion) does not exist
+min: 0.004235 s
+median: 0.004512 s
+p90: 0.005033 s
+max: 0.009792 s
+over 1 s: 0
+over 5 s: 0
+(a) is a measurement, no pass rule
+(b) cargo test -p tiles-cli --lib motion --locked
+run 1: test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 709 filtered out; finished in 0.57s  wall 23.702s (debug compile included)
+run 2: test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 709 filtered out; finished in 0.52s  wall 0.665s
+run 3: test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 709 filtered out; finished in 0.54s  wall 0.637s
+still: T4-summary.png (plain build)

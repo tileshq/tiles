@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running unittests src/lib.rs (/Users/lume/b16/target-test-cd439383/debug/deps/tiles_cli-24ad0d0894569a15)
+
+running 12 tests
+test doctor::tests::the_report_names_the_motion_setting_and_its_source ... ok
+test motion::tests::one_card_enters_in_10_frames_or_fades_in_4 ... ok
+test motion::tests::tiles_motion_set_reads_nothing_and_off_macos_nothing_is_read ... ok
+test motion::tests::tiles_motion_wins_over_the_system_and_unknown_values_are_ignored ... ok
+test check::motion_tests::check_names_the_entrance_the_route_plays ... ok
+test motion::tests::the_real_read_answers_within_its_deadline ... ok
+test wrap::paint::tests::placeholders_without_motion_follow_a_tall_block_scrolled_off_the_top ... ok
+test wrap::paint::tests::placeholders_without_motion_keep_growing_after_resize_while_scrolled ... ok
+test wrap::paint::tests::the_hostile_corpus_adds_no_sequence_of_its_own_with_motion_on ... ok
+test wrap::paint::tests::placeholders_without_motion_never_shows_a_blank_hole_over_300ms ... ok
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+test motion::tests::only_a_1_reduces_motion_and_no_answer_is_unreadable ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 709 filtered out; finished in 0.54s
+
+wall_s 0.637

@@ -1,0 +1,50 @@
+T4 start Wed Dec 23 03:26:56 PST 2026 Wed Dec 23 11:26:56 UTC 2026
+sha cd439383b9f8f48d84b9d6798a06c71b2e64f6d9
+HEAD=cd439383b9f8f48d84b9d6798a06c71b2e64f6d9
+===== T4 motion tests =====
+===== motion run 1 Wed Dec 23 03:26:57 PST 2026 =====
+motion 1 exit 0 wall_s 23.702
+test motion::tests::one_card_enters_in_10_frames_or_fades_in_4 ... ok
+test motion::tests::tiles_motion_set_reads_nothing_and_off_macos_nothing_is_read ... ok
+test motion::tests::tiles_motion_wins_over_the_system_and_unknown_values_are_ignored ... ok
+test doctor::tests::the_report_names_the_motion_setting_and_its_source ... ok
+test check::motion_tests::check_names_the_entrance_the_route_plays ... ok
+test wrap::paint::tests::placeholders_without_motion_follow_a_tall_block_scrolled_off_the_top ... ok
+test wrap::paint::tests::placeholders_without_motion_keep_growing_after_resize_while_scrolled ... ok
+test motion::tests::the_real_read_answers_within_its_deadline ... ok
+test wrap::paint::tests::the_hostile_corpus_adds_no_sequence_of_its_own_with_motion_on ... ok
+test wrap::paint::tests::placeholders_without_motion_never_shows_a_blank_hole_over_300ms ... ok
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+test motion::tests::only_a_1_reduces_motion_and_no_answer_is_unreadable ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 709 filtered out; finished in 0.57s
+===== motion run 2 Wed Dec 23 03:27:21 PST 2026 =====
+motion 2 exit 0 wall_s 0.665
+test motion::tests::one_card_enters_in_10_frames_or_fades_in_4 ... ok
+test doctor::tests::the_report_names_the_motion_setting_and_its_source ... ok
+test motion::tests::tiles_motion_set_reads_nothing_and_off_macos_nothing_is_read ... ok
+test motion::tests::tiles_motion_wins_over_the_system_and_unknown_values_are_ignored ... ok
+test check::motion_tests::check_names_the_entrance_the_route_plays ... ok
+test wrap::paint::tests::placeholders_without_motion_follow_a_tall_block_scrolled_off_the_top ... ok
+test wrap::paint::tests::placeholders_without_motion_keep_growing_after_resize_while_scrolled ... ok
+test motion::tests::the_real_read_answers_within_its_deadline ... ok
+test wrap::paint::tests::the_hostile_corpus_adds_no_sequence_of_its_own_with_motion_on ... ok
+test wrap::paint::tests::placeholders_without_motion_never_shows_a_blank_hole_over_300ms ... ok
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+test motion::tests::only_a_1_reduces_motion_and_no_answer_is_unreadable ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 709 filtered out; finished in 0.52s
+===== motion run 3 Wed Dec 23 03:27:21 PST 2026 =====
+motion 3 exit 0 wall_s 0.637
+test doctor::tests::the_report_names_the_motion_setting_and_its_source ... ok
+test motion::tests::one_card_enters_in_10_frames_or_fades_in_4 ... ok
+test motion::tests::tiles_motion_set_reads_nothing_and_off_macos_nothing_is_read ... ok
+test motion::tests::tiles_motion_wins_over_the_system_and_unknown_values_are_ignored ... ok
+test check::motion_tests::check_names_the_entrance_the_route_plays ... ok
+test motion::tests::the_real_read_answers_within_its_deadline ... ok
+test wrap::paint::tests::placeholders_without_motion_follow_a_tall_block_scrolled_off_the_top ... ok
+test wrap::paint::tests::placeholders_without_motion_keep_growing_after_resize_while_scrolled ... ok
+test wrap::paint::tests::the_hostile_corpus_adds_no_sequence_of_its_own_with_motion_on ... ok
+test wrap::paint::tests::placeholders_without_motion_never_shows_a_blank_hole_over_300ms ... ok
+test motion::tests::a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed ... ok
+test motion::tests::only_a_1_reduces_motion_and_no_answer_is_unreadable ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 709 filtered out; finished in 0.54s
+T4 done Wed Dec 23 03:27:22 PST 2026
