@@ -763,7 +763,8 @@ fn a_narrower_card_on_a_gone_cards_rows_leaves_none_of_its_cells() {
 /// than their 19-character tokens, stacked in one reply. Every route
 /// covered a token with its card's columns only, so the last characters of
 /// each token (`5]` of `[tile:a1b2c3 03/15]` for a 17-wide card) stood
-/// beside the card as a column of text. The text route draws nothing, so
+/// beside the card as a column of text. The harness's own text right after
+/// a token (`│` here) stays where it is. The text route draws nothing, so
 /// its tokens stay whole.
 #[test]
 fn a_card_narrower_than_its_token_leaves_none_of_the_token_beside_it() {
@@ -771,7 +772,7 @@ fn a_card_narrower_than_its_token_leaves_none_of_the_token_beside_it() {
     let block = |id: &str| {
         let mut lines = String::new();
         for r in 1..=15 {
-            let _ = write!(lines, "[tile:{id} {r:02}/15]\r\n");
+            let _ = write!(lines, "[tile:{id} {r:02}/15]\u{2502}\r\n");
         }
         lines
     };
@@ -823,7 +824,7 @@ fn a_card_narrower_than_its_token_leaves_none_of_the_token_beside_it() {
                     let row = term.screen().contents_between(y, 0, y, cols);
                     if route == Route::Text {
                         let id = if n < 15 { "a1b2c3" } else { SECOND };
-                        let token = format!("[tile:{id} {:02}/15]", n % 15 + 1);
+                        let token = format!("[tile:{id} {:02}/15]\u{2502}", n % 15 + 1);
                         assert_eq!(
                             row.trim_end(),
                             token,
@@ -835,11 +836,17 @@ fn a_card_narrower_than_its_token_leaves_none_of_the_token_beside_it() {
                         !row.contains("[tile:"),
                         "{route:?} {width} {step}: row {y} shows its token: {row:?}"
                     );
-                    let beside = term.screen().contents_between(y, width, y, cols);
+                    let beside = term.screen().contents_between(y, width, y, 19);
                     assert_eq!(
                         beside.trim(),
                         "",
                         "{route:?} {width} {step}: row {y} shows the token's end beside its card"
+                    );
+                    let after = term.screen().contents_between(y, 19, y, cols);
+                    assert_eq!(
+                        after.trim_end(),
+                        "\u{2502}",
+                        "{route:?} {width} {step}: row {y} keeps the text after its token"
                     );
                 }
                 let under = term.screen().contents_between(top + 31, 0, top + 31, cols);
