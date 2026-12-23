@@ -23,7 +23,7 @@ Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they 
 
 ## What TLC gave
 
-ADR-100's gate item 2, a frame model of the pipe beside the painter's, is not met yet. Safety is checked at the CI bounds only. `Pipe.cfg` and `Two.cfg`, the full bounds, have no verdict on the corrected model yet. Liveness is unjudged: `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, so nothing yet shows that the keys the loop withholds (`Pipe::withholds`, `Input::wait`) always go in the end.
+ADR-100's gate item 2, a frame model of the pipe beside the painter's, is not met yet. Safety is checked at the CI bounds only. `Pipe.cfg`, `Two.cfg` and `Early.cfg`, the full bounds, have no verdict on the corrected model yet. Liveness is unjudged: `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, so nothing yet shows that the keys the loop withholds (`Pipe::withholds`, `Input::wait`) always go in the end.
 
 Every count below is from TLC (`tla2tools.jar` 1.7.4, `-workers auto`) on a 4-core machine. On GitHub's runners the rate varies by runner, so the same bounds take 21 to 41 minutes there; on the same config one found 238,000 distinct states a minute against 252,000.
 
@@ -53,7 +53,7 @@ Run once, outside CI, on this model:
 
 ### The full bounds
 
-`sh check.sh full` does not finish in the time a CI job has. On the model before the kept-room correction (finding F4's fourth trace, ADR-026), `Pipe.cfg` was cut at 59 minutes with 14,944,353 distinct states, depth 19, and nothing broken; CI's proofs job cut it at 40 minutes with 9,481,653 distinct states. `Early.cfg` without its resize was cut at 55 minutes with 4,400,839 distinct states and nothing broken. `Two.cfg` without its resize broke `CardStays`: that trace is the fourth of finding F4, a fault in the model and not in the code, and it is corrected now. `Two.cfg` and `Pipe.cfg` have not yet been run to a verdict on the corrected model.
+`sh check.sh full` does not finish in the time a CI job has. On the model before the kept-room correction (finding F4's fourth trace, ADR-026), `Pipe.cfg` was cut at 59 minutes with 14,944,353 distinct states, depth 19, and nothing broken; CI's proofs job cut it at 40 minutes with 9,481,653 distinct states. `Early.cfg` without its resize was cut at 55 minutes with 4,400,839 distinct states and nothing broken. `Two.cfg` without its resize broke `CardStays`: that trace is the fourth of finding F4, a fault in the model and not in the code, and it is corrected now. `Two.cfg`, `Pipe.cfg` and `Early.cfg` have not yet been run to a verdict on the corrected model.
 
 `Liveness.cfg` gives no verdict: it showed no progress past its first states in 55 minutes, and a config with one liveness property and one block found about 600 distinct states in 25 minutes. TLC checks every fairness condition on every step, and this model's frame step is too large for that. The four liveness properties and their four broken variants have never been judged. They state what the code must do, and nothing has checked it.
 
