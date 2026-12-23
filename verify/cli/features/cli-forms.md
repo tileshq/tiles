@@ -18,7 +18,7 @@ Preconditions:
 - `scripts/doctor.sh` passes.
 
 - **List.** Run `verify/cli/scripts/drive.sh <run> forms forms`. Exit 0; the transcript starts with `column` and lists, in order, `bar`, `line`, `area`, `area-labelled`, `big-number`, `multi-line`, `grouped-bar`, `stacked-bar`, `stacked-100-bar`, `lollipop`, `dot-plot`, `slope`, `dumbbell`, `bullet`, `waterfall`, `scatter`, `histogram`, `box-plot`, `range-bands`, `funnel`, `diverging-bar`, `bump`, `small-multiples`, `calendar-heatmap`, `bar-line`, `donut`, `timeline`, `table` and `band-line`.
-- **Roles.** In the same transcript, `scatter` lists `x` and `y` as `Number, required` and `label` as `Category, optional`.
+- **Roles.** In the same transcript, `scatter` lists `x` and `y` as `Number, required`, `label` as `Category, optional` and `size` as `Number, optional`.
 - **New roles.** In the same transcript, `histogram` lists `x` as `Number, required` and `y` and `threshold` as `Number, optional`, `calendar-heatmap` lists `x`, `row` and `y`, `bar-line` lists `x`, `y` and `line` as required and `series` as optional, `donut` lists `x` as `Category, required` and `y` as `Number, required`, `timeline` lists `x`, `start` and `end` as `Category, required` (start and end take numbers or ISO dates) and `progress` as `Number, optional`, and `table` lists `x` and `y` as required and `columns`, `trend` and `chip` as optional.
 
 ## Gotchas

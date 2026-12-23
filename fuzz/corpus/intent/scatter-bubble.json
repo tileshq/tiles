@@ -1,0 +1,98 @@
+{
+  "v": 1,
+  "form": "scatter",
+  "title": "checkout-api is the one service both slow and failing",
+  "claim": {
+    "kind": "relation",
+    "tone": "bad"
+  },
+  "fields": {
+    "x": "p95 ms",
+    "y": "error rate",
+    "label": "service",
+    "size": "requests a minute"
+  },
+  "subtitle": "11 services against their SLOs, last 24 hours",
+  "highlight": [
+    "checkout-api"
+  ],
+  "unit": "percent",
+  "quadrants": {
+    "x": 300,
+    "y": 1,
+    "top_left": "failing",
+    "top_right": "slow and failing",
+    "bottom_left": "fast and healthy",
+    "bottom_right": "slow"
+  },
+  "data": {
+    "rows": [
+      {
+        "service": "checkout-api",
+        "p95 ms": 640,
+        "error rate": 3.1,
+        "requests a minute": 900
+      },
+      {
+        "service": "emails",
+        "p95 ms": 240,
+        "error rate": 1.8,
+        "requests a minute": 150
+      },
+      {
+        "service": "search",
+        "p95 ms": 415,
+        "error rate": 0.4,
+        "requests a minute": 2600
+      },
+      {
+        "service": "auth",
+        "p95 ms": 60,
+        "error rate": 0.1,
+        "requests a minute": 900
+      },
+      {
+        "service": "cart",
+        "p95 ms": 90,
+        "error rate": 0.2,
+        "requests a minute": 2800
+      },
+      {
+        "service": "catalog",
+        "p95 ms": 120,
+        "error rate": 0.3,
+        "requests a minute": 1600
+      },
+      {
+        "service": "profile",
+        "p95 ms": 75,
+        "error rate": 0.4,
+        "requests a minute": 600
+      },
+      {
+        "service": "prices",
+        "p95 ms": 150,
+        "error rate": 0.35,
+        "requests a minute": 1500
+      },
+      {
+        "service": "inventory",
+        "p95 ms": 180,
+        "error rate": 0.4,
+        "requests a minute": 1000
+      },
+      {
+        "service": "orders",
+        "p95 ms": 215,
+        "error rate": 0.1,
+        "requests a minute": 1400
+      },
+      {
+        "service": "reviews",
+        "p95 ms": 265,
+        "error rate": 0.4,
+        "requests a minute": 900
+      }
+    ]
+  }
+}
