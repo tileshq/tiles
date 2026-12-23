@@ -1200,7 +1200,10 @@ fn a_card_out_of_view_when_a_picture_is_freed_is_sent_again_when_scrolled_back()
             .find(|id| has(&home, format!("\x1b_Ga=p,q=2,C=1,i={id},p=1,").as_bytes()))
             .unwrap_or_else(|| panic!("card {i} placed at the top"));
         assert!(
-            has(&home, format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={id},").as_bytes()),
+            has(
+                &home,
+                format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={id},").as_bytes()
+            ),
             "card {i}, out of view when a picture was freed, sent again as {id}"
         );
         sent_again += 1;
