@@ -202,6 +202,9 @@ fn written(intent: &Intent) -> String {
         "data": {"rows": rows},
     });
     let o = out.as_object_mut().unwrap();
+    for (role, list) in &intent.lists {
+        o["fields"][role] = Value::from(list.clone());
+    }
     let total = intent.total.as_ref().map(|t| match t {
         Total::Row(label) => Value::from(label.as_str()),
         Total::Steps => Value::Bool(false),

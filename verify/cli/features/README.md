@@ -47,6 +47,7 @@ Chart forms, one per file:
 - [bar-line](./bar-line.md): "Trial rate passed 10% in June as trials grew faster than visits".
 - [donut](./donut.md): "EC2 is two thirds of the December AWS bill".
 - [timeline](./timeline.md): "Pane tests take 9m 40s, more than half of a 16-minute CI run".
+- [table](./table.md): "test_pane_resize fails most, and it is getting worse".
 
 Across forms:
 

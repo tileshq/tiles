@@ -2253,3 +2253,91 @@ fn highlight_values_past_the_limit_are_noted() {
         assert_eq!(i.notes, notes, "{sent}");
     }
 }
+
+/// A table intent whose `fields.trend` is `trend`, over rows holding the
+/// columns `w1` to `w3`.
+fn trend_intent(trend: &serde_json::Value) -> String {
+    serde_json::json!({
+        "v": 1, "form": "table", "title": "Acme fails most",
+        "claim": {"kind": "rank", "tone": "bad"},
+        "fields": {"x": "test", "y": "fails", "trend": trend},
+        "data": {"rows": [
+            {"test": "Acme", "fails": 3, "w1": 1, "w2": 2, "w3": 3},
+            {"test": "Beta", "fails": 1, "w1": 0, "w2": 1, "w3": null}
+        ]}
+    })
+    .to_string()
+}
+
+#[test]
+fn a_list_role_names_its_columns_in_order_outside_fields() {
+    // A list keeps its order and stays out of `fields`, which maps a role
+    // to one column (ADR-168).
+    let i = parse(&trend_intent(&serde_json::json!(["w3", "w1", "w2"]))).unwrap();
+    assert_eq!(i.list("trend"), ["w3", "w1", "w2"]);
+    assert!(!i.fields.contains_key("trend"));
+    assert_eq!(i.list("columns"), [] as [String; 0]);
+    // One name is a list of one.
+    let i = parse(&trend_intent(&serde_json::json!("w2"))).unwrap();
+    assert_eq!(i.list("trend"), ["w2"]);
+    // A name sent with other capitals is the column, with a note.
+    let i = parse(&trend_intent(&serde_json::json!(["W1", "w2"]))).unwrap();
+    assert_eq!(i.list("trend"), ["w1", "w2"]);
+    assert_eq!(
+        i.notes,
+        ["Tiles read fields.trend[0] \"W1\" as the column \"w1\"."]
+    );
+    // `fields.columns` is a list role too.
+    let mut v: serde_json::Value = serde_json::from_str(&trend_intent(&"w1".into())).unwrap();
+    v["fields"]["columns"] = serde_json::json!(["w3", "w2"]);
+    let i = parse(&v.to_string()).unwrap();
+    assert_eq!(i.list("columns"), ["w3", "w2"]);
+    // An intent without one has none.
+    assert!(parse(GOOD).unwrap().lists.is_empty());
+}
+
+#[test]
+fn a_list_role_refuses_a_list_it_cannot_read() {
+    let cases = [
+        (
+            serde_json::json!([]),
+            "fields.trend: is empty; name at least one column; list the columns in the order \
+             the table shows them, or drop fields.trend",
+        ),
+        (
+            serde_json::json!(["w1", " "]),
+            "fields.trend[1]: is empty; name a column in fields.trend",
+        ),
+        (
+            serde_json::json!(["w1", "w1"]),
+            "fields.trend: lists column \"w1\" more than once; list each column once",
+        ),
+        (
+            serde_json::json!(["w1", "w9"]),
+            "fields.trend[1]: column \"w9\" is not in the rows; use one of: fails, test, w1, w2, \
+             w3",
+        ),
+    ];
+    for (trend, want) in cases {
+        assert_eq!(err(&trend_intent(&trend)).to_string(), want, "{trend}");
+    }
+    let at_most: Vec<String> = (0..24).map(|n| format!("w{n}")).collect();
+    let e = err(&trend_intent(&serde_json::json!(at_most)));
+    assert!(
+        e.problem.contains("is not in the rows"),
+        "24 columns is a list it reads: {e}"
+    );
+    let too_many: Vec<String> = (0..25).map(|n| format!("w{n}")).collect();
+    assert_eq!(
+        err(&trend_intent(&serde_json::json!(too_many))).to_string(),
+        "fields.trend: lists 25 columns, more than a table shows (24); keep at most 24 columns \
+         in fields.trend"
+    );
+    let mut v: serde_json::Value = serde_json::from_str(&trend_intent(&"w1".into())).unwrap();
+    v["fields"]["columns"] = serde_json::json!(["a", "b", "c", "d", "e"]);
+    assert_eq!(
+        err(&v.to_string()).to_string(),
+        "fields.columns: lists 5 columns, more than a table shows (4); keep at most 4 columns \
+         in fields.columns"
+    );
+}
