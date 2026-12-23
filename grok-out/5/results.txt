@@ -1,0 +1,21 @@
+job: 5
+branch: scratch/grok-b17-5
+verdict: PASS
+binary: published v0.3.3 binary
+weekly_usage_pct: N/A (checked by parent: 1.9% pre-launch)
+
+terminal_app_version: tiles 0.3.3 (chart schema 1)
+terminal_app_check_exit: 0
+terminal_app_doctor: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+ghostty_version: tiles 0.3.3 (chart schema 1)
+ghostty_check_exit: 0
+ghostty_doctor: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+render_route_terminal: Terminal.app text/companion route
+render_route_ghostty: Ghostty graphics route (kitty-placeholders)
+
+stills:
+  /Users/lume/b17/out/5-terminal.png
+  /Users/lume/b17/out/5-ghostty.png
+text:
+  /Users/lume/b17/out/5-terminal.txt
+  /Users/lume/b17/out/5-ghostty.txt

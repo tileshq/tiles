@@ -1,0 +1,35 @@
+published v0.3.3 binary
+tiles 0.3.3 (chart schema 1)
+pass version: tiles 0.3.3, from release v0.3.3
+pass terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+pass graphics: kitty yes, sixel no, for the kitty-placeholders route
+pass cell size: TILES_CELL_PX=8x17, from the terminal's cell-size reply (cell-size reply: 8x17; window size: 8x17 per cell, read as points 16x34)
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS
+pass motion: no entrance on the kitty-placeholders route
+pass opencode: /Users/lume/.opencode/bin/opencode, drawn by tiles run
+pass opencode server: OpenCode 2.6.7 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32
+pass theme: obsidian, the default, for every coding tool
+pass cards: /Users/lume/b17/home/Library/Caches/tiles/cards, 3 saved
+pass card 670e79: donut, obsidian theme, a neutral claim (highlighted in the accent), 17 rows of 41, at most 31
+pass card 47a666: bar, obsidian theme, a neutral claim (highlighted in the accent), 41 rows
+pass card fecbcc: donut, obsidian theme, a neutral claim (highlighted in the accent), 44 rows
+exit 0
+tiles 0.3.3 (chart schema 1)
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 2 device px a CSS px, as the terminal proves none
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       not found on PATH
+  opencode /Users/lume/.opencode/bin/opencode  2.6.7 (tested with 2.0.32)  Tiles not installed; tiles run opencode loads it per session
+           OpenCode 2.6.7, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; tested with 2.0.32
+  claude   not found on PATH
+  codex    not found on PATH
+  shell: Tiles is not in zsh yet, so a coding tool typed there starts without it; run tiles setup
+cards: /Users/lume/b17/home/Library/Caches/tiles/cards, 3 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: on (TILES_UPDATE_CHECK unset; off, 0, false or no turns it off), last run 6 min ago, latest release of tileshq/tiles seen v0.3.3
+network: only the daily update check (api.github.com)

@@ -1,0 +1,36 @@
+published v0.3.3 binary
+tiles 0.3.3 (chart schema 1)
+pass version: tiles 0.3.3, from release v0.3.3
+pass terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); cards show in a window beside the terminal
+pass graphics: kitty not asked, sixel no; the window beside the terminal needs neither
+pass cell size: TILES_CELL_PX=14x30, from the window size, read as points (cell-size reply: none; window size: 7x15 per cell, read as points 14x30)
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass opencode: /Users/lume/.opencode/bin/opencode, shown in the window beside the terminal
+pass opencode server: OpenCode 2.6.7 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32
+pass theme: obsidian, the default, for every coding tool
+pass cards: /Users/lume/b17/home/Library/Caches/tiles/cards, 3 saved
+pass card 670e79: donut, obsidian theme, a neutral claim (highlighted in the accent), 17 rows of 41, at most 31
+pass card 47a666: bar, obsidian theme, a neutral claim (highlighted in the accent), 41 rows
+pass card fecbcc: donut, obsidian theme, a neutral claim (highlighted in the accent), 44 rows
+exit 0
+tiles 0.3.3 (chart schema 1)
+terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+  answers: kitty graphics not asked, sixel no, dark background
+  cell size: 14x30 device px, from the window size, read as points
+  scale: 2 device px a CSS px, as the terminal proves none
+  pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       not found on PATH
+  opencode /Users/lume/.opencode/bin/opencode  2.6.7 (tested with 2.0.32)  Tiles not installed; tiles run opencode loads it per session
+           OpenCode 2.6.7, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; tested with 2.0.32
+  claude   not found on PATH
+  codex    not found on PATH
+  shell: Tiles is not in zsh yet, so a coding tool typed there starts without it; run tiles setup
+cards: /Users/lume/b17/home/Library/Caches/tiles/cards, 3 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: on (TILES_UPDATE_CHECK unset; off, 0, false or no turns it off), last run 6 min ago, latest release of tileshq/tiles seen v0.3.3
+network: only the daily update check (api.github.com)
