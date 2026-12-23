@@ -292,6 +292,7 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
                 .collect::<Vec<_>>(),
             false,
             false,
+            &[],
         )
         .unwrap_or_else(|| ends.iter().map(|&i| (xs[i].clone(), xpos[i])).collect());
         let shown = c.fit_all(
