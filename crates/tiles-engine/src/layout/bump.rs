@@ -72,7 +72,7 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let ls = c.label_style();
     let n = rank.iter().flatten().flatten().copied().max().unwrap_or(1);
     let (colors, hl) = series_colors(c, &series, false);
-    let spotlight = hl.iter().any(|h| *h);
+    let spotlight = hl.iter().any(|h| *h) || c.named_hidden();
     let rank_labels: Vec<String> = (1..=n).map(|r| format!("#{r}")).collect();
     let rank_w = rank_labels
         .iter()

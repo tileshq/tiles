@@ -182,6 +182,13 @@ impl Card {
         s.hits.get(target.hit).map(|h| h.tip.as_str())
     }
 
+    /// The scene card `card` of the picture shows now.
+    #[cfg(test)]
+    #[must_use]
+    pub fn scene(&self, card: usize) -> Option<&Scene> {
+        self.shown.get(card).map(|s| &s.scene)
+    }
+
     /// The legend entries of the card, each as the card's index, the
     /// series it names and its box in the picture's pixels.
     fn entries(&self) -> impl Iterator<Item = (usize, String, Box4)> + '_ {
@@ -323,7 +330,7 @@ impl Card {
                 ..align
             };
             let scene = painter
-                .lay_card(&tile, &look, align)
+                .lay_card_keeping(&tile, intent, &look, align)
                 .map_err(|e| e.to_string())?;
             faded(engine, scene, &live.laid.scene, intent, &hidden, look.scale)
         };

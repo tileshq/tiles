@@ -423,6 +423,35 @@ impl Engine {
         opts: &Options,
         align: Align,
     ) -> Result<Scene, RenderError> {
+        self.scene_of(intent, opts, align, None)
+    }
+
+    /// [`Engine::scene_aligned`] for `intent`, a card `all` draws with some
+    /// of its series hidden through the legend: each series left takes the
+    /// colour it has on `all`, and where `all` names a series this card
+    /// hides, the rest keep the look they had beside it, so hiding a series
+    /// never recolours another (ADR-173).
+    ///
+    /// # Errors
+    ///
+    /// As [`Engine::scene`].
+    pub fn scene_keeping(
+        &self,
+        intent: &Intent,
+        all: &Intent,
+        opts: &Options,
+        align: Align,
+    ) -> Result<Scene, RenderError> {
+        self.scene_of(intent, opts, align, Some(all))
+    }
+
+    fn scene_of(
+        &self,
+        intent: &Intent,
+        opts: &Options,
+        align: Align,
+        all: Option<&Intent>,
+    ) -> Result<Scene, RenderError> {
         if !(MIN_WIDTH..=MAX_WIDTH).contains(&opts.width) {
             return Err(RenderError::Engine(format!(
                 "width {} is outside {MIN_WIDTH} to {MAX_WIDTH}",
@@ -445,6 +474,7 @@ impl Engine {
             intent,
             opts,
             align,
+            all,
         )?)
     }
 

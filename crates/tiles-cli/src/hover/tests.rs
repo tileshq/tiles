@@ -164,6 +164,143 @@ fn a_legend_click_hides_a_series_in_the_same_cells_and_a_second_brings_it_back()
     assert_eq!(back, first);
 }
 
+/// Each legend entry on `scene`, a card drawn from `intent`, by the series
+/// it names, or by its label where it names none (bar-line's line): its
+/// colour, its swatch's or, for a label drawn with no swatch (a line's end
+/// label, a panel's name), the label's own, and whether that is muted text
+/// rather than the series' colour.
+fn entry_colours(
+    scene: &tiles_engine::Scene,
+    intent: &tiles_intent::Intent,
+) -> Vec<(String, tiles_engine::color::Rgba, bool)> {
+    use tiles_engine::scene::{Emphasis, Part, Shape};
+    let items = &scene.items;
+    let mut out: Vec<(String, tiles_engine::color::Rgba, bool)> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let (Part::Legend, Shape::Text { text, .. }) = (item.part, &item.shape) else {
+            continue;
+        };
+        let name = super::series::legend_series(intent, text).unwrap_or_else(|| text.clone());
+        let swatch = i
+            .checked_sub(1)
+            .map(|j| &items[j])
+            .filter(|s| s.part == Part::Legend && !matches!(s.shape, Shape::Text { .. }));
+        let (colour, muted) = match swatch {
+            Some(s) => (s.color, false),
+            None => (
+                item.color,
+                matches!(item.emphasis, Emphasis::Muted | Emphasis::Ink),
+            ),
+        };
+        if !out.iter().any(|(n, ..)| *n == name) {
+            out.push((name, colour, muted));
+        }
+    }
+    out
+}
+
+/// The colours `scene`'s marks are drawn in: lines, areas, bars, dots.
+fn mark_colours(scene: &tiles_engine::Scene) -> Vec<tiles_engine::color::Rgba> {
+    use tiles_engine::scene::{Part, Shape};
+    let mut out = Vec::new();
+    for item in &scene.items {
+        if item.part == Part::Mark
+            && !matches!(item.shape, Shape::Text { .. })
+            && !out.contains(&item.color)
+        {
+            out.push(item.color);
+        }
+    }
+    out
+}
+
+#[test]
+fn hiding_a_series_never_recolours_another() {
+    let painter = EnginePainter::new().unwrap();
+    let cache = cache("colours");
+    // The signups card as a check on a Mac drew it, with no series named,
+    // and with Paid named; on the forms whose legend can hide a series.
+    let mut calls = Vec::new();
+    for form in [
+        "multi-line",
+        "grouped-bar",
+        "stacked-bar",
+        "stacked-100-bar",
+        "small-multiples",
+        "bump",
+    ] {
+        for named in [false, true] {
+            let mut call = signups();
+            call["form"] = form.into();
+            if !named {
+                call.as_object_mut().unwrap().remove("highlight");
+            }
+            calls.push(call);
+        }
+    }
+    for fixture in [
+        include_str!("../../../tiles-engine/tests/intents/bar-line.json"),
+        include_str!("../../../tiles-engine/tests/intents/slope.json"),
+    ] {
+        calls.push(serde_json::from_str(fixture).unwrap());
+    }
+    for call in &calls {
+        let mut checked = 0;
+        // Narrow, where a line's series are named at its end, and wide,
+        // where they are named in a legend above it.
+        for term_cols in [60, 120] {
+            let look = Look {
+                term_cols,
+                ..Look::default()
+            };
+            let (_, card) = made(&painter, &cache, call, &look);
+            let intent = tiles_intent::parse(&call.to_string()).unwrap();
+            let full = card.scene(0).unwrap().clone();
+            let before = entry_colours(&full, &intent);
+            let names = super::series::series(&intent);
+            assert!(names.len() >= 2, "{}", call["form"]);
+            for name in &names {
+                let mut card = card.clone();
+                if card.toggle(&painter, 0, name).is_err() {
+                    continue;
+                }
+                let scene = card.scene(0).unwrap();
+                let shown = super::series::without(
+                    &intent,
+                    &std::collections::BTreeSet::from([name.clone()]),
+                );
+                let after = entry_colours(scene, &shown);
+                let what = format!("{} at {term_cols} columns without {name}", call["form"]);
+                let gone = before.iter().find(|(n, ..)| n == name).map(|(_, c, _)| *c);
+                let kept: Vec<_> = before.iter().filter(|(n, ..)| n != name).collect();
+                for (n, colour, _) in &kept {
+                    let now = after.iter().find(|(a, ..)| a == n).map(|(_, c, _)| *c);
+                    assert_eq!(now, Some(*colour), "{what}: {n}'s legend entry");
+                }
+                // Each series left is drawn in the colour it had, and no
+                // mark takes the hidden series' colour.
+                let marks = mark_colours(scene);
+                for (n, colour, _) in kept.iter().filter(|(.., muted)| !muted) {
+                    assert!(
+                        marks.contains(colour),
+                        "{what}: {n}'s marks lost their colour"
+                    );
+                }
+                if let Some(gone) = gone
+                    && !kept.iter().any(|(_, c, _)| *c == gone)
+                {
+                    assert!(
+                        !marks.contains(&gone),
+                        "{what}: a mark took {name}'s colour"
+                    );
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "{}: no toggle drawn", call["form"]);
+    }
+}
+
 #[test]
 fn a_card_drawn_from_fetched_rows_is_not_laid_out() {
     let painter = EnginePainter::new().unwrap();
