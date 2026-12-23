@@ -1,0 +1,33 @@
+GROK-B22 job G5
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: N/A
+job start Wed Dec 23 08:43:31 PST 2026
+job end Wed Dec 23 08:47 PST 2026
+result: VOID
+
+SHAs
+- PR 168 2136bcfb, release binary tiles-2136bcfb, plain build
+- moved heads: PR 203 moved to abd973beb4c35848acaadded36e60e9fe2df7cde. A1 A2 A4 A3 skipped: head moved.
+
+Doctor lines (batch doctor, plain build)
+- terminal: ghostty, route kitty-placeholders
+- cell size: 8x17 device px
+- scale: 1 device px a CSS px
+- CELL=8x17
+
+prompts_now at job start: no password, Gatekeeper, or Automation dialog. G5-start.png taken.
+
+What happened
+- iTerm2 3.7.10 opened with open -na.
+- Local-network prompt "Allow iTerm to find devices on local networks?" appeared. Clicked Don't Allow.
+- iTerm locale dialog "No valid UNIX locale exists..." appeared. Clicked OK with English (Australia), UTF-8. This is iTerm setup, not a permission prompt.
+- Then iTerm showed "Enable Python API? The Python API allows scripts you run to control iTerm2 and access all its data." with Cancel and OK.
+- That is a permission prompt. Did not click and did not press Return. Still G5-python-api-prompt.png.
+- Quit iTerm2 pid 27621.
+
+Card was not created. No pointer stills, no typed.txt, no trace. Pixel compare was not run.
+
+Stills: G5-start.png, G5-iterm-launch.png, G5-iterm-prompt.png, G5-python-api-prompt.png, plus click-calibration stills.
+
+Grok % after job: N/A

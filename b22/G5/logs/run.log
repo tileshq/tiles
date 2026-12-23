@@ -1,0 +1,11 @@
+JOB G5 start Wed Dec 23 08:43:31 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: N/A
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+prompts_now at 16:43:31Z
+still G5-start -> /Users/lume/b22/jobs/G5/stills/G5-start.png
+still G5-iterm-launch -> /Users/lume/b22/jobs/G5/stills/G5-iterm-launch.png
+still G5-python-api-prompt -> /Users/lume/b22/jobs/G5/stills/G5-python-api-prompt.png
+VOID: Enable Python API prompt. Did not click or press Return.
+stopping pid 27621
