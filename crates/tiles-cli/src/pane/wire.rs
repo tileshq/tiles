@@ -17,6 +17,12 @@ pub struct Report {
     pub cards: usize,
     /// The picks: the focus, then hidden series, sorts and drills by card.
     pub picks: Vec<Pick>,
+    /// How many picks were left out so that it fits on a line.
+    #[serde(default)]
+    pub left_out: usize,
+    /// Its labels were left out so that it fits on a line.
+    #[serde(default)]
+    pub labels_cut: bool,
 }
 
 /// One pick.
@@ -213,10 +219,13 @@ impl Say {
                 break;
             };
             if std::mem::take(&mut labels) {
+                report.labels_cut = report.picks.iter().any(|p| !p.labels.is_empty());
                 for pick in &mut report.picks {
                     pick.labels.clear();
                 }
-            } else if report.picks.pop().is_none() {
+            } else if report.picks.pop().is_some() {
+                report.left_out += 1;
+            } else {
                 break;
             }
         }
