@@ -6030,6 +6030,68 @@ fn a_focused_point_is_painted_over_its_neighbours_and_keeps_its_click() {
     );
 }
 
+/// ADR-078 and M29: a focus leaves a scatter's quarter names as the call drew
+/// them, given way to the point it named and kept over a point only the
+/// focus names, whose label is left out where it would cross one.
+#[test]
+fn a_focus_leaves_the_quarter_names_the_call_drew() {
+    let e = engine();
+    let names = |s: &Scene| -> Vec<(String, skia_safe::Rect)> {
+        s.part(Part::AxisLabel)
+            .filter(|i| text_box(&e, i).bottom <= s.plot.bottom)
+            .map(|i| (i.text().unwrap().to_string(), text_box(&e, i)))
+            .collect()
+    };
+    // The named point covers "failing" in the top left; another point moves
+    // along under the level rule, across a long name at the bottom right,
+    // and lower down, clear of it.
+    let (mut left_out, mut written) = (0, 0);
+    for (x, y) in (400..=640).step_by(40).flat_map(|x| [(x, 0.85), (x, 0.3)]) {
+        let mut v = fixture("scatter-bubble");
+        v["quadrants"]["bottom_right"] = "slow but healthy every hour".into();
+        v["data"]["rows"][0]["p95 ms"] = 0.into();
+        v["data"]["rows"][0]["error rate"] = 3.75.into();
+        v["data"]["rows"][0]["requests a minute"] = 5000.into();
+        v["data"]["rows"][1]["p95 ms"] = x.into();
+        v["data"]["rows"][1]["error rate"] = y.into();
+        for width in (280..=900).step_by(40).map(|w: u16| f32::from(w)) {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let call = tiles_intent::parse(&v.to_string()).unwrap();
+            let before = e.scene(&call, &opts).unwrap();
+            let after = e.scene(&focused(&v, "emails"), &opts).unwrap();
+            let at = format!("emails at {x} ms and {y}%, {width} px");
+            let drawn = names(&before);
+            assert!(
+                !drawn.iter().any(|(n, _)| n == "failing"),
+                "{at}: the named point's name gives way: {drawn:?}"
+            );
+            assert_eq!(drawn, names(&after), "{at}: a quarter's name");
+            for label in after.part(Part::Value) {
+                let b = text_box(&e, label);
+                for (n, box_) in &drawn {
+                    assert!(
+                        !overlaps(&b, box_),
+                        "{at}: {:?} is written over {n:?}",
+                        label.text()
+                    );
+                }
+            }
+            if after.part(Part::Value).any(|i| i.text() == Some("emails")) {
+                written += 1;
+            } else {
+                left_out += 1;
+            }
+        }
+    }
+    assert!(
+        left_out > 0 && written > 0,
+        "the focused label is left out {left_out} times and written {written}"
+    );
+}
+
 /// The box of the mark a note is about: the named point where a period is
 /// named, else the named columns, bars, stems and dots, else the end of the
 /// named line.
