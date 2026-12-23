@@ -458,7 +458,7 @@ pub(super) fn by_brew(
                 .map_or_else(|| "it was stopped".into(), |c| format!("exit {c}"))
         ));
     }
-    let version = crate::opencode::ask_with(brewed, &["--version"], copies::PATIENCE)
+    let version = crate::opencode::ask_with(brewed, &["--version"], super::NEW_PATIENCE)
         .as_deref()
         .and_then(copies::named)
         .map_or_else(
