@@ -259,6 +259,7 @@ fn focus() -> Report {
             title: "Orders".into(),
             rows: vec![2],
             labels: Vec::new(),
+            labels_cut: false,
         }],
         ..Report::default()
     }
@@ -334,6 +335,7 @@ fn a_report_too_long_for_the_line_says_how_many_picks_it_left_out() {
         title: format!("Orders by region, card {i}"),
         rows: Vec::new(),
         labels: vec!["é".repeat(200); 2],
+        labels_cut: false,
     };
     let big = Report {
         title: "Orders".into(),
@@ -360,9 +362,11 @@ fn a_report_too_long_for_the_line_says_how_many_picks_it_left_out() {
     assert!(!shown.is_empty() && left_out > 0, "{card}");
     assert_eq!(shown.len() + left_out, 400);
     assert!(shown.iter().all(|h| h["labels"] == serde_json::json!([])));
+    assert_eq!(card["labels_left_out"], serde_json::json!(true));
     assert!(
         said.ends_with(&format!(
-            "\n{left_out} picks were left out: the report was too long."
+            "\nLabels the user shared were left out: the report was too long.\n\
+             {left_out} picks were left out: the report was too long."
         )),
         "{said}"
     );
@@ -372,6 +376,105 @@ fn a_report_too_long_for_the_line_says_how_many_picks_it_left_out() {
     );
     drop(agent);
     panes.borrow_mut().remove(0).join().unwrap();
+}
+
+/// What a pane answers when asked once for card `ID`, which shows `report`.
+fn read_once(report: &Report) -> (String, serde_json::Value) {
+    let panes = RefCell::new(Vec::new());
+    let start = |cmd: &Cmd| {
+        if let Some(said) = sits(cmd) {
+            return Ok(said);
+        }
+        panes
+            .borrow_mut()
+            .push(pane(cmd.args.last().unwrap(), report.clone()));
+        Ok(String::new())
+    };
+    let agent = Agent::new(&herdr, &start, tiles(), None);
+    agent.open(ID, ROWS, &[]).unwrap();
+    let (said, json) = agent.state(Some(ID), &["Omni".to_string()]).unwrap();
+    drop(agent);
+    panes.borrow_mut().remove(0).join().unwrap();
+    (said, json.unwrap()[ID].clone())
+}
+
+// ADR-073: in a trimmed report that mixes a card from an origin the user
+// shared with one from an origin they did not opt in to, the shared labels
+// cut for size are named once, and the held-back labels still stayed.
+#[test]
+fn a_trimmed_report_names_shared_labels_cut_and_still_holds_back_the_rest() {
+    let hidden = |i: usize| Pick {
+        what: What::Hidden {
+            column: "region".into(),
+            series: 2,
+        },
+        card: i % 2 + 1,
+        title: format!("Orders by region, pick {i}"),
+        rows: Vec::new(),
+        labels: if i.is_multiple_of(2) {
+            vec!["é".repeat(200); 2]
+        } else {
+            Vec::new()
+        },
+        labels_cut: false,
+    };
+    let big = Report {
+        title: "Orders".into(),
+        cards: 2,
+        picks: (0..400).map(hidden).collect(),
+        ..Report::default()
+    };
+    let (said, card) = read_once(&big);
+    let shown = card["hidden"].as_array().unwrap();
+    let left_out = usize::try_from(card["left_out"].as_u64().unwrap()).unwrap();
+    assert_eq!(shown.len() + left_out, 400);
+    assert!(shown.iter().any(|h| h["card"] == 1) && shown.iter().any(|h| h["card"] == 2));
+    assert_eq!(card["labels_left_out"], serde_json::json!(true));
+    assert!(
+        said.ends_with(&format!(
+            "\nThe labels stayed on this machine; the user can tell you which one it is.\n\
+             Labels the user shared were left out: the report was too long.\n\
+             {left_out} picks were left out: the report was too long."
+        )),
+        "{said}"
+    );
+}
+
+// ADR-073: a report that fits once its shared labels are cut leaves no pick
+// out, and says the labels were left out, in words and in its JSON.
+#[test]
+fn a_report_that_fits_once_its_shared_labels_are_cut_says_so() {
+    let hidden = |i: usize| Pick {
+        what: What::Hidden {
+            column: "region".into(),
+            series: 2,
+        },
+        card: i + 1,
+        title: format!("Orders by region, card {i}"),
+        rows: Vec::new(),
+        labels: vec!["é".repeat(200); 50],
+        labels_cut: false,
+    };
+    let labelled = Report {
+        title: "Orders".into(),
+        cards: 3,
+        picks: (0..3).map(hidden).collect(),
+        ..Report::default()
+    };
+    let (said, card) = read_once(&labelled);
+    let shown = card["hidden"].as_array().unwrap();
+    assert_eq!(shown.len(), 3);
+    assert!(shown.iter().all(|h| h["labels"] == serde_json::json!([])));
+    assert_eq!(card["labels_left_out"], serde_json::json!(true));
+    assert!(card.get("left_out").is_none(), "{card}");
+    assert_eq!(
+        said,
+        "The pane is open on card a1b2c3, \"Orders\" (3 cards). The user picked:\n\
+         - card 1 \"Orders by region, card 0\": hid 2 series of region\n\
+         - card 2 \"Orders by region, card 1\": hid 2 series of region\n\
+         - card 3 \"Orders by region, card 2\": hid 2 series of region\n\
+         Labels the user shared were left out: the report was too long."
+    );
 }
 
 /// An agent in herdr whose panes do with another card as each of `takes`
