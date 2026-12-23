@@ -964,7 +964,10 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         _ => source.release(args.tag, cx, &repo)?,
     };
     if !worth_installing(current, new, args.allow_older)? {
-        return Ok(vec![already(new, args.tag.is_none())]);
+        return Ok(vec![already(
+            new,
+            args.tag.is_none() && !matches!(source, Source::ByHand(_)),
+        )]);
     }
     let cargos = cx
         .running

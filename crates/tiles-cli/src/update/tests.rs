@@ -1221,6 +1221,28 @@ fn a_download_by_hand_is_checked_unquarantined_and_installed() {
 }
 
 #[test]
+fn a_download_by_hand_at_this_version_does_not_claim_the_latest_release() {
+    // The archive is this tiles' own 9.9.9; the release page, which names the
+    // latest release, is never read, so the line says only that it already is.
+    let mut m = Machine::new("by-hand-same");
+    m.gh = None;
+    m.current = "9.9.9";
+    let downloads = m.root.join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let (archive, sums) = release(&downloads, "9.9.9", "9.9.9");
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    m.vars
+        .insert("TILES_SUMS".into(), sums.display().to_string());
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        ["tiles is already 9.9.9; nothing to do"]
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+}
+
+#[test]
 fn another_releases_location_is_read_from_the_override() {
     let mut m = Machine::new("override");
     m.vars
