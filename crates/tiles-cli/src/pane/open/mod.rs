@@ -4,18 +4,16 @@
 //!
 //! The place is named in one function, [`Place::of`], from `TERM` and
 //! `TERM_PROGRAM`. A terminal that sets neither of its own passes another's
-//! on, so Ghostty is split only at a pane on this session's own tty
-//! ([`Above::ttys`]), or, when it reports no ttys, only at its one pane, when
-//! no other terminal stands between it and this session. In tmux, where the
-//! pane would stay blank, nothing is opened. Only terminals Tiles has been
-//! seen splitting live are split (the owner's choice, 22 December 2026):
-//! `WezTerm` and iTerm2 are not yet, and get the command.
+//! on, so `WezTerm`, iTerm2 and Ghostty are split only at a pane on this
+//! session's own tty ([`Above::ttys`]); a Ghostty that reports no ttys only
+//! at its one pane, when no other terminal stands between it and this
+//! session. In tmux, where the pane would stay blank, nothing is opened.
 //! Every command is an argument list run without a shell; a line a
 //! shell does read is built by [`tiles_term::shell::line`], which refuses a
 //! word that could drive the terminal. Nothing here writes to a terminal
 //! itself.
 //!
-//! The commands for kitty, Ghostty, herdr and Rex are
+//! The commands for kitty, Ghostty, `WezTerm`, iTerm2, herdr and Rex are
 //! ported from zenbu-labs/terminal-browser (pixelgui) at commit 690f59f,
 //! `pixel/packages/pixel/src/terminal/terminals/`, under the MIT licence:
 //! Copyright 2026 Zenbu Labs, Inc., whose notice is `LICENSE-zenbu-labs`
@@ -28,6 +26,8 @@ use tiles_term::shell;
 
 /// Ghostty's Apple events, for macOS's `osascript`.
 const GHOSTTY: &str = include_str!("ghostty.js");
+/// iTerm2's `AppleScript`.
+const ITERM2: &str = include_str!("iterm2.applescript");
 const OSASCRIPT: &str = "/usr/bin/osascript";
 /// Looked up on `PATH` off macOS: not every Linux has it in `/bin`.
 const PS: &str = if cfg!(target_os = "macos") {
@@ -54,7 +54,7 @@ const EMULATORS: [&str; 3] = ["TERMINAL_EMULATOR", "INSIDE_EMACS", "XTERM_VERSIO
 /// The variables an opener reads. `tiles run` hands the ones that are set to
 /// the MCP server, since Codex starts a server with few of its own. None
 /// holds a secret.
-pub const ENV: [&str; 20] = [
+pub const ENV: [&str; 21] = [
     detect::ENV_TERMINAL,
     detect::ENV_ROUTE,
     "TERM",
@@ -66,6 +66,7 @@ pub const ENV: [&str; 20] = [
     "ZELLIJ",
     "TMUX",
     "WEZTERM_PANE",
+    "WEZTERM_UNIX_SOCKET",
     "HERDR_PANE_ID",
     "HERDR_SOCKET_PATH",
     "HERDR_SESSION",
@@ -304,8 +305,8 @@ pub enum Opened {
 }
 
 /// Opens a split to the right of this session running `start`, or says why
-/// the user has to. `pid` is this process, whose ancestors' ttys tell
-/// Ghostty's panes apart.
+/// the user has to. `pid` is this process, whose ancestors' ttys tell the
+/// panes of `WezTerm`, Ghostty and iTerm2 apart.
 pub fn open(
     place: Place,
     start: &Start,
@@ -327,12 +328,13 @@ pub fn open(
         ),
         Place::Terminal(Terminal::Rex) => need("REX_BLOCK")
             .and_then(|block| run(&rex(get("REX_BIN_DIR").as_deref(), &block, words)).map(drop)),
+        Place::Terminal(Terminal::Wezterm) => {
+            need("WEZTERM_PANE").and_then(|pane| wezterm(&pane, words, run, pid))
+        }
         Place::Terminal(Terminal::Kitty) => {
             kitty(&get, &need, words).and_then(|cmd| run(&cmd).map(drop))
         }
-        Place::Terminal(Terminal::Wezterm | Terminal::Iterm2) => {
-            Err("Tiles has not been seen splitting it yet".into())
-        }
+        Place::Terminal(Terminal::Iterm2) => iterm2(&line, run, pid),
         Place::Terminal(Terminal::Ghostty) => ghostty(&get, start, run, pid),
         Place::Terminal(Terminal::Vscode) => Err(
             "VS Code has no command that splits its terminal; the split button in the terminal \
@@ -368,6 +370,32 @@ fn rex(bin: Option<&str>, block: &str, words: &[String]) -> Cmd {
         &["split", "--block", block, "--split", "right", "--"],
     )
     .then(words)
+}
+
+/// A `wezterm cli` command, which starts no server where none answers.
+fn wezterm_cli(args: &[&str]) -> Cmd {
+    Cmd::new("wezterm", &[&["cli", "--no-auto-start"], args].concat())
+}
+
+fn wezterm(pane: &str, words: &[String], run: &Run<'_>, pid: u32) -> Result<(), String> {
+    let said = run(&wezterm_cli(&["list", "--format", "json"]))?;
+    let panes: Vec<serde_json::Value> = serde_json::from_str(&said).unwrap_or_default();
+    let tty = panes
+        .iter()
+        .find(|p| {
+            p["pane_id"]
+                .as_u64()
+                .is_some_and(|id| id.to_string() == pane)
+        })
+        .and_then(|p| p["tty_name"].as_str());
+    let above = Above::of(run, pid);
+    if !tty.is_some_and(|tty| above.ttys().contains(&tty)) {
+        return Err(above.why("the WezTerm pane in WEZTERM_PANE is not the one this session is in"));
+    }
+    run(&wezterm_cli(&["split-pane", "--pane-id", pane, "--right", "--"]).then(words))?;
+    // The split takes the focus; give it back to the agent.
+    let _ = run(&wezterm_cli(&["activate-pane", "--pane-id", pane]));
+    Ok(())
 }
 
 /// kitty's remote control over its socket only: without one, `kitten @`
@@ -543,6 +571,16 @@ fn ancestor(run: &Run<'_>, pid: u32) -> Result<(Ancestor, u32), String> {
         command: command.trim_start().to_string(),
     };
     Ok((found, parent))
+}
+
+fn iterm2(line: &str, run: &Run<'_>, pid: u32) -> Result<(), String> {
+    let above = Above::of(run, pid);
+    let mut words = vec![line.to_string()];
+    words.extend(above.ttys().into_iter().map(String::from));
+    match run(&Cmd::new(OSASCRIPT, &["-e", ITERM2]).then(&words))?.trim() {
+        "ok" => Ok(()),
+        _ => Err(above.why("iTerm2 lists no session on this terminal")),
+    }
 }
 
 /// Whether Ghostty version `v` is `min` or newer.
