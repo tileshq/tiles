@@ -102,11 +102,11 @@ fn update(root: &Path, tiles: &Path, bins: &[&str], args: &[&str]) -> std::proce
 
 /// The machine's `brew upgrade` installs `version` in the Cellar and
 /// links it from `prefix/bin/tiles`.
-fn upgrades_to(root: &Path, version: &str) {
+fn upgrades_to(root: &Path, version: &str, tail: &str) {
     script(
         &root.join("prefix/bin/brew"),
         &format!(
-            "echo \"$*\" >> '{log}'\nmkdir -p '{p}/Cellar/tiles/{version}/bin'\nprintf '#!/bin/sh\\necho \"tiles {version} (intent schema 1)\"\\n' > '{p}/Cellar/tiles/{version}/bin/tiles'\nchmod 755 '{p}/Cellar/tiles/{version}/bin/tiles'\nrm -f '{p}/bin/tiles'\nln -s ../Cellar/tiles/{version}/bin/tiles '{p}/bin/tiles'",
+            "echo \"$*\" >> '{log}'\nmkdir -p '{p}/Cellar/tiles/{version}/bin'\nprintf '#!/bin/sh\\necho \"tiles {version}{tail}\"\\n' > '{p}/Cellar/tiles/{version}/bin/tiles'\nchmod 755 '{p}/Cellar/tiles/{version}/bin/tiles'\nrm -f '{p}/bin/tiles'\nln -s ../Cellar/tiles/{version}/bin/tiles '{p}/bin/tiles'",
             log = root.join("brew.log").display(),
             p = root.join("prefix").display()
         ),
@@ -121,7 +121,7 @@ fn log(root: &Path, name: &str) -> String {
 fn tiles_update_from_homebrew_runs_brew_upgrade_and_moves_tiles_own_copy_aside() {
     let root = machine("brewed", None, 0);
     let brewed = root.join("prefix/bin/tiles");
-    upgrades_to(&root, "9.9.9");
+    upgrades_to(&root, "9.9.9", "");
     // install.sh's older copy in ~/.local/bin, later on PATH.
     let local = root.join("home/.local/bin/tiles");
     script(&local, "echo 'tiles 0.3.1 (intent schema 1)'");
@@ -203,7 +203,7 @@ fn with_homebrews_tap_behind_the_newer_copy_stays_runs_and_nothing_is_rewired() 
     // install.sh's 0.3.3 in ~/.local/bin, first on PATH, which Tiles'
     // shell scripts run.
     let root = machine("tap-lag", None, 0);
-    upgrades_to(&root, "0.3.2");
+    upgrades_to(&root, "0.3.2", " (chart schema 1)");
     let brewed = root.join("prefix/bin/tiles");
     let local = root.join("home/.local/bin/tiles");
     script(&local, "echo 'tiles 0.3.3 (intent schema 1)'");
