@@ -1,0 +1,54 @@
+GROK-B26 job E1r
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: not readable from VM
+job start Wed Dec 23 10:24:48 PST 2026
+job end Wed Dec 23 10:28 PST 2026
+steps 3-4 only (step 2 already PASSED in b24)
+
+SHAs (plain build)
+- PR 186 live 86c490b11a75e42ca6eb3ccdc854e6b534168821 --release -> tiles-86c490b1 wall 35.0s
+- PR 186 86c490b1 --profile pane -> tiles-86c490b1-pane wall 38.2s
+ls-remote at batch start: main ba615e619d2debf56eeafa760dfdf87999a205c6 (moved from launch 45efc703). PR 186 head unchanged 86c490b1. No git log range needed.
+
+Ghostty 1.4.0 iTerm2 3.7.10 Warp 0.2026.12.16.08.18.00
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+Doctor CELL=8x17; scale 1; route kitty-placeholders
+
+prompts_now at E1r start: no dialog. E1r-start.png taken (plain build). Dock Tile Extension Added banner logged, not clicked.
+
+Step 3 live card
+- Ghostty asked 60x40, given 60x39
+- TILES_COLS start 34: accepted, no refusal. Card 70x58
+- S1 stand-in
+- E1r-card.png (plain build): card drawn; middle-stage tiny marks "1" and "0" are node values, not ellipses; no lone "…"
+- card PNG 6da42a/becc87: fox emoji renders as a glyph; title truncates with "the…" (not a lone ellipsis)
+- Arabic/CJK/ZWJ names are not written on the 60-col live window (card is 70 cols wide and 58 rows tall)
+- Step 3: PASS on no lone "…"; glyph check limited by window crop
+
+Step 4 hover pane
+- asked Ghostty 40x40, given 40x39, window 324x699
+- start cols = ceil(280/8)+2 = 37; window given 40 cols
+- card pixel width from still scan: border x=28 to x=295, width about 268 px (in 260-300)
+- trace start: terminal=ghostty pixels=yes cell=8x17 scale=1
+- E1r-pane.png (plain build): names A..., B..., S..., O... keep a prefix plus ellipsis; no lone "…"; fox glyph in title
+- E1r-hover-1: tooltip full name Benachrichtigungseinstellungen, 12.3M, 100%. Chart did not move.
+- E1r-hover-2: tooltip 12.3M, >99%, of Benachrichtigungseinstellungen. Chart did not move.
+- E1r-hover-3 and E1r-hover-4: pointer missed the bar; no tooltip
+- E1r-hover-named: tooltip 1.28K, <1% (Fox count 1284). Chart did not move. Crossing belongs to the named Fox flow by count.
+- q finished the pane
+
+PASS/FAIL
+- Step 3 no lone "…": PASS
+- Step 3 Arabic/CJK/ZWJ glyphs on live still: not visible in the 60x39 crop (card 70x58)
+- Step 4 card width 268 px: PASS
+- Step 4 hover-1 full name + count + share: PASS
+- Step 4 every unnamed bar tooltip: FAIL (hover-3 and hover-4 missed)
+- Step 4 named crossing: PASS (1.28K / <1%)
+- Step 4 nothing moves, no lone "…": PASS
+
+E1r overall: FAIL (not every unnamed-bar hover landed)
+
+Stills (plain build): E1r-start.png, E1r-card.png, E1r-pane.png, E1r-hover-1.png .. E1r-hover-4.png, E1r-hover-named.png
+
+Grok % after job: not readable from VM

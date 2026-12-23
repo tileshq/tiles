@@ -1,0 +1,3 @@
+cols=34 exit=0
+accepted 70 58 9b0e96
+NARROWEST=34
