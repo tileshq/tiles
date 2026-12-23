@@ -1,0 +1,31 @@
+=== STEP 0.2 TOKEN CHECK ===
+Wed Dec 23 17:17:33 UTC 2026
+local branch create exit=0
+remote: 
+remote: Create a pull request for 'scratch/grok-b24-token-check' on GitHub by visiting:        
+remote:      https://github.com/tileshq/tiles/pull/new/scratch/grok-b24-token-check        
+remote: 
+To https://github.com/tileshq/tiles
+ * [new branch]      scratch/grok-b24-token-check -> scratch/grok-b24-token-check
+branch 'scratch/grok-b24-token-check' set up to track 'origin/scratch/grok-b24-token-check'.
+push exit=0
+To https://github.com/tileshq/tiles
+ - [deleted]         scratch/grok-b24-token-check
+delete exit=0
+Deleted branch scratch/grok-b24-token-check (was 34910c4).
+TOKEN CHECK PASS
+=== STEP 0.3 WEEKLY USAGE ===
+Grok weekly %: not readable from VM (parent checked at launch: 22.9% used, hard stop at 90%)
+=== STEP 0.4 HEADS ===
+c57c1669dd6c3ce65b07a07a3ed5858b771accd2	refs/heads/main
+7878277ac86258c5fe288c0dca914300badc58e8	refs/pull/119/head
+cd23093d02e39bf4f08d10dc3957c83b9acdfd40	refs/pull/168/head
+86c490b11a75e42ca6eb3ccdc854e6b534168821	refs/pull/186/head
+c3342e05cf73026b8d9d65f1a638a9ba2a6613f7	refs/pull/197/head
+PINNED:
+PR 119 7878277ac86258c5fe288c0dca914300badc58e8
+main   e518a8504c5e1bc9c4440e4876816825bc2fef30
+PR 186 86c490b11a75e42ca6eb3ccdc854e6b534168821
+PR 168 cd23093d02e39bf4f08d10dc3957c83b9acdfd40
+PR 197 c3342e05cf73026b8d9d65f1a638a9ba2a6613f7
+NOTE: main moved from pinned e518a8504c5e1bc9c4440e4876816825bc2fef30 to c57c1669dd6c3ce65b07a07a3ed5858b771accd2 — building pinned SHA anyway

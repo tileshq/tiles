@@ -1,0 +1,61 @@
+GROK-B24 job C2r2
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: not readable from VM (parent checked at launch: 22.9% used, hard stop at 90%)
+job start Wed Dec 23 09:34:17 PST 2026
+job end Wed Dec 23 09:35 PST 2026
+result: VOID
+
+Library
+- scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1 (match)
+
+Token check
+- pushed scratch/grok-b24-token-check, then deleted from origin: PASS
+
+SHAs run (plain build)
+- PR 119 7878277ac86258c5fe288c0dca914300badc58e8 --release --features compose -> tiles-7878277a-compose, wall 255.0s
+- main pinned e518a8504c5e1bc9c4440e4876816825bc2fef30 --release --features compose -> tiles-e518a850-compose, wall 83.5s
+- main pinned e518a850 --release -> tiles-e518a850, wall 25.5s
+- PR 186 86c490b11a75e42ca6eb3ccdc854e6b534168821 --release -> tiles-86c490b1, wall 37.1s
+- PR 186 86c490b1 --profile pane -> tiles-86c490b1-pane, wall 40.0s
+- PR 186 before 891018edbaf1a6c3e9ae3965dc8188ce0949f44e --release -> tiles-891018ed, wall 38.8s
+- PR 168 cd23093d02e39bf4f08d10dc3957c83b9acdfd40 --release -> tiles-cd23093d, wall 38.7s
+- PR 197 c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 --profile pane -> tiles-c3342e05-pane, wall 46.0s
+
+ls-remote heads at batch start
+- refs/heads/main c57c1669dd6c3ce65b07a07a3ed5858b771accd2 (MOVED from pinned e518a850; pinned SHA built anyway)
+- refs/pull/119/head 7878277ac86258c5fe288c0dca914300badc58e8 (unchanged)
+- refs/pull/168/head cd23093d02e39bf4f08d10dc3957c83b9acdfd40 (unchanged)
+- refs/pull/186/head 86c490b11a75e42ca6eb3ccdc854e6b534168821 (unchanged)
+- refs/pull/197/head c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 (unchanged)
+
+ls-remote at C2r2
+- refs/heads/main c3df54f7b3834e18ae1b9692c41e7ce8e3fe6d39 (moved again; pinned e518a850 still the built main)
+
+Ghostty / iTerm2
+- Ghostty 1.4.0 (installed this VM via brew cask; was not present at boot)
+- iTerm2 3.7.10 (installed this VM via brew cask; was not present at boot)
+- Sparkle readback: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+
+Doctor
+- Not run. First Ghostty launch raised Gatekeeper. CELL unset.
+
+prompts_now at C2r2 start
+- CoreServicesUIAgent: pid=424 layer=8 win=50 510,136 260x274
+- C2r2-start.png shows Gatekeeper dialog
+
+System prompt
+- Text: "Ghostty" is an app downloaded from the internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 9:19 AM. Apple checked it for malicious software and none was detected. Buttons: Cancel, Open.
+- Timing: appeared on first Ghostty open for doctor, before C2r2 cases, about 09:33 PST.
+- Click: none. Rule: Gatekeeper Open is allowed only for iTerm2 from iterm2.com. Any other Gatekeeper: NO click, NO Return.
+- Ghostty pid 9164 (started by this run) was stopped by PID. Dialog stayed up.
+- Plain notification banner also on screen: "App Background Activity / python3 can run in the background." Not clicked.
+
+VOID
+- C2r2 VOID: Gatekeeper dialog for Ghostty on screen at pre-job check. No card, no resize, no typed-rows, no block.txt, no traces.
+- Every later GUI job is VOID while this dialog stays up. Batch stopped for GUI work.
+
+Stills (plain build): C2r2-start.png, doctor-pre.png, doctor-window.png, doctor-gatekeeper.png, doctor-after-stop.png
+
+Grok % after job: not readable from VM
