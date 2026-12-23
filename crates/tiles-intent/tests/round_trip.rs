@@ -115,14 +115,24 @@ fn sent() -> impl Strategy<Value = Value> {
         prop::collection::vec(cell(), 0..4).prop_map(Value::from),
     ];
     let total = prop_oneof![Just(Value::Null), cell(), Just(Value::Bool(false)),];
+    let today = prop::option::of(cell());
     let texts = (
         some_text(100),
         prop::option::of(some_text(130)),
         prop::option::of(some_text(56)),
         prop::option::of(some_text(46)),
     );
-    (form, claim, unit, rows, highlight, total, texts).prop_map(
-        |(form, (kind, tone), unit, rows, highlight, total, (title, subtitle, note, axis))| {
+    (form, claim, unit, rows, highlight, total, today, texts).prop_map(
+        |(
+            form,
+            (kind, tone),
+            unit,
+            rows,
+            highlight,
+            total,
+            today,
+            (title, subtitle, note, axis),
+        )| {
             let series = rows.iter().any(|r| r.2.is_some());
             let rows: Vec<Value> = rows
                 .into_iter()
@@ -153,6 +163,7 @@ fn sent() -> impl Strategy<Value = Value> {
                 ("unit", unit.map(Value::from)),
                 ("highlight", Some(highlight).filter(|h| !h.is_null())),
                 ("total", Some(total).filter(|t| !t.is_null())),
+                ("today", today),
             ] {
                 if let Some(value) = value {
                     o.insert(key.into(), value);
@@ -207,6 +218,14 @@ fn written(intent: &Intent) -> String {
             (!intent.highlight.is_empty()).then(|| Value::from(intent.highlight.clone())),
         ),
         ("total", total),
+        (
+            "today",
+            intent.today.as_ref().map(|t| match t {
+                Cell::Number(n) => Value::from(*n),
+                Cell::Text(t) => Value::from(t.as_str()),
+                Cell::Null => Value::Null,
+            }),
+        ),
     ] {
         if let Some(value) = value {
             o.insert(key.into(), value);
@@ -241,7 +260,7 @@ fn compared(intent: &Intent) -> Intent {
 
 proptest! {
     /// An intent Tiles accepted, written back, parses the same: the same
-    /// form, text, claim, fields, highlight, units, note, axis, total and
+    /// form, text, claim, fields, highlight, units, note, axis, total, today and
     /// rows.
     #[test]
     fn an_intent_parses_the_same_after_a_round_trip(sent in sent()) {

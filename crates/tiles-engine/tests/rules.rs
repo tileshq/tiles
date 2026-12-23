@@ -155,6 +155,7 @@ const SINGLE_EMPHASIS: &[&str] = &[
     "bump",
     "small-multiples",
     "donut",
+    "timeline",
 ];
 
 #[test]
@@ -216,6 +217,7 @@ fn k3_single_series_without_highlight_is_all_accent() {
         "bullet",
         "funnel",
         "diverging-bar",
+        "timeline",
     ] {
         let s = without_highlight(form);
         assert!(
@@ -258,6 +260,7 @@ fn k4_value_labels_take_their_marks_emphasis() {
         "bullet",
         "funnel",
         "diverging-bar",
+        "timeline",
     ] {
         let s = scene(form);
         // One value per row: a lollipop's stem and head draw the same row.
@@ -9006,9 +9009,13 @@ fn the_row_a_list_row_refusal_shows_draws_in_every_form() {
             .iter()
             .filter(|role| role.required)
             .map(|role| {
+                // A timeline's start and end are category roles that take
+                // numbers or ISO dates, not any text.
+                let placed =
+                    form.name == "timeline" && matches!(role.name.as_str(), "start" | "end");
                 let column = match role.kind {
-                    RoleKind::Category => text.next(),
-                    RoleKind::Number => numbers.next(),
+                    RoleKind::Category if !placed => text.next(),
+                    _ => numbers.next(),
                 };
                 (role.name.clone(), column.unwrap().into())
             })
@@ -11925,4 +11932,572 @@ fn m28_a_donut_keeps_its_text_on_the_card_and_apart_at_every_width() {
             }
         }
     }
+}
+
+/// A timeline of `rows` as (name, start, end, progress), with `extra` keys
+/// at the top level.
+fn timeline_of(
+    rows: &[(&str, f64, f64, Option<f64>)],
+    extra: &serde_json::Value,
+) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|(n, a, b, p)| serde_json::json!({"task": n, "from": a, "to": b, "done": p}))
+        .collect();
+    let mut v = serde_json::json!({
+        "v": 1, "form": "timeline", "title": "Work runs to the freeze",
+        "claim": {"kind": "compare", "tone": "neutral"},
+        "fields": {"x": "task", "start": "from", "end": "to", "progress": "done"},
+        "data": {"rows": rows}
+    });
+    if rows.iter().all(|r| r["done"].is_null()) {
+        v["fields"].as_object_mut().unwrap().remove("progress");
+    }
+    for (k, val) in extra.as_object().unwrap() {
+        v[k] = val.clone();
+    }
+    v
+}
+
+/// The whole span each row's bar covers, done part and track together, in
+/// row order.
+fn timeline_spans(s: &Scene) -> Vec<(f32, f32)> {
+    let mut spans: Vec<(usize, f32, f32)> = Vec::new();
+    for i in &s.items {
+        let (Shape::Rect { rect, .. }, Some(row)) = (&i.shape, i.datum) else {
+            continue;
+        };
+        if !matches!(i.part, Part::Mark | Part::Guide) {
+            continue;
+        }
+        match spans.iter_mut().find(|(r, ..)| *r == row) {
+            Some(span) => {
+                span.1 = span.1.min(rect.left);
+                span.2 = span.2.max(rect.right);
+            }
+            None => spans.push((row, rect.left, rect.right)),
+        }
+    }
+    spans.into_iter().map(|(_, a, b)| (a, b)).collect()
+}
+
+/// M27: a timeline draws one bar per row in the order sent, from its start
+/// to its end on one scale, and writes its length past its end; the row the
+/// title names is red on a bad finding and every other bar grey, with no
+/// colour of its own for a row's state (K1, K2).
+#[test]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::many_single_char_names,
+    clippy::similar_names
+)] // Positions on the card are f32; the rows' values are f64.
+fn m27_a_timeline_draws_each_row_from_its_start_to_its_end_with_its_length() {
+    let e = engine();
+    let v = fixture("timeline");
+    let s = scene_of(&v).unwrap();
+    // The title names the highlighted job as written, so the MCP route's
+    // correction keeps it and its bar alone takes the colour.
+    let (mended, ms) = mended_scene(&v);
+    let ms = ms.unwrap();
+    assert_eq!(
+        mended.highlight,
+        ["pane tests"],
+        "M27: mend keeps the named row"
+    );
+    let lit: Vec<Option<usize>> = ms
+        .marks()
+        .filter(|m| m.highlighted)
+        .map(|m| m.datum)
+        .collect();
+    assert_eq!(
+        lit,
+        [Some(4)],
+        "M27: after mend the pane tests bar alone is named"
+    );
+    let rows = v["data"]["rows"].as_array().unwrap();
+    let num = |r: &serde_json::Value, k: &str| r[k].as_f64().unwrap();
+    let names: Vec<String> = rows
+        .iter()
+        .map(|r| r["job"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        texts(&s, Part::AxisLabel)[..names.len()],
+        names[..],
+        "M27: one row per job, in the order sent"
+    );
+    let spans = timeline_spans(&s);
+    assert_eq!(spans.len(), rows.len(), "M27: one bar per row");
+    // One scale: every bar's ends sit where a single line through the first
+    // two distinct values puts them.
+    let (a, b) = (num(&rows[0], "started"), num(&rows[0], "finished"));
+    let per = (spans[0].1 - spans[0].0) / (b - a) as f32;
+    let at = |v: f64| spans[0].0 + per * (v - a) as f32;
+    for (r, (x0, x1)) in rows.iter().zip(&spans) {
+        assert!(
+            (x0 - at(num(r, "started"))).abs() < 0.01 && (x1 - at(num(r, "finished"))).abs() < 0.01,
+            "M27: {} runs from its start to its end on the axis",
+            r["job"]
+        );
+    }
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    assert_eq!(values.len(), rows.len(), "M27: each row writes its length");
+    let off = e.tokens().marks.row_value_offset;
+    for ((r, v), (_, x1)) in rows.iter().zip(&values).zip(&spans) {
+        let len = num(r, "finished") - num(r, "started");
+        let written = v.text().unwrap().replace(',', "");
+        let read: f64 = written
+            .trim_end_matches(|c: char| !c.is_ascii_digit())
+            .parse()
+            .unwrap_or(f64::NAN);
+        assert!(
+            (read - len).abs() < 1e-9,
+            "M27: {} writes its length {len}, not {written}",
+            r["job"]
+        );
+        let b = text_box(&e, v);
+        assert!(
+            (b.left - x1 - off).abs() < 0.01,
+            "M27: {}'s length sits the tokens' offset past its end",
+            r["job"]
+        );
+    }
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M27: the fixture names one row");
+    assert_eq!(
+        named[0].emphasis,
+        Emphasis::Bad,
+        "K2: a bad finding's row is red"
+    );
+    assert!(
+        s.marks()
+            .all(|m| m.highlighted || m.emphasis == Emphasis::Grey),
+        "K1: every row the title does not name is grey"
+    );
+    for i in s
+        .items
+        .iter()
+        .filter(|i| matches!(i.part, Part::Mark | Part::Guide))
+    {
+        assert!(
+            matches!(
+                i.emphasis,
+                Emphasis::Accent
+                    | Emphasis::Bad
+                    | Emphasis::Grey
+                    | Emphasis::Track
+                    | Emphasis::Neutral(0)
+            ),
+            "M27: no status colour on a timeline: {:?}",
+            i.emphasis
+        );
+    }
+}
+
+/// M27: a progress share fills each bar from its start in its row's colour
+/// over a track for the rest, a row sent no progress beside rows that are
+/// is all track, as nothing of it is known done, and `today` draws a dashed rule at its place
+/// on the axis, named over the rows and broken round any length it would
+/// cross.
+#[test]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    clippy::too_many_lines
+)] // Positions on the card are f32; the rows' values are f64.
+fn m27_a_timeline_fills_progress_from_the_start_and_draws_today_clear_of_its_lengths() {
+    let e = engine();
+    let rows = [
+        ("Palette", 0.0, 3.0, Some(1.0)),
+        ("New forms", 1.0, 6.0, Some(0.5)),
+        ("File rows", 1.0, 5.0, Some(0.25)),
+        ("Freeze", 3.0, 3.6, Some(0.0)),
+        ("Release", 9.0, 10.0, None),
+    ];
+    // Today falls on the third row's length, just past its end.
+    let v = timeline_of(&rows, &serde_json::json!({"today": 5.2}));
+    let s = scene_of(&v).unwrap();
+    // The MCP route's correction keeps today on a timeline, and its rule.
+    let dashed = |s: &Scene| {
+        s.items
+            .iter()
+            .filter(|i| matches!(i.shape, Shape::Dashed { .. }))
+            .count()
+    };
+    assert_eq!(
+        dashed(&mended_scene(&v).1.unwrap()),
+        dashed(&s),
+        "M27: mend keeps today"
+    );
+    let spans = timeline_spans(&s);
+    let per = (spans[1].1 - spans[1].0) / 5.0;
+    let at = |v: f64| spans[0].0 + per * v as f32;
+    for (k, (name, _, _, p)) in rows.iter().enumerate() {
+        let done: Vec<&Item> = s
+            .marks()
+            .filter(|m| m.datum.is_some_and(|d| d == k))
+            .collect();
+        let track: Vec<&Item> = s
+            .part(Part::Guide)
+            .filter(|m| m.datum.is_some_and(|d| d == k))
+            .collect();
+        let (x0, x1) = spans[k];
+        let share = p.unwrap_or(0.0);
+        if p.is_none() {
+            assert!(
+                done.is_empty(),
+                "M27: {name}, sent no progress beside rows that are, has no fill in the mark colour"
+            );
+        }
+        let filled: f32 = done.iter().map(|m| rect(m).width()).sum();
+        assert!(
+            (filled - (x1 - x0) * share as f32).abs() < 0.01,
+            "M27: {name} fills {share} of its bar"
+        );
+        assert!(
+            done.iter()
+                .all(|m| (rect(m).left - x0).abs() < 0.01 && m.emphasis == Emphasis::Accent),
+            "M27, K3: {name} fills from its start in the accent, as nothing is named"
+        );
+        assert_eq!(
+            track.len(),
+            usize::from(share < 1.0),
+            "M27: {name} has a track for what is left"
+        );
+        assert!(
+            track
+                .iter()
+                .all(|t| t.emphasis == Emphasis::Track && (rect(t).right - x1).abs() < 0.01),
+            "M27: {name}'s track runs to its end"
+        );
+    }
+    let rules: Vec<&Item> = s
+        .items
+        .iter()
+        .filter(|i| matches!(i.shape, Shape::Dashed { .. }))
+        .collect();
+    assert!(!rules.is_empty(), "M27: today draws a dashed rule");
+    let tx = at(5.2);
+    for r in &rules {
+        let Shape::Dashed { points, .. } = &r.shape else {
+            unreachable!()
+        };
+        assert!(
+            points.iter().all(|p| (p.0 - tx).abs() < 0.01),
+            "M27: the rule stands at today's place on the axis"
+        );
+        for v in s.part(Part::Value) {
+            let b = text_box(&e, v);
+            let (y0, y1) = (points[0].1.min(points[1].1), points[0].1.max(points[1].1));
+            assert!(
+                !(b.left <= tx && tx <= b.right && y0 < b.bottom && b.top < y1),
+                "M27: the rule crosses the length {:?}",
+                v.text()
+            );
+        }
+    }
+    assert!(
+        rules.len() > 1,
+        "M27: the rule breaks round the length it meets"
+    );
+    let name: Vec<&Item> = s
+        .part(Part::AxisLabel)
+        .filter(|i| i.text() == Some("today"))
+        .collect();
+    assert_eq!(name.len(), 1, "M27: the rule is named today");
+    let b = text_box(&e, name[0]);
+    let first = s.marks().map(|m| rect(m).top).fold(f32::INFINITY, f32::min);
+    assert!(
+        b.bottom <= first && (b.center_x() - tx).abs() < 0.01,
+        "M27: today is named over the rows, at the rule"
+    );
+}
+
+/// M27: every row a timeline draws answers hover with its own values, a
+/// row with nothing done (progress 0, or none beside rows that have some)
+/// as much as one in the mark colour, so its values reach the hover and
+/// the values the model reads.
+#[test]
+fn every_timeline_row_answers_hover_even_with_nothing_done() {
+    let rows = [
+        ("Palette", 0.0, 3.0, Some(1.0)),
+        ("New forms", 1.0, 6.0, Some(0.5)),
+        ("Freeze", 6.0, 8.0, Some(0.0)),
+        ("Release", 9.0, 10.0, None),
+    ];
+    let s = scene_of(&timeline_of(&rows, &serde_json::json!({}))).unwrap();
+    let spans = timeline_spans(&s);
+    assert_eq!(spans.len(), rows.len(), "M27: one bar per row");
+    let hits = hit_map(&s, 1.0);
+    for (k, (name, ..)) in rows.iter().enumerate() {
+        let (x0, x1) = spans[k];
+        let cy = s
+            .items
+            .iter()
+            .find(|i| i.part == Part::Guide && i.datum == Some(k))
+            .or_else(|| s.marks().find(|m| m.datum == Some(k)))
+            .map(|i| rect(i).center_y())
+            .unwrap();
+        #[allow(clippy::cast_possible_truncation)] // Test coordinates.
+        let (x, y) = (f32::midpoint(x0, x1) as i32, cy as i32);
+        let Some(hit) = hit_at(&hits, x, y) else {
+            panic!("M27: {name} answers hover");
+        };
+        assert_eq!(hit.row, Some(k), "M27: the hover over {name} is its own");
+        assert!(
+            hit.tip.starts_with(&format!("task: {name}\n")),
+            "M27: {name}'s hover names it: {:?}",
+            hit.tip
+        );
+    }
+}
+
+/// A timeline refuses rows it cannot draw right, each in one line naming
+/// the fix, and every other form refuses `today`.
+#[test]
+fn a_timeline_refuses_rows_it_cannot_draw_and_other_forms_refuse_today() {
+    let refusal = |v: serde_json::Value| scene_of(&v).unwrap_err().to_string();
+    let none = serde_json::json!({});
+    let err = refusal(timeline_of(
+        &[("a", 0.0, 2.0, None), ("b", 5.0, 3.0, None)],
+        &none,
+    ));
+    assert_eq!(
+        err,
+        "data.rows[1]: end is before start; send the earlier value in start and the later in end"
+    );
+    let err = refusal(timeline_of(
+        &[("a", 0.0, 2.0, None), ("a", 3.0, 4.0, None)],
+        &none,
+    ));
+    assert_eq!(
+        err,
+        "data.rows[1]: repeats the name of an earlier row; send one row per name"
+    );
+    let err = refusal(timeline_of(&[("a", 0.0, 2.0, Some(40.0))], &none));
+    assert_eq!(
+        err,
+        "data.rows[0]: progress is outside 0 to 1; send progress as the share done, from 0 to 1, \
+         such as 0.4 for 40%"
+    );
+    let mut v = timeline_of(&[("a", 0.0, 2.0, None), ("b", 1.0, 3.0, None)], &none);
+    v["data"]["rows"][0]["to"] = serde_json::Value::Null;
+    v["data"]["rows"][1]["from"] = serde_json::Value::Null;
+    assert_eq!(
+        refusal(v),
+        "data.rows: no row holds both a start and an end; fill both columns in at least one row"
+    );
+    let mut v = fixture("column");
+    v["today"] = 3.into();
+    assert_eq!(
+        refusal(v.clone()),
+        "today: form column draws no today rule; drop today, or use timeline"
+    );
+    // The MCP route leaves it out with a note instead.
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut intent);
+    assert_eq!(intent.today, None);
+    assert!(
+        intent
+            .notes
+            .contains(&"Form column draws no today rule, so Tiles left today out.".into())
+    );
+    // Starts and ends are all numbers or all ISO dates, and today with them.
+    let mut v = timeline_of(&[("a", 0.0, 2.0, None)], &none);
+    v["data"]["rows"][0]["to"] = "2026-12-24".into();
+    assert_eq!(
+        refusal(v),
+        "data.rows[0]: mixes numbers and dates; send every start and end, and today, as \
+         numbers, or every one as an ISO date such as 2026-12-22"
+    );
+    let mut v = timeline_of(&[("a", 0.0, 2.0, None)], &none);
+    v["data"]["rows"][0]["from"] = "soon".into();
+    assert_eq!(
+        refusal(v),
+        "data.rows[0]: start is neither a number nor an ISO date; send start and end as \
+         numbers, or as ISO dates such as 2026-12-22"
+    );
+    let mut dated = fixture("timeline-today");
+    dated["today"] = 3.into();
+    assert_eq!(
+        refusal(dated.clone()),
+        "today: mixes numbers and dates; send every start and end, and today, as numbers, or \
+         every one as an ISO date such as 2026-12-22"
+    );
+    dated["today"] = "Christmas".into();
+    assert_eq!(
+        refusal(dated),
+        "today: is not an ISO date; send today as start and end are sent, a number or an ISO \
+         date such as 2026-12-22, or drop today"
+    );
+    // A start or end sent as text that spells a number reads as that
+    // number, as today's does.
+    let numbers = timeline_of(&[("a", 0.0, 62.0, None), ("b", 62.0, 214.0, None)], &none);
+    let mut spelt = numbers.clone();
+    spelt["data"]["rows"][0]["to"] = "62".into();
+    spelt["data"]["rows"][1]["from"] = " 62 ".into();
+    assert_eq!(
+        timeline_spans(&scene_of(&spelt).unwrap()),
+        timeline_spans(&scene_of(&numbers).unwrap()),
+        "a start or end spelt as text draws as its number"
+    );
+    // A row with a gap is left out, as on every form, and the rest draw.
+    let mut v = timeline_of(&[("a", 0.0, 2.0, None), ("b", 1.0, 3.0, None)], &none);
+    v["data"]["rows"][1]["from"] = serde_json::Value::Null;
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        timeline_spans(&s).len(),
+        1,
+        "a row missing its start is a gap"
+    );
+}
+
+/// A start or end spelt as text that reads as a number is held to the
+/// bound a number cell is (ADR-003: no silent wrong chart).
+#[test]
+fn a_timeline_holds_a_number_spelt_as_text_to_the_bound_of_a_number() {
+    let refusal = |v: serde_json::Value| scene_of(&v).unwrap_err().to_string();
+    let large = "data.rows[0].from: from holds a number larger than 1e15 in row 0; chart the \
+                 values in a larger unit, such as millions";
+    let numbers = timeline_of(&[("a", 0.0, 62.0, None)], &serde_json::json!({}));
+    let mut sent = numbers.clone();
+    sent["data"]["rows"][0]["from"] = 1e16.into();
+    assert_eq!(refusal(sent), large, "a number cell past 1e15 is refused");
+    let mut spelt = numbers.clone();
+    spelt["data"]["rows"][0]["from"] = "1e16".into();
+    assert_eq!(refusal(spelt), large, "so is the same number spelt as text");
+    let mut wide = numbers;
+    wide["data"]["rows"][0]["from"] = "-1e308".into();
+    wide["data"]["rows"][0]["to"] = "1e308".into();
+    assert!(scene_of(&wide).is_err(), "no card with an infinite length");
+}
+
+/// M27: a timeline places each ISO time at its instant, its `Z` or offset
+/// applied, so a run across a change of summer time and rows from two
+/// zones read their real lengths and order.
+#[test]
+fn m27_a_timeline_places_each_time_at_its_instant_whatever_its_offset() {
+    let dated = |rows: &[(&str, &str, &str)]| {
+        let rows: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(n, a, b)| serde_json::json!({"task": n, "from": a, "to": b}))
+            .collect();
+        serde_json::json!({
+            "v": 1, "form": "timeline", "title": "The nightly run took four hours",
+            "claim": {"kind": "compare", "tone": "neutral"},
+            "fields": {"x": "task", "start": "from", "end": "to"},
+            "data": {"rows": rows}
+        })
+    };
+    // Europe moves to summer time at 02:00 CET on 29 March 2026: 22:00 CET
+    // to 03:00 CEST is 21:00 to 01:00 UTC, four hours.
+    let s = scene_of(&dated(&[(
+        "Nightly",
+        "2026-03-28T22:00:00+01:00",
+        "2026-03-29T03:00:00+02:00",
+    )]))
+    .unwrap();
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["4h 00m"],
+        "M27: a run across the change to summer time is four hours"
+    );
+    // 12:00 to 14:00 at +02:00 is 10:00 to 12:00 UTC, the London row's two
+    // hours; the last row starts an hour after both end.
+    let s = scene_of(&dated(&[
+        ("London", "2026-12-22T10:00:00Z", "2026-12-22T12:00:00Z"),
+        (
+            "Athens",
+            "2026-12-22T12:00:00+02:00",
+            "2026-12-22T14:00:00+02:00",
+        ),
+        ("Later", "2026-12-22T13:00:00Z", "2026-12-22T14:00:00Z"),
+    ]))
+    .unwrap();
+    let spans = timeline_spans(&s);
+    let hour = (spans[0].1 - spans[0].0) / 2.0;
+    let at = |h: f32| spans[0].0 + hour * h;
+    for (k, (from, to)) in [(0.0, 2.0), (0.0, 2.0), (3.0, 4.0)].into_iter().enumerate() {
+        assert!(
+            (spans[k].0 - at(from)).abs() < 0.01 && (spans[k].1 - at(to)).abs() < 0.01,
+            "M27: row {k} runs from {from} to {to} hours past 10:00 UTC: {spans:?}"
+        );
+    }
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["2h 00m", "2h 00m", "1h 00m"],
+        "M27: each length is its real length"
+    );
+}
+
+/// M27: a timeline of ISO dates runs on a time axis from its first start to
+/// its last end, ticked at round dates, writes each length in days, and
+/// puts today at its date.
+#[test]
+#[allow(clippy::many_single_char_names)] // Engine, intent and scene, as the rule tests name them.
+fn m27_a_timeline_of_dates_reads_on_a_time_axis_in_days() {
+    let e = engine();
+    let v = fixture("timeline-today");
+    let s = scene_of(&v).unwrap();
+    let (mended, ms) = mended_scene(&v);
+    let ms = ms.unwrap();
+    assert!(
+        mended.notes.is_empty(),
+        "M27: mend leaves a dated timeline as sent: {:?}",
+        mended.notes
+    );
+    assert_eq!(
+        timeline_spans(&ms),
+        timeline_spans(&s),
+        "M27: the mended card draws the same bars"
+    );
+    let rows = v["data"]["rows"].as_array().unwrap();
+    let spans = timeline_spans(&s);
+    assert_eq!(spans.len(), rows.len(), "M27: one bar per row");
+    // 22 Dec to 1 Jan is ten days; the first bar starts the axis.
+    let per = (spans[0].1 - spans[0].0) / 3.0;
+    let day = |d: f32| spans[0].0 + per * d;
+    assert!(
+        (spans[5].1 - day(10.0)).abs() < 0.01,
+        "M27: the release ends ten days after the first start"
+    );
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["3 days", "5 days", "4 days", "5 days", "2 days", "1 day"],
+        "M27: lengths on a date axis are written in days"
+    );
+    let ticks: Vec<&Item> = s
+        .part(Part::AxisLabel)
+        .filter(|i| {
+            i.text()
+                .is_some_and(|t| t.ends_with(" 26") || t.ends_with(" 27"))
+        })
+        .collect();
+    assert!(ticks.len() >= 3, "M27: the axis names round dates");
+    for t in &ticks {
+        let text = t.text().unwrap();
+        let d: f32 = text.split(' ').next().unwrap().parse().unwrap();
+        let from = if text.contains("Jan") {
+            d + 9.0
+        } else {
+            d - 22.0
+        };
+        let b = text_box(&e, t);
+        assert!(
+            (b.center_x() - day(from)).abs() < 1.0,
+            "M27: {text} stands under its date"
+        );
+    }
+    let rule = s
+        .items
+        .iter()
+        .find_map(|i| match &i.shape {
+            Shape::Dashed { points, .. } => Some(points[0].0),
+            _ => None,
+        })
+        .expect("M27: today draws a rule");
+    assert!(
+        (rule - day(3.0)).abs() < 0.01,
+        "M27: today stands at 25 Dec"
+    );
 }
