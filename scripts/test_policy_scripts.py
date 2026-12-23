@@ -2844,7 +2844,7 @@ class CiWorkflow(unittest.TestCase):
 
     def test_the_gate_and_budget_wait_for_every_job(self):
         # The bench job is advisory until its noise on a hosted runner is
-        # measured (ADR-179): the required check does not wait for it, the
+        # measured (ADR-181): the required check does not wait for it, the
         # time budget does.
         jobs = self.jobs()
         gate = set(self.field(jobs["checks-passed"], "needs").strip("[]").split(", "))
@@ -2854,7 +2854,7 @@ class CiWorkflow(unittest.TestCase):
 
 
 class BenchGate(unittest.TestCase):
-    """scripts/bench-gate.py fails a bench slower than its base beyond the bound (ADR-179)."""
+    """scripts/bench-gate.py fails a bench slower than its base beyond the bound (ADR-181)."""
 
     @staticmethod
     def runs(base: list[list[int]], head: list[list[int]], name: str = "paint/codex/kitty") -> dict:
@@ -2919,7 +2919,7 @@ class BenchGate(unittest.TestCase):
 
     def test_one_noisy_round_of_five_passes(self):
         # A shared runner slowed the head by 40% in one round of CI's five;
-        # the other four are within the bound (ADR-179: most rounds decide).
+        # the other four are within the bound (ADR-181: most rounds decide).
         status, lines = self.verdict([[100]] * 5, [[102], [140], [99], [105], [101]])
         self.assertEqual(status, 0, lines)
         self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.020 | 1/5 over | 1 | 1 | ok |", lines)
@@ -2931,7 +2931,7 @@ class BenchGate(unittest.TestCase):
         status, lines = self.verdict([[100]] * 5, [[120], [118], [125], [121], [119]])
         self.assertEqual(status, 1, lines)
         self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.200 | 5/5 over | 1 | 1 | slower |", lines)
-        self.assertIn("::error::paint/codex/kitty is slower than on the base by more than 10% in 5 of 5 rounds (ADR-179)", lines)
+        self.assertIn("::error::paint/codex/kitty is slower than on the base by more than 10% in 5 of 5 rounds (ADR-181)", lines)
 
     def test_a_bench_fails_when_most_rounds_are_over_the_bound(self):
         # Five rounds: three over fail. Six: three over is not more than

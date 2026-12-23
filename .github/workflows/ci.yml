@@ -203,7 +203,7 @@ jobs:
         run: sh scripts/test_package.sh
 
   # The paint and stream benches of a pull request against its base, both
-  # built here and run in turns on this one runner (ADR-179). It fails when a
+  # built here and run in turns on this one runner (ADR-181). It fails when a
   # bench is slower than the base's by more than the noise bound measured on
   # repeated runs of one commit against itself, in most rounds. On main there
   # is no base to compare with, so it runs on pull requests only. It is
@@ -663,7 +663,7 @@ jobs:
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.
   # It does not wait for bench, which is advisory until its noise on a hosted
-  # runner is measured (ADR-179).
+  # runner is measured (ADR-181).
   # A skipped job passes, so it reads the pull request itself rather than the
   # plan job's output: a plan that fails cannot open it.
   checks-passed:

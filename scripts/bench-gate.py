@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail a pull request whose paint or stream bench is slower than its base's (ADR-179).
+"""Fail a pull request whose paint or stream bench is slower than its base's (ADR-181).
 
 Builds the benches of crates/tiles-bench in two checkouts, the base and the
 head, each into its own target folder, then runs the two sides' binaries in
@@ -10,7 +10,7 @@ bytes one replay wrote (crates/tiles-bench).
 
 Each round gives a bench one ratio: the head's median sample over the base's
 in that round. A bench fails when its ratio is above 1 + BOUND, the noise
-bound ADR-179 measured from repeated runs of the same commit against itself,
+bound ADR-181 measured from repeated runs of the same commit against itself,
 in most rounds: in every round when there are fewer than five, else in more
 than half of them, so one noisy round fails nothing. The table shows the
 median ratio and how many rounds were over; raising the bound means editing
@@ -40,7 +40,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-# The noise bound: a bench 10% slower than its base fails (ADR-179).
+# The noise bound: a bench 10% slower than its base fails (ADR-181).
 BOUND = 0.10
 ROUNDS = 5
 BINARIES = ("bench-paint", "bench-stream")
@@ -207,7 +207,7 @@ def report(rows: list[dict]) -> int:
     slower = [r for r in rows if r["verdict"] == "slower"]
     for r in slower:
         print(f"::error::{r['bench']} is slower than on the base by more than {BOUND:.0%} "
-              f"in {r['over']} of {r['rounds']} rounds (ADR-179)")
+              f"in {r['over']} of {r['rounds']} rounds (ADR-181)")
     return 1 if slower else 0
 
 

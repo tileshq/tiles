@@ -26,7 +26,7 @@ unicode-width = { version = "0.2.2", optional = true }
 # compiles a bench target with `--cfg test`, which would pull the painter's
 # own test module into a crate it was not written for. Not built as tests
 # either, for the same reason; tests/replay.rs runs each once. CI's bench job
-# runs them through scripts/bench-gate.py (ADR-179):
+# runs them through scripts/bench-gate.py (ADR-181):
 # `cargo build --release -p tiles-bench --features compose --bins`.
 [[bin]]
 name = "bench-paint"
