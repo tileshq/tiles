@@ -1132,12 +1132,71 @@ impl Host for Model {
             size,
             // Clamped as `Vt100Memory::place` does.
             cursor: (y, x.min(size.1 - 1)),
+            alternate: self.0.screen().alternate_screen(),
             ..Now::default()
         }
     }
     fn answer(&mut self, _: &[u8]) {}
     fn terminal(&mut self, _: &[u8]) {}
     fn update(&mut self, _: bool) {}
+}
+
+/// The memory terminal's parser after `bytes`, read whole and one byte a
+/// read; both must agree.
+fn modelled(bytes: &str) -> vt100::Parser {
+    let mut screens = [1, bytes.len().max(1)].map(|step| {
+        let mut r = Router::new(facts());
+        let mut m = Model(vt100::Parser::new(6, 20, 0));
+        for chunk in bytes.as_bytes().chunks(step) {
+            r.feed(chunk, &mut m);
+        }
+        assert!(r.dropped.is_empty(), "{bytes:?}: {:?}", r.dropped);
+        m.0
+    });
+    let [byte, whole] = &screens;
+    assert_eq!(
+        byte.screen().contents_formatted(),
+        whole.screen().contents_formatted(),
+        "{bytes:?}"
+    );
+    std::mem::replace(&mut screens[0], vt100::Parser::new(1, 1, 0))
+}
+
+#[test]
+fn mode_1047_switches_screens_and_leaves_the_cursor_where_it_is() {
+    // xterm: 1047 h uses the alternate screen; 1047 l uses the normal one,
+    // clearing the alternate first. Neither saves nor restores the cursor:
+    // that is 1048's, and 1049 is the two together.
+    let m = modelled("main\x1b[3;5H\x1b[?1047h");
+    assert!(m.screen().alternate_screen());
+    assert_eq!(m.screen().cursor_position(), (2, 4), "the cursor stays");
+    let m = modelled("main\x1b[3;5H\x1b[?1047h\x1b[5;9Halt\x1b[?1047l");
+    assert!(!m.screen().alternate_screen());
+    assert_eq!(m.screen().contents(), "main");
+    assert_eq!(m.screen().cursor_position(), (4, 11), "and on the way back");
+    // With other modes in the same sequence, on either side of it.
+    let m = modelled("\x1b[3;5H\x1b[?25;1047h\x1b[5;9H\x1b[?1047;25l");
+    assert!(!m.screen().alternate_screen() && m.screen().hide_cursor());
+    assert_eq!(m.screen().cursor_position(), (4, 8));
+    // The alternate screen is cleared on the way out, and not on the way in.
+    for (bytes, alt) in [
+        ("\x1b[?1047halt\x1b[?1047l\x1b[?1047h", ""),
+        ("\x1b[?1047halt\x1b[?1047l\x1b[?47h", ""),
+        ("\x1b[?47halt\x1b[?47l\x1b[?1047h", "alt"),
+    ] {
+        let m = modelled(bytes);
+        assert!(m.screen().alternate_screen());
+        assert_eq!(m.screen().contents(), alt, "{bytes:?}");
+    }
+    // A switch to the screen already shown changes nothing.
+    for bytes in [
+        "main\x1b[3;5H\x1b[?1047l",
+        "\x1b[?1047hmain\x1b[3;5H\x1b[?1047h",
+    ] {
+        let m = modelled(bytes);
+        assert_eq!(m.screen().contents(), "main", "{bytes:?}");
+        assert_eq!(m.screen().cursor_position(), (2, 4), "{bytes:?}");
+    }
 }
 
 #[test]
