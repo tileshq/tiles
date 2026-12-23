@@ -1,0 +1,10 @@
+JOB G7 start Wed Dec 23 08:48:36 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: N/A
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+prompts_now at 16:48:36Z
+still G7-start -> /Users/lume/b22/jobs/G7/stills/G7-start.png
+still G7-prompt-check -> /Users/lume/b22/jobs/G7/stills/G7-prompt-check.png
+still G7-permission-prompt -> /Users/lume/b22/jobs/G7/stills/G7-permission-prompt.png
+VOID: permission prompt still open at job start: "anyrun-guest-agent-launcher" would like to access data from other apps. Did not click or press Return. iTerm was not launched.
