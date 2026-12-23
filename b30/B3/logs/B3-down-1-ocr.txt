@@ -1,0 +1,45 @@
+image 1280x800
+y=7.2 x=53.8 w=46.4 h=13.6 conf=1.00 iTerm2
+y=8.0 x=118.0 w=34.0 h=12.0 conf=1.00 Shell
+y=8.0 x=168.0 w=28.0 h=12.0 conf=1.00 Edit
+y=8.0 x=210.0 w=34.0 h=12.0 conf=1.00 View
+y=39.8 x=103.8 w=138.4 h=14.9 conf=1.00 tiles-c7081beb-pane
+y=62.0 x=50.0 w=268.0 h=14.0 conf=1.00 гаушель, Qzz0z0, оiтатону page
+y=7.7 x=261.9 w=50.2 h=14.6 conf=1.00 Session
+y=7.9 x=330.0 w=46.1 h=14.3 conf=1.00 Scripts
+y=8.0 x=394.0 w=48.0 h=12.0 conf=1.00 Profiles
+y=7.9 x=460.0 w=50.1 h=12.3 conf=1.00 Window
+y=8.0 x=528.0 w=30.0 h=14.0 conf=1.00 Help
+y=40.0 x=706.0 w=32.0 h=12.0 conf=1.00 TX1
+y=8.0 x=1056.0 w=20.0 h=18.0 conf=1.00 Q
+y=8.0 x=1092.0 w=172.0 h=16.0 conf=1.00 & Wed 23 Dec 2:54PM
+y=60.0 x=978.0 w=158.0 h=14.0 conf=1.00 App Background Activity
+y=76.0 x=978.0 w=254.0 h=14.0 conf=1.00 "python3" can run in the background. You
+y=92.0 x=978.0 w=250.0 h=14.0 conf=1.00 can manage background activity in Login
+y=108.0 x=976.0 w=122.0 h=12.0 conf=1.00 Items & Extensions.
+y=116.0 x=50.0 w=326.0 h=12.0 conf=1.00 Fixture data: eight cards in four rows, taller than one screen
+y=162.0 x=68.0 w=220.0 h=14.0 conf=1.00 Revenue reached €1.30M in Q2
+y=194.0 x=74.0 w=84.0 h=32.0 conf=1.00 1.3M
+y=232.0 x=72.0 w=170.0 h=14.0 conf=1.00 +0.116M (+9.8%) vs Q1 26
+y=162.0 x=410.0 w=158.0 h=20.0 conf=1.00 Orders grew to 18,400
+y=192.7 x=415.6 w=102.8 h=34.5 conf=1.00 18.4K
+y=232.0 x=416.0 w=150.0 h=14.0 conf=1.00 +1.5K (+8.9%) vs Q1 26
+y=366.0 x=68.0 w=224.0 h=16.0 conf=1.00 Active merchants passed 2,900
+y=397.5 x=69.8 w=82.4 h=37.0 conf=1.00 2.9K
+y=436.0 x=72.0 w=166.0 h=14.0 conf=1.00 +0.155K (+5.6%) vs Q1 26
+y=570.0 x=68.0 w=238.0 h=16.0 conf=1.00 Germany leads revenue by region
+y=570.0 x=412.0 w=230.0 h=16.0 conf=1.00 Germany places the most orders
+y=604.0 x=426.0 w=34.0 h=10.0 conf=1.00 6,900
+y=617.8 x=88.0 w=50.1 h=12.3 conf=1.00 Germany
+y=618.0 x=306.0 w=36.0 h=12.0 conf=1.00 2.29M
+y=661.8 x=99.9 w=38.1 h=12.4 conf=1.00 France
+y=662.0 x=256.0 w=38.0 h=12.0 conf=1.00 1.58M
+y=696.0 x=38.0 w=346.0 h=14.0 conf=1.00 tiles pane • tall-dashboard.json click to focus
+y=686.0 x=478.0 w=34.0 h=10.0 conf=1.00 4.300
+y=698.0 x=470.0 w=36.0 h=12.0 conf=1.00 quit
+y=698.0 x=534.0 w=40.0 h=12.0 conf=1.00 reset
+y=696.9 x=581.9 w=78.2 h=12.2 conf=1.00 s sort d
+y=698.0 x=658.0 w=48.0 h=10.0 conf=1.00 drill
+y=756.0 x=484.0 w=28.0 h=22.0 conf=1.00 23
+y=756.0 x=674.0 w=32.0 h=16.0 conf=1.00 etv
+y=752.0 x=914.0 w=16.0 h=24.0 conf=1.00 Q

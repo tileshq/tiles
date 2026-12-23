@@ -1,0 +1,22 @@
+image 1280x800
+y=3.1 x=19.9 w=490.1 h=21.0 conf=1.00  iTerm2 Shell Edit View Session Scripts Profiles Window
+y=10.0 x=528.0 w=30.0 h=12.0 conf=1.00 Help
+y=42.0 x=100.0 w=34.0 h=10.0 conf=1.00 -zsh
+y=68.0 x=24.0 w=298.0 h=14.0 conf=1.00 Last login: Wed Dec 23 14:51:12 on ttys000
+y=83.9 x=23.9 w=290.2 h=16.7 conf=1.00 Lume@Grok-Build ~ % tput cols; tput lines
+y=102.0 x=24.0 w=18.0 h=12.0 conf=1.00 80
+y=120.0 x=24.0 w=16.0 h=10.0 conf=1.00 25
+y=136.0 x=24.0 w=290.0 h=14.0 conf=1.00 Lume@Grok-Build ~ % tput cols; tput lines
+y=154.0 x=24.0 w=24.0 h=10.0 conf=1.00 101
+y=170.0 x=24.0 w=18.0 h=12.0 conf=1.00 30
+y=186.0 x=24.0 w=290.0 h=16.0 conf=1.00 Lume@Grok-Build ~ % tput cols; tput lines
+y=204.0 x=24.0 w=24.0 h=12.0 conf=1.00 100
+y=222.0 x=24.0 w=18.0 h=10.0 conf=1.00 38
+y=236.0 x=24.0 w=150.0 h=16.0 conf=1.00 Lume@Grok-Build ~ %
+y=8.0 x=1122.0 w=142.0 h=12.0 conf=1.00 Wed 23 Dec 2:54PM
+y=60.0 x=978.0 w=158.0 h=14.0 conf=1.00 App Background Activity
+y=76.0 x=978.0 w=254.0 h=14.0 conf=1.00 "python3" can run in the background. You
+y=92.0 x=978.0 w=250.0 h=14.0 conf=1.00 can manage background activity in Login
+y=108.0 x=976.0 w=122.0 h=12.0 conf=1.00 Items & Extensions.
+y=758.0 x=484.0 w=28.0 h=20.0 conf=1.00 23
+y=756.0 x=674.0 w=30.0 h=16.0 conf=1.00 etv

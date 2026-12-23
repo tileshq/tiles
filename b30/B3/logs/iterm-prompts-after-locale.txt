@@ -1,0 +1,13 @@
+prompts_now at 22:53:32Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: iTerm2
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	507	25	1050	0	31	30	Item-0
+Control Center	507	25	1081	0	42	30	BentoBox-0
+Control Center	507	25	1123	0	157	30	Clock
+Window Server	188	24	0	0	1280	30	Menubar
+Notification Center	583	21	0	0	1280	800	Notification Center
+Dock	510	20	0	0	1280	800	Dock
+iTerm2	9423	0	350	167	587	462	-zsh

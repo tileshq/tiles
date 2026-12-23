@@ -1,0 +1,26 @@
+image 1280x800
+y=7.2 x=53.8 w=46.4 h=13.6 conf=1.00 iTerm2
+y=8.0 x=118.0 w=36.0 h=12.0 conf=1.00 Shell
+y=8.0 x=166.0 w=28.0 h=16.0 conf=1.00 Edit
+y=8.0 x=212.0 w=32.0 h=12.0 conf=1.00 View
+y=8.0 x=262.0 w=50.0 h=12.0 conf=1.00 Session
+y=7.8 x=329.9 w=46.1 h=14.4 conf=1.00 Scripts
+y=8.0 x=394.0 w=48.0 h=12.0 conf=1.00 Profiles
+y=8.0 x=460.0 w=50.0 h=12.0 conf=1.00 Window
+y=8.0 x=528.0 w=30.0 h=14.0 conf=1.00 Help
+y=8.0 x=1056.0 w=20.0 h=18.0 conf=1.00 Q
+y=8.0 x=1092.0 w=172.0 h=16.0 conf=1.00 & Wed 23 Dec 2:53 PM
+y=60.0 x=978.0 w=158.0 h=14.0 conf=1.00 App Background Activity
+y=76.0 x=978.0 w=254.0 h=16.0 conf=1.00 "python3" can run in the background. You
+y=92.0 x=978.0 w=250.0 h=14.0 conf=1.00 can manage background activity in Login
+y=108.0 x=976.0 w=122.0 h=12.0 conf=1.00 Items & Extensions.
+y=178.0 x=432.0 w=34.0 h=12.0 conf=1.00 -zsh
+y=206.0 x=356.0 w=106.0 h=12.0 conf=1.00 Last login: Wed
+y=204.0 x=464.0 w=186.0 h=14.0 conf=1.00 Dec 23 14:51:12 on ttys000
+y=222.0 x=356.0 w=286.0 h=12.0 conf=1.00 lume@Grok-Build ~ % tput cols; tput lines
+y=238.0 x=354.0 w=18.0 h=12.0 conf=1.00 80
+y=256.0 x=354.0 w=16.0 h=12.0 conf=1.00 25
+y=269.7 x=353.8 w=150.7 h=22.6 conf=1.00 Lume@Grok-Build ~ %|
+y=176.0 x=896.0 w=34.0 h=12.0 conf=0.30 [*1
+y=758.0 x=484.0 w=28.0 h=20.0 conf=1.00 23
+y=756.0 x=674.0 w=30.0 h=16.0 conf=1.00 etv

@@ -1,0 +1,212 @@
+B3 PR 190 row B3, the Recut count (iTerm2, TILES_SCALE=1, plain build)
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: 43.9% at launch (2026-12-23 22:37 UTC); not re-readable on this VM
+
+Heads (ls-remote before build, and again at B3):
+  main cb731b7dd627e165abb720d408e5360719baa208 (unchanged)
+  PR 190 c7081beb0e8244020ba97ef65237fd37cf98ed3f (unchanged)
+Built sha c7081beb0e8244020ba97ef65237fd37cf98ed3f --profile pane --locked, wall 85.1 s, exit 0
+Binary tiles-c7081beb-pane
+--version: tiles 0.0.0
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b30/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Ghostty:
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+  Gatekeeper Open was not needed at doctor; this job did not open Ghostty
+
+iTerm2:
+  fresh VM; iTerm2 was not installed
+  installed with Homebrew Cask iterm2 3.7.10
+  iTerm2 3.7.10
+  brew install --cask iterm2 finished with no prompt
+
+Doctor lines (from doctor.txt, same build):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell 8x17, scale 1
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  iTerm2 open: 9423 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  iTerm2 pidinfo: 9515 1 ?? /Applications/iTerm.app/Contents/XPCServices/pidinfo.xpc/Contents/MacOS/pidinfo
+  iTerm2 server: 9743 9423 ?? /Users/lume/Library/Application Support/iTerm2/iTermServer-3.7.10
+  Gatekeeper agent: 409 1 ?? /System/Library/CoreServices/CoreServicesUIAgent.app/Contents/MacOS/CoreServicesUIAgent
+  UserNotificationCenter: 9519 1 ?? /System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter
+  B3 pane: 10135 9745 ttys000 /Users/lume/b30/bin/tiles-c7081beb-pane
+
+iTerm2 prep (before B3):
+  open -na /Applications/iTerm.app
+  Gatekeeper still iterm-gatekeeper; text: "iTerm" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 2:52 PM. Apple checked it for malicious software and none was detected. Buttons Cancel, Open. Clicked Open once under the iTerm2 Gatekeeper rule.
+  local networks still iterm-local-networks; text: Allow "iTerm" to find devices on local networks? An application in iTerm2 wants to access the local network. Buttons Don't Allow, Allow. Clicked Don't Allow.
+  locale still iterm-locale; text: No valid UNIX locale exists for your computer's current language and country. This may cause command-line apps to misbehave. Please select one from the list below. Offered English (Australia), UTF-8. Buttons OK, Use Minimal POSIX Locale. Clicked OK.
+  Python API dialog: not seen. Cancel count 0 of 3.
+  scrollback clear dialog: not seen.
+  still iterm-ready: iTerm2 -zsh window, no sheet or dialog
+  prompts_now at 22:53:34Z: empty of dialogs
+  banner: App Background Activity / python3. Not a dialog; not clicked.
+  left the iTerm2 window open for B3
+
+B3 pre-job check:
+  prompts_now at 22:53:39Z: no dialog (iTerm2 frontmost; Control Center, menubar, Notification Center, Dock, iTerm2 -zsh)
+  still B3-start: iTerm2 window, no dialog or sheet
+  banner: App Background Activity. Not a dialog; not clicked.
+  no Automation prompt, no password prompt, no Keychain prompt, no anyrun-guest-agent-launcher prompt
+
+Window size:
+  start tput cols lines: 80 25; window 350,167 587x462
+  System Events ask 735x700; given 735x561 (height capped by the window's y=167)
+  tput after that: 101 30
+  moved window to 20,30 with System Events, then correct ask 728x720
+  given 728x698, rect 20,30 728x698
+  tput after correction: 100 38
+  CSI was not used. Resize dialog did not come. Allow Once was not needed.
+  size.txt after pane start: 100 38 (inside 34-40)
+
+env.txt TILES_* :
+  TILES_UPDATE_CHECK=off
+  TILES_CACHE_DIR=/Users/lume/b30/ws/B3-1/cache
+  TILES_SCALE=1
+trace start: 34.876 start terminal=iterm2 pixels=no cell=7x17 scale=1
+terminal is iterm2, scale=1; B3 not VOID
+
+B3 first frame, still B3-first:
+  heading "Payments, Q2 2026, on a long page" on row 1 (OCR y 73.9)
+  cards drawn, not blank
+  End added kind=scroll (update=2)
+  Home returned to the top
+  page does not fit; B3 not VOID for size
+
+Scroll updates (begin / draw / write). Each write's cards= equals its draw card= count.
+
+update=2 End, still B3-setup-end:
+  6526.178 begin update=2 kind=scroll
+  6528.295 draw update=2 kind=scroll card=6
+  6529.502 draw update=2 kind=scroll card=7
+  6530.562 draw update=2 kind=scroll card=8
+  6532.552 write update=2 kind=scroll bytes=88299 cards=3
+  still: card 6 multi-line cut at the top (title gone, lower rows crisp); card 7 stacked bar; card 8 lollipop. All three have rows in view.
+
+update=3 Home, still B3-setup-home:
+  7460.037 begin update=3 kind=scroll
+  7460.797 draw update=3 kind=scroll card=0
+  7461.469 draw update=3 kind=scroll card=1
+  7461.959 draw update=3 kind=scroll card=2
+  7462.662 draw update=3 kind=scroll card=3
+  7463.297 draw update=3 kind=scroll card=4
+  7463.800 draw update=3 kind=scroll card=5
+  7465.624 write update=3 kind=scroll bytes=91201 cards=6
+  still: heading, three scorecards, bar, column. Cards 0-5 have rows in view.
+
+update=4 Down 1, still B3-down-1:
+  8217.281 begin update=4 kind=scroll
+  8217.946 draw update=4 kind=scroll card=0
+  8218.689 draw update=4 kind=scroll card=1
+  8219.299 draw update=4 kind=scroll card=2
+  8219.948 draw update=4 kind=scroll card=3
+  8220.599 draw update=4 kind=scroll card=4
+  8221.146 draw update=4 kind=scroll card=5
+  8222.867 write update=4 kind=scroll bytes=90011 cards=6
+  still: heading cut at the top (lower rows of the title still in view); cards 1-5 in view.
+
+update=5 Down 2, still B3-down-2:
+  8875.596 begin update=5 kind=scroll
+  8876.147 draw update=5 kind=scroll card=0
+  8876.671 draw update=5 kind=scroll card=1
+  8877.126 draw update=5 kind=scroll card=2
+  8877.773 draw update=5 kind=scroll card=3
+  8878.396 draw update=5 kind=scroll card=4
+  8878.908 draw update=5 kind=scroll card=5
+  8880.694 write update=5 kind=scroll bytes=88747 cards=6
+  still: heading fixture note still in view; cards 1-5 in view.
+
+update=6 Down 3, still B3-down-3:
+  9527.271 begin update=6 kind=scroll
+  9527.898 draw update=6 kind=scroll card=0
+  9528.496 draw update=6 kind=scroll card=1
+  9528.965 draw update=6 kind=scroll card=2
+  9529.606 draw update=6 kind=scroll card=3
+  9530.262 draw update=6 kind=scroll card=4
+  9530.777 draw update=6 kind=scroll card=5
+  9532.577 write update=6 kind=scroll bytes=90607 cards=6
+  still: heading fixture note still in view; cards 1-5 in view.
+
+update=7 Down 4, still B3-down-4:
+  10183.822 begin update=7 kind=scroll
+  10184.412 draw update=7 kind=scroll card=0
+  10185.058 draw update=7 kind=scroll card=1
+  10185.623 draw update=7 kind=scroll card=2
+  10186.351 draw update=7 kind=scroll card=3
+  10187.157 draw update=7 kind=scroll card=4
+  10187.864 draw update=7 kind=scroll card=5
+  10189.808 write update=7 kind=scroll bytes=91704 cards=6
+  still: heading fixture note still in view; cards 1-5 in view.
+
+update=8 Down 5, still B3-down-5:
+  10834.773 begin update=8 kind=scroll
+  10835.554 draw update=8 kind=scroll card=1
+  10836.123 draw update=8 kind=scroll card=2
+  10836.800 draw update=8 kind=scroll card=3
+  10837.458 draw update=8 kind=scroll card=4
+  10838.044 draw update=8 kind=scroll card=5
+  10839.820 write update=8 kind=scroll bytes=90015 cards=5
+  still: heading gone; cards 1-5 in view. Card 1 and 2 titles cut? still shows scorecard titles whole; bar and column titles whole.
+
+update=9 Page Down, still B3-pd:
+  11488.796 begin update=9 kind=scroll
+  11489.708 draw update=9 kind=scroll card=4
+  11490.300 draw update=9 kind=scroll card=5
+  11491.599 draw update=9 kind=scroll card=6
+  11492.248 draw update=9 kind=scroll card=7
+  11492.963 draw update=9 kind=scroll card=8
+  11494.616 write update=9 kind=scroll bytes=89021 cards=5
+  still: cards 4 and 5 cut at the top (titles gone, lower rows crisp); card 6 multi-line whole; cards 7 and 8 cut at the bottom above the status line.
+
+update=10 End, still B3-end:
+  12231.582 begin update=10 kind=scroll
+  12233.041 draw update=10 kind=scroll card=6
+  12233.809 draw update=10 kind=scroll card=7
+  12234.578 draw update=10 kind=scroll card=8
+  12236.694 write update=10 kind=scroll bytes=88195 cards=3
+  still: card 6 cut at the top; cards 7 and 8 whole above the status line.
+
+Notes (not part of PASS):
+  a card cut at the window top shows its lower rows, not its top rows squeezed in
+  no card left at its old place
+  no card blank
+  nothing drawn over the status line
+
+Quit: typed q; still B3-quit: the shell prompt came back.
+
+pane-trace.py iTerm2-1x-recut:
+Terminal: iTerm2-1x-recut; cell 7x17, scale 1, pixel mouse no
+
+| Measure | Value | Go | Result | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | not measured | 16 ms or less | not measured | 0 hover updates |
+| Bytes per hover update | not measured | 64 KB or less | not measured | largest of 0; p95 not measured KB |
+| One card redrawn after a click, p95 | not measured | 16 ms or less | not measured | 0 cards over 0 clicks; whole click p95 not measured ms |
+| Eight-card dashboard redrawn | 15.0 ms | 50 ms or less | go | slowest of the first frame from its begin (no resize in the trace) |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | 6.4 ms | 33 ms or less | go | 9 scroll steps |
+| Start to first full frame | 50.0 ms | 200 ms or less | go | process start to the first frame written |
+| Resident memory, steady | 25.8 MB | 100 MB or less | go | median of 37 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | 0.03 % | under 1% | go | 31 idle seconds, sampler included |
+
+Closed iTerm2 by pid 9423; iTermServer 9743 was still up and was stopped by that pid. pidinfo 9515 had already gone.
+prompts_now after quit: empty of dialogs
+
+guard: nothing dropped
+
+VERDICT: PASS
+  each kind=scroll write's cards= equals its count of draw card= lines
+  every drawn card has a row in view
+
+job wall: start 2026-12-23T22:53:39Z; end 2026-12-23T22:54:51Z; about 72 s
