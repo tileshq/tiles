@@ -557,7 +557,7 @@ const NEAREST: &[(&[&str], &str, &str)] = &[
         "it draws each row from its start to its end",
     ),
     (
-        &["treemap", "tree-map", "table"],
+        &["treemap", "tree-map"],
         "bar",
         "it lists one labelled value per row",
     ),

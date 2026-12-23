@@ -2227,7 +2227,6 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         ("gantt charts", "timeline", span),
         ("treemap", "bar", rows),
         ("tree-map", "bar", rows),
-        ("table", "bar", rows),
         ("violin", "box-plot", "it draws each group's spread"),
         ("bubble", "scatter", "it plots one value against another"),
         ("kpi", "big-number", "it shows one figure"),
