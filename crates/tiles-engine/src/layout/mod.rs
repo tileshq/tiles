@@ -3465,7 +3465,7 @@ impl Ctx<'_> {
         let month = |l: &str| month_name(l).or_else(|| year_month(l).map(|(_, m)| m - 1));
         labels
             .iter()
-            .filter(|(l, _)| self.is_highlight(l))
+            .filter(|(l, _)| self.leads(l))
             .filter_map(|(l, _)| month(l))
             .chain(
                 labels
