@@ -124,16 +124,17 @@ struct Saved {
 }
 
 /// When the wrapper's gate (`Gate` in `src/wrap/pictures.rs`) is bound to
-/// list a card of this session written last at the folder's time.
+/// list a card of this session: at once at a look that finds the folder's
+/// time other than the last look read it, else as below.
 #[derive(Clone, Copy, Debug)]
 enum Due {
     /// Once a look finds the wall clock at or past the folder's time: a set
-    /// back can have stamped it with a time the gate has settled on.
-    At(SystemTime),
+    /// back can have stamped it with the time the gate has settled on.
+    Waits,
     /// From the look that found it so.
     Now,
-    /// Not bound: the folder was stamped with the wall clock set back, and
-    /// the next look did not find it set back.
+    /// Not bound until the folder is written again: it was stamped with the
+    /// wall clock set back, and the next look did not find it set back.
     Unseen,
 }
 
@@ -247,6 +248,9 @@ pub struct Relay {
     due: BTreeMap<String, Due>,
     /// The wall clock and the steady clock as the wrapper last read them.
     looked: (Duration, Duration),
+    /// The folder's time now, and as the wrapper's last look read it.
+    folder: SystemTime,
+    read: SystemTime,
     /// Whether a put since that look stamped the folder with the wall clock
     /// set back from what the look leads the gate to expect.
     put_back: bool,
@@ -295,6 +299,8 @@ impl Relay {
             untold: BTreeSet::new(),
             due: BTreeMap::new(),
             looked: (WALL_START, Duration::ZERO),
+            folder: SystemTime::UNIX_EPOCH,
+            read: SystemTime::UNIX_EPOCH,
             put_back: false,
             png: picture(8, 20)?,
         })
@@ -344,6 +350,7 @@ impl Relay {
         self.base = Instant::now();
         let reader = Reader::start(self.root.join("cache"), self.wall_now(), self.base)?;
         self.pictures = Some(reader);
+        self.read = self.folder;
         Ok(())
     }
 
@@ -410,15 +417,16 @@ impl Relay {
             stamp(&path, at);
         }
         stamp(&self.cards_dir(), at);
+        self.folder = at;
         self.put_back |= self.behind() > SET_BACK;
         for due in self.due.values_mut() {
-            if let Due::At(time) = due {
-                *time = at;
+            if matches!(due, Due::Unseen) {
+                *due = Due::Waits;
             }
         }
         if put == Put::Geometry {
             if save.ours {
-                self.due.insert(id.clone(), Due::At(at));
+                self.due.insert(id.clone(), Due::Waits);
             }
             let new = !self.saved.contains_key(&id);
             let redrawn = save.again && save.ours && self.listed.contains(&id);
@@ -444,16 +452,20 @@ impl Relay {
             redrawn,
             undrawable,
         } = pictures.look(self.wall_now(), now)?;
+        let changed = self.folder != self.read;
         let unseen = self.put_back && self.behind() <= SET_BACK;
-        let wall = self.wall_now();
+        let reached = self.wall_now() >= self.folder;
         for due in self.due.values_mut() {
-            match *due {
-                Due::At(_) if unseen => *due = Due::Unseen,
-                Due::At(at) if wall >= at => *due = Due::Now,
-                _ => {}
-            }
+            *due = match *due {
+                Due::Now => Due::Now,
+                _ if changed => Due::Now,
+                Due::Waits if unseen => Due::Unseen,
+                Due::Waits if reached => Due::Now,
+                other => other,
+            };
         }
         self.looked = (self.wall, self.steady);
+        self.read = self.folder;
         self.put_back = false;
         for id in &fresh {
             if !self.listed.insert(id.clone()) {
