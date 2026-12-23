@@ -572,6 +572,35 @@ fn sixel_for_iterm2_lays_a_cards_clear_pixels_on_the_terminals_background_else_i
 }
 
 #[test]
+fn sixel_for_iterm2_lays_a_cards_clear_pixels_on_the_conversation_it_sits_in() {
+    // A white terminal, and a harness that paints its conversation
+    // near-black: the card's cells are blanked near-black, so its margin and
+    // corners are too, 10 of 255 being 4 percent, never the terminal's white.
+    let fake = Fake {
+        band_img: Some(edged_card()),
+        ..Fake::default()
+    };
+    let mut p = Painter::new(4, 40, Route::Sixel, fake).with_sixel_fill(Some((255, 255, 255)));
+    let on = "\x1b[48;2;10;10;10m  ";
+    let mut block = String::new();
+    for n in 1..=3 {
+        write!(block, "{on}[tile:a1b2c3 {n:02}/03]\r\n").unwrap();
+    }
+    let paint = p.feed(block.as_bytes());
+    let text = String::from_utf8_lossy(&paint);
+    assert!(contains(&paint, b"\x1bP0;1;0q"), "{text:?}");
+    assert!(contains(&paint, b";2;4;4;4#"), "{text:?}");
+    assert!(!contains(&paint, b";2;100;100;100#"), "{text:?}");
+    assert!(
+        contains(
+            &paint,
+            &sixel::encode_filled(&edged_card(), Some((10, 10, 10)))
+        ),
+        "{text:?}"
+    );
+}
+
+#[test]
 fn only_one_copy_of_a_card_is_drawn() {
     let mut p = in_cache(
         Painter::new(12, 40, Route::KittyPrecut, Fake::default()),
