@@ -1,0 +1,22 @@
+row: B
+status: VOID
+reason: PR 130 produced no card in the trace after 300 s on two Ghostty launches (plain build). First launch: chart tool ran and saved cards/989598.png, but the model returned "ok" and never pasted the tiles block. Retry: model called the chart tool (id f28149) then searched the repo instead of pasting the block; trace never reached whole: or drawn in its block.
+plain build: yes
+terminal: Ghostty 1.4.0
+launch: open -na Ghostty --args --config-default-files=false -e row script
+PR 130: 34d9b8ae09917c3e33dfabf15c17719a3d020f16
+main: e72a8c92a203ca8019897082b059226b19214830
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 86.9% baseline at 01:49 Lisbon (live meter not available)
+Grok weekly % after: live meter not available
+row wall time: 856s
+build time 34d9b8ae: 38s
+build time e72a8c92: 38s
+prompt-to-card seconds pr130: n/a (no card)
+prompt-to-card seconds main: 10
+tiles session pr130 first: tiles session 18e676ee748a4808 on the kitty-placeholders route, 35 rows by 99 columns
+tiles session pr130 retry: tiles session 18d2aa61917718b0 on the kitty-placeholders route, 38 rows by 149 columns
+tiles session main: tiles session 18ecfe4f7cd3ab60 on the kitty-placeholders route, 38 rows by 149 columns
+main trace: drawn in its block at row 9; later whole: rows 15 to 43 from screen row 1
+main scroll: 4 PageUp/PageDown cycles captured; sampled stills show the card moving between the lower and upper halves; no stale second copy seen in the sampled main stills
+note: leftover iTerm local-network permission dialog remained on screen and was not clicked
