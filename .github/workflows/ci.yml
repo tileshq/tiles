@@ -104,8 +104,9 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: python3 scripts/ci-plan.py
 
-  # The rust gate runs as two jobs on each system, at once: rustfmt and
-  # clippy, and the tests. macOS runs only these (ADR-064).
+  # On Linux the rust gate runs as two jobs at once: rustfmt and clippy, and
+  # the tests (ADR-064). macOS runs clippy and the tests in one job,
+  # rust-macos, so a run waits for one macOS runner, not two (ADR-188).
   rust-lint:
     name: lint (${{ matrix.system.name }})
     needs: [main-gate, plan]
@@ -113,8 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One JSON list per phase: Linux alone, then Linux and macOS.
-        system: ${{ fromJSON(vars.PUBLIC == 'true' && '[{"name":"Linux","os":"ubuntu-24.04"},{"name":"macOS","os":"macos-15"}]' || '[{"name":"Linux","os":"ubuntu-24.04"}]') }}
+        system: [{name: Linux, os: ubuntu-24.04}]
     runs-on: ${{ matrix.system.os }}
     timeout-minutes: 20
     steps:
@@ -148,8 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One JSON list per phase: Linux alone, then Linux and macOS.
-        system: ${{ fromJSON(vars.PUBLIC == 'true' && '[{"name":"Linux","os":"ubuntu-24.04"},{"name":"macOS","os":"macos-15"}]' || '[{"name":"Linux","os":"ubuntu-24.04"}]') }}
+        system: [{name: Linux, os: ubuntu-24.04}]
     runs-on: ${{ matrix.system.os }}
     # The macOS job with both test passes takes about 25 minutes cold.
     timeout-minutes: 45
@@ -186,11 +185,59 @@ jobs:
           name: golden-diff-${{ matrix.system.name }}
           path: target/tmp/golden-diff
           if-no-files-found: ignore
+      - name: installer (macOS only; skips on Linux)
+        run: sh scripts/test_install.sh
+      - name: installer package (macOS only; skips on Linux)
+        run: sh scripts/test_package.sh
+
+  # Every macOS step of the rust gate in one job, so a run takes one macOS
+  # runner, not two (ADR-188): clippy twice, the tests twice, the Keychain
+  # refusals and the installer tests. rustfmt reads the same files on every
+  # system, so it runs on Linux alone. It restores main's macOS `test` cache,
+  # the larger build of the two.
+  rust-macos:
+    name: lint and test (macOS)
+    needs: [main-gate, plan]
+    if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-build != 'true' }}
+    runs-on: macos-15
+    # The tests alone took about 30 minutes warm, and 25 cold, in the job
+    # this one replaces; clippy adds a few.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: clippy, warnings as errors
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: clippy with the invisible screen, warnings as errors
+        run: cargo clippy -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
+      - name: tests
+        env:
+          PROPTEST_CASES: "256"
+          PROPTEST_RNG_SEED: "20261214"
+        run: cargo test --workspace --locked
+      - name: tests with the invisible screen
+        env:
+          PROPTEST_CASES: "256"
+          PROPTEST_RNG_SEED: "20261214"
+        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
+      - name: Keep the images of a failed comparison
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: golden-diff-macOS
+          path: target/tmp/golden-diff
+          if-no-files-found: ignore
       # A Keychain that is locked or refuses (ADR-074), with a throwaway
       # keychain. This step alone sets the variable the test requires, and
       # fails unless the test ran.
-      - name: Keychain refusals (macOS only)
-        if: runner.os == 'macOS'
+      - name: Keychain refusals
         timeout-minutes: 8
         shell: bash
         env:
@@ -198,9 +245,9 @@ jobs:
         run: |
           cargo test --workspace --locked --test keychain -- --ignored --nocapture | tee "$RUNNER_TEMP/keychain.txt"
           grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/keychain.txt"
-      - name: installer (macOS only; skips on Linux)
+      - name: installer
         run: sh scripts/test_install.sh
-      - name: installer package (macOS only; skips on Linux)
+      - name: installer package
         run: sh scripts/test_package.sh
 
   # The paint and stream benches of a pull request against its base, both
@@ -685,7 +732,7 @@ jobs:
   # job of this run attempt, legs one by one, from the API (ADR-180).
   checks-passed:
     name: checks passed
-    needs: [plan, pull-request-text, rust-lint, rust-test, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -730,7 +777,7 @@ jobs:
   # warning marks a job that has grown and should be split or sped up.
   budget:
     name: time budget
-    needs: [plan, pull-request-text, rust-lint, rust-test, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
