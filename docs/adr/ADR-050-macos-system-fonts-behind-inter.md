@@ -1,6 +1,6 @@
 # ADR-050: macOS system fonts set what Inter cannot, an emoji joiner is accepted, and a cut right-to-left label ends on its left
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-157](ADR-157-the-daily-run-fails-while-no-macos-font-baseline-is-checked.md): a Mac whose fonts differ from the record says SKIPPED, naming them, in the run and the job summary, and CI's daily run fails on it
 - Date: 2026-10-21
 - Decision: On macOS, PingFang SC, Geeza Pro and Apple Color Emoji set the characters Inter lacks (emoji in colour), Skia's own fallback stays off, and the goldens for them run only on a Mac whose fonts match the recorded digests; an intent may hold a zero width joiner between two emoji; a cut right-to-left label puts its ellipsis on its left
 

@@ -1,6 +1,6 @@
 # Gallery
 
-Tiles draws 28 chart forms. These cards are in the plain theme, which a build from source draws; official releases carry Obsidian, light and dark. Each card is drawn from an intent in [crates/tiles-engine/tests/intents](../crates/tiles-engine/tests/intents), and `tiles forms` says when to use each form.
+Tiles draws 29 chart forms. These cards are in the plain theme, which a build from source draws; official releases carry Obsidian, light and dark. Each card is drawn from an intent in [crates/tiles-engine/tests/intents](../crates/tiles-engine/tests/intents), and `tiles forms` says when to use each form.
 
 <table>
 <tr>
@@ -50,5 +50,6 @@ Tiles draws 28 chart forms. These cards are in the plain theme, which a build fr
 </tr>
 <tr>
 <td width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="../crates/tiles-engine/tests/golden-plain/matrix-dark.png"><img src="../crates/tiles-engine/tests/golden-plain/matrix-light.png" alt="The Oct cohort keeps 58% at month 2, the best this half: a matrix chart card in the plain theme"></picture><br>matrix</td>
+<td width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="../crates/tiles-engine/tests/golden-plain/timeline-dark.png"><img src="../crates/tiles-engine/tests/golden-plain/timeline-light.png" alt="Pane tests take 9m 40s, more than half of a 16-minute CI run: a timeline chart card in the plain theme"></picture><br>timeline</td>
 </tr>
 </table>

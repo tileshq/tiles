@@ -255,6 +255,20 @@ pub fn placeholder_rows(id: u32, cols: u16, rows: u16) -> Vec<String> {
         .collect()
 }
 
+/// The text of one placeholder cell of image `id` at card cell `(row, col)`
+/// (from 0): its 24-bit foreground colour, the placeholder character with its
+/// row and column marks, and the foreground reset. `None` when `row` or `col`
+/// is past [`MAX_CELLS`].
+#[must_use]
+pub fn placeholder_cell(id: u32, row: u16, col: u16) -> Option<String> {
+    let row_mark = *DIACRITICS.get(usize::from(row))?;
+    let col_mark = *DIACRITICS.get(usize::from(col))?;
+    let (r, g, b) = ((id >> 16) & 0xff, (id >> 8) & 0xff, id & 0xff);
+    Some(format!(
+        "\x1b[38;2;{r};{g};{b}m{PLACEHOLDER}{row_mark}{col_mark}\x1b[39m"
+    ))
+}
+
 /// An image id for a card: never 0, and with all three colour bytes used,
 /// so the 24-bit foreground encoding is unambiguous. It folds eight seeds
 /// into one id and knows no session; the wrapper's painter and the composed
@@ -322,8 +336,8 @@ impl CardImages {
 mod tests {
     use super::{
         CARD_IMAGES, CHUNK, CardImages, Crop, MAX_CELLS, PLACEHOLDER, card_image, delete,
-        delete_placement, frame_png, image_id, place, placeholder_rows, show_frame, show_png,
-        show_png_over, transmit_png, virtual_place, virtual_png,
+        delete_placement, frame_png, image_id, place, placeholder_cell, placeholder_rows,
+        show_frame, show_png, show_png_over, transmit_png, virtual_place, virtual_png,
     };
     use crate::diacritics::DIACRITICS;
 
@@ -461,6 +475,24 @@ mod tests {
     #[test]
     fn max_cells_is_the_number_of_marks() {
         assert_eq!(usize::from(MAX_CELLS), DIACRITICS.len());
+    }
+
+    #[test]
+    fn placeholder_cell_matches_placeholder_rows_and_bounds() {
+        let id = 0x0012_3456;
+        let cell = placeholder_cell(id, 2, 19).unwrap();
+        assert_eq!(
+            cell,
+            format!(
+                "\x1b[38;2;18;52;86m{PLACEHOLDER}{}{}\x1b[39m",
+                DIACRITICS[2], DIACRITICS[19]
+            )
+        );
+        let rows = placeholder_rows(id, 20, 3);
+        let expected_glyph = format!("{PLACEHOLDER}{}{}", DIACRITICS[2], DIACRITICS[19]);
+        assert!(rows[2].contains(&expected_glyph));
+        assert!(placeholder_cell(id, MAX_CELLS, 0).is_none());
+        assert!(placeholder_cell(id, 0, MAX_CELLS).is_none());
     }
 
     #[test]

@@ -323,7 +323,7 @@ type Copies = HashMap<(String, i32, usize), Vec<(u16, u16)>>;
 
 /// Pre-cut: an entrance frame placed: the frame it shows, from 1, its
 /// image ids, a row each, and its bytes.
-type Placed = (u16, Vec<u32>, Vec<u8>);
+type FramePlaced = (u16, Vec<u32>, Vec<u8>);
 
 /// A kitty command waiting in the outbox: its bytes, or how to make them
 /// once it is next to go, so a queued entrance is encoded a command at a
@@ -570,6 +570,17 @@ impl Strip {
     }
 }
 
+/// A card drawn on screen on the placeholder or sixel route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Placed {
+    copy: Copy,
+    image: u32,
+    /// Columns covered, after any panel or text cut.
+    width: u16,
+    /// The card's full width in columns, for [`Painter::surround`].
+    card_cols: u16,
+}
+
 /// One screen read: each row's characters and signature, the tokens on it,
 /// and where a half-typed token starts.
 struct Scan {
@@ -597,7 +608,7 @@ pub struct Painter<P: Pictures> {
     whole: HashSet<String>,
     /// The block rows of each card not yet whole that some copy has shown.
     seen: HashMap<String, HashSet<u16>>,
-    placed: HashMap<String, (Copy, u32)>,
+    placed: HashMap<String, Placed>,
     uploaded: HashSet<String>,
     /// The image id each card is sent and drawn under: the session's own.
     cards: kitty::CardImages,
@@ -1068,7 +1079,7 @@ impl<P: Pictures> Painter<P> {
             ahead: true,
             reels: HashMap::new(),
             made: HashMap::new(),
-            cutter: Cutter::new(),
+            cutter: Cutter::for_painter(),
             asked: HashMap::new(),
             replaced: HashMap::new(),
             deferred: false,
@@ -1362,6 +1373,7 @@ impl<P: Pictures> Painter<P> {
                 self.push_lost_rows(rows);
             }
             self.parser.screen_mut().set_size(rows, cols);
+            self.reader.after_text = false;
             if sixel {
                 let y = self.parser.screen().cursor_position().0;
                 self.drift = Some(y);
@@ -1804,19 +1816,120 @@ impl<P: Pictures> Painter<P> {
             out.extend_from_slice(b"\x1b7");
         }
         out.extend_from_slice(&paint);
-        let screen = self.parser.screen();
         if drift {
             out.extend_from_slice(b"\x1b8");
-        }
-        out.extend_from_slice(&screen.attributes_formatted());
-        if !drift {
-            let (y, x) = screen.cursor_position();
-            cup(&mut out, y, x.min(screen.size().1.saturating_sub(1)));
+            out.extend_from_slice(&self.parser.screen().attributes_formatted());
+        } else {
+            self.restore_cursor(&mut out);
         }
         if sync {
             out.extend_from_slice(b"\x1b[?2026l");
         }
         out
+    }
+
+    /// The placeholder or sixel card drawn on top at screen cell `(y, x)`,
+    /// if any.
+    fn placed_at(&self, y: u16, x: u16) -> Option<&Placed> {
+        self.placed
+            .iter()
+            .filter(|(_, p)| {
+                let rows = p.copy.hi - p.copy.lo + 1;
+                y >= p.copy.y
+                    && y < p.copy.y.saturating_add(rows)
+                    && x >= p.copy.col
+                    && x < p.copy.col.saturating_add(p.width)
+            })
+            .max_by_key(|(id, _)| *id)
+            .map(|(_, p)| p)
+    }
+
+    /// Whether a sixel picture or a pre-cut strip covers screen cell
+    /// `(y, x)`: text printed there takes the cell out of the picture on
+    /// terminals such as foot and `WezTerm`.
+    fn pictured_at(&self, y: u16, x: u16) -> bool {
+        match self.route {
+            Route::Sixel => self.placed_at(y, x).is_some(),
+            Route::KittyPrecut => self.strips.values().flatten().any(|s| {
+                let rows = s.hi - s.lo + 1;
+                y >= s.y
+                    && y < s.y.saturating_add(rows)
+                    && x >= s.col
+                    && x < s.col.saturating_add(s.width)
+            }),
+            Route::KittyPlaceholders | Route::Text => false,
+        }
+    }
+
+    /// Puts the harness's drawing attributes and cursor back. A plain CUP
+    /// cancels a pending wrap, after which the harness's next character
+    /// would overwrite the last cell and every later cell fall out of step
+    /// with the screen model; so while the harness's text has left the wrap
+    /// pending, the last cell is written again instead, which leaves it
+    /// pending. Where a sixel picture or a pre-cut strip covers that cell,
+    /// writing it would cut a hole in the picture, so the plain CUP stays.
+    fn restore_cursor(&self, out: &mut Vec<u8>) {
+        let screen = self.parser.screen();
+        let (rows, cols) = screen.size();
+        let (y, x) = screen.cursor_position();
+        let pending = self.reader.after_text && cols > 0 && y < rows && x >= cols;
+        if pending && self.rewrite_last_cell(out, y) {
+            out.extend_from_slice(&screen.attributes_formatted());
+            return;
+        }
+        out.extend_from_slice(&screen.attributes_formatted());
+        cup(out, y, x.min(cols.saturating_sub(1)));
+    }
+
+    /// Writes the last cell of row `y` again as the terminal shows it: a
+    /// card's placeholder, a blank, or the harness's character. False, with
+    /// nothing written, when the cell is empty or under a picture
+    /// ([`Painter::pictured_at`]).
+    fn rewrite_last_cell(&self, out: &mut Vec<u8>, y: u16) -> bool {
+        let screen = self.parser.screen();
+        let cols = screen.size().1;
+        let last = cols - 1;
+        let wide = last > 0
+            && screen
+                .cell(y, last)
+                .is_some_and(vt100::Cell::is_wide_continuation);
+        let col = if wide { last - 1 } else { last };
+        if (col..cols).any(|x| self.pictured_at(y, x)) {
+            return false;
+        }
+        if self.route == Route::KittyPlaceholders
+            && let Some(p) = self.placed_at(y, last)
+            && let Some(cell) = kitty::placeholder_cell(
+                p.image,
+                p.copy.lo.saturating_sub(1).saturating_add(y - p.copy.y),
+                last - p.copy.col,
+            )
+        {
+            cup(out, y, last);
+            out.extend(self.surround(y, p.copy.col, usize::from(p.card_cols)));
+            out.extend_from_slice(cell.as_bytes());
+            return true;
+        }
+        if let Some(&(_, col, len)) = self
+            .blanked
+            .iter()
+            .find(|&&(by, bx, blen)| by == y && last >= bx && last < bx.saturating_add(blen))
+        {
+            cup(out, y, last);
+            out.extend(self.surround(y, col, usize::from(len)));
+            out.push(b' ');
+            return true;
+        }
+        if !screen.cell(y, col).is_some_and(vt100::Cell::has_contents) {
+            return false;
+        }
+        let Some(row) = screen.rows_formatted(col, cols - col).nth(usize::from(y)) else {
+            return false;
+        };
+        cup(out, y, col);
+        out.extend_from_slice(b"\x1b[0m");
+        out.extend_from_slice(&row);
+        true
     }
 
     fn forget_placements(&mut self) -> Vec<u8> {
@@ -2633,7 +2746,7 @@ impl<P: Pictures> Painter<P> {
             .map(|s| (s.y, s.y + (s.hi - s.lo), s.col, s.width))
             .collect();
         if self.route == Route::Sixel {
-            for (id, (c, _)) in &self.placed {
+            for (id, Placed { copy: c, .. }) in &self.placed {
                 if let Some(card) = self.pictures.card(id) {
                     on.push((c.y, c.y + (c.hi - c.lo), c.col, card.cols));
                 }
@@ -2675,8 +2788,8 @@ impl<P: Pictures> Painter<P> {
         let left: Vec<(String, Copy)> = self
             .placed
             .iter()
-            .filter(|(id, (old, _))| best.get(*id) != Some(old))
-            .map(|(id, (old, _))| (id.clone(), *old))
+            .filter(|(id, p)| best.get(*id) != Some(&p.copy))
+            .map(|(id, p)| (id.clone(), p.copy))
             .collect();
         for (id, old) in left {
             if !best.contains_key(&id) {
@@ -3445,8 +3558,15 @@ impl<P: Pictures> Painter<P> {
         }
         // Remembered so an unchanged card is not repainted; placeholder
         // images are never deleted, since scrollback still shows them.
-        self.placed
-            .insert(id.to_string(), (copy, self.cards.id(id)));
+        self.placed.insert(
+            id.to_string(),
+            Placed {
+                copy,
+                image: self.cards.id(id),
+                width,
+                card_cols: card.cols,
+            },
+        );
     }
 
     /// Pre-cut, per tick: queues the entrances of new cards, sends queued
@@ -3706,7 +3826,7 @@ impl<P: Pictures> Painter<P> {
         piece: Copy,
         width: u16,
         frame: u16,
-    ) -> Result<Option<Placed>, String> {
+    ) -> Result<Option<FramePlaced>, String> {
         let whole = piece.lo == 1 && piece.hi == card.rows;
         let missing = || format!("frame {frame} cannot be had");
         let i = usize::from(frame).checked_sub(1).ok_or_else(missing)?;
@@ -3758,7 +3878,7 @@ impl<P: Pictures> Painter<P> {
     /// a row a picture from screen row `piece.y` down, `width` columns, and
     /// records it placed: the frame it shows, from 1, its image ids and its
     /// bytes.
-    fn place_frame(&mut self, id: &str, i: usize, piece: Copy, width: u16) -> Option<Placed> {
+    fn place_frame(&mut self, id: &str, i: usize, piece: Copy, width: u16) -> Option<FramePlaced> {
         let frame = u16::try_from(i + 1).ok()?;
         let z = self.take_z();
         let r = self.reels.get_mut(id)?;
@@ -4069,7 +4189,7 @@ impl<P: Pictures> Painter<P> {
         }
         let touched =
             (copy.y..copy.y + visible).any(|y| self.painted.get(&y) != Some(&sigs[usize::from(y)]));
-        let moved = self.placed.get(id).is_none_or(|(c, _)| *c != copy);
+        let moved = self.placed.get(id).is_none_or(|p| p.copy != copy);
         match self.route {
             Route::KittyPlaceholders => {
                 self.draw_placeholders(out, id, copy, card, sigs, width, moved);
@@ -4093,7 +4213,15 @@ impl<P: Pictures> Painter<P> {
                 };
                 self.goto(out, copy.y, copy.col);
                 out.extend(bytes);
-                self.placed.insert(id.to_string(), (copy, image));
+                self.placed.insert(
+                    id.to_string(),
+                    Placed {
+                        copy,
+                        image,
+                        width,
+                        card_cols: card.cols,
+                    },
+                );
             }
             Route::Text => {}
         }

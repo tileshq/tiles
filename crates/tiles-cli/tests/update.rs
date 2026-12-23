@@ -178,7 +178,9 @@ fn tiles_update_refuses_a_release_the_release_key_did_not_sign() {
 }
 
 #[test]
-fn without_gh_tiles_update_prints_the_steps_by_hand() {
+fn without_gh_or_the_network_tiles_update_prints_the_steps_by_hand() {
+    // Without gh, tiles update downloads the public release with curl; a
+    // proxy nothing listens on keeps that curl off the network here.
     let root = machine("steps");
     std::fs::remove_file(root.join("path/gh")).unwrap();
     let out = Command::new(TILES)
@@ -189,6 +191,11 @@ fn without_gh_tiles_update_prints_the_steps_by_hand() {
         )
         .env("HOME", root.join("home"))
         .env("TILES_BIN_DIR", root.join("bin"))
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env_remove("TILES_ARCHIVE")
         .env_remove("TILES_SUMS")
         .env_remove("TILES_RELEASES_REPO")
@@ -198,8 +205,12 @@ fn without_gh_tiles_update_prints_the_steps_by_hand() {
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(
         said.starts_with(
-            "tiles: gh is not on PATH, so tiles update cannot download the release itself."
+            "tiles: cannot download https://github.com/tileshq/tiles/releases/latest: curl exited "
         ),
+        "{said}"
+    );
+    assert!(
+        said.contains(", so tiles update cannot download the release itself."),
         "{said}"
     );
     assert!(
@@ -209,5 +220,155 @@ fn without_gh_tiles_update_prints_the_steps_by_hand() {
     assert!(said.contains("\n  2. download tiles-<tag>-"), "{said}");
     assert!(said.contains(", SHA256SUMS and SHA256SUMS.sig\n"), "{said}");
     assert_eq!(installed(&root), "tiles 0.1.4 (intent schema 1)\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn with_nothing_to_install_tiles_update_keeps_the_running_tiles_and_moves_the_older_one() {
+    // The latest tiles runs from ~/bin, first on PATH, and an older
+    // ~/.local/bin/tiles is later, with TILES_BIN_DIR unset: nothing is
+    // installed, the running one is kept, never named with an mv, and the
+    // older one of Tiles' own is moved aside.
+    let root = machine("running-latest");
+    script(
+        &root.join("path/gh"),
+        &format!(
+            "echo \"$*\" >> '{}'\ncase \"$1 $2\" in\n  \"auth status\") exit 0 ;;\n  \"release view\") echo v0.0.0 ;;\nesac",
+            root.join("gh.log").display()
+        ),
+    );
+    let bin = root.join("home/bin/tiles");
+    std::fs::create_dir_all(root.join("home/bin")).unwrap();
+    std::fs::create_dir_all(root.join("home/.local/bin")).unwrap();
+    if std::fs::hard_link(TILES, &bin).is_err() {
+        std::fs::copy(TILES, &bin).unwrap();
+    }
+    let local = root.join("home/.local/bin/tiles");
+    script(&local, "echo 'tiles 0.3.1 (intent schema 1)'");
+    let out = Command::new(&bin)
+        .arg("update")
+        .env(
+            "PATH",
+            format!(
+                "{}:{}:{}:/usr/bin:/bin",
+                root.join("path").display(),
+                root.join("home/bin").display(),
+                root.join("home/.local/bin").display()
+            ),
+        )
+        .env("HOME", root.join("home"))
+        .env("TMPDIR", root.join("tmp"))
+        .env_remove("TILES_BIN_DIR")
+        .env_remove("TILES_ARCHIVE")
+        .env_remove("TILES_SUMS")
+        .env_remove("TILES_RELEASES_REPO")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("ZDOTDIR")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let aside = root.join("home/.local/bin/tiles-0.3.1-old");
+    assert!(
+        said.starts_with("tiles 0.0.0 is already release v0.0.0; nothing to update\n"),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "moved the other tiles, {}, version 0.3.1, aside to {}\n",
+            local.display(),
+            aside.display()
+        )),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "a terminal runs {}, version 0.0.0\n",
+            bin.display()
+        )),
+        "{said}"
+    );
+    assert!(
+        !said.contains(&format!("mv -n {}", bin.display())),
+        "{said}"
+    );
+    assert!(bin.exists() && !local.exists() && aside.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn with_nothing_to_install_a_tiles_off_path_rewires_nothing() {
+    // The latest tiles runs by its full path from a folder off PATH, and
+    // Tiles' shell scripts run ~/.local/bin/tiles, on PATH: nothing is
+    // installed, and the scripts are left as they are.
+    let root = machine("off-path-latest");
+    script(
+        &root.join("path/gh"),
+        "case \"$1 $2\" in\n  \"auth status\") exit 0 ;;\n  \"release view\") echo v0.0.0 ;;\nesac",
+    );
+    let off = root.join("home/off/tiles");
+    std::fs::create_dir_all(root.join("home/off")).unwrap();
+    std::fs::create_dir_all(root.join("home/.local/bin")).unwrap();
+    if std::fs::hard_link(TILES, &off).is_err() {
+        std::fs::copy(TILES, &off).unwrap();
+    }
+    let local = root.join("home/.local/bin/tiles");
+    script(&local, "echo 'tiles 0.3.1 (intent schema 1)'");
+    let config = root.join("home/.config/tiles");
+    std::fs::create_dir_all(&config).unwrap();
+    let shell = config.join("shell.sh");
+    let path_sh = config.join("path.sh");
+    let shell_text = format!(
+        "# Added by tiles setup: each harness below\nlocal tiles='{}'\n",
+        local.display()
+    );
+    let path_text = format!(
+        "# Added by tiles setup to put tiles on PATH; tiles shell off keeps it.\nPATH=\"{}:$PATH\"\n",
+        root.join("home/.local/bin").display()
+    );
+    std::fs::write(&shell, &shell_text).unwrap();
+    std::fs::write(&path_sh, &path_text).unwrap();
+    let out = Command::new(&off)
+        .arg("update")
+        .env(
+            "PATH",
+            format!(
+                "{}:{}:/usr/bin:/bin",
+                root.join("path").display(),
+                root.join("home/.local/bin").display()
+            ),
+        )
+        .env("HOME", root.join("home"))
+        .env("TMPDIR", root.join("tmp"))
+        .env_remove("TILES_BIN_DIR")
+        .env_remove("TILES_ARCHIVE")
+        .env_remove("TILES_SUMS")
+        .env_remove("TILES_RELEASES_REPO")
+        .env_remove("TILES_CONFIG_DIR")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("ZDOTDIR")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        said,
+        "tiles 0.0.0 is already release v0.0.0; nothing to update\n"
+    );
+    assert_eq!(std::fs::read_to_string(&shell).unwrap(), shell_text);
+    assert_eq!(std::fs::read_to_string(&path_sh).unwrap(), path_text);
+    assert!(local.exists() && off.exists());
     let _ = std::fs::remove_dir_all(&root);
 }

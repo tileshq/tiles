@@ -240,6 +240,13 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         ],
         "description": "Waterfall only: the x value of the last row when that row is the closing total, the opening value plus every change (such as \"This month\"), exactly as it appears in the data. Tiles draws that row as the total bar under its own name instead of adding a Total of its own. false when every row is a change, even one the rows before it add up to; left out, a last row the rows before it add up to is drawn as the closing total",
     });
+    schema["properties"]["today"] = json!({
+        "oneOf": [
+            { "type": "number" },
+            { "type": "string", "maxLength": MAX_TEXT_CHARS },
+        ],
+        "description": "Timeline only: where today falls, on the same scale as start and end: a number, or an ISO date or time such as \"2026-12-22\" when they are dates. Tiles draws a dashed rule there, named today",
+    });
     schema
 }
 
@@ -250,9 +257,9 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
 /// description says what to send: only `form`, `fields` and `data` are
 /// required; any key is let through, since Tiles leaves out the ones it does
 /// not take; `v`, `claim` and `unit` take any value; the texts Tiles cuts
-/// state their limit in words, and those but the title may be null; and
-/// `highlight` takes null, one value or any number of them of any kind,
-/// Tiles keeping the first it can draw.
+/// state their limit in words, and those but the title may be null, as may
+/// `total` and `today`; and `highlight` takes null, one value or any number
+/// of them of any kind, Tiles keeping the first it can draw.
 #[must_use]
 pub fn taken_schema(forms: &[FormEntry]) -> Value {
     let mut schema = intent_schema(forms);
@@ -281,8 +288,10 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         )
         .into();
     }
-    if let Some(branches) = props["total"]["oneOf"].as_array_mut() {
-        branches.push(json!({ "type": "null" }));
+    for key in ["total", "today"] {
+        if let Some(branches) = props[key]["oneOf"].as_array_mut() {
+            branches.push(json!({ "type": "null" }));
+        }
     }
     let names = |list: Vec<&str>| list.join(", ");
     let kinds = names(ClaimKind::ALL.iter().map(|k| k.name()).collect());
@@ -435,7 +444,7 @@ mod tests {
             "claim": { "kind": "change", "tone": "bad" },
             "fields": { "x": "week", "y": "signups" },
             "highlight": ["W3"], "unit": "percent", "line_unit": "percent", "scale": "log",
-            "note": "Checkout bug", "axis": "Signups", "total": "W3",
+            "note": "Checkout bug", "axis": "Signups", "total": "W3", "today": 3,
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
     }
@@ -630,6 +639,16 @@ mod tests {
         intent["highlight"] = json!("W3");
         intent["subtitle"] = Value::Null;
         assert!(parse(&intent.to_string()).is_ok());
+        let mut timeline = full();
+        timeline["today"] = Value::Null;
+        assert!(parse(&timeline.to_string()).is_ok());
+        assert!(
+            p["today"]["oneOf"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({ "type": "null" })),
+            "today: the parser reads null as no today"
+        );
         // What the parser refuses stays refused.
         assert_eq!(p["form"], intent_schema(&forms())["properties"]["form"]);
         assert_eq!(p["fields"], intent_schema(&forms())["properties"]["fields"]);

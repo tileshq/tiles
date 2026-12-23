@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "form": "timeline",
+  "title": "Benachrichtigungseinstellungen take the year",
+  "claim": {
+    "kind": "compare",
+    "tone": "neutral"
+  },
+  "fields": {
+    "x": "name",
+    "start": "from",
+    "end": "to"
+  },
+  "unit": "usd",
+  "data": {
+    "rows": [
+      {
+        "name": "Aleksandra Wiśniewska-Kowalczyk",
+        "from": 1284000.5,
+        "to": 12345678.9
+      }
+    ]
+  }
+}

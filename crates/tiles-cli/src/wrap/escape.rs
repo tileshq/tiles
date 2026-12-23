@@ -2,7 +2,8 @@
 //! there, so its own sequences never land inside one of the harness's
 //! (ADR-004, the prototype's first paint rule). It also follows the harness's
 //! synchronized-output mode (`CSI ? 2026 h` / `l`), whether it has a cursor
-//! saved and not restored, and when it puts its cursor on a row by number.
+//! saved and not restored, when it puts its cursor on a row by number, and
+//! whether text was the last thing to move its cursor.
 //!
 //! The terminal decodes UTF-8, so a byte from 0x80 to 0x9f is part of a
 //! character or an invalid byte, never an 8-bit control: a lone one in text
@@ -43,6 +44,12 @@ pub struct Tracker {
     /// The harness put its cursor on a row by number since the last
     /// [`Tracker::take_placed`].
     placed: bool,
+    /// Text was the last thing written that moves the cursor: since the last
+    /// character only SGR, the synchronized-output and cursor-visibility
+    /// modes, OSC strings, escapes other than `ESC 6` to `9`, `D`, `E`, `M`
+    /// and `c` (a charset choice, say), BEL and NUL followed, none of which
+    /// cancels a terminal's pending wrap.
+    pub after_text: bool,
 }
 
 impl Tracker {
@@ -126,10 +133,21 @@ impl Tracker {
         const CAN: u8 = 0x18;
         const SUB: u8 = 0x1a;
         const ESC: u8 = 0x1b;
+        if b < 0x20
+            && !matches!(b, 0x00 | 0x07 | CAN | SUB | ESC)
+            && !matches!(self.state, State::Str | State::StrEsc)
+        {
+            self.after_text = false;
+        }
         match self.state {
             State::Ground => {
-                if !self.continues_character(b) && b == ESC {
+                if self.continues_character(b) {
+                    return;
+                }
+                if b == ESC {
                     self.enter_escape();
+                } else if b >= 0x20 && b != 0x7f && !(0x80..0xc0).contains(&b) {
+                    self.after_text = true;
                 }
             }
             // A cancel ends any sequence, and an escape begins another.
@@ -155,6 +173,7 @@ impl Tracker {
             State::Esc => match b {
                 b'[' => self.enter_csi(),
                 b']' | b'P' | b'_' | b'^' | b'X' => {
+                    self.after_text &= b == b']';
                     self.state = State::Str;
                     self.utf8_left = 0;
                 }
@@ -165,6 +184,7 @@ impl Tracker {
                 0x20..=0x2f => self.intermediate = true,
                 0x00..=0x1f | 0x7f..=0xff => {}
                 _ => {
+                    self.after_text &= !b"6789DEMc".contains(&b);
                     if !self.intermediate {
                         match b {
                             b'7' | b'8' => self.saved = b == b'7',
@@ -180,9 +200,12 @@ impl Tracker {
             },
             State::Csi => {
                 if (0x40..=0x7e).contains(&b) {
-                    if (b == b'h' || b == b'l') && self.csi == b"?2026" {
+                    let mode = b == b'h' || b == b'l';
+                    if mode && self.csi == b"?2026" {
                         self.harness_sync = b == b'h';
                     }
+                    self.after_text &=
+                        b == b'm' || (mode && (self.csi == b"?2026" || self.csi == b"?25"));
                     self.follow_saved(b);
                     self.follow_placed(b);
                     self.state = State::Ground;
@@ -496,6 +519,54 @@ mod tests {
             b"[H",
         ] {
             assert!(!after(&[not]).take_placed(), "{not:?}");
+        }
+    }
+
+    // xterm and kitty cancel a pending wrap on any cursor move or erase,
+    // and keep it across attribute, mode and title changes.
+    #[test]
+    fn text_stays_the_last_cursor_move_only_across_sequences_that_keep_a_pending_wrap() {
+        assert!(!Tracker::default().after_text);
+        for kept in [
+            b"a".as_slice(),
+            "\u{4e2d}".as_bytes(),
+            b"a\x1b[0;1;31m",
+            b"a\x1b[?2026h\x1b[?2026l",
+            b"a\x1b[?25h",
+            b"a\x1b]8;;https://x\x1b\\",
+            b"a\x1b]0;t\x07",
+            b"a\x07\x00",
+            b"a\x1b(B",
+            b"\n\x1b[Ha",
+        ] {
+            assert!(after(&[kept]).after_text, "{kept:?}");
+        }
+        for cancelled in [
+            b"a\n".as_slice(),
+            b"a\r",
+            b"a\x08",
+            b"a\t",
+            b"a\x1b[B",
+            b"a\x1b[A",
+            b"a\x1b[2d",
+            b"a\x1b[1;1H",
+            b"a\x1b[K",
+            b"a\x1b[2K",
+            b"a\x1b[2J",
+            b"a\x1b[X",
+            b"a\x1b[P",
+            b"a\x1b[L",
+            b"a\x1b[?1049h",
+            b"a\x1b7",
+            b"a\x1b8",
+            b"a\x1bD",
+            b"a\x1bM",
+            b"a\x1b_Ga=T,f=100;AAAA\x1b\\",
+            b"a\x1bPq#0\x1b\\",
+            b"a\x1b[3\rm",
+            b"a\x1b#8",
+        ] {
+            assert!(!after(&[cancelled]).after_text, "{cancelled:?}");
         }
     }
 }

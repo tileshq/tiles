@@ -503,7 +503,7 @@ pub fn claude_tiles(claude: &Path) -> Option<Registered> {
 /// Claude Code's own config file, where `claude mcp add --scope user` keeps
 /// its servers: `.claude.json` in `config_dir`, the value of
 /// `CLAUDE_CONFIG_DIR`, when that is set and not empty, else in `home`.
-fn claude_json(home: &Path, config_dir: Option<String>) -> PathBuf {
+pub(crate) fn claude_json(home: &Path, config_dir: Option<String>) -> PathBuf {
     config_dir
         .filter(|d| !d.is_empty())
         .map_or_else(|| home.to_path_buf(), PathBuf::from)

@@ -1,0 +1,171 @@
+//! What the person's terminal sends the wrapper, keys and the terminal's own
+//! answers mixed: `input::typed`, which takes the answers out of what was
+//! read while Tiles waited for them, and `Input::take`, which carries every
+//! later read to the agent on the invisible screen. The input is compiled
+//! from `crates/tiles-cli/src/wrap/compose/input.rs` itself, so this fuzzes
+//! the shipped code.
+//!
+//! Input: one byte picks the modes the agent set (which mouse reports it
+//! asked for, its own screen, bracketed paste) and whether the terminal told
+//! its cell's size; one byte picks where the rest is cut in two. No panic;
+//! `typed` only ever drops whole sequences, keeps text with no escape as it
+//! is, and gives back exactly the keys typed between whole answers; and the
+//! agent gets the same bytes from one read as from the same bytes in two,
+//! when the first read holds no string answer and the cut leaves no lone
+//! Esc, which a read that ends there means as the key itself.
+#![no_main]
+
+use std::time::Duration;
+
+use libfuzzer_sys::fuzz_target;
+use tiles_term::compose::facts::Facts;
+use tiles_term::compose::pipe::Pipe;
+use tiles_term::compose::route::Sink;
+use tiles_term::compose::sink;
+
+/// The wrapper's own input, read from the binary crate's source.
+#[allow(dead_code, unused_imports)]
+#[path = "../../crates/tiles-cli/src/wrap"]
+mod wrap {
+    /// The window's cell in pixels, which a fuzz run has no window to tell.
+    pub fn winsize_cell_px() -> Option<(u16, u16)> {
+        None
+    }
+
+    pub mod compose {
+        pub mod input;
+    }
+}
+
+use wrap::compose::input::{Input, typed};
+
+/// Whole answers to what Tiles asks, each one that `typed` takes out.
+const ANSWERS: [&[u8]; 9] = [
+    b"\x1b[?62;22;52c",
+    b"\x1b[>1;4000;0c",
+    b"\x1b[?2026;2$y",
+    b"\x1b[?0u",
+    b"\x1b[6;18;9t",
+    b"\x1b]11;rgb:1e1e/1e1e/1e1e\x1b\\",
+    b"\x1b]10;rgb:ffff/ffff/ffff\x07",
+    b"\x1bP>|kitty(0.35.2)\x1b\\",
+    b"\x1b_Gi=31;OK\x1b\\",
+];
+
+/// The modes an agent sets, one a bit.
+const MODES: [&[u8]; 7] = [
+    b"\x1b[?1000h",
+    b"\x1b[?1002h",
+    b"\x1b[?1006h",
+    b"\x1b[?1005h",
+    b"\x1b[?1016h",
+    b"\x1b[?1049h",
+    b"\x1b[?2004h",
+];
+
+fn subsequence(short: &[u8], long: &[u8]) -> bool {
+    let mut it = long.iter();
+    short.iter().all(|b| it.any(|c| c == b))
+}
+
+fn check_typed(bytes: &[u8]) {
+    let out = typed(bytes);
+    assert!(subsequence(&out, bytes), "{bytes:?} -> {out:?}");
+    if !bytes.contains(&0x1b) {
+        assert_eq!(out, bytes);
+    }
+    // Printable keys between whole answers: the keys come back, and only
+    // they, in their order.
+    let mut read = Vec::new();
+    let mut keys = Vec::new();
+    for &b in bytes {
+        if b >= 0x80 {
+            read.extend_from_slice(ANSWERS[usize::from(b) % ANSWERS.len()]);
+        } else if (0x20..0x7f).contains(&b) {
+            read.push(b);
+            keys.push(b);
+        }
+    }
+    assert_eq!(typed(&read), keys, "{read:?}");
+}
+
+fn pipe(modes: u8) -> Pipe {
+    let mut facts = Facts::default();
+    if modes & 0x80 != 0 {
+        facts.cell_px = Some((9, 18));
+    }
+    let mut p = Pipe::new(
+        (24, 80),
+        facts.clone(),
+        sink::make(Sink::Text, 4, &facts),
+        None,
+    );
+    let set: Vec<u8> = MODES
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| modes & (1 << i) != 0)
+        .flat_map(|(_, m)| m.iter().copied())
+        .collect();
+    let _ = p.feed(&set, Duration::ZERO);
+    p
+}
+
+/// What the input reads of the screen: who hears the mouse, the cell's
+/// height and the agent's row under each row on screen.
+type View = (bool, Vec<bool>, Option<(u16, u16)>, Vec<Option<u16>>);
+
+fn view(p: &Pipe) -> View {
+    let rows = p.size().0;
+    (
+        p.owns_mouse(),
+        [9, 1000, 1002, 1003, 1005, 1006, 1016]
+            .iter()
+            .map(|n| p.router.ledger.is_set(*n))
+            .collect(),
+        p.router.facts.cell_px,
+        (0..rows).map(|r| p.scene.mouse_row(r)).collect(),
+    )
+}
+
+/// Whether the first read leaves its last sequence to a rule of its own: a
+/// string answer is whole or Alt with its letter, and Esc or `Esc [` that
+/// ends a read is the key.
+fn own_rule(first: &[u8]) -> bool {
+    first
+        .windows(2)
+        .any(|w| w[0] == 0x1b && matches!(w[1], b']' | b'P' | b'_' | b'^'))
+        || first.ends_with(b"\x1b")
+        || first.ends_with(b"\x1b[")
+}
+
+fuzz_target!(|data: &[u8]| {
+    let [modes, cut, bytes @ ..] = data else {
+        return;
+    };
+    check_typed(bytes);
+    // A read that fills the 4096-byte buffer waits for its last sequence's
+    // rest by design.
+    if bytes.len() >= 4096 {
+        return;
+    }
+
+    let later = Duration::from_secs(1);
+    let mut one = pipe(*modes);
+    let mut input = Input::default();
+    let mut whole = input.take(bytes, &mut one, Duration::ZERO);
+    whole.extend(input.take(&[], &mut one, later));
+
+    // A first read of at most 64 bytes, the most a cut sequence is held.
+    let cut = usize::from(*cut % 65).min(bytes.len());
+    let (first, second) = bytes.split_at(cut);
+    let mut two = pipe(*modes);
+    let mut input = Input::default();
+    let before = view(&two);
+    let mut split = input.take(first, &mut two, Duration::ZERO);
+    let same_view = view(&two) == before;
+    split.extend(input.take(second, &mut two, Duration::ZERO));
+    split.extend(input.take(&[], &mut two, later));
+    if same_view && !own_rule(first) {
+        assert_eq!(whole, split, "cut at {cut}");
+    }
+});
