@@ -168,10 +168,17 @@ pub fn report(call: &Call, state: &State, shared: &[String]) -> Report {
         title: text(title),
         cards: call.requests.len(),
         picks,
+        ..Report::default()
     }
 }
 
 impl Report {
+    /// Whether anything was picked, if not all of it is here.
+    #[must_use]
+    pub fn picked(&self) -> bool {
+        !self.picks.is_empty() || self.left_out > 0
+    }
+
     /// The report in words, for the model. Every text in it is one clean
     /// line already, and is cleaned again here, since it came over a line.
     #[must_use]
@@ -179,10 +186,10 @@ impl Report {
         format!(
             "The pane is open on card {id}, {}. {}",
             self.named(),
-            if self.picks.is_empty() {
-                "The user has picked nothing.".into()
-            } else {
+            if self.picked() {
                 format!("The user picked:{}", self.listed())
+            } else {
+                "The user has picked nothing.".into()
             }
         )
     }
@@ -238,14 +245,18 @@ impl Report {
                 })),
             }
         }
-        json!({ text(id): {
+        let mut card = json!({
             "title": text(&self.title),
             "cards": self.cards,
             "focus": focus,
             "hidden": hidden,
             "sort": sort,
             "drill": drill,
-        } })
+        });
+        if self.left_out > 0 {
+            card["left_out"] = json!(self.left_out);
+        }
+        json!({ text(id): card })
     }
 
     /// The title and how many cards it has.
@@ -258,8 +269,8 @@ impl Report {
     fn listed(&self) -> String {
         let mut out = String::new();
         let mut held_back = false;
+        let s = |n: usize| if n == 1 { "" } else { "s" };
         for p in &self.picks {
-            let s = |n: usize| if n == 1 { "" } else { "s" };
             let what = match &p.what {
                 What::Focus { column } => format!("focused a mark by {}", text(column)),
                 What::Hidden { column, series } => {
@@ -296,9 +307,18 @@ impl Report {
             held_back |=
                 p.rows.is_empty() && p.labels.is_empty() && !matches!(p.what, What::Sort { .. });
         }
-        if held_back {
+        if held_back && !self.labels_cut {
             out.push_str(
                 "\nThe labels stayed on this machine; the user can tell you which one it is.",
+            );
+        }
+        if self.left_out > 0 {
+            let n = self.left_out;
+            let were = if n == 1 { "was" } else { "were" };
+            let _ = write!(
+                out,
+                "\n{n} pick{} {were} left out: the report was too long.",
+                s(n)
             );
         }
         out
@@ -586,6 +606,7 @@ mod tests {
                 rows: Vec::new(),
                 labels: vec![hostile.into()],
             }],
+            ..Report::default()
         };
         let said = r.words("a1b2c3");
         assert_eq!(said.lines().count(), 2, "{said:?}");

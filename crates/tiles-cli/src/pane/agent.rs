@@ -157,7 +157,7 @@ struct Past {
 impl Past {
     /// On lines of their own, or nothing where nothing was picked.
     fn words(&self) -> String {
-        let (card, picked) = (&self.card, !self.report.picks.is_empty());
+        let (card, picked) = (&self.card, self.report.picked());
         let mut out = String::new();
         if picked {
             out = format!("\n{}", self.report.words_before(card, self.again));
@@ -258,6 +258,7 @@ impl Open {
                         && let Some(past) = self.past.as_mut()
                     {
                         past.report.picks.clear();
+                        past.report.left_out = 0;
                         past.whole = true;
                     }
                     self.seen = Some(report.clone());
@@ -374,10 +375,10 @@ impl Open {
         }
         let past = self.past.as_mut().filter(|p| p.card == card)?;
         past.told = true;
-        let words = if past.report.picks.is_empty() {
-            format!("\nNothing was picked on card {card}, shown before it.")
-        } else {
+        let words = if past.report.picked() {
             past.words()
+        } else {
+            format!("\nNothing was picked on card {card}, shown before it.")
         };
         Some((words, past.report.by_card(card)))
     }
