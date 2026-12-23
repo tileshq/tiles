@@ -273,10 +273,11 @@ enum Drawing {
     /// The hold has not looked since the window changed size.
     Sized,
     /// The block as the last look had it: its rows, half a row and its last
-    /// row's text (a width alone changes none of it); and [`REDRAW`] after
-    /// the first look at the new size, before which its growth may be the
-    /// agent's old screen's.
-    As((u16, bool, u64), Duration),
+    /// row's text (a width alone changes none of it); [`REDRAW`] after the
+    /// first look at the new size, before which its growth may be the
+    /// agent's old screen's; and whether the agent was on its alternate
+    /// screen at that first look.
+    As((u16, bool, u64), Duration, bool),
     /// The block has changed since, or the window never changed size.
     Done,
 }
@@ -2419,34 +2420,42 @@ impl Scene {
     /// first look, as the early card's place is kept ([`Scene::keep_place`]),
     /// and after it until the block `g` changes, the agent may still be
     /// drawing its screen for the new size, with more of the block or with
-    /// its old screen's more first: what is kept is made again from each of
-    /// its screens that has its box pinned to the foot on another row than
-    /// what is kept, and the hold goes on from the last. A block that
-    /// outgrows the blank rows under it moves no pinned box: the conversation
-    /// it pushes down or off the screen is the block's growth the hold keeps
-    /// still, and so is a row that turns by itself over the box. A box that
-    /// follows the conversation moves with the block's growth, which the hold
-    /// keeps still as it would without a resize. A width alone moves no box
+    /// its old screen's more first. When the agent was on its alternate
+    /// screen at that first look, what is kept is made again from each of
+    /// its screens that has its box on another row than what is kept, and
+    /// the hold goes on from the last. There a block that outgrows the blank
+    /// rows under it moves no box: the conversation it pushes down or off the
+    /// screen is the block's growth the hold keeps still, and so is a row
+    /// that turns by itself over the box. On the main screen a box that
+    /// follows the conversation moves with the block's growth, and what is
+    /// kept stays as it would without a resize. A width alone moves no box
     /// either: the harness's new wrap shows, but lines it pushed off its
-    /// screen stay at the top until the hold ends. Rows the block pushed off the screen are
-    /// not in it to make again: a place that would open blank over half of
-    /// the view or more is given up as typed ([`Scene::hold`]).
+    /// screen stay at the top until the hold ends. Rows the block pushed off
+    /// the screen are not in it to make again: a place that would open blank
+    /// over half of the view or more is given up as typed ([`Scene::hold`]).
     fn redrawn(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) {
         let Some(still) = self.still.as_mut() else {
             return;
         };
         let mark = (g.typed, g.half, g.text);
-        still.drawing = match still.drawing {
+        let (drawing, alternate) = match still.drawing {
             Drawing::Done => return,
-            Drawing::Sized => Drawing::As(mark, now + REDRAW),
-            Drawing::As(m, bound) if m == mark || now < bound => Drawing::As(mark, bound),
-            Drawing::As(..) => Drawing::Done,
+            Drawing::Sized => (
+                Drawing::As(mark, now + REDRAW, grid.alternate),
+                grid.alternate,
+            ),
+            Drawing::As(m, bound, alt) if m == mark || now < bound => {
+                (Drawing::As(mark, bound, alt), alt)
+            }
+            Drawing::As(.., alt) => (Drawing::Done, alt),
         };
+        still.drawing = drawing;
+        if !alternate {
+            return;
+        }
         let made = without(grid, g, edge, None);
-        let foot = grid.rows.checked_sub(1);
-        let pinned = foot.is_some_and(|y| !blank(&grid.row(y)[..edge]));
         let kept = self.before.as_ref().map(|b| boxed(b, g.from, edge));
-        if kept.is_none_or(|k| pinned && boxed(&made, g.from, edge) != k) {
+        if kept.is_none_or(|k| boxed(&made, g.from, edge) != k) {
             self.before = Some(made);
             self.keys = None;
         }

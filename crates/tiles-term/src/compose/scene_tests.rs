@@ -1950,7 +1950,7 @@ fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
 /// the first held frame had it.
 #[test]
 fn a_resize_in_a_hold_keeps_the_conversation_over_a_box_that_follows_it() {
-    for said in [12, 14] {
+    for said in [12, 14, 19] {
         let l = Layout {
             said,
             pinned: false,
@@ -7051,7 +7051,8 @@ fn a_card_shown_while_a_space_is_kept_stays_under_the_next_hold() {
     }
 }
 
-/// `OpenCode`'s screen as it draws itself whole at each change, a block of
+/// `OpenCode`'s screen as it draws itself whole at each change, on its
+/// alternate screen, a block of
 /// [`HELD_N`] rows typed into it, and the window it is shown in: each step
 /// looks once, and between steps every frame the scene asks for is drawn at
 /// its time, no two closer than the pipe's floor.
@@ -7074,6 +7075,10 @@ struct Redrawn {
     said: Vec<String>,
     typed: usize,
     tick: usize,
+    /// Its foot as `OpenCode`'s recordings have it
+    /// (`fixtures/compose/foot/opencode-live.txt`): a line of hints under the
+    /// box's border, and its last row blank.
+    recorded: bool,
     shots: Vec<Boxed>,
 }
 
@@ -7102,8 +7107,17 @@ impl Redrawn {
         Self::with(rows, &["  line 1"], When::ByDefault)
     }
 
+    /// The same with `OpenCode`'s foot as its recordings have it.
+    fn recorded(rows: u16) -> Self {
+        Self::drawn(rows, &["  line 1"], When::ByDefault, true)
+    }
+
     /// The same with the lines `said`, early cards shown `when`.
     fn with(rows: u16, said: &[&str], when: When) -> Self {
+        Self::drawn(rows, said, when, false)
+    }
+
+    fn drawn(rows: u16, said: &[&str], when: When, recorded: bool) -> Self {
         let mut scene = Scene::default();
         scene.entrance(Some(FRAMES), 8);
         scene.early(when);
@@ -7121,6 +7135,7 @@ impl Redrawn {
             said: said.iter().map(|l| (*l).to_owned()).collect(),
             typed: 0,
             tick: 0,
+            recorded,
             shots: Vec::new(),
         };
         s.draw();
@@ -7142,14 +7157,23 @@ impl Redrawn {
     }
 
     /// The agent draws its whole screen for `drawn` rows: the conversation,
-    /// a blank row, its box and a spinner pinned to the foot; its cursor in
+    /// a blank row, its box and a spinner, or hints and a blank row, pinned
+    /// to the foot; its cursor in
     /// the box. The window shows it cut at its foot, or blank rows under it.
     fn draw(&mut self) {
         self.tick += 1;
         let mut foot: Vec<String> = ["  ┃", HELD_BOX, "  ┃", "  ╹▀▀▀▀▀▀▀"]
             .map(String::from)
             .to_vec();
-        foot.push(format!("spin {}", self.tick));
+        if self.recorded {
+            foot.extend([
+                format!("  spin {}  ctrl+p commands", self.tick),
+                String::new(),
+            ]);
+        } else {
+            foot.push(format!("spin {}", self.tick));
+        }
+        let cursor = self.drawn - u16::try_from(foot.len()).unwrap_or(0) + 1;
         let wide = usize::from(self.wide);
         let talk: Vec<String> = (self.talk().iter())
             .flat_map(|l| {
@@ -7167,7 +7191,7 @@ impl Redrawn {
         body.resize(room + 1, String::new());
         body.extend(foot);
         self.lines = body;
-        self.cursor = (self.drawn - 4, true);
+        self.cursor = (cursor, true);
         self.fit();
     }
 
@@ -7184,6 +7208,7 @@ impl Redrawn {
     fn look(&mut self) {
         let mut live = grid(self.rows, self.cols, &self.lines);
         (live.cursor.row, live.cursor.shown) = self.cursor;
+        live.alternate = true;
         let f = frame::compose(
             &live,
             &mut self.scene,
@@ -7335,6 +7360,44 @@ fn a_hold_after_two_resizes_lays_the_box_out_from_the_agent_s_last_screen() {
     assert_eq!(s.shots.last().unwrap().agent, (Some(12), (12, true)));
     s.type_on(4000, 1);
     s.as_drawn(from, "16 to 20 to 16");
+}
+
+/// The same with `OpenCode`'s foot as its recordings have it: a line of
+/// hints under the box's border and the last row blank. The window grows to
+/// 17 rows, and the agent draws for 17 rows, its box at row 12.
+#[test]
+fn a_hold_after_a_resize_lays_the_box_out_from_a_recorded_foot() {
+    let mut s = Redrawn::recorded(16);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    assert!(s.shots.last().unwrap().held, "the block begun is held");
+    s.resize(17);
+    s.redraw(0);
+    let from = s.shots.len() - 1;
+    assert_eq!(s.shots[from].agent, (Some(12), (12, true)), "the agent's");
+    assert_eq!(s.shots[from].drawn[16], "", "the last row blank");
+    s.type_on(4000, 1);
+    s.as_drawn(from, "a recorded foot, 16 to 17");
+}
+
+/// The same with the window at 20 rows, then back to 16, the agent drawing
+/// for each.
+#[test]
+fn a_hold_after_two_resizes_lays_the_box_out_from_a_recorded_foot() {
+    let mut s = Redrawn::recorded(16);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    s.resize(20);
+    s.redraw(0);
+    let from = s.shots.len() - 1;
+    assert_eq!(s.shots[from].agent, (Some(15), (15, true)), "the agent's");
+    s.resize(16);
+    s.redraw(0);
+    assert_eq!(s.shots.last().unwrap().agent, (Some(11), (11, true)));
+    s.type_on(4000, 1);
+    s.as_drawn(from, "a recorded foot, 16 to 20 to 16");
 }
 
 /// The same as the window grows to 17 rows, and the agent's first screen
