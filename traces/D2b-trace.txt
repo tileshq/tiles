@@ -1,0 +1,115 @@
+14.676 start terminal=ghostty pixels=yes cell=8x17 scale=2
+14.756 begin update=1 kind=first
+16.672 rss kb=21440
+16.697 cpu ms=20.0
+17.697 draw update=1 kind=first card=0
+19.094 draw update=1 kind=first card=1
+20.180 draw update=1 kind=first card=2
+21.308 draw update=1 kind=first card=3
+23.039 draw update=1 kind=first card=4
+25.387 draw update=1 kind=first card=5
+28.011 draw update=1 kind=first card=6
+30.255 draw update=1 kind=first card=7
+32.481 draw update=1 kind=first card=8
+35.988 write update=1 kind=first bytes=546109 cards=9
+1023.527 rss kb=41632
+1023.561 cpu ms=40.0
+2030.788 rss kb=41632
+2030.817 cpu ms=40.0
+3038.217 rss kb=41632
+3038.253 cpu ms=40.0
+4051.948 rss kb=41632
+4052.055 cpu ms=40.0
+4589.417 read bytes=14 reports=1
+4589.458 begin update=2 kind=scroll
+4589.491 write update=2 kind=scroll bytes=222 cards=0
+4589.521 read bytes=28 reports=2
+4589.537 begin update=3 kind=scroll
+4589.557 write update=3 kind=scroll bytes=222 cards=0
+4772.174 read bytes=14 reports=1
+4772.210 begin update=4 kind=scroll
+4772.239 write update=4 kind=scroll bytes=184 cards=0
+4772.266 read bytes=28 reports=2
+4772.282 begin update=5 kind=scroll
+4772.304 write update=5 kind=scroll bytes=223 cards=0
+4988.915 read bytes=28 reports=2
+4989.001 begin update=6 kind=scroll
+4989.054 write update=6 kind=scroll bytes=224 cards=0
+4989.110 read bytes=14 reports=1
+4989.144 begin update=7 kind=scroll
+4989.184 write update=7 kind=scroll bytes=223 cards=0
+5060.653 rss kb=41632
+5060.706 cpu ms=40.0
+5210.333 read bytes=14 reports=1
+5210.411 begin update=8 kind=scroll
+5210.467 write update=8 kind=scroll bytes=222 cards=0
+5210.524 read bytes=28 reports=2
+5210.559 begin update=9 kind=scroll
+5210.602 write update=9 kind=scroll bytes=184 cards=0
+5406.580 read bytes=14 reports=1
+5406.642 begin update=10 kind=scroll
+5406.691 write update=10 kind=scroll bytes=155 cards=0
+5406.741 read bytes=28 reports=2
+5406.770 begin update=11 kind=scroll
+5406.811 write update=11 kind=scroll bytes=223 cards=0
+5588.571 read bytes=14 reports=1
+5588.615 begin update=12 kind=scroll
+5588.642 write update=12 kind=scroll bytes=223 cards=0
+5588.670 read bytes=28 reports=2
+5588.710 begin update=13 kind=scroll
+5588.739 write update=13 kind=scroll bytes=222 cards=0
+5789.789 read bytes=14 reports=1
+5789.828 begin update=14 kind=scroll
+5789.862 write update=14 kind=scroll bytes=184 cards=0
+5789.892 read bytes=28 reports=2
+5789.905 begin update=15 kind=scroll
+5789.929 write update=15 kind=scroll bytes=155 cards=0
+5988.633 read bytes=14 reports=1
+5988.679 begin update=16 kind=scroll
+5988.716 write update=16 kind=scroll bytes=155 cards=0
+5988.755 read bytes=28 reports=2
+5988.772 begin update=17 kind=scroll
+5988.799 write update=17 kind=scroll bytes=154 cards=0
+6071.118 rss kb=41616
+6071.176 cpu ms=40.0
+6194.189 read bytes=14 reports=1
+6194.262 begin update=18 kind=scroll
+6196.023 draw update=18 kind=scroll card=overlay
+6196.442 write update=18 kind=scroll bytes=19225 cards=0
+6196.516 read bytes=28 reports=2
+6196.542 begin update=19 kind=scroll
+6198.100 draw update=19 kind=scroll card=overlay
+6198.331 write update=19 kind=scroll bytes=21406 cards=0
+6372.453 read bytes=14 reports=1
+6372.493 begin update=20 kind=scroll
+6372.523 write update=20 kind=scroll bytes=206 cards=0
+6372.554 read bytes=28 reports=2
+6372.572 begin update=21 kind=scroll
+6372.601 write update=21 kind=scroll bytes=155 cards=0
+6575.440 read bytes=28 reports=2
+6575.480 begin update=22 kind=scroll
+6575.521 write update=22 kind=scroll bytes=155 cards=0
+6575.618 read bytes=14 reports=1
+6575.641 begin update=23 kind=scroll
+6575.676 write update=23 kind=scroll bytes=155 cards=0
+6790.194 read bytes=14 reports=1
+6790.265 begin update=24 kind=scroll
+6790.315 write update=24 kind=scroll bytes=155 cards=0
+6790.384 read bytes=28 reports=2
+6790.420 begin update=25 kind=scroll
+6790.466 write update=25 kind=scroll bytes=155 cards=0
+7005.786 read bytes=14 reports=1
+7005.857 begin update=26 kind=scroll
+7005.907 write update=26 kind=scroll bytes=154 cards=0
+7005.958 read bytes=28 reports=2
+7005.988 begin update=27 kind=scroll
+7006.028 write update=27 kind=scroll bytes=114 cards=0
+7081.024 rss kb=41760
+7081.083 cpu ms=50.0
+7565.940 read bytes=14 reports=1
+7565.980 begin update=28 kind=hover
+7567.226 draw update=28 kind=hover card=overlay
+7567.570 write update=28 kind=hover bytes=24257 cards=0
+8088.036 rss kb=41840
+8088.062 cpu ms=50.0
+8157.950 read bytes=1 reports=0

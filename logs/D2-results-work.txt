@@ -1,0 +1,279 @@
+D2 start Wed Dec 23 06:54:28 PST 2026
+plain build; PR 190 fa4cb1dd --profile pane
+tput:
+100
+40
+doctor:
+tiles 0.0.0 (chart schema 1)
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       not found on PATH
+  opencode not found on PATH
+  claude   not found on PATH
+  codex    not found on PATH
+  shell: Tiles is not in zsh yet, so a coding tool typed there starts without it; run tiles setup
+cards: /Users/lume/b21/ws/D2/cache/cards, 0 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none
+bounds Ghostty 565 0 30 804 716
+scroll writes:
+5237.424 begin update=2 kind=scroll
+5237.465 write update=2 kind=scroll bytes=222 cards=0
+5237.526 begin update=3 kind=scroll
+5237.566 write update=3 kind=scroll bytes=222 cards=0
+5770.573 begin update=4 kind=scroll
+5770.609 write update=4 kind=scroll bytes=184 cards=0
+5770.768 begin update=5 kind=scroll
+5770.801 write update=5 kind=scroll bytes=223 cards=0
+6287.242 begin update=6 kind=scroll
+6287.277 write update=6 kind=scroll bytes=223 cards=0
+6287.336 begin update=7 kind=scroll
+6287.367 write update=7 kind=scroll bytes=223 cards=0
+6803.846 begin update=8 kind=scroll
+6803.880 write update=8 kind=scroll bytes=222 cards=0
+6803.939 begin update=9 kind=scroll
+6803.969 write update=9 kind=scroll bytes=184 cards=0
+7323.608 begin update=10 kind=scroll
+7323.644 write update=10 kind=scroll bytes=223 cards=0
+7323.703 begin update=11 kind=scroll
+7323.731 write update=11 kind=scroll bytes=223 cards=0
+7881.463 begin update=12 kind=scroll
+7881.493 write update=12 kind=scroll bytes=213 cards=0
+8382.824 begin update=13 kind=scroll
+8384.217 draw update=13 kind=scroll card=overlay
+8384.497 write update=13 kind=scroll bytes=22903 cards=0
+8883.956 begin update=14 kind=scroll
+8883.989 write update=14 kind=scroll bytes=166 cards=0
+9384.546 begin update=15 kind=scroll
+9387.808 write update=15 kind=scroll bytes=75978 cards=1
+10859.690 begin update=16 kind=scroll
+10864.005 write update=16 kind=scroll bytes=121344 cards=3
+12063.767 begin update=17 kind=scroll
+12063.793 write update=17 kind=scroll bytes=223 cards=0
+14370.932 begin update=18 kind=scroll
+14370.970 write update=18 kind=scroll bytes=222 cards=0
+14371.019 begin update=19 kind=scroll
+14371.049 write update=19 kind=scroll bytes=183 cards=0
+14555.595 begin update=20 kind=scroll
+14555.638 write update=20 kind=scroll bytes=154 cards=0
+14555.708 begin update=21 kind=scroll
+14558.178 write update=21 kind=scroll bytes=48886 cards=1
+14776.547 begin update=22 kind=scroll
+14776.620 write update=22 kind=scroll bytes=223 cards=0
+14776.736 begin update=23 kind=scroll
+14776.797 write update=23 kind=scroll bytes=222 cards=0
+14955.438 begin update=24 kind=scroll
+14955.476 write update=24 kind=scroll bytes=222 cards=0
+14955.522 begin update=25 kind=scroll
+14955.550 write update=25 kind=scroll bytes=184 cards=0
+15157.253 begin update=26 kind=scroll
+15157.292 write update=26 kind=scroll bytes=155 cards=0
+15157.425 begin update=27 kind=scroll
+15161.217 write update=27 kind=scroll bytes=63227 cards=1
+15337.156 begin update=28 kind=scroll
+15337.185 write update=28 kind=scroll bytes=223 cards=0
+15337.265 begin update=29 kind=scroll
+15337.289 write update=29 kind=scroll bytes=222 cards=0
+15537.269 begin update=30 kind=scroll
+15537.302 write update=30 kind=scroll bytes=184 cards=0
+15537.353 begin update=31 kind=scroll
+15537.375 write update=31 kind=scroll bytes=155 cards=0
+15720.766 begin update=32 kind=scroll
+15720.794 write update=32 kind=scroll bytes=155 cards=0
+15720.839 begin update=33 kind=scroll
+15721.847 draw update=33 kind=scroll card=overlay
+15722.169 write update=33 kind=scroll bytes=19226 cards=0
+15920.826 begin update=34 kind=scroll
+15925.490 draw update=34 kind=scroll card=overlay
+15926.597 write update=34 kind=scroll bytes=87733 cards=1
+15926.691 begin update=35 kind=scroll
+15926.739 write update=35 kind=scroll bytes=205 cards=0
+16120.968 begin update=36 kind=scroll
+16121.010 write update=36 kind=scroll bytes=155 cards=0
+16121.093 begin update=37 kind=scroll
+16121.121 write update=37 kind=scroll bytes=155 cards=0
+16338.287 begin update=38 kind=scroll
+16338.331 write update=38 kind=scroll bytes=155 cards=0
+16338.410 begin update=39 kind=scroll
+16338.467 write update=39 kind=scroll bytes=155 cards=0
+16537.741 begin update=40 kind=scroll
+16537.790 write update=40 kind=scroll bytes=155 cards=0
+16537.871 begin update=41 kind=scroll
+16537.910 write update=41 kind=scroll bytes=154 cards=0
+17756.698 begin update=44 kind=scroll
+17761.893 write update=44 kind=scroll bytes=130704 cards=3
+18306.490 begin update=45 kind=scroll
+18306.533 write update=45 kind=scroll bytes=222 cards=0
+18306.587 begin update=46 kind=scroll
+18306.617 write update=46 kind=scroll bytes=222 cards=0
+18507.390 begin update=47 kind=scroll
+18507.440 write update=47 kind=scroll bytes=184 cards=0
+18507.518 begin update=48 kind=scroll
+18510.413 write update=48 kind=scroll bytes=48886 cards=1
+18705.841 begin update=49 kind=scroll
+18705.906 write update=49 kind=scroll bytes=223 cards=0
+18706.023 begin update=50 kind=scroll
+18706.093 write update=50 kind=scroll bytes=223 cards=0
+18909.462 begin update=51 kind=scroll
+18909.521 write update=51 kind=scroll bytes=222 cards=0
+18909.611 begin update=52 kind=scroll
+18909.660 write update=52 kind=scroll bytes=184 cards=0
+19105.638 begin update=53 kind=scroll
+19105.694 write update=53 kind=scroll bytes=155 cards=0
+19105.777 begin update=54 kind=scroll
+19111.225 write update=54 kind=scroll bytes=61858 cards=1
+19323.143 begin update=55 kind=scroll
+19323.217 write update=55 kind=scroll bytes=222 cards=0
+19556.626 begin update=56 kind=scroll
+19556.681 write update=56 kind=scroll bytes=184 cards=0
+19556.770 begin update=57 kind=scroll
+19556.813 write update=57 kind=scroll bytes=155 cards=0
+19737.455 begin update=58 kind=scroll
+19737.487 write update=58 kind=scroll bytes=155 cards=0
+19737.539 begin update=59 kind=scroll
+19737.561 write update=59 kind=scroll bytes=154 cards=0
+19938.439 begin update=60 kind=scroll
+19939.367 draw update=60 kind=scroll card=overlay
+19939.841 write update=60 kind=scroll bytes=19225 cards=0
+19939.907 begin update=61 kind=scroll
+19943.069 draw update=61 kind=scroll card=overlay
+19943.731 write update=61 kind=scroll bytes=89274 cards=1
+20137.828 begin update=62 kind=scroll
+20137.868 write update=62 kind=scroll bytes=206 cards=0
+20137.973 begin update=63 kind=scroll
+20138.009 write update=63 kind=scroll bytes=155 cards=0
+20325.441 begin update=64 kind=scroll
+20325.492 write update=64 kind=scroll bytes=155 cards=0
+20325.567 begin update=65 kind=scroll
+20325.612 write update=65 kind=scroll bytes=155 cards=0
+20539.998 begin update=66 kind=scroll
+20540.050 write update=66 kind=scroll bytes=155 cards=0
+21772.757 begin update=68 kind=scroll
+21774.121 draw update=68 kind=scroll card=overlay
+21774.559 write update=68 kind=scroll bytes=23023 cards=0
+22254.010 begin update=69 kind=scroll
+22254.981 draw update=69 kind=scroll card=overlay
+22255.359 write update=69 kind=scroll bytes=23510 cards=0
+22255.411 begin update=70 kind=scroll
+22256.279 draw update=70 kind=scroll card=overlay
+22256.689 write update=70 kind=scroll bytes=23764 cards=0
+22555.696 begin update=71 kind=scroll
+22562.006 draw update=71 kind=scroll card=overlay
+22563.275 write update=71 kind=scroll bytes=115096 cards=1
+22563.380 begin update=72 kind=scroll
+22563.420 write update=72 kind=scroll bytes=207 cards=0
+22854.878 begin update=73 kind=scroll
+22854.934 write update=73 kind=scroll bytes=155 cards=0
+22855.025 begin update=74 kind=scroll
+22855.063 write update=74 kind=scroll bytes=155 cards=0
+23173.237 begin update=75 kind=scroll
+23173.356 write update=75 kind=scroll bytes=155 cards=0
+23173.507 begin update=76 kind=scroll
+23173.550 write update=76 kind=scroll bytes=155 cards=0
+23949.625 begin update=77 kind=scroll
+23954.403 write update=77 kind=scroll bytes=130652 cards=3
+25250.625 begin update=79 kind=scroll
+25250.687 write update=79 kind=scroll bytes=146 cards=0
+scroll writes not ending cards=0:
+5237.424 begin update=2 kind=scroll
+5237.526 begin update=3 kind=scroll
+5770.573 begin update=4 kind=scroll
+5770.768 begin update=5 kind=scroll
+6287.242 begin update=6 kind=scroll
+6287.336 begin update=7 kind=scroll
+6803.846 begin update=8 kind=scroll
+6803.939 begin update=9 kind=scroll
+7323.608 begin update=10 kind=scroll
+7323.703 begin update=11 kind=scroll
+7881.463 begin update=12 kind=scroll
+8382.824 begin update=13 kind=scroll
+8384.217 draw update=13 kind=scroll card=overlay
+8883.956 begin update=14 kind=scroll
+9384.546 begin update=15 kind=scroll
+9387.808 write update=15 kind=scroll bytes=75978 cards=1
+10859.690 begin update=16 kind=scroll
+10864.005 write update=16 kind=scroll bytes=121344 cards=3
+12063.767 begin update=17 kind=scroll
+14370.932 begin update=18 kind=scroll
+14371.019 begin update=19 kind=scroll
+14555.595 begin update=20 kind=scroll
+14555.708 begin update=21 kind=scroll
+14558.178 write update=21 kind=scroll bytes=48886 cards=1
+14776.547 begin update=22 kind=scroll
+14776.736 begin update=23 kind=scroll
+14955.438 begin update=24 kind=scroll
+14955.522 begin update=25 kind=scroll
+15157.253 begin update=26 kind=scroll
+15157.425 begin update=27 kind=scroll
+15161.217 write update=27 kind=scroll bytes=63227 cards=1
+15337.156 begin update=28 kind=scroll
+15337.265 begin update=29 kind=scroll
+15537.269 begin update=30 kind=scroll
+15537.353 begin update=31 kind=scroll
+15720.766 begin update=32 kind=scroll
+15720.839 begin update=33 kind=scroll
+15721.847 draw update=33 kind=scroll card=overlay
+15920.826 begin update=34 kind=scroll
+15925.490 draw update=34 kind=scroll card=overlay
+15926.597 write update=34 kind=scroll bytes=87733 cards=1
+15926.691 begin update=35 kind=scroll
+16120.968 begin update=36 kind=scroll
+16121.093 begin update=37 kind=scroll
+16338.287 begin update=38 kind=scroll
+16338.410 begin update=39 kind=scroll
+16537.741 begin update=40 kind=scroll
+16537.871 begin update=41 kind=scroll
+17756.698 begin update=44 kind=scroll
+17761.893 write update=44 kind=scroll bytes=130704 cards=3
+18306.490 begin update=45 kind=scroll
+18306.587 begin update=46 kind=scroll
+18507.390 begin update=47 kind=scroll
+18507.518 begin update=48 kind=scroll
+18510.413 write update=48 kind=scroll bytes=48886 cards=1
+18705.841 begin update=49 kind=scroll
+18706.023 begin update=50 kind=scroll
+18909.462 begin update=51 kind=scroll
+18909.611 begin update=52 kind=scroll
+19105.638 begin update=53 kind=scroll
+19105.777 begin update=54 kind=scroll
+19111.225 write update=54 kind=scroll bytes=61858 cards=1
+19323.143 begin update=55 kind=scroll
+19556.626 begin update=56 kind=scroll
+19556.770 begin update=57 kind=scroll
+19737.455 begin update=58 kind=scroll
+19737.539 begin update=59 kind=scroll
+19938.439 begin update=60 kind=scroll
+19939.367 draw update=60 kind=scroll card=overlay
+19939.907 begin update=61 kind=scroll
+19943.069 draw update=61 kind=scroll card=overlay
+19943.731 write update=61 kind=scroll bytes=89274 cards=1
+20137.828 begin update=62 kind=scroll
+20137.973 begin update=63 kind=scroll
+20325.441 begin update=64 kind=scroll
+20325.567 begin update=65 kind=scroll
+20539.998 begin update=66 kind=scroll
+21772.757 begin update=68 kind=scroll
+21774.121 draw update=68 kind=scroll card=overlay
+22254.010 begin update=69 kind=scroll
+22254.981 draw update=69 kind=scroll card=overlay
+22255.411 begin update=70 kind=scroll
+22256.279 draw update=70 kind=scroll card=overlay
+22555.696 begin update=71 kind=scroll
+22562.006 draw update=71 kind=scroll card=overlay
+22563.275 write update=71 kind=scroll bytes=115096 cards=1
+22563.380 begin update=72 kind=scroll
+22854.878 begin update=73 kind=scroll
+22855.025 begin update=74 kind=scroll
+23173.237 begin update=75 kind=scroll
+23173.507 begin update=76 kind=scroll
+23949.625 begin update=77 kind=scroll
+23954.403 write update=77 kind=scroll bytes=130652 cards=3
+25250.625 begin update=79 kind=scroll
+D2 wall_s 28.3
+D2 done
