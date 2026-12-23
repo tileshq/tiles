@@ -5,9 +5,9 @@ use skia_safe::canvas::SaveLayerRec;
 use skia_safe::gradient::shaders::linear_gradient;
 use skia_safe::gradient::{Colors, Gradient, Interpolation};
 use skia_safe::{
-    AlphaType, BlendMode, BlurStyle, ClipOp, Color, Color4f, ColorType, EncodedImageFormat,
-    Image, ImageInfo, MaskFilter, Matrix, Paint, PaintCap, PaintJoin, PaintStyle, Path,
-    PathBuilder, PathEffect, RRect, Rect, TileMode, Vector, surfaces,
+    AlphaType, BlendMode, BlurStyle, ClipOp, Color, Color4f, ColorType, EncodedImageFormat, Image,
+    ImageInfo, MaskFilter, Matrix, Paint, PaintCap, PaintJoin, PaintStyle, Path, PathBuilder,
+    PathEffect, RRect, Rect, TileMode, Vector, surfaces,
 };
 
 use crate::color::Rgba;
