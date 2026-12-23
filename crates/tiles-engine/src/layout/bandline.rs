@@ -4,6 +4,7 @@
 use skia_safe::Rect;
 use tiles_intent::{Intent, IntentError};
 
+use super::barline::segment_hits_rect;
 use super::boxes::quantile;
 use super::{Ctx, LABEL_SHARE, MIDDLE, PAD, Under, spread};
 use crate::format::NumberFormat;
@@ -301,6 +302,63 @@ fn past(xs: &[f32], wins: &[Window], target: f64) -> Vec<(Vec<(f32, f64, f64)>, 
     runs
 }
 
+/// Where a named point's value is written: over the point, as on a line,
+/// unless the line runs through that spot, as it does where the line climbs
+/// steeply from the point; then over it to the left or right, under it, or
+/// beside it, the first spot whose text keeps `clear` from every segment of
+/// `path` and stays between `left` and `right` (playbook M4). The text's
+/// box reaches 0.75 of its size above its baseline and 0.2 below. Returns
+/// the text's x, its baseline and its anchor.
+fn clear_of_line(
+    path: &[(f32, f32)],
+    (px, py): (f32, f32),
+    width: f32,
+    size: f32,
+    gap: f32,
+    clear: f32,
+    (left, right): (f32, f32),
+) -> (f32, f32, Anchor) {
+    let over = py - gap + (MIDDLE * size).round();
+    let under = py + gap + (MIDDLE * size).round();
+    let level = py + (MIDDLE * size).round();
+    let spots = [
+        (px, over, Anchor::Middle),
+        (px - gap * 0.5, over, Anchor::End),
+        (px + gap * 0.5, over, Anchor::Start),
+        (px, under, Anchor::Middle),
+        (px - gap * 0.5, under, Anchor::End),
+        (px + gap * 0.5, under, Anchor::Start),
+        (px - gap, level, Anchor::End),
+        (px + gap, level, Anchor::Start),
+    ];
+    let boxed = |&(x, y, anchor): &(f32, f32, Anchor)| {
+        let l = match anchor {
+            Anchor::Start => x,
+            Anchor::Middle => x - width / 2.0,
+            Anchor::End => x - width,
+        };
+        Rect::from_ltrb(l, y - 0.75 * size, l + width, y + 0.2 * size)
+    };
+    spots
+        .iter()
+        .find(|s| {
+            let b = boxed(s);
+            let b = Rect::from_ltrb(
+                b.left - clear,
+                b.top - clear,
+                b.right + clear,
+                b.bottom + clear,
+            );
+            b.left >= left
+                && b.right <= right
+                && !path
+                    .windows(2)
+                    .any(|seg| segment_hits_rect(seg[0], seg[1], b))
+        })
+        .copied()
+        .unwrap_or(spots[0])
+}
+
 /// A middle line across ordered periods in the accent, inside a darker
 /// inner band and a lighter outer band in the accent at low strength, the
 /// three named at their right ends; a target draws a dashed rule, and the
@@ -440,6 +498,8 @@ pub(super) fn bandline(c: &mut Ctx) -> f32 {
         }
     }
     let line: Vec<(f32, f32)> = wins.iter().enumerate().map(|(i, w)| at(i, w.mid)).collect();
+    // The line as drawn, which a written value keeps clear of.
+    let path = line.clone();
     c.items.push(
         Item::new(
             Part::Mark,
@@ -511,16 +571,17 @@ pub(super) fn bandline(c: &mut Ctx) -> f32 {
                 .grow(Grow::Fade),
         );
         let fade = c.items.len();
-        c.text(
-            Part::Value,
-            nf.format(w.mid),
-            px,
-            py - c.t.marks.point_radius_highlight - c.t.marks.value_offset
-                + (MIDDLE * vs.size).round(),
-            vs,
-            Anchor::Middle,
-            (e, col),
+        let text = nf.format(w.mid);
+        let (x, y, anchor) = clear_of_line(
+            &path,
+            (px, py),
+            c.width_of(&text, vs),
+            vs.size,
+            c.t.marks.point_radius_highlight + c.t.marks.value_offset,
+            c.t.marks.line_width / 2.0 + 1.0,
+            (left, right),
         );
+        c.text(Part::Value, text, x, y, vs, anchor, (e, col));
         c.items[fade].grow = Grow::Fade;
     }
     if let Some((px, v)) = peak {

@@ -14254,3 +14254,81 @@ fn m4_a_step_line_holds_each_value_until_the_next() {
             .contains(&"Form column draws no line to step, so Tiles left step out.".into())
     );
 }
+
+/// Whether the segment from `from` to `to` passes through `rect`, sampled
+/// every quarter pixel along it.
+fn segment_crosses(from: (f32, f32), to: (f32, f32), rect: &skia_safe::Rect) -> bool {
+    let length = (to.0 - from.0).hypot(to.1 - from.1).max(0.25);
+    let step = 0.25 / length;
+    let mut along = 0.0_f32;
+    while along <= 1.0 {
+        let (px, py) = (
+            from.0 + (to.0 - from.0) * along,
+            from.1 + (to.1 - from.1) * along,
+        );
+        if px > rect.left && px < rect.right && py > rect.top && py < rect.bottom {
+            return true;
+        }
+        along += step;
+    }
+    false
+}
+
+/// M4 (ADR-165): a value a band line writes, over a named period's point
+/// or over the stretch past its target, never sits on its middle line,
+/// which would strike through it: on the fixture and the worst case, whose
+/// named Q1 point starts a steep climb, at every width from 320 to 1280 px.
+#[test]
+fn m4_a_band_lines_written_values_keep_clear_of_its_line() {
+    let e = engine();
+    let worst: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/intents/worst-case/band-line-worst.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for (name, v) in [
+        ("band-line", fixture("band-line")),
+        ("band-line-worst", worst),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let mut written = 0;
+        let widths =
+            std::iter::successors(Some(320.0_f32), |w| Some(w + 8.0)).take_while(|w| *w <= 1280.0);
+        for width in widths {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{name} at {width}: {err}"));
+            let (_, _, line, _) = band_line_marks(&s);
+            let half = match &line.shape {
+                Shape::Line { width, .. } => width / 2.0,
+                _ => unreachable!(),
+            };
+            let pts = polyline(line);
+            for item in s.part(Part::Value) {
+                written += 1;
+                let b = text_box(&e, item);
+                let b = skia_safe::Rect::from_ltrb(
+                    b.left - half,
+                    b.top - half,
+                    b.right + half,
+                    b.bottom + half,
+                );
+                assert!(
+                    !pts.windows(2).any(|p| segment_crosses(p[0], p[1], &b)),
+                    "{name} at {width} px: the line strikes through {:?}",
+                    item.text()
+                );
+            }
+        }
+        assert!(written > 0, "{name}: writes values");
+    }
+}
