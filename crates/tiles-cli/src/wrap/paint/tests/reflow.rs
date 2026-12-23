@@ -275,3 +275,89 @@ fn a_card_drawn_only_on_the_alternate_screen_is_left_to_the_harness() {
         String::from_utf8_lossy(&out)
     );
 }
+
+/// The resize back to `rows` by `cols`, as a split closing: Ghostty and kitty
+/// put the rows they wrapped back together, so the terminal shows `before`'s
+/// cells again; then a tick 100 ms on with the harness quiet.
+fn widen(p: &mut Painter<Fake>, term: &mut Term, before: &[u8], rows: u16, cols: u16) -> Vec<u8> {
+    term.cells = vt100::Parser::new(rows, cols, 0);
+    term.cells.process(before);
+    let out = [
+        p.resize(rows, cols),
+        p.tick(p.now + Duration::from_millis(100)),
+    ]
+    .concat();
+    term.process(&out);
+    out
+}
+
+#[test]
+fn a_card_taken_away_by_a_narrowing_shows_again_when_the_window_widens_back() {
+    // The split closes with the harness still quiet: the terminal puts the
+    // card's rows back together, and its picture goes up again under the id
+    // those cells name, so the card shows whole where it stood.
+    let (mut p, mut term) = drawn(30);
+    let before = term.cells.screen().contents_formatted();
+    let _ = narrow(&mut p, &mut term, 10, 20);
+    let out = widen(&mut p, &mut term, &before, 10, 40);
+    assert!(
+        contains(
+            &out,
+            format!("a=T,f=100,t=d,q=2,U=1,i={FIRST_CARD},c=30,r=3").as_bytes()
+        ),
+        "the picture goes up again: {:?}",
+        String::from_utf8_lossy(&out)
+    );
+    assert_eq!(term.shown()[&FIRST_CARD].len(), 30 * 3, "the card is whole");
+    assert_eq!(term.in_pieces(), [] as [u32; 0]);
+    // A second split takes it away again.
+    let out = narrow(&mut p, &mut term, 10, 20);
+    assert!(contains(&out, &kitty::delete(FIRST_CARD)));
+    assert_eq!(term.in_pieces(), [] as [u32; 0]);
+}
+
+#[test]
+fn a_widening_short_of_the_card_leaves_its_rows_empty() {
+    // 40 to 20 and back only to 25: a row of the card is still longer than
+    // the screen, so its picture stays away.
+    let (mut p, mut term) = drawn(30);
+    let _ = narrow(&mut p, &mut term, 10, 20);
+    let out = [p.resize(10, 25), p.tick(p.now + Duration::from_millis(100))].concat();
+    assert!(
+        !contains(&out, b"a=T"),
+        "{:?}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
+#[test]
+fn a_widening_after_the_card_went_up_again_restores_both_copies() {
+    // The harness wrote the block again while the window was narrow, so the
+    // card went up under a new id; once the window is wide again the strips
+    // the terminal kept, put back together, show the first copy too.
+    let (mut p, mut term) = drawn(30);
+    let _ = narrow(&mut p, &mut term, 10, 20);
+    let again = b"\r\n[tile:a1b2c3 01/03]\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
+    let out = p.feed(again);
+    let image = term_images_sent(&out);
+    assert_eq!(image.len(), 1);
+    assert_ne!(image[0], FIRST_CARD);
+    let out = [p.resize(10, 40), p.tick(p.now + Duration::from_millis(100))].concat();
+    assert!(contains(
+        &out,
+        format!("a=T,f=100,t=d,q=2,U=1,i={FIRST_CARD},c=30,r=3").as_bytes()
+    ));
+    assert!(
+        !contains(&out, format!("i={},", image[0]).as_bytes()),
+        "the new copy, cut to 20 columns, is not cut by the widening"
+    );
+}
+
+/// The image ids `out` sends with a virtual placement.
+fn term_images_sent(out: &[u8]) -> Vec<u32> {
+    let mut term = Term::new(10, 40);
+    term.process(out);
+    let mut ids: Vec<u32> = term.images.into_iter().collect();
+    ids.sort_unstable();
+    ids
+}
