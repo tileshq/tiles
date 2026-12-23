@@ -41,8 +41,18 @@ vt100 = "0.16.2"
 
 [dev-dependencies]
 proptest.workspace = true
+# Model tests (ADR-147): a test-only host binary that `tear test` drives,
+# pinned to the commit tiles-term's model tests and CI's tear command use.
+tear-host = { git = "https://github.com/anomalyco/tear", rev = "d1cb093381c114b1cdd38c99385efd85478fdabc" }
 tiles-omni = { workspace = true, features = ["replay"] }
 tiles-net = { workspace = true, features = ["loopback"] }
+
+# The host binary serving the MCP server's tear model tests (ADR-147): the
+# server on a network tear runs, and its cards' way to the wrapper. An
+# example, so it may use dev-dependencies and no release build links it.
+[[example]]
+name = "tear-mcp"
+path = "tear/mcp.rs"
 
 [lints]
 workspace = true

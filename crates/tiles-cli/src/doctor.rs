@@ -311,7 +311,13 @@ fn network_line(update: bool, omni: Option<&str>, sources: &[String]) -> String 
 #[must_use]
 pub fn report(i: &Inputs<'_>) -> Vec<String> {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
-    let mut out = vec![crate::version_line()];
+    // The release and the chart schema it speaks; `tiles --version` prints
+    // the release alone.
+    let mut out = vec![format!(
+        "tiles {} (chart schema {})",
+        tiles_intent::TILES_VERSION,
+        tiles_intent::SCHEMA_VERSION
+    )];
     out.extend(i.copies.iter().map(|l| {
         format!(
             "  {}",

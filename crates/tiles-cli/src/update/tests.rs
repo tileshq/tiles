@@ -107,11 +107,7 @@ fn sign(sums: &Path, key: &str, namespace: &str) {
 /// `--version` with `says`, `SHA256SUMS` and `SHA256SUMS.sig` by the test
 /// release key.
 fn release(dir: &Path, version: &str, says: &str) -> (PathBuf, PathBuf) {
-    release_running(
-        dir,
-        version,
-        &format!("echo \"tiles {says} (intent schema 1)\""),
-    )
+    release_running(dir, version, &format!("echo \"tiles {says}\""))
 }
 
 /// [`release`] with a `tiles` that runs `body`.
@@ -433,7 +429,7 @@ fn gh_downloads_the_latest_release_and_it_replaces_tiles_in_one_rename() {
             m.dest().display()
         )]
     );
-    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
     let mut was = String::new();
     std::io::Read::read_to_string(&mut old, &mut was).unwrap();
     assert!(
@@ -516,10 +512,7 @@ fn marked(name: &str) -> (Machine, PathBuf) {
 
 /// The body of a `tiles` 9.9.9 that leaves `mark` when it runs.
 fn leaves(mark: &Path) -> String {
-    format!(
-        "touch \"{}\"\necho \"tiles 9.9.9 (intent schema 1)\"",
-        mark.display()
-    )
+    format!("touch \"{}\"\necho \"tiles 9.9.9\"", mark.display())
 }
 
 /// `m` refuses its release with `why`: the new `tiles` never ran, the
@@ -643,6 +636,8 @@ fn an_older_release_needs_allow_older_and_the_same_one_is_left() {
         "v9.9.9 is older than this tiles, 10.0.0; pass --allow-older to install it"
     );
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    // A release from before `tiles --version` dropped the schema.
+    release(&m.root.join("releases"), "9.9.9", "9.9.9 (chart schema 1)");
     let lines = m
         .run(&Args {
             allow_older: true,
@@ -724,7 +719,7 @@ fn without_gh_signed_in_the_public_release_is_downloaded_checked_and_installed()
                 m.dest().display()
             )
         );
-        assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+        assert_eq!(m.installed_says(), "tiles 9.9.9\n");
         let name = format!("tiles-v9.9.9-{TARGET}.tar.gz");
         assert_eq!(
             releases.requests(),
@@ -757,7 +752,7 @@ fn without_gh_signed_in_the_public_release_is_downloaded_checked_and_installed()
         "{:?}",
         releases.requests()
     );
-    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
 }
 
 #[test]
@@ -1010,7 +1005,7 @@ fn a_gh_another_process_holds_open_for_writing_is_named_with_its_error() {
     drop(holder.stdin.take());
     assert!(holder.wait().unwrap().success());
     m.run(&Args::default()).unwrap();
-    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
 }
 
 /// The handles this process holds on `path` that can write.
@@ -1137,7 +1132,7 @@ fn a_download_by_hand_is_checked_unquarantined_and_installed() {
         lines[0].starts_with("updated tiles from 0.1.4 to 9.9.9 at "),
         "{lines:?}"
     );
-    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
     for file in [&archive, &sums, &sig] {
         assert!(!quarantined(file), "{file:?} keeps its flag");
     }
@@ -1941,13 +1936,14 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
 /// `cargo.log` and, as `cargo install` does, builds a `tiles` reporting
 /// the `TILES_VERSION` it was built with into `<root>/bin`, the `--root`
 /// named, else `home`, as cargo's home.
-fn fake_cargo(m: &Machine, home: &Path) -> PathBuf {
+fn fake_cargo(m: &Machine, home: &Path, old_form: bool) -> PathBuf {
+    let tail = if old_form { " (chart schema 1)" } else { "" };
     let cargo = m.root.join("tools/cargo");
     std::fs::create_dir_all(m.root.join("tools")).unwrap();
     script(
         &cargo,
         &format!(
-            "echo \"TILES_VERSION=$TILES_VERSION $*\" >> '{log}'\nroot='{home}'\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --root ]; then root=\"$2\"; fi\n  shift\ndone\nmkdir -p \"$root/bin\"\nprintf '#!/bin/sh\\necho \"tiles %s (intent schema 1)\"\\n' \"$TILES_VERSION\" > \"$root/bin/tiles.new\"\nchmod 755 \"$root/bin/tiles.new\"\nmv \"$root/bin/tiles.new\" \"$root/bin/tiles\"",
+            "echo \"TILES_VERSION=$TILES_VERSION $*\" >> '{log}'\nroot='{home}'\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --root ]; then root=\"$2\"; fi\n  shift\ndone\nmkdir -p \"$root/bin\"\nprintf '#!/bin/sh\\necho \"tiles %s{tail}\"\\n' \"$TILES_VERSION\" > \"$root/bin/tiles.new\"\nchmod 755 \"$root/bin/tiles.new\"\nmv \"$root/bin/tiles.new\" \"$root/bin/tiles\"",
             log = m.root.join("cargo.log").display(),
             home = home.display(),
         ),
@@ -1970,7 +1966,7 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
     m.current = "0.0.0";
     let local = std::fs::read(m.dest()).unwrap();
     let log = m.root.join("cargo.log");
-    let cargo = fake_cargo(&m, &home);
+    let cargo = fake_cargo(&m, &home, false);
     let root = std::fs::canonicalize(&home).unwrap();
     let install = format!(
         "TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {} tiles-cli",
@@ -2059,7 +2055,7 @@ fn a_cargo_home_whose_bin_links_elsewhere_is_the_root_cargo_is_given() {
         .insert("CARGO_HOME".into(), home.display().to_string());
     m.running = Some(cargos.clone());
     m.current = "0.3.1";
-    m.cargo = Some(fake_cargo(&m, &home));
+    m.cargo = Some(fake_cargo(&m, &home, true));
     let root = std::fs::canonicalize(&home).unwrap();
     assert_eq!(
         m.run(&Args::default()).unwrap(),
@@ -2119,7 +2115,7 @@ fn tiles_update_builds_a_cargo_install_root_copy_in_its_own_root() {
     assert_eq!(std::fs::read(&rooted).unwrap(), before);
 
     // cargo, given that root, rebuilds the copy there and nowhere else.
-    m.cargo = Some(fake_cargo(&m, &home));
+    m.cargo = Some(fake_cargo(&m, &home, true));
     assert_eq!(
         m.run(&Args::default()).unwrap(),
         [format!("tiles at {} is version 9.9.9", rooted.display())]

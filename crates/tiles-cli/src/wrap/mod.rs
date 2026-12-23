@@ -74,6 +74,10 @@ pub struct Motion {
     /// The harness's side panel ([`crate::harness::Harness::side_panel`]):
     /// no card draws over it.
     pub panel: Option<(u16, u16)>,
+    /// Variables detection did not count, and why
+    /// ([`tiles_term::detect::Detected::ignored`]): the trace's session line
+    /// says so.
+    pub ignored: Option<&'static str>,
 }
 
 /// Writes the conversation's width in a terminal `cols` wide, and the
@@ -813,13 +817,24 @@ fn write_trace<P: paint::Pictures>(
 }
 
 /// The line that starts a session in the `TILES_TRACE` file, which `tiles
-/// check` finds the last session and its cards by.
+/// check` finds the last session and its cards by, ending in what detection
+/// `ignored`, if anything.
 #[must_use]
-pub fn trace_header(session: u64, route: Route, (rows, cols): (u16, u16)) -> String {
-    format!(
+pub fn trace_header(
+    session: u64,
+    route: Route,
+    (rows, cols): (u16, u16),
+    ignored: Option<&str>,
+) -> String {
+    let mut line = format!(
         "{TRACE_SESSION}{session:016x} on the {} route, {rows} rows by {cols} columns",
         route.name()
-    )
+    );
+    if let Some(why) = ignored {
+        line.push_str("; ");
+        line.push_str(why);
+    }
+    line
 }
 
 /// What [`trace_header`] starts with, before the session's token.
@@ -827,13 +842,17 @@ pub const TRACE_SESSION: &str = "tiles session ";
 
 /// The `TILES_TRACE` file opened for appending, with this session's
 /// [`trace_header`] written; `None` when unset or it cannot be opened.
-fn open_trace(session: u64, route: Route, size: (u16, u16)) -> Option<std::fs::File> {
+fn open_trace(motion: &Motion, route: Route, size: (u16, u16)) -> Option<std::fs::File> {
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(std::env::var_os("TILES_TRACE")?)
         .ok()?;
-    let _ = writeln!(file, "{}", trace_header(session, route, size));
+    let _ = writeln!(
+        file,
+        "{}",
+        trace_header(motion.session, route, size, motion.ignored)
+    );
     Some(file)
 }
 
@@ -913,7 +932,7 @@ pub fn run(
     if motion.each_tick {
         painter = painter.with_frames_each_tick();
     }
-    let mut trace = open_trace(motion.session, route, (rows, cols));
+    let mut trace = open_trace(&motion, route, (rows, cols));
     if trace.is_some() {
         painter = painter.with_trace();
     }
@@ -964,6 +983,20 @@ mod tests {
     use std::os::fd::AsFd as _;
 
     use super::collect_replies;
+
+    #[test]
+    fn the_session_line_says_what_detection_ignored() {
+        use tiles_term::detect::{Route, STRAY_HERDR};
+        let plain = super::trace_header(0xab, Route::KittyPlaceholders, (40, 120), None);
+        assert_eq!(
+            plain,
+            "tiles session 00000000000000ab on the kitty-placeholders route, 40 rows by 120 columns"
+        );
+        assert_eq!(
+            super::trace_header(0xab, Route::KittyPlaceholders, (40, 120), Some(STRAY_HERDR)),
+            format!("{plain}; {STRAY_HERDR}")
+        );
+    }
 
     #[test]
     fn keys_sent_with_the_reply_stay_for_the_next_reader() {

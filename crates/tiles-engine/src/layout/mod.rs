@@ -5,6 +5,7 @@
 //! padding, band paddings, nice domains, text baseline offsets) so the
 //! engine's card lands close to the approved HTML card.
 
+mod bandline;
 mod bands;
 mod barline;
 mod bars;
@@ -45,6 +46,7 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Scene, Shape};
 use crate::text::{Fonts, Style};
 use crate::tokens::{Palette, Tokens};
 
+use bandline::bandline;
 use bands::bands;
 use barline::barline;
 use bars::{BarStyle, bars};
@@ -104,6 +106,14 @@ const AXIS_TITLE_WEIGHT: u16 = 500;
 /// Widest a category or series label is set, as a share of the card's inner
 /// width; a longer label is cut short with an ellipsis.
 const LABEL_SHARE: f32 = 0.35;
+/// A target rule's word when the intent sends no label, its stroke, its
+/// dash and gap, and the space between the plot's end and its text
+/// (ADR-165).
+const TARGET_LABEL: &str = "Target";
+const TARGET_WIDTH: f32 = 1.0;
+const TARGET_DASH: f32 = 4.0;
+const TARGET_DASH_GAP: f32 = 3.0;
+const TARGET_GAP: f32 = 6.0;
 /// The least gap between two labels side by side under the plot (ADR-051).
 const LABEL_GAP: f32 = 8.0;
 /// The least room a round step of periods leaves between its ticks
@@ -123,18 +133,114 @@ fn year_month(label: &str) -> Option<(u32, usize)> {
     (ok && (1..=12).contains(&m)).then_some((y, m))
 }
 
+/// The month a bare month name stands for, 0 for January: `Jan` or
+/// `January`, in any case.
+fn month_name(label: &str) -> Option<usize> {
+    const FULL: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    FULL.iter()
+        .position(|m| label.eq_ignore_ascii_case(m) || label.eq_ignore_ascii_case(&m[..3]))
+}
+
+/// Month words that are also common words: "may", "march" and "mar".
+const COMMON_MONTH_WORDS: [&str; 3] = ["may", "march", "mar"];
+
+/// The months a title names in words, such as June in "after the June
+/// launch", read as [`period_named`] reads a month word: one of
+/// [`COMMON_MONTH_WORDS`] names its month only where it is capitalized, and
+/// as the title's first word not where the word after it shows the common
+/// word ([`first_word_common`]), so neither "Teams may grow" nor "May we
+/// keep the gains from June" names May.
+fn title_months(title: &str) -> Vec<usize> {
+    let opens_common = first_word_common(title);
+    title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .enumerate()
+        .filter(|(i, w)| {
+            !COMMON_MONTH_WORDS.contains(&w.to_lowercase().as_str())
+                || (w.starts_with(char::is_uppercase) && (*i > 0 || !opens_common))
+        })
+        .filter_map(|(_, w)| month_name(w))
+        .collect()
+}
+
+/// Which of `months` (0 for January) a thinned month axis writes: every
+/// month on one calendar step of 1, 2, 3, 6 or 12 months whose labels `fit`,
+/// and no other, so the step reads even; a step that divides the year keeps
+/// the same months in every year. Of the steps that fit, it takes the one
+/// and its phase that keep the most `named` months, which come in order of
+/// priority (highlighted months before title months, earlier before later),
+/// the higher priority on a tie and then the shorter step; with none named
+/// it lands on January. A named month off that step is left off the axis,
+/// where a highlighted point still carries its own label. When no step fits,
+/// it writes the first named month, or January, once a year.
+fn month_keep(months: &[usize], named: &[usize], fit: impl Fn(&[bool]) -> bool) -> Vec<bool> {
+    let mut ranked: Vec<usize> = Vec::new();
+    for &m in named {
+        if months.contains(&m) && !ranked.contains(&m) {
+            ranked.push(m);
+        }
+    }
+    let keep = |step: usize, phase: usize| -> Vec<bool> {
+        months.iter().map(|m| m % step == phase).collect()
+    };
+    let kept = |step: usize, phase: usize| -> Vec<usize> {
+        ranked
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| *m % step == phase)
+            .map(|(i, _)| i)
+            .collect()
+    };
+    [1, 2, 3, 6, 12]
+        .into_iter()
+        .flat_map(|step| {
+            let mut phases: Vec<usize> = ranked.iter().map(|m| m % step).collect();
+            phases.sort_unstable();
+            phases.dedup();
+            if phases.is_empty() {
+                phases.push(0);
+            }
+            phases.into_iter().map(move |phase| (step, phase))
+        })
+        .filter(|&(step, phase)| fit(&keep(step, phase)))
+        .min_by_key(|&(step, phase)| {
+            let k = kept(step, phase);
+            (std::cmp::Reverse(k.len()), k, step)
+        })
+        .map_or_else(
+            || keep(12, ranked.first().map_or(0, |m| m % 12)),
+            |(step, phase)| keep(step, phase),
+        )
+}
+
 /// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`, or
 /// with `year_once` where every period falls in one year that year only on
 /// the first label, `Jan 26`, `Feb`, `Mar`, so a bar-line's twelve months
-/// fit a narrow card (ADR-159). With
-/// `thin`, as on a point-based time axis, thinned to a calendar-aligned step
-/// of 1, 2, 3, 6 or 12 months so at most [`MAX_MONTH_TICKS`] show, as the
-/// gallery's month axes do; otherwise every period keeps its label, one per
-/// band. `None` when any label is not such a period.
+/// fit a narrow card (ADR-159). With `thin`, as on a point-based time axis,
+/// thinned to a calendar-aligned step of 1, 2, 3, 6 or 12 months so at most
+/// [`MAX_MONTH_TICKS`] show, as the gallery's month axes do, on the step
+/// that keeps the most `named` months ([`month_keep`]); otherwise every
+/// period keeps its label, one per band. `None` when any label is not such a
+/// period.
 fn month_ticks(
     labels: &[(String, f32)],
     thin: bool,
     year_once: bool,
+    named: &[usize],
 ) -> Option<Vec<(String, f32)>> {
     const NAMES: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -146,20 +252,21 @@ fn month_ticks(
     if parsed.len() < 2 {
         return None;
     }
-    let step = if thin {
-        [1, 2, 3, 6, 12]
-            .into_iter()
-            .find(|s| parsed.iter().filter(|p| (p.1 - 1) % s == 0).count() <= MAX_MONTH_TICKS)
-            .unwrap_or(12)
+    let months: Vec<usize> = parsed.iter().map(|p| p.1 - 1).collect();
+    let keep = if thin {
+        month_keep(&months, named, |k| {
+            k.iter().filter(|&&k| k).count() <= MAX_MONTH_TICKS
+        })
     } else {
-        1
+        vec![true; months.len()]
     };
     let one_year = year_once && parsed.iter().all(|p| p.0 == parsed[0].0);
     let mut out: Vec<(String, f32)> = parsed
         .iter()
-        .filter(|p| (p.1 - 1) % step == 0)
+        .zip(keep)
+        .filter(|(_, k)| *k)
         .enumerate()
-        .map(|(i, (y, m, x))| {
+        .map(|(i, ((y, m, x), _))| {
             let name = if one_year && i > 0 {
                 NAMES[m - 1].to_string()
             } else {
@@ -354,6 +461,7 @@ pub(crate) fn scene(
         Layout::Donut => donut(&mut ctx),
         Layout::Timeline => timeline(&mut ctx),
         Layout::Table => table(&mut ctx),
+        Layout::BandLine => bandline(&mut ctx),
     };
     if let Some(e) = ctx.unfit.take() {
         return Err(e);
@@ -889,6 +997,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Donut => donut::check(form, intent, pal)?,
         Layout::Timeline => timeline::check(intent)?,
         Layout::Table => table::check(intent)?,
+        Layout::BandLine => bandline::check(intent)?,
         _ => {}
     }
     for key in intent.lists.keys() {
@@ -924,6 +1033,28 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
     }
     if intent.scale.is_some() {
         log_rows(form, intent)?;
+        // A rule at zero or below has no place on a log scale (ADR-165).
+        if let Some(t) = intent.target.as_ref().filter(|t| t.value <= 0.0) {
+            return Err(IntentError::new(
+                "target",
+                format!("{} is not above zero, which a log scale needs", t.value),
+                "send a target above zero, or drop scale",
+            ));
+        }
+    }
+    if intent.target.is_some() && !takes_target(form.layout) {
+        return Err(IntentError::new(
+            "target",
+            format!("form {} draws no target rule", form.name),
+            "drop target, or use line, area, multi-line, column or band-line",
+        ));
+    }
+    if intent.step && !takes_step(form.layout) {
+        return Err(IntentError::new(
+            "step",
+            format!("form {} draws no line to step", form.name),
+            "drop step, or use line, area or multi-line",
+        ));
     }
     if intent.today.is_some() && form.layout != Layout::Timeline {
         return Err(IntentError::new(
@@ -1067,6 +1198,18 @@ fn takes_note(layout: Layout) -> bool {
             | Layout::Line
             | Layout::Dumbbell
     )
+}
+
+/// Whether a layout draws a value axis up the side that a target's dashed
+/// rule can cross (ADR-165).
+fn takes_target(layout: Layout) -> bool {
+    matches!(layout, Layout::Line | Layout::Columns | Layout::BandLine)
+}
+
+/// Whether a layout draws lines that can hold each value as a step
+/// (ADR-165).
+fn takes_step(layout: Layout) -> bool {
+    layout == Layout::Line
 }
 
 /// Whether a form draws a line on a scale of its own, whose values an
@@ -1309,6 +1452,7 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
+    mend_target_step(form, intent);
     if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
         intent.total = None;
         intent.notes.push(format!(
@@ -1337,6 +1481,25 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         intent
             .notes
             .push("Tiles left the note out, since no highlighted mark carries it.".into());
+    }
+}
+
+/// [`mend`] for the target rule and step drawing (ADR-165): each is left
+/// out, with a note, on a form that draws no target rule or no line to step.
+fn mend_target_step(form: &Form, intent: &mut Intent) {
+    if intent.target.is_some() && !takes_target(form.layout) {
+        intent.target = None;
+        intent.notes.push(format!(
+            "Form {} draws no target rule, so Tiles left target out.",
+            form.name
+        ));
+    }
+    if intent.step && !takes_step(form.layout) {
+        intent.step = false;
+        intent.notes.push(format!(
+            "Form {} draws no line to step, so Tiles left step out.",
+            form.name
+        ));
     }
 }
 
@@ -1984,7 +2147,6 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
         "November",
         "December",
     ];
-    const COMMON: [&str; 3] = ["may", "march", "mar"];
     let Some((y, m, q)) = period(label) else {
         return false;
     };
@@ -2034,7 +2196,7 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
             let (from, to) = span(i);
             words[i] == word
                 && of_year(from, to)
-                && (!COMMON.contains(&word)
+                && (!COMMON_MONTH_WORDS.contains(&word)
                     || capitalized(i)
                     || beside(i, i).iter().any(|w| card_year(w) || day_number(w)))
         })
@@ -2728,6 +2890,92 @@ impl Ctx<'_> {
             .push(text_item(part, text, x, y, style, anchor, e, c));
     }
 
+    /// The target's text as the card writes it beside its rule: its label,
+    /// `Target` when none was sent, then its value on `nf`'s step and unit
+    /// with the decimals it was sent with (ADR-165). Like the end names, it
+    /// keeps within half the label share of the width, its value whole
+    /// where it fits: the label is cut first, then left out, when the value
+    /// alone may take the whole share as one name on a bar chart does, and
+    /// the whole text is cut only when the value does not fit even that.
+    fn target_text(&self, nf: &NumberFormat) -> Option<String> {
+        let t = self.intent.target.as_ref()?;
+        let label = t.label.as_deref().unwrap_or(TARGET_LABEL);
+        let value = nf.exact_for(t.value).format(t.value);
+        let style = self.label_style();
+        let max = self.width * LABEL_SHARE / 2.0;
+        let room = max - self.width_of(&format!(" {value}"), style);
+        let cut = self.fit_end(&label.chars().collect::<Vec<_>>(), style, room);
+        let shown = format!("{cut} {value}");
+        Some(if cut != "…" && self.width_of(&shown, style) <= max {
+            shown
+        } else if self.width_of(&value, style) <= self.width * LABEL_SHARE {
+            value
+        } else {
+            self.fit_end(
+                &format!("{label} {value}").chars().collect::<Vec<_>>(),
+                style,
+                max,
+            )
+        })
+    }
+
+    /// The room a target's text takes right of the plot, its gap included.
+    fn target_room(&self, nf: &NumberFormat) -> f32 {
+        self.target_text(nf)
+            .map_or(0.0, |t| self.width_of(&t, self.label_style()) + TARGET_GAP)
+    }
+
+    /// The target's dashed rule at `ty` across `left` to `right`, broken
+    /// around every value written over it, and its text right of the plot
+    /// with its baseline at `label_y`, both muted (ADR-165). Call it once
+    /// the values are placed.
+    fn target_rule(&mut self, text: String, ty: f32, (left, right): (f32, f32), label_y: f32) {
+        let half = TARGET_WIDTH / 2.0 + 1.0;
+        let mut gaps: Vec<(f32, f32)> = self
+            .items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(|i| self.text_box(i))
+            .filter(|b| b.top - 1.0 < ty + half && b.bottom + 1.0 > ty - half)
+            .map(|b| (b.left - 2.0, b.right + 2.0))
+            .collect();
+        gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut runs = Vec::new();
+        let mut from = left;
+        for (a, b) in gaps {
+            if a > from {
+                runs.push((from, a.min(right)));
+            }
+            from = from.max(b);
+        }
+        if from < right {
+            runs.push((from, right));
+        }
+        let muted = (Emphasis::Muted, self.pal.muted);
+        for (a, b) in runs.into_iter().filter(|(a, b)| b - a >= 1.0) {
+            let shape = Shape::Dashed {
+                points: vec![(a, ty), (b, ty)],
+                width: TARGET_WIDTH,
+                dash: TARGET_DASH,
+                gap: TARGET_DASH_GAP,
+            };
+            self.items
+                .push(Item::new(Part::Guide, shape, muted.0, muted.1).grow(Grow::Fade));
+        }
+        let ls = self.label_style();
+        let at = self.items.len();
+        self.text(
+            Part::Legend,
+            text,
+            right + TARGET_GAP,
+            label_y,
+            ls,
+            Anchor::Start,
+            muted,
+        );
+        self.items[at].grow = Grow::Fade;
+    }
+
     /// The box a text item covers: its set width, from about its cap height
     /// above the baseline to its descent below.
     fn text_box(&self, item: &Item) -> Option<Rect> {
@@ -3038,7 +3286,19 @@ impl Ctx<'_> {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         // A count of ticks across a card.
         let ticks = (span / POINT_TICK_GAP).floor() as usize + 1;
-        let read = month_ticks(labels, points, under == Under::YearOnce)
+        let marked = if points {
+            self.named_months(labels)
+        } else {
+            Vec::new()
+        };
+        let read = month_ticks(labels, points, under == Under::YearOnce, &marked)
+            .or_else(|| {
+                if points {
+                    self.month_names_thinned(labels, style, &marked)
+                } else {
+                    None
+                }
+            })
             .map(|m| m.into_iter().map(|(l, x)| (l, x, None)).collect())
             .or_else(|| periods::readable(labels, points, fits, ticks));
         if !points {
@@ -3063,6 +3323,70 @@ impl Ctx<'_> {
             });
         }
         read
+    }
+
+    /// The months a point-based axis's title or highlighted points name, 0
+    /// for January, in order of priority: the highlighted points first, then
+    /// the months the title names, each in the axis's order.
+    fn named_months(&self, labels: &[(String, f32)]) -> Vec<usize> {
+        let titled = title_months(&self.intent.title);
+        let month = |l: &str| month_name(l).or_else(|| year_month(l).map(|(_, m)| m - 1));
+        labels
+            .iter()
+            .filter(|(l, _)| self.is_highlight(l))
+            .filter_map(|(l, _)| month(l))
+            .chain(
+                labels
+                    .iter()
+                    .filter_map(|(l, _)| month(l))
+                    .filter(|m| titled.contains(m)),
+            )
+            .collect()
+    }
+
+    /// Bare month names (`Jan`, `January`) under a point-based axis, thinned
+    /// to the calendar step at which they clear each other by [`LABEL_GAP`]
+    /// and that keeps the most `named` months ([`month_keep`]), so the step
+    /// stays even (T8). `None` when any label is not a month name.
+    fn month_names_thinned(
+        &self,
+        labels: &[(String, f32)],
+        style: Style,
+        named: &[usize],
+    ) -> Option<Vec<(String, f32)>> {
+        let months: Vec<usize> = labels
+            .iter()
+            .map(|(l, _)| month_name(l))
+            .collect::<Option<_>>()?;
+        if months.len() < 2 {
+            return None;
+        }
+        // Each label's span, moved in to stay on the card as it is drawn.
+        let spans: Vec<(f32, f32)> = labels
+            .iter()
+            .map(|(l, x)| {
+                let half = self.width_of(l, style) / 2.0;
+                let x = x.min(self.left + self.width - half).max(self.left + half);
+                (x - half, x + half)
+            })
+            .collect();
+        let fit = |keep: &[bool]| {
+            let kept: Vec<&(f32, f32)> = spans
+                .iter()
+                .zip(keep)
+                .filter_map(|(s, k)| k.then_some(s))
+                .collect();
+            kept.windows(2).all(|w| w[0].1 + LABEL_GAP <= w[1].0)
+        };
+        let keep = month_keep(&months, named, fit);
+        Some(
+            labels
+                .iter()
+                .zip(keep)
+                .filter(|(_, k)| *k)
+                .map(|(l, _)| l.clone())
+                .collect(),
+        )
     }
 
     /// Labels under the plot, thinned so none overlap, or for a waterfall's

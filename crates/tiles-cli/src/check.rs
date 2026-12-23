@@ -1342,8 +1342,16 @@ mod tests {
             "00000000000000bb",
         );
         let trace = dir.join("trace.txt");
-        let header =
-            |s| crate::wrap::trace_header(s, tiles_term::detect::Route::KittyPrecut, (50, 154));
+        // The later session's line ends in what detection ignored.
+        let header = |s| {
+            let ignored = (s == 0xbb).then_some(tiles_term::detect::STRAY_HERDR);
+            crate::wrap::trace_header(
+                s,
+                tiles_term::detect::Route::KittyPrecut,
+                (50, 154),
+                ignored,
+            )
+        };
         let first = format!(
             "{}\n   10.0 aaaaaa whole: rows 1 to 20 from screen row 3\n",
             header(0xaa)

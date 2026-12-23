@@ -702,6 +702,7 @@ fn run_composed(
             background: replies.and_then(|r| r.background),
             session: setup.session,
             panel: harness.side_panel(),
+            ignored: setup.detected.ignored,
         },
         cache: &setup.cache,
         frames: setup.motion.frames(),
@@ -724,6 +725,9 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
     let mut asked = Asked::start(args.harness, args.dry_run);
     let env = overridden(&args);
+    // Read while the terminal is asked, and waited for at the setup below
+    // no longer than its deadline from here (ADR-182).
+    let reduce_motion = crate::motion::Read::unless_chosen(&env);
     let mut session = Session::start();
     let knows = detect::names(&env, None);
     let questions = detect::questions(&env);
@@ -785,7 +789,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         force_wrapper: args.force_wrapper,
         session: session_token(),
         opencode: asked.opencode(),
-        motion: crate::motion::setting(&env, crate::motion::system_reduce_motion).0,
+        motion: crate::motion::setting(&env, || reduce_motion.answer()).0,
         companion: crate::companion::wanted(detected.route, &env),
     };
     let plan = harness::plan(args.harness, &setup, &args.rest).map_err(Early::Failed)?;
@@ -845,6 +849,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
                 background: replies.as_ref().and_then(|r| r.background),
                 session: setup.session,
                 panel: args.harness.side_panel(),
+                ignored: detected.ignored,
             };
             wrap::run(session, &plan.launch, detected.route, motion, &cache)
                 .map_err(|e| e.to_string())
@@ -888,6 +893,7 @@ mod tests {
             multiplexer: None,
             route,
             reason: String::new(),
+            ignored: None,
         };
         let screen = Screen {
             size: (30, 120),
@@ -1380,6 +1386,7 @@ mod tests {
                 multiplexer: None,
                 route: Route::KittyPrecut,
                 reason: String::new(),
+                ignored: None,
             };
             let screen = Screen {
                 size: (40, 120),

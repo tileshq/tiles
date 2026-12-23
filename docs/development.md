@@ -40,7 +40,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
 | secrets | gitleaks, from `scripts/fetch-gitleaks.sh`, over the tree and every commit |
 | fuzz | the targets in [fuzz/README.md](../fuzz/README.md), 60 seconds each |
-| model tests | `cargo build -p tiles-term --features compose --example tear-models`, then `tear test --host target/debug/examples/tear-models --runs 300` with the tear command at the pinned commit ([ADR-147](adr/ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)) |
+| model tests | `cargo build -p tiles-term --features compose --example tear-models` and `cargo build -p tiles-cli --example tear-mcp`; for each host, its pinned tokens through `sh crates/tiles-term/tear/replay.sh <host> [its list]`, then `tear test --host target/debug/examples/<host> --runs 300 --seed 1`, with the tear command at the pinned commit ([ADR-147](adr/ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)) |
 | proofs | `sh verify/formal/painter/check.sh` and `sh verify/formal/kitty/check.sh` |
 | frame model | `sh verify/formal/pipe/check.sh` |
 | checks passed | the one required check; it waits for the rest and fails when any job of the run, each matrix leg on its own, did not pass or skip (`scripts/ci-checks-passed.py`, [ADR-180](adr/ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md)) |

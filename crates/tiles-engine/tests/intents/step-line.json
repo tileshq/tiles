@@ -1,0 +1,90 @@
+{
+  "v": 1,
+  "form": "area-labelled",
+  "title": "The autoscaler went from 4 to 9 replicas at 12:30 during the spike",
+  "subtitle": "Running replicas of checkout-api, 21 December",
+  "claim": {
+    "kind": "change",
+    "tone": "neutral"
+  },
+  "fields": {
+    "x": "time",
+    "y": "replicas"
+  },
+  "highlight": [
+    "12:30"
+  ],
+  "step": true,
+  "data": {
+    "rows": [
+      {
+        "time": "12:00",
+        "replicas": 4
+      },
+      {
+        "time": "12:05",
+        "replicas": 4
+      },
+      {
+        "time": "12:10",
+        "replicas": 4
+      },
+      {
+        "time": "12:15",
+        "replicas": 4
+      },
+      {
+        "time": "12:20",
+        "replicas": 4
+      },
+      {
+        "time": "12:25",
+        "replicas": 6
+      },
+      {
+        "time": "12:30",
+        "replicas": 9
+      },
+      {
+        "time": "12:35",
+        "replicas": 9
+      },
+      {
+        "time": "12:40",
+        "replicas": 9
+      },
+      {
+        "time": "12:45",
+        "replicas": 9
+      },
+      {
+        "time": "12:50",
+        "replicas": 9
+      },
+      {
+        "time": "12:55",
+        "replicas": 7
+      },
+      {
+        "time": "13:00",
+        "replicas": 5
+      },
+      {
+        "time": "13:05",
+        "replicas": 4
+      },
+      {
+        "time": "13:10",
+        "replicas": 4
+      },
+      {
+        "time": "13:15",
+        "replicas": 4
+      },
+      {
+        "time": "13:20",
+        "replicas": 4
+      }
+    ]
+  }
+}

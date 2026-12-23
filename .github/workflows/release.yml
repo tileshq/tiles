@@ -133,7 +133,7 @@ jobs:
           got="$(target/release/tiles --version)"
           echo "$got"
           case "$got" in
-            "tiles ${TAG#v} (chart schema "*) ;;
+            "tiles ${TAG#v}") ;;
             *) echo "::error::tiles --version prints \"$got\", not the tag $TAG."; exit 1 ;;
           esac
       - name: The binary carries no source path and no readable form, token or colour

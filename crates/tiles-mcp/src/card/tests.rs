@@ -2482,6 +2482,54 @@ mod second_reading {
         assert_eq!(shared(&[("Before", &[1.0, 2.0])]), [None]);
     }
 
+    /// A target is part of the scale its card shares (ADR-165): two column
+    /// cards of one measure, the same values up to 80, and one with a
+    /// target of 95, share a reach up to 95; side by side, each draws its
+    /// columns at one height, and the rule sits on its plot, not over it.
+    #[test]
+    fn a_target_stretches_the_scale_its_family_shares() {
+        let mut cards = cards(&[("North", &[40.0, 80.0]), ("South", &[40.0, 80.0])]);
+        cards[0].target = Some(tiles_intent::Target {
+            value: 95.0,
+            label: None,
+        });
+        let row: Vec<Tile<'_>> = cards
+            .iter()
+            .map(|intent| Tile {
+                intent,
+                cols: 40,
+                key: "",
+            })
+            .collect();
+        assert_eq!(reach(&row), [Some((40.0, 95.0)); 2]);
+        let faces = super::super::EnginePainter::new()
+            .unwrap()
+            .row_faces(&row, &super::asked(), true)
+            .unwrap();
+        let heights =
+            |n: usize| -> Vec<f32> { super::bars(&faces[n].0).iter().map(|b| b.0).collect() };
+        let (north, south) = (heights(0), heights(1));
+        assert_eq!(north.len(), 2);
+        assert!(
+            north.iter().zip(&south).all(|(a, b)| (a - b).abs() < 0.5),
+            "one scale: {north:?} {south:?}"
+        );
+        let scene = &faces[0].0;
+        let rule = scene
+            .items
+            .iter()
+            .find_map(|i| match &i.shape {
+                tiles_engine::scene::Shape::Dashed { points, .. } => Some(points[0].1),
+                _ => None,
+            })
+            .expect("North draws its target's rule");
+        assert!(
+            rule >= scene.plot.top - 0.5 && rule < scene.plot.bottom,
+            "the rule at {rule} sits on the plot {:?}",
+            scene.plot
+        );
+    }
+
     #[test]
     fn a_log_scale_shares_with_log_scales_alone() {
         let mut cards = cards(&[

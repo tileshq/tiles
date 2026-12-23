@@ -36,7 +36,7 @@ sign() { # <SHA256SUMS> [key] [namespace]: writes <SHA256SUMS>.sig
 name="tiles-v5.0.0-$target"
 mkdir "$work/$name"
 # It logs its calls in tiles.calls beside it, whatever name it runs under.
-printf '#!/bin/sh\necho "$*" >> "${0%%/*}/tiles.calls"\n[ "$1" != setup ] || [ ! -t 0 ] || echo "setup read a terminal" >> "${0%%/*}/tiles.calls"\necho "tiles 5.0.0 (intent schema 1)"\n' > "$work/$name/tiles"
+printf '#!/bin/sh\necho "$*" >> "${0%%/*}/tiles.calls"\n[ "$1" != setup ] || [ ! -t 0 ] || echo "setup read a terminal" >> "${0%%/*}/tiles.calls"\necho "tiles 5.0.0"\n' > "$work/$name/tiles"
 chmod +x "$work/$name/tiles"
 tar -czf "$work/$name.tar.gz" -C "$work" "$name"
 ( cd "$work" && shasum -a 256 "$name.tar.gz" > SHA256SUMS )
@@ -281,7 +281,7 @@ cmp -s "$work/newer" "$work/binnew/tiles" || { echo "FAIL: a tiles newer than th
 [ "$(tail -n 1 "$work/keep.txt")" = "Next time: tiles update" ] || { cat "$work/keep.txt"; echo "FAIL: keeping a newer tiles does not end with the command for next time"; exit 1; }
 PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/binnew" env -u TILES_RELEASES_REPO -u TILES_REPO -u TILES_ARCHIVE sh "$installer" v5.0.0 > "$work/down.txt"
 grep -qF "  Tiles      (downgraded $work/binnew/tiles from 10.0.0 to 5.0.0, the older release you named)" "$work/down.txt" || { cat "$work/down.txt"; echo "FAIL: an older release named is not said to be a downgrade"; exit 1; }
-"$work/binnew/tiles" --version | grep -q "^tiles 5.0.0 " || { echo "FAIL: the older release named was not installed"; exit 1; }
+"$work/binnew/tiles" --version | grep -qx "tiles 5.0.0" || { echo "FAIL: the older release named was not installed"; exit 1; }
 ! grep -q "(updated " "$work/down.txt" || { cat "$work/down.txt"; echo "FAIL: a downgrade said updated"; exit 1; }
 
 # Homebrew has Tiles (ADR-178): install.sh runs brew upgrade tileshq/tap/tiles
