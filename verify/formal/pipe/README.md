@@ -74,11 +74,11 @@ Every safety variant breaks the property named for it on this model, in the boun
 | `room-keeps-old` | `CI_two.cfg` | `CardStays` | 11 | 23,644 | 7 s |
 | `enter-twice` | `Early.cfg` | `EntersOnce` | 10 | 22,120 | 10 s |
 | `no-uploads-of` | `Pipe.cfg` | `PlacedPicturesExist` | 6 | 1,000 | under 1 s |
-| `leave-keeps-kept` | `Pipe.cfg` | `PlacedPicturesExist` | 13 | 2,784,632 | 5 min 56 s |
+| `leave-keeps-kept` | `CI_ends.cfg` | `PlacedPicturesExist` | 16 | 72,769 | 21 s |
 | `handover-keeps-pictures` | `Pipe.cfg` | `GaveUpCleanly` | 7 | 2,132 | 1 s |
 | `suspend-keeps-pictures` | `Pipe.cfg` | `TerminalGivenBack` | 8 | 9,255 | 2 s |
 
-`stop-drops-reveal` also breaks it in `Pipe.cfg`'s bounds, in 8 min 30 s (3,822,126 distinct states). The four liveness variants have no verdict, as above; `check.sh mutants` lists them as unjudged and runs none of them.
+`stop-drops-reveal` also breaks it in `Pipe.cfg`'s bounds, in 8 min 30 s (3,822,126 distinct states), and `leave-keeps-kept` breaks `PlacedPicturesExist` there in 5 min 56 s (13-state trace, 2,784,632 distinct states): both run in `CI_ends.cfg`'s bounds, which have every end, so that `check.sh mutants` ends well inside its 10 minutes on a slower machine. The four liveness variants have no verdict, as above; `check.sh mutants` lists them as unjudged and runs none of them.
 
 ## What one step stands for
 

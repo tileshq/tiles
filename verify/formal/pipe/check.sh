@@ -85,7 +85,7 @@ up-shows-held Two.cfg invariant CardStays
 room-keeps-old CI_two.cfg invariant CardStays
 enter-twice Early.cfg action EntersOnce
 no-uploads-of Pipe.cfg invariant PlacedPicturesExist
-leave-keeps-kept Pipe.cfg invariant PlacedPicturesExist
+leave-keeps-kept CI_ends.cfg invariant PlacedPicturesExist
 handover-keeps-pictures Pipe.cfg invariant GaveUpCleanly
 suspend-keeps-pictures Pipe.cfg invariant TerminalGivenBack
 LIST
