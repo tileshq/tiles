@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use tiles_engine::color::Rgba;
 use tiles_engine::forms::RoleKind;
-use tiles_engine::hit::{hit_at, hit_map};
+use tiles_engine::hit::{Hit, hit_at, hit_map};
 use tiles_engine::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
 use tiles_engine::tokens::Palette;
 use tiles_engine::{Engine, Moment, Options, RenderError, Scene, Theme};
@@ -15469,6 +15469,67 @@ fn m25_no_part_of_a_label_line_covers_the_named_flow() {
     }
 }
 
+/// Checks that no grey flow's hover target lies on a named ribbon's drawn
+/// outline, and that a pointer there reports the named flow or nothing.
+fn assert_pointer_on_named_flow_reports_it(
+    ribbons: &[Ribbon<'_>],
+    hits: &[Hit],
+    grey_tips: &[&str],
+    named_tip: &str,
+    at: &str,
+) {
+    let named_paths: Vec<skia_safe::Path> = ribbons
+        .iter()
+        .filter(|r| ACCENT.contains(&r.3.emphasis))
+        .map(|r| {
+            let Shape::Path { ops } = &r.3.shape else {
+                unreachable!("a ribbon is a path")
+            };
+            let mut path = skia_safe::PathBuilder::new();
+            for op in ops {
+                match *op {
+                    PathOp::Move(x, y) => path.move_to((x, y)),
+                    PathOp::Line(x, y) => path.line_to((x, y)),
+                    PathOp::Cubic(a, b, c) => path.cubic_to(a, b, c),
+                    PathOp::Close => path.close(),
+                    PathOp::Arc { .. } => panic!("M25: a ribbon has no arc"),
+                };
+            }
+            path.detach()
+        })
+        .collect();
+    #[allow(clippy::cast_precision_loss)] // Test coordinates.
+    let on_named = |x: i32, y: i32| {
+        let centre = (x as f32 + 0.5, y as f32 + 0.5);
+        named_paths.iter().any(|p| p.contains(centre))
+    };
+    for grey in hits.iter().filter(|h| grey_tips.contains(&h.tip.as_str())) {
+        for y in grey.top..grey.bottom {
+            for x in grey.left..grey.right {
+                assert!(
+                    !on_named(x, y),
+                    "M25: the grey flow {:?} has no hover target on the named flow's ribbon ({at}, {x}, {y})",
+                    grey.tip
+                );
+            }
+        }
+    }
+    for path in &named_paths {
+        let b = path.bounds();
+        #[allow(clippy::cast_possible_truncation)] // Test coordinates.
+        for y in b.top.floor() as i32..b.bottom.ceil() as i32 {
+            for x in b.left.floor() as i32..b.right.ceil() as i32 {
+                if on_named(x, y) {
+                    assert!(
+                        hit_at(hits, x, y).is_none_or(|h| h.tip == named_tip),
+                        "M25: a pointer on the named flow reports it or nothing ({at}, {x}, {y})"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Checks a flow scene's named ribbon against every grey one it crosses:
 /// drawn over it, and answering hover on every pixel row of the crossing,
 /// while every grey flow still answers hover somewhere.
@@ -15497,7 +15558,7 @@ fn assert_named_flow_wins_crossings(s: &Scene, at: &str) {
         greys.len(),
         "M25: every grey flow has a hover target ({at})"
     );
-    for tip in grey_tips {
+    for &tip in &grey_tips {
         assert!(
             hits.iter().filter(|h| h.tip == tip).any(|h| {
                 let centre = (
@@ -15509,6 +15570,7 @@ fn assert_named_flow_wins_crossings(s: &Scene, at: &str) {
             "M25: the grey flow {tip:?} answers hover somewhere ({at})"
         );
     }
+    assert_pointer_on_named_flow_reports_it(&ribbons, &hits, &grey_tips, &named_tip, at);
     let mut crossings = 0;
     for named in ribbons.iter().filter(|r| ACCENT.contains(&r.3.emphasis)) {
         for grey in &greys {

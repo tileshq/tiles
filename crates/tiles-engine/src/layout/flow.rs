@@ -359,6 +359,20 @@ fn ribbon(x0: f32, x1: f32, y0: f32, y1: f32, h: f32) -> Vec<PathOp> {
     ]
 }
 
+/// The tallest run of `lo..hi` that no span in `blocked` covers.
+fn tallest_gap(lo: f32, hi: f32, mut blocked: Vec<(f32, f32)>) -> (f32, f32) {
+    blocked.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut best, mut from) = ((lo, lo), lo);
+    for (top, bottom) in blocked.into_iter().chain([(hi, hi)]) {
+        let to = top.min(hi);
+        if to - from > best.1 - best.0 {
+            best = (from, to);
+        }
+        from = from.max(bottom);
+    }
+    best
+}
+
 /// A placed ribbon, kept to test text against.
 struct Band {
     x0: f32,
@@ -395,6 +409,19 @@ impl Band {
             prev = p;
         }
         Some(self.y1)
+    }
+
+    /// The rows the ribbon covers between `left` and `right`, if it runs
+    /// there.
+    fn span(&self, left: f32, right: f32) -> Option<(f32, f32)> {
+        let (lo, hi) = (left.max(self.x0), right.min(self.x1));
+        if lo >= hi {
+            return None;
+        }
+        (0..=SAMPLES)
+            .filter_map(|i| self.top_at(lo + (hi - lo) * f(i) / f(SAMPLES)))
+            .map(|top| (top, top + self.h))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
     /// Whether the ribbon crosses `r`.
@@ -658,6 +685,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         .iter()
         .map(|(_, band)| reach(&target(band, 0.5)))
         .collect();
+    let clear = crate::hit::MIN_TARGET / 2.0 + 1.0;
     for (i, band) in named_links.iter().chain(&grey_links) {
         let l = &g.links[*i];
         let named = named_flow[*i];
@@ -666,12 +694,29 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         } else {
             (Emphasis::Track, c.pal.track)
         };
-        let Some(hit) = [0.5, 0.25, 0.75, 0.1, 0.9]
-            .into_iter()
-            .map(|t| target(band, t))
-            .find(|r| named || !named_hits.iter().any(|n| overlaps(&reach(r), n)))
-        else {
-            continue;
+        let hit = if named {
+            target(band, 0.5)
+        } else {
+            [0.5, 0.25, 0.75, 0.1, 0.9]
+                .into_iter()
+                .find_map(|t| {
+                    let r = target(band, t);
+                    let blocked = named_links
+                        .iter()
+                        .filter_map(|(_, nb)| nb.span(r.left, r.right))
+                        .chain(
+                            named_hits
+                                .iter()
+                                .filter(|n| n.left < r.right && r.left < n.right)
+                                .map(|n| (n.top, n.bottom)),
+                        )
+                        .map(|(top, bottom)| (top - clear, bottom + clear))
+                        .collect();
+                    let (top, bottom) = tallest_gap(r.top, r.bottom, blocked);
+                    (bottom - top >= r.height().min(crate::hit::MIN_TARGET))
+                        .then(|| Rect::from_ltrb(r.left, top, r.right, bottom))
+                })
+                .unwrap_or_else(|| target(band, 0.5))
         };
         let tip = c.tip(&l.rows, &count_nf(short, l.value));
         c.items.push(
