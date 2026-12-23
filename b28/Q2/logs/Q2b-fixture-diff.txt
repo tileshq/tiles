@@ -1,0 +1,787 @@
+===== short-B vs canonical original =====
+--- /Users/lume/b28/logs/tall-dashboard.canonical.json	2026-12-23 12:10:02
++++ /Users/lume/b28/logs/short-B.pretty.json	2026-12-23 12:10:02
+@@ -4,7 +4,7 @@
+       "tone" : "good"
+    },
+    "dashboard" : {
+-      "note" : "Fixture data: eight cards in four rows, taller than one screen",
++      "note" : "Fixture data: the tall page cut to its first two rows",
+       "title" : "Payments, Q2 2026, on a long page"
+    },
+    "data" : {
+@@ -206,317 +206,6 @@
+             "title" : "Active merchants passed 2,900",
+             "v" : 1
+          }
+-      ],
+-      [
+-         {
+-            "claim" : {
+-               "kind" : "compare",
+-               "tone" : "good"
+-            },
+-            "data" : {
+-               "rows" : [
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "Germany",
+-                     "revenue" : 310000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "Germany",
+-                     "revenue" : 334000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "Germany",
+-                     "revenue" : 362000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "Germany",
+-                     "revenue" : 391000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "Germany",
+-                     "revenue" : 428000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "Germany",
+-                     "revenue" : 466000
+-                  },
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "France",
+-                     "revenue" : 240000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "France",
+-                     "revenue" : 251000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "France",
+-                     "revenue" : 259000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "France",
+-                     "revenue" : 270000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "France",
+-                     "revenue" : 276000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "France",
+-                     "revenue" : 288000
+-                  },
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "Netherlands",
+-                     "revenue" : 180000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "Netherlands",
+-                     "revenue" : 186000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "Netherlands",
+-                     "revenue" : 197000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "Netherlands",
+-                     "revenue" : 205000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "Netherlands",
+-                     "revenue" : 214000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "Netherlands",
+-                     "revenue" : 229000
+-                  },
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "Spain",
+-                     "revenue" : 150000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "Spain",
+-                     "revenue" : 149000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "Spain",
+-                     "revenue" : 156000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "Spain",
+-                     "revenue" : 161000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "Spain",
+-                     "revenue" : 158000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "Spain",
+-                     "revenue" : 166000
+-                  },
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "Italy",
+-                     "revenue" : 120000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "Italy",
+-                     "revenue" : 128000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "Italy",
+-                     "revenue" : 131000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "Italy",
+-                     "revenue" : 137000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "Italy",
+-                     "revenue" : 142000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "Italy",
+-                     "revenue" : 147000
+-                  }
+-               ]
+-            },
+-            "fields" : {
+-               "series" : "region",
+-               "x" : "month",
+-               "y" : "revenue"
+-            },
+-            "form" : "multi-line",
+-            "highlight" : [
+-               "Germany"
+-            ],
+-            "title" : "Germany's revenue climbs fastest",
+-            "v" : 1
+-         }
+-      ],
+-      [
+-         {
+-            "claim" : {
+-               "kind" : "share",
+-               "tone" : "neutral"
+-            },
+-            "data" : {
+-               "rows" : [
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 5200,
+-                     "region" : "Germany"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 300,
+-                     "region" : "Germany"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 2900,
+-                     "region" : "Germany"
+-                  },
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 4800,
+-                     "region" : "France"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 400,
+-                     "region" : "France"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 3300,
+-                     "region" : "France"
+-                  },
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 3100,
+-                     "region" : "Netherlands"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 4900,
+-                     "region" : "Netherlands"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 1200,
+-                     "region" : "Netherlands"
+-                  },
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 5800,
+-                     "region" : "Spain"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 100,
+-                     "region" : "Spain"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 2700,
+-                     "region" : "Spain"
+-                  },
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 6100,
+-                     "region" : "Italy"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 100,
+-                     "region" : "Italy"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 2400,
+-                     "region" : "Italy"
+-                  }
+-               ]
+-            },
+-            "fields" : {
+-               "series" : "method",
+-               "x" : "region",
+-               "y" : "payments"
+-            },
+-            "form" : "stacked-bar",
+-            "highlight" : [
+-               "Card"
+-            ],
+-            "title" : "Card leads payments in four regions",
+-            "v" : 1
+-         },
+-         {
+-            "claim" : {
+-               "kind" : "rank",
+-               "tone" : "bad"
+-            },
+-            "data" : {
+-               "rows" : [
+-                  {
+-                     "refunds" : 210,
+-                     "region" : "Germany"
+-                  },
+-                  {
+-                     "refunds" : 180,
+-                     "region" : "France"
+-                  },
+-                  {
+-                     "refunds" : 95,
+-                     "region" : "Netherlands"
+-                  },
+-                  {
+-                     "refunds" : 320,
+-                     "region" : "Spain"
+-                  },
+-                  {
+-                     "refunds" : 140,
+-                     "region" : "Italy"
+-                  }
+-               ]
+-            },
+-            "fields" : {
+-               "x" : "region",
+-               "y" : "refunds"
+-            },
+-            "form" : "lollipop",
+-            "highlight" : [
+-               "Spain"
+-            ],
+-            "title" : "Spain refunds the most orders",
+-            "v" : 1
+-         }
+       ]
+    ],
+    "title" : "Germany leads revenue by region",
+===== short-A vs canonical original =====
+--- /Users/lume/b28/logs/tall-dashboard.canonical.json	2026-12-23 12:10:02
++++ /Users/lume/b28/logs/short-A.pretty.json	2026-12-23 12:10:02
+@@ -4,7 +4,7 @@
+       "tone" : "good"
+    },
+    "dashboard" : {
+-      "note" : "Fixture data: eight cards in four rows, taller than one screen",
++      "note" : "Fixture data: the tall page cut to its first row",
+       "title" : "Payments, Q2 2026, on a long page"
+    },
+    "data" : {
+@@ -80,444 +80,6 @@
+          "title" : "Germany places the most orders",
+          "v" : 1
+       }
+-   ],
+-   "rows" : [
+-      [
+-         {
+-            "claim" : {
+-               "kind" : "trend",
+-               "tone" : "good"
+-            },
+-            "data" : {
+-               "rows" : [
+-                  {
+-                     "quarter" : "Q1 25",
+-                     "revenue" : 880000
+-                  },
+-                  {
+-                     "quarter" : "Q2 25",
+-                     "revenue" : 940000
+-                  },
+-                  {
+-                     "quarter" : "Q3 25",
+-                     "revenue" : 1010000
+-                  },
+-                  {
+-                     "quarter" : "Q4 25",
+-                     "revenue" : 1090000
+-                  },
+-                  {
+-                     "quarter" : "Q1 26",
+-                     "revenue" : 1180000
+-                  },
+-                  {
+-                     "quarter" : "Q2 26",
+-                     "revenue" : 1296000
+-                  }
+-               ]
+-            },
+-            "fields" : {
+-               "x" : "quarter",
+-               "y" : "revenue"
+-            },
+-            "form" : "big-number",
+-            "title" : "Revenue reached €1.30M in Q2",
+-            "v" : 1
+-         },
+-         {
+-            "claim" : {
+-               "kind" : "trend",
+-               "tone" : "good"
+-            },
+-            "data" : {
+-               "rows" : [
+-                  {
+-                     "orders" : 12100,
+-                     "quarter" : "Q1 25"
+-                  },
+-                  {
+-                     "orders" : 13050,
+-                     "quarter" : "Q2 25"
+-                  },
+-                  {
+-                     "orders" : 14200,
+-                     "quarter" : "Q3 25"
+-                  },
+-                  {
+-                     "orders" : 15400,
+-                     "quarter" : "Q4 25"
+-                  },
+-                  {
+-                     "orders" : 16900,
+-                     "quarter" : "Q1 26"
+-                  },
+-                  {
+-                     "orders" : 18400,
+-                     "quarter" : "Q2 26"
+-                  }
+-               ]
+-            },
+-            "fields" : {
+-               "x" : "quarter",
+-               "y" : "orders"
+-            },
+-            "form" : "big-number",
+-            "title" : "Orders grew to 18,400",
+-            "v" : 1
+-         },
+-         {
+-            "claim" : {
+-               "kind" : "trend",
+-               "tone" : "good"
+-            },
+-            "data" : {
+-               "rows" : [
+-                  {
+-                     "merchants" : 2210,
+-                     "quarter" : "Q1 25"
+-                  },
+-                  {
+-                     "merchants" : 2340,
+-                     "quarter" : "Q2 25"
+-                  },
+-                  {
+-                     "merchants" : 2480,
+-                     "quarter" : "Q3 25"
+-                  },
+-                  {
+-                     "merchants" : 2610,
+-                     "quarter" : "Q4 25"
+-                  },
+-                  {
+-                     "merchants" : 2750,
+-                     "quarter" : "Q1 26"
+-                  },
+-                  {
+-                     "merchants" : 2905,
+-                     "quarter" : "Q2 26"
+-                  }
+-               ]
+-            },
+-            "fields" : {
+-               "x" : "quarter",
+-               "y" : "merchants"
+-            },
+-            "form" : "big-number",
+-            "title" : "Active merchants passed 2,900",
+-            "v" : 1
+-         }
+-      ],
+-      [
+-         {
+-            "claim" : {
+-               "kind" : "compare",
+-               "tone" : "good"
+-            },
+-            "data" : {
+-               "rows" : [
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "Germany",
+-                     "revenue" : 310000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "Germany",
+-                     "revenue" : 334000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "Germany",
+-                     "revenue" : 362000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "Germany",
+-                     "revenue" : 391000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "Germany",
+-                     "revenue" : 428000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "Germany",
+-                     "revenue" : 466000
+-                  },
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "France",
+-                     "revenue" : 240000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "France",
+-                     "revenue" : 251000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "France",
+-                     "revenue" : 259000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "France",
+-                     "revenue" : 270000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "France",
+-                     "revenue" : 276000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "France",
+-                     "revenue" : 288000
+-                  },
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "Netherlands",
+-                     "revenue" : 180000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "Netherlands",
+-                     "revenue" : 186000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "Netherlands",
+-                     "revenue" : 197000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "Netherlands",
+-                     "revenue" : 205000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "Netherlands",
+-                     "revenue" : 214000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "Netherlands",
+-                     "revenue" : 229000
+-                  },
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "Spain",
+-                     "revenue" : 150000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "Spain",
+-                     "revenue" : 149000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "Spain",
+-                     "revenue" : 156000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "Spain",
+-                     "revenue" : 161000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "Spain",
+-                     "revenue" : 158000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "Spain",
+-                     "revenue" : 166000
+-                  },
+-                  {
+-                     "month" : "Jan",
+-                     "region" : "Italy",
+-                     "revenue" : 120000
+-                  },
+-                  {
+-                     "month" : "Feb",
+-                     "region" : "Italy",
+-                     "revenue" : 128000
+-                  },
+-                  {
+-                     "month" : "Mar",
+-                     "region" : "Italy",
+-                     "revenue" : 131000
+-                  },
+-                  {
+-                     "month" : "Apr",
+-                     "region" : "Italy",
+-                     "revenue" : 137000
+-                  },
+-                  {
+-                     "month" : "May",
+-                     "region" : "Italy",
+-                     "revenue" : 142000
+-                  },
+-                  {
+-                     "month" : "Jun",
+-                     "region" : "Italy",
+-                     "revenue" : 147000
+-                  }
+-               ]
+-            },
+-            "fields" : {
+-               "series" : "region",
+-               "x" : "month",
+-               "y" : "revenue"
+-            },
+-            "form" : "multi-line",
+-            "highlight" : [
+-               "Germany"
+-            ],
+-            "title" : "Germany's revenue climbs fastest",
+-            "v" : 1
+-         }
+-      ],
+-      [
+-         {
+-            "claim" : {
+-               "kind" : "share",
+-               "tone" : "neutral"
+-            },
+-            "data" : {
+-               "rows" : [
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 5200,
+-                     "region" : "Germany"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 300,
+-                     "region" : "Germany"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 2900,
+-                     "region" : "Germany"
+-                  },
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 4800,
+-                     "region" : "France"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 400,
+-                     "region" : "France"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 3300,
+-                     "region" : "France"
+-                  },
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 3100,
+-                     "region" : "Netherlands"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 4900,
+-                     "region" : "Netherlands"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 1200,
+-                     "region" : "Netherlands"
+-                  },
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 5800,
+-                     "region" : "Spain"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 100,
+-                     "region" : "Spain"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 2700,
+-                     "region" : "Spain"
+-                  },
+-                  {
+-                     "method" : "Card",
+-                     "payments" : 6100,
+-                     "region" : "Italy"
+-                  },
+-                  {
+-                     "method" : "iDEAL",
+-                     "payments" : 100,
+-                     "region" : "Italy"
+-                  },
+-                  {
+-                     "method" : "PayPal",
+-                     "payments" : 2400,
+-                     "region" : "Italy"
+-                  }
+-               ]
+-            },
+-            "fields" : {
+-               "series" : "method",
+-               "x" : "region",
+-               "y" : "payments"
+-            },
+-            "form" : "stacked-bar",
+-            "highlight" : [
+-               "Card"
+-            ],
+-            "title" : "Card leads payments in four regions",
+-            "v" : 1
+-         },
+-         {
+-            "claim" : {
+-               "kind" : "rank",
+-               "tone" : "bad"
+-            },
+-            "data" : {
+-               "rows" : [
+-                  {
+-                     "refunds" : 210,
+-                     "region" : "Germany"
+-                  },
+-                  {
+-                     "refunds" : 180,
+-                     "region" : "France"
+-                  },
+-                  {
+-                     "refunds" : 95,
+-                     "region" : "Netherlands"
+-                  },
+-                  {
+-                     "refunds" : 320,
+-                     "region" : "Spain"
+-                  },
+-                  {
+-                     "refunds" : 140,
+-                     "region" : "Italy"
+-                  }
+-               ]
+-            },
+-            "fields" : {
+-               "x" : "region",
+-               "y" : "refunds"
+-            },
+-            "form" : "lollipop",
+-            "highlight" : [
+-               "Spain"
+-            ],
+-            "title" : "Spain refunds the most orders",
+-            "v" : 1
+-         }
+-      ]
+    ],
+    "title" : "Germany leads revenue by region",
+    "v" : 1

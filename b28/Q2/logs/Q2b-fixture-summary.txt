@@ -1,0 +1,17 @@
+original keys: claim,dashboard,data,fields,form,highlight,row,rows,title,v
+short-B keys: claim,dashboard,data,fields,form,highlight,row,rows,title,v
+short-A keys: claim,dashboard,data,fields,form,highlight,row,title,v
+original rows groups: 3 cards in groups: 3,1,2
+short-B rows groups: 1 cards in groups: 3
+short-A has rows key: no
+original note: Fixture data: eight cards in four rows, taller than one screen
+short-B note: Fixture data: the tall page cut to its first two rows
+short-A note: Fixture data: the tall page cut to its first row
+original title: Payments, Q2 2026, on a long page
+short-B title: Payments, Q2 2026, on a long page
+short-A title: Payments, Q2 2026, on a long page
+top-level form/title same B: yes
+top-level form/title same A: yes
+row array same B: yes
+row array same A: yes
+first rows group same B: yes

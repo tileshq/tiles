@@ -1,0 +1,23 @@
+window rect 0 30 1280 698
+last begin after resize:
+4352.698 begin update=4 kind=resize
+last resize update=4
+kind=scroll lines after resize update 4, before checks: 0
+still 1 wheel-down-1 px_vs_back=0 kind=scroll_after_resize=0
+  last trace: 7196.281 read bytes=14 reports=1 8089.663 rss kb=24960 8089.706 cpu ms=50.0 
+still 2 wheel-down-2 px_vs_back=0 kind=scroll_after_resize=0
+  last trace: 8262.725 read bytes=28 reports=2 9097.809 rss kb=24960 9097.848 cpu ms=50.0 
+still 3 wheel-down-3 px_vs_back=0 kind=scroll_after_resize=0
+  last trace: 9346.718 read bytes=14 reports=1 10102.326 rss kb=24960 10102.368 cpu ms=50.0 
+still 4 Down px_vs_back=0 kind=scroll_after_resize=0
+  last trace: 10463.586 read bytes=3 reports=0 11110.763 rss kb=24960 11110.808 cpu ms=50.0 
+still 5 PageDown px_vs_back=0 kind=scroll_after_resize=0
+  last trace: 11548.405 read bytes=4 reports=0 12117.430 rss kb=24960 12117.468 cpu ms=50.0 
+still 6 End px_vs_back=0 kind=scroll_after_resize=0
+  last trace: 12599.225 read bytes=3 reports=0 13125.655 rss kb=24960 13125.696 cpu ms=50.0 
+still 7 wheel-up px_vs_back=0 kind=scroll_after_resize=0
+  last trace: 13596.337 read bytes=28 reports=2 14133.057 rss kb=24960 14133.104 cpu ms=50.0 
+still 8 Up px_vs_back=0 kind=scroll_after_resize=0
+  last trace: 14748.137 read bytes=3 reports=0 15140.481 rss kb=24960 15140.525 cpu ms=50.0 
+still 9 Home px_vs_back=0 kind=scroll_after_resize=0
+  last trace: 15797.992 read bytes=3 reports=0 16149.972 rss kb=24960 16150.012 cpu ms=50.0 

@@ -1,0 +1,169 @@
+Q2 PR 190 pane scroll, step 10 second half: a window taller than the whole page
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: 37.5% at launch (2026-12-23 19:50 UTC); not re-readable on this VM
+
+Heads (ls-remote at Q2 end):
+  main ba0acd636f14f78918ac9fe75d9213593e046e3e
+  PR 190 fa4cb1dda5ac3cf536d0f0ca3f74952f931f85d8 (unchanged)
+Built sha fa4cb1dda5ac3cf536d0f0ca3f74952f931f85d8 --profile pane, wall 55.4 s, exit 0
+Binary tiles-fa4cb1dd-pane
+--version: tiles 0.0.0
+
+Token check: pushed empty scratch/grok-b28-token-check, then deleted it.
+Did not delete scratch/grok-b26-* or scratch/grok-b27-*.
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b28/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Ghostty:
+  Ghostty 1.4.0
+  Sparkle defaults read back at Q2:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+  Gatekeeper approval from the doctor step is still in place; Q2 opened Ghostty with no Gatekeeper dialog
+
+Doctor (from the earlier doctor step, same binary):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+
+Q2 pre-job check:
+  prompts_now at 20:07:12Z: no dialog (Finder frontmost; Control Center, menubar, Notification Center, Dock only)
+  still Q2-start: desktop, no dialog or sheet
+  banner: Dock Tile Extension Added / Ghostty added 1 Dock tile extension. Not a dialog; not clicked.
+  no Automation prompt, no password prompt, no Keychain prompt, no anyrun-guest-agent-launcher prompt
+
+Q2a, real fixture tall-dashboard.json, asked --window-width=160 --window-height=39:
+  given tput cols lines: 159 39
+  screen rect 0,30 1280x699
+  env.txt TILES_*:
+    TILES_UPDATE_CHECK=off
+    TILES_CACHE_DIR=/Users/lume/b28/ws/Q2a/cache
+    TILES_SCALE=1
+  trace start: 25.699 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  first frame drew card=0 through card=8 (heading plus eight cards)
+  still Q2a-first: heading on row 1; five cards whole; line chart cut at the bottom; status on the last row
+  page count from Home, Down until no kind=scroll:
+    Down 43 added no kind=scroll
+    M=42 lines=39 page_rows=80
+  the page is 80 rows at 159 columns, taller than the window's 38
+  typed q; still Q2a-quit; Ghostty window closed
+  Q2a did not fit, so Q2 went to Q2b
+
+Q2b cut fixtures, perl JSON::PP, as specified:
+  short-B: heading, bar and column row, and the three scorecards (5 cards)
+  short-A: heading and the bar and column row (2 cards)
+  both files pushed
+  structural summary:
+    original rows groups: 3, cards in groups 3,1,2
+    short-B rows groups: 1, cards in groups 3
+    short-A has no rows key
+    top-level form/title same on B and A
+    row array same on B and A
+    first rows group same on B
+    note changed as the perl recipe writes it:
+      original: Fixture data: eight cards in four rows, taller than one screen
+      short-B: Fixture data: the tall page cut to its first two rows
+      short-A: Fixture data: the tall page cut to its first row
+  Firstmate condition: the cut differs from the real fixture by dropped rows, plus the note text the recipe sets. Full unified diff against a canonical re-encode of the original is in logs/Q2b-fixture-diff.txt
+  short-A was written and is pushed; it was not run, because short-B fitted 39 rows and scrolled at 20
+
+Q2b short-B, asked --window-width=160 --window-height=39:
+  given tput cols lines: 159 39
+  first open screen rect 0,30 1280x699
+  env.txt TILES_*:
+    TILES_UPDATE_CHECK=off
+    TILES_CACHE_DIR=/Users/lume/b28/ws/Q2b/cache
+    TILES_SCALE=1
+  trace start: 17.478 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  first frame: draw update=1 kind=first card=0 through card=5 (heading plus 5). Not VOID.
+  still Q2b-first: heading, note "Fixture data: the tall page cut to its first two rows", three scorecards, bar and column cards whole, status on the last row
+  page count:
+    Down 1 added no kind=scroll
+    M=0 lines=39 page_rows=38
+  page fits 39 rows
+  resize to 20 rows: ask height 376, keep width 1280; given 1280x376, rect 0,30 1280x376
+  still Q2b-20: heading still on row 1; lower cards cut by the shorter window
+  End at 20 rows added a kind=scroll update:
+    3574.698 begin update=3 kind=scroll
+    3574.759 write update=3 kind=scroll bytes=275 cards=0
+  short-B scrolls at 20 rows, so short-B is the fixture used
+  still Q2b-small-end: at End the bar and column cards sit with their feet above the status line; titles cut at the top
+  resize back to largest: ask 39 rows, height 699, width 1280; given 1280x698, rect 0,30 1280x698
+  trace resize back:
+    4352.698 begin update=4 kind=resize
+    4353.937 draw update=4 kind=resize card=0
+    ...
+    4357.475 draw update=4 kind=resize card=5
+    4358.294 write update=4 kind=resize bytes=126121 cards=6
+  no kind=scroll write on the resize back
+
+Checks after the resize back, still Q2b-back: PASS
+  heading "Payments, Q2 2026, on a long page" on row 1 (OCR y 74)
+  every card whole: three scorecards, bar card through Italy, column card through the Italy label
+  last card feet above the status line (Italy OCR y 572 and 620)
+  status line on the last row (OCR y 694): tiles pane • short-B.json
+  pointer placed on the revenue card at 220,220 before Q2b-back, so later stills share that cursor position
+  then 0.5 s apart: three CGEvent wheel down, Down, Page Down, End, wheel up, Up, Home
+  stills Q2b-still-1 through Q2b-still-9
+  window 0,30 1280x698, each still vs Q2b-back: 0 px changed
+    still 1 wheel-down-1 px=0
+    still 2 wheel-down-2 px=0
+    still 3 wheel-down-3 px=0
+    still 4 Down px=0
+    still 5 PageDown px=0
+    still 6 End px=0
+    still 7 wheel-up px=0
+    still 8 Up px=0
+    still 9 Home px=0
+  trace after resize update 4: only read lines (wheel reports and key reads). No kind=scroll line after the resize.
+  Firstmate condition: the trace shows the same resize path as the real page would: resize write, clamp to the top, no kind=scroll write, and later keys and wheels write no kind=scroll
+
+NOTE: a first Q2b pass used the same path and also wrote no kind=scroll after the resize. Its Q2b-back was taken before the pointer moved onto the card, so later stills differed by 16 px at the title edge. The official stills are the re-run, with the pointer placed before Q2b-back, and those compares are 0 px.
+
+Quit, still Q2b-quit: typed q; pane exited; Ghostty window closed
+
+pane-trace.py Q2a:
+Terminal: Ghostty-1x-Q2a; cell 8x17, scale 1, pixel mouse yes
+
+| Measure | Value | Go, Apple Silicon laptop | Go, 2017 Mac | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | not measured | 16 ms or less | 33 ms or less | 0 hover updates |
+| Bytes per hover update | not measured | 64 KB or less | 64 KB or less | largest of 0; p95 not measured KB |
+| One card redrawn after a click, p95 | not measured | 16 ms or less | 50 ms or less | 0 cards over 0 clicks; whole click p95 not measured ms |
+| Eight-card dashboard redrawn | 23.0 ms | 50 ms or less | 150 ms or less | slowest of the first frame from its begin (no resize in the trace) |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | 0.2 ms | 33 ms or less | recorded | 43 scroll steps |
+| Start to first full frame | 48.9 ms | 200 ms or less | 200 ms or less | process start to the first frame written |
+| Resident memory, steady | 27.1 MB | 100 MB or less | 100 MB or less | median of 28 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | 0.09 % | under 1% | under 1% | 11 idle seconds, sampler included |
+
+pane-trace.py Q2b:
+Terminal: Ghostty-1x-Q2b; cell 8x17, scale 1, pixel mouse yes
+
+| Measure | Value | Go, Apple Silicon laptop | Go, 2017 Mac | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | not measured | 16 ms or less | 33 ms or less | 0 hover updates |
+| Bytes per hover update | not measured | 64 KB or less | 64 KB or less | largest of 0; p95 not measured KB |
+| One card redrawn after a click, p95 | not measured | 16 ms or less | 50 ms or less | 0 cards over 0 clicks; whole click p95 not measured ms |
+| Eight-card dashboard redrawn | not measured | 50 ms or less | 150 ms or less | slowest of the first frame from its begin (no resize in the trace) |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | 0.2 ms | 33 ms or less | recorded | 1 scroll steps |
+| Start to first full frame | 25.9 ms | 200 ms or less | 200 ms or less | process start to the first frame written |
+| Resident memory, steady | 24.4 MB | 100 MB or less | 100 MB or less | median of 26 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | 0.15 % | under 1% | under 1% | 13 idle seconds, sampler included |
+
+Q2b pane-trace marks eight-card redraw as not measured because short-B draws 6 cards, not 8. The resize writes are in the trace above.
+
+VERDICT: PASS on Q2b (cut fixture short-B)
+  Q2a real fixture did not fit: 80 rows at 159 columns, taller than 38
+  Q2b short-B fitted 39 rows (M=0, page_rows=38) and scrolled at 20 rows
+  after End at 20 and resize back to 39, heading on row 1, every card whole, Checks stills 0 px, no kind=scroll after the resize
+  a Q2b PASS covers the code path, not the 94-row fixture itself
+  Q2 is reachable on this display
+
+job wall: start epoch 1798056432; Q2b quit about 1798056762; about 330 s including the Checks re-run and logging

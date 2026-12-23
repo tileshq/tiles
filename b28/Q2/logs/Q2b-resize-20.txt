@@ -1,0 +1,3 @@
+resize ask rows=20 height=376 keep_width=1280 chrome=36 cell_h=17
+1280x376 asked=1280x376
+End at 20 rows: kind=scroll lines 0 -> 2

@@ -1,0 +1,2 @@
+resize ask rows=39 height=699 keep_width=1280 chrome=36 cell_h=17
+1280x698 asked=1280x699
