@@ -1,0 +1,2 @@
+id=3758fe stdout_cols_rows=52 x 22 geom_rows=22 block_lines=22
+22

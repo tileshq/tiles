@@ -1,0 +1,12 @@
+== A1-main-last-size.txt ==
+window 39x100 cell 8x17 card 60x22
+== A1-main-mid-size.txt ==
+window 39x100 cell 8x17 card 60x22
+== A1-main-top-size.txt ==
+window 38x100 cell 8x17 card 60x22
+== A1-pr-last-size.txt ==
+window 39x100 cell 8x17 card 60x22
+== A1-pr-mid-size.txt ==
+window 39x100 cell 8x17 card 60x22
+== A1-pr-top-size.txt ==
+window 39x100 cell 8x17 card 60x22

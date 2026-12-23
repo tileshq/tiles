@@ -1,0 +1,1 @@
+window 39x100 cell 8x17 card 60x22

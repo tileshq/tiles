@@ -1,0 +1,23 @@
+STEP 0
+plain build
+G=/Users/lume
+lib commit f2e2261840be117be684fb762922d3cb40f576db
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1  /Users/lume/b25/lib/lib.sh
+token check: scratch/grok-b25-token-check pushed and deleted
+Grok weekly %: not readable from VM
+ls-remote:
+c3df54f7b3834e18ae1b9692c41e7ce8e3fe6d39	refs/heads/main
+abd973beb4c35848acaadded36e60e9fe2df7cde	refs/pull/203/head
+pinned main e518a8504c5e1bc9c4440e4876816825bc2fef30 (ls-remote main is c3df54f7b3834e18ae1b9692c41e7ce8e3fe6d39; heads moved; built pinned SHA)
+pinned pr abd973beb4c35848acaadded36e60e9fe2df7cde
+Ghostty 1.4.0
+iTerm2 3.7.10
+Warp 0.2026.12.16.08.18.00
+WezTerm present? NO
+Sparkle SUEnableAutomaticChecks=0
+Sparkle SUAutomaticallyDownloadUpdates=0
+Sparkle SUHasLaunchedBefore=1
+build tiles-e518a850 wall 73.7 s
+build tiles-abd973be wall 36.5 s
+tiles 0.0.0
+tiles 0.0.0

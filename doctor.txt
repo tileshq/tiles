@@ -1,0 +1,24 @@
+== A1-main-last-doctor.txt ==
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+== A1-main-mid-doctor.txt ==
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+== A1-main-top-doctor.txt ==
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+== A1-pr-last-doctor.txt ==
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+== A1-pr-mid-doctor.txt ==
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+== A1-pr-top-doctor.txt ==
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE

@@ -1,0 +1,291 @@
+JOB A1 start Wed Dec 23 09:44:26 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: not readable from VM
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Ghostty Sparkle SUEnableAutomaticChecks=0
+Ghostty Sparkle SUAutomaticallyDownloadUpdates=0
+Ghostty Sparkle SUHasLaunchedBefore=1
+Ghostty version 1.4.0
+TILES_SCALE=1 required
+prompts_now at 17:44:26Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+still A1-start -> /Users/lume/b25/jobs/A1/stills/A1-start.png (plain build)
+/Users/lume/b25/A1-main-top.sh
+=== A1-main-top ===
+prompts_now at 17:44:27Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+started pid 7027
+size: window 38x100 cell 8x17 card 60x22
+n: N=n/a
+doctor terminal/route/cell/scale from /Users/lume/b25/ws/A1-main/doctor.txt:
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+doctor scale line:   scale: 1 device px a CSS px, from TILES_SCALE
+after_block seen after 0s
+prompts_now at 17:44:34Z
+frontmost: 7027	ghostty	com.mitchellh.ghostty
+dlg:
+windows layer0/dialogs:
+7027	Ghostty	layer=0	["Width": 804, "Height": 698, "Y": 30, "X": 0]	58	/Users/lume/b25/A1-main-top.sh
+still A1-main-top window 58 pid 7027 (plain build)
+geomline ['7027\tGhostty\tlayer=0\t["Height": 698, "Width": 804, "Y": 30, "X": 0]\t58\t/Users/lume/b25/A1-main-top.sh']
+window geom ["Width": 804, "Y": 30, "Height": 698, "X": 0]
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still A1-main-top-exit window 58 pid 7027 (plain build)
+typed.txt od -c A1-main-top:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-main-top:
+tiles session 18e854031ad90ab8 on the kitty-placeholders route, 38 rows by 100 columns
+     12.2 a36bc1 whole: rows 1 to 22 from screen row 1
+     12.2 a36bc1 drawn in its block at row 1
+     12.2 a36bc1 sent settled, 29678 bytes
+trace placement lines A1-main-top:
+tiles session 18e854031ad90ab8 on the kitty-placeholders route, 38 rows by 100 columns
+     12.2 a36bc1 whole: rows 1 to 22 from screen row 1
+     12.2 a36bc1 drawn in its block at row 1
+session line: tiles session 18e854031ad90ab8 on the kitty-placeholders route, 38 rows by 100 columns
+drawn row:      12.2 a36bc1 drawn in its block at row 1
+wait_after exit 0
+stopping pid 7027
+pid 7027 stopped
+/Users/lume/b25/A1-main-mid.sh
+=== A1-main-mid ===
+prompts_now at 17:44:39Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+started pid 7262
+size: window 38x100 cell 8x17 card 60x22
+n: 
+doctor terminal/route/cell/scale from /Users/lume/b25/ws/A1-main/doctor.txt:
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+doctor scale line:   scale: 1 device px a CSS px, from TILES_SCALE
+after_block seen after 0s
+prompts_now at 17:44:42Z
+frontmost: 7262	ghostty	com.mitchellh.ghostty
+dlg:
+windows layer0/dialogs:
+7262	Ghostty	layer=0	["Y": 30, "X": 0, "Height": 699, "Width": 804]	68	/Users/lume/b25/A1-main-mid.sh
+still A1-main-mid window 68 pid 7262 (plain build)
+geomline ['7262\tGhostty\tlayer=0\t["Height": 699, "X": 0, "Y": 30, "Width": 804]\t68\t/Users/lume/b25/A1-main-mid.sh']
+window geom ["X": 0, "Height": 699, "Width": 804, "Y": 30]
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still A1-main-mid-exit window 68 pid 7262 (plain build)
+typed.txt od -c A1-main-mid:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-main-mid:
+tiles session 18ef66053647b518 on the kitty-placeholders route, 39 rows by 100 columns
+     12.5 94809c whole: rows 1 to 22 from screen row 1
+     12.5 94809c drawn in its block at row 1
+     12.5 94809c sent settled, 29677 bytes
+trace placement lines A1-main-mid:
+tiles session 18ef66053647b518 on the kitty-placeholders route, 39 rows by 100 columns
+     12.5 94809c whole: rows 1 to 22 from screen row 1
+     12.5 94809c drawn in its block at row 1
+session line: tiles session 18ef66053647b518 on the kitty-placeholders route, 39 rows by 100 columns
+drawn row:      12.5 94809c drawn in its block at row 1
+wait_after exit 0
+stopping pid 7262
+pid 7262 stopped
+/Users/lume/b25/A1-main-last.sh
+=== A1-main-last ===
+prompts_now at 17:44:47Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+started pid 7473
+size: window 39x100 cell 8x17 card 60x22
+n: 
+doctor terminal/route/cell/scale from /Users/lume/b25/ws/A1-main/doctor.txt:
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+doctor scale line:   scale: 1 device px a CSS px, from TILES_SCALE
+after_block seen after 0s
+prompts_now at 17:44:50Z
+frontmost: 7473	ghostty	com.mitchellh.ghostty
+dlg:
+windows layer0/dialogs:
+7473	Ghostty	layer=0	["Height": 699, "X": 0, "Width": 804, "Y": 30]	78	/Users/lume/b25/A1-main-last.sh
+still A1-main-last window 78 pid 7473 (plain build)
+geomline ['7473\tGhostty\tlayer=0\t["X": 0, "Width": 804, "Y": 30, "Height": 699]\t78\t/Users/lume/b25/A1-main-last.sh']
+window geom ["Height": 699, "Y": 30, "Width": 804, "X": 0]
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still A1-main-last-exit window 78 pid 7473 (plain build)
+typed.txt od -c A1-main-last:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-main-last:
+tiles session 18ee920718699c58 on the kitty-placeholders route, 39 rows by 100 columns
+      8.3 de2a18 whole: rows 1 to 22 from screen row 1
+      8.3 de2a18 drawn in its block at row 1
+      8.3 de2a18 sent settled, 29676 bytes
+trace placement lines A1-main-last:
+tiles session 18ee920718699c58 on the kitty-placeholders route, 39 rows by 100 columns
+      8.3 de2a18 whole: rows 1 to 22 from screen row 1
+      8.3 de2a18 drawn in its block at row 1
+session line: tiles session 18ee920718699c58 on the kitty-placeholders route, 39 rows by 100 columns
+drawn row:       8.3 de2a18 drawn in its block at row 1
+wait_after exit 0
+stopping pid 7473
+pid 7473 stopped
+/Users/lume/b25/A1-pr-top.sh
+=== A1-pr-top ===
+prompts_now at 17:44:55Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+started pid 7655
+size: window 39x100 cell 8x17 card 60x22
+n: N=n/a
+doctor terminal/route/cell/scale from /Users/lume/b25/ws/A1-pr/doctor.txt:
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+doctor scale line:   scale: 1 device px a CSS px, from TILES_SCALE
+after_block seen after 0s
+prompts_now at 17:44:59Z
+frontmost: 7655	ghostty	com.mitchellh.ghostty
+dlg:
+windows layer0/dialogs:
+7655	Ghostty	layer=0	["Height": 699, "X": 0, "Y": 30, "Width": 804]	88	/Users/lume/b25/A1-pr-top.sh
+still A1-pr-top window 88 pid 7655 (plain build)
+geomline ['7655\tGhostty\tlayer=0\t["X": 0, "Y": 30, "Width": 804, "Height": 699]\t88\t/Users/lume/b25/A1-pr-top.sh']
+window geom ["Height": 699, "X": 0, "Y": 30, "Width": 804]
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still A1-pr-top-exit window 88 pid 7655 (plain build)
+typed.txt od -c A1-pr-top:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-pr-top:
+tiles session 18edff0903587580 on the kitty-placeholders route, 39 rows by 100 columns
+      8.2 3758fe whole: rows 1 to 22 from screen row 2
+      8.2 3758fe drawn in its block at row 2
+      8.2 3758fe sent settled, 29678 bytes
+trace placement lines A1-pr-top:
+tiles session 18edff0903587580 on the kitty-placeholders route, 39 rows by 100 columns
+      8.2 3758fe whole: rows 1 to 22 from screen row 2
+      8.2 3758fe drawn in its block at row 2
+session line: tiles session 18edff0903587580 on the kitty-placeholders route, 39 rows by 100 columns
+drawn row:       8.2 3758fe drawn in its block at row 2
+wait_after exit 0
+stopping pid 7655
+pid 7655 stopped
+/Users/lume/b25/A1-pr-mid.sh
+=== A1-pr-mid ===
+prompts_now at 17:45:04Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+started pid 7833
+size: window 39x100 cell 8x17 card 60x22
+n: 
+doctor terminal/route/cell/scale from /Users/lume/b25/ws/A1-pr/doctor.txt:
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+doctor scale line:   scale: 1 device px a CSS px, from TILES_SCALE
+after_block seen after 0s
+prompts_now at 17:45:07Z
+frontmost: 7833	ghostty	com.mitchellh.ghostty
+dlg:
+windows layer0/dialogs:
+7833	Ghostty	layer=0	["X": 0, "Y": 30, "Width": 804, "Height": 699]	98	/Users/lume/b25/A1-pr-mid.sh
+still A1-pr-mid window 98 pid 7833 (plain build)
+geomline ['7833\tGhostty\tlayer=0\t["Width": 804, "Y": 30, "Height": 699, "X": 0]\t98\t/Users/lume/b25/A1-pr-mid.sh']
+window geom ["Height": 699, "Y": 30, "Width": 804, "X": 0]
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still A1-pr-mid-exit window 98 pid 7833 (plain build)
+typed.txt od -c A1-pr-mid:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-pr-mid:
+tiles session 18ed3f0b1afda848 on the kitty-placeholders route, 39 rows by 100 columns
+     14.8 14068c whole: rows 1 to 22 from screen row 15
+     14.8 14068c drawn in its block at row 15
+     14.8 14068c sent settled, 29677 bytes
+   3039.6 rows 35 to 36 written back from column 0 over 52 columns
+trace placement lines A1-pr-mid:
+tiles session 18ed3f0b1afda848 on the kitty-placeholders route, 39 rows by 100 columns
+     14.8 14068c whole: rows 1 to 22 from screen row 15
+     14.8 14068c drawn in its block at row 15
+session line: tiles session 18ed3f0b1afda848 on the kitty-placeholders route, 39 rows by 100 columns
+drawn row:      14.8 14068c drawn in its block at row 15
+wait_after exit 0
+stopping pid 7833
+pid 7833 stopped
+/Users/lume/b25/A1-pr-last.sh
+=== A1-pr-last ===
+prompts_now at 17:45:12Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+started pid 8042
+size: window 39x100 cell 8x17 card 60x22
+n: 
+doctor terminal/route/cell/scale from /Users/lume/b25/ws/A1-pr/doctor.txt:
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+doctor scale line:   scale: 1 device px a CSS px, from TILES_SCALE
+after_block seen after 0s
+prompts_now at 17:45:15Z
+frontmost: 8042	ghostty	com.mitchellh.ghostty
+dlg:
+windows layer0/dialogs:
+8042	Ghostty	layer=0	["Y": 30, "X": 0, "Width": 804, "Height": 699]	108	/Users/lume/b25/A1-pr-last.sh
+still A1-pr-last window 108 pid 8042 (plain build)
+geomline ['8042\tGhostty\tlayer=0\t["Y": 30, "Width": 804, "X": 0, "Height": 699]\t108\t/Users/lume/b25/A1-pr-last.sh']
+window geom ["Y": 30, "Height": 699, "Width": 804, "X": 0]
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still A1-pr-last-exit window 108 pid 8042 (plain build)
+typed.txt od -c A1-pr-last:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+trace first 5 A1-pr-last:
+tiles session 18ec690cfd6d9c00 on the kitty-placeholders route, 39 rows by 100 columns
+      7.3 e2089b whole: rows 1 to 22 from screen row 16
+      7.3 e2089b drawn in its block at row 16
+      7.3 e2089b sent settled, 29679 bytes
+      8.1 rows 37 to 37 written back from column 0 over 52 columns
+trace placement lines A1-pr-last:
+tiles session 18ec690cfd6d9c00 on the kitty-placeholders route, 39 rows by 100 columns
+      7.3 e2089b whole: rows 1 to 22 from screen row 16
+      7.3 e2089b drawn in its block at row 16
+session line: tiles session 18ec690cfd6d9c00 on the kitty-placeholders route, 39 rows by 100 columns
+drawn row:       7.3 e2089b drawn in its block at row 16
+wait_after exit 0
+stopping pid 8042
+pid 8042 stopped
+size 804x699
+changed_px=206434
+job wall seconds: 54.2
+A1 runner done

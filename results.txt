@@ -1,0 +1,102 @@
+GROK-B25 job A1
+plain build
+TILES_DESIGN_PACK unset
+TILES_SCALE=1
+Grok weekly %: not readable from VM
+job wall: 54.2 s
+
+SHAs run
+- main base e518a8504c5e1bc9c4440e4876816825bc2fef30 -> tiles-e518a850
+- PR 203 abd973beb4c35848acaadded36e60e9fe2df7cde -> tiles-abd973be
+ls-remote at batch start:
+- refs/heads/main c3df54f7b3834e18ae1b9692c41e7ce8e3fe6d39 (moved from logged c57c1669; pinned SHA built, main tip not built)
+- refs/heads/scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+- refs/pull/203/head abd973beb4c35848acaadded36e60e9fe2df7cde
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+token check: scratch/grok-b25-token-check pushed then deleted from origin
+
+Build (plain build, release, --locked, full fetch, env -u TILES_DESIGN_PACK)
+- tiles-e518a850 wall 73.7 s
+- tiles-abd973be wall 36.5 s
+
+Ghostty
+- version 1.4.0
+- SUEnableAutomaticChecks=0
+- SUAutomaticallyDownloadUpdates=0
+- SUHasLaunchedBefore=1
+- launched --config-default-files=false --window-width=100 --window-height=40
+iTerm2 3.7.10 (not opened in A1)
+Warp 0.2026.12.16.08.18.00 (not opened in A1)
+WezTerm: /Applications/WezTerm.app not present
+
+Doctor (every A1 row, TILES_SCALE=1)
+- terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+- cell size: 8x17 device px, from the terminal's cell-size reply
+- scale: 1 device px a CSS px, from TILES_SCALE
+- CELL=8x17
+
+Window / card
+- first Ghostty window (A1-main-top) stty 38x100; later windows 39x100 (trace 39 rows by 100 columns except main-top 38)
+- card from cards/<id>.json: 52 x 22 for every A1 position and both builds
+- TILES_COLS=60 TILES_ROWS=$R TILES_CELL_PX=8x17 TILES_DRAW=block TILES_SCALE=1
+- N for mid: min(15, 39-22-4)=13
+- K+9=31 <= R, no card-size VOID
+
+prompts_now at job start: no SecurityAgent, Gatekeeper, password, or Automation dialog. A1-start.png taken. Finder frontmost. python3 "App Background Activity" banner present (plain notification, no buttons); logged and not clicked.
+Allowed clicks in A1: none.
+
+Codex 0.150.0 notice:
+Tiles was proved on Codex 0.179.0, and this is 0.150.0; if a card misdraws, run tiles check
+
+typed.txt od -c (all six rows): three newline bytes. No cursor-report bytes.
+
+Proof (required)
+- N=13
+- main mid drawn in its block at row 1 (< N)
+- PR mid drawn in its block at row 15 (= N+2)
+- pixcmp A1-main-mid vs A1-pr-mid: 206434 px changed (804x699)
+- by sight: main covers seq lines; PR sits under seq 1..13 with notice and stand-in reply readable above the card
+- proof HOLDS
+
+Still descriptions (plain build)
+- A1-main-mid: plain build; card covers the seq block from near the top; leftover seq "1" and a clipped Codex notice remain; [tile:] rows and "after the block/22]" sit under the card
+- A1-pr-mid: plain build; seq 1..13 intact, Codex notice, stand-in reply, 52x22 card, then "after the block"
+
+A1-main-top FAIL
+- trace: drawn in its block at row 1; whole: rows 1 to 22 from screen row 1
+- still: notice at top, stand-in reply missing, card covers the window, "after the block/22]" under the card
+- exit: [Return 1..3], Codex notice, [tiles exited 0]
+
+A1-main-mid FAIL
+- trace: drawn in its block at row 1
+- still: seq 1..13 not intact; card overlays earlier lines
+- pictures/A1-main-mid.png saved (proof holds)
+
+A1-main-last FAIL
+- trace: drawn in its block at row 1
+- still: seq 1..200 not intact; leftover [tile:] rows under the card
+
+A1-pr-top PASS
+- trace: drawn in its block at row 2; whole: rows 1 to 22 from screen row 2
+- still: Codex notice, stand-in reply, card, "after the block" directly below
+- exit: [Return 1..3], Codex notice, [tiles exited 0] under after the block
+
+A1-pr-mid PASS
+- trace: drawn in its block at row 15 (= N+2)
+- still: seq 1..13 intact, notice, stand-in reply, card on the block rows, after the block directly below
+- exit: seq tail, notice, stand-in reply, card, after the block, Returns, exit notice, [tiles exited 0]
+- pictures/A1-pr-mid.png saved (proof holds)
+
+A1-pr-last PASS
+- trace: drawn in its block at row 16
+- still: seq 188..200 intact (earlier seq scrolled off), notice, stand-in reply, card, after the block directly below
+- exit: Returns, exit notice, [tiles exited 0] under after the block
+
+PASS rule for PR (all 3 positions): card covers exact block rows under notice + stand-in reply; after the block right under card; earlier seq lines intact (except scrolled-off lines in last); exit notice + [tiles exited 0] under after the block.
+Result: PR PASS on top, mid, and last. Main FAIL on top, mid, and last.
+
+Stills: A1-start.png, A1-main-top.png, A1-main-top-exit.png, A1-main-mid.png, A1-main-mid-exit.png, A1-main-last.png, A1-main-last-exit.png, A1-pr-top.png, A1-pr-top-exit.png, A1-pr-mid.png, A1-pr-mid-exit.png, A1-pr-last.png, A1-pr-last-exit.png
+pictures/: A1-main-mid.png, A1-pr-mid.png
+All still descriptions: plain build.
+
+Grok % after job: not readable from VM
