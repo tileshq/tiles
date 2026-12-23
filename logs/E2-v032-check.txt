@@ -1,0 +1,10 @@
+pass version: tiles 0.3.2, from release v0.3.2
+pass terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+pass graphics: kitty yes, sixel no, for the kitty-placeholders route
+pass cell size: TILES_CELL_PX=8x17, from the terminal's cell-size reply (cell-size reply: 8x17; window size: 8x17 per cell, read as points 16x34)
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS
+pass motion: no entrance on the kitty-placeholders route
+fail coding tools: none of claude, codex, opencode or pi on PATH
+pass theme: obsidian, the default, for every coding tool
+pass cards: /Users/lume/b21/ws/E2/cache/cards, 0 saved

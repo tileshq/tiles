@@ -1,0 +1,37 @@
+E2 PR 36 case C on main at 1x
+plain build
+Grok weekly %: N/A
+
+Heads:
+  listed main 9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574
+  live main at launch recheck b4afd01e897ab665b6fc66e34435b3ca2ee63058 (moved; built and tested listed sha)
+  main build wall 68.2 s
+  published v0.3.2 aarch64 tarball
+  SHA256SUMS tiles-v0.3.2-aarch64-apple-darwin.tar.gz
+  cd561219f7035ed92511e08de4428d3fc58de5f86913090c1ae675ad383d8cf7
+  measured the same
+
+Doctor and check, scratch Ghostty:
+  main doctor: scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+  main check: pass scale: 1 device px per CSS px, from the Mac's displays, all of one scale
+  v0.3.2 doctor: scale: 2 device px a CSS px, as the terminal proves none
+  v0.3.2 check: pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+  cell 8x17 on both
+
+Card line.json, TILES_COLS=80, S1:
+  main 72 x 46, card PNG 576 x 782 px (72*8 by 46*17)
+  v0.3.2 72 x 46, card PNG 576 x 782 px
+  stills E2-main-card and E2-v032-card show the card at that size, not double
+
+Launch, 10 interleaved, time from tiles run codex to S1 stand-in reply, seconds:
+  main  0.211 0.106 0.108 0.081 0.105 0.082 0.103 0.099 0.104 0.104
+  v0.3.2 0.064 0.057 0.055 0.062 0.055 0.058 0.057 0.057 0.053 0.054
+  main min 0.081 median 0.104 max 0.211
+  v0.3.2 min 0.053 median 0.057 max 0.064
+  main median slower by 0.047 s
+  E2-launch-first shows the card drawn on the timed launch
+
+PASS: main doctor has the 1x scale line, the card PNG is 576 px wide at 8 px cells, and main's median launch is within 0.1 s of v0.3.2.
+
+Stills: E2-doctor, E2-main-card, E2-v032-card, E2-launch-first, E2-launch-end
+job wall first pass 30.0 s; launch rerun followed

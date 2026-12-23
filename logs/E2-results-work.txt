@@ -1,0 +1,78 @@
+E2 start Wed Dec 23 07:32:33 PST 2026
+plain build
+main doctor:
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+main check:
+pass version: tiles 0.0.0, built from source (no release tag)
+pass terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+pass graphics: kitty yes, sixel no, for the kitty-placeholders route
+pass cell size: TILES_CELL_PX=8x17, from the terminal's cell-size reply (cell-size reply: 8x17; window size: 8x17 per cell, as device px 8x17)
+pass scale: 1 device px per CSS px, from the Mac's displays, all of one scale
+pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS
+pass motion: no entrance on the kitty-placeholders route
+fail coding tools: none of claude, codex, opencode or pi on PATH
+pass theme: dark, the default, for every coding tool
+pass cards: /Users/lume/b21/ws/E2/cache/cards, 0 saved
+v032 doctor:
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 2 device px a CSS px, as the terminal proves none
+v032 check:
+pass version: tiles 0.3.2, from release v0.3.2
+pass terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+pass graphics: kitty yes, sixel no, for the kitty-placeholders route
+pass cell size: TILES_CELL_PX=8x17, from the terminal's cell-size reply (cell-size reply: 8x17; window size: 8x17 per cell, read as points 16x34)
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS
+pass motion: no entrance on the kitty-placeholders route
+fail coding tools: none of claude, codex, opencode or pi on PATH
+pass theme: obsidian, the default, for every coding tool
+pass cards: /Users/lume/b21/ws/E2/cache/cards, 0 saved
+87d9d0 72 46
+ac2787 72 46
+launch times:
+WAIT main 0 1798039971.5625741
+main 0 0.22654986381530762
+WAIT v032 0 1798039971.8832462
+v032 0 0.05594682693481445
+WAIT main 1 1798039972.054251
+main 1 0.08131790161132812
+WAIT v032 1 1798039972.2062132
+v032 1 0.060785770416259766
+WAIT main 2 1798039972.363536
+main 2 0.11228322982788086
+WAIT v032 2 1798039972.5742772
+v032 2 0.06142067909240723
+WAIT main 3 1798039972.73347
+main 3 0.11106395721435547
+WAIT v032 3 1798039972.935363
+v032 3 0.13663697242736816
+WAIT main 4 1798039973.197931
+main 4 0.11105775833129883
+WAIT v032 4 1798039973.418325
+v032 4 0.06308603286743164
+WAIT main 5 1798039973.583662
+main 5 0.10604405403137207
+WAIT v032 5 1798039973.7928
+v032 5 0.05992293357849121
+WAIT main 6 1798039973.9516668
+main 6 0.1183021068572998
+WAIT v032 6 1798039974.16389
+v032 6 0.06207728385925293
+WAIT main 7 1798039974.329464
+main 7 0.1085810661315918
+WAIT v032 7 1798039974.5406332
+v032 7 0.06218385696411133
+WAIT main 8 1798039974.707396
+main 8 0.11196398735046387
+WAIT v032 8 1798039974.917274
+v032 8 0.06202507019042969
+WAIT main 9 1798039975.095788
+main 9 0.0815129280090332
+WAIT v032 9 1798039975.247479
+v032 9 0.051299095153808594
+DONE
+E2 wall_s 30.0
+E2 done

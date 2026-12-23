@@ -1,0 +1,20 @@
+9b08a38f build wall_s 68.2 exit 0 (plain build)
+=== build bdc624d5 ===
+bdc624d5 build wall_s 39.2 exit 0
+tiles 0.0.0 (chart schema 1)
+=== build 0d954440 ===
+0d954440 build wall_s 36.2 exit 0
+tiles 0.0.0 (chart schema 1)
+=== build 7878277a ===
+7878277a build wall_s 36.9 exit 0
+tiles 0.0.0 (chart schema 1)
+=== build 2136bcfb ===
+2136bcfb build wall_s 38.7 exit 0
+tiles 0.0.0
+=== build 891018ed ===
+891018ed build wall_s 40.5 exit 0
+tiles 0.0.0
+=== build fa4cb1dd pane ===
+fa4cb1dd pane build wall_s 44.4 exit 0
+tiles 0.0.0
+builds done except PR 203 (Group A last)
