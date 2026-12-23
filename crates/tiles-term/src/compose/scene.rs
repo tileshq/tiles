@@ -87,7 +87,8 @@ pub const ENTRANCE: Duration = Duration::from_millis(400);
 /// screen for the new size, and nothing it writes on its old screen moves
 /// the card: it stays until the agent draws, or until the stall: [`MOST`]
 /// after the block's last row it is given up as any block that stops.
-/// `OpenCode` draws its own in about 110 ms.
+/// `OpenCode` draws its own in about 110 ms. A held screen is made
+/// again from the agent's for as long after a resize ([`Scene::redrawn`]).
 pub const REDRAW: Duration = Duration::from_millis(500);
 /// Blank stretches looked at for the space an agent opened.
 const RUNS: usize = 4;
