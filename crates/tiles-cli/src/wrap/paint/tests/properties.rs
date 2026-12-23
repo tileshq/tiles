@@ -198,15 +198,6 @@ proptest! {
                     held = false;
                 }
             }
-            // Known fault, fixed by PR 62 (pending wrap kept across a paint
-            // restore): a paint puts a cursor waiting past the last column to
-            // wrap back on that column, and the wait is lost. Only a session
-            // painted while the harness's cursor waits there is set aside;
-            // `a_paint_keeps_a_cursor_waiting_past_the_last_column_to_wrap`
-            // holds the fault. Remove this when PR 62 lands.
-            if out != harness && alone.screen().cursor_position().1 == cols {
-                return Ok(());
-            }
             if !held && let Some(wrong) = differs(&p, &term, &alone) {
                 prop_assert!(false, "after step {} {:?}: {}", n, step, wrong);
             }
@@ -225,7 +216,6 @@ proptest! {
 /// wrap, and a paint must leave it waiting, so the shell's next character
 /// starts the next row instead of overwriting the last cell.
 #[test]
-#[ignore = "fault: a paint restore loses a cursor's pending wrap, fixed by PR 62"]
 fn a_paint_keeps_a_cursor_waiting_past_the_last_column_to_wrap() {
     let (rows, cols) = (6, 52);
     let mut p = painter(Way::Placeholders, rows, cols);
