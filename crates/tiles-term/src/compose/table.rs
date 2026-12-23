@@ -277,23 +277,24 @@ impl Pen {
     }
 
     fn remember(&mut self, text: &[u8]) {
-        // The last character ends within the last eight bytes, whatever
-        // stands before it.
-        let start = text.len().saturating_sub(8);
         let mut end = std::mem::take(&mut self.partial);
-        end.extend_from_slice(&text[start..]);
-        for chunk in end.utf8_chunks() {
+        end.extend_from_slice(text);
+        let mut chunks = end.utf8_chunks().peekable();
+        while let Some(chunk) = chunks.next() {
             self.last = chunk
                 .valid()
                 .chars()
                 .rfind(|c| !c.is_control())
                 .or(self.last);
-            self.partial = chunk.invalid().to_vec();
-        }
-        // Only a cut character waits for its rest.
-        let cut = std::str::from_utf8(&self.partial).is_err_and(|e| e.error_len().is_none());
-        if !cut {
-            self.partial.clear();
+            let bad = chunk.invalid();
+            // Only a cut character waits for its rest.
+            if chunks.peek().is_none()
+                && std::str::from_utf8(bad).is_err_and(|e| e.error_len().is_none())
+            {
+                self.partial = bad.to_vec();
+            } else if !bad.is_empty() {
+                self.last = Some(char::REPLACEMENT_CHARACTER);
+            }
         }
     }
 }
@@ -590,9 +591,11 @@ impl Router {
     fn end_cut(&mut self, host: &mut dyn Host) {
         if self.nowrap {
             if !self.tail.is_empty() {
+                self.pen.last = Some(char::REPLACEMENT_CHARACTER);
                 self.unwrapped(b"\0", host);
             }
         } else if !self.pen.partial.is_empty() {
+            self.pen.last = Some(char::REPLACEMENT_CHARACTER);
             host.draw(b"\0");
         }
         self.pen.partial.clear();

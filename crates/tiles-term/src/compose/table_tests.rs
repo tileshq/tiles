@@ -902,7 +902,7 @@ impl Terminal {
             text.split(';').map(|n| n.parse().unwrap()).collect()
         };
         match item {
-            Item::Text(b"\x07") | Item::Csi(b"", b'm') => {}
+            Item::Text(b"\x07") | Item::Escape | Item::Csi(b"", b'm') => {}
             Item::Csi([b'?', n @ ..], end @ (b'h' | b'l')) => {
                 let [n] = nums(n)[..] else { panic!("{item:?}") };
                 let ours = [2026, 2027, 25, 7, 1049].contains(&n);
@@ -1026,6 +1026,7 @@ fn session(reads: &[Option<Vec<u8>>]) -> (Vec<String>, Vec<String>) {
         // Every answer is whole and of its own closed set, too.
         Splitter::default().feed(&std::mem::take(&mut lab.s.agent), &mut |item| {
             let ok = match item {
+                Item::Escape => true,
                 Item::Csi(body, b'R' | b'n' | b'c' | b'u' | b'y' | b't') => body
                     .iter()
                     .all(|b| b.is_ascii_digit() || b";?>$".contains(b)),
@@ -1916,6 +1917,16 @@ fn malformed_bytes_leave_the_screen_a_terminal_shows() {
         (
             b"\x1b[?7lab\xe4\x1b[m\xb8\x96cd",
             "ab\u{fffd}\u{fffd}\u{fffd}cd",
+        ),
+        // REP repeats the U+FFFD a broken character is, wherever it ends.
+        (b"ab\xe4\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
+        (b"\x1b[?7lab\xe4\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
+        (b"ab\xc3\x07\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
+        (b"ab\xff\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
+        // And the last character drawn, however many controls follow it.
+        (
+            "x\u{e9}\x08\x08\x08\x08\x08\x08\x08\x1b[b".as_bytes(),
+            "\u{e9}\u{e9}",
         ),
     ] {
         for step in [bytes.len(), 1, 2] {
