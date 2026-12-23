@@ -1162,6 +1162,13 @@ mod tests {
     }
 
     #[test]
+    fn only_iterm2_is_sent_sixels_with_no_pixel_left_clear() {
+        for t in Terminal::ALL {
+            assert_eq!(t.paints_clear_sixels(), t == Terminal::Iterm2, "{t:?}");
+        }
+    }
+
+    #[test]
     fn each_terminal_takes_its_adr_004_route() {
         assert_eq!(route(&[("KITTY_WINDOW_ID", "1")]), Route::KittyPlaceholders);
         assert_eq!(
