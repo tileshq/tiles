@@ -203,8 +203,17 @@ fn palette(
 
 /// The pixels of `px` drawn at half opacity or more, at sixel's precision.
 fn drawn(px: &[[u8; 4]]) -> Vec<Option<u32>> {
+    // A card is mostly runs of one colour: each run is converted once.
+    let mut last: Option<([u8; 4], Option<u32>)> = None;
     px.iter()
-        .map(|p| (p[3] >= 128).then(|| colour(*p)))
+        .map(|p| match last {
+            Some((seen, c)) if seen == *p => c,
+            _ => {
+                let c = (p[3] >= 128).then(|| colour(*p));
+                last = Some((*p, c));
+                c
+            }
+        })
         .collect()
 }
 
@@ -243,11 +252,6 @@ pub fn encode_filled(img: &Rgba, under: Option<(u8, u8, u8)>) -> Vec<u8> {
 fn picture(img: &Rgba, pixels: &[Option<u32>], first: Option<u32>) -> Vec<u8> {
     let (w, h) = (img.width as usize, img.height as usize);
     let (palette, register) = palette(pixels, w, first);
-    let mut regs: Vec<Option<usize>> = Vec::with_capacity(pixels.len());
-    for run in pixels.chunk_by(|a, b| a == b) {
-        let reg = run[0].map(|c| register[&c]);
-        regs.extend(std::iter::repeat_n(reg, run.len()));
-    }
     let mut out = String::new();
     let _ = write!(out, "\x1bP0;1;0q\"1;1;{w};{h}");
     for (reg, c) in palette.iter().enumerate() {
@@ -262,11 +266,20 @@ fn picture(img: &Rgba, pixels: &[Option<u32>], first: Option<u32>) -> Vec<u8> {
     let mut span: Vec<Option<(usize, usize)>> = vec![None; palette.len()];
     for band in 0..h.div_ceil(6) {
         for (dy, y) in (band * 6..(band * 6 + 6).min(h)).enumerate() {
-            for (x, reg) in regs[y * w..y * w + w].iter().enumerate() {
-                if let Some(reg) = *reg {
-                    sixels[reg * w + x] |= 1 << dy;
-                    span[reg] = Some(span[reg].map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))));
+            // A row a run of one colour at a time: its register is looked
+            // up once, and its sixels set in one sweep.
+            let mut x = 0;
+            for run in pixels[y * w..y * w + w].chunk_by(|a, b| a == b) {
+                let (lo, hi) = (x, x + run.len() - 1);
+                x += run.len();
+                let Some(c) = run[0] else {
+                    continue;
+                };
+                let reg = register[&c];
+                for bits in &mut sixels[reg * w + lo..=reg * w + hi] {
+                    *bits |= 1 << dy;
                 }
+                span[reg] = Some(span[reg].map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
             }
         }
         let mut first = true;

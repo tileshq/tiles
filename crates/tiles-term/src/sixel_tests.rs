@@ -558,3 +558,76 @@ fn output_is_only_sixel_syntax() {
     let body = &out[2..out.len() - 2];
     assert!(body.iter().all(|&b| (0x20..0x7f).contains(&b)));
 }
+
+/// FNV-1a, 64 bits, over `bytes` from `hash`: a fingerprint of an
+/// encoder's bytes.
+fn fnv(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// `w` by `h` pixels of xorshift noise from `seed`, each channel a multiple
+/// of `step`, alpha too, so clear, half-drawn and drawn pixels mix.
+fn noise(w: u32, h: u32, seed: u64, step: u8) -> Rgba {
+    let mut s = seed;
+    let mut byte = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        let b = s.to_le_bytes()[3];
+        b - b % step
+    };
+    let data: Vec<u8> = (0..w * h * 4).map(|_| byte()).collect();
+    Rgba::new(w, h, data).unwrap()
+}
+
+#[test]
+fn the_encoders_bytes_are_pinned() {
+    // A change to how the encoder works, such as making it faster, must not
+    // change one byte a terminal is sent. A change meant to change them
+    // updates these fingerprints and says why. Each is of the picture
+    // encoded plain, filled, and filled on a colour, in turn; as the
+    // encoder made them before it was made faster.
+    let light_edged = edged_strip(LIGHT[2], LIGHT[4], LIGHT[5]);
+    let pictures = [
+        ("dark card", card(DARK), 0xe375_5ca7_4521_92c0_u64),
+        ("light card", card(LIGHT), 0x7c9d_73e4_13b1_7852),
+        (
+            "anti-aliased card",
+            anti_aliased_card(),
+            0xeab4_e9eb_8ea3_38cf,
+        ),
+        ("dark edged strip", dark_edged(), 0x1029_4d66_e8c4_dda6),
+        ("light edged strip", light_edged, 0xb235_96cc_ae47_7584),
+        (
+            "light strip",
+            strip(LIGHT[2], LIGHT[4], LIGHT[5]),
+            0x625b_6aff_767e_e379,
+        ),
+        (
+            "one pixel",
+            solid(1, 1, [9, 200, 30, 255]),
+            0xd6a1_68ca_cb93_8213,
+        ),
+        (
+            "a clear column",
+            solid(1, 7, [9, 200, 30, 0]),
+            0xbdd0_0322_77e9_3a95,
+        ),
+        ("noise 2x7", noise(2, 7, 1, 1), 0xf8c1_d9f9_0d5b_4ca0),
+        ("noise 3x13", noise(3, 13, 2, 64), 0x5bee_e760_3ab8_3aad),
+        ("noise 64x13", noise(64, 13, 3, 16), 0x878c_82a5_69a6_a886),
+        ("noise 97x37", noise(97, 37, 4, 1), 0xe80d_739b_800e_2b74),
+    ];
+    for (name, img, want) in pictures {
+        let got = [
+            encode(&img),
+            encode_filled(&img, None),
+            encode_filled(&img, Some((12, 16, 24))),
+        ]
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325, |h, out| fnv(h, out));
+        assert_eq!(got, want, "{name}: {got:#x}");
+    }
+}
