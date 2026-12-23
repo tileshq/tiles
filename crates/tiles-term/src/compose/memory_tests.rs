@@ -178,6 +178,34 @@ fn plain_colour(c: vt100::Color) -> Colour {
     }
 }
 
+/// A plain `vt100` screen fed `bytes`, with the one rule the memory keeps
+/// over it: as in xterm, a restore gives back the rendition saved on the
+/// screen it is on, where `vt100` keeps one save for both screens.
+fn plain_screen(rows: u16, cols: u16, scrollback: usize, bytes: &[u8]) -> vt100::Parser {
+    const MARKS: [&[u8]; 5] = [b"\x1b7", b"\x1b8", b"\x1b[?1049h", b"\x1b[?1049l", b"\x1bc"];
+    let mut plain = vt100::Parser::new(rows, cols, scrollback);
+    let normal = || b"\x1b[m".to_vec();
+    let mut saved = [normal(), normal()];
+    let mut rest = bytes;
+    while let Some((at, mark)) = (0..rest.len())
+        .find_map(|at| Some(at).zip(MARKS.iter().find(|m| rest[at..].starts_with(m))))
+    {
+        plain.process(&rest[..at]);
+        let was = usize::from(plain.screen().alternate_screen());
+        plain.process(mark);
+        let on = usize::from(plain.screen().alternate_screen());
+        match *mark {
+            b"\x1b7" => saved[on] = plain.screen().attributes_formatted(),
+            b"\x1b[?1049h" => saved[was] = plain.screen().attributes_formatted(),
+            b"\x1bc" => saved = [normal(), normal()],
+            _ => plain.process(&saved[on]),
+        }
+        rest = &rest[at + mark.len()..];
+    }
+    plain.process(rest);
+    plain
+}
+
 /// `grid` shows what a plain `vt100` screen shows.
 fn equal(grid: &Grid, screen: &vt100::Screen, seed: u64) {
     assert_eq!((grid.rows, grid.cols), screen.size());
@@ -250,8 +278,7 @@ fn sixty_random_streams_give_the_cells_of_a_plain_screen() {
             u16::try_from(10 + rng.below(110)).unwrap(),
         );
         let bytes = stream(&mut rng, 400);
-        let mut plain = vt100::Parser::new(rows, cols, 0);
-        plain.process(&bytes);
+        let plain = plain_screen(rows, cols, 0, &bytes);
         let mut memory = Vt100Memory::new(rows, cols);
         // Cut anywhere, a sequence or a character included.
         let mut rest = bytes.as_slice();
@@ -545,8 +572,7 @@ fn the_kept_lines_are_those_a_plain_screen_keeps() {
                     .bytes(),
             );
         }
-        let mut plain = vt100::Parser::new(rows, cols, 10_000);
-        plain.process(&bytes);
+        let mut plain = plain_screen(rows, cols, 10_000, &bytes);
         let mut memory = Vt100Memory::new(rows, cols);
         memory.feed(&bytes);
         let mut kept = 0;
@@ -835,4 +861,61 @@ fn a_screen_past_the_limit_is_cut_to_it() {
     assert_eq!((g.rows, g.cols), MAX_SIZE);
     memory.resize(u16::MAX, 10);
     assert_eq!(grid(&mut memory).rows, MAX_SIZE.0);
+}
+
+#[test]
+fn each_screen_restores_its_own_saved_cursor_and_colours() {
+    // xterm keeps a saved cursor for each screen: DECSC on the alternate
+    // screen is not what DECRC, or leaving 1049, gives back on the main one.
+    // The router sends 1048 and CSI s and u here as these two.
+    let red = Colour::Idx(1);
+    for (bytes, alternate) in [
+        // Saved by 1049 on the way in, a save of the alternate's own.
+        (
+            "\x1b[31m\x1b[2;3H\x1b[?1049h\x1b[34m\x1b7\x1b[?1049lx",
+            false,
+        ),
+        // Saved on the main screen, restored there after one on the other.
+        (
+            "\x1b[31m\x1b[2;3H\x1b7\x1b[?47h\x1b[34m\x1b7\x1b[?47l\x1b8x",
+            false,
+        ),
+        // And the other way.
+        (
+            "\x1b[?47h\x1b[31m\x1b[2;3H\x1b7\x1b[?47l\x1b[34m\x1b7\x1b[?47h\x1b8x",
+            true,
+        ),
+    ] {
+        // Whole, and one byte a read: a save cut between reads still counts.
+        for step in [bytes.len(), 1] {
+            let mut memory = Vt100Memory::new(6, 20);
+            for chunk in bytes.as_bytes().chunks(step) {
+                memory.feed(chunk);
+            }
+            let g = grid(&mut memory);
+            assert_eq!(g.alternate, alternate, "{bytes:?} by {step}");
+            assert_eq!(text(row(&g, 1)), "  x", "{bytes:?} by {step}");
+            assert_eq!(row(&g, 1)[2].style.fg, red, "{bytes:?} by {step}");
+        }
+    }
+    // A screen with no save of its own restores normal rendition, as a
+    // reset does.
+    for bytes in [
+        "\x1b[31m\x1b7\x1b[?47h\x1b[34m\x1b8x",
+        "\x1b[31m\x1b7\x1bc\x1b[34m\x1b8x",
+    ] {
+        let mut memory = Vt100Memory::new(6, 20);
+        memory.feed(bytes.as_bytes());
+        let g = grid(&mut memory);
+        assert_eq!(text(row(&g, 0)), "x", "{bytes:?}");
+        assert_eq!(row(&g, 0)[0].style.fg, Colour::Default, "{bytes:?}");
+    }
+    // On one screen a restore is as before: the save's place and colours.
+    let mut memory = Vt100Memory::new(6, 20);
+    memory.feed(b"\x1b[1;31m\x1b[2;3H\x1b7\x1b[5;9H\x1b[0;32m\x1b8x");
+    let g = grid(&mut memory);
+    assert_eq!(text(row(&g, 1)), "  x");
+    assert_eq!(row(&g, 1)[2].style.fg, red);
+    assert_eq!(row(&g, 1)[2].style.attrs, BOLD);
+    assert_eq!((g.cursor.row, g.cursor.col), (1, 3));
 }

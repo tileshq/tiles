@@ -1,0 +1,522 @@
+{
+  "v": 1,
+  "form": "scatter",
+  "title": "Payments reconciliation gateway for every region is slower and fails more than every other service in the platform this quarter",
+  "claim": {
+    "kind": "relation",
+    "tone": "bad"
+  },
+  "fields": {
+    "x": "latency",
+    "y": "errors",
+    "label": "name",
+    "size": "calls"
+  },
+  "highlight": [
+    "Payments reconciliation gateway for every region"
+  ],
+  "quadrants": {
+    "x": 500,
+    "y": 2.5,
+    "top_left": "Failing more than the error budget allows",
+    "top_right": "Slower than the target and failing more than the budget",
+    "bottom_left": "Fast enough and within the error budget",
+    "bottom_right": "Slower than the latency target but healthy"
+  },
+  "data": {
+    "rows": [
+      {
+        "name": "Service number 00 of the platform",
+        "latency": 120.0,
+        "errors": 0.6,
+        "calls": 1.0
+      },
+      {
+        "name": "Service number 01 of the platform",
+        "latency": 117.1,
+        "errors": 0.63,
+        "calls": 25.4
+      },
+      {
+        "name": "Service number 02 of the platform",
+        "latency": 120.5,
+        "errors": 0.537,
+        "calls": 645.8
+      },
+      {
+        "name": "Service number 03 of the platform",
+        "latency": 124.2,
+        "errors": 0.661,
+        "calls": 15.0
+      },
+      {
+        "name": "Service number 04 of the platform",
+        "latency": 112.1,
+        "errors": 0.585,
+        "calls": 382.2
+      },
+      {
+        "name": "Service number 05 of the platform",
+        "latency": 127.5,
+        "errors": 0.547,
+        "calls": 8.9
+      },
+      {
+        "name": "Service number 06 of the platform",
+        "latency": 117.5,
+        "errors": 0.705,
+        "calls": 226.2
+      },
+      {
+        "name": "Service number 07 of the platform",
+        "latency": 115.1,
+        "errors": 0.496,
+        "calls": 5.3
+      },
+      {
+        "name": "Service number 08 of the platform",
+        "latency": 130.6,
+        "errors": 0.643,
+        "calls": 133.8
+      },
+      {
+        "name": "Service number 09 of the platform",
+        "latency": 108.9,
+        "errors": 0.651,
+        "calls": 3.1
+      },
+      {
+        "name": "Service number 10 of the platform",
+        "latency": 125.4,
+        "errors": 0.473,
+        "calls": 79.2
+      },
+      {
+        "name": "Service number 11 of the platform",
+        "latency": 124.0,
+        "errors": 0.741,
+        "calls": 1.8
+      },
+      {
+        "name": "Service number 12 of the platform",
+        "latency": 108.0,
+        "errors": 0.523,
+        "calls": 46.9
+      },
+      {
+        "name": "Service number 13 of the platform",
+        "latency": 134.1,
+        "errors": 0.566,
+        "calls": 1.1
+      },
+      {
+        "name": "Service number 14 of the platform",
+        "latency": 111.4,
+        "errors": 0.736,
+        "calls": 27.7
+      },
+      {
+        "name": "Service number 15 of the platform",
+        "latency": 118.0,
+        "errors": 0.429,
+        "calls": 704.9
+      },
+      {
+        "name": "Service number 16 of the platform",
+        "latency": 132.2,
+        "errors": 0.715,
+        "calls": 16.4
+      },
+      {
+        "name": "Service number 17 of the platform",
+        "latency": 103.5,
+        "errors": 0.608,
+        "calls": 417.1
+      },
+      {
+        "name": "Service number 18 of the platform",
+        "latency": 132.0,
+        "errors": 0.467,
+        "calls": 9.7
+      },
+      {
+        "name": "Service number 19 of the platform",
+        "latency": 119.2,
+        "errors": 0.794,
+        "calls": 246.8
+      },
+      {
+        "name": "Service number 20 of the platform",
+        "latency": 108.5,
+        "errors": 0.447,
+        "calls": 5.7
+      },
+      {
+        "name": "Service number 21 of the platform",
+        "latency": 138.2,
+        "errors": 0.627,
+        "calls": 146.1
+      },
+      {
+        "name": "Service number 22 of the platform",
+        "latency": 104.6,
+        "errors": 0.719,
+        "calls": 3.4
+      },
+      {
+        "name": "Service number 23 of the platform",
+        "latency": 124.2,
+        "errors": 0.392,
+        "calls": 86.4
+      },
+      {
+        "name": "Service number 24 of the platform",
+        "latency": 129.7,
+        "errors": 0.789,
+        "calls": 2.0
+      },
+      {
+        "name": "Service number 25 of the platform",
+        "latency": 100.9,
+        "errors": 0.532,
+        "calls": 51.2
+      },
+      {
+        "name": "Service number 26 of the platform",
+        "latency": 138.5,
+        "errors": 0.505,
+        "calls": 1.2
+      },
+      {
+        "name": "Service number 27 of the platform",
+        "latency": 112.0,
+        "errors": 0.813,
+        "calls": 30.3
+      },
+      {
+        "name": "Service number 28 of the platform",
+        "latency": 112.8,
+        "errors": 0.379,
+        "calls": 769.3
+      },
+      {
+        "name": "Service number 29 of the platform",
+        "latency": 139.1,
+        "errors": 0.711,
+        "calls": 17.9
+      },
+      {
+        "name": "Service number 30 of the platform",
+        "latency": 98.8,
+        "errors": 0.662,
+        "calls": 455.2
+      },
+      {
+        "name": "Service number 31 of the platform",
+        "latency": 132.0,
+        "errors": 0.392,
+        "calls": 10.6
+      },
+      {
+        "name": "Service number 32 of the platform",
+        "latency": 123.8,
+        "errors": 0.848,
+        "calls": 269.4
+      },
+      {
+        "name": "Service number 33 of the platform",
+        "latency": 101.8,
+        "errors": 0.444,
+        "calls": 6.3
+      },
+      {
+        "name": "Service number 34 of the platform",
+        "latency": 143.2,
+        "errors": 0.579,
+        "calls": 159.4
+      },
+      {
+        "name": "Service number 35 of the platform",
+        "latency": 103.9,
+        "errors": 0.793,
+        "calls": 3.7
+      },
+      {
+        "name": "Service number 36 of the platform",
+        "latency": 120.1,
+        "errors": 0.333,
+        "calls": 94.3
+      },
+      {
+        "name": "Service number 37 of the platform",
+        "latency": 136.3,
+        "errors": 0.8,
+        "calls": 2.2
+      },
+      {
+        "name": "Service number 38 of the platform",
+        "latency": 95.4,
+        "errors": 0.575,
+        "calls": 55.8
+      },
+      {
+        "name": "Service number 39 of the platform",
+        "latency": 139.9,
+        "errors": 0.432,
+        "calls": 1.3
+      },
+      {
+        "name": "Service number 40 of the platform",
+        "latency": 115.5,
+        "errors": 0.877,
+        "calls": 33.0
+      },
+      {
+        "name": "Service number 41 of the platform",
+        "latency": 106.4,
+        "errors": 0.359,
+        "calls": 839.6
+      },
+      {
+        "name": "Service number 42 of the platform",
+        "latency": 145.0,
+        "errors": 0.676,
+        "calls": 19.5
+      },
+      {
+        "name": "Service number 43 of the platform",
+        "latency": 96.7,
+        "errors": 0.733,
+        "calls": 496.8
+      },
+      {
+        "name": "Service number 44 of the platform",
+        "latency": 129.2,
+        "errors": 0.324,
+        "calls": 11.6
+      },
+      {
+        "name": "Service number 45 of the platform",
+        "latency": 130.1,
+        "errors": 0.876,
+        "calls": 294.0
+      },
+      {
+        "name": "Service number 46 of the platform",
+        "latency": 95.5,
+        "errors": 0.471,
+        "calls": 6.8
+      },
+      {
+        "name": "Service number 47 of the platform",
+        "latency": 146.2,
+        "errors": 0.51,
+        "calls": 174.0
+      },
+      {
+        "name": "Service number 48 of the platform",
+        "latency": 106.0,
+        "errors": 0.866,
+        "calls": 4.1
+      },
+      {
+        "name": "Service number 49 of the platform",
+        "latency": 114.1,
+        "errors": 0.296,
+        "calls": 103.0
+      },
+      {
+        "name": "Service number 50 of the platform",
+        "latency": 143.1,
+        "errors": 0.782,
+        "calls": 2.4
+      },
+      {
+        "name": "Service number 51 of the platform",
+        "latency": 91.7,
+        "errors": 0.639,
+        "calls": 60.9
+      },
+      {
+        "name": "Service number 52 of the platform",
+        "latency": 138.7,
+        "errors": 0.356,
+        "calls": 1.4
+      },
+      {
+        "name": "Service number 53 of the platform",
+        "latency": 121.1,
+        "errors": 0.923,
+        "calls": 36.1
+      },
+      {
+        "name": "Service number 54 of the platform",
+        "latency": 99.4,
+        "errors": 0.367,
+        "calls": 916.3
+      },
+      {
+        "name": "Service number 55 of the platform",
+        "latency": 149.6,
+        "errors": 0.617,
+        "calls": 21.3
+      },
+      {
+        "name": "Service number 56 of the platform",
+        "latency": 96.9,
+        "errors": 0.812,
+        "calls": 542.2
+      },
+      {
+        "name": "Service number 57 of the platform",
+        "latency": 124.2,
+        "errors": 0.268,
+        "calls": 12.6
+      },
+      {
+        "name": "Service number 58 of the platform",
+        "latency": 137.3,
+        "errors": 0.879,
+        "calls": 320.9
+      },
+      {
+        "name": "Service number 59 of the platform",
+        "latency": 90.1,
+        "errors": 0.523,
+        "calls": 7.5
+      },
+      {
+        "name": "Service number 60 of the platform",
+        "latency": 147.0,
+        "errors": 0.43,
+        "calls": 189.9
+      },
+      {
+        "name": "Service number 61 of the platform",
+        "latency": 110.4,
+        "errors": 0.93,
+        "calls": 4.4
+      },
+      {
+        "name": "Service number 62 of the platform",
+        "latency": 106.9,
+        "errors": 0.282,
+        "calls": 112.4
+      },
+      {
+        "name": "Service number 63 of the platform",
+        "latency": 149.2,
+        "errors": 0.738,
+        "calls": 2.6
+      },
+      {
+        "name": "Service number 64 of the platform",
+        "latency": 89.8,
+        "errors": 0.719,
+        "calls": 66.5
+      },
+      {
+        "name": "Service number 65 of the platform",
+        "latency": 135.1,
+        "errors": 0.284,
+        "calls": 1.5
+      },
+      {
+        "name": "Service number 66 of the platform",
+        "latency": 128.1,
+        "errors": 0.95,
+        "calls": 39.3
+      },
+      {
+        "name": "Service number 67 of the platform",
+        "latency": 92.5,
+        "errors": 0.402,
+        "calls": 1000.0
+      },
+      {
+        "name": "Service number 68 of the platform",
+        "latency": 152.5,
+        "errors": 0.54,
+        "calls": 23.3
+      },
+      {
+        "name": "Service number 69 of the platform",
+        "latency": 99.5,
+        "errors": 0.891,
+        "calls": 591.8
+      },
+      {
+        "name": "Service number 70 of the platform",
+        "latency": 117.4,
+        "errors": 0.229,
+        "calls": 13.8
+      },
+      {
+        "name": "Service number 71 of the platform",
+        "latency": 144.6,
+        "errors": 0.856,
+        "calls": 350.2
+      },
+      {
+        "name": "Service number 72 of the platform",
+        "latency": 86.1,
+        "errors": 0.596,
+        "calls": 8.2
+      },
+      {
+        "name": "Service number 73 of the platform",
+        "latency": 145.4,
+        "errors": 0.346,
+        "calls": 207.2
+      },
+      {
+        "name": "Service number 74 of the platform",
+        "latency": 116.7,
+        "errors": 0.981,
+        "calls": 4.8
+      },
+      {
+        "name": "Service number 75 of the platform",
+        "latency": 99.2,
+        "errors": 0.292,
+        "calls": 122.6
+      },
+      {
+        "name": "Service number 76 of the platform",
+        "latency": 154.3,
+        "errors": 0.671,
+        "calls": 2.9
+      },
+      {
+        "name": "Service number 77 of the platform",
+        "latency": 90.2,
+        "errors": 0.806,
+        "calls": 72.6
+      },
+      {
+        "name": "Service number 78 of the platform",
+        "latency": 129.5,
+        "errors": 0.222,
+        "calls": 1.7
+      },
+      {
+        "name": "Service number 79 of the platform",
+        "latency": 136.1,
+        "errors": 0.952,
+        "calls": 42.9
+      },
+      {
+        "name": "Payments reconciliation gateway for every region",
+        "latency": 980,
+        "errors": 4.2,
+        "calls": 1
+      },
+      {
+        "name": "Notifications",
+        "latency": 15,
+        "errors": 4.4,
+        "calls": 1000
+      }
+    ]
+  }
+}

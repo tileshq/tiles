@@ -937,6 +937,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tiles-bench"
+version = "0.0.0"
+dependencies = [
+ "tiles-term",
+ "unicode-width",
+ "vt100",
+]
+
+[[package]]
 name = "tiles-cli"
 version = "0.0.0"
 dependencies = [

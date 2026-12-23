@@ -1,11 +1,14 @@
 //! The terminal wrapper behind `tiles run` where no harness hook draws the
 //! card (ADR-004): the harness runs in a pseudo-terminal, its output passes
-//! through [`paint::Painter`], and the user's keys pass straight through.
+//! through [`paint::Painter`], and the user's keys pass straight through,
+//! but for the terminal's answers to the cards' graphics commands
+//! ([`answers`]).
 //!
 //! It is a compatibility layer: it never edits what the harness wrote except
 //! to draw over placeholder blocks, and a harness that gains a hook that draws
 //! in a terminal moves off it there.
 
+pub mod answers;
 pub(crate) mod cutter;
 #[cfg(all(test, feature = "compose"))]
 mod differential;
@@ -889,17 +892,8 @@ pub fn run(
     let master = pty.as_fd().try_clone_to_owned()?;
     let mut to_child = std::fs::File::from(master);
     let keys = read_keys();
-    std::thread::spawn(move || {
-        // The keys typed while Tiles asked the terminal, then the rest.
-        if !typed.is_empty() && to_child.write_all(&typed).is_err() {
-            return;
-        }
-        for bytes in keys {
-            if to_child.write_all(&bytes).is_err() {
-                break;
-            }
-        }
-    });
+    // The keys typed while Tiles asked the terminal, then the rest.
+    std::thread::spawn(move || answers::pass_keys(&typed, &keys, &mut to_child));
     let (tx, rx) = mpsc::channel();
     let reader = pty.as_fd().try_clone_to_owned()?;
     let out_tx = tx.clone();
