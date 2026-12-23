@@ -4753,6 +4753,39 @@ fn t8_named_months_never_crowd_or_unbalance_a_two_year_axis() {
     assert_eq!(names, ["Mar 25", "Sep 25", "Mar 26", "Sep 26"], "T8");
 }
 
+/// A title whose first word is the common word "May" or "March", as in "May
+/// we keep the gains from June", names no month by it, as for the title's
+/// highlight (K1): the axis keeps June, the month the title does name, on
+/// an even step (T8).
+#[test]
+fn t8_a_title_opening_with_may_as_a_verb_keeps_the_month_it_names() {
+    let e = engine();
+    for (title, named) in [
+        ("May we keep the gains from June", "Jun"),
+        ("March forward from the July launch", "Jul"),
+    ] {
+        let mut v = fixture("line");
+        v["title"] = title.into();
+        let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [320.0, 432.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let shown = axis_months(&e.scene(&parsed, &opts).unwrap());
+            let names: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+            assert!(
+                steps_evenly(&shown),
+                "T8: {title:?} at {width} px: uneven {names:?}"
+            );
+            assert!(
+                names.contains(&named),
+                "T8: {title:?} at {width} px leaves out {named}: {names:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn negative_ranked_values_stay_on_the_card() {
     let e = engine();

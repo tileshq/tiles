@@ -144,14 +144,26 @@ fn month_name(label: &str) -> Option<usize> {
         .position(|m| label.eq_ignore_ascii_case(m) || label.eq_ignore_ascii_case(&m[..3]))
 }
 
+/// Month words that are also common words: "may", "march" and "mar".
+const COMMON_MONTH_WORDS: [&str; 3] = ["may", "march", "mar"];
+
 /// The months a title names in words, such as June in "after the June
-/// launch"; a word counts only when it starts with a capital, so a verb such
-/// as "may" is not read as a month.
+/// launch", read as [`period_named`] reads a month word: one of
+/// [`COMMON_MONTH_WORDS`] names its month only where it is capitalized, and
+/// as the title's first word not where the word after it shows the common
+/// word ([`first_word_common`]), so neither "Teams may grow" nor "May we
+/// keep the gains from June" names May.
 fn title_months(title: &str) -> Vec<usize> {
+    let opens_common = first_word_common(title);
     title
-        .split(|c: char| !c.is_alphabetic())
-        .filter(|w| w.starts_with(char::is_uppercase))
-        .filter_map(month_name)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .enumerate()
+        .filter(|(i, w)| {
+            !COMMON_MONTH_WORDS.contains(&w.to_lowercase().as_str())
+                || (w.starts_with(char::is_uppercase) && (*i > 0 || !opens_common))
+        })
+        .filter_map(|(_, w)| month_name(w))
         .collect()
 }
 
@@ -2056,7 +2068,6 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
         "November",
         "December",
     ];
-    const COMMON: [&str; 3] = ["may", "march", "mar"];
     let Some((y, m, q)) = period(label) else {
         return false;
     };
@@ -2106,7 +2117,7 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
             let (from, to) = span(i);
             words[i] == word
                 && of_year(from, to)
-                && (!COMMON.contains(&word)
+                && (!COMMON_MONTH_WORDS.contains(&word)
                     || capitalized(i)
                     || beside(i, i).iter().any(|w| card_year(w) || day_number(w)))
         })
