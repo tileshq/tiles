@@ -34,8 +34,16 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     #[cfg(feature = "compose")]
     let (lo, hi) = c.reach.map_or((lo, hi), |(low, high)| {
         nice(
-            values.iter().copied().fold(low.min(0.0), f64::min),
-            values.iter().copied().fold(high.max(0.0), f64::max),
+            values
+                .iter()
+                .copied()
+                .chain(target)
+                .fold(low.min(0.0), f64::min),
+            values
+                .iter()
+                .copied()
+                .chain(target)
+                .fold(high.max(0.0), f64::max),
             10.0,
         )
     });

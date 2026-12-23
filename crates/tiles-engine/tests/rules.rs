@@ -13625,9 +13625,6 @@ fn band_edges(item: &Item) -> (Vec<(f32, f32)>, Vec<(f32, f32)>) {
     (upper.to_vec(), lower.iter().rev().copied().collect())
 }
 
-/// A band line's outer band, inner band (when drawn), line, and stretches
-/// past its target, in that order.
-#[allow(clippy::type_complexity)] // Four kinds of mark.
 /// A fixture's named marks survive the MCP route's mend, which leaves out a
 /// highlight its title does not name: mended, the default theme's scene
 /// marks the same items with the same emphasis as the scene drawn without
@@ -13664,6 +13661,9 @@ fn assert_mend_keeps_named(form: &str, v: &serde_json::Value) {
     );
 }
 
+/// A band line's outer band, inner band (when drawn), line, and stretches
+/// past its target, in that order.
+#[allow(clippy::type_complexity)] // Four kinds of mark.
 fn band_line_marks(s: &Scene) -> (&Item, Option<&Item>, &Item, Vec<&Item>) {
     let bands: Vec<&Item> = s
         .marks()
@@ -14112,6 +14112,50 @@ fn m26_a_target_draws_a_dashed_rule_at_its_value_with_its_label() {
         intent
             .notes
             .contains(&"Form bar draws no target rule, so Tiles left target out.".into())
+    );
+}
+
+/// A step line holds a series' last value to the plot's end only when that
+/// value is the last period's (ADR-165): on a multi-line whose login series
+/// stops on Dec 18, three days before the others, login's steps end at the
+/// x its Dec 18 point takes on the same card drawn as plain lines, never
+/// across the days it sent nothing, while checkout, which runs to the last
+/// day, still holds to the plot's end.
+#[test]
+fn m4_a_step_series_that_stops_early_ends_at_its_last_point() {
+    let mut v = fixture("multi-line-target");
+    let rows = v["data"]["rows"].as_array_mut().unwrap();
+    rows.retain(|r| {
+        r["service"] != "login"
+            || !["Dec 19", "Dec 20", "Dec 21"].contains(&r["day"].as_str().unwrap())
+    });
+    // The lowest line, login's, and the named one, checkout's.
+    let ends = |s: &Scene| {
+        let lines: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Line { .. }))
+            .collect();
+        let login = lines
+            .iter()
+            .map(|l| polyline(l))
+            .max_by(|a, b| a[0].1.total_cmp(&b[0].1))
+            .unwrap();
+        let checkout = polyline(lines.iter().find(|l| l.highlighted).unwrap());
+        (*login.last().unwrap(), *checkout.last().unwrap())
+    };
+    let plain = scene_of(&v).unwrap();
+    let (dec18, _) = ends(&plain);
+    v["step"] = true.into();
+    let s = scene_of(&v).unwrap();
+    let (login, checkout) = ends(&s);
+    assert!(dec18.0 < s.plot.right - 1.0, "login stops before the end");
+    assert!(
+        (login.0 - dec18.0).abs() < 0.01 && (login.1 - dec18.1).abs() < 0.01,
+        "login ends on its Dec 18 point {dec18:?}, not {login:?}"
+    );
+    assert!(
+        (checkout.0 - s.plot.right).abs() < 0.5,
+        "checkout holds to the end: {checkout:?}"
     );
 }
 

@@ -361,7 +361,7 @@ pub(super) fn unlike(cards: &[Intent]) -> Vec<usize> {
 }
 
 /// The lowest and highest value of a card's measure as it is drawn: rows of
-/// one label are one mark, their sum.
+/// one label are one mark, their sum, and a target's rule is held too.
 fn range(i: &Intent) -> Option<(f64, f64)> {
     if !FORMS.contains(&i.form.as_str()) {
         return None;
@@ -376,9 +376,17 @@ fn range(i: &Intent) -> Option<(f64, f64)> {
         let key = parts.iter().filter_map(|c| Some(row.get(*c)?.label()));
         *sums.entry(key.collect()).or_default() += v;
     }
-    let ends = sums.values().fold(None, |at: Option<(f64, f64)>, v| {
-        Some(at.map_or((*v, *v), |(lo, hi)| (lo.min(*v), hi.max(*v))))
-    });
+    let target = i
+        .target
+        .as_ref()
+        .map(|t| t.value)
+        .filter(|_| !sums.is_empty());
+    let ends = sums
+        .values()
+        .chain(&target)
+        .fold(None, |at: Option<(f64, f64)>, v| {
+            Some(at.map_or((*v, *v), |(lo, hi)| (lo.min(*v), hi.max(*v))))
+        });
     ends.filter(|(lo, hi)| lo.is_finite() && hi.is_finite())
 }
 

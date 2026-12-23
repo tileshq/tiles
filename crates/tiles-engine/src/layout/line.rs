@@ -197,14 +197,23 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     // A spotlight on one of several lines draws it firm and the rest thin,
     // pointless, as the gallery's highlighted line does.
     let spotlight = scol.is_some() && series_hl.iter().any(|h| *h);
+    let held = |kept: &[usize]| {
+        kept.last()
+            .is_some_and(|&xi| xi + 1 == xs.len())
+            .then_some(right)
+    };
     for &si in &order {
         let pts: Vec<(f32, f32)> = drawn[si]
             .iter()
             .filter_map(|&xi| grid[si][xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
             .collect();
-        // A step line holds each value until the next, and the last to the
-        // plot's end (ADR-165).
-        let pts = if step { stairs(&pts, right) } else { pts };
+        // A step line holds each value until the next, and the last
+        // period's to the plot's end (ADR-165).
+        let pts = if step {
+            stairs(&pts, held(&drawn[si]))
+        } else {
+            pts
+        };
         let (e, col) = colors[si];
         if area {
             let shape = Shape::Area {
@@ -385,7 +394,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                         .iter()
                         .filter_map(|&xi| cells[xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
                         .collect();
-                    if step { stairs(&pts, right) } else { pts }
+                    if step { stairs(&pts, held(kept)) } else { pts }
                 })
                 .collect();
             let mut marks: Vec<Rect> = c
@@ -438,8 +447,8 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
 
 /// A line's points as steps: each value held level until the next
 /// period's, where the line rises or falls straight, and the last held to
-/// `end` (ADR-165).
-fn stairs(pts: &[(f32, f32)], end: f32) -> Vec<(f32, f32)> {
+/// `end` when the series reaches the last period (ADR-165).
+fn stairs(pts: &[(f32, f32)], end: Option<f32>) -> Vec<(f32, f32)> {
     let mut out = Vec::with_capacity(pts.len() * 2);
     for pair in pts.windows(2) {
         out.push(pair[0]);
@@ -447,7 +456,7 @@ fn stairs(pts: &[(f32, f32)], end: f32) -> Vec<(f32, f32)> {
     }
     if let Some(&(x, y)) = pts.last() {
         out.push((x, y));
-        if end > x {
+        if let Some(end) = end.filter(|end| *end > x) {
             out.push((end, y));
         }
     }
