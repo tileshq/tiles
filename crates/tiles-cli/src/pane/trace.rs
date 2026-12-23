@@ -8,12 +8,16 @@
 //!   pane took the screen.
 //! - `read bytes=<b> reports=<k>`: input read; `reports` counts mouse
 //!   reports. An update a read causes is timed from it.
+//! - `winch size=<rows>x<cols>`: a SIGWINCH came, with the size then read.
+//!   A resize is drawn once these go quiet.
 //! - `begin update=<n> kind=<first|hover|click|resize|scroll>`: an update
 //!   starts. The first starts when the command does, at 0.
 //! - `draw update=<n> kind=<kind> card=<i>`: card `i` (or the overlay,
-//!   `card=overlay`) is drawn and compressed.
+//!   `card=overlay`) is drawn and compressed, and its picture sent.
+//! - `writing update=<n> kind=resize`: a resize's first byte goes.
 //! - `write update=<n> kind=<kind> bytes=<b> cards=<k>`: the update's bytes
-//!   are written and flushed.
+//!   are written and flushed; `cards` counts the cards whose pictures were
+//!   sent.
 //! - `rss kb=<k>` and `cpu ms=<total>`: the process's resident memory and
 //!   its user and system time so far, sampled once a second.
 
