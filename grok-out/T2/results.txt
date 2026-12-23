@@ -1,0 +1,36 @@
+job: T2
+status: PASS
+plain build: yes (debug test job)
+sha: 2cbfbd1c9eb89b676d378f808165f6af6c03222c
+main
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 0.3% baseline at 10:45 Lisbon 23 Dec 2026 (live meter not readable on this VM)
+Grok weekly % after: live meter not readable on this VM
+job wall time: 133s
+build time first run (debug compile included): 38.357s
+release build time 2cbfbd1c: 297.84s
+command: cargo test -p tiles-cli --test late_answers --locked
+CARGO_TARGET_DIR: $HOME/b16/target-test-2cbfbd1c
+run 1: test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.07s  wall 38.357s
+run 2: test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.04s  wall 18.26s
+run 3: test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.06s  wall 18.167s
+run 4: test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.05s  wall 18.164s
+run 5: test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.04s  wall 18.143s
+passed count: 5 on every run; failed: 0 on every run
+still: T2-test-result.png (plain build)
+
+side by side with T1 (PR 197 e44725f1):
+  T1 run1 5 passed 0 failed | T2 run1 5 passed 0 failed
+  T1 run2 5 passed 0 failed | T2 run2 5 passed 0 failed
+  T1 run3 5 passed 0 failed | T2 run3 5 passed 0 failed
+  T1 run4 5 passed 0 failed | T2 run4 5 passed 0 failed
+  T1 run5 5 passed 0 failed | T2 run5 5 passed 0 failed
+no test fails on main and passes on PR 197
+no test fails on PR 197 and passes on main
+same five tests on both shas:
+  keys_typed_while_tiles_waits_reach_the_agent_in_order
+  late_answers_never_reach_the_screen_or_the_harness_on_any_way_out
+  late_answers_are_read_and_prove_the_scale
+  a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows
+  every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not_kept
+note: crates/tiles-cli/tests/late_answers.rs is identical at both shas
