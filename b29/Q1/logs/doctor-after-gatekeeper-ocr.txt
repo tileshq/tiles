@@ -1,0 +1,18 @@
+54.0	10.0	54.0	12.0	Ghostty
+126.0	8.0	24.0	12.0	File
+168.0	8.0	26.0	12.0	Edit
+212.0	8.0	30.0	12.0	View
+262.0	8.0	50.0	12.0	Window
+84.0	40.0	174.0	14.0	/Users/lume/b29/doctor.sh
+-0.0	66.0	340.0	14.0	Last login: Wed Dec 23 01:22:44 on console
+330.0	8.0	30.0	14.0	Help
+1084.0	8.0	180.0	16.0	8Wed 23 Dec 1:30PM
+978.0	60.0	148.0	14.0	"Ghostty" Notifications
+978.0	76.0	272.0	16.0	Notifications may include alerts, sounds, and
+975.7	93.2	80.5	12.2	icon badges.
+978.0	140.0	158.0	14.0	App Background Activity
+976.0	154.0	256.0	16.0	"python3" can run in the background. You
+978.0	172.0	248.0	14.0	can manage background activity in Login
+976.0	188.0	122.0	12.0	Items & Extensions.
+484.0	758.0	28.0	20.0	23
+674.0	756.0	30.0	16.0	etv

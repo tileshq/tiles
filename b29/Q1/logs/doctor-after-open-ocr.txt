@@ -1,0 +1,24 @@
+54.0	8.0	44.0	14.0	Finder
+116.0	8.0	22.0	12.0	File
+158.0	8.0	26.0	12.0	Edit
+202.0	8.0	30.0	12.0	View
+252.0	10.0	20.0	12.0	Go
+288.0	8.0	52.0	12.0	Window
+358.0	8.0	30.0	14.0	Help
+1124.0	8.0	140.0	14.0	Wed 23 Dec 1:29PM
+978.0	60.0	158.0	14.0	App Background Activity
+978.0	76.0	254.0	14.0	"python3" can run in the background. You
+978.0	92.0	250.0	14.0	can manage background activity in Login
+976.0	108.0	122.0	12.0	Items & Extensions.
+532.0	238.0	210.0	14.0	"Ghostty" is an app downloaded
+532.0	254.0	200.0	14.0	from the Internet. Are you sure
+530.0	270.0	134.0	14.0	you want to open it?
+530.0	296.0	198.0	12.0	Homebrew Cask downloaded this file
+530.0	310.0	200.0	12.0	today at 1:21PM. Apple checked it for
+530.0	324.0	178.0	12.0	malicious software and none was
+532.0	338.0	50.0	10.0	detected.
+560.0	373.8	42.1	12.3	Cancel
+682.0	374.0	36.0	14.0	Open
+484.0	760.0	26.0	18.0	23
+674.0	756.0	32.0	16.0	etv
+914.0	752.0	16.0	24.0	Q

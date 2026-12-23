@@ -1,0 +1,164 @@
+Q1 PR 190 pane scroll, G7 steps 9 and 10 at a true 1x
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: 40.9% at launch (2026-12-23 21:11 UTC); not re-readable on this VM
+
+Heads (ls-remote before build, 2026-12-23T21:18:43Z):
+  main b002705f6ee966723aa204c79e199ed5bfbab10b
+  PR 190 56b1393c911f9a457c4cbe6e7d2e0ce3ac211877 (unchanged)
+Heads (ls-remote at Q1 end):
+  main b002705f6ee966723aa204c79e199ed5bfbab10b
+  PR 190 56b1393c911f9a457c4cbe6e7d2e0ce3ac211877
+Built sha 56b1393c911f9a457c4cbe6e7d2e0ce3ac211877 --profile pane, wall 295.5 s, exit 0
+Binary tiles-56b1393c-pane
+--version: tiles 0.0.0
+
+Token check: pushed empty scratch/grok-b29-token-check (33e103e1b78f7735ea728b4fdcd9ad1b79ca3f22), then deleted it. ls-remote at Q1 end shows that branch gone.
+Did not delete scratch/grok-b26-*, scratch/grok-b27-*, or scratch/grok-b28-*.
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b29/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Ghostty:
+  fresh VM; Ghostty was not installed
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults written before the first Ghostty window, read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+
+iTerm2: not opened in this job
+
+Doctor (scratch Ghostty, TILES_SCALE=1):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+  doctor tput cols lines: 100 38
+  window rect 0,30 804x698
+  still doctor-window: doctor stdout was redirected to doctor.txt, so the window shows a blank terminal after doctor exited; doctor.txt holds the lines above
+  Gatekeeper: still ghostty-gatekeeper; text: "Ghostty" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 1:21PM. Apple checked it for malicious software and none was detected. Buttons Cancel, Open. Clicked Open once under the Ghostty Gatekeeper rule. lib $G/m c click dismissed Open.
+  prompts_now after doctor: empty of dialogs
+  banners logged, not clicked: App Background Activity python3; Ghostty Notifications; Dock Tile Extension Added Ghostty
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  doctor Ghostty: 6299 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  Gatekeeper agent: 407 1 ?? /System/Library/CoreServices/CoreServicesUIAgent.app/Contents/MacOS/CoreServicesUIAgent
+  Q1 Ghostty: 6707 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  Q1 pane: 6725 6724 ttys000 /Users/lume/b29/bin/tiles-56b1393c-pane
+
+Q1 pre-job check:
+  prompts_now at 21:30:23Z: no dialog (Finder frontmost; Control Center, menubar, Notification Center, Dock only)
+  still Q1-start: desktop, no dialog or sheet
+  banner: Dock Tile Extension Added / Ghostty added 1 Dock tile extension. Not a dialog; not clicked.
+  no Automation prompt, no password prompt, no Keychain prompt, no anyrun-guest-agent-launcher prompt
+
+Window:
+  asked --window-width=100 --window-height=40
+  given tput cols lines: 100 39
+  screen rect 0,30 804x699
+  size is inside 40 give or take 2
+
+env.txt TILES_* :
+  TILES_UPDATE_CHECK=off
+  TILES_CACHE_DIR=/Users/lume/b29/ws/Q1-1/cache
+  TILES_SCALE=1
+trace start: 16.324 start terminal=ghostty pixels=yes cell=8x17 scale=1
+
+Setup:
+  first frame still Q1-3: heading "Payments, Q2 2026, on a long page" on row 1 (OCR y 74); status line on the last row (OCR y 712)
+  End added kind=scroll:
+    9381.964 begin update=2 kind=scroll
+    9382.013 write update=2 kind=scroll bytes=405 cards=0
+  Home returned to the top
+  page does not fit; Q1 not VOID for size
+
+Step 9 hover at the foot, stills Q1-9-cut, Q1-9-hover, Q1-9-down, Q1-9-back, Q1-9-whole-1..9, Q1-9-whole-hover, Q1-9-whole-down, Q1-9-off: PASS
+  at Home the Germany column base is already cut by the status line; seek presses = 0
+  Q1-9-cut: pointer off every card
+  Q1-9-hover: ring on the Germany column; tooltip whole
+  status-line band x0 y712 w804 h17, Q1-9-cut vs Q1-9-hover: 0 px changed
+  same band plus padding y712 h28: 0 px changed
+  Q1-3 vs Q1-9-hover last row: 0 px changed; last row+pad: 0 px changed
+  tooltip whole: "Germany / orders 6,900 / click to focus Germany" OCR y 623.8 / 657.6 / 680, inside the view, not cut by the status line or the window top
+  Down once, pointer unmoved, Q1-9-down:
+    card title "Germany places the most orders" y 586 -> 570 (16 px OCR)
+    column value 6,900 y 620 -> 602 (18 px)
+    ring and tooltip both gone
+    outcome (b): overlay removed because the tooltip had been held at the view's edge and had no place on the tile that moves with the page
+  Q1-9-back: pointer nudged on the column; hover returned; tooltip OCR y 623.8 / 657.9 / 680
+  further Downs with pointer on the column, stills Q1-9-whole-1..9:
+    each Down dropped the hover (b) while the column was still cut or the tooltip sat at the view edge
+    hover restored by a small pointer nudge when dropped, as the row allows
+    Q1-9-whole-9: column whole (Italy label in view); hover present
+  Q1-9-whole-hover: tooltip whole, sits beside/over the lower bars and the Italy label
+    NOTE: place_tip engine placement over other bars/labels; not a FAIL
+    tooltip OCR y 618.0 / 652.0 / 674.0; title y 416
+  extra Down under a still pointer, still Q1-9-whole-down, outcome (a):
+    title y 416 -> 398 (18 px OCR)
+    tooltip Germany y 618.0 -> 602.0; orders 652.0 -> 636.0; click to focus Germany 674.0 -> 658.0
+    Italy label y 688 -> 670
+    ring and tooltip moved with the column
+  Q1-9-off: pointer off every card; ring and tooltip gone; hover write 68 bytes
+
+Step 10 resize first half, stills Q1-10-end, Q1-10-20, Q1-10-20-end, Q1-10-back: FAIL
+  End first: Q1-10-end, lollipop foot above the status line
+    100704.131 begin update=26 kind=scroll
+    100708.951 write update=26 kind=scroll bytes=111688 cards=3
+  resize ask 20 rows, height 376, width 804
+  given 804x376, rect 0,30 804x376
+  Q1-10-20: the pane view is blank; only the status line is drawn. No lollipop, no cards, no foot on the row above the status line. Pixel sample y 80..360 inside the window is uniform 45. Still Q1-10-20 and later Q1-10-20-late both blank.
+  trace resize:
+    102171.059 begin update=27 kind=resize
+    102173.651 draw update=27 kind=resize card=0
+    102174.257 draw update=27 kind=resize card=1
+    102174.750 draw update=27 kind=resize card=2
+    102175.443 draw update=27 kind=resize card=3
+    102176.148 draw update=27 kind=resize card=4
+    102176.822 draw update=27 kind=resize card=5
+    102178.183 draw update=27 kind=resize card=6
+    102179.174 draw update=27 kind=resize card=7
+    102180.122 draw update=27 kind=resize card=8
+    102182.112 write update=27 kind=resize bytes=233602 cards=9
+  End after shrink: no new kind=scroll line; Q1-10-20 vs Q1-10-20-end: 0 px changed
+  Q1-10-20-end: still blank
+  resize back ask 39 rows, height 699
+  given 804x698, rect 0,30 804x698
+  Q1-10-back: cards return; lollipop foot above the status line; cards cut only at the window top
+  trace:
+    165201.265 begin update=28 kind=resize
+    165203.706 draw update=28 kind=resize card=0
+    ...
+    165209.790 draw update=28 kind=resize card=8
+    165211.612 write update=28 kind=resize bytes=233672 cards=9
+  FAIL: after the shrink from End, the view was blank rather than keeping the lollipop foot on the row above the status line. Still Q1-10-20
+
+Step 11 quit, still Q1-11-quit: PASS with NOTE
+  typed q; pane exited; Ghostty window closed because the row script execs the pane, so no shell prompt returned
+
+pane-trace.py Q1-1 (Ghostty-1x-scroll):
+Terminal: Ghostty-1x-scroll; cell 8x17, scale 1, pixel mouse yes
+
+| Measure | Value | Go | Result | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | 1.1 ms | 16 ms or less | go | 11 hover updates |
+| Bytes per hover update | 9.1 KB | 64 KB or less | go | largest of 11; p95 9.1 KB |
+| One card redrawn after a click, p95 | not measured | 16 ms or less | not measured | 0 cards over 0 clicks; whole click p95 not measured ms |
+| Eight-card dashboard redrawn | 11.1 ms | 50 ms or less | go | slowest of 2 resizes of 8 or more cards |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | 4.9 ms | 33 ms or less | go | 14 scroll steps |
+| Start to first full frame | 33.8 ms | 200 ms or less | go | process start to the first frame written |
+| Resident memory, steady | 25.5 MB | 100 MB or less | go | median of 174 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | 0.10 % | under 1% | go | 152 idle seconds, sampler included |
+
+guard: nothing dropped
+
+VERDICT: FAIL
+  PASS step 9: 0 px in the status-line band; tooltip whole; after every Down under a still pointer, (a) or (b)
+  FAIL step 10, still Q1-10-20: shrink from End left the pane view blank
+  step 11 holds at scale=1, with the note above
+
+job wall: start 2026-12-23T21:30:23Z; quit 2026-12-23T21:33:22Z; about 179 s

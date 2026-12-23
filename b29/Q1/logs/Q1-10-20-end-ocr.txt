@@ -1,0 +1,18 @@
+54.0	10.0	52.0	12.0	Ghostty
+126.0	8.0	24.0	12.0	File
+168.0	8.0	26.0	12.0	Edit
+212.0	8.0	30.0	12.0	View
+84.0	40.0	150.0	14.0	/Users/lume/b29/Q1.sh
+262.0	8.0	50.0	12.0	Window
+330.0	8.0	30.0	14.0	Help
+18.0	388.0	394.0	16.0	tiles pane • tall-dashboard.json click to focus
+488.0	390.0	144.0	14.0	qquit r reset
+490.0	750.0	18.0	8.0	Wed
+484.0	758.0	28.0	20.0	23
+1094.0	8.0	170.0	16.0	& Wed 23 Dec 1:33PM
+978.0	60.0	170.0	14.0	Dock Tile Extension Added
+976.0	76.0	262.0	14.0	"Ghostty" added 1 Dock tile extension. You
+978.0	92.0	244.0	14.0	can manage extensions in Login Items &
+978.0	110.0	70.0	12.0	Extensions.
+660.0	390.0	120.0	12.0	sortd drill
+674.0	756.0	30.0	16.0	etv
