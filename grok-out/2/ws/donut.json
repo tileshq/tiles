@@ -1,0 +1,1 @@
+{"v":1,"form":"donut","title":"EC2 is two thirds of the bill","subtitle":"Spend by service","fields":{"x":"service","y":"spend"},"unit":"usd","data":{"rows":[{"service":"EC2","spend":6900},{"service":"RDS","spend":1950},{"service":"S3","spend":800},{"service":"Other","spend":650}]}}

@@ -1,0 +1,24 @@
+job: 2
+branch: scratch/grok-b17-2
+verdict: PASS
+binary: published v0.3.3 binary
+weekly_usage_pct: N/A (checked by parent: 1.9% pre-launch)
+
+forms_count: 27
+render_donut_wall_s: 0.04
+render_donut_timings: /Users/lume/b17/out/2-donut.png (donut form, obsidian theme, 1280x612 px); engine load 14.8 ms, card 20.2 ms
+render_bar_wall_s: 0.04
+render_bar_timings: /Users/lume/b17/out/2-csv-bar.png (bar form, obsidian theme, 1280x684 px); engine load 14.8 ms, card 18.3 ms
+render_donut_light_wall_s: 0.04
+render_donut_light_timings: /Users/lume/b17/out/2-donut-light.png (donut form, light theme, 1280x612 px); engine load 16.0 ms, card 19.3 ms
+png_2-donut: 1280x612
+png_2-csv-bar: 1280x684
+png_2-donut-light: 1280x612
+csv_data_file: bar render from cities.csv succeeded (6 cities)
+render_route: n/a (tiles render to PNG, no live terminal graphics)
+
+stills:
+  /Users/lume/b17/out/2-donut.png
+  /Users/lume/b17/out/2-csv-bar.png
+  /Users/lume/b17/out/2-donut-light.png
+  /Users/lume/b17/out/2-terminal.png

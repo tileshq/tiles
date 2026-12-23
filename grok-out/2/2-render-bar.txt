@@ -1,0 +1,8 @@
+/Users/lume/b17/out/2-csv-bar.png (bar form, obsidian theme, 1280x684 px); engine load 14.8 ms, card 18.3 ms
+--- time ---
+tiles: Tiles read claim.kind as compare.
+tiles: Tiles read claim.tone as neutral.
+real 0.04
+user 0.02
+sys 0.00
+exit 0
