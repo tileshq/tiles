@@ -1,0 +1,146 @@
+{
+  "run": {
+    "repo": "example/tiles",
+    "run_id": "51232940584",
+    "attempt": "1"
+  },
+  "passes": false,
+  "says": "lint (macOS) concluded cancelled",
+  "responses": {
+    "/repos/example/tiles/actions/runs/51232940584/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 26,
+      "jobs": [
+        {
+          "name": "plan",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "licences and advisories",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "title and description",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "main gate",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "add-ons",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "recorded sessions",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "test (Linux)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "test (macOS)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "lint (macOS)",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "release build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "proofs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "secrets",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "lint (Linux)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "model tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (compose_stream)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (intent)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (block)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (terminal_replies)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (pane_input)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (warehouse_source)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (terminal_stream)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "frame model",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (file_rows)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "no network",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "time budget",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "checks passed",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  }
+}
