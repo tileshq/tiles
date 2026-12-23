@@ -150,6 +150,8 @@ struct Past {
     whole: bool,
     /// The card it was is the one shown again in its place.
     again: bool,
+    /// The agent was told it.
+    told: bool,
 }
 
 impl Past {
@@ -201,8 +203,8 @@ struct Open {
     knows_omni: bool,
     /// What was picked on the card it shows, as last read.
     seen: Option<Report>,
-    /// What was picked on the card it showed before, until the agent is
-    /// told.
+    /// What was picked on the card it showed before, until another takes
+    /// its place.
     past: Option<Past>,
     /// The question it last gave [`Open::past`] with.
     past_at: u64,
@@ -252,8 +254,11 @@ impl Open {
                 Say::State { n, card, report } if n == self.asked && card == self.card => {
                     // It gives the card before only where something was
                     // picked on it.
-                    if self.past_at != n {
-                        self.past = None;
+                    if self.past_at != n
+                        && let Some(past) = self.past.as_mut()
+                    {
+                        past.report.picks.clear();
+                        past.whole = true;
                     }
                     self.seen = Some(report.clone());
                     answer = Some(report);
@@ -272,7 +277,7 @@ impl Open {
                 }
                 Say::Shown { n } => {
                     if let Some(turn) = self.turn.take_if(|t| t.n == n) {
-                        let past = self.past.take();
+                        let past = self.past.take().filter(|p| !p.told);
                         self.owed.extend(past.map(|p| p.words()));
                         let again = turn.card == self.card;
                         self.past = Some(Past {
@@ -280,6 +285,7 @@ impl Open {
                             report: self.seen.take().unwrap_or_default(),
                             whole: false,
                             again,
+                            told: false,
                         });
                     }
                 }
@@ -346,9 +352,34 @@ impl Open {
 
     /// What was picked on the cards shown before this one, the first time.
     fn tell(&mut self) -> String {
-        let past = self.past.take();
-        self.owed.extend(past.map(|p| p.words()));
+        if let Some(past) = self.past.as_mut().filter(|p| !p.told) {
+            past.told = true;
+            self.owed.push_str(&past.words());
+        }
         std::mem::take(&mut self.owed)
+    }
+
+    /// Whether card `card` is the one it shows or the one it showed before.
+    fn shows(&self, card: &str) -> bool {
+        self.card == card || self.past.as_ref().is_some_and(|p| p.card == card)
+    }
+
+    /// What was picked on card `card`, where it is the one it shows, as `now`
+    /// says, or the one it showed before: the words not said of it yet, and
+    /// the picks as JSON.
+    fn asked(&mut self, card: Option<&str>, now: &Report) -> Option<(String, serde_json::Value)> {
+        let card = card?;
+        if card == self.card {
+            return Some((String::new(), now.by_card(card)));
+        }
+        let past = self.past.as_mut().filter(|p| p.card == card)?;
+        past.told = true;
+        let words = if past.report.picks.is_empty() {
+            format!("\nNothing was picked on card {card}, shown before it.")
+        } else {
+            past.words()
+        };
+        Some((words, past.report.by_card(card)))
     }
 
     /// The same as the pane goes, and what was picked on the card it shows,
@@ -363,6 +394,7 @@ impl Open {
             report: self.seen.take().unwrap_or_default(),
             whole: read,
             again: false,
+            told: false,
         };
         out.push_str(&last.words());
         out
@@ -373,17 +405,19 @@ impl Open {
         matches!(self.hear(Duration::ZERO).0, Standing::Over(_)) || !self.runs()
     }
 
-    /// What the agent is told of the pane, the picks as JSON too where
-    /// `json` says so, and whether it is over.
-    fn said(&mut self, shared: &[String], json: bool) -> (String, bool) {
+    /// What the agent is told of the pane, the picks on card `card` as JSON
+    /// too where it shows or showed it, and whether it is over.
+    fn said(&mut self, shared: &[String], card: Option<&str>) -> (String, bool) {
         let mut stands = self.hear(Duration::ZERO).0;
         if matches!(stands, Standing::On) && self.ready {
             let (now, answer) = self.read(shared);
             if let Some(report) = answer {
+                let asked = self.asked(card, &report);
                 let mut text = report.words(&self.card);
                 text.push_str(&self.tell());
-                if json {
-                    let _ = write!(text, "\nAs JSON: {}", report.by_card(&self.card));
+                if let Some((words, json)) = asked {
+                    text.push_str(&words);
+                    let _ = write!(text, "\nAs JSON: {json}");
                 }
                 if let Some(kept) = self.kept.take() {
                     text = format!(
@@ -514,9 +548,10 @@ impl<'a> Agent<'a> {
         }
     }
 
-    /// Closes the pane before the open one once its picks were read, and says
-    /// where it does not go at once.
-    fn close_old(&self, shared: &[String]) -> Option<String> {
+    /// Closes the pane before the open one once its picks were read, those on
+    /// card `card` as JSON too where it shows or showed it, and says where it
+    /// does not go at once.
+    fn close_old(&self, shared: &[String], card: Option<&str>) -> Option<String> {
         let mut slot = self.old.borrow_mut();
         let old = slot.as_mut()?;
         let mut over = old.gone();
@@ -527,8 +562,15 @@ impl<'a> Agent<'a> {
                 if old.turn.as_ref().is_some_and(|t| t.taken) {
                     old.hear_until(ANSWER_WAIT, |p| p.turn.is_none() || !p.runs());
                 }
-                let read = old.ready && old.read(shared).1.is_some();
-                self.owed.borrow_mut().push_str(&old.part(read));
+                let now = if old.ready { old.read(shared).1 } else { None };
+                let asked = now.as_ref().and_then(|now| old.asked(card, now));
+                let mut owed = self.owed.borrow_mut();
+                owed.push_str(&old.part(now.is_some()));
+                if let Some((words, json)) = asked {
+                    owed.push_str(&words);
+                    let _ = write!(owed, "\nAs JSON: {json}");
+                }
+                drop(owed);
                 old.closing = old.host.ask(&Ask::Close);
             }
             let stands = old.hear_until(ANSWER_WAIT, |p| !p.runs());
@@ -570,7 +612,7 @@ impl<'a> Agent<'a> {
                 pane.card
             ));
         }
-        self.close_old(shared);
+        self.close_old(shared, None);
         Ok(())
     }
 
@@ -771,7 +813,7 @@ impl<'a> Agent<'a> {
         why: &str,
     ) -> Result<String, String> {
         // Two at most: one that does not go stands in the way of a third.
-        if let Some(busy) = self.close_old(shared) {
+        if let Some(busy) = self.close_old(shared, None) {
             return Err(format!("{busy}; try again then"));
         }
         let old = self.open.borrow().as_ref().map(|p| p.card.clone());
@@ -787,7 +829,7 @@ impl<'a> Agent<'a> {
         self.old.replace(was);
         let mut out = format!("The open pane could not take card {id}: {why}. {text}");
         if ready {
-            let went = match self.close_old(shared) {
+            let went = match self.close_old(shared, None) {
                 None => format!(" The pane on card {old} was closed."),
                 Some(busy) => format!(" But {busy}."),
             };
@@ -822,11 +864,11 @@ impl Panes for Agent<'_> {
 
     fn state(&self, card: Option<&str>, shared: &[String]) -> Result<String, String> {
         if let Some(card) = card {
-            let shows = |p: &RefCell<Option<Open>>| p.borrow().as_ref().map(|p| p.card.clone());
-            let (now, before) = (shows(&self.open), shows(&self.old));
-            if let Some(now) = now
-                .as_ref()
-                .filter(|now| *now != card && before.as_deref() != Some(card))
+            let shows =
+                |p: &RefCell<Option<Open>>| p.borrow().as_ref().is_some_and(|p| p.shows(card));
+            if !shows(&self.open)
+                && !shows(&self.old)
+                && let Some(now) = self.open.borrow().as_ref().map(|p| p.card.clone())
             {
                 return Err(format!("the pane shows card {now}, not card {card}"));
             }
@@ -837,7 +879,7 @@ impl Panes for Agent<'_> {
             p.ready && p.runs()
         });
         if up {
-            self.close_old(shared);
+            self.close_old(shared, card);
         }
         let mut slot = self.open.borrow_mut();
         let Some(pane) = slot.as_mut() else {
@@ -847,14 +889,14 @@ impl Panes for Agent<'_> {
                 self.owed.take()
             ));
         };
-        let (mut text, over) = pane.said(shared, card.is_some_and(|c| c == pane.card));
+        let (mut text, over) = pane.said(shared, card);
         if over {
             *slot = None;
         }
         // While this one has not started, or has ended, the one before it is
         // what the user sees.
         if !up && let Some(mut old) = self.old.take() {
-            let (said, gone) = old.said(shared, card.is_some_and(|c| c == old.card));
+            let (said, gone) = old.said(shared, card);
             text.push('\n');
             text.push_str(&said);
             match (gone, slot.is_some()) {

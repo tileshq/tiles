@@ -372,6 +372,36 @@ fn the_open_pane_takes_another_card_and_its_old_picks_are_told_once_as_the_old_c
     });
 }
 
+/// The JSON the first test reads of card a1b2c3 with [`focus`] picked.
+const OLD_JSON: &str = "{\"a1b2c3\":{\"cards\":1,\"drill\":[],\"focus\":{\"card\":1,\
+                        \"column\":\"region\",\"labels\":[],\"rows\":[2],\"title\":\"Orders\"},\
+                        \"hidden\":[],\"sort\":[],\"title\":\"Orders\"}}";
+
+// ADR-073: the state reads the card the pane shows, or showed just before.
+#[test]
+fn the_card_the_pane_showed_before_another_is_read_by_its_id_with_its_json() {
+    in_herdr(&[Takes::Shows], std::process::id(), |agent, panes| {
+        agent.open(ID, ROWS, &[]).unwrap();
+        agent.open("d4e5f6", ROWS, &[]).unwrap();
+        let said = agent.state(Some(ID), &[]).unwrap();
+        assert_eq!(
+            said,
+            format!(
+                "The pane is open on card d4e5f6, \"\" (0 cards). The user has picked \
+                 nothing.\n{OLD_PICKS}\nAs JSON: {OLD_JSON}"
+            )
+        );
+        assert_eq!(
+            agent.state(Some("000000"), &[]),
+            Err("the pane shows card d4e5f6, not card 000000".into())
+        );
+        let said = agent.state(None, &[]).unwrap();
+        assert!(!said.contains("a1b2c3"), "told once unasked: {said}");
+        drop(agent.open.take());
+        panes.borrow_mut().remove(0).join().unwrap();
+    });
+}
+
 #[test]
 fn a_card_that_cannot_be_shown_leaves_the_old_one_and_says_why() {
     in_herdr(&[Takes::Refuses], std::process::id(), |agent, panes| {
@@ -872,6 +902,35 @@ fn where_nothing_splits_the_old_pane_stays_until_the_command_is_run() {
             }
         });
     }
+}
+
+// The old pane's card, asked for by its id once the new one is up, is read as
+// the old pane closes.
+#[test]
+fn the_old_panes_card_read_as_it_closes_comes_with_its_json() {
+    let no = |_: &Cmd| Err("herdr failed: no room".to_string());
+    then(no, |agent, first| {
+        let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
+        let line = said.lines().find(|l| l.contains(" --agent ")).unwrap();
+        let user = pane(line, Report::default());
+        agent
+            .open
+            .borrow_mut()
+            .as_mut()
+            .unwrap()
+            .hear_until(super::READY_WAIT, |p| p.ready);
+        let said = agent.state(Some(ID), &[]).unwrap();
+        assert_eq!(
+            said,
+            format!(
+                "The pane is open on card d4e5f6, \"\" (0 cards). The user has picked \
+                 nothing.\n{OLD_PICKS}\nAs JSON: {OLD_JSON}"
+            )
+        );
+        assert_eq!(first.join().unwrap().last(), Some(&Ask::Close));
+        drop(agent.open.take());
+        user.join().unwrap();
+    });
 }
 
 // The line of a pane opened on a card with no Omni rows says which Omni the
