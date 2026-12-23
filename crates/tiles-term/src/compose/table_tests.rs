@@ -388,9 +388,32 @@ fn drawing_is_built_from_parsed_numbers() {
     );
     assert_eq!(
         lab.drawn(),
-        "\x1b[65535;2H\x1b[0;5H\x1b[4G\x1b[2C\x1b[3B\x1b7\x1b8\x1b[2;9r"
+        "\x1b[65535;2H\x1b[65535;2H\x1b[0;5H\x1b[4G\x1b[2C\x1b[3B\x1b7\x1b8\x1b[2;9r"
     );
-    assert_eq!(lab.counted(), 1, "a number past 32 bits is malformed");
+    assert_eq!(lab.counted(), 0, "a number past 32 bits is 65535");
+}
+
+#[test]
+fn a_number_past_32_bits_is_65535_as_in_xterm() {
+    for (ask, reply) in [
+        ("\x1b[?99999999999$p", "\x1b[?65535;0$y"),
+        ("\x1b[?4294967296$p", "\x1b[?65535;0$y"),
+        ("\x1b[?99999999999999999999$p", "\x1b[?65535;0$y"),
+    ] {
+        let mut lab = Lab::new();
+        lab.feed(ask);
+        assert_eq!(lab.agent(), reply, "{ask:?}");
+        assert_eq!(lab.counted(), 0, "{ask:?}");
+    }
+}
+
+#[test]
+fn a_subparameter_past_32_bits_is_65535_too() {
+    let (mut long, mut max) = (Lab::new(), Lab::new());
+    long.feed("\x1b[38:2::1:99999999999:3m\x1b[4:99999999999m");
+    max.feed("\x1b[38:2::1:65535:3m\x1b[4:65535m");
+    assert_eq!(long.drawn(), max.drawn());
+    assert_eq!(long.counted(), max.counted());
 }
 
 #[test]

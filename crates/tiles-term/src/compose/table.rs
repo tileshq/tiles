@@ -336,6 +336,7 @@ pub struct Router {
 }
 
 /// CSI parameters: each `;` part's `:` subparts; `None` when malformed.
+/// A number past 65,535 is 65,535, however long, as in xterm.
 fn params(body: &[u8]) -> Option<Vec<Vec<u16>>> {
     if body.is_empty() {
         return Some(Vec::new());
@@ -347,11 +348,13 @@ fn params(body: &[u8]) -> Option<Vec<Vec<u16>>> {
                     if n.is_empty() {
                         return Some(0);
                     }
-                    std::str::from_utf8(n)
-                        .ok()?
-                        .parse::<u32>()
-                        .ok()
-                        .map(|n| u16::try_from(n).unwrap_or(u16::MAX))
+                    match std::str::from_utf8(n).ok()?.parse::<u32>() {
+                        Ok(n) => Some(u16::try_from(n).unwrap_or(u16::MAX)),
+                        Err(e) if *e.kind() == std::num::IntErrorKind::PosOverflow => {
+                            Some(u16::MAX)
+                        }
+                        Err(_) => None,
+                    }
                 })
                 .collect()
         })
