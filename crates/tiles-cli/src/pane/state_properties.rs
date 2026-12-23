@@ -335,7 +335,7 @@ proptest! {
 
     /// Whatever a person scrolls and however the pane is resized, the page
     /// stands between its top and its last row on the view's last, a
-    /// pointer anywhere in the view and every mark's middle in view hit
+    /// page at its foot stays there through a resize, a pointer anywhere in the view and every mark's middle in view hit
     /// the card and the mark the layout puts under them on the page, and
     /// the status line hits nothing.
     #[test]
@@ -349,6 +349,9 @@ proptest! {
         let rows = scroll::page_rows(&slots);
         let (mut page, mut view) = (Page::default(), start);
         for t in &turns {
+            // A page whose last row is on the view's last keeps it there
+            // when the view changes.
+            let foot = Page::most(rows, view) > 0 && page.offset == Page::most(rows, view);
             match *t {
                 Turn::Rows(by) => { page.by(by, rows, view); }
                 Turn::Home => { page.by(isize::MIN, rows, view); }
@@ -356,6 +359,9 @@ proptest! {
                 Turn::Resize(to) => {
                     view = to;
                     page.clamp(rows, view);
+                    if foot {
+                        prop_assert_eq!(page.offset, Page::most(rows, view), "the foot kept");
+                    }
                 }
             }
             prop_assert!(page.offset <= Page::most(rows, view), "{:?} past the foot", page);

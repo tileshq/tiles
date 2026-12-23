@@ -977,9 +977,14 @@ fn tall() -> (Dashboard, u16) {
 /// it, in a view `VIEW` rows tall: at its first row in view, from its first
 /// row there; `None` when no row of it is in view.
 fn placed(board: &Dashboard, i: usize, offset: u16) -> Option<Vec<u8>> {
+    placed_in(board, i, offset, VIEW)
+}
+
+/// [`placed`] in a view `view` rows tall.
+fn placed_in(board: &Dashboard, i: usize, offset: u16, view: u16) -> Option<Vec<u8>> {
     let card = &board.laid.cards[i];
     let (top, foot) = (card.at.1, card.at.1 + card.cells.1);
-    let (from, to) = (top.max(offset), foot.min(offset + VIEW));
+    let (from, to) = (top.max(offset), foot.min(offset + view));
     (from < to).then(|| {
         format!(
             "\x1b[{};{}H\x1b_Ga=p,q=2,C=1,i={},p=1,x=0,y={},w=",
@@ -1360,6 +1365,61 @@ fn a_hover_at_the_view_foot_stays_above_the_status_line() {
     assert_eq!(ids, [6_999_990, 6_999_992], "the ring and its tooltip");
 }
 
+// A scroll under a still pointer moves the hover with the page or takes
+// it away: a tooltip kept at the foot of the view would stay where it was
+// while the mark it reads goes up a row.
+#[test]
+fn a_scroll_under_a_still_pointer_moves_the_tooltip_or_clears_it() {
+    let board = Dashboard::of(&std::fs::read_to_string(fixture("tall-dashboard.json")).unwrap());
+    let column = slot_of(&board, "column");
+    let card = &board.laid.cards[column];
+    let hits = tiles_engine::hit::hit_map(&card.scene, board.look.scale);
+    let (h, hit) = hits
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, h)| h.bottom - h.top)
+        .unwrap();
+    let x = on_pane(card, i32::midpoint(hit.left, hit.right), hit.top).0;
+    let (_, y) = on_pane(card, hit.left, hit.top + 8);
+    let ch = u32::from(CELL.1);
+    let view = u16::try_from(y / ch + 2).unwrap();
+    // A row down, the same mark is under the pointer.
+    assert_eq!(laid_hit(&board, x, y + ch), Some((column, h)));
+    let mut pane = Pane::start_in(
+        "tall-foot-scroll",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (view + 1, COLS),
+        None,
+    );
+    let first = pane.first_frame();
+    pane.send(&report(35, x, y, 'M'));
+    let mut from = pane.wait_from(first, b"\x1b[?2026l");
+    let hover = overlay_spans(&pane.seen[first..from]);
+    let tip = hover
+        .iter()
+        .find(|s| s.0 == 6_999_992)
+        .expect("a tooltip")
+        .1;
+    let update = scrolled(&mut pane, &mut from, DOWN, 1);
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    for old in [6_999_990, 6_999_992] {
+        let gone = format!("\x1b_Ga=d,d=I,q=2,i={old}\x1b\\");
+        assert!(has(&update, gone.as_bytes()), "overlay {old} taken away");
+    }
+    let spans = overlay_spans(&update);
+    match spans.iter().find(|s| s.0 == 6_999_993) {
+        Some(&(_, top, _)) => assert_eq!(
+            top,
+            tip - i64::from(CELL.1),
+            "the tooltip goes a row up with its mark: {spans:?}"
+        ),
+        None => assert!(spans.is_empty(), "no ring without its tooltip: {spans:?}"),
+    }
+}
+
 // Up, Home and Page Up at the top, and Down, End and Page Down at the
 // foot, move nothing and send nothing; End puts the last card's foot on
 // the view's last row.
@@ -1470,6 +1530,67 @@ fn a_resize_keeps_the_scroll_in_range() {
     let (status, _, trace) = pane.finish();
     assert!(status.success(), "{status:?}");
     assert_eq!(updates(&trace, "scroll").len(), 1, "{trace}");
+}
+
+// A window shrunk at the foot of the page keeps the foot there: the last
+// card's last row on the row above the status line, every card in view
+// placed where the page at its new foot puts it, so no band of empty rows
+// above them, and End then has nothing left to scroll.
+#[test]
+fn a_shrink_at_the_foot_keeps_the_last_row_above_the_status_line() {
+    let (board, rows) = tall();
+    let last = board.laid.cards.len() - 1;
+    let short = SHORT / 2;
+    let view = short - 1;
+    let most = rows - view;
+    let card = &board.laid.cards[last];
+    assert_eq!(
+        card.at.1 + card.cells.1 - most,
+        view,
+        "the foot on the view's last row"
+    );
+    let mut pane = Pane::start_in(
+        "tall-shrink",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    pane.pty
+        .resize(pty_process::Size::new_with_pixel(
+            short,
+            COLS,
+            COLS * CELL.0,
+            short * CELL.1,
+        ))
+        .unwrap();
+    pane.wait_trace("kind=resize bytes", 1);
+    let begin = pane.wait_from(from, b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J");
+    let end = pane.wait_from(begin, b"\x1b[?2026l");
+    let update = pane.seen[begin..end].to_vec();
+    let mut shown = 0;
+    for i in 0..board.laid.cards.len() {
+        if let Some(at) = placed_in(&board, i, most, view) {
+            assert!(
+                has(&update, &at),
+                "card {i} placed for the page at its foot: {:?}",
+                String::from_utf8_lossy(&at)
+            );
+            shown += 1;
+        }
+    }
+    assert!(shown > 1, "the last card and the one above it");
+    pane.send(END);
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(
+        updates(&trace, "scroll").len(),
+        1,
+        "End found the foot: {trace}"
+    );
 }
 
 // A scroll step costs no pixels where the terminal places a picture again

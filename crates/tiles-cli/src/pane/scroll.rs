@@ -19,6 +19,9 @@ pub const WHEEL_ROWS: u16 = 3;
 pub struct Page {
     /// Rows of the page above the view.
     pub offset: u16,
+    /// Whether its last row is on the view's last, where a resize keeps
+    /// it.
+    pub foot: bool,
 }
 
 impl Page {
@@ -29,9 +32,16 @@ impl Page {
         rows.saturating_sub(view)
     }
 
-    /// Keeps the offset on the page, after a resize.
+    /// Keeps the offset on the page after a resize, a page at its foot
+    /// still at its foot.
     pub fn clamp(&mut self, rows: u16, view: u16) {
-        self.offset = self.offset.min(Self::most(rows, view));
+        let most = Self::most(rows, view);
+        self.offset = if self.foot {
+            most
+        } else {
+            self.offset.min(most)
+        };
+        self.foot = most > 0 && self.offset == most;
     }
 
     /// Moves `by` rows, down when positive, stopping at both ends; whether
@@ -43,6 +53,7 @@ impl Page {
         let next = u16::try_from(next).unwrap_or(0);
         let moved = next != self.offset;
         self.offset = next;
+        self.foot = most > 0 && i64::from(next) == most;
         moved
     }
 }
@@ -120,11 +131,25 @@ pub fn band(top: i64, rows: u16, view: u16, cell_height: u16) -> Option<(i64, i6
 /// top when taller than the band. Pixels from the tile's top.
 #[must_use]
 pub fn tip_top(top: i64, height: i64, ring: (i64, i64), band: (i64, i64), gap: i64) -> i64 {
+    tip_spot(top, height, ring, band, gap).unwrap_or((band.1 - height).max(band.0))
+}
+
+/// Where [`tip_top`] puts a tooltip when that place is on the tile, so
+/// it moves with the page: where it is, above the ring or below it;
+/// `None` when it fits whole at none of them, and [`tip_top`] holds it to
+/// the band, at the view's edge.
+#[must_use]
+pub fn tip_spot(
+    top: i64,
+    height: i64,
+    ring: (i64, i64),
+    band: (i64, i64),
+    gap: i64,
+) -> Option<i64> {
     let fits = |t: i64| t >= band.0 && t + height <= band.1;
     [top, ring.0 - gap - height, ring.1 + gap]
         .into_iter()
         .find(|&t| fits(t))
-        .unwrap_or((band.1 - height).max(band.0))
 }
 
 /// The slot under device pixel `x`, `y` of a view `view` rows tall at
@@ -228,10 +253,32 @@ mod tests {
 
     #[test]
     fn a_resize_keeps_the_page_in_range() {
-        let mut page = Page { offset: 60 };
+        let mut page = Page {
+            offset: 60,
+            foot: false,
+        };
         page.clamp(100, 70);
         assert_eq!(page.offset, 30);
         page.clamp(100, 200);
+        assert_eq!(page.offset, 0);
+    }
+
+    #[test]
+    fn a_page_at_its_foot_stays_there_when_the_view_shrinks() {
+        let mut page = Page::default();
+        page.by(isize::MAX, 100, 40);
+        assert_eq!((page.offset, page.foot), (60, true));
+        page.clamp(100, 20);
+        assert_eq!(page.offset, 80, "the last row on the view's last");
+        page.clamp(100, 70);
+        assert_eq!(page.offset, 30);
+        // Off the foot, a shrink keeps the rows at the top of the view.
+        page.by(-5, 100, 70);
+        page.clamp(100, 20);
+        assert_eq!((page.offset, page.foot), (25, false));
+        // A page that fits stands at its top, and stays there.
+        page.clamp(100, 200);
+        page.clamp(100, 20);
         assert_eq!(page.offset, 0);
     }
 
@@ -316,6 +363,10 @@ mod tests {
         // Room on neither side: at the band's foot, or its top.
         assert_eq!(super::tip_top(300, 80, (60, 290), band, 8), 220);
         assert_eq!(super::tip_top(300, 400, (60, 290), band, 8), 0);
+        // Those two hold it to the view's edge, off any place on the tile.
+        assert_eq!(super::tip_spot(260, 80, (150, 250), band, 8), Some(62));
+        assert_eq!(super::tip_spot(300, 80, (60, 290), band, 8), None);
+        assert_eq!(super::tip_spot(300, 400, (60, 290), band, 8), None);
     }
 
     #[test]
@@ -363,7 +414,10 @@ mod tests {
             legend: Vec::new(),
         }];
         assert_eq!(page_rows(&slots), 50);
-        let page = Page { offset: 5 };
+        let page = Page {
+            offset: 5,
+            foot: false,
+        };
         // A view of 40 rows of 16 by 32 pixels: row 40 is the status line.
         assert_eq!(
             slot_at(&slots, (16, 32), page, 40, 5, 39 * 32 + 3),
