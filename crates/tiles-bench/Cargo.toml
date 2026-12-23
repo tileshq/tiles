@@ -44,5 +44,9 @@ required-features = ["compose"]
 name = "replay"
 required-features = ["compose"]
 
+[[test]]
+name = "sixel_bytes"
+required-features = ["compose"]
+
 [lints]
 workspace = true
