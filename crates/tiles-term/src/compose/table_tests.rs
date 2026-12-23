@@ -339,14 +339,71 @@ fn line_drawing_is_translated() {
 }
 
 #[test]
+fn a_soft_reset_resets_attributes_modes_and_the_save_and_keeps_the_screen() {
+    // DECSTR (VT220; xterm keeps autowrap at its default, on): normal
+    // rendition, cursor shown, origin mode off, full margins, ASCII sets,
+    // and the saved cursor at home in normal rendition. The screen and the
+    // cursor's place stay.
+    let after = |bytes: &str| {
+        // Whole, and one byte a read; both must agree.
+        let [byte, whole] = [1, bytes.len()].map(|step| {
+            let mut r = Router::new(facts());
+            let mut m = Model(vt100::Parser::new(6, 20, 0));
+            for chunk in bytes.as_bytes().chunks(step) {
+                r.feed(chunk, &mut m);
+            }
+            assert!(r.dropped.is_empty(), "{bytes:?}: {:?}", r.dropped);
+            m.0
+        });
+        assert_eq!(
+            byte.screen().contents_formatted(),
+            whole.screen().contents_formatted(),
+            "{bytes:?}"
+        );
+        whole
+    };
+    let red = vt100::Color::Idx(1);
+    let set = "\x1b[1;31mkept\x1b[?25l\x1b[2;5r\x1b[?6h\x1b(0\x1b[3;3H";
+    let m = after(&format!("{set}\x1b[!px"));
+    let s = m.screen();
+    assert_eq!(s.contents(), "kept\n\n\n  x", "in place, as ASCII");
+    let kept = s.cell(0, 0).unwrap();
+    assert!(kept.bold() && kept.fgcolor() == red, "the screen stays");
+    let x = s.cell(3, 2).unwrap();
+    assert!(!x.bold() && x.fgcolor() == vt100::Color::Default);
+    assert!(!s.hide_cursor());
+    // Origin mode off: a move is from the screen's corner.
+    let m = after(&format!("{set}\x1b[!p\x1b[1;1Hx"));
+    assert_eq!(m.screen().contents(), "xept");
+    // The whole screen scrolls.
+    let m = after(&format!("{set}\x1b[!p\x1b[6;1H\n\n"));
+    assert_eq!(m.screen().contents(), "");
+    // The save is at home, in normal rendition.
+    let m = after("\x1b[4;6H\x1b[31m\x1b7\x1b[!p\x1b[32m\x1b8x");
+    let s = m.screen();
+    assert_eq!(s.contents(), "x");
+    assert_eq!(s.cell(0, 0).unwrap().fgcolor(), vt100::Color::Default);
+    // Autowrap back on, and the router's own line drawing and save cleared.
+    let m = after("\x1b[?7l\x1b[!p\x1b[1;19Habcd");
+    let rows: Vec<String> = m.screen().rows(0, 20).take(2).collect();
+    assert_eq!(rows, [format!("{}ab", " ".repeat(18)), "cd".to_string()]);
+    let m = after("\x1b)0\x0e\x1b7\x1b[!p\x1b8q\x0eq");
+    assert_eq!(m.screen().contents(), "qq");
+    // On the screen it is on: the cursor stays on the alternate one.
+    let m = after("\x1b[?1049h\x1b[2;4r\x1b[5;7H\x1b[!px");
+    let s = m.screen();
+    assert!(s.alternate_screen());
+    assert_eq!(s.cursor_position(), (4, 7));
+}
+
+#[test]
 fn what_the_model_cannot_hold_is_counted_by_name() {
     let mut lab = Lab::new();
-    lab.feed("\x1b[4h\x1b[4l\x1b[?7h\x1b[!p\x1b[?2048h\x1b[?69h\x1b#8\x1b]7;file:///x\x07");
+    lab.feed("\x1b[4h\x1b[4l\x1b[?7h\x1b[?2048h\x1b[?69h\x1b#8\x1b]7;file:///x\x07");
     let names: Vec<&str> = lab.r.dropped.keys().map(String::as_str).collect();
     assert_eq!(
         names,
         [
-            "CSI !p",
             "CSI ? 2048 h",
             "CSI ? 69 h",
             "ESC # 8",
