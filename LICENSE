@@ -115,6 +115,6 @@ Project Authors, used under the SIL Open Font License 1.1 in
 crates/tiles-engine/assets/fonts/Inter-LICENSE.txt.
 
 The terminal commands in crates/tiles-cli/src/pane/open/ named as ported in its
-mod.rs, and the ghostty.js and iterm2.applescript scripts there, are adapted
-from third-party work by Zenbu Labs, Inc., used under the MIT licence in
+mod.rs, and the ghostty.js script there, are adapted from third-party work by
+Zenbu Labs, Inc., used under the MIT licence in
 crates/tiles-cli/src/pane/open/LICENSE-zenbu-labs.
