@@ -200,22 +200,6 @@ fn size() -> (u16, u16) {
         .map_or((24, 80), |w| (w.ws_row, w.ws_col))
 }
 
-/// Where the cursor stands once `printed` is written from the top left of
-/// the terminal, which is as many rows and columns as it reports: the
-/// wrapper's start where the terminal did not say where its cursor is.
-#[must_use]
-pub fn cursor_after(printed: &[u8]) -> (u16, u16) {
-    cursor_after_on(printed, size())
-}
-
-/// [`cursor_after`] on a screen of `rows` by `cols`: a line wider than the
-/// screen goes on on the next row, and one past the last row scrolls it.
-fn cursor_after_on(printed: &[u8], (rows, cols): (u16, u16)) -> (u16, u16) {
-    let mut screen = vt100::Parser::new(rows, cols, 0);
-    screen.process(printed);
-    screen.screen().cursor_position()
-}
-
 /// The pixel size of one cell, from the window size when the terminal
 /// reports it.
 #[must_use]
@@ -1461,18 +1445,6 @@ mod tests {
             super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
         assert_eq!((cursor, typed), (None, Vec::new()));
         assert!(started.elapsed() >= wait);
-    }
-
-    #[test]
-    fn with_no_report_the_start_is_below_the_lines_tiles_printed() {
-        assert_eq!(super::cursor_after_on(b"", (40, 120)), (0, 0));
-        let notice = "Tiles was proved on Codex 0.179.0, and this is 0.1.0\r\n";
-        assert_eq!(super::cursor_after_on(notice.as_bytes(), (40, 120)), (1, 0));
-        // A line wider than the screen takes two rows; past the last row
-        // the screen scrolls and the cursor stays on it.
-        assert_eq!(super::cursor_after_on(notice.as_bytes(), (40, 30)), (2, 0));
-        let many = notice.repeat(50);
-        assert_eq!(super::cursor_after_on(many.as_bytes(), (40, 120)), (39, 0));
     }
 
     /// One read of a terminal, as it goes.

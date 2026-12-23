@@ -397,16 +397,12 @@ impl Asked {
 }
 
 /// Prints [`Asked::lines`] on stderr; with the terminal in raw mode a line
-/// ends `\r\n`. Returns what was printed.
-fn say(lines: &[String], raw: bool) -> String {
+/// ends `\r\n`.
+fn say(lines: &[String], raw: bool) {
     let end = if raw { "\r\n" } else { "\n" };
-    let mut text = String::new();
     for l in lines {
-        text.push_str(&tiles_term::sanitize::line(l, 400));
-        text.push_str(end);
+        eprint!("{}{end}", tiles_term::sanitize::line(l, 400));
     }
-    eprint!("{text}");
-    text
 }
 
 /// Writes the add-ons under `dir`, Pi's extension under `cache` for Pi
@@ -828,14 +824,14 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     if args.dry_run {
         let lost = session.is_some_and(Session::let_go);
         print_plan(&detected, &plan);
-        let _ = say(&said, false);
+        say(&said, false);
         if lost {
             eprintln!("{}", crate::KEYS_NOT_KEPT);
         }
         return Ok(ExitCode::SUCCESS);
     }
     write_addons(&cache, &addons, &spec, &plan, args.harness).map_err(Early::Failed)?;
-    let printed = say(&said, session.is_some());
+    say(&said, session.is_some());
     LAUNCHED.store(true, std::sync::atomic::Ordering::SeqCst);
     let code = match (plan.wrap, session) {
         #[cfg(feature = "compose")]
@@ -851,15 +847,11 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             // Asked once Tiles' own lines are on the screen, and only of a
             // terminal that answered the first round: one that did not is
             // not waited for again. Without a report the screen model starts
-            // at the top left, below the lines Tiles printed on it.
+            // at the top left.
             let cursor = replies
                 .as_ref()
                 .filter(|r| r.complete)
-                .and_then(|r| session.cursor(detect::names(&env, Some(r))))
-                .or_else(|| {
-                    rustix::termios::isatty(rustix::stdio::stderr())
-                        .then(|| wrap::cursor_after(printed.as_bytes()))
-                });
+                .and_then(|r| session.cursor(detect::names(&env, Some(r))));
             let motion = wrap::Motion {
                 on: harness::animates(&detected),
                 each_tick: env("TILES_PRECUT_SEND").as_deref() == Some("tick"),
@@ -888,7 +880,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     if setup.composed {
         said.extend(asked.lines(false));
     }
-    let _ = say(&said, false);
+    say(&said, false);
     let _ = std::fs::remove_dir_all(&addons);
     Ok(match code {
         Ok(c) => ExitCode::from(u8::try_from(c).unwrap_or(1)),

@@ -1268,15 +1268,9 @@ fn doctor_and_check_ask_and_name_the_terminal_the_route_is_for() {
 
 /// What `tiles run --terminal <terminal> codex` left on a 40 by 120 screen
 /// that already held `lines` lines, the cursor on the row below them, in a
-/// terminal that answers device attributes and, given `reports`, the
-/// cursor's position as it stands when asked; with every byte written and
-/// how long after the cursor was asked, if it was, the harness's text came.
-fn run_on_screen(
-    lab: &Lab,
-    terminal: &str,
-    lines: u16,
-    reports: bool,
-) -> (vt100::Parser, Vec<u8>, Option<Duration>) {
+/// terminal that answers device attributes and the cursor's position as it
+/// stands when asked; with every byte written.
+fn run_on_screen(lab: &Lab, terminal: &str, lines: u16) -> (vt100::Parser, Vec<u8>) {
     use std::io::Write as _;
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(40, 120)).unwrap();
@@ -1311,8 +1305,6 @@ fn run_on_screen(
     let count =
         |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
     let (mut reported, mut attributes) = (0, 0);
-    let mut asked = None;
-    let mut took = None;
     let mut out = Vec::new();
     let mut buf = vec![0u8; 65536];
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -1329,23 +1321,17 @@ fn run_on_screen(
         // attributes.
         while reported < count(&out, b"\x1b[6n") {
             reported += 1;
-            asked.get_or_insert_with(Instant::now);
-            if reports {
-                let (y, x) = screen.screen().cursor_position();
-                pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
-                    .unwrap();
-            }
+            let (y, x) = screen.screen().cursor_position();
+            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
+                .unwrap();
         }
         while attributes < count(&out, b"\x1b[c") {
             attributes += 1;
             pty.write_all(b"\x1b[?62;c").unwrap();
         }
-        if took.is_none() && has(&out, b"assistant reply") {
-            took = asked.map(|at: Instant| at.elapsed());
-        }
     }
     let _ = child.wait();
-    (screen, out, took)
+    (screen, out)
 }
 
 /// The rows of `screen` that hold a kitty placeholder cell.
@@ -1389,7 +1375,7 @@ fn the_card_and_the_cursor_land_where_the_harness_wrote_after_lines_already_on_s
         let card: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&lab.card).unwrap()).unwrap();
         let rows = u16::try_from(card["rows"].as_u64().unwrap()).unwrap();
-        let (screen, out, _) = run_on_screen(&lab, terminal, lines, true);
+        let (screen, out) = run_on_screen(&lab, terminal, lines);
         let screen = screen.screen();
         let shown = screen.contents();
         let text: Vec<String> = screen.rows(0, 120).collect();
@@ -1439,37 +1425,10 @@ fn the_card_and_the_cursor_land_where_the_harness_wrote_after_lines_already_on_s
     }
 }
 
-/// A terminal that answers device attributes but does not report its
-/// cursor ends the wait with that answer, and the screen model starts at
-/// the top left, below the notice Tiles printed there: the card still lands
-/// on its block's rows on a screen that was empty. A terminal that answers
-/// nothing is not asked where its cursor is.
+/// A terminal that answered nothing when first asked is not asked where
+/// its cursor is, and the harness still runs.
 #[test]
-fn without_a_cursor_report_the_card_lands_below_tiles_own_lines_from_the_top() {
-    let lab = noticed_lab("no-report");
-    let card: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&lab.card).unwrap()).unwrap();
-    let rows = u16::try_from(card["rows"].as_u64().unwrap()).unwrap();
-    let (screen, out, took) = run_on_screen(&lab, "ghostty", 0, false);
-    let screen = screen.screen();
-    let shown = screen.contents();
-    let text: Vec<String> = screen.rows(0, 120).collect();
-    assert!(text[0].starts_with("Tiles was proved on Codex"), "{shown}");
-    assert!(text[1].starts_with("assistant reply"), "{shown}");
-    assert_eq!(
-        placeholder_rows(screen),
-        (2..=rows + 1).collect::<Vec<_>>(),
-        "the card is not on the block's rows:\n{shown}"
-    );
-    assert!(text[usize::from(rows) + 2].starts_with("done"), "{shown}");
-    assert!(has(&out, b"\x1b[6n"), "the cursor was not asked");
-    let took = took.expect("the harness never wrote");
-    assert!(
-        took < Duration::from_secs(5),
-        "the wait did not end at device attributes: {took:?}"
-    );
-    done(&lab);
-
+fn a_terminal_that_answered_nothing_is_not_asked_where_its_cursor_is() {
     let lab = noticed_lab("no-answer");
     let out = run(&lab, "ghostty");
     assert!(has(&out, b"assistant reply"));
