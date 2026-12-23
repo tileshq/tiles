@@ -207,8 +207,28 @@ impl Folder {
     pub(crate) fn listing(&mut self) -> Vec<(String, Stamp)> {
         let changed = std::fs::metadata(&self.cards).and_then(|m| m.modified());
         let now = Instant::now();
-        self.gate.clock(SystemTime::now(), now);
-        if !self.gate.due(changed.ok(), now) {
+        self.listing_after(changed.ok(), SystemTime::now(), now)
+    }
+
+    /// [`Folder::listing`] with the wall clock reading `wall` at `now` on
+    /// this process's steady clock.
+    // Called only by the card-relay model test (`tear/relay.rs`).
+    #[allow(dead_code)]
+    pub(crate) fn listing_at(&mut self, wall: SystemTime, now: Instant) -> Vec<(String, Stamp)> {
+        let changed = std::fs::metadata(&self.cards).and_then(|m| m.modified());
+        self.listing_after(changed.ok(), wall, now)
+    }
+
+    /// [`Folder::listing`] once the folder's time `changed` is read, with
+    /// the wall clock reading `wall` at `now`, both read after it.
+    fn listing_after(
+        &mut self,
+        changed: Option<SystemTime>,
+        wall: SystemTime,
+        now: Instant,
+    ) -> Vec<(String, Stamp)> {
+        self.gate.clock(wall, now);
+        if !self.gate.due(changed, now) {
             return Vec::new();
         }
         let Ok(entries) = std::fs::read_dir(&self.cards) else {
@@ -264,11 +284,32 @@ impl CachePictures {
     /// set back or be a server's.
     pub fn new(cache_dir: &std::path::Path, session: u64) -> Self {
         let mut folder = Folder::new(cache_dir.join("cards"));
+        let listing = folder.listing();
+        Self::listed(folder, listing, session)
+    }
+
+    /// [`CachePictures::new`] with the wall clock reading `wall` at `now`
+    /// on this process's steady clock.
+    // Called only by the card-relay model test (`tear/relay.rs`).
+    #[allow(dead_code)]
+    pub(crate) fn new_at(
+        cache_dir: &std::path::Path,
+        session: u64,
+        wall: SystemTime,
+        now: Instant,
+    ) -> Self {
+        let mut folder = Folder::new(cache_dir.join("cards"));
+        let listing = folder.listing_at(wall, now);
+        Self::listed(folder, listing, session)
+    }
+
+    /// The reader of `folder`, whose first listing is `listing`.
+    fn listed(folder: Folder, listing: Vec<(String, Stamp)>, session: u64) -> Self {
         let listed = |(id, stamp)| {
             let ours = false;
             (id, Listed { stamp, ours })
         };
-        let seen = folder.listing().into_iter().map(listed).collect();
+        let seen = listing.into_iter().map(listed).collect();
         Self {
             folder,
             loaded: HashMap::new(),
@@ -597,11 +638,32 @@ impl Pictures for CachePictures {
     }
 
     fn fresh(&mut self) -> Vec<String> {
+        let listing = self.folder.listing();
+        self.fresh_of(listing)
+    }
+
+    fn redrawn(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.redrawn)
+    }
+}
+
+impl CachePictures {
+    /// [`Pictures::fresh`] with the wall clock reading `wall` at `now` on
+    /// this process's steady clock.
+    // Called only by the card-relay model test (`tear/relay.rs`).
+    #[allow(dead_code)]
+    pub(crate) fn fresh_at(&mut self, wall: SystemTime, now: Instant) -> Vec<String> {
+        let listing = self.folder.listing_at(wall, now);
+        self.fresh_of(listing)
+    }
+
+    /// [`Pictures::fresh`] of the folder's listing `listing`.
+    fn fresh_of(&mut self, listing: Vec<(String, Stamp)>) -> Vec<String> {
         // A card's geometry file is written last, after its picture and
         // frames. Another session's cards share the cache but never reach
         // this window.
         let mut out = Vec::new();
-        for (id, stamp) in self.folder.listing() {
+        for (id, stamp) in listing {
             let before = self.seen.get(&id).copied();
             if before.is_some_and(|b| b.stamp == stamp) {
                 continue;
@@ -633,10 +695,6 @@ impl Pictures for CachePictures {
         self.redrawn.sort();
         self.redrawn.dedup();
         out
-    }
-
-    fn redrawn(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.redrawn)
     }
 }
 
