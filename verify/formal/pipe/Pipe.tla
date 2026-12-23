@@ -843,7 +843,7 @@ PassKeyOn == Loop /\ key \in Sends /\ (~Withholds \/ Is("keys-past-held"))
 \* good. SF_vars(Frame) and SF_vars(PassKey) are written out with the two
 \* predicates above in place of their ENABLED: TLC otherwise works out
 \* ENABLED in every state by building the frame again, every choice of it,
-\* which is what kept Liveness.cfg's run from ending.
+\* which kept the first liveness runs from ending (README.md).
 Fairness ==
     /\ <>[]~FrameOn \/ []<>(<<Frame>>_vars)
     /\ WF_vars(Land)

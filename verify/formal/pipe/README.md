@@ -1,6 +1,6 @@
 # Composed screen's frame model (TLA+, TLC)
 
-Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they catch one broken variant (Java 11 or newer; the script fetches the pinned `tla2tools.jar` 1.7.4). `sh verify/formal/pipe/check.sh full` runs the full bounds, which take hours, and `sh verify/formal/pipe/check.sh mutants` runs each safety variant below, for 10 minutes at most, and checks that TLC names the property it breaks; it lists the four liveness variants as unjudged, and fails on a safety variant that breaks nothing or gets no verdict in its time. The mutants and the CI bounds need coreutils' `timeout`. What each gave is under [What TLC gave](#what-tlc-gave).
+Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they catch one broken variant (Java 11 or newer; the script fetches the pinned `tla2tools.jar` 1.7.4). `sh verify/formal/pipe/check.sh full` runs the full bounds, which take hours, `sh verify/formal/pipe/check.sh liveness` checks the four liveness properties in six small configs, in about two and a quarter hours on a 4-core machine, and `sh verify/formal/pipe/check.sh mutants` runs each broken variant below, safety and liveness, for 10 minutes at most, and checks that TLC names the property it breaks; it fails on a variant that breaks nothing or gets no verdict in its time. The mutants and the CI bounds need coreutils' `timeout`. What each gave is under [What TLC gave](#what-tlc-gave).
 
 `Pipe.tla` models the composed screen (ADR-100) from the harness's bytes to the terminal: the wrapper's loop in `crates/tiles-cli/src/wrap/compose/mod.rs` (`run`, `typed`, `pass`, `in_slices`, `Screen::stop`), the pipe in `crates/tiles-term/src/compose/pipe.rs` (`Pipe::frame` with `Body::read`, `due`, `sending`, `upload`, `resize`, `scroll`, `typed`, `touched`, `holding`, `withholds`, `suspend` with `Reveal::Owes`, `resume`, `leave`, `hand_over`), and the scene in `crates/tiles-term/src/compose/scene.rs` (`Scene::arrange` with `torn`, `growing`, `settling`, `reveal`, `hold_tail`, `show_ahead`, `first_ahead`, `hold`, `begin`, `hold_over`, `hold_space`, `interrupt`, `resized`, `show_moved`). Each operator names the function it models.
 
@@ -23,7 +23,7 @@ Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they 
 
 ## What TLC gave
 
-ADR-100's gate item 2, a frame model of the pipe beside the painter's, is not met yet. Safety is checked at the CI bounds only. `Pipe.cfg`, `Two.cfg` and `Early.cfg`, the full bounds, have no verdict on the corrected model yet. Liveness is unjudged: `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, so nothing yet shows that the keys the loop withholds (`Pipe::withholds`, `Input::wait`) always go in the end.
+ADR-100's gate item 2, a frame model of the pipe beside the painter's, is not met yet. Safety is checked at the CI bounds only. `Pipe.cfg`, `Two.cfg` and `Early.cfg`, the full bounds, have no verdict on the corrected model: each was cut at two hours with nothing broken. The four liveness properties, `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, hold in six small configs, each of which adds one thing to a base where the person sends only keys, and each of their four broken variants breaks its own: in those bounds, the keys the loop withholds (`Pipe::withholds`, `Input::wait`) go in the end. [Liveness](#liveness) has what the small configs keep and leave out.
 
 Every count below is from TLC (`tla2tools.jar` 1.7.4, `-workers auto`) on a 4-core machine. On GitHub's runners the rate varies by runner, so the same bounds take 21 to 41 minutes there; on the same config one found 238,000 distinct states a minute against 252,000.
 
@@ -53,13 +53,41 @@ Run once, outside CI, on this model:
 
 ### The full bounds
 
-`sh check.sh full` does not finish in the time a CI job has. On the model before the kept-room correction (finding F4's fourth trace, ADR-026), `Pipe.cfg` was cut at 59 minutes with 14,944,353 distinct states, depth 19, and nothing broken; CI's proofs job cut it at 40 minutes with 9,481,653 distinct states. `Early.cfg` without its resize was cut at 55 minutes with 4,400,839 distinct states and nothing broken. `Two.cfg` without its resize broke `CardStays`: that trace is the fourth of finding F4, a fault in the model and not in the code, and it is corrected now. `Two.cfg`, `Pipe.cfg` and `Early.cfg` have not yet been run to a verdict on the corrected model.
+`sh check.sh full` does not finish in the time a CI job has. On the model before the kept-room correction (finding F4's fourth trace, ADR-026), `Pipe.cfg` was cut at 59 minutes with 14,944,353 distinct states, depth 19, and nothing broken; CI's proofs job cut it at 40 minutes with 9,481,653 distinct states. `Early.cfg` without its resize was cut at 55 minutes with 4,400,839 distinct states and nothing broken. `Two.cfg` without its resize broke `CardStays`: that trace is the fourth of finding F4, a fault in the model and not in the code, and it is corrected now. On the corrected model each was cut at two hours with nothing broken: `Pipe.cfg` at 23,204,658 distinct states, depth 20, with 6,528,549 states still to explore; `Two.cfg` at 15,960,158, depth 17, with 7,569,394 to go; `Early.cfg`, with its resize, at 5,508,159, depth 18, with 2,024,626 to go. None of the three has a verdict.
 
-`Liveness.cfg` gives no verdict: it showed no progress past its first states in 55 minutes, and a config with one liveness property and one block found about 600 distinct states in 25 minutes. TLC checks every fairness condition on every step, and this model's frame step is too large for that. The four liveness properties and their four broken variants have never been judged. They state what the code must do, and nothing has checked it.
+### Liveness
+
+`sh check.sh liveness` checks the four liveness properties in six configs. `LiveKeys.cfg` has one block of two rows with a line under it, the person sending only keys, no resize and no end; each other config adds one thing to it. Every property holds in each:
+
+| Config | Adds | Distinct states | Time |
+|---|---|---|---|
+| `LiveKeys.cfg` | nothing | 88,906 | 2 min 53 s |
+| `LiveEsc.cfg` | Esc and Ctrl-C | 296,471 | 15 min 46 s |
+| `LiveWheel.cfg` | Tiles' wheel | 2,564,388 | 1 h 21 min |
+| `LiveEarly.cfg` | the card shown ahead | 207,762 | 10 min 53 s |
+| `LiveResize.cfg` | one resize | 365,488 | 10 min 58 s |
+| `LiveStops.cfg` | Ctrl-Z and `fg` (`FairStopsSpec`) | 276,094 | 12 min 31 s |
+
+All six additions at once, the person sending everything with the card ahead and one resize, has no verdict: that config was cut at two hours with 1,681,572 distinct states, depth 15, and nothing broken in TLC's checks of the states found so far. It is left out, and the reason the properties carry over to the additions together is below.
+
+**The fairness, written out.** Under `FairSpec` as it was, the config with every addition showed no progress past its first states in 55 minutes, and a config with one property and one block found about 600 distinct states in 25 minutes. TLC works out `ENABLED` of each fair action in every state, and for `Frame` and `PassKey` that means building the frame again, every choice of it. `FairSpec` now writes `SF_vars(Frame)` out as `<>[]~FrameOn \/ []<>(<<Frame>>_vars)`, which is its definition with `FrameOn` in the place of `ENABLED <<Frame>>_vars`, and `SF_vars(PassKey)` the same way with `PassKeyOn`. The formula is the same as long as each predicate is that `ENABLED`, and it is: each branch of `Frame` only gives each variable its next value, over choices that are never empty, so `Frame` is enabled exactly when `Loop /\ Due` holds; and no `Frame` step leaves every variable as it was. `PassKey` is enabled exactly when its guard holds, and each of its steps changes `key` or keeps a frame back. `Pipe.tla` gives the case for each. TLC compared the two predicates with `ENABLED` itself on the 1,122 distinct states it reached in 20 minutes, to depth 7, with the person sending everything, every end, the card ahead and a resize, and found no difference; that comparison is too slow to take further. With that, `LiveKeys.cfg` ends in under three minutes.
+
+**What the smaller model keeps and drops.** Each `Live*.cfg` is `Pipe.tla` itself, its actions and its fairness unchanged: only its constants are smaller than the full configs', and a state constraint limits what the person sends, as in CI's configs. So every behaviour of a `Live*.cfg` is a behaviour of the whole model. A property broken in one is broken in the model, and one that holds there holds for every behaviour in its bounds. They leave out a second block; every end but Ctrl-Z, since a session that ends takes nothing after it; and the six additions together, each checked only on its own.
+
+**Why the properties carry over to the additions together.** Each property comes down to a clock that runs out, and the frame that is due then, which the loop draws (strong fairness):
+
+- `HoldEnds`: a hold ends in the first frame read at the screen's end once its clock is over (`ElapseHold`, or `ElapseSettle` in a settle), or Esc's (`ElapseStop`). A clock starts again only when a hold, a settle or a tail begins, and the harness's blocks, finite in number and each typed once, begin those a bounded number of times.
+- `EntranceEnds`: every frame ends an entrance whose length is over, a torn one or one scrolled up included (`entering.retain` comes first in `Scene::arrange`), and a frame is due once that clock runs out.
+- `LinesShow`: the frame that reads a line shows it, unless a hold, a settle, a tail, kept room or a kept frame holds it back, and each of those ends by its own clock. A view scrolled up shows the lines as they stand.
+- `KeysGo`: what the person sent waits only while `Pipe::withholds` holds, for a kept frame, which goes once its tick has passed (`ElapseKept`), or for the harness's update over a resized screen, which ends at `SYNC_WAIT` (`ElapseSync`); or between two slices of a write, until it lands. Then `PassKey` takes it.
+
+Esc, the wheel, a resize, the card shown ahead and Ctrl-Z each end a hold, a settle or a wait sooner, or leave its clock as it is: none of them arms a clock that does not run out, or keeps a frame that is due from being drawn. So their combinations add behaviours, but no new way to wait for ever.
+
+**What the first runs corrected.** The first `LiveWheel.cfg` run broke `HoldEnds` as it was written, "every hold ends": a hold under a dialog, the person scrolls the harness's own view up and stays there. `Scene::arrange` shows the harness's lines as they stand while the view is up and leaves its hold as it is, so the hold stands for as long as the person reads above, and ends in the first frame back at the end. That is what the code does, and the person sees no frame of the screen's end meanwhile, so `HoldEnds` now says that a hold ends once the view is at the end (`sc.still # b \/ grid.up`). The first `LiveStops.cfg` run broke `HoldEnds` too: a person who stops the session and brings it back for ever. No clock runs in this model while the session is stopped, though time passes, so such a person keeps the hold's clock from running out, which the code's clock, taken from the time, does not allow. `FairStopsSpec` stops the session as often as the person likes, but not for ever.
 
 ### The broken variants
 
-Every safety variant breaks the property named for it on this model, in the bounds `check.sh mutants` gives it. Each variant was run once, outside CI, with a 10-minute limit, on a 4-core machine:
+Every variant breaks the property named for it on this model, in the bounds `check.sh mutants` gives it. Each variant was run once, outside CI, with a 10-minute limit, on a 4-core machine:
 
 | Variant | Config | Breaks | Trace | Distinct states | Time |
 |---|---|---|---|---|---|
@@ -77,8 +105,12 @@ Every safety variant breaks the property named for it on this model, in the boun
 | `leave-keeps-kept` | `CI_ends.cfg` | `PlacedPicturesExist` | 16 | 72,769 | 21 s |
 | `handover-keeps-pictures` | `Pipe.cfg` | `GaveUpCleanly` | 7 | 2,132 | 1 s |
 | `suspend-keeps-pictures` | `Pipe.cfg` | `TerminalGivenBack` | 8 | 9,255 | 2 s |
+| `hold-without-end` | `LiveKeys.cfg` | `HoldEnds` | 9, stutters | 4,446 | 3 s |
+| `entrance-without-end` | `LiveKeys.cfg` | `EntranceEnds` | 8, stutters | 5,386 | 3 s |
+| `settle-without-end` | `LiveKeys.cfg` | `LinesShow` | 14, back to 13 | 93,026 | 33 s |
+| `keys-wait-holding` | `LiveKeys.cfg` | `KeysGo` | 13, back to 12 | 82,514 | 25 s |
 
-`stop-drops-reveal` also breaks it in `Pipe.cfg`'s bounds, in 8 min 30 s (3,822,126 distinct states), and `leave-keeps-kept` breaks `PlacedPicturesExist` there in 5 min 56 s (13-state trace, 2,784,632 distinct states): both run in `CI_ends.cfg`'s bounds, which have every end, so that `check.sh mutants` ends well inside its 10 minutes on a slower machine. The four liveness variants have no verdict, as above; `check.sh mutants` lists them as unjudged and runs none of them.
+`stop-drops-reveal` also breaks it in `Pipe.cfg`'s bounds, in 8 min 30 s (3,822,126 distinct states), and `leave-keeps-kept` breaks `PlacedPicturesExist` there in 5 min 56 s (13-state trace, 2,784,632 distinct states): both run in `CI_ends.cfg`'s bounds, which have every end, so that `check.sh mutants` ends well inside its 10 minutes on a slower machine. A liveness variant's trace ends in a loop back to the state it names, or in its last state kept for ever ("stutters"), with nothing due that would end the wait.
 
 ## What one step stands for
 
@@ -86,14 +118,14 @@ One action is one step of the loop run to its end, or one thing outside it. `Fra
 
 ## Bounds and assumptions
 
-- Blocks, in the full configs: `Pipe.cfg` has one block of two rows with one line under it, and every way the session ends; `Two.cfg` two such blocks, so that one is revealed while the next is typed and a hold stands over a card already shown; `Early.cfg` one block with the card shown ahead of its last row (`TILES_COMPOSE_EARLY`); `Liveness.cfg` one block, the card ahead allowed, no end. The CI configs are smaller still, and limit what the person sends (above). The harness types its blocks in order, each whole with its lines before the next, inside or outside its updates, and may stop typing or hold its update at any point.
+- Blocks, in the full configs: `Pipe.cfg` has one block of two rows with one line under it, and every way the session ends; `Two.cfg` two such blocks, so that one is revealed while the next is typed and a hold stands over a card already shown; `Early.cfg` one block with the card shown ahead of its last row (`TILES_COMPOSE_EARLY`); the `Live*.cfg` configs one block of two rows with a line under it and no end, as [Liveness](#liveness) says. The CI configs are smaller still, and limit what the person sends (above). The harness types its blocks in order, each whole with its lines before the next, inside or outside its updates, and may stop typing or hold its update at any point.
 - One resize, between two sizes. A frame is small (it lands at once), large (written in 8 KB slices, the person's keys taken between two), or heavy (kept back while a replaced picture waits, as `HEAVY` with `BandSink::holds`).
 - The geometry the code reads from the screen is chosen every way in each frame: a dialog or the person's wheel over the held rows, a block that fills the view, a screen laid out anew in a settle or a tail, room that opens over a card to come, and whether a card shown ahead has a plan. This allows more than the code does, never less.
 - An entrance starts for every block revealed whole that was not let go as typed; the code starts one only for a reply's block, a held block or a lone new block, which is fewer.
 - Time is abstract. Each clock may run out at any moment once it is armed, which covers every timing of `MOST`, `STEADY`, `LONGEST`, `STALL`, `TEXT_UNDER`, `INTERRUPTED`, `SETTLE`, `TURN`, `SPACE`, `SYNC_WAIT`, the entrance's length and the replaced picture's tick. A settle's quiet window, which starts again with each change under the block, is one clock that may end at any time.
 - One thing the person sent waits at a time: a burst of keys acts as one.
 - A view the person scrolled up into the harness's own lines shows them as they stand, a block still being typed blank, and the block held at the screen's end blank while it is on the harness's own screen: `CardStays` and `HoldOnWholeScreens` judge only frames of the screen's end, and a card shown in any frame, one scrolled up included, counts as shown. A hold stands over the person's wheel by moving its own view (`Pipe::scroll` with a held screen), and those frames are judged.
-- Fairness, for the liveness properties only: strong fairness on a frame that is due and on taking what the person sent, weak fairness on a write landing and on each clock. The harness may stop typing, or hold its update, for good; the person need not type.
+- Fairness, for the liveness properties only: strong fairness on a frame that is due and on taking what the person sent, weak fairness on a write landing and on each clock, written out as [Liveness](#liveness) says. With Ctrl-Z and `fg`, the session is stopped only a finite number of times (`FairStopsSpec`). The harness may stop typing, or hold its update, for good; the person need not type.
 
 ## Left out
 
@@ -101,6 +133,6 @@ What a frame shows inside a row: the cells, marker text and its blanking (`frame
 
 ## When to look again
 
-A change to any function named at the top, to `Input::take`, `Input::wait` or `Input::waited` in `crates/tiles-cli/src/wrap/compose/input.rs`, to where `run` calls `typed`, or to the constants they use. Change the operator that models the function in the same commit, then run the check, and `check.sh mutants` when a property or a broken variant changes: it checks the safety variants and lists the liveness ones as unjudged. To trust a change to the model, add the bug as a `Bug` value and see TLC name the property.
+A change to any function named at the top, to `Input::take`, `Input::wait` or `Input::waited` in `crates/tiles-cli/src/wrap/compose/input.rs`, to where `run` calls `typed`, or to the constants they use. Change the operator that models the function in the same commit, then run the check, `check.sh liveness` when a step a liveness property waits on changes, and `check.sh mutants` when a property or a broken variant changes. To trust a change to the model, add the bug as a `Bug` value and see TLC name the property.
 
 TLC prints a failure as a numbered trace of states. Replay the trace in a unit test beside the code it names, as `a_key_waits_for_the_kept_frame_that_shows_the_held_lines` in `crates/tiles-cli/src/wrap/compose/mod.rs` does. If that test fails, the code has a bug. If it passes, the model allows a step the code cannot take: correct the operator, never the property.
