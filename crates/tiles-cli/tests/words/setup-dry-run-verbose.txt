@@ -8,7 +8,7 @@ Tiles <version> setup
       tiles doctor shows how cards draw here
   Claude Code    (would configure)
       <scratch>/path/claude
-      run claude mcp add --scope user tiles -e TILES_DRAW=text -- <tiles> mcp
+      run claude mcp add --scope user tiles -e TILES_DRAW=text -- <tiles> mcp, which changes <scratch>/home/.claude.json
   Codex          (would configure)
       <scratch>/path/codex
       run codex mcp add tiles --env TILES_DRAW=text -- <tiles> mcp

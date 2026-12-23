@@ -304,7 +304,7 @@ pub(crate) fn session_refusal(e: &ConfigError, absent: &str) -> String {
         ConfigError::MixedSources(_)
         | ConfigError::BadUrl(_)
         | ConfigError::BadKey(_)
-        | ConfigError::BadModelId => e.to_string(),
+        | ConfigError::BadModelId(_) => e.to_string(),
     }
 }
 
@@ -694,7 +694,7 @@ mod tests {
             "{said}"
         );
         assert_eq!(
-            refusal(ConfigError::BadModelId),
+            refusal(ConfigError::BadModelId(tiles_omni::ENV_MODEL_ID)),
             "TILES_OMNI_MODEL_ID is not a model UUID"
         );
     }
@@ -721,7 +721,7 @@ mod tests {
                     "the Omni API key is empty; start the session again once this is fixed",
                 ),
                 (
-                    ConfigError::BadModelId,
+                    ConfigError::BadModelId(tiles_omni::ENV_MODEL_ID),
                     "TILES_OMNI_MODEL_ID is not a model UUID; start the session again once this is fixed",
                 ),
             ] {

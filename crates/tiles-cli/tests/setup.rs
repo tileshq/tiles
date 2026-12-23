@@ -26,9 +26,11 @@ fn script(path: &Path, body: &str) {
 }
 
 /// The stub `claude`'s `claude_has <command> <KEY=value>`, which records a
-/// `tiles` server as `claude mcp get tiles` (Claude Code 2.1.304) prints it.
+/// `tiles` server as `claude mcp get tiles` (Claude Code 2.1.304) prints it,
+/// and writes it to `.claude.json` as `claude mcp add` does.
 const CLAUDE_HAS: &str = "claude_has() {
   printf 'tiles:\\n  Scope: User config (available in all your projects)\\n  Type: stdio\\n  Command: %s\\n  Args: mcp\\n  Environment:\\n    %s\\n' \"$1\" \"$2\" > \"$(dirname \"$0\")/../claude-has-tiles\"
+  printf '{\"mcpServers\":{\"tiles\":{\"type\":\"stdio\",\"command\":\"%s\",\"args\":[\"mcp\"],\"env\":{\"%s\":\"%s\"}}}}\\n' \"$1\" \"${2%%=*}\" \"${2#*=}\" > \"${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json\"
 }";
 
 /// A machine with the four harnesses on `PATH` and nothing set up.
@@ -65,7 +67,7 @@ case \"$1 $2\" in
     [ \"$name\" = tiles ] || exit 1
     claude_has \"$2\" \"$env\"
     echo \"Added stdio MCP server tiles to user config\" ;;
-  \"mcp remove\") if [ -e '{root}/claude-remove-fails' ]; then echo 'cannot write the config' >&2; cat '{root}/claude-remove-fails' >&2; exit 1; fi; rm '{root}/claude-has-tiles' ;;
+  \"mcp remove\") if [ -e '{root}/claude-remove-fails' ]; then echo 'cannot write the config' >&2; cat '{root}/claude-remove-fails' >&2; exit 1; fi; rm '{root}/claude-has-tiles'; printf '{{\"mcpServers\":{{}}}}\\n' > \"${{CLAUDE_CONFIG_DIR:-$HOME}}/.claude.json\" ;;
 esac",
             root = root.display()
         ),
@@ -1155,8 +1157,8 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 /// --help` says: what a dry run lists on a machine with the four harnesses
 /// and nothing set up is the golden text `tests/words/setup-dry-run-verbose.txt`,
 /// with the scratch folder as `<scratch>`, and every file the run with
-/// `--yes` then adds under `HOME`, by Tiles or by a harness's own `mcp add`,
-/// ends a line of that list.
+/// `--yes` then adds under `HOME`, by Tiles or by a harness's own `mcp add`
+/// (Claude Code's `.claude.json` among them), ends a line of that list.
 /// `TILES_BLESS=1 cargo test -p tiles-cli --test setup` rewrites the text.
 #[test]
 fn a_verbose_dry_run_lists_each_file_a_step_changes() {

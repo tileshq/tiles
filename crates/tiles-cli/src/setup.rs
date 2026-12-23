@@ -37,8 +37,8 @@ use std::time::Duration;
 use tiles_intent::schema::FormEntry;
 use tiles_mcp::source::{Found, Reach, Source};
 use tiles_omni::{
-    BaseUrl, ConfigError, ENV_API_KEY, ENV_CLI_TOKEN, ENV_CLI_URL, ENV_MODEL_ID, ENV_URL, Login,
-    Source as OmniSource,
+    BaseUrl, ConfigError, ENV_API_KEY, ENV_CLI_TOKEN, ENV_CLI_URL, ENV_MODEL_ID, ENV_URL,
+    KEYCHAIN_SERVICE, Login, Source as OmniSource,
 };
 use tiles_term::sanitize;
 use tiles_term::style::{Mark, Style};
@@ -683,9 +683,15 @@ pub fn omni(env: &dyn Fn(&str) -> Option<String>, login: &login::Found) -> Found
             "the Keychain holds an Omni API key but no Omni URL".into(),
             vec![set_key.into()],
         ),
-        Login::Unreadable(_, e @ ConfigError::BadModelId) => found(
+        Login::Unreadable(_, e @ ConfigError::BadModelId(ENV_MODEL_ID)) => found(
             clean(&login::why(e)),
             vec![format!("fix or unset {ENV_MODEL_ID}")],
+        ),
+        Login::Unreadable(_, e @ ConfigError::BadModelId(account)) => found(
+            clean(&login::why(e)),
+            vec![format!(
+                "fix or delete the Keychain item {KEYCHAIN_SERVICE}/{account}"
+            )],
         ),
         Login::Unreadable(OmniSource::Environment, e @ ConfigError::BadKey(_)) => found(
             clean(&login::why(e)),
@@ -815,6 +821,9 @@ pub struct Report {
     pub copies: Copies,
     /// The shell wiring, `None` when no zsh, bash or fish was found.
     pub shell: Option<crate::shell::Plan>,
+    /// Claude Code's `.claude.json` ([`claude_json`]), which its `mcp add`
+    /// and `mcp remove` change; `None` when not looked for.
+    pub claude_file: Option<PathBuf>,
 }
 
 impl Report {
@@ -927,6 +936,7 @@ pub fn report(
         left,
         copies: copies.clone(),
         shell: None,
+        claude_file: None,
     }
 }
 
@@ -1009,10 +1019,17 @@ enum Change<'a> {
 }
 
 /// The step for `harness` with `plan`, where `change` says how far a harness
-/// with something to change has got.
-fn harness_row(harness: Harness, plan: &Plan, change: Change<'_>) -> Row {
+/// with something to change has got, naming `report`'s Claude Code file as
+/// the one a `claude` command changes.
+fn harness_row(report: &Report, harness: Harness, plan: &Plan, change: Change<'_>) -> Row {
     let label = title(harness);
     let shown = |p: &Path| p.display().to_string();
+    let described = |step: &Step| match (step, &report.claude_file) {
+        (Step::Run(program, _), Some(file)) if program == "claude" => {
+            format!("{}, which changes {}", step.describe(), shown(file))
+        }
+        _ => step.describe(),
+    };
     match plan {
         Plan::Missing => Row::new(Mark::Skipped, label, "skipped: not on PATH"),
         Plan::Current(path) => Row::new(Mark::Done, label, "already set up").with([shown(path)]),
@@ -1025,13 +1042,13 @@ fn harness_row(harness: Harness, plan: &Plan, change: Change<'_>) -> Row {
         Plan::ByRun(path, why) => Row::new(Mark::Done, label, why.as_str()).with([shown(path)]),
         Plan::Install(path, steps) => changing(label, None, change)
             .with([shown(path)])
-            .with(steps.iter().map(Step::describe)),
+            .with(steps.iter().map(described)),
         Plan::Replace(path, other, steps) => changing(label, Some(other), change)
             .with([shown(path)])
-            .with(steps.iter().map(Step::describe)),
+            .with(steps.iter().map(described)),
         Plan::Clean(path, what, steps) => cleaning(label, what, steps, change)
             .with([shown(path)])
-            .with(steps.iter().map(Step::describe)),
+            .with(steps.iter().map(described)),
     }
 }
 
@@ -1543,7 +1560,7 @@ pub fn run(
     if asking {
         for (h, plan) in &report.plans {
             if plan.steps().is_some() {
-                printer.print(&harness_row(*h, plan, Change::Will), out)?;
+                printer.print(&harness_row(report, *h, plan, Change::Will), out)?;
             }
         }
         if let Some(shell) = report.shell.as_ref().filter(|p| !p.edits.is_empty()) {
@@ -1605,15 +1622,15 @@ pub fn run(
                     replace_row(&mut data, data_row(&found));
                 }
                 match ended {
-                    Ok(cleaned) => harness_row(*h, plan, Change::Done(cleaned.as_ref())),
+                    Ok(cleaned) => harness_row(report, *h, plan, Change::Done(cleaned.as_ref())),
                     Err(e) => {
                         ok = false;
-                        harness_row(*h, plan, Change::Failed(&e))
+                        harness_row(report, *h, plan, Change::Failed(&e))
                     }
                 }
             }
-            _ if args.dry_run => harness_row(*h, plan, Change::Would),
-            _ => harness_row(*h, plan, declined),
+            _ if args.dry_run => harness_row(report, *h, plan, Change::Would),
+            _ => harness_row(report, *h, plan, declined),
         };
         printer.print(&row, out)?;
     }
@@ -1943,6 +1960,10 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     data.extend(sources.iter().filter_map(|s| s.found()));
     let mut report = report(plans, terminal(&crate::serve::env), &copies, &data);
     add_cards(&mut report, &crate::serve::env);
+    report.claude_file = Some(claude_json(
+        &dirs.home,
+        crate::serve::env("CLAUDE_CONFIG_DIR"),
+    ));
     report.shell = crate::shell::plan(
         &crate::shell::Places::new(&dirs, &crate::serve::env),
         &crate::serve::env,

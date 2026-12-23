@@ -13,8 +13,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use tiles_omni::{
-    BaseUrl, ConfigError, ENV_API_KEY, ENV_CLI_TOKEN, ENV_CLI_URL, ENV_URL, Endpoint, KeyProblem,
-    Login, OmniError, Source,
+    BaseUrl, ConfigError, ENV_API_KEY, ENV_CLI_TOKEN, ENV_CLI_URL, ENV_MODEL_ID, ENV_URL, Endpoint,
+    KEYCHAIN_MODEL_ID, KeyProblem, Login, OmniError, Source,
 };
 
 use super::data_row;
@@ -35,9 +35,10 @@ fn bad_url() -> &'static str {
     }
 }
 
-/// Every kind of error, one of each and a key that cannot be used from two
-/// sources, with the source it comes from when a login can be found with it
-/// unreadable (`None` for an error only a write or a missing setting gives).
+/// Every kind of error, one of each and a key or model id that cannot be
+/// used from two sources, with the source it comes from when a login can be
+/// found with it unreadable (`None` for an error only a write or a missing
+/// setting gives).
 fn cases() -> Vec<(Option<Source>, ConfigError)> {
     let all = vec![
         (None, ConfigError::Missing("URL")),
@@ -84,7 +85,14 @@ fn cases() -> Vec<(Option<Source>, ConfigError)> {
             Some(Source::Keychain),
             ConfigError::BadKey(KeyProblem::NotVisibleAscii),
         ),
-        (Some(Source::Environment), ConfigError::BadModelId),
+        (
+            Some(Source::Environment),
+            ConfigError::BadModelId(ENV_MODEL_ID),
+        ),
+        (
+            Some(Source::Keychain),
+            ConfigError::BadModelId(KEYCHAIN_MODEL_ID),
+        ),
         (
             Some(Source::Keychain),
             ConfigError::Keychain {
@@ -110,7 +118,7 @@ fn cases() -> Vec<(Option<Source>, ConfigError)> {
             | ConfigError::KeychainWrite { .. }
             | ConfigError::BadUrl(_)
             | ConfigError::BadKey(_)
-            | ConfigError::BadModelId
+            | ConfigError::BadModelId(_)
             | ConfigError::Keychain { .. } => {}
         }
     }
@@ -132,7 +140,10 @@ fn said() -> String {
          # crates/tiles-cli/src/setup/words_tests.rs; scripts/check-words.py lints each line.\n",
     );
     for (source, e) in cases() {
-        let _ = write!(out, "\n## {e:?}\n");
+        let _ = match source {
+            Some(source) => write!(out, "\n## {e:?} from {source:?}\n"),
+            None => write!(out, "\n## {e:?}\n"),
+        };
         let _ = writeln!(out, "error: {e}");
         let _ = writeln!(out, "session: {}", serve::session_refusal(&e, "no login"));
         let Some(source) = source else {
