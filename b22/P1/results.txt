@@ -1,0 +1,58 @@
+GROK-B22 job P1
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: N/A
+job wall: started Wed Dec 23 08:21:16 PST 2026; results written 08:40 PST 2026
+
+SHAs
+- built and run: PR 193 48a5e9602f5d08b249c315b6d0d5dc21a02f3e2c --profile pane -> tiles-48a5e960
+- timing contrast: main pinned e518a8504c5e1bc9c4440e4876816825bc2fef30 --profile pane -> tiles-e518a850-pane
+- moved heads logged at batch start and again at P1 end:
+  - origin/main is now c57c1669dd6c3ce65b07a07a3ed5858b771accd2 (pinned e518a850 was built anyway)
+  - PR 203 head is now abd973beb4c35848acaadded36e60e9fe2df7cde (Firstmate: skip A1 A2 A4 A3; those jobs had not started)
+  - PR 193 head still 48a5e9602f5d08b249c315b6d0d5dc21a02f3e2c
+  - scratch/grok-mac-lib still f2e2261840be117be684fb762922d3cb40f576db
+  - grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Build
+- tiles-48a5e960 --profile pane wall 78.1s, plain build
+- tiles-e518a850-pane --profile pane wall 41.4s, plain build
+
+Doctor (tiles-48a5e960, scratch Ghostty --config-default-files=false)
+- terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+- cell size: 8x17 device px, from the terminal's cell-size reply
+- scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+- CELL=8x17
+
+prompts_now at job start: no SecurityAgent, Gatekeeper, password, or Automation dialog. P1-start.png taken.
+
+Window
+- Requested Ghostty 120x40. Default font-size 13 on this 1280x800 display tops out at 39 rows (window height clamped). Steps 1-4 ran at the launched size, typically cols=99 rows=35, cell 8x17. Pane traces reported scale=2 because TILES_SCALE was unset and Look default is 2; doctor scale is 1.
+- Step 5 dashboard at 39 rows hid the France/Germany cards, and the pane does not scroll a dashboard. Step 5 and step 6 therefore used Ghostty 155x55, default font, --adjust-cell-height=-30% (cell 8x12), TILES_SCALE=1 so the region cards were on screen. Logged as a display constraint, plain build.
+
+Card cols x rows: pane fixtures, not stand-in cards. Step 5 size cols=155 rows=55.
+
+Step notes
+1. gallery/dumbbell.json: NA East left dot clicked twice; EMEA South right dot clicked twice. APAC stayed red and first. See P1-s1b-* stills.
+2. dumbbell.json: Security clicked twice at 502,567. Billing stayed first. c2 still shows the hover tooltip under the pointer after focus cleared; Billing remains first.
+3. stacked-100-bar Other, slope Events left dot, bump Direct debit at Mar, multi-line Partner, column-highlight Dec, calendar Tue, bar-line column then line point, donut RDS list row: each clicked twice. Successful retries: slope Events2, colhl Dec2, cal Tue3, bar-line line2 c2 vs pre changed px = 0. Other c2 vs pre counts are in logs/pixcmp-pairs.txt; where the count is not 0 the c2 still still has the hover tooltip under the unmoved pointer after focus cleared. No row, mark, axis, period, legend, or value move was observed on the successful pairs.
+4. table.json: test_kitty_reflow bar clicked twice at 308,345. test_pane_resize stayed 1st, test_kitty_reflow 9 stayed 2nd, total All 6 flaky tests stayed last. test_theme_switch clicked twice at 270,570; c2 vs pre changed px = 0; theme_switch stayed last above the total.
+   worst-case/table-worst.json: pane refused and exited. Screen text: "tiles pane: data.rows: the table's 6 columns do not fit side by side on a 380 px card; send fewer columns, or render the card wider". No row click was possible. Still P1-s4-worst-before.png.
+   worst-case/table-one-row.json: Acme bar clicked twice at 648,289. c1 changed px = 74243. c2 cleared focus; hover tooltip remained, c2 vs pre changed px = 71885. The single row did not move.
+   fixtures/pane/table-stress.json: middle visible row Stark clicked twice at 140,414; last visible row Vand clicked twice at 140,668. c1 vs pre and c2 vs pre changed px = 0 for both. No row moved. Footer stayed "rows 1-40 of 120".
+5. fixtures/pane/dashboard.json, plain build, TILES_SCALE=1, cell 8x12, 155x55.
+   France bar clicked twice at 267,447. First click focused France (accent + ring, tooltip on the mark). Second click cleared focus. Nothing moved.
+   Germany bar clicked at 333,398: focused, nothing moved.
+   Germany column: first click at 712,490 hovered only; second click at 712,480 focused Germany. Nothing moved. Last click left Germany focused until later reset.
+   With France focused, s with the pointer on the columns card sorted columns ascending: Italy 1,700, Spain 2,400, Netherlands 3,100, France 4,300, Germany 6,900. Every column value sat above its column and none was clipped under the heading. r restored Germany-first order.
+   First s, pressed while the pointer was still on the France bar, wrote kind=sort bytes=294 cards=0 and did not reorder columns. The columns sort is the one with the pointer on the columns card.
+6. Timing, same step 5 clicks, TILES_SCALE=1, cell 8x12.
+   PR 193 click durations ms: 5.269, 5.355, 5.714, 6.787, 8.229; median 5.714 ms. pane-trace whole click p95 8.3 ms; one card redraw p95 2.2 ms.
+   main pane click durations ms: 5.525, 5.769, 7.257, 7.522, 8.567; median 7.257 ms. pane-trace whole click p95 8.7 ms; one card redraw p95 2.2 ms.
+   Specified command `python3 scripts/pane-trace.py <trace> --machine grok --label Ghostty` exits 2: invalid choice grok (script accepts work|intel only). Tables without --machine are in logs/pane-trace-48a5e960.txt and logs/pane-trace-e518a850.txt. The rejected command output is in logs/pane-trace-*-grok.txt.
+
+Pixel compares: logs/pixcmp-pairs.txt
+
+Stills: see logs/stills-list.txt and stills/. Includes P1-start.png. Descriptions above are plain build.
+
+Grok % after job: N/A

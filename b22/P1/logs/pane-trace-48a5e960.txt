@@ -1,0 +1,19 @@
+Terminal: Ghostty; cell 8x12, scale 1, pixel mouse yes
+
+| Measure | Value | Go, Apple Silicon laptop | Go, 2017 Mac | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | 1.2 ms | 16 ms or less | 33 ms or less | 5 hover updates |
+| Bytes per hover update | 10.1 KB | 64 KB or less | 64 KB or less | largest of 5; p95 10.1 KB |
+| One card redrawn after a click, p95 | 2.2 ms | 16 ms or less | 50 ms or less | 25 cards over 5 clicks; whole click p95 8.3 ms |
+| Eight-card dashboard redrawn | 15.9 ms | 50 ms or less | 150 ms or less | slowest of the first frame from its begin (no resize in the trace) |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | not measured | 33 ms or less | recorded | 0 scroll steps |
+| Start to first full frame | 29.4 ms | 200 ms or less | 200 ms or less | process start to the first frame written |
+| Resident memory, steady | 25.1 MB | 100 MB or less | 100 MB or less | median of 1 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | not measured | under 1% | under 1% | no idle interval in the trace |
+
+By hand:
+
+- [ ] Hover as seen in a 60 fps screen recording: tooltip within 2 frames of the pointer, no flicker
+- [ ] Fuzz target on the input parser: 60 s under AddressSanitizer, no crash
+- [ ] Warp, in a split opened by hand: mouse reports arrive and cards replace cleanly
+- [ ] Orca's terminal: the same, and `orca terminal split` with `orca terminal create --command` places the pane

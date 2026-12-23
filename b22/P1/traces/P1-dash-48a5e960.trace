@@ -1,0 +1,103 @@
+13.378 start terminal=ghostty pixels=yes cell=8x12 scale=1
+13.461 begin update=1 kind=first
+15.608 rss kb=21360
+15.641 cpu ms=20.0
+17.436 draw update=1 kind=first card=0
+18.584 draw update=1 kind=first card=1
+19.559 draw update=1 kind=first card=2
+20.430 draw update=1 kind=first card=3
+21.826 draw update=1 kind=first card=4
+23.074 draw update=1 kind=first card=5
+24.356 draw update=1 kind=first card=6
+25.470 draw update=1 kind=first card=7
+26.575 draw update=1 kind=first card=8
+29.382 write update=1 kind=first bytes=135094 cards=9
+718.539 read bytes=14 reports=1
+718.591 begin update=2 kind=hover
+719.236 draw update=2 kind=hover card=overlay
+719.432 write update=2 kind=hover bytes=7975 cards=0
+732.792 read bytes=13 reports=1
+732.884 begin update=3 kind=click
+735.341 draw update=3 kind=click card=4
+736.437 draw update=3 kind=click card=5
+737.480 draw update=3 kind=click card=6
+738.433 draw update=3 kind=click card=8
+739.186 draw update=3 kind=click card=0
+739.665 draw update=3 kind=click card=overlay
+741.113 write update=3 kind=click bytes=89859 cards=5
+1020.293 rss kb=25536
+1020.329 cpu ms=40.0
+1099.155 read bytes=13 reports=1
+1099.240 begin update=4 kind=click
+1101.355 draw update=4 kind=click card=4
+1102.535 draw update=4 kind=click card=5
+1103.584 draw update=4 kind=click card=6
+1104.469 draw update=4 kind=click card=8
+1104.933 draw update=4 kind=click card=0
+1105.344 draw update=4 kind=click card=overlay
+1106.027 write update=4 kind=click bytes=82787 cards=5
+1106.091 read bytes=13 reports=1
+1451.892 read bytes=14 reports=1
+1451.945 begin update=5 kind=hover
+1452.535 draw update=5 kind=hover card=overlay
+1452.877 write update=5 kind=hover bytes=8740 cards=0
+1465.893 read bytes=13 reports=1
+1465.989 begin update=6 kind=click
+1467.704 draw update=6 kind=click card=4
+1468.579 draw update=6 kind=click card=5
+1469.343 draw update=6 kind=click card=6
+1470.072 draw update=6 kind=click card=8
+1470.580 draw update=6 kind=click card=0
+1470.917 draw update=6 kind=click card=overlay
+1471.703 write update=6 kind=click bytes=90479 cards=5
+1471.755 read bytes=13 reports=1
+1821.391 read bytes=14 reports=1
+1821.432 begin update=7 kind=hover
+1822.294 draw update=7 kind=hover card=overlay
+1822.569 write update=7 kind=hover bytes=10109 cards=0
+1832.793 read bytes=13 reports=1
+1832.872 begin update=8 kind=click
+1834.390 draw update=8 kind=click card=4
+1835.281 draw update=8 kind=click card=5
+1836.046 draw update=8 kind=click card=6
+1836.696 draw update=8 kind=click card=8
+1837.149 draw update=8 kind=click card=0
+1837.677 draw update=8 kind=click card=overlay
+1838.141 write update=8 kind=click bytes=85077 cards=5
+1838.194 read bytes=13 reports=1
+2027.188 rss kb=25680
+2027.232 cpu ms=60.0
+2191.224 read bytes=14 reports=1
+2191.271 begin update=9 kind=hover
+2191.819 draw update=9 kind=hover card=overlay
+2191.984 write update=9 kind=hover bytes=8027 cards=0
+2199.923 read bytes=13 reports=1
+2200.021 begin update=10 kind=click
+2201.687 draw update=10 kind=click card=4
+2202.580 draw update=10 kind=click card=5
+2203.329 draw update=10 kind=click card=6
+2203.969 draw update=10 kind=click card=8
+2204.406 draw update=10 kind=click card=0
+2204.724 draw update=10 kind=click card=overlay
+2205.376 write update=10 kind=click bytes=89859 cards=5
+2205.435 read bytes=13 reports=1
+2558.022 read bytes=14 reports=1
+2558.086 begin update=11 kind=hover
+2558.706 draw update=11 kind=hover card=overlay
+2559.094 write update=11 kind=hover bytes=10329 cards=0
+2885.810 read bytes=1 reports=0
+2885.901 begin update=12 kind=sort
+2887.156 draw update=12 kind=click card=5
+2887.648 write update=12 kind=sort bytes=32303 cards=1
+3034.840 rss kb=25728
+3034.886 cpu ms=70.0
+3406.474 read bytes=1 reports=0
+3406.664 begin update=13 kind=reset
+3408.770 draw update=13 kind=click card=4
+3409.642 draw update=13 kind=click card=5
+3410.403 draw update=13 kind=click card=6
+3411.057 draw update=13 kind=click card=8
+3411.404 draw update=13 kind=reset card=0
+3411.845 draw update=13 kind=reset card=overlay
+3413.501 write update=13 kind=reset bytes=85025 cards=5
+3992.232 read bytes=1 reports=0

@@ -1,0 +1,193 @@
+JOB P1 start Wed Dec 23 08:21:16 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: N/A
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+prompts_now at 16:21:16Z
+still P1-start -> /Users/lume/b22/jobs/P1/stills/P1-start.png
+started pid 7995
+still_front P1-gallery-dumbbell-before window 72
+click 280 633
+still_front P1-gallery-dumbbell-NAEast-c1 window 72
+click 280 633
+still_front P1-gallery-dumbbell-NAEast-c2 window 72
+started pid 10032
+still_front P1-s1-before window 90
+click 280 633
+still_front P1-s1-NAEast-c1 window 90
+click 280 633
+still_front P1-s1-NAEast-c2 window 90
+click 658 481
+still_front P1-s1-EMEAS-c1 window 90
+click 658 481
+still_front P1-s1-EMEAS-c2 window 90
+started pid 10358
+still_front P1-s1b-before window 100
+still_front P1-s1b-NAEast-pre window 100
+click 280 633
+still_front P1-s1b-NAEast-c1 window 100
+click 280 633
+still_front P1-s1b-NAEast-c2 window 100
+still_front P1-s1b-EMEAS-pre window 100
+click 658 481
+still_front P1-s1b-EMEAS-c1 window 100
+click 658 481
+still_front P1-s1b-EMEAS-c2 window 100
+started pid 11155
+still_front P1-s2-before window 112
+still_front P1-s2-Security-pre window 112
+click 502 567
+still_front P1-s2-Security-c1 window 112
+click 502 567
+still_front P1-s2-Security-c2 window 112
+started pid 11411
+still_front P1-s3-stacked-before window 124
+still_front P1-s3-stacked-Other-pre window 124
+click 850 405
+still_front P1-s3-stacked-Other-c1 window 124
+click 850 405
+still_front P1-s3-stacked-Other-c2 window 124
+started pid 11664
+still_front P1-s3-slope-before window 136
+still_front P1-s3-slope-Events-pre window 136
+click 230 685
+still_front P1-s3-slope-Events-c1 window 136
+click 230 685
+still_front P1-s3-slope-Events-c2 window 136
+still_front P1-s3-slope-Events2-pre window 136
+click 257 687
+still_front P1-s3-slope-Events2-c1 window 136
+click 257 687
+still_front P1-s3-slope-Events2-c2 window 136
+started pid 12887
+still_front P1-s3-bump-before window 162
+still_front P1-s3-bump-DDMar-pre window 162
+click 285 595
+still_front P1-s3-bump-DDMar-c1 window 162
+click 285 595
+still_front P1-s3-bump-DDMar-c2 window 162
+started pid 13386
+still_front P1-s3-multiline-before window 174
+still_front P1-s3-multiline-Partner-pre window 174
+click 283 635
+still_front P1-s3-multiline-Partner-c1 window 174
+click 283 635
+still_front P1-s3-multiline-Partner-c2 window 174
+started pid 13653
+still_front P1-s3-colhl-before window 186
+still_front P1-s3-colhl-Dec-pre window 186
+click 814 480
+still_front P1-s3-colhl-Dec-c1 window 186
+click 814 480
+still_front P1-s3-colhl-Dec-c2 window 186
+still_front P1-s3-colhl-Dec2-pre window 186
+click 820 560
+still_front P1-s3-colhl-Dec2-c1 window 186
+click 820 560
+still_front P1-s3-colhl-Dec2-c2 window 186
+started pid 14061
+still_front P1-s3-cal-before window 200
+still_front P1-s3-cal-Tue-pre window 200
+click 400 380
+still_front P1-s3-cal-Tue-c1 window 200
+click 400 380
+still_front P1-s3-cal-Tue-c2 window 200
+still_front P1-s3-cal-Tue2-pre window 200
+click 400 370
+still_front P1-s3-cal-Tue2-c1 window 200
+click 400 370
+still_front P1-s3-cal-Tue2-c2 window 200
+still_front P1-s3-cal-Tue3-pre window 200
+click 400 340
+still_front P1-s3-cal-Tue3-c1 window 200
+click 400 340
+still_front P1-s3-cal-Tue3-c2 window 200
+started pid 14552
+still_front P1-s3-barline-before window 216
+still_front P1-s3-barline-col-pre window 216
+click 173 590
+still_front P1-s3-barline-col-c1 window 216
+click 173 590
+still_front P1-s3-barline-col-c2 window 216
+still_front P1-s3-barline-line-pre window 216
+click 383 470
+still_front P1-s3-barline-line-c1 window 216
+click 383 470
+still_front P1-s3-barline-line-c2 window 216
+still_front P1-s3-barline-line2-pre window 216
+click 145 490
+still_front P1-s3-barline-line2-c1 window 216
+click 145 490
+still_front P1-s3-barline-line2-c2 window 216
+started pid 15406
+still_front P1-s3-donut-before window 238
+still_front P1-s3-donut-RDS-pre window 238
+click 520 313
+still_front P1-s3-donut-RDS-c1 window 238
+click 520 313
+still_front P1-s3-donut-RDS-c2 window 238
+started pid 15658
+still_front P1-s4-table-before window 250
+still_front P1-s4-table-kitty-pre window 250
+click 160 345
+still_front P1-s4-table-kitty-c1 window 250
+click 160 345
+still_front P1-s4-table-kitty-c2 window 250
+still_front P1-s4-table-kitty2-pre window 250
+click 308 345
+still_front P1-s4-table-kitty2-c1 window 250
+click 308 345
+still_front P1-s4-table-kitty2-c2 window 250
+still_front P1-s4-table-theme-pre window 250
+click 280 569
+still_front P1-s4-table-theme-c1 window 250
+click 280 569
+still_front P1-s4-table-theme-c2 window 250
+still_front P1-s4-table-theme2-pre window 250
+click 270 570
+still_front P1-s4-table-theme2-c1 window 250
+click 270 570
+still_front P1-s4-table-theme2-c2 window 250
+started pid 17480
+still_front P1-s4-worst-before window 288
+started pid 17654
+still_front P1-s4-onerow-before window 298
+still_front P1-s4-onerow-pre window 298
+click 648 289
+still_front P1-s4-onerow-c1 window 298
+click 648 289
+still_front P1-s4-onerow-c2 window 298
+started pid 17906
+still_front P1-s4-stress-before window 310
+still_front P1-s4-stress-mid-pre window 310
+click 140 414
+still_front P1-s4-stress-mid-c1 window 310
+click 140 414
+still_front P1-s4-stress-mid-c2 window 310
+still_front P1-s4-stress-last-pre window 310
+click 140 668
+still_front P1-s4-stress-last-c1 window 310
+click 140 668
+still_front P1-s4-stress-last-c2 window 310
+started pid 18335
+still_front P1-s5-dash-before window 326
+still_front P1-s5-dash-pre window 599
+click 267 447
+still_front P1-s5-france-c1 window 599
+click 267 447
+still_front P1-s5-france-c2 window 599
+click 333 398
+still_front P1-s5-germany-bar window 599
+click 712 490
+still_front P1-s5-germany-col window 599
+click 712 480
+still_front P1-s5-germany-col2 window 599
+still_front P1-s5-germany-col2-off window 599
+click 267 447
+still_front P1-s5-france-focus window 599
+still_front P1-s5-sort window 599
+still_front P1-s5-reset window 599
+still_front P1-s5-reset-off window 599
+still_front P1-s5-sort-columns window 599
+still_front P1-s5-reset-after-sort window 599
+still_front P1-s5-reset-after-sort-off window 599

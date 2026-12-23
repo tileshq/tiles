@@ -1,0 +1,74 @@
+18.753 start terminal=ghostty pixels=yes cell=8x17 scale=2
+18.837 begin update=1 kind=first
+24.322 draw update=1 kind=first card=0
+24.390 rss kb=27744
+24.481 cpu ms=20.0
+27.740 write update=1 kind=first bytes=105366 cards=1
+114.632 read bytes=14 reports=1
+114.717 begin update=2 kind=hover
+116.559 draw update=2 kind=hover card=overlay
+117.098 write update=2 kind=hover bytes=20587 cards=0
+1031.916 rss kb=28608
+1031.958 cpu ms=30.0
+2038.369 rss kb=28608
+2038.403 cpu ms=30.0
+3042.814 rss kb=28608
+3042.864 cpu ms=30.0
+3676.705 read bytes=14 reports=1
+3676.811 begin update=3 kind=hover
+3677.844 draw update=3 kind=hover card=overlay
+3678.155 write update=3 kind=hover bytes=19662 cards=0
+3694.175 read bytes=13 reports=1
+3694.244 begin update=4 kind=click
+3698.829 draw update=4 kind=click card=0
+3699.584 draw update=4 kind=click card=overlay
+3700.526 write update=4 kind=click bytes=126893 cards=1
+3700.587 read bytes=13 reports=1
+4050.043 rss kb=28960
+4050.079 cpu ms=40.0
+4126.996 read bytes=13 reports=1
+4127.055 begin update=5 kind=click
+4131.313 draw update=5 kind=click card=0
+4132.041 draw update=5 kind=click card=overlay
+4133.306 write update=5 kind=click bytes=124871 cards=1
+4133.370 read bytes=13 reports=1
+5057.322 rss kb=28976
+5057.362 cpu ms=40.0
+5765.527 read bytes=14 reports=1
+5765.572 begin update=6 kind=hover
+5766.660 draw update=6 kind=hover card=overlay
+5767.304 write update=6 kind=hover bytes=20639 cards=0
+5776.834 read bytes=13 reports=1
+5776.887 begin update=7 kind=click
+5780.837 draw update=7 kind=click card=0
+5781.527 draw update=7 kind=click card=overlay
+5783.077 write update=7 kind=click bytes=127085 cards=1
+5783.122 read bytes=13 reports=1
+6064.647 rss kb=29008
+6064.690 cpu ms=50.0
+6210.257 read bytes=26 reports=2
+6210.313 begin update=8 kind=click
+6214.117 draw update=8 kind=click card=0
+6214.829 draw update=8 kind=click card=overlay
+6215.907 write update=8 kind=click bytes=125848 cards=1
+7069.790 rss kb=29040
+7069.832 cpu ms=60.0
+8077.803 rss kb=29040
+8077.937 cpu ms=60.0
+9085.307 rss kb=29040
+9085.350 cpu ms=60.0
+10098.453 rss kb=29040
+10098.497 cpu ms=60.0
+11109.561 rss kb=29040
+11109.607 cpu ms=60.0
+12113.711 rss kb=29040
+12113.754 cpu ms=60.0
+13121.165 rss kb=29040
+13121.206 cpu ms=60.0
+14129.691 rss kb=29040
+14129.735 cpu ms=60.0
+15137.975 rss kb=29040
+15138.019 cpu ms=60.0
+16146.128 rss kb=29040
+16146.183 cpu ms=60.0
+16967.864 read bytes=1 reports=0

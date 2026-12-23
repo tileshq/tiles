@@ -1,0 +1,64 @@
+17.636 start terminal=ghostty pixels=yes cell=8x17 scale=2
+17.861 begin update=1 kind=first
+21.498 rss kb=23824
+21.534 cpu ms=20.0
+25.784 draw update=1 kind=first card=0
+27.238 write update=1 kind=first bytes=83996 cards=1
+27.532 begin update=2 kind=resize
+33.672 draw update=2 kind=resize card=0
+35.263 write update=2 kind=resize bytes=97719 cards=1
+35.318 read bytes=9 reports=0
+114.899 read bytes=14 reports=1
+115.158 begin update=3 kind=hover
+117.932 draw update=3 kind=hover card=overlay
+118.525 write update=3 kind=hover bytes=26821 cards=0
+1028.999 rss kb=34768
+1029.038 cpu ms=40.0
+1521.157 read bytes=12 reports=1
+1521.202 begin update=4 kind=hover
+1521.246 write update=4 kind=hover bytes=68 cards=0
+2037.479 rss kb=34768
+2037.516 cpu ms=40.0
+3045.776 rss kb=34768
+3045.821 cpu ms=40.0
+4054.273 rss kb=34768
+4054.314 cpu ms=40.0
+5062.970 rss kb=34752
+5063.023 cpu ms=40.0
+6071.472 rss kb=34752
+6071.509 cpu ms=40.0
+7079.632 rss kb=34752
+7079.671 cpu ms=40.0
+8085.648 rss kb=34752
+8085.690 cpu ms=40.0
+8352.564 read bytes=14 reports=1
+8352.625 begin update=5 kind=hover
+8354.169 draw update=5 kind=hover card=overlay
+8354.696 write update=5 kind=hover bytes=26357 cards=0
+8362.401 read bytes=13 reports=1
+8362.484 begin update=6 kind=click
+8366.790 draw update=6 kind=click card=0
+8367.932 draw update=6 kind=click card=overlay
+8369.848 write update=6 kind=click bytes=130618 cards=1
+8369.889 read bytes=13 reports=1
+8962.249 read bytes=13 reports=1
+8962.320 begin update=7 kind=click
+8966.208 draw update=7 kind=click card=0
+8967.441 draw update=7 kind=click card=overlay
+8969.326 write update=7 kind=click bytes=123971 cards=1
+8969.380 read bytes=13 reports=1
+9093.206 rss kb=35120
+9093.242 cpu ms=60.0
+10101.728 rss kb=35120
+10101.773 cpu ms=60.0
+11110.264 rss kb=35120
+11110.304 cpu ms=60.0
+12116.773 rss kb=35120
+12116.816 cpu ms=60.0
+13124.016 rss kb=35120
+13124.057 cpu ms=60.0
+14132.724 rss kb=35120
+14132.774 cpu ms=60.0
+15138.457 rss kb=35120
+15138.497 cpu ms=60.0
+15195.545 read bytes=1 reports=0

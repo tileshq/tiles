@@ -1,0 +1,2 @@
+16.467 start terminal=ghostty pixels=yes cell=8x17 scale=2
+16.555 begin update=1 kind=first

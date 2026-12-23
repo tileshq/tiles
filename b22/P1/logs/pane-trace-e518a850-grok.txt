@@ -1,0 +1,3 @@
+usage: pane-trace.py [-h] [--machine {work,intel}] [--label LABEL]
+                     trace [trace ...]
+pane-trace.py: error: argument --machine: invalid choice: 'grok' (choose from 'work', 'intel')

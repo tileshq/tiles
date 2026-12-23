@@ -1,0 +1,62 @@
+14.834 start terminal=ghostty pixels=yes cell=8x17 scale=2
+14.927 begin update=1 kind=first
+17.003 rss kb=23776
+17.037 cpu ms=20.0
+19.231 draw update=1 kind=first card=0
+19.745 write update=1 kind=first bytes=71280 cards=1
+30.962 begin update=2 kind=resize
+34.773 draw update=2 kind=resize card=0
+35.944 write update=2 kind=resize bytes=92605 cards=1
+36.012 read bytes=9 reports=0
+94.038 read bytes=14 reports=1
+1033.298 rss kb=34224
+1033.450 cpu ms=30.0
+1557.129 read bytes=12 reports=1
+2044.910 rss kb=34224
+2044.954 cpu ms=30.0
+3065.905 rss kb=34224
+3066.042 cpu ms=30.0
+4077.178 rss kb=34224
+4077.212 cpu ms=30.0
+5086.059 rss kb=34224
+5086.140 cpu ms=30.0
+6101.731 rss kb=34208
+6101.928 cpu ms=30.0
+7116.015 rss kb=34208
+7116.119 cpu ms=30.0
+8132.216 rss kb=34208
+8132.346 cpu ms=40.0
+9150.082 rss kb=34208
+9150.226 cpu ms=40.0
+10168.809 rss kb=34208
+10168.962 cpu ms=40.0
+11172.546 rss kb=34208
+11172.583 cpu ms=40.0
+11247.094 read bytes=14 reports=1
+11247.143 begin update=3 kind=hover
+11248.463 draw update=3 kind=hover card=overlay
+11248.871 write update=3 kind=hover bytes=20079 cards=0
+11258.821 read bytes=13 reports=1
+11258.873 begin update=4 kind=click
+11262.629 draw update=4 kind=click card=0
+11263.342 draw update=4 kind=click card=overlay
+11264.216 write update=4 kind=click bytes=111853 cards=1
+11264.275 read bytes=13 reports=1
+11690.598 read bytes=13 reports=1
+11690.665 begin update=5 kind=click
+11693.768 draw update=5 kind=click card=0
+11694.383 draw update=5 kind=click card=overlay
+11695.094 write update=5 kind=click bytes=112579 cards=1
+12177.383 rss kb=34848
+12177.424 cpu ms=50.0
+13186.053 rss kb=34848
+13186.095 cpu ms=50.0
+14193.094 rss kb=34848
+14193.139 cpu ms=50.0
+15200.418 rss kb=34848
+15200.458 cpu ms=50.0
+16208.448 rss kb=34848
+16208.484 cpu ms=60.0
+17215.776 rss kb=34848
+17215.817 cpu ms=60.0
+17562.993 read bytes=1 reports=0
