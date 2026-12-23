@@ -482,6 +482,9 @@ struct App<'a> {
     moves: Moves,
     sizes: Vec<(u32, u32)>,
     slots: Vec<Slot>,
+    /// The columns the cards need where the pane is narrower: none is
+    /// drawn then, and the status line says so ([`App::narrow_bytes`]).
+    narrow: Option<u16>,
     /// Each slot's image id on screen.
     ids: Vec<u32>,
     /// Each slot whose picture the terminal may have dropped: kitty frees
@@ -659,7 +662,71 @@ impl App<'_> {
         if let Some(scene) = self.heading_scene() {
             self.slots[0].scene = scene;
         }
+        self.narrow = self.needs();
         Ok(())
+    }
+
+    /// The columns from the pane's left edge to the right edge of its
+    /// widest card, where that is past the pane's width. A card is laid
+    /// out no narrower than the engine draws one ([`tiles_engine::MIN_WIDTH`],
+    /// or its form's own least), so a pane narrower than that would cut
+    /// it on the right.
+    fn needs(&self) -> Option<u16> {
+        let cell = f32::from(self.cell.0.max(1));
+        let right = self
+            .slots
+            .iter()
+            .map(|s| f32::from(s.at.0) * cell + s.scene.width * self.look.scale)
+            .fold(0.0, f32::max);
+        let cols = cell_rows(right, cell);
+        (cols > self.size.1).then_some(cols)
+    }
+
+    /// The cards the pane draws: every slot, or none where it is too
+    /// narrow for them.
+    fn drawn(&self) -> usize {
+        if self.narrow.is_some() {
+            0
+        } else {
+            self.slots.len()
+        }
+    }
+
+    /// The status line of a pane too narrow for its cards: that it is, and
+    /// the columns they need, in the longest form that fits; `q` at the
+    /// right where there is room.
+    fn narrow_bytes(&self, need: u16) -> Vec<u8> {
+        let pal = self.engine().tokens().palette(self.look.theme);
+        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let room = usize::from(self.size.1.saturating_sub(1));
+        let forms = [
+            format!("the pane is too narrow for the card: widen it to {need} columns"),
+            format!("too narrow: widen to {need} columns"),
+            format!("too narrow: needs {need} columns"),
+            format!("too narrow: {need} columns"),
+            format!("needs {need} columns"),
+            format!("{need} columns"),
+            format!("{need} cols"),
+            need.to_string(),
+        ];
+        let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
+        let (inset, text) = forms
+            .iter()
+            .find(|f| inset.len() + f.len() <= room)
+            .map_or(("", forms[forms.len() - 1].as_str()), |f| {
+                (inset.as_str(), f.as_str())
+            });
+        let left = [pane::Span::new(inset, muted), pane::Span::new(text, ink)];
+        let right = [
+            pane::Span {
+                bg: Some(rgb(pal.grid)),
+                ..pane::Span::new(KEYS[0].0, ink)
+            },
+            pane::Span::new(KEYS[0].1.trim_end(), muted),
+            pane::Span::new(inset, muted),
+        ];
+        pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &right).into_bytes()
     }
 
     /// The heading slot's scene for the state as it stands, the focused
@@ -745,7 +812,7 @@ impl App<'_> {
     /// The rows of slot `i` in view above the status line.
     fn shown(&self, i: usize) -> Option<scroll::Shown> {
         let slot = &self.slots[i];
-        if slot.at.0 >= self.size.1 {
+        if slot.at.0 >= self.size.1 || self.narrow.is_some() {
             return None;
         }
         scroll::shown(
@@ -762,8 +829,9 @@ impl App<'_> {
     /// nothing when none of it shows.
     fn card_bytes(&mut self, i: usize, id: u32) -> Result<Vec<u8>, String> {
         let place = self.moves == Moves::Place && matches!(self.content, Content::Dashboard { .. });
-        let off_right = self.slots[i].at.0 >= self.size.1;
-        if off_right || (self.shown(i).is_none() && !place) {
+        // A pane too narrow for its cards draws none of them.
+        let unseen = self.slots[i].at.0 >= self.size.1 || self.narrow.is_some();
+        if unseen || (self.shown(i).is_none() && !place) {
             return Ok(Vec::new());
         }
         let frame = self
@@ -878,6 +946,9 @@ impl App<'_> {
     /// user picked or a hint, any note, and the keys at the right, in the
     /// theme's colours.
     fn status_bytes(&self) -> Vec<u8> {
+        if let Some(need) = self.narrow {
+            return self.narrow_bytes(need);
+        }
         let pal = self.engine().tokens().palette(self.look.theme);
         let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
         let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
@@ -1042,7 +1113,7 @@ impl App<'_> {
         bytes.extend(pane::CLEAR.as_bytes());
         bytes.extend(self.page_bytes());
         let mut cards = 0;
-        for i in 0..self.slots.len() {
+        for i in 0..self.drawn() {
             cards += usize::from(self.draw_card(i, self.ids[i], kind, &mut bytes)?);
         }
         bytes.extend(self.status_bytes());
@@ -1092,12 +1163,19 @@ impl App<'_> {
     /// The slot and the hover target under device pixel `x`, `y`, read from
     /// the hit maps of the scenes on screen.
     fn target(&self, x: u32, y: u32) -> Option<(usize, usize)> {
+        if self.narrow.is_some() {
+            return None;
+        }
         scroll::hit(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
     }
 
     /// The slot under device pixel `x`, `y` on the page as it stands, and
-    /// the pixel inside it.
+    /// the pixel inside it; none where the pane is too narrow to draw its
+    /// cards.
     fn slot_at(&self, x: u32, y: u32) -> Option<(usize, (i32, i32))> {
+        if self.narrow.is_some() {
+            return None;
+        }
         scroll::slot_at(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
     }
 
@@ -1325,6 +1403,15 @@ impl App<'_> {
     }
 
     /// The card under device pixel `x`, `y`, as its intent's index.
+    /// The slot under device pixel `x`, `y`, and the point within it;
+    /// none where the pane is too narrow to draw its cards.
+    fn slot_at(&self, x: u32, y: u32) -> Option<(usize, (i32, i32))> {
+        if self.narrow.is_some() {
+            return None;
+        }
+        board::slot_at(&self.slots, self.cell, x, y)
+    }
+
     fn card_at(&self, x: u32, y: u32) -> Option<usize> {
         self.slot_at(x, y).and_then(|(s, _)| self.slots[s].intent)
     }
@@ -2102,7 +2189,7 @@ impl App<'_> {
                 bytes.extend(pane::CLEAR.as_bytes());
                 bytes.extend(self.page_bytes());
             }
-            for i in 0..self.slots.len() {
+            for i in 0..self.drawn() {
                 bytes.extend(self.card_bytes(i, self.ids[i])?);
                 self.trace.line(
                     "draw",
@@ -2161,7 +2248,7 @@ impl App<'_> {
         bytes.extend(pane::FENCE.as_bytes());
         Ok(Update {
             bytes,
-            cards: self.slots.len(),
+            cards: self.drawn(),
         })
     }
 
@@ -2519,6 +2606,7 @@ fn show(
         moves: Moves::of(terminal),
         sizes: Vec::new(),
         slots: Vec::new(),
+        narrow: None,
         ids: Vec::new(),
         lost: Vec::new(),
         overlay: None,
@@ -2809,6 +2897,7 @@ mod tests {
             size,
             pixels: true,
             slots: Vec::new(),
+            narrow: None,
             ids: Vec::new(),
             overlay: None,
             pointer: None,
@@ -2977,6 +3066,76 @@ mod tests {
                 );
                 if cols >= 70 {
                     assert!(text.contains("do that again"), "{cols}: {text}");
+                }
+            }
+        });
+    }
+
+    /// The columns from the pane's left edge to the right edge of its
+    /// widest card, as drawn.
+    fn cards_right(app: &App<'_>) -> u16 {
+        let px = app
+            .slots
+            .iter()
+            .map(|s| f32::from(s.at.0) * 16.0 + s.scene.width * app.look.scale)
+            .fold(0.0, f32::max);
+        super::cell_rows(px, 16.0)
+    }
+
+    // A card is never cut on the right: it narrows with the pane down to
+    // the narrowest width it reads at, the engine's, and below that no card
+    // is drawn and one line says how wide the pane must be.
+    #[test]
+    fn a_card_narrows_with_the_pane_and_is_never_cut() {
+        let tty = Screen::default();
+        with_app(BARS, (24, 120), &no_server(), &tty, |app| {
+            let card = |app: &App<'_>| app.slots.last().unwrap().scene.width;
+            let wide = card(app);
+            // The engine's narrowest card, in columns, and the pane's margin
+            // before it.
+            let engine = (1..=u16::MAX)
+                .find(|c| f32::from(*c) * 16.0 >= tiles_engine::MIN_WIDTH * app.look.scale)
+                .unwrap();
+            let floor = engine + tiles_mcp::card::PANE_MARGIN;
+            app.size.1 = floor;
+            app.lay_out().unwrap();
+            let drawn = app.draw_all("test").unwrap();
+            assert!(drawn.cards >= 1, "the card at {floor}");
+            assert!(cards_right(app) <= floor, "cut at {floor}");
+            assert!(card(app) < wide, "narrowed at {floor}");
+            assert!(!line(app).contains("too narrow"), "{}", line(app));
+            for cols in (8..floor).rev() {
+                app.size.1 = cols;
+                app.lay_out().unwrap();
+                let drawn = app.draw_all("test").unwrap();
+                assert_eq!(drawn.cards, 0, "a card drawn at {cols}");
+                let text = line(app);
+                assert!(text.contains(&floor.to_string()), "{cols}: {text}");
+                assert!(
+                    text.chars().count() <= usize::from(cols) + 3,
+                    "{cols}: {text}"
+                );
+                if cols >= 30 {
+                    assert!(text.contains("too narrow"), "{cols}: {text}");
+                }
+                assert_eq!(app.target(20 * 16, 5 * 32), None, "a mark under {cols}");
+            }
+            // Wider again, the card is back.
+            app.size.1 = 80;
+            app.lay_out().unwrap();
+            assert!(app.draw_all("test").unwrap().cards >= 1);
+            assert!(!line(app).contains("too narrow"), "{}", line(app));
+        });
+    }
+
+    #[test]
+    fn no_card_is_cut_at_any_width() {
+        with_app(BARS, (24, 120), &no_server(), &Screen::default(), |app| {
+            for cols in 8..=160 {
+                app.size.1 = cols;
+                app.lay_out().unwrap();
+                if app.draw_all("test").unwrap().cards > 0 {
+                    assert!(cards_right(app) <= cols, "cut at {cols}");
                 }
             }
         });
@@ -3569,6 +3728,7 @@ mod tests {
             size: (24, 80),
             pixels: false,
             slots: Vec::new(),
+            narrow: None,
             ids: Vec::new(),
             overlay: None,
             pointer: None,
