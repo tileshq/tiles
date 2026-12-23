@@ -937,6 +937,40 @@ fn the_old_panes_card_read_as_it_closes_comes_with_its_json() {
     });
 }
 
+// The same card in a new pane while the old one closes: the answer ends with
+// the JSON of the pane the user sees, as its words begin with it.
+#[test]
+fn the_pane_on_screen_gives_the_json_of_a_card_both_panes_show() {
+    let no = |_: &Cmd| Err("herdr failed: no room".to_string());
+    then(no, |agent, first| {
+        let said = agent.open(ID, ROWS, &[]).unwrap();
+        let line = said.lines().find(|l| l.contains(" --agent ")).unwrap();
+        let user = pane(line, Report::default());
+        agent
+            .open
+            .borrow_mut()
+            .as_mut()
+            .unwrap()
+            .hear_until(super::READY_WAIT, |p| p.ready);
+        let (said, json) = agent.state(Some(ID), &[]).unwrap();
+        assert_eq!(
+            said,
+            format!(
+                "The pane is open on card a1b2c3, \"\" (0 cards). The user has picked \
+                 nothing.\n{OLD_PICKS}"
+            )
+        );
+        assert_eq!(
+            json.unwrap().to_string(),
+            "{\"a1b2c3\":{\"cards\":0,\"drill\":[],\"focus\":null,\"hidden\":[],\"sort\":[],\
+             \"title\":\"\"}}"
+        );
+        assert_eq!(first.join().unwrap().last(), Some(&Ask::Close));
+        drop(agent.open.take());
+        user.join().unwrap();
+    });
+}
+
 // The line of a pane opened on a card with no Omni rows says which Omni the
 // session uses only before a card of Omni's, once.
 #[test]

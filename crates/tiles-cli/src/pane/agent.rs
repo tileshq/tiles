@@ -911,7 +911,7 @@ impl Panes for Agent<'_> {
             return Ok((text, json));
         };
         let (mut text, over, asked) = pane.said(shared, card);
-        json = json.or(asked);
+        json = asked.or(json);
         if over {
             *slot = None;
         }
