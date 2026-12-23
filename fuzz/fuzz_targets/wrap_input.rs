@@ -112,7 +112,9 @@ fn pipe(modes: u8) -> Pipe {
 
 /// What the input reads of the screen: who hears the mouse, the cell's
 /// height and the agent's row under each row on screen.
-fn view(p: &Pipe) -> (bool, Vec<bool>, Option<(u16, u16)>, Vec<Option<u16>>) {
+type View = (bool, Vec<bool>, Option<(u16, u16)>, Vec<Option<u16>>);
+
+fn view(p: &Pipe) -> View {
     let rows = p.size().0;
     (
         p.owns_mouse(),
