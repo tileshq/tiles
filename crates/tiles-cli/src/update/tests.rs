@@ -688,6 +688,14 @@ fn check_only_reports() {
         m.run(&check).unwrap(),
         ["tiles 9.9.9 is the latest release of tileshq/tiles"]
     );
+    // A gh that is signed out is named as such, with no claim that the
+    // public release needs an account to read.
+    m.gh = Some(fake_gh(&m.root, &m.root.join("releases"), "v9.9.9", 1));
+    let e = m.run(&check).unwrap_err();
+    assert_eq!(
+        e,
+        "cannot read the latest release of tileshq/tiles: GitHub answered 404; gh is not signed in"
+    );
     m.gh = None;
     let e = m.run(&check).unwrap_err();
     assert_eq!(
