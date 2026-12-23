@@ -1157,7 +1157,7 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 /// --help` says: what a dry run lists on a machine with the four harnesses
 /// and nothing set up, here with a half-set Omni login, is the golden text
 /// `tests/words/setup-dry-run-verbose.txt`, with the scratch folder as
-/// `<scratch>`. With that login and with none, every file the run with
+/// `<scratch>`. With that login and, off macOS, with none, every file the run with
 /// `--yes` then adds under `HOME`, by Tiles or by a harness's own `mcp add`
 /// (Claude Code's `.claude.json` and Codex's `config.toml` among them), ends a
 /// line of that list.
@@ -1166,7 +1166,13 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 fn a_verbose_dry_run_lists_each_file_a_step_changes() {
     const GOLDEN: &str = "tests/words/setup-dry-run-verbose.txt";
     let half = [("TILES_OMNI_URL", OsStr::new("https://acme.omniapp.co"))];
-    for (name, vars) in [("verbose-files", &half[..]), ("verbose-files-no-omni", &[])] {
+    let passes = [("verbose-files", &half[..]), ("verbose-files-no-omni", &[])];
+    // With no login, setup asks the Keychain on macOS, which may hold the
+    // user's own.
+    let passes = passes
+        .into_iter()
+        .filter(|(_, vars)| !vars.is_empty() || !cfg!(target_os = "macos"));
+    for (name, vars) in passes {
         let root = machine(name);
         let dry = tiles_with(&root, &["setup", "--dry-run", "--verbose"], None, vars);
         assert!(dry.status.success(), "{}", text(&dry));
