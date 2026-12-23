@@ -14,6 +14,7 @@ Once a runner is found the macOS lint job ran for about a minute, and the test j
 
 - `rust-macos`, named `lint and test (macOS)`, runs on `macos-15` while `PUBLIC` is `true`, on the same conditions as the Linux rust jobs. It runs, in order, both clippy commands, both test passes, keeps a failed comparison's images as `golden-diff-macOS`, the Keychain refusals and the installer and package tests: every step the two macOS jobs ran but rustfmt.
 - rustfmt runs on Linux alone. It reads the same files on every system and does not compile them.
+- The macOS pass with the invisible screen leaves out tiles-term, about 9 of the job's 30 minutes. tiles-term has no macOS code (no `target_os`) and its tests start no process or pseudo-terminal, so `test (Linux)` runs them alone; on macOS its compose code is still built through `tiles-cli/compose` and linted by the compose clippy step, and its plain tests still run.
 - `lint (Linux)` and `test (Linux)` run the commands they ran before. Their matrix lists Linux alone, and the Keychain step, which never ran on Linux, moved to the macOS job.
 - The job restores main's macOS `test` cache, the larger build of the two; clippy builds its own outputs on top. On main the job saves under that key.
 - `checks passed` and `time budget` wait for the job. It is not a matrix, so its `needs` result reads `cancelled` when GitHub cancels it, and `scripts/ci-checks-passed.py` still reads it from the API as before. The one required check is still `checks passed` ([ADR-101](ADR-101-one-required-check-and-a-private-phase.md)), so no required check changes name.
@@ -23,4 +24,5 @@ Once a runner is found the macOS lint job ran for about a minute, and the test j
 - A run needs one macOS runner. A cancelled macOS job needs one re-run, not up to two.
 - A clippy warning on macOS now shows only after the job's runner is found, as before, but in the same job as the tests; a clippy failure stops the job before the tests run, as a failed test pass stops the next.
 - The job's limit is 60 minutes, the test job's 45 plus room for clippy.
+- A fault in tiles-term's invisible-screen tests that shows only on macOS, such as a timing difference in a test that reads the clock, would be caught on Linux or not at all.
 - Tests: `CiWorkflow` in `scripts/test_policy_scripts.py` fails when `checks passed` or `time budget` does not wait for the job, and when a job that names a macOS runner does not wait for `PUBLIC`.

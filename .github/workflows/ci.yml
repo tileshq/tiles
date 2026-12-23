@@ -222,11 +222,15 @@ jobs:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
         run: cargo test --workspace --locked
+      # tiles-term has no macOS code (no target_os) and its tests start no
+      # process, so its invisible-screen tests run in test (Linux) alone,
+      # about 9 of this pass's minutes. Its compose code is still built here
+      # through tiles-cli/compose, and linted by the clippy step above.
       - name: tests with the invisible screen
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
-        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
+        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
