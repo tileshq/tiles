@@ -1,0 +1,17 @@
+job: G2
+status: VOID
+plain build: yes
+sha PR 106: bdc624d5b17848c8eb3eed48e694f2b72ae1a3a3
+sha main: 2cbfbd1c9eb89b676d378f808165f6af6c03222c
+terminal: iTerm2 3.7.10
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 0.3% baseline at 10:45 Lisbon 23 Dec 2026 (live meter not readable on this VM)
+Grok weekly % after: live meter not readable on this VM
+job wall time: 135s
+release build time main 2cbfbd1c: 297.84s
+release build time PR 106 bdc624d5: 49.038s
+render route: none; tiles session never started
+prompt-to-card: none
+reason: opening iTerm2 through osascript raised a permission prompt, “osascript” wants access to control “iTerm”. That is not the allowed Don't Allow click on the local-network prompt. The prompt was not clicked. One still was taken. iTerm2 was quit by pid 14366.
+leftover prompt: the Automation prompt stayed on screen after iTerm2 quit and was not clickable under the rules.
+still: G2-automation-prompt.png (plain build)
