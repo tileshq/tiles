@@ -703,9 +703,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SELF: checks passed
-          # Jobs that may still run beside this one and never fail the check.
+          # Jobs that may still run beside this one and never fail the check:
+          # bench is advisory until its noise on a hosted runner is measured
+          # (ADR-181).
           ADVISORY: |
             time budget
+            bench
         run: python3 scripts/ci-checks-passed.py
 
   # Warns, never fails, when a job ran longer than the budget (ADR-064): three
