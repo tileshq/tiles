@@ -380,6 +380,7 @@ fn kitty_launches_over_its_socket_and_never_over_the_terminal() {
         "kitten | @ | --to | unix:/tmp/kitty-9 | launch | --match | window_id:2 | --next-to | \
          window_id:2 | --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7"
     );
+    assert_eq!(ran.len(), 1);
     for off in [
         &[("TERM", "xterm-kitty"), ("KITTY_WINDOW_ID", "2")][..],
         &[("TERM", "xterm-kitty"), ("KITTY_LISTEN_ON", "fd:5")][..],
@@ -394,6 +395,53 @@ fn kitty_launches_over_its_socket_and_never_over_the_terminal() {
     );
     assert_eq!(by_hand(how), "KITTY_WINDOW_ID is not set");
     assert_eq!(ran, []);
+}
+
+/// kitty 0.32.2's `kitten @ launch` exits 1 with this on its standard error
+/// for an option it does not know (seen live under Xvfb).
+const OLD_KITTEN: &str = "kitten failed: Error: Unknown option: --next-to";
+
+#[test]
+fn a_kitty_without_next_to_is_asked_again_without_it_and_nothing_else_is() {
+    let kitty = [
+        ("TERM", "xterm-kitty"),
+        ("KITTY_WINDOW_ID", "2"),
+        ("KITTY_LISTEN_ON", "unix:/tmp/kitty-9"),
+    ];
+    let old = |cmd: &Cmd| {
+        if cmd.args.iter().any(|a| a == "--next-to") {
+            Err(OLD_KITTEN.to_string())
+        } else {
+            Ok(String::new())
+        }
+    };
+    let (_, how, ran) = opened(&kitty, old);
+    assert_eq!(how, Opened::Split);
+    assert_eq!(
+        ran.iter().map(spelled).collect::<Vec<_>>(),
+        [
+            "kitten | @ | --to | unix:/tmp/kitty-9 | launch | --match | window_id:2 | --next-to | \
+             window_id:2 | --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7",
+            "kitten | @ | --to | unix:/tmp/kitty-9 | launch | --match | window_id:2 | \
+             --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7",
+        ]
+    );
+    // The second answer is the answer: a kitty that fails it too splits nothing.
+    let (_, how, ran) = opened(&kitty, |cmd: &Cmd| {
+        Err(if cmd.args.iter().any(|a| a == "--next-to") {
+            OLD_KITTEN.to_string()
+        } else {
+            "kitten failed: Error: No matching windows".to_string()
+        })
+    });
+    assert_eq!(by_hand(how), "kitten failed: Error: No matching windows");
+    assert_eq!(ran.len(), 2);
+    // Any other failure is the answer at once: no second launch.
+    let (_, how, ran) = opened(&kitty, |_: &Cmd| {
+        Err("kitten failed: Error: No matching windows".to_string())
+    });
+    assert_eq!(by_hand(how), "kitten failed: Error: No matching windows");
+    assert_eq!(ran.len(), 1);
 }
 
 #[test]
