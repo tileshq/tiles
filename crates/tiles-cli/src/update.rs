@@ -60,9 +60,9 @@ pub const ENV_STATE_DIR: &str = "TILES_STATE_DIR";
 pub const USAGE: &str = "tiles update [--check] [--allow-older] [<tag>]";
 /// The longest the daily check may take.
 pub const CHECK_DEADLINE: Duration = Duration::from_secs(2);
-/// The longest a `tiles` just installed may take to answer `--version`
-/// before the update refuses it: a release's first launch on a slow Mac
-/// took more than 5 s.
+/// The longest a `tiles` just installed, by the update in place, cargo or
+/// Homebrew, may take to answer `--version`: a release's first launch on a
+/// slow Mac took more than 5 s.
 pub const NEW_PATIENCE: Duration = Duration::from_secs(30);
 /// Seconds between two checks.
 pub const CHECK_EVERY: u64 = 24 * 60 * 60;
