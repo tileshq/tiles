@@ -870,6 +870,9 @@ pub struct Detected {
     pub route: Route,
     /// Why, in one line.
     pub reason: String,
+    /// Variables that named a multiplexer and were not counted, and why
+    /// ([`STRAY_HERDR`]); the trace's session line says so too.
+    pub ignored: Option<&'static str>,
 }
 
 impl fmt::Display for Detected {
@@ -881,6 +884,11 @@ impl fmt::Display for Detected {
         write!(f, ", route {} ({})", self.route.name(), self.reason)
     }
 }
+
+/// Why `HERDR_*` was not counted: Ghostty answered XTVERSION itself, and
+/// herdr answers it as libghostty, so the herdr pane is not this terminal.
+pub const STRAY_HERDR: &str =
+    "HERDR_* ignored: Ghostty answered XTVERSION itself, where herdr answers libghostty";
 
 /// The environment override for the terminal.
 pub const ENV_TERMINAL: &str = "TILES_TERMINAL";
@@ -991,10 +999,23 @@ pub fn detect(
     env: &dyn Fn(&str) -> Option<String>,
     replies: Option<&Replies>,
 ) -> Result<Detected, BadOverride> {
-    let multiplexer = match replies.and_then(|r| r.xtversion.as_deref()) {
+    let mut multiplexer = match replies.and_then(|r| r.xtversion.as_deref()) {
         Some(v) if v.to_ascii_lowercase().starts_with("tmux") => Some(Multiplexer::Tmux),
         _ => multiplexer_from_env(env),
     };
+    // A terminal opened from a shell in a herdr pane (`open -na Ghostty`)
+    // keeps that pane's HERDR_* variables. herdr answers XTVERSION itself,
+    // as libghostty, so Ghostty's own answer proves no herdr pane is between:
+    // the variables are the launching shell's. herdr's TERM_PROGRAM, which
+    // the terminal would have replaced, is believed as before.
+    let mut ignored = None;
+    if multiplexer == Some(Multiplexer::Herdr)
+        && !env("TERM_PROGRAM").is_some_and(|p| p.eq_ignore_ascii_case("herdr"))
+        && replies.and_then(terminal_from_replies) == Some(Terminal::Ghostty)
+    {
+        multiplexer = None;
+        ignored = Some(STRAY_HERDR);
+    }
     let forced_terminal = match env(ENV_TERMINAL).filter(|v| !v.is_empty()) {
         Some(name) => Some(Terminal::from_name(&name).ok_or_else(|| {
             BadOverride(format!(
@@ -1051,6 +1072,10 @@ pub fn detect(
         }
         _ => {}
     }
+    if let Some(why) = ignored {
+        reason.push_str("; ");
+        reason.push_str(why);
+    }
     if let Some(r) = forced_route {
         route = r;
         reason = format!("{ENV_ROUTE} override");
@@ -1060,6 +1085,7 @@ pub fn detect(
         multiplexer,
         route,
         reason,
+        ignored,
     })
 }
 
@@ -1139,6 +1165,86 @@ mod tests {
         let r = Replies::parse(b"\x1bP>|libghostty 1.2\x1b\\\x1b[?62c");
         let d = detect(&env(&[("TERM_PROGRAM", "herdr")]), Some(&r)).unwrap();
         assert_eq!(d.route, Route::KittyPrecut);
+    }
+
+    /// The variables of a herdr pane, as herdr sets them in its own panes.
+    const HERDR_PANE: [(&str, &str); 6] = [
+        ("HERDR_ENV", "1"),
+        ("HERDR_PANE_ID", "w1-t1-p2"),
+        ("HERDR_SOCKET_PATH", "/Users/o/.config/herdr/herdr.sock"),
+        ("HERDR_TAB_ID", "w1-t1"),
+        ("HERDR_WORKSPACE_ID", "w1"),
+        ("HERDR_SESSION", "main"),
+    ];
+
+    #[test]
+    fn a_ghostty_opened_from_a_herdr_pane_is_ghostty_alone() {
+        // Ghostty 1.4.0 started with `open -na` from a shell in a herdr
+        // pane: it sets its own TERM and TERM_PROGRAM and keeps the rest.
+        let mut pairs = vec![
+            ("TERM", "xterm-ghostty"),
+            ("TERM_PROGRAM", "ghostty"),
+            ("TERM_PROGRAM_VERSION", "1.4.0"),
+            (
+                "GHOSTTY_RESOURCES_DIR",
+                "/Applications/Ghostty.app/Contents/Resources/ghostty",
+            ),
+        ];
+        pairs.extend(HERDR_PANE);
+        let r = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22;52c");
+        let d = detect(&env(&pairs), Some(&r)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.route),
+            (Terminal::Ghostty, None, Route::KittyPlaceholders)
+        );
+        assert_eq!(d.ignored, Some(super::STRAY_HERDR));
+        assert!(d.reason.contains(super::STRAY_HERDR), "{}", d.reason);
+        // Named by the reply alone, with no Ghostty variable, it is the same.
+        let d = detect(&env(&HERDR_PANE), Some(&r)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.route),
+            (Terminal::Ghostty, None, Route::KittyPlaceholders)
+        );
+        // With no reply nothing proves the pane is not this terminal.
+        let d = detect(&env(&pairs), None).unwrap();
+        assert_eq!(
+            (d.multiplexer, d.route, d.ignored),
+            (Some(Multiplexer::Herdr), Route::KittyPrecut, None)
+        );
+    }
+
+    #[test]
+    fn a_real_herdr_pane_in_ghostty_stays_herdr() {
+        // herdr sets TERM_PROGRAM itself and answers XTVERSION as
+        // libghostty; Ghostty's own variables reach its panes.
+        let mut pairs = vec![
+            ("TERM", "xterm-ghostty"),
+            ("TERM_PROGRAM", "herdr"),
+            (
+                "GHOSTTY_RESOURCES_DIR",
+                "/Applications/Ghostty.app/Contents/Resources/ghostty",
+            ),
+        ];
+        pairs.extend(HERDR_PANE);
+        let r = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&pairs), Some(&r)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.route, d.ignored),
+            (
+                Terminal::Ghostty,
+                Some(Multiplexer::Herdr),
+                Route::KittyPrecut,
+                None
+            )
+        );
+        // A herdr that says so in TERM_PROGRAM is believed whatever answers.
+        let ghostty = Replies::parse(b"\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62c");
+        let d = detect(&env(&pairs), Some(&ghostty)).unwrap();
+        assert_eq!(d.multiplexer, Some(Multiplexer::Herdr));
+        // A reply that names another terminal proves nothing about herdr.
+        let kitty = Replies::parse(b"\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62c");
+        let d = detect(&env(&HERDR_PANE), Some(&kitty)).unwrap();
+        assert_eq!(d.multiplexer, Some(Multiplexer::Herdr));
     }
 
     #[test]

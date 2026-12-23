@@ -571,6 +571,7 @@ mod tests {
             multiplexer: None,
             route,
             reason: String::new(),
+            ignored: None,
         };
         let none = |_: &str| None;
         let line = super::text_route_line(&d(Terminal::AppleTerminal, Route::Text), &none).unwrap();
