@@ -1,0 +1,45 @@
+GROK-B26 job A3i
+plain build
+TILES_DESIGN_PACK unset
+TILES_SCALE=1
+Grok weekly %: not readable from VM
+job start Wed Dec 23 10:41:08 PST 2026
+job end Wed Dec 23 10:43 PST 2026
+
+SHAs (plain build)
+- main pinned e518a8504c5e1bc9c4440e4876816825bc2fef30 --release -> tiles-e518a850 wall 22.9s
+- PR 203 abd973beb4c35848acaadded36e60e9fe2df7cde --release -> tiles-abd973be wall logged in builds.txt
+iTerm2 3.7.10 Homebrew Cask
+Doctor in each window, TILES_SCALE=1:
+- terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+- cell size: 7x17 device px
+- scale: 1 device px a CSS px, from TILES_SCALE
+
+S1 for this job printed codex-cli 0.150.0. Codex 0.163.0 is a proved version and prints no notice; the proof check needs the notice.
+
+prompts_now at start: no dialog. A3i-start.png (plain build).
+Locale sheet on each Cmd+N window: clicked OK.
+No scrollback banner appeared on either mid run. No Always Deny click. No Return lost.
+typed.txt main: 3 newline records. typed.txt PR: 3 newline records.
+
+Window per build: Cmd+N, given cols=80 rows=25. Card 50x15. N=6.
+
+Proof
+- notice = "Tiles was proved on Codex 0.179.0, and this is 0.150.0; if a card misdraws, run tiles check"
+- len(notice)=91
+- cols=80
+- notice_rows = ceil(91/80) = 2
+- expected PR row = N + 1 + notice_rows = 6 + 1 + 2 = 9
+- main trace: drawn in its block at row 2; 2 < N=6 PASS
+- PR trace: drawn in its block at row 8; 8 != 9 FAIL
+- pixcmp A3i-main vs A3i-pr: 378210 px
+- by sight, main card covers seq lines and leftover tile tokens show; PR mid still shows seq 4..6, wrapped notice, stand-in reply, card under them, after the block
+
+FAIL: PR row 8 != 9
+PASS: main row < N; typed.txt 3 records; mid stills differ; route kitty-placeholders
+
+iTerm2 left open for G7.
+
+Stills (plain build): A3i-start, A3i-main, A3i-main-exit, A3i-pr, A3i-pr-exit, locale stills
+
+Grok % after job: not readable from VM

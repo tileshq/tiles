@@ -1,0 +1,31 @@
+PROCESS CoreServicesUIAgent
+PROCESS UserNotificationCenter
+PROCESS iTerm2
+WINDOW tiles-abd973be
+DESC standard window
+TEXT ⌥⌘3
+TEXT ⌥⌘3
+TEXT tiles-abd973be
+TEXT tiles-abd973be
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+WINDOW -zsh
+DESC standard window
+TEXT ⌥⌘2
+TEXT ⌥⌘2
+TEXT -zsh
+TEXT -zsh
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+WINDOW -zsh
+DESC standard window
+TEXT ⌥⌘1
+TEXT ⌥⌘1
+TEXT -zsh
+TEXT -zsh
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+
