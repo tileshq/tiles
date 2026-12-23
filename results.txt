@@ -1,0 +1,19 @@
+row: A
+status: VOID
+reason: permission prompt appeared after iTerm2 first launch: Allow "iTerm" to find devices on local networks? Guardrail: do not click or type into a permission prompt; one still; quit the app by its pid; row VOID.
+plain build: yes
+iTerm2: 3.7.10
+PR 106 head run: not run (VOID before typing)
+PR 106 remote head: f36a088c293f59015d32dd74513eaf399067b2e0 (matches pin; not rebased)
+main: e72a8c92a203ca8019897082b059226b19214830
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 86.9% baseline at 01:49 Lisbon (live meter not available on this VM)
+Grok weekly % after: live meter not available on this VM
+row wall time: 4s
+build time f36a088c: 363s
+build time e72a8c92: 38s
+prompt-to-card seconds main: n/a (VOID)
+prompt-to-card seconds pr106: n/a (VOID)
+tiles session line: n/a
+clicks: Gatekeeper Open for iTerm2 first launch; permission prompt not clicked
+stills: grok-out/A/iterm-gatekeeper.png grok-out/A/permission-prompt.png grok-out/A/after-quit.png
