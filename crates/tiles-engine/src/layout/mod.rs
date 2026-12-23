@@ -1451,20 +1451,7 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
-    if intent.target.is_some() && !takes_target(form.layout) {
-        intent.target = None;
-        intent.notes.push(format!(
-            "Form {} draws no target rule, so Tiles left target out.",
-            form.name
-        ));
-    }
-    if intent.step && !takes_step(form.layout) {
-        intent.step = false;
-        intent.notes.push(format!(
-            "Form {} draws no line to step, so Tiles left step out.",
-            form.name
-        ));
-    }
+    mend_target_step(form, intent);
     if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
         intent.total = None;
         intent.notes.push(format!(
@@ -1493,6 +1480,25 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         intent
             .notes
             .push("Tiles left the note out, since no highlighted mark carries it.".into());
+    }
+}
+
+/// [`mend`] for the target rule and step drawing (ADR-165): each is left
+/// out, with a note, on a form that draws no target rule or no line to step.
+fn mend_target_step(form: &Form, intent: &mut Intent) {
+    if intent.target.is_some() && !takes_target(form.layout) {
+        intent.target = None;
+        intent.notes.push(format!(
+            "Form {} draws no target rule, so Tiles left target out.",
+            form.name
+        ));
+    }
+    if intent.step && !takes_step(form.layout) {
+        intent.step = false;
+        intent.notes.push(format!(
+            "Form {} draws no line to step, so Tiles left step out.",
+            form.name
+        ));
     }
 }
 
