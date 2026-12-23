@@ -247,16 +247,25 @@ pub enum Done {
         /// When the pointer's report was read.
         at: Instant,
     },
-    /// Card `id`'s picture with a series hidden or shown again, or why not.
+    /// Card `id`'s picture with a series hidden or shown again and its
+    /// legend entries' cells, or why not.
     Toggled {
         /// The card.
         id: String,
-        /// The picture as PNG.
-        png: Result<Vec<u8>, String>,
+        /// The picture as PNG, and its legend entries' cells.
+        png: Result<(Vec<u8>, LegendCells), String>,
         /// When the press was read.
         at: Instant,
     },
 }
+
+/// A toggled card not yet sent: its picture as PNG, its legend entries'
+/// cells, and when its press was read.
+type Unsent = (Vec<u8>, LegendCells, Instant);
+
+/// A card's legend entries' cells, each as its columns and rows from the
+/// card's top left, ends not included.
+pub type LegendCells = Vec<(Range<u16>, Range<u16>)>;
 
 /// A card laid out on the drawing thread, as the paint loop needs it.
 #[derive(Debug, Clone, PartialEq)]
@@ -266,7 +275,7 @@ pub struct Built {
     /// One cell in its picture's pixels.
     pub cell_px: (f64, f64),
     /// Its legend entries' cells, columns and rows from its top left.
-    pub legend: Vec<(Range<u16>, Range<u16>)>,
+    pub legend: LegendCells,
 }
 
 /// The drawing thread: lays cards out again and draws readouts and
@@ -373,14 +382,14 @@ impl Worker {
         Some((target, pieces))
     }
 
-    fn toggle(&mut self, id: &str, col: u16, row: u16) -> Result<Vec<u8>, String> {
+    fn toggle(&mut self, id: &str, col: u16, row: u16) -> Result<(Vec<u8>, LegendCells), String> {
         let card = self.cards.get_mut(id).ok_or("the card is not laid out")?;
         let (k, name) = card.legend_at(col, row).ok_or("no legend entry there")?;
         let png = card.toggle(&self.painter, k, &name)?;
         if self.last.as_ref().is_some_and(|l| l.0 == id) {
             self.last = None;
         }
-        Ok(png)
+        Ok((png, card.legend_cells()))
     }
 }
 
@@ -414,8 +423,8 @@ pub struct Hover {
     /// The card and its cell the latest readout was asked for.
     cell: Option<(String, u16, u16)>,
     /// Each card's picture with a series hidden or shown again, not yet
-    /// sent, and when its press was read.
-    unsent: HashMap<String, (Vec<u8>, Instant)>,
+    /// sent, its legend entries' cells, and when its press was read.
+    unsent: HashMap<String, Unsent>,
     /// Whether lines are kept for `TILES_TRACE`.
     tracing: bool,
     /// Lines for `TILES_TRACE`.
@@ -560,21 +569,28 @@ impl Hover {
         }
     }
 
-    /// Sends every toggled card not yet sent that can be now, each with the
-    /// readout asked again for the mark under the pointer.
+    /// Sends every toggled card not yet sent that can be now, each with its
+    /// legend entries' cells shared and the readout asked again for the
+    /// mark under the pointer.
     fn send_unsent<P: Pictures>(&mut self, painter: &mut Painter<P>) -> Vec<u8> {
         let mut out = Vec::new();
         let ids: Vec<String> = self.unsent.keys().cloned().collect();
         for id in ids {
-            let Some((png, at)) = self.unsent.get(&id) else {
+            let Some((png, ..)) = self.unsent.get(&id) else {
                 continue;
             };
             let (bytes, sent) = painter.resend(&id, png);
             if !sent {
                 continue;
             }
-            let at = *at;
-            self.unsent.remove(&id);
+            let Some((_, legend, at)) = self.unsent.remove(&id) else {
+                continue;
+            };
+            if let Some(Known::Built(b)) = self.known.get_mut(&id) {
+                b.legend = legend;
+            }
+            let standing = painter.standing();
+            self.share(painter, &standing);
             let len = bytes.len();
             out.extend(bytes);
             self.shown = None;
@@ -727,8 +743,8 @@ impl Hover {
                     self.note(|| format!("{id} legend toggle dropped: the card was drawn again"));
                     Vec::new()
                 }
-                Ok(png) => {
-                    self.unsent.insert(id, (png, at));
+                Ok((png, legend)) => {
+                    self.unsent.insert(id, (png, legend, at));
                     self.send_unsent(painter)
                 }
                 Err(why) => {

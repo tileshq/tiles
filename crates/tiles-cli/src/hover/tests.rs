@@ -301,6 +301,129 @@ fn hiding_a_series_never_recolours_another() {
     }
 }
 
+/// The signups card drawn as `form` at `term_cols` columns, made in
+/// `cache`: its id and the card laid out again.
+fn signups_as(
+    painter: &EnginePainter,
+    cache: &Cache,
+    form: &str,
+    term_cols: u16,
+) -> (String, Card) {
+    let mut call = signups();
+    call["form"] = form.into();
+    let look = Look {
+        term_cols,
+        ..Look::default()
+    };
+    made(painter, cache, &call, &look)
+}
+
+/// The labels on `scene` drawn with no swatch, each tied to its series'
+/// marks (a line's end label, a panel's name), by the series of
+/// `intent` it names, other than `hidden`, with its box.
+fn tied_labels(
+    painter: &EnginePainter,
+    scene: &tiles_engine::Scene,
+    intent: &tiles_intent::Intent,
+    hidden: &str,
+) -> Vec<(String, (i32, i32, i32, i32))> {
+    use tiles_engine::scene::{Part, Shape};
+    let items = &scene.items;
+    let swatched: Vec<&str> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| match &item.shape {
+            Shape::Text { text, .. }
+                if item.part == Part::Legend
+                    && i > 0
+                    && items[i - 1].part == Part::Legend
+                    && !matches!(items[i - 1].shape, Shape::Text { .. }) =>
+            {
+                Some(text.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    let mut out: Vec<_> = painter
+        .engine()
+        .legend(scene, Look::default().scale)
+        .into_iter()
+        .filter(|l| !swatched.contains(&l.label.as_str()))
+        .filter_map(|l| {
+            let name = super::series::legend_series(intent, &l.label)?;
+            (name != hidden).then_some((name, (l.left, l.top, l.right, l.bottom)))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// A toggle whose card would keep a label where its series no longer is
+/// is refused and changes nothing: small multiples whose panels close up,
+/// and a narrow line card rescaled once the series with the most is gone.
+#[test]
+fn a_toggle_that_would_leave_a_label_away_from_its_series_is_refused() {
+    let painter = EnginePainter::new().unwrap();
+    let cache = cache("refused");
+    for (form, term_cols) in [("small-multiples", 120), ("multi-line", 60)] {
+        let (_, mut card) = signups_as(&painter, &cache, form, term_cols);
+        let scene = card.scene(0).unwrap().clone();
+        let cells = card.legend_cells();
+        let why = card.toggle(&painter, 0, "Paid").unwrap_err();
+        assert!(why.contains("labels left"), "{form}: {why}");
+        assert_eq!(card.scene(0), Some(&scene), "{form}: the card is unchanged");
+        assert_eq!(card.legend_cells(), cells, "{form}: so are its targets");
+        // Hiding Referral, whose label nothing takes, still works.
+        card.toggle(&painter, 0, "Referral").unwrap();
+    }
+}
+
+/// Every label tied to its series' marks that a toggle leaves on the card
+/// sits where the engine lays it for the series shown: on its own marks.
+#[test]
+fn every_label_left_by_a_toggle_sits_on_its_own_series() {
+    let painter = EnginePainter::new().unwrap();
+    let cache = cache("tied");
+    let mut bump_paid = false;
+    for form in ["multi-line", "small-multiples", "bump"] {
+        for term_cols in [60, 120] {
+            let (id, card) = signups_as(&painter, &cache, form, term_cols);
+            let live = tiles_mcp::card::live(&id, &painter, &cache).unwrap();
+            let laid = &live.cards[0];
+            let intent = laid.intent.as_ref().unwrap();
+            for name in super::series::series(intent) {
+                let mut toggled = card.clone();
+                if toggled.toggle(&painter, 0, &name).is_err() {
+                    continue;
+                }
+                bump_paid |= form == "bump" && name == "Paid";
+                let shown = super::series::without(
+                    intent,
+                    &std::collections::BTreeSet::from([name.clone()]),
+                );
+                let tile = tiles_mcp::card::Tile {
+                    intent: &shown,
+                    cols: laid.cols,
+                    key: "",
+                };
+                let align = tiles_engine::Align {
+                    min_height: f32::from(laid.laid.cells.1) * live.look.cell_height_css(),
+                    ..laid.laid.align.unwrap()
+                };
+                let alone = painter
+                    .lay_card_keeping(&tile, intent, &live.look, align)
+                    .unwrap();
+                assert_eq!(
+                    tied_labels(&painter, toggled.scene(0).unwrap(), intent, &name),
+                    tied_labels(&painter, &alone, intent, &name),
+                    "{form} at {term_cols} columns without {name}"
+                );
+            }
+        }
+    }
+    assert!(bump_paid, "hiding bump's first series is drawn");
+}
+
 #[test]
 fn a_card_drawn_from_fetched_rows_is_not_laid_out() {
     let painter = EnginePainter::new().unwrap();
@@ -397,6 +520,21 @@ fn standing(
     Hover,
     mpsc::Receiver<Done>,
 ) {
+    standing_with(name, &signups())
+}
+
+/// [`standing`] for card `call`.
+fn standing_with(
+    name: &str,
+    call: &serde_json::Value,
+) -> (
+    EnginePainter,
+    Cache,
+    tiles_mcp::card::Card,
+    Painter<CachePictures>,
+    Hover,
+    mpsc::Receiver<Done>,
+) {
     const SESSION: u64 = 7;
     let engine = EnginePainter::new().unwrap();
     let cache = cache(name);
@@ -404,7 +542,7 @@ fn standing(
         session: Some(SESSION),
         ..Look::default()
     };
-    let card = make(&signups().to_string(), &engine, &no_rows, &cache, &look).unwrap();
+    let card = make(&call.to_string(), &engine, &no_rows, &cache, &look).unwrap();
     let dir = cache.card_path(&card.id);
     let dir = dir.parent().and_then(std::path::Path::parent).unwrap();
     let pictures = CachePictures::new(dir, SESSION);
@@ -436,6 +574,17 @@ fn live(engine: &EnginePainter, cache: &Cache, id: &str) -> Card {
         engine.engine(),
         tiles_mcp::card::live(id, engine, cache).unwrap(),
     )
+}
+
+/// The first screen cell, as row and column, where `card`'s legend entry
+/// for series `name` is drawn, its block typed from screen row 2.
+fn entry_on_screen(card: &Card, name: &str) -> (u16, u16) {
+    let (cols, rows) = card.cells();
+    (0..rows)
+        .flat_map(|r| (0..cols).map(move |c| (c, r)))
+        .find(|&(c, r)| card.legend_at(c, r).is_some_and(|h| h.1 == name))
+        .map(|(c, r)| (1 + r, c))
+        .unwrap()
 }
 
 fn moved(row: u16, col: u16) -> Pointer {
@@ -635,15 +784,15 @@ fn a_readout_refused_inside_a_sequence_goes_once_the_sequence_ends() {
 /// sends the card again once the sequence ends, and only once.
 #[test]
 fn a_legend_toggle_refused_inside_a_sequence_is_sent_once_the_sequence_ends() {
-    let (_engine, _cache, _card, mut painter, mut hover, rx) = standing("unsent");
+    let (engine, cache, card, mut painter, mut hover, rx) = standing("unsent");
     let _ = hover.after(&mut painter);
     let _ = next(&rx, &mut hover, &mut painter);
     let legend = hover.shared.lock().unwrap().legend.clone();
     assert_eq!(legend.len(), 3, "{legend:?}");
-    let (rows, cols) = legend[0].clone();
+    let (row, col) = entry_on_screen(&live(&engine, &cache, &card.id), "Referral");
     let press = Pointer::Legend {
-        row: rows.start,
-        col: cols.start,
+        row,
+        col,
         at: Instant::now(),
     };
     assert_eq!(hover.told(&mut painter, press), b"");
@@ -953,8 +1102,13 @@ fn sgr_motion_places_the_readout_and_a_legend_press_sends_the_card_again() {
     assert!(contains(&out, placed), "{}", String::from_utf8_lossy(&out));
     // A left press on a legend entry, a drag and the release between two
     // typed keys: only the keys reach the harness, the press is told once.
-    let (rows, cols) = targets.legend[0].clone();
-    let (row, col) = (rows.start, cols.start);
+    let (row, col) = entry_on_screen(&live, "Referral");
+    assert!(
+        targets
+            .legend
+            .iter()
+            .any(|(rs, cs)| rs.contains(&row) && cs.contains(&col))
+    );
     let typed = format!(
         "a\x1b[<0;{c};{r}M\x1b[<32;{c};{r}M\x1b[<0;{c};{r}mb",
         c = col + 1,
@@ -973,4 +1127,72 @@ fn sgr_motion_places_the_readout_and_a_legend_press_sends_the_card_again() {
         sends, 1,
         "the card goes out again once with the series hidden"
     );
+}
+
+/// A toggle that moves the legend entries left moves the key thread's
+/// targets with them: a press where an entry is now drawn is kept from the
+/// harness and toggles it, and one where an entry was drawn passes on.
+#[test]
+fn a_press_where_a_toggle_moved_a_legend_entry_is_kept_and_toggles_it() {
+    let mut call = signups();
+    call["form"] = "bump".into();
+    let (engine, cache, card, mut painter, mut hover, rx) = standing_with("moved", &call);
+    let _ = hover.after(&mut painter);
+    let _ = next(&rx, &mut hover, &mut painter);
+    let full = live(&engine, &cache, &card.id);
+    let (cols, rows) = full.cells();
+    let cells = || (0..rows).flat_map(move |r| (0..cols).map(move |c| (c, r)));
+    let covers = |card: &Card, (c, r): (u16, u16)| {
+        card.legend_cells()
+            .iter()
+            .any(|(cs, rs)| cs.contains(&c) && rs.contains(&r))
+    };
+    let mut toggled = full.clone();
+    toggled.toggle(&engine, 0, "Referral").unwrap();
+    // A cell Paid's label takes once Referral is hidden, where no entry
+    // was, and one an entry left.
+    let now = cells()
+        .find(|&cell| {
+            toggled
+                .legend_at(cell.0, cell.1)
+                .is_some_and(|h| h.1 == "Paid")
+                && !covers(&full, cell)
+        })
+        .expect("hiding Referral moves Paid's label");
+    let left = cells()
+        .find(|&cell| covers(&full, cell) && !covers(&toggled, cell))
+        .expect("hiding Referral moves an entry off a cell");
+    // On screen the card's block starts at row 2, column 1.
+    let screen = |(c, r): (u16, u16)| (1 + r, c);
+    let sgr = |(row, col): (u16, u16)| {
+        format!("\x1b[<0;{c};{r}M\x1b[<0;{c};{r}m", c = col + 1, r = row + 1)
+    };
+    let resent = b"a=T,f=100,t=d,q=2,U=1,i=";
+    let (row, col) = entry_on_screen(&full, "Referral");
+    let mut out = hover.told(
+        &mut painter,
+        Pointer::Legend {
+            row,
+            col,
+            at: Instant::now(),
+        },
+    );
+    out.extend(next(&rx, &mut hover, &mut painter));
+    out.extend(hover.after(&mut painter));
+    assert!(contains(&out, resent), "Referral is hidden");
+    let targets = hover.shared.lock().unwrap().clone();
+    let mut keys = Keys::default();
+    let at = Instant::now();
+    let gone = sgr(screen(left));
+    let (out, told) = keys.read(gone.as_bytes(), &targets, at);
+    assert_eq!(out, gone.as_bytes().to_vec(), "no entry is drawn there now");
+    assert!(!told.iter().any(|t| matches!(t, Pointer::Legend { .. })));
+    let (row, col) = screen(now);
+    let (out, told) = keys.read(sgr((row, col)).as_bytes(), &targets, at);
+    assert_eq!(out, b"".to_vec(), "Paid's label is drawn there now");
+    assert_eq!(told, vec![Pointer::Legend { row, col, at }]);
+    let mut out = hover.told(&mut painter, told[0]);
+    out.extend(next(&rx, &mut hover, &mut painter));
+    out.extend(hover.after(&mut painter));
+    assert!(contains(&out, resent), "Paid is hidden too");
 }

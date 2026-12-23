@@ -292,8 +292,9 @@ impl Card {
     ///
     /// # Errors
     ///
-    /// The series is the card's last, or the card would not keep its size;
-    /// then nothing changes.
+    /// The series is the card's last, the card would not keep its size, or
+    /// a label left would stay where its series no longer is; then nothing
+    /// changes.
     pub fn toggle(
         &mut self,
         painter: &EnginePainter,
@@ -332,7 +333,7 @@ impl Card {
             let scene = painter
                 .lay_card_keeping(&tile, intent, &look, align)
                 .map_err(|e| e.to_string())?;
-            faded(engine, scene, &live.laid.scene, intent, &hidden, look.scale)
+            faded(engine, scene, &live.laid.scene, intent, &hidden, look.scale)?
         };
         let full = &live.laid.scene;
         if (scene.width, scene.height) != (full.width, full.height) {
@@ -398,6 +399,12 @@ fn shown(engine: &Engine, scene: Scene, at: (f32, f32), scale: f32) -> Shown {
 /// toward the card's colour, so a click can show each again. They keep the
 /// place they had on `full`; where one would cover an entry `scene` draws,
 /// the whole legend is `full`'s, the hidden entries faded.
+///
+/// # Errors
+///
+/// `full`'s legend would come back while a label drawn with no swatch,
+/// which names the marks it sits by, has another place on `scene`: it
+/// would name marks that are not its series'.
 fn faded(
     engine: &Engine,
     mut scene: Scene,
@@ -405,45 +412,65 @@ fn faded(
     intent: &tiles_intent::Intent,
     hidden: &BTreeSet<String>,
     scale: f32,
-) -> Scene {
+) -> Result<Scene, String> {
     let card = engine.tokens().palette(full.theme).card;
     let gone = |label: &str| legend_series(intent, label).is_some_and(|n| hidden.contains(&n));
     // Each legend item of `full`, with whether it belongs to a hidden
     // entry: a label, and the swatch drawn just before it.
     let items = &full.items;
     let mut fade = vec![false; items.len()];
+    let mut swatched = BTreeSet::new();
     for (i, item) in items.iter().enumerate() {
-        if let (Part::Legend, Shape::Text { text, .. }) = (item.part, &item.shape)
-            && gone(text)
-        {
+        let (Part::Legend, Shape::Text { text, .. }) = (item.part, &item.shape) else {
+            continue;
+        };
+        let swatch = i > 0
+            && items[i - 1].part == Part::Legend
+            && !matches!(items[i - 1].shape, Shape::Text { .. });
+        if swatch {
+            swatched.insert(text.as_str());
+        }
+        if gone(text) {
             fade[i] = true;
-            if i > 0
-                && items[i - 1].part == Part::Legend
-                && !matches!(items[i - 1].shape, Shape::Text { .. })
-            {
+            if swatch {
                 fade[i - 1] = true;
             }
         }
     }
-    let boxes = |s: &Scene, hide: bool| -> Vec<Box4> {
-        engine
+    // Each legend entry: the series it names, whether it is a label with
+    // no swatch, and its box.
+    let entries = |s: &Scene, hide: bool| -> Vec<(String, bool, Box4)> {
+        let mut out: Vec<_> = engine
             .legend(s, scale)
             .into_iter()
             .filter(|l| gone(&l.label) == hide)
             .map(|l| {
-                (
+                let b = (
                     i64::from(l.left),
                     i64::from(l.top),
                     i64::from(l.right),
                     i64::from(l.bottom),
-                )
+                );
+                let tied = !swatched.contains(l.label.as_str());
+                (legend_series(intent, &l.label).unwrap_or(l.label), tied, b)
             })
-            .collect()
+            .collect();
+        out.sort();
+        out
     };
-    let kept = boxes(&scene, false);
-    let back = boxes(full, true);
-    let clash = back.iter().any(|b| kept.iter().any(|k| meet(*b, *k)));
+    let kept = entries(&scene, false);
+    let back = entries(full, true);
+    let clash = back
+        .iter()
+        .any(|(.., b)| kept.iter().any(|(.., k)| meet(*b, *k)));
     if clash {
+        let was = entries(full, false);
+        if was.iter().filter(|e| e.1).ne(kept.iter().filter(|e| e.1)) {
+            return Err(
+                "the labels left would stay where their series no longer are, so it stays as it is"
+                    .to_string(),
+            );
+        }
         scene.items.retain(|i| i.part != Part::Legend);
     }
     for (item, fade) in items.iter().zip(fade) {
@@ -456,7 +483,7 @@ fn faded(
         }
         scene.items.push(item);
     }
-    scene
+    Ok(scene)
 }
 
 /// `data` zlib-compressed, as kitty takes RGBA with `o=z`.
