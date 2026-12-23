@@ -2974,7 +2974,27 @@ class BenchGate(unittest.TestCase):
             self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 1.000 | 512 | 512 | ok |", lines)
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], r["base_out"], r["head_out"], r["verdict"]) for r in rows],
-                             [("bench-paint/x", 4096, 2048, "ok"), ("bench-stream/x", 512, 512, "ok")])
+                             [("bench-paint/x", [4096, 4096], [2048, 2048], "ok"), ("bench-stream/x", [512, 512], [512, 512], "ok")])
+
+    def test_bytes_that_vary_across_rounds_show_a_range_and_are_never_flagged(self):
+        # The pre-cut route's cutter thread takes jobs by scheduling, so its
+        # bytes can differ from round to round on the same code. Only a bench
+        # whose two sides each wrote one count every round can be flagged.
+        def rounds(outs: list[int]) -> list[dict]:
+            return [{"ns": [100], "out": out} for out in outs]
+
+        runs = {
+            "base": {"paint/a/precut": rounds([900, 1000, 950]), "paint/b/precut": rounds([1000] * 3),
+                     "paint/c/kitty": rounds([1000] * 3)},
+            "head": {"paint/a/precut": rounds([800] * 3), "paint/b/precut": rounds([700, 800, 750]),
+                     "paint/c/kitty": rounds([500] * 3)},
+        }
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(bench_gate.judge(runs)), 0)
+        lines = printed.getvalue().splitlines()
+        self.assertIn("| paint/a/precut | 0.000 ms | 0.000 ms | 1.000 | 900-1000 varies | 800 | ok |", lines)
+        self.assertIn("| paint/b/precut | 0.000 ms | 0.000 ms | 1.000 | 1000 | 700-800 varies | ok |", lines)
+        self.assertIn("| paint/c/kitty | 0.000 ms | 0.000 ms | 1.000 | 1000 | 500 | ok; head wrote fewer bytes |", lines)
 
     def test_a_head_whose_sources_predate_the_base_build_is_built_from_its_own_sources(self):
         # In CI the checkout writes the head before the base is added and

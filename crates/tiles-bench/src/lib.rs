@@ -55,8 +55,11 @@ pub struct Measured {
     pub name: String,
     /// Replays in each sample.
     pub iters: u64,
-    /// Bytes one replay wrote, so a change in the work done shows beside
-    /// its time.
+    /// Bytes one replay wrote. The gate shows each round's count beside the
+    /// time and flags a head that wrote fewer only when both sides wrote the
+    /// same count every round; a bench whose count varies, such as the
+    /// pre-cut route, whose cutter thread takes jobs by scheduling, shows a
+    /// range instead.
     pub out: usize,
     /// Each sample's time per replay, in nanoseconds.
     pub ns: Vec<u64>,

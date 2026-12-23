@@ -11,9 +11,11 @@ bytes one replay wrote (crates/tiles-bench).
 A bench's ratio is the median, over the rounds, of the head's median sample
 over the base's in the same round. The run fails when any bench's ratio is
 above 1 + BOUND, the noise bound ADR-179 measured from repeated runs of the
-same commit against itself; raising it means editing BOUND. Each side's bytes
-are shown beside its time and never judged; a head that wrote fewer bytes than
-its base is flagged, so a faster head that does less work shows. A bench only
+same commit against itself; raising it means editing BOUND. Each side's bytes,
+one count a round, are shown beside its time and never judged; when both sides
+wrote the same count every round and the head's is below the base's, the row is
+flagged, so a faster head that does less work shows. A side whose count varies
+across rounds shows its range and "varies", and its bench is never flagged. A bench only
 one side has is listed, not judged, and a base with no benches passes with a
 note.
 
@@ -83,11 +85,23 @@ def judge(runs: Runs) -> list[dict]:
             "base_ns": statistics.median(b for _, b in pairs),
             "head_ns": statistics.median(h for h, _ in pairs),
             "ratio": ratio,
-            "base_out": statistics.median_low(b["out"] for b in base[name]),
-            "head_out": statistics.median_low(h["out"] for h in head[name]),
+            "base_out": [b["out"] for b in base[name]],
+            "head_out": [h["out"] for h in head[name]],
             "verdict": "slower" if ratio > 1 + BOUND else "ok",
         })
     return rows
+
+
+def written(counts: list[int]) -> str:
+    """One side's bytes over the rounds: the count, or its range when it varies."""
+    low, high = min(counts), max(counts)
+    return str(low) if low == high else f"{low}-{high} varies"
+
+
+def fewer(row: dict) -> bool:
+    """Whether the head wrote fewer bytes, each side the same count every round."""
+    base, head = set(row["base_out"]), set(row["head_out"])
+    return len(base) == 1 and len(head) == 1 and min(head) < min(base)
 
 
 def table(rows: list[dict]) -> list[str]:
@@ -106,10 +120,10 @@ def table(rows: list[dict]) -> list[str]:
     ]
     for r in sorted(rows, key=lambda r: (r["verdict"] != "slower", r["bench"])):
         if "ratio" in r:
-            fewer = "; head wrote fewer bytes" if r["head_out"] < r["base_out"] else ""
+            note = "; head wrote fewer bytes" if fewer(r) else ""
             lines.append(
                 f"| {r['bench']} | {r['base_ns'] / 1e6:.3f} ms | {r['head_ns'] / 1e6:.3f} ms "
-                f"| {r['ratio']:.3f} | {r['base_out']} | {r['head_out']} | {r['verdict']}{fewer} |"
+                f"| {r['ratio']:.3f} | {written(r['base_out'])} | {written(r['head_out'])} | {r['verdict']}{note} |"
             )
         else:
             lines.append(f"| {r['bench']} | | | | | | {r['verdict']} |")
