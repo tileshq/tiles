@@ -34,6 +34,9 @@ fn size(rows: u16, cols: u16) -> pty_process::Size {
 /// on a loaded machine outrun the deadlines.
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// How long a pane may take to end once a test has asked it to.
+const ENDS_WITHIN: Duration = Duration::from_secs(120);
+
 struct Pane {
     _turn: std::sync::MutexGuard<'static, ()>,
     pty: pty_process::blocking::Pty,
@@ -184,8 +187,52 @@ impl Pane {
         }
     }
 
+    /// Waits for the pane to end. One still running after [`ENDS_WITHIN`]
+    /// is killed, and the test fails with its trace: a hang must not hold
+    /// [`ONE_AT_A_TIME`] until the job's own limit.
+    fn exit(&mut self) -> std::process::ExitStatus {
+        let ends = Instant::now() + ENDS_WITHIN;
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status;
+            }
+            if Instant::now() >= ends {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                panic!(
+                    "the pane did not end within {ENDS_WITHIN:?}:\n{}",
+                    self.trace()
+                );
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Writes `bytes` while the pane reads nothing, as far as the terminal
+    /// keeps them, and fails if it keeps less: a blocking write would wait
+    /// for the pane for ever.
+    fn send_unread(&mut self, bytes: &[u8]) {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let ends = Instant::now() + Duration::from_secs(10);
+        for (at, byte) in bytes.iter().enumerate() {
+            loop {
+                let mut fds = [PollFd::new(&self.pty, PollFlags::OUT)];
+                let soon = Timespec::try_from(Duration::from_millis(50)).unwrap();
+                if matches!(poll(&mut fds, Some(&soon)), Ok(n) if n > 0) {
+                    break;
+                }
+                assert!(
+                    Instant::now() < ends,
+                    "the terminal kept {at} of {} bytes the pane did not read",
+                    bytes.len()
+                );
+            }
+            self.pty.write_all(std::slice::from_ref(byte)).unwrap();
+        }
+    }
+
     fn finish(mut self) -> (std::process::ExitStatus, Vec<u8>, String) {
-        let status = self.child.wait().unwrap();
+        let status = self.exit();
         while let Ok(chunk) = self.chunks.recv_timeout(Duration::from_millis(300)) {
             self.seen.extend_from_slice(&chunk);
         }
@@ -1971,7 +2018,7 @@ fn while_another_card_loads_the_pane_ends_at_once_when_asked() {
             assert!(pane.child.try_wait().unwrap().is_none());
             pane.send(b"q");
         }
-        let status = pane.child.wait().unwrap();
+        let status = pane.exit();
         let waited = asked.elapsed();
         assert!(status.success(), "{way}: {status:?}");
         assert!(waited < Duration::from_millis(1300), "{way}: {waited:?}");
@@ -2064,7 +2111,10 @@ fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
     // after the pane threw its input away would be left: so all of it is
     // written while the pane is stopped, and only then does it go on.
     let mut sent = b"q".to_vec();
-    sent.extend(b"\x1b[I".repeat(1800));
+    // macOS keeps at most 1024 bytes (TTYHOG) of input not read yet, and
+    // the pane is stopped, so the whole write must fit in that.
+    let reports = if cfg!(target_os = "macos") { 300 } else { 1800 };
+    sent.extend(b"\x1b[I".repeat(reports));
     let pid = pane.child.id().to_string();
     let signal = |name: &str| {
         let sent = std::process::Command::new("kill")
@@ -2083,9 +2133,9 @@ fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
         assert!(Instant::now() < stopped, "the pane did not stop");
         std::thread::sleep(Duration::from_millis(10));
     }
-    pane.send(&sent);
+    pane.send_unread(&sent);
     signal("CONT");
-    let status = pane.child.wait().unwrap();
+    let status = pane.exit();
     assert!(status.success(), "{status:?}");
     let mut raw = tcgetattr(&next).unwrap();
     raw.make_raw();
