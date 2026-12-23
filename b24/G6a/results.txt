@@ -1,0 +1,23 @@
+GROK-B24 job G6a
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: not readable from VM (parent checked at launch: 22.9% used, hard stop at 90%)
+result: VOID
+
+PR 197 c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 --profile pane tiles-c3342e05-pane wall 46.0s. Head unchanged.
+
+Ghostty 1.4.0 iTerm2 3.7.10
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+Doctor: not run. CELL unset.
+
+prompts_now at job start:
+CoreServicesUIAgent: pid=424 layer=8 win=50 510,136 260x274
+G6a-start.png shows Gatekeeper: "Ghostty" is an app downloaded from the internet. Are you sure you want to open it? Buttons Cancel, Open.
+Click: none. Rule: Gatekeeper Open allowed only for iTerm2 from iterm2.com. Any other Gatekeeper: NO click, NO Return.
+Plain notification banner "App Background Activity / python3" present; not clicked.
+
+VOID: dialog still up from first Ghostty launch. No windows opened for this job. No traces, typed.txt, or card stills.
+Every later GUI job is VOID while this dialog stays up.
+
+Stills (plain build): G6a-start.png
+Grok % after job: not readable from VM
