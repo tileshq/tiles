@@ -1,8 +1,23 @@
 #!/usr/bin/env python3
-"""Decide whether a push to main may skip CI's heavy jobs (ADR-055).
+"""Decide whether a push to main may skip CI's heavy jobs (ADR-055, ADR-190).
 
-A squash merge puts on main a tree its pull request's CI has already tested.
-The push to main skips the heavy jobs only when the GitHub API shows all of:
+A push to main skips the heavy jobs when the GitHub API proves either of two
+things. Every condition of one of them must hold.
+
+From the merge queue (ADR-190): the queue tests the commit it then pushes, so
+the pushed tree is a tree a merge queue run already passed on:
+
+  1. The pushed commit's tree is the tree of the head commit of this
+     workflow's newest merge_group run on that tree, among its newest 100
+     merge_group runs. The pushed commit itself need not be that head.
+  2. That run is a merge queue run into main of this repository: its branch
+     starts gh-readonly-queue/main/ and its head repository is this one.
+  3. It completed with success, its one `checks passed` job succeeded, and
+     every other job succeeded, but those a queue run skips by design
+     (QUEUE_SKIPS), which may only skip.
+
+From a pull request (ADR-055), a squash merge that puts on main a tree its
+pull request's CI has already tested:
 
   1. The pushed commit is the merge commit of exactly one merged pull request
      into main.
@@ -14,7 +29,7 @@ The push to main skips the heavy jobs only when the GitHub API shows all of:
      succeeded (none cancelled or skipped).
 
 Anything else, an API error or a missing field included, means run every
-job. The script always exits 0 and writes `skip=true` or `skip=false` to
+job; an API error in the first proof does not go on to the second. The script always exits 0 and writes `skip=true` or `skip=false` to
 GITHUB_OUTPUT; a crash leaves no output, which the workflow reads as run
 every job.
 
@@ -31,8 +46,17 @@ import sys
 import urllib.request
 from typing import Callable
 
-# This gate's own job in ci.yml, skipped on every pull_request run.
-GATE_JOB = "main-gate"
+# This gate's own job in ci.yml, skipped on every pull_request and
+# merge_group run: by its id, and by its name, which is what the API lists.
+GATE_JOBS = frozenset({"main-gate", "main gate"})
+
+# The jobs a merge queue run skips by design, by name: this gate, and the jobs
+# that read a pull request itself, which a queue's group names none of: its
+# title and description, checked on the pull request, and bench, advisory and
+# run on the pull request (ADR-181). CiWorkflow checks this list against ci.yml.
+QUEUE_SKIPS = frozenset({"main gate", "title and description", "bench"})
+REQUIRED_CHECK = "checks passed"
+QUEUE_BRANCH = "gh-readonly-queue/main/"
 
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -50,12 +74,61 @@ def require(condition: bool, reason: str) -> None:
 
 def decide(api: Api, repo: str, sha: str, before: str, run_id: str) -> tuple[bool, str]:
     """Return (skip, the log line saying why)."""
-    try:
-        return True, proven_skip(api, repo, sha, before, run_id)
-    except NoSkip as why:
-        return False, f"Running every job: {why}."
-    except Exception as error:
-        return False, f"Running every job: the GitHub API answer could not be read ({type(error).__name__}: {error})."
+    reasons = []
+    for proof in (queue_proven_skip, proven_skip):
+        try:
+            return True, proof(api, repo, sha, before, run_id)
+        except NoSkip as why:
+            reasons.append(str(why))
+        except Exception as error:
+            return False, f"Running every job: the GitHub API answer could not be read ({type(error).__name__}: {error})."
+    return False, f"Running every job: {reasons[0]}; and {reasons[1]}."
+
+
+def queue_proven_skip(api: Api, repo: str, sha: str, before: str, run_id: str) -> str:
+    require(SHA.fullmatch(sha) is not None, f"the pushed commit {sha!r} is not a commit SHA")
+    tree = api(f"/repos/{repo}/git/commits/{sha}")["tree"]["sha"]
+    require(SHA.fullmatch(tree) is not None, f"{sha}'s tree {tree!r} is not a tree SHA")
+
+    workflow = api(f"/repos/{repo}/actions/runs/{run_id}")["workflow_id"]
+    listed = api(f"/repos/{repo}/actions/workflows/{workflow}/runs?event=merge_group&per_page=100")["workflow_runs"]
+    runs = [run for run in listed if run["event"] == "merge_group" and run["head_commit"]["tree_id"] == tree]
+    require(bool(runs), f"no merge queue run of this workflow among the newest {len(listed)} ran on tree {tree}")
+    run = max(runs, key=lambda r: r["id"])
+    url = run["html_url"]
+    require(
+        run["head_branch"].startswith(QUEUE_BRANCH) and run["head_repository"]["full_name"] == repo,
+        f"the newest run on tree {tree}, {url}, is not a merge queue run into main of {repo} "
+        f"(branch {run['head_branch']} of {run['head_repository']['full_name']})",
+    )
+    require(
+        run["status"] == "completed" and run["conclusion"] == "success",
+        f"the newest merge queue run on tree {tree}, {url}, is {run['status']} with conclusion {run['conclusion']}",
+    )
+
+    listed = api(f"/repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
+    jobs = listed["jobs"]
+    require(listed["total_count"] == len(jobs), f"run {url} has more jobs than one page lists")
+    gates = [job for job in jobs if job["name"] == REQUIRED_CHECK]
+    require(len(gates) == 1, f"run {url} has {len(gates)} jobs named {REQUIRED_CHECK}, not one")
+    require(
+        gates[0]["status"] == "completed" and gates[0]["conclusion"] == "success",
+        f"{REQUIRED_CHECK} of {url} is {gates[0]['status']} with conclusion {gates[0]['conclusion']}",
+    )
+    others = [job for job in jobs if job["name"] != REQUIRED_CHECK]
+    for job in others:
+        if job["name"] in QUEUE_SKIPS and job["status"] == "completed" and job["conclusion"] == "skipped":
+            continue
+        require(
+            job["status"] == "completed" and job["conclusion"] == "success",
+            f"job {job['name']} of {url} is {job['status']} with conclusion {job['conclusion']}",
+        )
+
+    commit = "the same commit" if run["head_sha"] == sha else f"commit {run['head_sha']}"
+    return (
+        f"Skipping the heavy jobs: {sha} has tree {tree}, the tree merge queue run {url} passed on ({commit}), "
+        f"with {REQUIRED_CHECK} and all {len(others)} of its other jobs passed or skipped as a queue run does."
+    )
 
 
 def proven_skip(api: Api, repo: str, sha: str, before: str, run_id: str) -> str:
@@ -107,7 +180,7 @@ def proven_skip(api: Api, repo: str, sha: str, before: str, run_id: str) -> str:
     )
 
     listed = api(f"/repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
-    jobs = [job for job in listed["jobs"] if job["name"] != GATE_JOB]
+    jobs = [job for job in listed["jobs"] if job["name"] not in GATE_JOBS]
     require(listed["total_count"] == len(listed["jobs"]), f"run {run['html_url']} has more jobs than one page lists")
     require(bool(jobs), f"run {run['html_url']} lists no jobs")
     for job in jobs:
