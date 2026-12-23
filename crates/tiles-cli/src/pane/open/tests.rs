@@ -1061,11 +1061,7 @@ fn the_server_gets_what_a_terminals_own_command_reads_and_no_secret() {
     let given = server_env(&all);
     let names: Vec<&str> = given.iter().map(|(k, _)| k.as_str()).collect();
     // `herdr` finds its server by these, and tmux is named by TMUX.
-    for read in [
-        "HERDR_SOCKET_PATH",
-        "HERDR_SESSION",
-        "TMUX",
-    ] {
+    for read in ["HERDR_SOCKET_PATH", "HERDR_SESSION", "TMUX"] {
         assert!(names.contains(&read), "{read}");
     }
     for secret in ["TOKEN", "KEY", "SECRET", "PASS", "OMNI"] {
