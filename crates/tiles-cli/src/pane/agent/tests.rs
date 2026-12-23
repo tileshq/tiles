@@ -260,6 +260,7 @@ fn focus() -> Report {
             rows: vec![2],
             labels: Vec::new(),
         }],
+        ..Report::default()
     }
 }
 
@@ -318,6 +319,59 @@ fn a_pane_is_opened_read_and_replaced() {
             Ask::State { n: 2, shared }
         ]
     );
+}
+
+// ADR-073: a report too long for the line is trimmed, its labels first, and
+// the answer says how many picks were left out, in words and in its JSON.
+#[test]
+fn a_report_too_long_for_the_line_says_how_many_picks_it_left_out() {
+    let hidden = |i: usize| Pick {
+        what: What::Hidden {
+            column: "region".into(),
+            series: 2,
+        },
+        card: i + 1,
+        title: format!("Orders by region, card {i}"),
+        rows: Vec::new(),
+        labels: vec!["é".repeat(200); 2],
+    };
+    let big = Report {
+        title: "Orders".into(),
+        cards: 400,
+        picks: (0..400).map(hidden).collect(),
+        ..Report::default()
+    };
+    let panes = RefCell::new(Vec::new());
+    let start = |cmd: &Cmd| {
+        if let Some(said) = sits(cmd) {
+            return Ok(said);
+        }
+        panes
+            .borrow_mut()
+            .push(pane(cmd.args.last().unwrap(), big.clone()));
+        Ok(String::new())
+    };
+    let agent = Agent::new(&herdr, &start, tiles(), None);
+    agent.open(ID, ROWS, &[]).unwrap();
+    let (said, json) = agent.state(Some(ID), &["Omni".to_string()]).unwrap();
+    let card = &json.unwrap()[ID];
+    let shown = card["hidden"].as_array().unwrap();
+    let left_out = usize::try_from(card["left_out"].as_u64().unwrap()).unwrap();
+    assert!(!shown.is_empty() && left_out > 0, "{card}");
+    assert_eq!(shown.len() + left_out, 400);
+    assert!(shown.iter().all(|h| h["labels"] == serde_json::json!([])));
+    assert!(
+        said.ends_with(&format!(
+            "\n{left_out} picks were left out: the report was too long."
+        )),
+        "{said}"
+    );
+    assert!(
+        !said.contains("The labels stayed on this machine"),
+        "{said}"
+    );
+    drop(agent);
+    panes.borrow_mut().remove(0).join().unwrap();
 }
 
 /// An agent in herdr whose panes do with another card as each of `takes`

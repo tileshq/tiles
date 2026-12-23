@@ -535,11 +535,13 @@ mod tests {
             title: "Orders".into(),
             cards: 3,
             picks: (0..3).map(|i| pick(i, 50)).collect(),
+            ..Report::default()
         };
         let many = Report {
             title: "Orders".into(),
             cards: 600,
             picks: (0..600).map(|i| pick(i, 0)).collect(),
+            ..Report::default()
         };
         for report in [&labelled, &many] {
             let whole = Say::State {
@@ -580,8 +582,13 @@ mod tests {
         let unlabelled: Vec<Pick> = (0..3).map(|i| pick(i, 0)).collect();
         assert_eq!(one.picks, unlabelled);
         assert_eq!((one.title.as_str(), one.cards), ("Orders", 3));
+        assert_eq!((one.left_out, one.labels_cut), (0, true));
         assert!(!two.picks.is_empty() && two.picks.len() < 600);
         assert_eq!(two.picks[..], many.picks[..two.picks.len()]);
+        assert_eq!(
+            (two.left_out, two.labels_cut),
+            (600 - two.picks.len(), false)
+        );
     }
 
     #[test]
