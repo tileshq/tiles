@@ -8,10 +8,13 @@ machine that slows down mid-run slows both sides alike. Each run prints one
 JSON line per bench: its samples' times per replay, in nanoseconds, and the
 bytes one replay wrote (crates/tiles-bench).
 
-A bench's ratio is the median, over the rounds, of the head's median sample
-over the base's in the same round. The run fails when any bench's ratio is
-above 1 + BOUND, the noise bound ADR-179 measured from repeated runs of the
-same commit against itself; raising it means editing BOUND. Each side's bytes,
+Each round gives a bench one ratio: the head's median sample over the base's
+in that round. A bench fails when its ratio is above 1 + BOUND, the noise
+bound ADR-179 measured from repeated runs of the same commit against itself,
+in most rounds: in every round when there are fewer than five, else in more
+than half of them, so one noisy round fails nothing. The table shows the
+median ratio and how many rounds were over; raising the bound means editing
+BOUND. Each side's bytes,
 one count a round, are shown beside its time and never judged; when both sides
 wrote the same count every round and the head's is below the base's, the row is
 flagged, so a faster head that does less work shows. A side whose count varies
@@ -63,8 +66,13 @@ def parse(text: str) -> dict[str, dict]:
     return found
 
 
+def needed(rounds: int) -> int:
+    """How many of `rounds` paired ratios must be over the bound to fail a bench."""
+    return rounds if rounds < ROUNDS else rounds // 2 + 1
+
+
 def judge(runs: Runs) -> list[dict]:
-    """One row per bench, by name: its times, its bytes, its ratio and whether it passed."""
+    """One row per bench, by name: its times, its bytes, its ratios and whether it passed."""
     base, head = runs.get("base", {}), runs.get("head", {})
     rows = []
     for name in sorted(set(base) | set(head)):
@@ -79,15 +87,18 @@ def judge(runs: Runs) -> list[dict]:
         if not pairs:
             rows.append({"bench": name, "verdict": "no samples"})
             continue
-        ratio = statistics.median(h / b for h, b in pairs)
+        ratios = [h / b for h, b in pairs]
+        over = sum(r > 1 + BOUND for r in ratios)
         rows.append({
             "bench": name,
             "base_ns": statistics.median(b for _, b in pairs),
             "head_ns": statistics.median(h for h, _ in pairs),
-            "ratio": ratio,
+            "ratio": statistics.median(ratios),
+            "over": over,
+            "rounds": len(ratios),
             "base_out": [b["out"] for b in base[name]],
             "head_out": [h["out"] for h in head[name]],
-            "verdict": "slower" if ratio > 1 + BOUND else "ok",
+            "verdict": "slower" if over >= needed(len(ratios)) else "ok",
         })
     return rows
 
@@ -115,18 +126,19 @@ def table(rows: list[dict]) -> list[str]:
     )
     lines = [
         head, "",
-        "| Bench | Base | Head | Head / base | Base bytes | Head bytes | Verdict |",
-        "|---|---:|---:|---:|---:|---:|---|",
+        f"| Bench | Base | Head | Head / base | Rounds over {BOUND:.0%} | Base bytes | Head bytes | Verdict |",
+        "|---|---:|---:|---:|---:|---:|---:|---|",
     ]
     for r in sorted(rows, key=lambda r: (r["verdict"] != "slower", r["bench"])):
         if "ratio" in r:
             note = "; head wrote fewer bytes" if fewer(r) else ""
             lines.append(
                 f"| {r['bench']} | {r['base_ns'] / 1e6:.3f} ms | {r['head_ns'] / 1e6:.3f} ms "
-                f"| {r['ratio']:.3f} | {written(r['base_out'])} | {written(r['head_out'])} | {r['verdict']}{note} |"
+                f"| {r['ratio']:.3f} | {r['over']}/{r['rounds']} over | {written(r['base_out'])} | {written(r['head_out'])} "
+                f"| {r['verdict']}{note} |"
             )
         else:
-            lines.append(f"| {r['bench']} | | | | | | {r['verdict']} |")
+            lines.append(f"| {r['bench']} | | | | | | | {r['verdict']} |")
     return lines
 
 
@@ -192,9 +204,10 @@ def report(rows: list[dict]) -> int:
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
             out.write("## Paint and stream benches against the base\n\n" + "\n".join(lines) + "\n")
-    slower = [r["bench"] for r in rows if r["verdict"] == "slower"]
-    for name in slower:
-        print(f"::error::{name} is slower than on the base by more than {BOUND:.0%} (ADR-179)")
+    slower = [r for r in rows if r["verdict"] == "slower"]
+    for r in slower:
+        print(f"::error::{r['bench']} is slower than on the base by more than {BOUND:.0%} "
+              f"in {r['over']} of {r['rounds']} rounds (ADR-179)")
     return 1 if slower else 0
 
 

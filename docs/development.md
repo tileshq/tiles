@@ -45,7 +45,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | model tests | `cargo build -p tiles-term --features compose --example tear-models`, then `tear test --host target/debug/examples/tear-models --runs 300` with the tear command at the pinned commit ([ADR-147](adr/ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)) |
 | proofs | `sh verify/formal/painter/check.sh` and `sh verify/formal/kitty/check.sh` |
 | frame model | `sh verify/formal/pipe/check.sh` |
-| checks passed | the one required check; it waits for the rest |
+| checks passed | the one required check; it waits for the rest but bench, which is advisory for now ([ADR-179](adr/ADR-179-a-pull-request-is-benched-against-its-base-on-one-runner.md)) |
 
 A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)).
 

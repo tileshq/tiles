@@ -2843,11 +2843,14 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(flags[flags.index("--head") + 1], ".")
 
     def test_the_gate_and_budget_wait_for_every_job(self):
+        # The bench job is advisory until its noise on a hosted runner is
+        # measured (ADR-179): the required check does not wait for it, the
+        # time budget does.
         jobs = self.jobs()
         gate = set(self.field(jobs["checks-passed"], "needs").strip("[]").split(", "))
-        self.assertEqual(gate, set(jobs) - {"main-gate", "checks-passed", "budget"})
+        self.assertEqual(gate, set(jobs) - {"main-gate", "checks-passed", "budget", "bench"})
         budget = set(self.field(jobs["budget"], "needs").strip("[]").split(", "))
-        self.assertEqual(budget, gate)
+        self.assertEqual(budget, gate | {"bench"})
 
 
 class BenchGate(unittest.TestCase):
@@ -2908,6 +2911,44 @@ class BenchGate(unittest.TestCase):
         rows = bench_gate.judge(self.runs([[100]] * 5, [[100], [100], [150], [101], [99]]))
         self.assertEqual(rows[0]["verdict"], "ok")
 
+    def verdict(self, base: list[list[int]], head: list[list[int]]) -> tuple[int, list[str]]:
+        """The exit status the gate reports for one bench, and its printed lines."""
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            status = bench_gate.report(bench_gate.judge(self.runs(base, head)))
+        return status, printed.getvalue().splitlines()
+
+    def test_one_noisy_round_of_five_passes(self):
+        # A shared runner slowed the head by 40% in one round of CI's five;
+        # the other four are within the bound (ADR-179: most rounds decide).
+        status, lines = self.verdict([[100]] * 5, [[102], [140], [99], [105], [101]])
+        self.assertEqual(status, 0, lines)
+        self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.020 | 1/5 over | 1 | 1 | ok |", lines)
+        # Two noisy rounds of five are still a minority.
+        status, lines = self.verdict([[100]] * 5, [[102], [140], [99], [130], [101]])
+        self.assertEqual(status, 0, lines)
+
+    def test_a_slowdown_over_the_bound_in_every_round_fails(self):
+        status, lines = self.verdict([[100]] * 5, [[120], [118], [125], [121], [119]])
+        self.assertEqual(status, 1, lines)
+        self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.200 | 5/5 over | 1 | 1 | slower |", lines)
+        self.assertIn("::error::paint/codex/kitty is slower than on the base by more than 10% in 5 of 5 rounds (ADR-179)", lines)
+
+    def test_a_bench_fails_when_most_rounds_are_over_the_bound(self):
+        # Five rounds: three over fail. Six: three over is not more than
+        # half and passes, though the median ratio is over the bound; four fail.
+        self.assertEqual(self.verdict([[100]] * 5, [[120], [101], [120], [99], [120]])[0], 1)
+        self.assertEqual(self.verdict([[100]] * 6, [[120], [120], [120], [100], [100], [100]])[0], 0)
+        self.assertEqual(self.verdict([[100]] * 6, [[120], [120], [120], [120], [100], [100]])[0], 1)
+
+    def test_with_fewer_than_five_rounds_a_bench_fails_only_when_every_round_is_over(self):
+        # Two rounds: one at 1.5, one even. The median, 1.25, is over the
+        # bound, but one round is within it, so the bench passes.
+        status, lines = self.verdict([[100], [100]], [[150], [100]])
+        self.assertEqual(status, 0, lines)
+        self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.250 | 1/2 over | 1 | 1 | ok |", lines)
+        self.assertEqual(self.verdict([[100]] * 3, [[150], [150], [100]])[0], 0)
+        self.assertEqual(self.verdict([[100]] * 3, [[150], [150], [111]])[0], 1)
+
     def test_a_bench_only_one_side_has_is_listed_not_judged(self):
         runs = {"base": {"stream/split/gone": [{"ns": [1], "out": 1}]}, "head": {"stream/split/new": [{"ns": [1], "out": 1}]}}
         rows = bench_gate.judge(runs)
@@ -2930,7 +2971,7 @@ class BenchGate(unittest.TestCase):
             lines = summary.read_text().splitlines()
             self.assertIn("1 of 2 benches slower than the base by more than 10%; the slowest at 1.300 times the base.", lines)
             rows = [line for line in lines if line.startswith("| paint/")]
-            self.assertEqual(rows[0], "| paint/b/kitty | 0.000 ms | 0.000 ms | 1.300 | 7 | 7 | slower |")
+            self.assertEqual(rows[0], "| paint/b/kitty | 0.000 ms | 0.000 ms | 1.300 | 1/1 over | 7 | 7 | slower |")
 
     def test_builds_both_sides_and_runs_them_in_turns_the_order_swapped_each_round(self):
         # A cargo on PATH that "builds" each side's two bench binaries: each
@@ -2970,8 +3011,8 @@ class BenchGate(unittest.TestCase):
             )
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             lines = done.stdout.splitlines()
-            self.assertIn("| bench-paint/x | 0.000 ms | 0.000 ms | 0.600 | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
-            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 1.000 | 512 | 512 | ok |", lines)
+            self.assertIn("| bench-paint/x | 0.000 ms | 0.000 ms | 0.600 | 0/2 over | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
+            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 1.000 | 0/2 over | 512 | 512 | ok |", lines)
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], r["base_out"], r["head_out"], r["verdict"]) for r in rows],
                              [("bench-paint/x", [4096, 4096], [2048, 2048], "ok"), ("bench-stream/x", [512, 512], [512, 512], "ok")])
@@ -2992,9 +3033,9 @@ class BenchGate(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(bench_gate.report(bench_gate.judge(runs)), 0)
         lines = printed.getvalue().splitlines()
-        self.assertIn("| paint/a/precut | 0.000 ms | 0.000 ms | 1.000 | 900-1000 varies | 800 | ok |", lines)
-        self.assertIn("| paint/b/precut | 0.000 ms | 0.000 ms | 1.000 | 1000 | 700-800 varies | ok |", lines)
-        self.assertIn("| paint/c/kitty | 0.000 ms | 0.000 ms | 1.000 | 1000 | 500 | ok; head wrote fewer bytes |", lines)
+        self.assertIn("| paint/a/precut | 0.000 ms | 0.000 ms | 1.000 | 0/3 over | 900-1000 varies | 800 | ok |", lines)
+        self.assertIn("| paint/b/precut | 0.000 ms | 0.000 ms | 1.000 | 0/3 over | 1000 | 700-800 varies | ok |", lines)
+        self.assertIn("| paint/c/kitty | 0.000 ms | 0.000 ms | 1.000 | 0/3 over | 1000 | 500 | ok; head wrote fewer bytes |", lines)
 
     def test_a_head_whose_sources_predate_the_base_build_is_built_from_its_own_sources(self):
         # In CI the checkout writes the head before the base is added and

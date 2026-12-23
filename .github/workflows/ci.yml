@@ -205,8 +205,9 @@ jobs:
   # The paint and stream benches of a pull request against its base, both
   # built here and run in turns on this one runner (ADR-179). It fails when a
   # bench is slower than the base's by more than the noise bound measured on
-  # repeated runs of one commit against itself. On main there is no base to
-  # compare with, so it runs on pull requests only.
+  # repeated runs of one commit against itself, in most rounds. On main there
+  # is no base to compare with, so it runs on pull requests only. It is
+  # advisory: checks-passed does not wait for it yet.
   bench:
     name: bench
     needs: [plan]
@@ -661,11 +662,13 @@ jobs:
 
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.
+  # It does not wait for bench, which is advisory until its noise on a hosted
+  # runner is measured (ADR-179).
   # A skipped job passes, so it reads the pull request itself rather than the
   # plan job's output: a plan that fails cannot open it.
   checks-passed:
     name: checks passed
-    needs: [plan, pull-request-text, rust-lint, rust-test, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
