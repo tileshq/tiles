@@ -15310,6 +15310,29 @@ fn m29_quadrants_stand_on_a_log_scale() {
             .all(|y| y.is_finite() && *y >= s.plot.top && *y <= s.plot.bottom),
         "M29: the level rule stays in the plot on a log scale: {level:?}"
     );
+    // The fixture cuts at y 1 (1%): the rule stands on the gridline the
+    // "1%" tick label names, not where 1 would fall on an even axis.
+    let e = engine();
+    let one = s
+        .part(Part::AxisLabel)
+        .find(|i| i.text() == Some("1%"))
+        .map(|i| text_box(&e, i))
+        .expect("M29: the log scale labels its 1% gridline");
+    let middle = f32::midpoint(one.top, one.bottom);
+    let grid = s
+        .part(Part::Grid)
+        .filter_map(|g| match &g.shape {
+            Shape::Line { points, .. } if (points[0].1 - points[1].1).abs() < 0.01 => {
+                Some(points[0].1)
+            }
+            _ => None,
+        })
+        .min_by(|a, b| (a - middle).abs().total_cmp(&(b - middle).abs()))
+        .expect("M29: a log scale draws gridlines");
+    assert!(
+        level.iter().all(|y| (y - grid).abs() < 0.5),
+        "M29: the level rule stands on the 1% gridline at {grid}: {level:?}"
+    );
     v["quadrants"]["y"] = serde_json::json!(0);
     let err = scene_of(&v).unwrap_err().to_string();
     assert!(
