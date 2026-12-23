@@ -37,7 +37,7 @@ use std::time::Duration;
 use tiles_intent::schema::FormEntry;
 use tiles_mcp::source::{Found, Reach, Source};
 use tiles_omni::{
-    BaseUrl, ConfigError, ENV_API_KEY, ENV_CLI_TOKEN, ENV_CLI_URL, ENV_URL, Login,
+    BaseUrl, ConfigError, ENV_API_KEY, ENV_CLI_TOKEN, ENV_CLI_URL, ENV_MODEL_ID, ENV_URL, Login,
     Source as OmniSource,
 };
 use tiles_term::sanitize;
@@ -682,6 +682,14 @@ pub fn omni(env: &dyn Fn(&str) -> Option<String>, login: &login::Found) -> Found
         Login::Unreadable(_, ConfigError::NoUrlForKey) => found(
             "the Keychain holds an Omni API key but no Omni URL".into(),
             vec![set_key.into()],
+        ),
+        Login::Unreadable(_, e @ ConfigError::BadModelId) => found(
+            clean(&login::why(e)),
+            vec![format!("fix or unset {ENV_MODEL_ID}")],
+        ),
+        Login::Unreadable(OmniSource::Environment, e @ ConfigError::BadKey(_)) => found(
+            clean(&login::why(e)),
+            vec![format!("fix or unset {ENV_API_KEY}")],
         ),
         Login::Unreadable(_, e) => found(clean(&login::why(e)), vec![set_key.into()]),
     }

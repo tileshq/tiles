@@ -1132,3 +1132,74 @@ fn opencode_launcher_setup_leaves_unparseable_or_custom_config_alone() {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+/// Every file under `dir`, at any depth.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(files_under(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// `tiles setup --verbose` lists each file a step changes, as `tiles setup
+/// --help` says: what a dry run lists on a machine with the four harnesses
+/// and nothing set up is the golden text `tests/words/setup-dry-run-verbose.txt`,
+/// with the scratch folder as `<scratch>`, and every file the run with
+/// `--yes` then adds under `HOME`, by Tiles or by a harness's own `mcp add`,
+/// ends a line of that list.
+/// `TILES_BLESS=1 cargo test -p tiles-cli --test setup` rewrites the text.
+#[test]
+fn a_verbose_dry_run_lists_each_file_a_step_changes() {
+    const GOLDEN: &str = "tests/words/setup-dry-run-verbose.txt";
+    let root = machine("verbose-files");
+    let dry = tiles(&root, &["setup", "--dry-run", "--verbose"], None);
+    assert!(dry.status.success(), "{}", text(&dry));
+    let listed = String::from_utf8_lossy(&dry.stdout).into_owned();
+    let scratch = root.display().to_string();
+    let said = format!(
+        "# What tiles setup --dry-run --verbose lists on a machine with nothing set up.\n\
+         # Written by crates/tiles-cli/tests/setup.rs; scripts/check-words.py lints each line.\n\n{}",
+        listed
+            .replace(TILES, "<tiles>")
+            .replace(&scratch, "<scratch>")
+            .replace(tiles_intent::TILES_VERSION, "<version>")
+    );
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(GOLDEN);
+    if std::env::var("TILES_BLESS").is_ok_and(|v| v == "1") {
+        std::fs::write(&path, &said).unwrap();
+    } else {
+        let golden = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            golden == said,
+            "{GOLDEN} differs from what tiles setup lists; run TILES_BLESS=1 cargo test -p tiles-cli --test setup \
+             for a change you meant:\n--- golden\n{golden}\n--- now\n{said}"
+        );
+    }
+
+    let before = files_under(&root.join("home"));
+    let out = tiles(&root, &["setup", "--yes"], None);
+    assert!(out.status.success(), "{}", text(&out));
+    let written: Vec<PathBuf> = files_under(&root.join("home"))
+        .into_iter()
+        .filter(|f| !before.contains(f))
+        .collect();
+    assert!(written.len() >= 4, "{written:?}");
+    for file in written {
+        assert!(
+            listed.contains(&format!(" {}\n", file.display())),
+            "{} was written but not listed:\n{listed}",
+            file.display()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

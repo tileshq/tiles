@@ -35,9 +35,9 @@ fn bad_url() -> &'static str {
     }
 }
 
-/// Every kind of error, one of each, with the source it comes from when a
-/// login can be found with it unreadable (`None` for an error only a write or
-/// a missing setting gives).
+/// Every kind of error, one of each and a key that cannot be used from two
+/// sources, with the source it comes from when a login can be found with it
+/// unreadable (`None` for an error only a write or a missing setting gives).
 fn cases() -> Vec<(Option<Source>, ConfigError)> {
     let all = vec![
         (None, ConfigError::Missing("URL")),
@@ -78,6 +78,10 @@ fn cases() -> Vec<(Option<Source>, ConfigError)> {
         (Some(Source::Keychain), ConfigError::BadUrl(bad_url())),
         (
             Some(Source::Environment),
+            ConfigError::BadKey(KeyProblem::NotVisibleAscii),
+        ),
+        (
+            Some(Source::Keychain),
             ConfigError::BadKey(KeyProblem::NotVisibleAscii),
         ),
         (Some(Source::Environment), ConfigError::BadModelId),
@@ -175,7 +179,7 @@ fn said() -> String {
 fn the_words_of_an_omni_login_match_the_golden_text() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(GOLDEN);
     let now = said();
-    if std::env::var_os("TILES_BLESS").is_some() {
+    if std::env::var("TILES_BLESS").is_ok_and(|v| v == "1") {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &now).unwrap();
         return;

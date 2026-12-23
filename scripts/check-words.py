@@ -9,12 +9,14 @@ source (crates/*/src; comments, attributes, test modules, test items and
 test files left out) and every line of the golden texts under
 crates/*/tests/words/, which hold whole sentences as Tiles composes them.
 
-    W1  A command the text tells the user to run ("run tiles ...", "!tiles ...",
-        "to finish: tiles ...") is whole: when every usage line
-        of that command needs an argument, the text names one there, as a
-        placeholder (<your Omni URL>, {host}), one of the usage's choices
-        (claude|codex|...), an https:// URL where the usage asks for a URL,
-        or any word where it asks for something else. The usage lines are
+    W1  A command the text tells the user to run ("run tiles ...", "run `tiles
+        ...`", "running tiles ...", "!tiles ...", "to finish: tiles ...") is
+        whole: when every usage line of that command needs an argument, the
+        text names one there, as a placeholder (<your Omni URL>, {host}), one
+        of the usage's choices (claude|codex|...), an https:// URL where the
+        usage asks for a URL, or a word where it asks for something else, but
+        not a word such as "again" or "then" that goes on with the sentence
+        and not the backtick that closes the command. The usage lines are
         the literals that are one, such as "tiles omni set-key <url>", with
         a `{CONST}` in them read from the source's &str constants.
     W2  Text that reads as prose (two words or more) names no internal word,
@@ -38,13 +40,15 @@ import check_pr
 ROOT = Path(__file__).resolve().parent.parent
 
 # Where text tells the user to run a command.
-TOLD = re.compile(r"(?:\brun |\bRun |!|finish: )tiles ([a-z][\w-]*(?: [a-z][\w-]*)*)(?=(.*))", re.S)
+TOLD = re.compile(r"(?:\b[Rr]un(?:ning)? `?|!|finish: )tiles ([a-z][\w-]*(?: [a-z][\w-]*)*)(?=(.*))", re.S)
 # Two words or more: text a person reads, not a key, a name or a format.
 PROSE = re.compile(r"[A-Za-z]{2,}[,:;]? [A-Za-z]{2,}")
 INTERNAL = re.compile(
     check_pr.INTERNAL
     + r"|\bcrates/[\w/.-]*|\bsrc/[\w/]+\.rs\b|\bno-mistakes\b"
 )
+# Words that go on with the sentence after a command, not an argument to it.
+FILLER = {"", "again", "first", "then", "once", "to", "with", "and", "or"}
 CONST = re.compile(r'\bconst (\w+): &str = "([^"\\]*)";')
 TOKEN = re.compile(r"\[[^\]]*\]|<[^>]*>|\S+")
 RAW_OR_STRING = re.compile(r'(b|c)?(r(#*))?"')
@@ -215,6 +219,9 @@ def fills(slot: str, token: str) -> bool:
     token = token.rstrip(".,;:)")
     if re.fullmatch(r"<[^>]+>|\{\w*(:[^}]*)?\}|`[^`]+`", token) or token.startswith(("<", "{")):
         return True
+    token = token.rstrip("`")
+    if token.lower() in FILLER:
+        return False
     choices = slot.split("|")
     if len(choices) > 1:
         return token in choices or any("." in c and re.search(r"[./]", token) for c in choices)

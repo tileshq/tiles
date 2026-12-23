@@ -3861,6 +3861,9 @@ class CheckWords(unittest.TestCase):
             "set up by hand: Run tiles install --dry-run",
             "in the session, type !tiles open",
             "unlock the Keychain; to finish: tiles omni set-key; then tiles setup again",
+            "tell them to run `tiles open`, which prints the path",
+            "fix it by running tiles omni set-key.",
+            "run tiles open again to see it",
         ]:
             with self.subTest(said=said):
                 problems = self.problems(f"fn f() -> &'static str {{ \"{said}\" }}\n")
@@ -3879,6 +3882,7 @@ class CheckWords(unittest.TestCase):
             const H: &str = "tiles open shows a saved card again; tiles omni set-key asks for your key";
             const I: &str = "to finish: tiles omni set-key https://acme.omniapp.co; then tiles setup again";
             const J: &str = "run `tiles open {}`, which prints the path";
+            const K: &str = "run `tiles open d4e5f6` again, or try running `tiles omni set-key https://acme.omniapp.co`";
             """
         self.assertEqual(self.problems(source), [])
 

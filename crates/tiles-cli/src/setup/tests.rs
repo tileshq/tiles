@@ -982,6 +982,53 @@ fn store(url: Option<&'static str>, key: bool) -> Store {
     }
 }
 
+/// A key or model id that cannot be used names the step that changes what is
+/// read: `TILES_OMNI_API_KEY` and `TILES_OMNI_MODEL_ID` are read before the
+/// Keychain ([`OmniConfig::resolve`]), so `tiles omni set-key`, which writes the
+/// Keychain, cannot fix either, and fixes a key read from the Keychain or
+/// from the Omni CLI's variables, read after it.
+#[test]
+fn a_key_or_model_id_that_cannot_be_used_names_the_step_that_fixes_it() {
+    let next = |source, e| super::omni(&|_| None, &Login::Unreadable(source, e)).next;
+    let set_key = vec!["tiles omni set-key <your Omni URL>".to_string()];
+    let bad_key = ConfigError::BadKey(tiles_omni::KeyProblem::NotVisibleAscii);
+    assert_eq!(
+        next(Source::Environment, bad_key.clone()),
+        vec!["fix or unset TILES_OMNI_API_KEY"]
+    );
+    assert_eq!(next(Source::Keychain, bad_key.clone()), set_key);
+    assert_eq!(next(Source::OmniCli, bad_key), set_key);
+    for source in [Source::Environment, Source::Keychain, Source::OmniCli] {
+        assert_eq!(
+            next(source, ConfigError::BadModelId),
+            vec!["fix or unset TILES_OMNI_MODEL_ID"],
+            "{source:?}"
+        );
+    }
+
+    // With a whole login in the Keychain, as set-key leaves it, either
+    // variable still stops it.
+    let keychain = store(Some("https://acme.omniapp.co"), true);
+    let read = |vars: &[(&str, &str)]| {
+        let env = |k: &str| {
+            vars.iter()
+                .find(|(name, _)| *name == k)
+                .map(|(_, v)| (*v).to_string())
+        };
+        OmniConfig::read(&env, &|k| env(k).is_some(), &keychain)
+    };
+    let url = ("TILES_OMNI_URL", "https://acme.omniapp.co");
+    assert!(matches!(
+        read(&[url, ("TILES_OMNI_API_KEY", "omni key")]),
+        Login::Unreadable(Source::Environment, ConfigError::BadKey(_))
+    ));
+    assert!(matches!(
+        read(&[("TILES_OMNI_MODEL_ID", "../x")]),
+        Login::Unreadable(Source::Keychain, ConfigError::BadModelId)
+    ));
+    assert!(matches!(read(&[]), Login::Found(_)));
+}
+
 /// ADR-072: with the Omni CLI's login, a Codex set up before it is out of
 /// date until its config names the two variables, asks, and marks the server.
 #[test]

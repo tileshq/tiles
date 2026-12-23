@@ -66,8 +66,8 @@ The reasons are in [ADR-007](adr/ADR-007-stack-and-delivery.md) for engineering,
 
 ## Words
 
-24. **The words a user reads are true and can be followed.** A command a message tells the user to run names the argument it needs, and no message names an internal word, record number, code symbol or source path. What Tiles says of an Omni login it cannot use is held whole in a golden text, so a change to it is a diff a reviewer reads.
-    Checked by: script `scripts/check-words.py` · test `scripts/test_policy_scripts.py` · test `crates/tiles-cli/src/setup/words_tests.rs` · file `crates/tiles-cli/tests/words/omni-login.txt` · ci `policy` · maintainer review
+24. **The words a user reads are true and can be followed.** A command a message tells the user to run names the argument it needs, and no message names an internal word, record number, code symbol or source path. What Tiles says of an Omni login it cannot use, and the files `tiles setup --dry-run --verbose` lists, are held whole in golden texts, so a change to them is a diff a reviewer reads; every file setup then writes is one it listed.
+    Checked by: script `scripts/check-words.py` · test `scripts/test_policy_scripts.py` · test `crates/tiles-cli/src/setup/words_tests.rs` · test `crates/tiles-cli/tests/setup.rs` · file `crates/tiles-cli/tests/words/omni-login.txt` · file `crates/tiles-cli/tests/words/setup-dry-run-verbose.txt` · ci `policy` · maintainer review
 
 ## Keeping this file honest
 
