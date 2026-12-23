@@ -1,0 +1,21 @@
+job: 3
+branch: scratch/grok-b17-3
+verdict: PASS
+binary: published v0.3.3 binary
+weekly_usage_pct: N/A (checked by parent: 1.9% pre-launch)
+
+session: tiles session 18eb1d9157ee40c0 on the kitty-placeholders route, 35 rows by 99 columns
+render_route: Ghostty graphics route (kitty-placeholders)
+prompt1_to_card_s: 36.4
+prompt1_card: fecbcc drawn in its block at row 8; later whole: rows 23 to 44
+prompt2_to_card_s: 11.67
+prompt2_card: 47a666 drawn in its block at row 26; later whole: rows 16 to 41
+data_file_proof: OpenCode tool call data: { file: { path: "cities.csv" } }; Tiles replied the rows came from a local file
+scroll: PageUp then PageDown clean (no stale, cut, or doubled picture)
+model: opencode/flint-v1.1-free
+
+stills:
+  /Users/lume/b17/out/3-donut.png
+  /Users/lume/b17/out/3-csv.png
+  /Users/lume/b17/out/3-up.png
+  /Users/lume/b17/out/3-down.png
