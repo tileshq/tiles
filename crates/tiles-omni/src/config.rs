@@ -167,18 +167,12 @@ impl fmt::Debug for BaseUrl {
 pub struct ModelId(String);
 
 impl ModelId {
-    /// Parses a UUID such as `4f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01`.
-    ///
-    /// # Errors
-    ///
-    /// When `raw` is not a UUID.
-    pub fn parse(raw: &str) -> Result<Self, ConfigError> {
+    /// Parses a UUID such as `4f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01`, `None`
+    /// when `raw` is not one.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
         let raw = raw.trim();
-        if is_uuid(raw) {
-            Ok(Self(raw.to_ascii_lowercase()))
-        } else {
-            Err(ConfigError::BadModelId)
-        }
+        is_uuid(raw).then(|| Self(raw.to_ascii_lowercase()))
     }
 
     /// The id text.
@@ -636,10 +630,10 @@ impl OmniConfig {
         crate::secret::wipe(key);
         let key = parsed.map_err(ConfigError::BadKey)?;
         let model = match set(ENV_MODEL_ID) {
-            Some(m) => Some(m),
-            None => stored(store, KEYCHAIN_MODEL_ID)?,
+            Some(m) => Some((m, ENV_MODEL_ID)),
+            None => stored(store, KEYCHAIN_MODEL_ID)?.map(|m| (m, KEYCHAIN_MODEL_ID)),
         }
-        .map(|m| ModelId::parse(&m))
+        .map(|(m, from)| ModelId::parse(&m).ok_or(ConfigError::BadModelId(from)))
         .transpose()?;
         Ok(Self {
             base,
@@ -674,8 +668,9 @@ pub enum ConfigError {
     BadUrl(&'static str),
     /// The key was refused.
     BadKey(KeyProblem),
-    /// The model id is not a UUID.
-    BadModelId,
+    /// The model id is not a UUID, read from [`ENV_MODEL_ID`] or from the
+    /// Keychain account [`KEYCHAIN_MODEL_ID`], which this names.
+    BadModelId(&'static str),
     /// The Keychain refused a read, with its status code when it gave one.
     Keychain {
         /// The Keychain account read.
@@ -694,14 +689,14 @@ impl fmt::Display for ConfigError {
             ),
             Self::Missing(_) => write!(
                 f,
-                "no Omni API key: set {ENV_API_KEY}, {ENV_CLI_TOKEN}, or run tiles omni set-key (docs/omni.md)"
+                "no Omni API key: set {ENV_API_KEY}, {ENV_CLI_TOKEN}, or run tiles omni set-key <your Omni URL> (docs/omni.md)"
             ),
             Self::MixedSources(var) => {
                 let (other, fallback) = match *var {
                     ENV_URL => (ENV_API_KEY, "unset it to use the Keychain"),
                     ENV_API_KEY => (ENV_URL, "unset it to use the Keychain"),
-                    ENV_CLI_URL => (ENV_CLI_TOKEN, "run tiles omni set-key"),
-                    ENV_CLI_TOKEN => (ENV_CLI_URL, "run tiles omni set-key"),
+                    ENV_CLI_URL => (ENV_CLI_TOKEN, "run tiles omni set-key <your Omni URL>"),
+                    ENV_CLI_TOKEN => (ENV_CLI_URL, "run tiles omni set-key <your Omni URL>"),
                     _ => (ENV_URL, "unset it"),
                 };
                 write!(
@@ -733,7 +728,11 @@ impl fmt::Display for ConfigError {
             ),
             Self::BadUrl(problem) => write!(f, "the Omni URL {problem}"),
             Self::BadKey(problem) => write!(f, "the Omni API key {problem}"),
-            Self::BadModelId => write!(f, "{ENV_MODEL_ID} is not a model UUID"),
+            Self::BadModelId(ENV_MODEL_ID) => write!(f, "{ENV_MODEL_ID} is not a model UUID"),
+            Self::BadModelId(account) => write!(
+                f,
+                "the Keychain's {KEYCHAIN_SERVICE}/{account} is not a model UUID"
+            ),
             Self::Keychain {
                 account,
                 code: Some(code),
@@ -980,7 +979,36 @@ mod tests {
             &empty,
         )
         .expect_err("bad model");
-        assert_eq!(bad_model, ConfigError::BadModelId);
+        assert_eq!(bad_model, ConfigError::BadModelId(super::ENV_MODEL_ID));
+        assert_eq!(
+            bad_model.to_string(),
+            "TILES_OMNI_MODEL_ID is not a model UUID"
+        );
+    }
+
+    /// The model id is read from `TILES_OMNI_MODEL_ID` first and the Keychain
+    /// account `model-id` second (docs/omni.md), and a bad one names the
+    /// place it was read from, so the fix is made there.
+    #[test]
+    fn a_bad_model_id_names_where_it_was_read() {
+        let store = Fake(HashMap::from([
+            ("url", "https://keychain.omniapp.co"),
+            ("api-key@keychain.omniapp.co", PLANTED),
+            ("model-id", "not-a-uuid"),
+        ]));
+        let from_keychain = OmniConfig::resolve(env(&[]), &store).expect_err("bad model-id");
+        assert_eq!(from_keychain, ConfigError::BadModelId("model-id"));
+        assert_eq!(
+            from_keychain.to_string(),
+            "the Keychain's tiles.omni/model-id is not a model UUID"
+        );
+        let from_env = OmniConfig::resolve(env(&[("TILES_OMNI_MODEL_ID", "../x")]), &store)
+            .expect_err("bad variable");
+        assert_eq!(from_env, ConfigError::BadModelId("TILES_OMNI_MODEL_ID"));
+        let uuid = "4f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01";
+        let set = OmniConfig::resolve(env(&[("TILES_OMNI_MODEL_ID", uuid)]), &store)
+            .expect("the variable is read first");
+        assert_eq!(set.model.as_ref().map(ModelId::as_str), Some(uuid));
     }
 
     #[test]

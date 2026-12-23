@@ -807,6 +807,10 @@ pub struct Report {
     pub copies: Copies,
     /// The shell wiring, `None` when no zsh, bash or fish was found.
     pub shell: Option<crate::shell::Plan>,
+    /// The file each harness's own command changes, by its program: Claude
+    /// Code's `.claude.json` ([`claude_json`]) and Codex's `config.toml`;
+    /// empty when not looked for.
+    pub run_files: Vec<(&'static str, PathBuf)>,
 }
 
 impl Report {
@@ -919,6 +923,7 @@ pub fn report(
         left,
         copies: copies.clone(),
         shell: None,
+        run_files: Vec::new(),
     }
 }
 
@@ -1001,10 +1006,21 @@ enum Change<'a> {
 }
 
 /// The step for `harness` with `plan`, where `change` says how far a harness
-/// with something to change has got.
-fn harness_row(harness: Harness, plan: &Plan, change: Change<'_>) -> Row {
+/// with something to change has got, naming the file `report` says a
+/// harness's own command changes.
+fn harness_row(report: &Report, harness: Harness, plan: &Plan, change: Change<'_>) -> Row {
     let label = title(harness);
     let shown = |p: &Path| p.display().to_string();
+    let described = |step: &Step| {
+        let file = match step {
+            Step::Run(program, _) => report.run_files.iter().find(|(p, _)| p == program),
+            _ => None,
+        };
+        match file {
+            Some((_, file)) => format!("{}, which changes {}", step.describe(), shown(file)),
+            None => step.describe(),
+        }
+    };
     match plan {
         Plan::Missing => Row::new(Mark::Skipped, label, "skipped: not on PATH"),
         Plan::Current(path) => Row::new(Mark::Done, label, "already set up").with([shown(path)]),
@@ -1017,13 +1033,13 @@ fn harness_row(harness: Harness, plan: &Plan, change: Change<'_>) -> Row {
         Plan::ByRun(path, why) => Row::new(Mark::Done, label, why.as_str()).with([shown(path)]),
         Plan::Install(path, steps) => changing(label, None, change)
             .with([shown(path)])
-            .with(steps.iter().map(Step::describe)),
+            .with(steps.iter().map(described)),
         Plan::Replace(path, other, steps) => changing(label, Some(other), change)
             .with([shown(path)])
-            .with(steps.iter().map(Step::describe)),
+            .with(steps.iter().map(described)),
         Plan::Clean(path, what, steps) => cleaning(label, what, steps, change)
             .with([shown(path)])
-            .with(steps.iter().map(Step::describe)),
+            .with(steps.iter().map(described)),
     }
 }
 
@@ -1535,7 +1551,7 @@ pub fn run(
     if asking {
         for (h, plan) in &report.plans {
             if plan.steps().is_some() {
-                printer.print(&harness_row(*h, plan, Change::Will), out)?;
+                printer.print(&harness_row(report, *h, plan, Change::Will), out)?;
             }
         }
         if let Some(shell) = report.shell.as_ref().filter(|p| !p.edits.is_empty()) {
@@ -1597,15 +1613,15 @@ pub fn run(
                     replace_row(&mut data, data_row(&found));
                 }
                 match ended {
-                    Ok(cleaned) => harness_row(*h, plan, Change::Done(cleaned.as_ref())),
+                    Ok(cleaned) => harness_row(report, *h, plan, Change::Done(cleaned.as_ref())),
                     Err(e) => {
                         ok = false;
-                        harness_row(*h, plan, Change::Failed(&e))
+                        harness_row(report, *h, plan, Change::Failed(&e))
                     }
                 }
             }
-            _ if args.dry_run => harness_row(*h, plan, Change::Would),
-            _ => harness_row(*h, plan, declined),
+            _ if args.dry_run => harness_row(report, *h, plan, Change::Would),
+            _ => harness_row(report, *h, plan, declined),
         };
         printer.print(&row, out)?;
     }
@@ -1935,6 +1951,13 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     data.extend(sources.iter().filter_map(|s| s.found()));
     let mut report = report(plans, terminal(&crate::serve::env), &copies, &data);
     add_cards(&mut report, &crate::serve::env);
+    report.run_files = vec![
+        (
+            "claude",
+            claude_json(&dirs.home, crate::serve::env("CLAUDE_CONFIG_DIR")),
+        ),
+        ("codex", dirs.codex_file()),
+    ];
     report.shell = crate::shell::plan(
         &crate::shell::Places::new(&dirs, &crate::serve::env),
         &crate::serve::env,
@@ -1972,3 +1995,6 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod words_tests;

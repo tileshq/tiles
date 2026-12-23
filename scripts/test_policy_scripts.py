@@ -36,6 +36,7 @@ check_docs = load("check-docs")
 network = load("check-network-owners")
 release_binary = load("check-release-binary")
 check_pr = load("check_pr")
+check_words = load("check-words")
 ci_main_gate = load("ci-main-gate")
 ci_plan = load("ci-plan")
 ci_budget = load("ci-budget")
@@ -4080,6 +4081,158 @@ class Differential(unittest.TestCase):
             with self.subTest(broken=broken):
                 code, _ = self.run_both({"s.painter-text.frames": f}, {"s.painter-text.frames": broken})
                 self.assertEqual(code, 2)
+
+
+USAGES = """\
+pub const TOOLS: &str = "claude|codex|opencode|pi";
+const SET_KEY: &str = "tiles omni set-key <url>";
+pub const RUN: &str = "tiles run [<options>] <claude|codex|opencode|pi> [<tool arguments>]";
+fn install() -> String { format!("tiles install [--dry-run] <{TOOLS}>") }
+const OPEN: &str = "tiles open <card id>";
+const SETUP: &str = "tiles setup [--yes] [--dry-run]";
+const SCALE: &str = "tiles setup --scale <1|2|auto>";
+"""
+
+
+def words_tree(files: dict[str, str], goldens: dict[str, str] | None = None) -> Path:
+    root = Path(tempfile.mkdtemp())
+    (root / "crates/tiles-cli/src").mkdir(parents=True)
+    (root / "crates/tiles-cli/src/usage.rs").write_text(USAGES)
+    for name, text in files.items():
+        path = root / "crates" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text))
+    for name, text in (goldens or {}).items():
+        path = root / "crates/tiles-cli/tests/words" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
+class CheckWords(unittest.TestCase):
+    """scripts/check-words.py refuses words a user reads that name a command
+    they cannot type as printed, or an internal name."""
+
+    def problems(self, source: str, goldens: dict[str, str] | None = None) -> list[str]:
+        return check_words.check(words_tree({"tiles-cli/src/said.rs": source}, goldens))[0]
+
+    def test_refuses_a_command_told_without_the_argument_it_needs(self):
+        for said in [
+            "the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key",
+            "Omni refused the API key, check TILES_OMNI_API_KEY or run tiles omni set-key again",
+            "no Omni API key: set TILES_OMNI_API_KEY, or run tiles omni set-key (docs/omni.md)",
+            "Omni is not configured: run tiles omni set-key, or set TILES_OMNI_URL",
+            "trace: {shown} has no session; run tiles run with TILES_TRACE set first",
+            "set up by hand: Run tiles install --dry-run",
+            "in the session, type !tiles open",
+            "unlock the Keychain; to finish: tiles omni set-key; then tiles setup again",
+            "tell them to run `tiles open`, which prints the path",
+            "fix it by running tiles omni set-key.",
+            "run tiles open again to see it",
+        ]:
+            with self.subTest(said=said):
+                problems = self.problems(f"fn f() -> &'static str {{ \"{said}\" }}\n")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("W1 tells the user to run tiles ", problems[0])
+
+    def test_accepts_whole_commands_and_commands_that_need_nothing(self):
+        source = """\
+            const A: &str = "run tiles omni set-key <your Omni URL> (docs/omni.md)";
+            fn b(host: &str) -> String { format!("run tiles omni set-key https://{host}") }
+            fn c(name: &str) -> String { format!("run tiles install {name} again once tiles doctor shows it") }
+            const D: &str = "run tiles install --dry-run opencode to see it";
+            const E: &str = "run tiles run <coding tool> with TILES_TRACE set first";
+            const F: &str = "start each session with tiles run, such as tiles run claude";
+            const G: &str = "run tiles setup again, or run tiles doctor; !tiles open d4e5f6 shows it";
+            const H: &str = "tiles open shows a saved card again; tiles omni set-key asks for your key";
+            const I: &str = "to finish: tiles omni set-key https://acme.omniapp.co; then tiles setup again";
+            const J: &str = "run `tiles open {}`, which prints the path";
+            const K: &str = "run `tiles open d4e5f6` again, or try running `tiles omni set-key https://acme.omniapp.co`";
+            """
+        self.assertEqual(self.problems(source), [])
+
+    def test_refuses_internal_names_in_prose(self):
+        for said in [
+            "the painter could not place the card",
+            "see ADR-074 for why it asks",
+            "Harness::Claude cannot be set up here",
+            "read crates/tiles-cli/src/login.rs to see why",
+            "found by no-mistakes review",
+        ]:
+            with self.subTest(said=said):
+                problems = self.problems(f"const S: &str = \"{said}\";\n")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("W2 names ", problems[0])
+
+    def test_reads_only_text_that_ships(self):
+        source = """\
+            //! run tiles omni set-key, says a comment
+            #[path = "painter_tests.rs"]
+            mod painter;
+            #[derive(serde::Serialize)]
+            struct Row {
+                #[serde(skip_serializing_if = "Option::is_none")]
+                record: Option<&'static str>,
+            }
+            const KEY: &str = "painter-text";
+            const RECORD: &str = "ADR-032";
+            const BYTES: &[u8] = b"run tiles omni set-key";
+            const RAW_BYTES: &[u8] = br#"run tiles omni set-key"#;
+            /* run tiles omni set-key */
+            fn lifetime<'a>(x: &'a str) -> char { let _ = x; '"' }
+            #[cfg(test)]
+            fn helper() -> &'static str { "run tiles omni set-key" }
+            #[cfg(test)]
+            mod tests;
+            const AFTER: &str = "run tiles omni set-key <url>";
+            #[cfg(test)]
+            mod tests {
+                const T: &str = "run tiles omni set-key, the painter said";
+            }
+            """
+        root = words_tree({
+            "tiles-cli/src/said.rs": source,
+            "tiles-cli/src/said/tests.rs": 'const T: &str = "run tiles omni set-key";\n',
+            "tiles-cli/src/said/x_tests.rs": 'const T: &str = "run tiles omni set-key";\n',
+            "tiles-cli/tests/run.rs": 'const T: &str = "run tiles omni set-key";\n',
+        })
+        self.assertEqual(check_words.check(root)[0], [])
+
+    def test_skips_the_bench_crate_no_user_runs(self):
+        root = words_tree({
+            "tiles-bench/src/bin/bench-paint.rs": 'fn f(n: &str) { assert!(false, "{}: the painter panicked", n); }\n',
+            "tiles-bench/src/lib.rs": 'const T: &str = "run tiles omni set-key";\n',
+        })
+        self.assertEqual(check_words.check(root)[0], [])
+        root = words_tree({"tiles-mcp/src/bin/paint.rs": 'const T: &str = "the painter panicked";\n'})
+        self.assertEqual(len(check_words.check(root)[0]), 1)
+
+    def test_code_after_a_test_item_is_still_read(self):
+        source = '#[cfg(test)]\nmod tests;\nconst X: &str = "run tiles omni set-key";\n'
+        self.assertEqual(len(self.problems(source)), 1)
+        source = '#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nconst X: &str = "the painter waits";\n'
+        self.assertEqual(len(self.problems(source)), 1)
+
+    def test_joins_a_literal_continued_over_lines(self):
+        source = 'const X: &str = "the Keychain holds no URL; run tiles omni \\\n    set-key";\n'
+        problems = self.problems(source)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("run tiles omni set-key", problems[0])
+
+    def test_reads_every_line_of_a_golden_text_but_its_comments(self):
+        golden = (
+            "# run tiles omni set-key, says the heading\n"
+            "error: the Keychain refused; run tiles omni set-key <your Omni URL>\n"
+            "install codex: run tiles install codex again; or run tiles omni set-key\n"
+        )
+        problems = self.problems("", {"omni.txt": golden})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("crates/tiles-cli/tests/words/omni.txt:3: W1"), problems[0])
+
+    def test_this_repository_passes(self):
+        problems, read = check_words.check(HERE.parent)
+        self.assertEqual(problems, [])
+        self.assertGreater(read, 1000)
 
 
 if __name__ == "__main__":
