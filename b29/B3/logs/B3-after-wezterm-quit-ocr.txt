@@ -1,0 +1,24 @@
+54.0	8.0	44.0	14.0	Finder
+116.0	8.0	22.0	12.0	File
+158.0	8.0	26.0	12.0	Edit
+202.0	8.0	30.0	12.0	View
+252.0	10.0	20.0	12.0	Go
+288.0	8.0	52.0	12.0	Window
+358.0	8.0	30.0	14.0	Help
+1094.0	8.0	170.0	16.0	& Wed 23 Dec 1:38PM
+978.0	60.0	170.0	12.0	Dock Tile Extension Added
+978.0	76.0	260.0	14.0	"Ghostty" added 1 Dock tile extension. You
+978.0	92.0	244.0	14.0	can manage extensions in Login Items &
+978.0	110.0	70.0	12.0	Extensions.
+532.0	238.0	136.0	16.0	"WezTerm" is an app
+532.0	256.0	198.0	12.0	downloaded from the Internet.
+532.0	272.0	216.0	14.0	Are you sure you want to open it?
+532.0	298.0	196.0	10.0	Homebrew Cask downloaded this file
+530.0	310.0	204.0	14.0	today at 1:38 PM. Apple checked it for
+530.0	326.0	178.0	10.0	malicious software and none was
+530.0	340.0	52.0	10.0	detected.
+560.0	376.0	42.0	12.0	Cancel
+684.0	376.0	34.0	14.0	Open
+484.0	760.0	26.0	18.0	23
+674.0	756.0	32.0	16.0	etv
+914.0	752.0	16.0	24.0	Q

@@ -1,0 +1,27 @@
+51.8	7.2	48.4	13.7	iTerm2
+118.0	8.0	36.0	12.0	Shell
+166.0	8.0	28.0	16.0	Edit
+210.0	8.0	34.0	14.0	View
+262.0	8.0	50.0	14.0	Session
+329.9	7.8	44.1	14.4	Scripts
+394.0	8.0	48.0	12.0	Profiles
+460.0	8.0	50.0	14.0	Window
+528.0	8.0	30.0	14.0	Help
+1056.0	8.0	16.0	18.0	Q
+1124.0	8.0	140.0	12.0	Wed 23 Dec 1:37 PM
+978.0	60.0	170.0	12.0	Dock Tile Extension Added
+978.0	76.0	260.0	14.0	"Ghostty" added 1 Dock tile extension. You
+978.0	92.0	244.0	14.0	can manage extensions in Login Items &
+978.0	110.0	70.0	12.0	Extensions.
+896.0	178.0	34.0	10.0	L81
+536.0	280.0	196.0	12.0	No valid UNIX locale exists for
+534.0	296.0	162.0	14.0	your computer's current
+534.0	312.0	208.0	14.0	language and country. This may
+536.0	328.0	188.0	14.0	cause command-line apps to
+536.0	344.0	192.0	12.0	misbehave. Please select one
+534.0	360.0	126.0	12.0	from the list below.
+554.0	396.0	158.0	14.0	English (Australia), UTF-8
+558.0	432.0	196.0	14.0	Save selection to profile Default
+566.0	504.0	160.0	12.0	Use Minimal POSIX Locale
+484.0	760.0	26.0	18.0	23
+674.0	756.0	32.0	16.0	etv

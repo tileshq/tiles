@@ -1,0 +1,111 @@
+B3 PR 190 row B3, the Recut count (iTerm2, TILES_SCALE=1, plain build)
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: 40.9% at launch (2026-12-23 21:11 UTC); not re-readable on this VM
+
+Heads (ls-remote before build, 2026-12-23T21:18:43Z):
+  main b002705f6ee966723aa204c79e199ed5bfbab10b
+  PR 190 56b1393c911f9a457c4cbe6e7d2e0ce3ac211877 (unchanged)
+Heads (ls-remote at B3 end):
+  main b002705f6ee966723aa204c79e199ed5bfbab10b
+  PR 190 56b1393c911f9a457c4cbe6e7d2e0ce3ac211877
+Built sha 56b1393c911f9a457c4cbe6e7d2e0ce3ac211877 --profile pane, wall 295.5 s, exit 0
+Binary tiles-56b1393c-pane
+--version: tiles 0.0.0
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b29/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Ghostty:
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+  Gatekeeper Open was done once at doctor; this job did not open Ghostty
+
+iTerm2:
+  fresh VM; iTerm2 was not installed
+  installed with Homebrew Cask iterm2 3.7.10
+  iTerm2 3.7.10
+  brew install --cask iterm2 finished with no prompt
+
+WezTerm (fallback only):
+  installed with Homebrew Cask wezterm 20240203-110809,5046fc22
+  WezTerm 0.1.0
+  brew install --cask wezterm finished with no prompt
+
+Doctor lines (from doctor.txt, same build):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell 8x17, scale 1
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  iTerm2 open: 10168 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  iTerm2 pidinfo: 10254 1 ?? /Applications/iTerm.app/Contents/XPCServices/pidinfo.xpc/Contents/MacOS/pidinfo
+  iTerm2 server: 10409 10168 ?? /Users/lume/Library/Application Support/iTerm2/iTermServer-3.7.10
+  Gatekeeper agent: 407 1 ?? /System/Library/CoreServices/CoreServicesUIAgent.app/Contents/MacOS/CoreServicesUIAgent
+  UserNotificationCenter: 10256 1 ?? /System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter
+  WezTerm open: 11104 1 ?? /Applications/WezTerm.app/Contents/MacOS/wezterm-gui
+
+iTerm2 prep (before B3):
+  open -na /Applications/iTerm.app
+  Gatekeeper still iterm-gatekeeper; text: "iTerm" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 1:36 PM. Apple checked it for malicious software and none was detected. Buttons Cancel, Open. Clicked Open once under the iTerm2 Gatekeeper rule.
+  local networks still iterm-local-networks; text: Allow "iTerm" to find devices on local networks? An application in iTerm2 wants to access the local network. Buttons Don't Allow, Allow. Clicked Don't Allow.
+  locale still iterm-locale; text: No valid UNIX locale exists for your computer's current language and country. This may cause command-line apps to misbehave. Please select one from the list below. Offered English (Australia), UTF-8. Buttons OK, Use Minimal POSIX Locale. Clicked OK.
+  Python API dialog: not seen. Cancel count 0 of 3.
+  scrollback clear dialog: not seen.
+  still iterm-ready: iTerm2 -zsh window, no sheet or dialog
+  prompts_now at 21:37:18Z: empty of dialogs
+  banner: Dock Tile Extension Added / Ghostty added 1 Dock tile extension. Not a dialog; not clicked.
+  left the iTerm2 window open for B3
+
+B3 pre-job check:
+  prompts_now at 21:37:29Z: no dialog (iTerm2 frontmost; Control Center, menubar, Notification Center, Dock, iTerm2 -zsh)
+  still B3-start: iTerm2 window, no dialog or sheet
+  banner: Dock Tile Extension Added. Not a dialog; not clicked.
+  no Automation prompt, no password prompt, no Keychain prompt, no anyrun-guest-agent-launcher prompt
+
+Window size:
+  start tput cols lines: 80 25; window 350,167 587x462
+  asked CSI printf '\033[8;40;100t' for 40 rows by 100 cols
+  iTerm2 showed an unlisted dialog. still B3-resize-dialog / B3-size-after-csi2
+  text: A program has tried to resize the window. Allow it?
+  buttons: Allow Once, More Actions..., close
+  this dialog is not on the allowed click list. No click. No Return.
+  tput after the CSI stayed 80 25 because the resize was not allowed
+  set_front_window_size was not used: the unlisted dialog was already up, and answering it is forbidden
+  tiles pane was not started, so size.txt and env.txt were not written
+  no trace start line: the pane never ran
+
+B3 on iTerm2: VOID
+  reason: unlisted dialog after the CSI resize ask
+  stills: B3-start, B3-size-after-csi, B3-size-after-csi2, B3-resize-dialog, B3-after-iterm-quit
+  quit iTerm2 by pid 10168; iTermServer 10409 was still up and was stopped by that pid
+  prompts_now at 21:38:01Z: empty of dialogs
+
+WezTerm fallback:
+  brew install --cask wezterm finished with no prompt
+  open -na /Applications/WezTerm.app
+  Gatekeeper came up on first open. still B3-wezterm-gatekeeper / B3-wezterm-after-open
+  text: "WezTerm" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 1:38 PM. Apple checked it for malicious software and none was detected. Buttons Cancel, Open.
+  a Gatekeeper dialog when WezTerm first opens counts as a prompt. No click.
+  quit WezTerm by pid 11104
+  after the quit, the WezTerm Gatekeeper dialog stayed up (still B3-after-wezterm-quit, B3-gatekeeper-recheck). It was not clicked, because WezTerm Gatekeeper is not an allowed click.
+  B3 stays VOID. WezTerm B3 was not run. No -wezterm pane stills.
+
+trace: none (pane never ran)
+pane-trace.py table iTerm2-1x-recut: not run
+env.txt TILES_* : not written
+size.txt: not written
+
+guard: nothing dropped
+
+VERDICT: VOID
+  iTerm2 B3 VOID for an unlisted resize dialog
+  WezTerm fallback VOID for Gatekeeper on first open
+
+job wall: start 2026-12-23T21:37:29Z; end 2026-12-23T21:38:45Z; about 76 s

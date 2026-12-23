@@ -1,0 +1,25 @@
+53.8	7.2	46.4	13.6	iTerm2
+118.0	8.0	36.0	12.0	Shell
+166.0	8.0	28.0	16.0	Edit
+212.0	8.0	32.0	12.0	View
+262.0	8.0	50.0	12.0	Session
+329.9	7.8	46.1	14.4	Scripts
+394.0	8.0	48.0	12.0	Profiles
+460.0	8.0	50.0	12.0	Window
+528.0	8.0	30.0	14.0	Help
+1058.0	10.0	14.0	16.0	Q
+1094.0	8.0	170.0	16.0	Wed 23 Dec 1:37 PM
+978.0	60.0	170.0	14.0	Dock Tile Extension Added
+978.0	76.0	260.0	14.0	"Ghostty" added 1 Dock tile extension. You
+978.0	92.0	244.0	14.0	can manage extensions in Login Items &
+978.0	110.0	70.0	12.0	Extensions.
+432.0	178.0	34.0	12.0	-zsh
+356.0	206.0	106.0	12.0	Last login: Wed
+464.0	206.0	110.0	12.0	Dec 23 13:34:01
+575.9	203.4	74.2	15.3	on ttys000
+356.0	222.0	286.0	12.0	lume@Grok-Build ~ % tput cols; tput lines
+354.0	238.0	18.0	12.0	80
+354.0	256.0	16.0	12.0	25
+353.8	269.7	150.7	22.6	Lume@Grok-Build ~ % |
+484.0	758.0	28.0	20.0	23
+674.0	756.0	30.0	16.0	etv

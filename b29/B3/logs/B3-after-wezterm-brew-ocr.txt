@@ -1,0 +1,15 @@
+54.0	8.0	44.0	14.0	Finder
+116.0	8.0	22.0	12.0	File
+158.0	8.0	26.0	12.0	Edit
+202.0	8.0	30.0	12.0	View
+252.0	10.0	20.0	12.0	Go
+288.0	8.0	52.0	12.0	Window
+358.0	8.0	30.0	14.0	Help
+1094.0	8.0	170.0	16.0	& Wed 23 Dec 1:38 PM
+978.0	60.0	170.0	12.0	Dock Tile Extension Added
+978.0	76.0	260.0	14.0	"Ghostty" added 1 Dock tile extension. You
+978.0	92.0	244.0	14.0	can manage extensions in Login Items &
+978.0	110.0	70.0	12.0	Extensions.
+490.0	748.0	16.0	10.0	Wed
+482.0	756.0	30.0	22.0	23
+674.0	756.0	30.0	16.0	etv

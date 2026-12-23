@@ -1,0 +1,27 @@
+53.8	7.2	46.4	13.6	iTerm2
+118.0	8.0	46.0	12.0	Shell
+167.9	7.2	78.3	15.6	Edit View
+259.9	9.0	52.4	12.4	Session
+329.9	7.8	46.1	14.4	Scripts
+394.0	8.0	48.0	12.0	Profiles
+460.0	8.0	50.0	14.0	Window
+528.0	8.0	30.0	14.0	Help
+432.0	178.0	34.0	12.0	-zsh
+398.0	212.0	236.0	12.0	A program has tried to resize the window.
+398.0	226.0	50.0	12.0	Allow it?
+648.0	218.0	104.0	12.0	Allow Once (TA)
+352.0	256.0	18.0	14.0	25
+354.0	272.0	304.0	16.0	Lume@Grok-Build ~ % printf "\033[8;40;100t'
+354.0	290.0	290.0	14.0	Lume@Grok-Build ~ % tput cols; tput lines
+352.0	324.0	18.0	14.0	25
+353.7	333.7	150.7	22.6	Lume@Grok-Build ~ % |
+484.0	760.0	26.0	18.0	23
+674.0	756.0	30.0	16.0	etv
+1056.0	8.0	16.0	18.0	Q
+1124.0	8.0	140.0	12.0	Wed 23 Dec 1:37 PM
+978.0	60.0	170.0	14.0	Dock Tile Extension Added
+978.0	76.0	260.0	14.0	"Ghostty" added 1 Dock tile extension. You
+978.0	92.0	244.0	14.0	can manage extensions in Login Items &
+978.0	110.0	70.0	12.0	Extensions.
+896.0	176.0	34.0	12.0	[*1
+780.0	220.0	120.0	14.0	More Actions...v

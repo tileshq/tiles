@@ -1,0 +1,30 @@
+52.0	8.0	48.0	12.0	iTerm2
+118.0	8.0	34.0	12.0	Shell
+166.0	8.0	28.0	16.0	Edit
+212.0	8.0	32.0	14.0	View
+262.0	8.0	50.0	14.0	Session
+329.9	7.8	44.1	14.4	Scripts
+394.0	8.0	48.0	12.0	Profiles
+460.0	7.9	50.1	14.3	Window
+528.0	8.0	30.0	14.0	Help
+914.0	752.0	16.0	24.0	Q
+1056.0	10.0	16.0	16.0	Q
+1124.0	8.0	140.0	12.0	Wed 23 Dec 1:37 PM
+978.0	60.0	170.0	12.0	Dock Tile Extension Added
+978.0	76.0	260.0	14.0	"Ghostty" added 1 Dock tile extension. You
+978.0	94.0	244.0	12.0	can manage extensions in Login Items &
+978.0	110.0	70.0	12.0	Extensions.
+532.0	226.0	208.0	12.0	Allow "iTerm" to find devices on
+532.0	242.0	102.0	12.0	local networks?
+532.0	268.0	202.0	14.0	An application in iTerm2 wants to
+530.0	284.0	156.0	12.0	access the local network.
+546.0	322.0	72.0	12.0	Don't Allow
+684.0	322.0	34.0	12.0	Allow
+534.0	360.0	128.0	12.0	from the list below.
+554.0	394.0	184.0	16.0	English (Australia), UTF-8 =
+558.0	432.0	196.0	14.0	Save selection to profile Default
+634.0	470.0	22.0	12.0	OK
+566.0	504.0	160.0	12.0	Use Minimal POSIX Locale
+484.0	758.0	28.0	20.0	23
+674.0	756.0	32.0	16.0	etv
+896.0	178.0	34.0	10.0	L81
