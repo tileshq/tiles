@@ -1,6 +1,7 @@
 # The merge gates (ADR-007, ADR-064, ADR-101). Every gate must pass before a
 # pull request merges. One check is required, `checks passed`: its job waits for
-# every other job and fails when any of them failed or was cancelled.
+# every other job and fails when any of them, or any matrix leg, failed or was
+# cancelled (ADR-180).
 #
 # The macOS jobs and the daily run wait for the repository variable PUBLIC to be
 # "true" (ADR-101), since a private repository pays for its runner minutes.
@@ -665,13 +666,18 @@ jobs:
   # It does not wait for bench, which is advisory until its noise on a hosted
   # runner is measured (ADR-181).
   # A skipped job passes, so it reads the pull request itself rather than the
-  # plan job's output: a plan that fails cannot open it.
+  # plan job's output: a plan that fails cannot open it. A matrix job's
+  # needs result can read success with a leg cancelled, so it also reads each
+  # job of this run attempt, legs one by one, from the API (ADR-180).
   checks-passed:
     name: checks passed
     needs: [plan, pull-request-text, rust-lint, rust-test, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Require the full-ci label on an outside pull request, and passing jobs
         env:
@@ -687,6 +693,20 @@ jobs:
             exit 1
           fi
           echo "Every job passed or skipped by plan."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-checks-passed.py
+          sparse-checkout-cone-mode: false
+      - name: Require every job of this run attempt, each matrix leg on its own, to pass or skip
+        timeout-minutes: 3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SELF: checks passed
+          # Jobs that may still run beside this one and never fail the check.
+          ADVISORY: |
+            time budget
+        run: python3 scripts/ci-checks-passed.py
 
   # Warns, never fails, when a job ran longer than the budget (ADR-064): three
   # minutes, above the slowest job measured before the split but fuzz, so a

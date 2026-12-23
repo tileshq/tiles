@@ -39,6 +39,7 @@ check_pr = load("check_pr")
 ci_main_gate = load("ci-main-gate")
 ci_plan = load("ci-plan")
 ci_budget = load("ci-budget")
+ci_checks_passed = load("ci-checks-passed")
 no_network = load("no-network")
 pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
@@ -2579,6 +2580,141 @@ class CiBudget(unittest.TestCase):
         self.assertIn("::warning title=CI budget::The job times could not be read (URLError", result.stdout)
 
 
+class CiChecksPassed(unittest.TestCase):
+    """scripts/ci-checks-passed.py fails the required check on any job that did not pass (ADR-180).
+
+    The fixtures in fixtures/github/ci-checks-passed/ are recorded GitHub API
+    answers; the replay refuses any call they do not record.
+    """
+
+    FIXTURES = HERE.parent / "fixtures/github/ci-checks-passed"
+    OWN = "checks passed"
+    ADVISORY = {"time budget"}
+
+    def fixture(self, name: str) -> dict:
+        return json.loads((self.FIXTURES / name).read_text())
+
+    @staticmethod
+    def jobs(case: dict) -> list[dict]:
+        return next(iter(case["responses"].values()))["jobs"]
+
+    def judge(self, case: dict) -> list[str]:
+        def api(path: str) -> object:
+            if path not in case["responses"]:
+                raise LookupError(f"unrecorded call {path}")
+            return json.loads(json.dumps(case["responses"][path]))
+
+        run = case["run"]
+        return ci_checks_passed.problems(ci_checks_passed.jobs_of(api, run["repo"], run["run_id"], run["attempt"]), self.OWN, self.ADVISORY)
+
+    def test_each_recorded_case(self):
+        names = sorted(p.name for p in self.FIXTURES.glob("*.json"))
+        self.assertEqual(names, ["all-passed-pr-114.json", "cancelled-macos-lint-pr-125.json"])
+        for name in names:
+            with self.subTest(name):
+                case = self.fixture(name)
+                found = self.judge(case)
+                self.assertEqual(not found, case["passes"], found)
+                if not case["passes"]:
+                    self.assertIn(case["says"], found)
+
+    def test_the_cancelled_leg_is_the_only_problem_on_pr_125(self):
+        self.assertEqual(self.judge(self.fixture("cancelled-macos-lint-pr-125.json")), ["lint (macOS) concluded cancelled"])
+
+    def edited(self, edit) -> list[str]:
+        case = self.fixture("all-passed-pr-114.json")
+        jobs = {job["name"]: job for job in self.jobs(case)}
+        # While the check runs, it and the budget beside it have not finished.
+        jobs[self.OWN].update(status="in_progress", conclusion=None)
+        jobs["time budget"].update(status="queued", conclusion=None)
+        edit(jobs)
+        return self.judge(case)
+
+    def test_passes_while_it_and_an_advisory_job_still_run(self):
+        self.assertEqual(self.edited(lambda jobs: None), [])
+
+    def test_an_advisory_job_that_failed_passes(self):
+        self.assertEqual(self.edited(lambda jobs: jobs["time budget"].update(status="completed", conclusion="failure")), [])
+
+    def test_fails_on_any_leg_or_job_that_did_not_pass(self):
+        for name in ("lint (macOS)", "test (Linux)", "fuzz (intent)", "secrets", "main gate"):
+            for conclusion in ("failure", "cancelled", "timed_out", "action_required", "neutral", "stale", None):
+                with self.subTest(name=name, conclusion=conclusion):
+                    found = self.edited(lambda jobs: jobs[name].update(conclusion=conclusion))
+                    self.assertEqual(found, [f"{name} concluded {conclusion}"])
+
+    def test_fails_on_a_job_that_has_not_finished(self):
+        for status in ("queued", "in_progress", "waiting", "pending"):
+            with self.subTest(status):
+                found = self.edited(lambda jobs: jobs["lint (macOS)"].update(status=status, conclusion=None))
+                self.assertEqual(found, [f"lint (macOS) is {status}, not finished"])
+
+    def test_fails_on_a_list_without_this_job(self):
+        def drop_own(jobs):
+            jobs[self.OWN]["name"] = "other"
+
+        self.assertEqual(self.edited(drop_own), ["The job list does not hold this job, checks passed, so it is not this run attempt's list"])
+
+    def test_reads_every_page_of_jobs(self):
+        own = {"name": self.OWN, "status": "in_progress", "conclusion": None}
+        pages = {
+            "/repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100&page=1": {"total_count": 3, "jobs": [own, {"name": "a", "status": "completed", "conclusion": "success"}]},
+            "/repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100&page=2": {"total_count": 3, "jobs": [{"name": "b (macOS)", "status": "completed", "conclusion": "cancelled"}]},
+        }
+        jobs = ci_checks_passed.jobs_of(pages.__getitem__, "o/r", "7", "2")
+        self.assertEqual(ci_checks_passed.problems(jobs, self.OWN, set()), ["b (macOS) concluded cancelled"])
+
+    def run_step(self, case: dict | None) -> subprocess.CompletedProcess:
+        """Run the step's command as CI does, against a loopback replay of the case."""
+        import http.server
+        import threading
+
+        class Replay(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                answer = (case or {}).get("responses", {}).get(self.path)
+                body = json.dumps(answer if answer is not None else {"message": "Not Found"}).encode()
+                self.send_response(200 if answer is not None else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Replay)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            run = (case or self.fixture("all-passed-pr-114.json"))["run"]
+            env = {
+                "PATH": "/usr/bin:/bin",
+                "GITHUB_API_URL": f"http://127.0.0.1:{server.server_address[1]}",
+                "GITHUB_REPOSITORY": run["repo"],
+                "GITHUB_RUN_ID": run["run_id"],
+                "GITHUB_RUN_ATTEMPT": run["attempt"],
+                "GITHUB_TOKEN": "t",
+                "SELF": self.OWN,
+                "ADVISORY": "time budget\n",
+            }
+            return subprocess.run([sys.executable, str(HERE / "ci-checks-passed.py")], env=env, capture_output=True, text=True, timeout=60)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_the_step_fails_on_pr_125_and_passes_a_green_run(self):
+        failed = self.run_step(self.fixture("cancelled-macos-lint-pr-125.json"))
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        self.assertEqual(failed.stdout, "::error::lint (macOS) concluded cancelled.\n")
+        passed = self.run_step(self.fixture("all-passed-pr-114.json"))
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+        self.assertEqual(passed.stdout, "All 24 jobs of this run attempt but this one and the advisory ones passed or were skipped.\n")
+
+    def test_fails_when_the_jobs_cannot_be_read(self):
+        result = self.run_step(None)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("::error::The jobs of this run attempt could not be read (HTTPError", result.stdout)
+
+
 KEY = re.compile(r"^([\w.-]+):(?:\s+(.*))?$")
 
 
@@ -2851,6 +2987,24 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(gate, set(jobs) - {"main-gate", "checks-passed", "budget", "bench"})
         budget = set(self.field(jobs["budget"], "needs").strip("[]").split(", "))
         self.assertEqual(budget, gate | {"bench"})
+
+    def test_the_gate_reads_every_job_but_the_advisory_ones(self):
+        doc = yaml_subset(self.workflow("ci.yml"))["jobs"]
+        job = doc["checks-passed"]
+        self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
+        step = job["steps"][-1]
+        self.assertEqual(step["run"], "python3 scripts/ci-checks-passed.py")
+        self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")
+        self.assertEqual(step["env"]["SELF"], job["name"])
+        self.assertNotIn("continue-on-error", step)
+        checkout = job["steps"][-2]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@")
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/ci-checks-passed.py")
+        # The advisory jobs are those the gate does not wait for, which may
+        # still run beside it; the main gate it does not wait for finished first.
+        advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
+        unwaited = set(doc) - set(job["needs"]) - {"main-gate", "checks-passed"}
+        self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
 
 
 class BenchGate(unittest.TestCase):
