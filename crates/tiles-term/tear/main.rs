@@ -7,12 +7,15 @@
 //! failure shrinks to the fewest steps and prints a `tpbt1_` replay token.
 //! Run with no tear channel, it serves on standard input and output.
 
+mod compose;
+mod seeds;
 mod stream;
 
 use tear_host::{ErasedTest, serve_tests};
 
 fn main() {
-    let tests: Vec<Box<dyn ErasedTest>> = vec![Box::new(stream::StreamTest)];
+    let tests: Vec<Box<dyn ErasedTest>> =
+        vec![Box::new(stream::StreamTest), Box::new(compose::ScreenTest)];
     if let Err(err) = serve_tests(tests) {
         eprintln!("tear-models: {err}");
         std::process::exit(1);
