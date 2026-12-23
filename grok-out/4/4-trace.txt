@@ -1,0 +1,35 @@
+tiles session 18ee1cc3f2dfa178 on the kitty-precut route, 41 rows by 124 columns
+    406.2 resized to 41 by 128; 0 cards kept until placed again
+  27403.4 670e79 in the cache
+  27403.4 670e79 rows 1..=17 of None asked of the cutter
+  27403.4 670e79 rows 1..=17 of Some(1) asked of the cutter
+  27403.4 670e79 rows 1..=17 of Some(2) asked of the cutter
+  27403.4 670e79 rows 1..=17 of Some(3) asked of the cutter
+  27403.4 670e79 rows 1..=17 of Some(4) asked of the cutter
+  27403.4 670e79 rows 1..=17 of Some(5) asked of the cutter
+  27403.4 670e79 rows 1..=17 of Some(6) asked of the cutter
+  27403.4 670e79 rows 1..=17 of Some(7) asked of the cutter
+  27403.4 670e79 rows 1..=17 of Some(8) asked of the cutter
+  27420.8 670e79 rows 1..=17 of None cut
+  27420.8 670e79 rows 1..=17 of Some(1) cut
+  27443.7 670e79 rows 1..=17 of Some(2) cut
+  27443.7 670e79 rows 1..=17 of Some(3) cut
+  27443.7 670e79 rows 1..=17 of Some(4) cut
+  27443.7 670e79 rows 1..=17 of Some(5) cut
+  27443.7 670e79 rows 1..=17 of Some(6) cut
+  27443.7 670e79 rows 1..=17 of Some(7) cut
+  27443.7 670e79 rows 1..=17 of Some(8) cut
+  27459.6 670e79 entrance of 8 frames queued
+  27617.9 670e79 entrance in the terminal
+  38481.0 670e79 entrance starts
+  38481.0 670e79 rows 1 to 17 placed frame 1 at screen row 9
+  38559.2 670e79 rows 1 to 17 placed frame 2 at screen row 9
+  38602.8 670e79 rows 1 to 17 placed frame 3 at screen row 9
+  38643.0 670e79 rows 1 to 17 placed frame 4 at screen row 9
+  38683.2 670e79 rows 1 to 17 placed frame 5 at screen row 9
+  38740.9 670e79 rows 1 to 17 placed frame 6 at screen row 9
+  38796.8 670e79 rows 1 to 17 placed frame 7 at screen row 9
+  38843.7 670e79 rows 1 to 17 placed frame 8 at screen row 9
+  38908.2 670e79 rows 1 to 17 placed settled at screen row 9
+  38908.2 670e79 entrance over
+  41332.4 670e79 whole: rows 1 to 17 from screen row 9

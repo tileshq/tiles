@@ -1,0 +1,29 @@
+job: 4
+branch: scratch/grok-b17-4
+verdict: PASS
+binary: published v0.3.3 binary
+weekly_usage_pct: N/A (checked by parent: 1.9% pre-launch)
+
+warp_setup_clicks: Get started, Next, Next, Skip, Skip for now
+session: tiles session 18ee1cc3f2dfa178 on the kitty-precut route, 41 rows by 124 columns
+render_route: Warp graphics route (kitty-precut)
+prompt_to_card_s: 21.77
+card: 670e79 whole: rows 1 to 17 from screen row 9
+scroll: 6 PageUp/PageDown pairs; card fit in the 41-row pane so the picture did not move; every still clean (no tear, stale, or doubled picture)
+model: opencode/flint-v1.1-free
+safari: none
+
+stills:
+  /Users/lume/b17/out/4-card.png
+  /Users/lume/b17/out/4-up-1.png
+  /Users/lume/b17/out/4-dn-1.png
+  /Users/lume/b17/out/4-up-2.png
+  /Users/lume/b17/out/4-dn-2.png
+  /Users/lume/b17/out/4-up-3.png
+  /Users/lume/b17/out/4-dn-3.png
+  /Users/lume/b17/out/4-up-4.png
+  /Users/lume/b17/out/4-dn-4.png
+  /Users/lume/b17/out/4-up-5.png
+  /Users/lume/b17/out/4-dn-5.png
+  /Users/lume/b17/out/4-up-6.png
+  /Users/lume/b17/out/4-dn-6.png
