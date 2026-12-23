@@ -2,7 +2,9 @@
 # the harness's terminal stream through the wrapper's painter, the
 # terminal's replies, chart intents, placeholder blocks on screen,
 # warehouse sources with their dbt model references, the rows of a file
-# source, and what the terminal sends `tiles pane`.
+# source, the rows and names a data source sends back, what the terminal
+# sends `tiles pane` and the wrapper, and what a release says of itself
+# before `tiles update` trusts it.
 # CI runs each for 60 s with `cargo +nightly fuzz run <target>`; see
 # fuzz/README.md. Its own workspace, so the main build never compiles it.
 
@@ -59,7 +61,6 @@ test = false
 doc = false
 bench = false
 
-
 [[bin]]
 name = "warehouse_source"
 path = "fuzz_targets/warehouse_source.rs"
@@ -84,6 +85,27 @@ bench = false
 [[bin]]
 name = "compose_stream"
 path = "fuzz_targets/compose_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "warehouse_rows"
+path = "fuzz_targets/warehouse_rows.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wrap_input"
+path = "fuzz_targets/wrap_input.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "update_release"
+path = "fuzz_targets/update_release.rs"
 test = false
 doc = false
 bench = false

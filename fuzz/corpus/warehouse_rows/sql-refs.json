@@ -1,0 +1,1 @@
+{"sql": "select * from {{ ref('fct_orders') }} o join {{ ref('pkg', 'dim_x', v=2) }} d on o.id = d.id where {{ ref(\"a-b\", version='3') }}"}

@@ -1,0 +1,1 @@
+{"rows": [{"orders.count": 3, "orders.status": "paid"}, {"orders.count": null, "orders.status": "👩‍💻 new"}], "columns": ["orders.count", "orders.status"]}
