@@ -1216,6 +1216,61 @@ fn a_card_out_of_view_when_a_picture_is_freed_is_sent_again_when_scrolled_back()
     assert!(sent_again > 0, "the heading at least was out of view");
 }
 
+// A click at the foot draws again the cards it focuses, the heading with
+// its chip among them: one with no row in view is not sent, since the same
+// update frees it, and a scroll back sends it then.
+#[test]
+fn a_click_sends_no_picture_for_a_card_out_of_view() {
+    let (board, rows) = tall();
+    let most = rows - VIEW;
+    let lollipop = slot_of(&board, "lollipop");
+    let card = &board.laid.cards[lollipop];
+    let hit = &tiles_engine::hit::hit_map(&card.scene, board.look.scale)[0];
+    let (x, page_y) = on_pane(
+        card,
+        i32::midpoint(hit.left, hit.right),
+        i32::midpoint(hit.top, hit.bottom),
+    );
+    let y = page_y - u32::from(most) * u32::from(CELL.1);
+    assert!(placed(&board, 0, most).is_none(), "the heading out of view");
+    let mut pane = Pane::start_in(
+        "tall-click-out",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 1);
+    let clicked = pane.wait_from(from, b"1 value focused");
+    let click_end = pane.wait_from(clicked, b"\x1b[?2026l");
+    let click = pane.seen[from..click_end].to_vec();
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        has(&click, b"\x1b_Ga=d,d=I,q=2,i=7000000\x1b\\"),
+        "the click draws the heading again"
+    );
+    for i in 0..board.laid.cards.len() {
+        if placed(&board, i, most).is_some() {
+            continue;
+        }
+        let first = 7_000_000 + 2 * u32::try_from(i).unwrap();
+        for id in [first, first + 1] {
+            assert!(
+                !has(
+                    &click,
+                    format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={id},").as_bytes()
+                ),
+                "card {i}, with no row in view, sent as {id}"
+            );
+        }
+    }
+}
+
 // The hover overlay is placed again with the page: one row up when the
 // page goes one row down and the same mark is under the pointer.
 #[test]

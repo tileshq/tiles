@@ -677,7 +677,8 @@ impl App<'_> {
     }
 
     /// Slot `i` drawn again as its other image id, the old one deleted once
-    /// the new one is placed.
+    /// the new one is placed. With [`Moves::Place`] one with no row in view
+    /// is not sent: it is left lost, for a scroll to send.
     fn replace(&mut self, i: usize, kind: &str, bytes: &mut Vec<u8>) -> Result<(), String> {
         let old = self.ids[i];
         let new = if old % 2 == FIRST_ID % 2 {
@@ -685,7 +686,11 @@ impl App<'_> {
         } else {
             old - 1
         };
-        bytes.extend(self.card_bytes(i, new)?);
+        if self.moves == Moves::Place && self.shown(i).is_none() {
+            self.lost[i] = true;
+        } else {
+            bytes.extend(self.card_bytes(i, new)?);
+        }
         bytes.extend(self.delete(old));
         self.ids[i] = new;
         self.trace.line(
