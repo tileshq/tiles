@@ -66,3 +66,6 @@ scale 1.0 (Rex doctor): ceil(280/9)=32.
 `card_cols` never returns a width below that floor, so TILES_COLS 16-40 cannot make a 16-18 column card at 9 px cells.
 
 PASS/FAIL: VOID (no 16-18-wide card from any allowed setting; full tables in card-table-*.txt)
+
+cleanup: deleted $G/b19/target-* and $G/b19/bin; Rex pid 5853 and Rex Server pids 5903 5905 stopped.
+du -sh $G/b19: 119M
