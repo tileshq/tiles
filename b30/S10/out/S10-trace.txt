@@ -1,0 +1,224 @@
+24.351 start terminal=ghostty pixels=yes cell=8x17 scale=1
+24.581 begin update=1 kind=first
+27.127 rss kb=19504
+27.158 cpu ms=20.0
+31.740 draw update=1 kind=first card=0
+32.627 draw update=1 kind=first card=1
+33.170 draw update=1 kind=first card=2
+33.978 draw update=1 kind=first card=3
+34.762 draw update=1 kind=first card=4
+35.503 draw update=1 kind=first card=5
+37.022 draw update=1 kind=first card=6
+37.988 draw update=1 kind=first card=7
+38.890 draw update=1 kind=first card=8
+41.611 write update=1 kind=first bytes=233875 cards=9
+1031.848 rss kb=25824
+1031.885 cpu ms=40.0
+1191.393 read bytes=14 reports=1
+1785.736 read bytes=3 reports=0
+1785.778 begin update=2 kind=scroll
+1785.843 write update=2 kind=scroll bytes=405 cards=0
+2039.426 rss kb=25824
+2039.471 cpu ms=40.0
+3047.000 rss kb=25824
+3047.083 cpu ms=40.0
+4055.559 rss kb=25824
+4055.599 cpu ms=40.0
+5063.235 rss kb=25824
+5063.281 cpu ms=40.0
+6070.980 rss kb=25808
+6071.021 cpu ms=40.0
+7078.131 rss kb=25808
+7078.175 cpu ms=40.0
+8086.858 rss kb=25808
+8086.898 cpu ms=40.0
+9094.255 rss kb=25808
+9094.293 cpu ms=40.0
+10102.257 rss kb=25808
+10102.310 cpu ms=40.0
+11110.194 rss kb=25808
+11110.247 cpu ms=40.0
+12117.973 rss kb=25808
+12118.013 cpu ms=40.0
+13120.331 rss kb=25808
+13120.363 cpu ms=40.0
+14130.001 rss kb=25808
+14130.038 cpu ms=40.0
+15135.248 rss kb=25808
+15135.284 cpu ms=40.0
+16142.404 rss kb=25808
+16142.446 cpu ms=40.0
+16188.296 winch size=20x100
+16290.017 begin update=3 kind=resize
+16292.936 draw update=3 kind=resize card=0
+16293.602 draw update=3 kind=resize card=1
+16294.104 draw update=3 kind=resize card=2
+16294.876 draw update=3 kind=resize card=3
+16295.606 draw update=3 kind=resize card=4
+16296.327 draw update=3 kind=resize card=5
+16297.711 draw update=3 kind=resize card=6
+16298.606 draw update=3 kind=resize card=7
+16299.514 draw update=3 kind=resize card=8
+16299.554 writing update=3 kind=resize
+16302.822 write update=3 kind=resize bytes=233602 cards=9
+16302.877 read bytes=9 reports=0
+17150.972 rss kb=26160
+17151.014 cpu ms=60.0
+18153.496 rss kb=26160
+18153.541 cpu ms=60.0
+19159.950 rss kb=26160
+19159.987 cpu ms=60.0
+20167.454 rss kb=26160
+20167.490 cpu ms=60.0
+21174.683 rss kb=26160
+21174.723 cpu ms=60.0
+22182.888 rss kb=26160
+22182.924 cpu ms=60.0
+23190.407 rss kb=26160
+23190.447 cpu ms=60.0
+24199.430 rss kb=26160
+24199.475 cpu ms=60.0
+25208.451 rss kb=26160
+25208.489 cpu ms=60.0
+26210.742 rss kb=26160
+26210.778 cpu ms=60.0
+27220.765 rss kb=26160
+27220.806 cpu ms=60.0
+28223.261 rss kb=26160
+28223.300 cpu ms=60.0
+29231.412 rss kb=26160
+29231.450 cpu ms=60.0
+30238.962 rss kb=26160
+30239.002 cpu ms=60.0
+31246.519 rss kb=26160
+31246.557 cpu ms=60.0
+32252.009 rss kb=26160
+32252.052 cpu ms=60.0
+33260.485 rss kb=26160
+33260.530 cpu ms=60.0
+34269.017 rss kb=26160
+34269.051 cpu ms=60.0
+34640.457 read bytes=3 reports=0
+35272.394 rss kb=26160
+35272.434 cpu ms=60.0
+36043.229 winch size=38x100
+36146.515 begin update=4 kind=resize
+36148.869 draw update=4 kind=resize card=0
+36149.473 draw update=4 kind=resize card=1
+36149.967 draw update=4 kind=resize card=2
+36150.673 draw update=4 kind=resize card=3
+36151.389 draw update=4 kind=resize card=4
+36152.074 draw update=4 kind=resize card=5
+36153.392 draw update=4 kind=resize card=6
+36154.273 draw update=4 kind=resize card=7
+36155.191 draw update=4 kind=resize card=8
+36155.223 writing update=4 kind=resize
+36158.339 write update=4 kind=resize bytes=233672 cards=9
+36158.407 read bytes=9 reports=0
+36280.840 rss kb=26176
+36280.876 cpu ms=70.0
+37288.576 rss kb=26176
+37288.615 cpu ms=80.0
+38296.251 rss kb=26176
+38296.298 cpu ms=80.0
+39304.131 rss kb=26176
+39304.172 cpu ms=80.0
+40310.806 rss kb=26176
+40310.850 cpu ms=80.0
+41318.871 rss kb=26176
+41318.906 cpu ms=80.0
+42326.425 rss kb=26176
+42326.467 cpu ms=80.0
+43333.957 rss kb=26176
+43334.003 cpu ms=80.0
+43638.439 read bytes=3 reports=0
+44221.876 read bytes=3 reports=0
+44221.930 begin update=5 kind=scroll
+44221.991 write update=5 kind=scroll bytes=225 cards=0
+44341.083 rss kb=26176
+44341.122 cpu ms=80.0
+44595.121 read bytes=3 reports=0
+44595.274 begin update=6 kind=scroll
+44595.307 write update=6 kind=scroll bytes=224 cards=0
+44971.139 read bytes=3 reports=0
+44971.254 begin update=7 kind=scroll
+44971.284 write update=7 kind=scroll bytes=224 cards=0
+45346.491 read bytes=3 reports=0
+45346.546 begin update=8 kind=scroll
+45346.575 write update=8 kind=scroll bytes=224 cards=0
+45349.205 rss kb=26176
+45349.234 cpu ms=80.0
+45720.665 read bytes=3 reports=0
+45720.704 begin update=9 kind=scroll
+45720.744 write update=9 kind=scroll bytes=224 cards=0
+46356.532 rss kb=26176
+46356.564 cpu ms=80.0
+47208.912 winch size=20x100
+47311.573 begin update=10 kind=resize
+47313.730 draw update=10 kind=resize card=0
+47314.425 draw update=10 kind=resize card=1
+47314.916 draw update=10 kind=resize card=2
+47315.679 draw update=10 kind=resize card=3
+47316.611 draw update=10 kind=resize card=4
+47317.450 draw update=10 kind=resize card=5
+47319.061 draw update=10 kind=resize card=6
+47320.095 draw update=10 kind=resize card=7
+47321.080 draw update=10 kind=resize card=8
+47321.118 writing update=10 kind=resize
+47324.508 write update=10 kind=resize bytes=233532 cards=9
+47324.559 read bytes=9 reports=0
+47361.032 rss kb=26176
+47361.067 cpu ms=90.0
+48368.810 rss kb=26176
+48368.846 cpu ms=90.0
+49376.526 rss kb=26176
+49376.567 cpu ms=90.0
+50384.639 rss kb=26176
+50384.677 cpu ms=90.0
+51392.434 rss kb=26176
+51392.471 cpu ms=90.0
+52400.759 rss kb=26176
+52400.788 cpu ms=90.0
+53408.388 rss kb=26176
+53408.424 cpu ms=100.0
+54416.601 rss kb=26176
+54416.633 cpu ms=100.0
+55426.778 rss kb=26176
+55426.808 cpu ms=100.0
+56430.531 rss kb=26176
+56430.560 cpu ms=100.0
+57438.542 rss kb=26176
+57438.568 cpu ms=100.0
+58446.160 rss kb=26176
+58446.200 cpu ms=100.0
+59455.445 rss kb=26176
+59455.476 cpu ms=100.0
+60463.791 rss kb=26176
+60463.820 cpu ms=100.0
+61471.488 rss kb=26176
+61471.517 cpu ms=100.0
+62478.938 rss kb=26176
+62478.977 cpu ms=100.0
+63485.858 rss kb=26176
+63485.897 cpu ms=100.0
+64493.262 rss kb=26176
+64493.305 cpu ms=100.0
+65500.423 rss kb=26176
+65500.465 cpu ms=100.0
+65578.158 winch size=38x100
+65681.176 begin update=11 kind=resize
+65683.512 draw update=11 kind=resize card=0
+65684.105 draw update=11 kind=resize card=1
+65684.598 draw update=11 kind=resize card=2
+65685.297 draw update=11 kind=resize card=3
+65685.995 draw update=11 kind=resize card=4
+65686.679 draw update=11 kind=resize card=5
+65687.987 draw update=11 kind=resize card=6
+65688.953 draw update=11 kind=resize card=7
+65690.090 draw update=11 kind=resize card=8
+65690.127 writing update=11 kind=resize
+65692.989 write update=11 kind=resize bytes=233671 cards=9
+65693.041 read bytes=9 reports=0
+66509.465 rss kb=26192
+66509.511 cpu ms=110.0
+67411.689 read bytes=1 reports=0
