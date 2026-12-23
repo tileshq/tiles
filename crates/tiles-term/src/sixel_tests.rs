@@ -344,6 +344,80 @@ fn the_most_used_colour_takes_the_first_register() {
     assert_eq!((percent(128), percent(255)), (50, 100));
 }
 
+/// The colour register 0 is given in `out`, in percents: what a terminal
+/// that paints the pixels a picture leaves clear paints them in, as a VT340
+/// does for P2=0 or 2 and iTerm2 does whatever P2 says.
+fn register_0(out: &[u8]) -> Option<[usize; 3]> {
+    let text = std::str::from_utf8(out).ok()?;
+    let def = text.split('#').find_map(|d| d.strip_prefix("0;2;"))?;
+    let mut n = def.split(';').map(|v| v.parse().ok());
+    Some([n.next()??, n.next()??, n.next()??])
+}
+
+/// A strip of a card as the wrapper cuts one, rows through its bars: a
+/// clear margin each side (shadow under half opacity), the card's border
+/// two pixels wide, its background, and between them a bar wider than the
+/// background shown, so the bar is the colour most used.
+fn strip(card: [u8; 3], border: [u8; 3], bar: [u8; 3]) -> Rgba {
+    let (w, h) = (120usize, 12usize);
+    let mut data = Vec::with_capacity(w * h * 4);
+    for _ in 0..h {
+        for x in 0..w {
+            let px = match x {
+                0..10 | 110.. => [0, 0, 0, 0],
+                10..12 | 108..110 => [border[0], border[1], border[2], 255],
+                12..24 | 96..108 => [card[0], card[1], card[2], 255],
+                _ => [bar[0], bar[1], bar[2], 255],
+            };
+            data.extend_from_slice(&px);
+        }
+    }
+    Rgba::new(120, 12, data).unwrap()
+}
+
+#[test]
+fn a_cards_clear_margin_painted_from_register_0_shows_the_cards_background() {
+    for (name, theme) in [("dark", DARK), ("light", LIGHT)] {
+        // The plain theme's card, muted text as the border, its accent bar.
+        let (card, border, bar) = (theme[2], theme[4], theme[5]);
+        let out = encode(&strip(card, border, bar));
+        let (w, pixels) = decode(&out);
+        // The margin is still clear, for the terminals that keep it so.
+        assert!(
+            pixels
+                .chunks(w)
+                .all(|row| row[..10].iter().all(Option::is_none))
+        );
+        let fill = register_0(&out).unwrap_or_else(|| panic!("{name}: no register 0: {out:?}"));
+        assert!(
+            (0..3).all(|i| within_half_a_percent(fill[i], card[i])),
+            "{name}: clear pixels painted {fill:?} percent, the card is {card:?}"
+        );
+    }
+}
+
+#[test]
+fn a_strip_cut_through_the_card_reads_its_background_at_the_clear_edge_only() {
+    // The strip's right edge is cut through the bar: no clear pixels there.
+    // Light, as its card is the higher colour: reading the cut edge too
+    // would tie the bar with it, and the tie goes to the lower colour.
+    let (card, bar) = (LIGHT[2], LIGHT[5]);
+    let mut img = strip(card, LIGHT[4], bar);
+    let keep = 100 * 4;
+    img.data = img
+        .data
+        .chunks(120 * 4)
+        .flat_map(|r| &r[..keep])
+        .copied()
+        .collect();
+    img.width = 100;
+    let fill = register_0(&encode(&img)).unwrap();
+    assert!(
+        (0..3).all(|i| within_half_a_percent(fill[i], card[i])),
+        "{fill:?}"
+    );
+}
+
 #[test]
 fn output_is_only_sixel_syntax() {
     let data: Vec<u8> = (0..64u32 * 13).flat_map(u32::to_le_bytes).collect();

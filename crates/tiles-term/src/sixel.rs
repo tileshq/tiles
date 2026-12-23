@@ -6,12 +6,17 @@
 //! always gets a register of its own, so it comes back within half a percent
 //! of what the engine drew. Any other colour, an anti-aliased shade at an
 //! edge, takes the nearest register already given whose every channel is
-//! within [`MERGE`] percent of it, else a register of its own. Marks go
-//! first, then the rest, the most used first in each, up to [`REGISTERS`]; a
-//! colour past the last register takes the nearest. Equal counts and equal
+//! within [`MERGE`] percent of it, else a register of its own. The
+//! background goes first (below), then marks, then the rest, the most used
+//! first in each, up to [`REGISTERS`]; a colour past the last register takes
+//! the nearest. Equal counts and equal
 //! distances go to the lower colour and register, so a picture always
 //! encodes to the same bytes.
-//! Pixels under half opacity are left transparent.
+//! Pixels under half opacity are left transparent (P2=1). A terminal that
+//! paints them anyway paints them in register 0, as a VT340 does for P2=0
+//! or 2 and iTerm2 does whatever P2 says, so register 0 holds the picture's
+//! background ([`background`]): a card's clear margin then shows the card's
+//! own colour there, never a bar's.
 //! The output holds only the DCS introducer, numbers, the sixel data
 //! characters `?` to `~`, `#`, `!`, `$`, `-` and the ST terminator.
 
@@ -28,6 +33,11 @@ const REGISTERS: usize = 256;
 /// colours; sharing registers keeps the picture small and the terminal's
 /// work low, as each register drawn in a band is one more walk across it.
 const MERGE: u32 = 2;
+
+/// How many pixels in from a clear margin [`background`] reads a row: past
+/// a card's border and its anti-aliased edge, at scale 1 or 2, and short of
+/// its content.
+const INSET: usize = 4;
 
 /// A channel as the whole percent sixel writes it, rounded to the nearest.
 fn percent(v: u8) -> u32 {
@@ -87,6 +97,38 @@ fn marks(pixels: &[Option<u32>], w: usize) -> HashSet<u32> {
     found
 }
 
+/// The background of `pixels`, rows of `w`: the colour most often found
+/// [`INSET`] pixels in from a row's drawn part where clear pixels lie
+/// beyond it, inside a card's border. An edge with no clear pixels beyond
+/// it, where a strip is cut through the card, is not read. None where no
+/// row has a clear margin.
+fn background(pixels: &[Option<u32>], w: usize) -> Option<u32> {
+    let mut count: HashMap<u32, usize> = HashMap::new();
+    for row in pixels.chunks_exact(w.max(1)) {
+        let (Some(first), Some(last)) = (
+            row.iter().position(Option::is_some),
+            row.iter().rposition(Option::is_some),
+        ) else {
+            continue;
+        };
+        if last < first + 2 * INSET {
+            continue;
+        }
+        let inside = [
+            (first > 0).then_some(first + INSET),
+            (last + 1 < row.len()).then_some(last - INSET),
+        ];
+        for c in inside.into_iter().flatten().filter_map(|x| row[x]) {
+            *count.entry(c).or_default() += 1;
+        }
+    }
+    // The most found; of equals, the lower colour.
+    count
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+        .map(|(c, _)| c)
+}
+
 /// The palette of `pixels`, rows of `w`, and each colour's register.
 fn palette(pixels: &[Option<u32>], w: usize) -> (Vec<u32>, HashMap<u32, usize>) {
     let mut count: HashMap<u32, usize> = HashMap::new();
@@ -101,6 +143,11 @@ fn palette(pixels: &[Option<u32>], w: usize) -> (Vec<u32>, HashMap<u32, usize>) 
         .map(|(c, n)| (marks.contains(&c), n, c))
         .collect();
     ranked.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    // The background first, register 0: see the module's notes.
+    if let Some(at) = background(pixels, w).and_then(|bg| ranked.iter().position(|r| r.2 == bg)) {
+        let bg = ranked.remove(at);
+        ranked.insert(0, bg);
+    }
     let mut palette: Vec<u32> = Vec::new();
     let mut register = HashMap::with_capacity(ranked.len());
     for (mark, _, c) in ranked {
