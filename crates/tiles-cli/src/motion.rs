@@ -3,7 +3,9 @@
 //! server, which draws the entrance's frames; `tiles check` and `tiles
 //! doctor` print it.
 
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use tiles_engine::{Entrance, Tokens};
 
@@ -83,13 +85,7 @@ pub fn setting(
     env: &dyn Fn(&str) -> Option<String>,
     reduce_motion: impl FnOnce() -> Option<bool>,
 ) -> (Motion, Source) {
-    let chosen = match env("TILES_MOTION").as_deref().map(str::trim) {
-        Some("on") => Some(Motion::On),
-        Some("reduce") => Some(Motion::Reduce),
-        Some("off") => Some(Motion::Off),
-        _ => None,
-    };
-    if let Some(m) = chosen {
+    if let Some(m) = chosen(env) {
         return (m, Source::Env);
     }
     match reduce_motion() {
@@ -98,23 +94,114 @@ pub fn setting(
     }
 }
 
-/// Whether macOS asks for less motion: `defaults read
-/// com.apple.universalaccess reduceMotion` prints `1`. `None` when it cannot
-/// be read, such as on a Mac that never set it.
+/// What `TILES_MOTION` in `env` chooses; `None` when unset or unknown.
+fn chosen(env: &dyn Fn(&str) -> Option<String>) -> Option<Motion> {
+    match env("TILES_MOTION").as_deref().map(str::trim) {
+        Some("on") => Some(Motion::On),
+        Some("reduce") => Some(Motion::Reduce),
+        Some("off") => Some(Motion::Off),
+        _ => None,
+    }
+}
+
+/// The program that reads macOS's settings.
+const DEFAULTS: &str = "/usr/bin/defaults";
+
+/// What it is asked: `defaults read com.apple.universalaccess reduceMotion`.
+const ARGS: [&str; 3] = ["read", "com.apple.universalaccess", "reduceMotion"];
+
+/// The longest anything waits on Reduce Motion's answer, counted from the
+/// read's start. On a Mac laptop `defaults` answers in 0.2 to 0.45 s, but in 1
+/// to 3 percent of reads it takes 5.5 s or more, which stalled a launch 5 to
+/// 10 s before its card showed. Past this the answer counts as unreadable, so
+/// the setting is on, and `defaults` is killed.
+pub const DEADLINE: Duration = Duration::from_secs(1);
+
+/// macOS's Reduce Motion, read on a thread of its own so that `tiles run`
+/// reads it while it asks the terminal, and waits only for what is left of
+/// [`DEADLINE`] where the setting is first needed.
+pub struct Read {
+    answer: Option<mpsc::Receiver<Option<bool>>>,
+    start: Instant,
+    deadline: Duration,
+}
+
+impl Read {
+    /// Starts the read: nothing off macOS.
+    #[must_use]
+    pub fn start() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::start_with(PathBuf::from(DEFAULTS), DEADLINE)
+        } else {
+            Self::none()
+        }
+    }
+
+    /// [`Read::start`] unless `TILES_MOTION` in `env` already chooses the
+    /// setting, which then never reads the system's.
+    #[must_use]
+    pub fn unless_chosen(env: &dyn Fn(&str) -> Option<String>) -> Self {
+        if chosen(env).is_some() {
+            Self::none()
+        } else {
+            Self::start()
+        }
+    }
+
+    /// No read: its answer is `None` at once.
+    fn none() -> Self {
+        Self {
+            answer: None,
+            start: Instant::now(),
+            deadline: Duration::ZERO,
+        }
+    }
+
+    /// Runs `program` with [`ARGS`] on a thread, killed by its own process
+    /// id once `deadline` has passed. The thread alone waits for the killed
+    /// program to end; [`Read::answer`] never does.
+    fn start_with(program: PathBuf, deadline: Duration) -> Self {
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let said = crate::opencode::ask_stdout(Path::new(&program), &ARGS, deadline);
+            let _ = send.send(reduces(said.as_deref()));
+        });
+        Self {
+            answer: Some(receive),
+            start: Instant::now(),
+            deadline,
+        }
+    }
+
+    /// Whether macOS asks for less motion, waiting at most until the read's
+    /// deadline; `None` when it cannot be read in time.
+    #[must_use]
+    pub fn answer(self) -> Option<bool> {
+        let wait = self.deadline.saturating_sub(self.start.elapsed());
+        self.answer?.recv_timeout(wait).ok().flatten()
+    }
+}
+
+/// What `defaults` printing `said` on success means: `1` reduces motion,
+/// anything else does not; `None`, as for a Mac that never set it or a read
+/// that failed or ran out of time, cannot be read.
+fn reduces(said: Option<&str>) -> Option<bool> {
+    said.map(|s| s.trim() == "1")
+}
+
+/// Whether macOS asks for less motion, read now through [`Read`] and so
+/// waited for at most [`DEADLINE`]: for `tiles doctor` and `tiles check`.
 #[must_use]
 pub fn system_reduce_motion() -> Option<bool> {
-    let out = Command::new("/usr/bin/defaults")
-        .args(["read", "com.apple.universalaccess", "reduceMotion"])
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim() == "1")
+    Read::start().answer()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Motion, Source, setting};
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    use super::{Motion, Read, Source, reduces, setting};
 
     #[test]
     fn tiles_motion_wins_over_the_system_and_unknown_values_are_ignored() {
@@ -152,5 +239,83 @@ mod tests {
         assert_eq!(Motion::On.frames(), Some((10, 50)));
         assert_eq!(Motion::Reduce.frames(), Some((4, 50)));
         assert_eq!(Motion::Off.frames(), None);
+    }
+
+    /// A stand-in for `defaults` in a folder of its own: a shell script
+    /// with `body`.
+    fn stand_in(name: &str, body: &str) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("tiles-motion-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("defaults");
+        std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, program)
+    }
+
+    #[test]
+    fn only_a_1_reduces_motion_and_no_answer_is_unreadable() {
+        assert_eq!(reduces(Some("1\n")), Some(true));
+        assert_eq!(reduces(Some("0\n")), Some(false));
+        assert_eq!(reduces(Some("true\n")), Some(false));
+        assert_eq!(reduces(Some("")), Some(false));
+        assert_eq!(reduces(None), None);
+        let (dir, says_1) = stand_in("says-1", "echo 'a warning' >&2; echo 1");
+        assert_eq!(
+            Read::start_with(says_1, Duration::from_secs(5)).answer(),
+            Some(true)
+        );
+        let (other, fails) = stand_in("fails", "echo 1; exit 1");
+        assert_eq!(
+            Read::start_with(fails, Duration::from_secs(5)).answer(),
+            None
+        );
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(other);
+    }
+
+    #[test]
+    fn tiles_motion_set_reads_nothing_and_off_macos_nothing_is_read() {
+        let env = |k: &str| (k == "TILES_MOTION").then(|| "on".to_string());
+        assert!(Read::unless_chosen(&env).answer.is_none());
+        if !cfg!(target_os = "macos") {
+            assert!(Read::start().answer.is_none());
+        }
+    }
+
+    /// The launch's stall: `defaults` that takes 5.5 s or more. The launch
+    /// waits no longer than the deadline from the read's start, takes the
+    /// setting as unreadable, and the stand-in is killed.
+    #[test]
+    fn a_slow_read_is_waited_for_no_longer_than_its_deadline_and_killed() {
+        let (dir, slow) = stand_in("slow", "echo $$ > \"$(dirname \"$0\")/pid\"; exec sleep 6");
+        let deadline = Duration::from_millis(300);
+        let read = Read::start_with(slow, deadline);
+        let start = Instant::now();
+        assert_eq!(read.answer(), None, "a read past its deadline means on");
+        let waited = start.elapsed();
+        assert!(
+            waited <= deadline + Duration::from_millis(200),
+            "waited {waited:?} on a read with a {deadline:?} deadline"
+        );
+        let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+        let pid = rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
+        let gone = Instant::now();
+        while rustix::process::test_kill_process(pid).is_ok() {
+            assert!(
+                gone.elapsed() < Duration::from_secs(2),
+                "the slow read was not killed"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_real_read_answers_within_its_deadline() {
+        let start = Instant::now();
+        let _ = Read::start().answer();
+        assert!(start.elapsed() <= super::DEADLINE + Duration::from_millis(200));
     }
 }
