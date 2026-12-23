@@ -1383,6 +1383,7 @@ mod tests {
                 multiplexer: None,
                 route: Route::KittyPrecut,
                 reason: String::new(),
+                ignored: None,
             };
             let screen = Screen {
                 size: (40, 120),
