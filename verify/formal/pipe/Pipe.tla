@@ -828,12 +828,28 @@ NoWheel == key \notin {"up", "down"}
 NoEsc == key # "esc"
 OnlyKeys == key \in {"none", "key", "waits"}
 
+\* ENABLED <<Frame>>_vars and ENABLED <<PassKey>>_vars, as state predicates.
+\* Frame's and PassKey's branches only give each variable its next value,
+\* over choices that are never empty, so each is enabled exactly when its
+\* guard holds; and no step of either stutters: a Frame step sets `out`, or
+\* clears `ready` or `dirty`, whichever made it due, and a PassKey step
+\* changes `key`, or, where what waited waits again, keeps back the frame it
+\* has just drawn (`pp.kept` from FALSE to TRUE).
+FrameOn == Loop /\ Due
+PassKeyOn == Loop /\ key \in Sends /\ (~Withholds \/ Is("keys-past-held"))
+
 \* The loop keeps going and time passes; what the person sent is taken
 \* whenever it may be. The harness may stop typing, or hold its update, for
-\* good.
+\* good. SF_vars(Frame) and SF_vars(PassKey) are written out with the two
+\* predicates above in place of their ENABLED: TLC otherwise works out
+\* ENABLED in every state by building the frame again, every choice of it,
+\* which is what kept Liveness.cfg's run from ending.
 FairSpec ==
     /\ Spec
-    /\ SF_vars(Frame) /\ WF_vars(Land) /\ SF_vars(PassKey) /\ SF_vars(PassWheel)
+    /\ <>[]~FrameOn \/ []<>(<<Frame>>_vars)
+    /\ WF_vars(Land)
+    /\ <>[]~PassKeyOn \/ []<>(<<PassKey>>_vars)
+    /\ SF_vars(PassWheel)
     \* PassKey in the turn that writes the kept frame: turn_end, checked by
     \* a_key_waits_for_the_kept_frame_that_shows_the_held_lines.
     /\ SF_vars(KeyMid)
