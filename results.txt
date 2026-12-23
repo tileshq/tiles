@@ -1,0 +1,23 @@
+E3 cold first launch of published v0.3.3 arm64
+plain published binary
+Grok weekly %: N/A
+
+SHA256SUMS tiles-v0.3.3-aarch64-apple-darwin.tar.gz
+0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+each of 10 downloads matched
+
+Each run: fresh folder, curl download, xattr -l, unpack, first tiles --version, second tiles --version.
+curl left no extended attributes on the tarball or the binary. Quarantine was not added and not stripped.
+
+first seconds: 0.3299 0.3120 0.3110 0.3031 0.3128 0.3102 0.3331 0.3385 0.3249 0.3062
+second seconds: 0.0158 0.0174 0.0153 0.0138 0.0149 0.0152 0.0174 0.0189 0.0198 0.0218
+first min 0.3031 median 0.3124 max 0.3385
+second min 0.0138 median 0.0166 max 0.0218
+first > 2 s: 0
+first > 5 s: 0
+macOS prompt: none
+
+PASS: 10 cold first launches, checksums match, no prompt, no first launch over 2 s.
+
+Stills: none; no prompt appeared
+job wall 23.7 s

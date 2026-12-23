@@ -1,0 +1,48 @@
+E3 start Wed Dec 23 07:34:43 PST 2026
+plain published v0.3.3 aarch64; no model
+run 1 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 1 first 0.3299 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0158 s rc 0 [tiles 0.3.3 (chart schema 1)]
+run 2 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 2 first 0.312 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0174 s rc 0 [tiles 0.3.3 (chart schema 1)]
+run 3 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 3 first 0.311 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0153 s rc 0 [tiles 0.3.3 (chart schema 1)]
+run 4 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 4 first 0.3031 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0138 s rc 0 [tiles 0.3.3 (chart schema 1)]
+run 5 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 5 first 0.3128 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0149 s rc 0 [tiles 0.3.3 (chart schema 1)]
+run 6 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 6 first 0.3102 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0152 s rc 0 [tiles 0.3.3 (chart schema 1)]
+run 7 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 7 first 0.3331 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0174 s rc 0 [tiles 0.3.3 (chart schema 1)]
+run 8 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 8 first 0.3385 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0189 s rc 0 [tiles 0.3.3 (chart schema 1)]
+run 9 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 9 first 0.3249 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0198 s rc 0 [tiles 0.3.3 (chart schema 1)]
+run 10 sha 0916f93f8dee797d9ab682f14e7c00bce3e4298975041afa300e8a9dd56a3a7e
+xattr tarball:
+xattr binary:
+run 10 first 0.3062 s rc 0 [tiles 0.3.3 (chart schema 1)] second 0.0218 s rc 0 [tiles 0.3.3 (chart schema 1)]
+first min 0.3031 median 0.3124 max 0.3385
+second min 0.0138 median 0.0166 max 0.0218
+first > 2s 0
+first > 5s 0
+E3 wall_s 23.7
+E3 done
