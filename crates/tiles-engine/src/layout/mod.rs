@@ -3457,9 +3457,10 @@ impl Ctx<'_> {
         read
     }
 
-    /// The months a point-based axis's title or highlighted points name, 0
-    /// for January, in order of priority: the highlighted points first, then
-    /// the months the title names, each in the axis's order.
+    /// The months a point-based axis's title or the points the call named
+    /// name, 0 for January, in order of priority: the named points first,
+    /// then the months the title names, each in the axis's order. A value
+    /// focused on the pane changes none of them (ADR-078).
     fn named_months(&self, labels: &[(String, f32)]) -> Vec<usize> {
         let titled = title_months(&self.intent.title);
         let month = |l: &str| month_name(l).or_else(|| year_month(l).map(|(_, m)| m - 1));
