@@ -1178,6 +1178,13 @@ fn mode_1047_switches_screens_and_leaves_the_cursor_where_it_is() {
     let m = modelled("\x1b[3;5H\x1b[?25;1047h\x1b[5;9H\x1b[?1047;25l");
     assert!(!m.screen().alternate_screen() && m.screen().hide_cursor());
     assert_eq!(m.screen().cursor_position(), (4, 8));
+    // A mode before 1047 in its sequence is drawn, and drawn first, so the
+    // switch reads the screen that mode leaves.
+    let m = modelled("\x1b[?25l\x1b[?25;1047h");
+    assert!(m.screen().alternate_screen() && !m.screen().hide_cursor());
+    let m = modelled("\x1b[3;5H\x1b[?47h\x1b[4;6H\x1b[?1049;1047l");
+    assert!(!m.screen().alternate_screen());
+    assert_eq!(m.screen().cursor_position(), (0, 0), "1049's restore");
     // The alternate screen is cleared on the way out, and not on the way in.
     for (bytes, alt) in [
         ("\x1b[?1047halt\x1b[?1047l\x1b[?1047h", ""),
