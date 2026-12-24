@@ -3633,7 +3633,8 @@ class SteeringFiles(unittest.TestCase):
         listed = root / "files.jsonl"
         listed.write_text("".join(json.dumps(entry) + "\n" for entry in files))
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "AUTHOR_ASSOCIATION": association, "REPO": "tileshq/tiles", "HEAD_REPO": head_repo}
-        env["CHANGED_FILES"] = str(len(files)) if count is None else count
+        if count != "unset":
+            env["CHANGED_FILES"] = str(len(files)) if count is None else count
         return subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(listed)], env=env, capture_output=True, text=True, timeout=60)
 
     def test_a_maintainer_passes_whatever_it_changes(self):
@@ -3736,8 +3737,26 @@ class SteeringFiles(unittest.TestCase):
     def test_a_list_short_of_every_changed_file_fails_an_outside_pull_request(self):
         result = self.run_script(self.changed("crates/x.rs"), "NONE", count="3001")
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("::error::The API listed 1 of the 3001 files", result.stdout)
+        self.assertIn("::error::The API's file list has 1 entry, but the pull request event counts 3001 changed", result.stdout)
         self.assertEqual(self.run_script(self.changed("crates/x.rs"), "MEMBER", count="3001").returncode, 0)
+
+    def test_a_list_longer_than_the_changed_files_fails_an_outside_pull_request(self):
+        result = self.run_script(self.changed("crates/x.rs", "crates/y.rs"), "NONE", count="1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("::error::The API's file list has 2 entries, but the pull request event counts 1 changed", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs", "crates/y.rs"), "MEMBER", count="1").returncode, 0)
+
+    def test_a_missing_or_unreadable_changed_file_count_fails_an_outside_pull_request(self):
+        # The workflow always sets CHANGED_FILES; without a count, a list cut short would pass.
+        for count in ("unset", "", "  ", "many", "-1", "2.0", "\u0662"):
+            with self.subTest(count=count):
+                result = self.run_script(self.changed("crates/x.rs"), "NONE", count=count)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                error = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(error), 1, result.stdout)
+                self.assertIn("CHANGED_FILES", error[0])
+                self.assertEqual(self.run_script(self.changed("crates/x.rs"), "MEMBER", count=count).returncode, 0)
+                self.assertEqual(self.run_script(self.changed("crates/x.rs"), "CONTRIBUTOR", count=count, head_repo="tileshq/tiles").returncode, 0)
 
     def test_input_it_cannot_read_fails(self):
         root = Path(tempfile.mkdtemp())
