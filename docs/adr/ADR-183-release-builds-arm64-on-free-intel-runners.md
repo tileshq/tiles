@@ -1,6 +1,6 @@
 # ADR-183: The release can build the arm64 binary on GitHub's free Intel runners, and checks its architecture
 
-- Status: Accepted; amends [ADR-007](ADR-007-stack-and-delivery.md)'s release runners and the runner [ADR-136](ADR-136-release-builds-ship-macos-homebrew-bottles.md)'s `bottle-tag` job uses, when the switch is on
+- Status: Accepted; amends [ADR-007](ADR-007-stack-and-delivery.md)'s release runners and the runner [ADR-136](ADR-136-release-builds-ship-macos-homebrew-bottles.md)'s `bottle-tag` job uses, when the switch is on, and how [ADR-025](ADR-025-warp-cell-size-rows-and-laptop-check.md)'s release check reads a cross-built binary's version
 - Date: 2026-12-23
 - Decision: `.github/workflows/release.yml` builds and signs on Apple silicon (`macos-15`) as before, unless the repository variable `RELEASE_ARM64_CROSS` is `true`; then every job that would run there runs on the free `macos-15-intel` runner, which cross-compiles `aarch64-apple-darwin`. Each build checks with `lipo -info` and `file` that its binary is its target's architecture, a binary the runner cannot run has its version read from a marker stamped in its bytes, and `.github/workflows/release-dry-run.yml` runs the same steps without secrets on a pull request that changes them
 

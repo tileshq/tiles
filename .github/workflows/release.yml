@@ -6,12 +6,11 @@
 # and the arm64 binary is cross-compiled there. It builds from this
 # repository's source and design pack 1, which the build job fetches from the
 # private design repository at the commit DESIGN_COMMIT names with a read-only
-# deploy key and checks against scripts/design-pack.sha256. It stamps the tag in as the
-# version `tiles --version` prints and checks it (ADR-025; a cross-compiled
-# arm64 binary, which Intel cannot run, by the release marker it is stamped
-# with), each job hashing the
-# tarball it built. A sign job checks those
-# hashes, signs and notarises the binaries when the Apple secrets exist,
+# deploy key and checks against scripts/design-pack.sha256. It stamps the tag
+# in as the version `tiles --version` prints and checks it (ADR-025; a
+# cross-compiled arm64 binary, which Intel cannot run, by the release marker
+# it is stamped with), each job hashing the tarball it built. A sign job checks
+# those hashes, signs and notarises the binaries when the Apple secrets exist,
 # hashes the result, builds one installer package for every Mac from the two
 # binaries (scripts/package-macos.sh, ADR-035), and repacks each architecture's
 # binary into a Homebrew bottle (scripts/bottle-macos.sh, ADR-136), tagged with
