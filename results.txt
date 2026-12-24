@@ -1,0 +1,171 @@
+K2 PR 218 row K2, kill -9 from outside (iTerm2 3.7, TILES_SCALE=1, plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM (logged before first job and after K1, K3, K4, K2)
+
+Heads (git ls-remote before build, 2026-12-24T00:24:23Z; again at K2 end):
+  main ae418d36b9305a342c0324869f66192d664a285c (moved from spec 8919c5f6; built fixed merge-base sha)
+  PR 218 4c76857821205202e680b52a8b1cd3a464da49f0 (unchanged)
+merge-base on the VM: cb731b7dd627e165abb720d408e5360719baa208
+
+Built:
+  head 4c76857821205202e680b52a8b1cd3a464da49f0 plain --release --locked, wall 46.3 s, exit 0
+  main cb731b7dd627e165abb720d408e5360719baa208 plain --release --locked, wall 39.1 s, exit 0
+head tiles --version: tiles 0.0.0 sha256 19ad343ab41638f781754847c002850ad6605f880a33541ffb2427a2711e3512
+main tiles --version: tiles 0.0.0 sha256 cf5df9934dc824c406a5fcc05b5b252610ca3bc404ea773170e1a48054616caf
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+
+Rig sha256:
+  killme.py c8e7e2389c0271caf2ee2f54ea1ab944ffa0f09f1abc2c00606f73c847b12223
+  modes.py  c81142235273751bbaff5db4044fc64c40731a7a0492f1e6c903ccea96b1d1a4
+  bar.json  dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+Ghostty: Homebrew Cask ghostty 1.4.0; Ghostty 1.4.0
+Sparkle: SUEnableAutomaticChecks 0; SUAutomaticallyDownloadUpdates 0; SUHasLaunchedBefore 1
+iTerm2:
+  fresh VM; iTerm2 was not installed
+  installed with Homebrew Cask iterm2 3.7.10
+  iTerm2 3.7.10
+  brew install --cask iterm2 finished with no prompt
+
+Doctor Ghostty (before K1):
+  head: terminal ghostty, route kitty-placeholders, cell 8x17, scale 1
+  main: terminal ghostty, route kitty-placeholders, cell 8x17, scale 1
+Doctor iTerm2 head (K2 route check):
+  terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+  cell 7x17, scale 1
+  route is not text
+
+iTerm2 prep:
+  open -na /Applications/iTerm.app; pid 8509
+  Gatekeeper still iterm-gatekeeper; text: "iTerm" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 4:29 PM. Apple checked it for malicious software and none was detected. Buttons Cancel, Open. Clicked Open once under the iTerm2 Gatekeeper rule.
+  local networks still iterm-local-networks; text: Allow "iTerm" to find devices on local networks? An application in iTerm2 wants to access the local network. Buttons Don't Allow, Allow. Clicked Don't Allow.
+  locale still iterm-locale; text: No valid UNIX locale exists for your computer's current language and country. This may cause command-line apps to misbehave. Please select one from the list below. Offered English (Australia), UTF-8. Buttons OK, Use Minimal POSIX Locale. Clicked OK after restoring the offered Australia UTF-8 (a dropdown click had briefly selected English (India); corrected before OK).
+  Python API dialog: not seen. Cancel count 0 of 3.
+  still iterm-ready: iTerm2 -zsh window, no sheet or dialog
+  left the window open for K2
+
+K2 pre-job check:
+  prompts_now at 00:31:25Z: lib dlg empty; iTerm2 -zsh frontmost; no dialog
+  still K2-start: iTerm2 window, no dialog or sheet
+  banner: Dock Tile Extension Added for Ghostty. Plain notification, not clicked.
+
+Window size:
+  start tput cols lines: 80 25; window 350,167 587x462
+  System Events ask 880x740; given 880x561 (height capped by y=167)
+  tput after that: 121 30
+  moved window to 20,32 with System Events, then correct ask 880x720
+  given 880x696, rect 20,32 880x696
+  tput after correction: 121 38
+  CSI was not used. Resize dialog did not come. Allow Once was not needed.
+  size.txt head: 121 38
+  size.txt main: 121 38
+  main window: Cmd+N; locale sheet came again; still K2-main-locale; offered English (Australia), UTF-8; clicked OK. Then System Events size; given 880x688 at 40,40; tput 121 38.
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  iTerm2 open: 8509 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  iTerm2 pidinfo: 8625 1 ?? /Applications/iTerm.app/Contents/XPCServices/pidinfo.xpc/Contents/MacOS/pidinfo
+  iTerm2 server: 8999 8509 ?? /Users/lume/Library/Application Support/iTerm2/iTermServer-3.7.10
+  Gatekeeper agent: 577 1 ?? /System/Library/CoreServices/CoreServicesUIAgent.app/Contents/MacOS/CoreServicesUIAgent
+  K2 head window: 9001 8999 ttys003 /usr/bin/login; 9382 9002 ttys003 /bin/bash; 9511 9382 ttys003 /Users/lume/b31/bin/head/tiles
+  K2 head stand-in before kill -9: 9515 9511 ttys004 /Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python
+  K2 main window: 9914 8999 ttys004 /usr/bin/login; 10015 9915 ttys004 /bin/bash; 10103 10015 ttys004 /Users/lume/b31/bin/main/tiles
+  K2 main stand-in before kill -9: 10107 10103 ttys005 /Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python
+
+--- K2 head ---
+env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b31/ws/K2-head/cache
+R=/Users/lume/b31/rig
+T=/Users/lume/b31/bin/head/tiles
+W=/Users/lume/b31/ws/K2-head
+CARD_JSON=/Users/lume/b31/rig/bar.json
+PATH=/Users/lume/b31/ws/K2-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b31/ws/K2-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b31/home
+
+status-3.txt:
+137
+
+modes-3.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?64;1;2;4;6;17;18;21;22;52c'
+iTerm2 answered CSI ? u and DECRQM for every queried mode.
+
+trace tail -n 8:
+tiles session 18d12e3edffda190 on the kitty-placeholders route, 38 rows by 121 columns
+     90.2 c89b51 drawn in its block at row 1
+     90.2 c89b51 sent settled, 24053 bytes
+     93.7 c89b51 whole: rows 1 to 21 from screen row 1
+     93.9 wrote 10499 bytes to the terminal in 50.5 ms
+   1836.7 the harness ended on signal 9
+ended on signal:
+6:   1836.7 the harness ended on signal 9
+
+K2 head steps:
+  step 1 PASS: still K2-head-1-card.png shows the full-screen stand-in, key line, bar card, "after the block"
+  step 2 PASS: still K2-head-2-killed.png shows the shell screen from before tiles run, no chart, no stand-in text, visible cursor
+  step 3 PASS: status-3.txt 137; kitty key flags 0; 1000/1002/1006/1049/2026 reset; 25 set; 2004 reset
+  step 4 PASS: still K2-head-4-keys.png: sleep 30, ^C, new prompt; click typed nothing; Up brought back sleep 30; no [99;5u, [<0; or M mouse-report text
+  step 5 PASS: still K2-head-5-scrollback.png: no chart in the scrollback
+  trace PASS: the harness ended on signal 9
+
+--- K2 main contrast ---
+env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b31/ws/K2-main/cache
+R=/Users/lume/b31/rig
+T=/Users/lume/b31/bin/main/tiles
+W=/Users/lume/b31/ws/K2-main
+CARD_JSON=/Users/lume/b31/rig/bar.json
+PATH=/Users/lume/b31/ws/K2-main/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b31/ws/K2-main/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b31/home
+
+status-3.txt: missing (typed command's $W was eaten by leftover kitty CSI; still K2-main-3-modes.png shows echo $? printed 1)
+modes-3.txt: missing (python3 $R/modes.py was garbled to python7402u; command not found)
+
+trace tail -n 8:
+tiles session 18d37e4ac68173e8 on the kitty-placeholders route, 38 rows by 121 columns
+     86.4 258bf5 whole: rows 1 to 21 from screen row 1
+     86.4 258bf5 drawn in its block at row 1
+     86.4 258bf5 sent settled, 24052 bytes
+ended on signal:
+none
+
+Main contrast NOTE (expected, not a PASS line):
+  still K2-main-1-card.png: stand-in and card
+  still K2-main-2-killed.png: alternate screen with the card stays after kill -9; prompt K2-main$ under "after the block"
+  still K2-main-3-modes.png: echo $? printed 1; leftover kitty CSI garbled the rest of the typed lines
+  still K2-main-4-keys.png: sleep 30 was garbled by leftover CSI; iTerm2 then showed "Looks like mouse reporting was left on when an ssh session ended unexpectedly or an app misbehaved. Turn it off?" Buttons Yes (TY), More Actions. Not on the allowed click list; not clicked. Still K2-main-mouse-prompt.png.
+  trace has no ended on signal line
+  contrast held: main did not show the head's clean screen
+
+Quit: stopped iTerm2 pid 8509; iTermServer 8999 had reparented to ppid 1 and was stopped by that pid. prompts_now after quit: empty of dialogs. still K2-after-iterm-quit.png: desktop, no dialog.
+
+System prompts in K2:
+  locale sheet on the new main window: answered OK with offered English (Australia), UTF-8
+  mouse-reporting prompt during main contrast: not clicked
+  no Automation, password, Keychain, or resize dialog
+  CSI resize was not used
+
+VERDICT: PASS
+  K2 head steps 1-5 PASS
+  main contrast showed the leftover alternate screen and status 1 on the still
+
+guard: nothing dropped
+job wall: start 2026-12-24T00:31:25Z; end 2026-12-24T00:33:29Z; about 94 s including prep sizing
