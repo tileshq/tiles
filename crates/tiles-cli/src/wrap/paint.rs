@@ -1513,11 +1513,13 @@ impl<P: Pictures> Painter<P> {
     /// then its synchronized update, then its kitty keys and its alternate
     /// screen, through the painter, so the pictures placed there go as at
     /// any leave. On any exit: ends an update it held, and deletes the
-    /// pictures a move replaced that still wait their tick to go and each
-    /// card placed early over rows its block never reached, ending a
-    /// sequence it cut short first only so those are not swallowed. A card
-    /// whose block was typed whole stays beside its text, as does every
-    /// picture of a screen the harness did not leave.
+    /// pictures a move replaced that still wait their tick to go, each card
+    /// placed early over rows its block never reached and, pre-cut, each
+    /// picture of a card over rows past its block's last typed row, ending
+    /// a sequence it cut short first only so those are not swallowed. A
+    /// card whose block was typed whole stays beside its text, as do a
+    /// pre-cut card's typed rows and every picture of a screen the harness
+    /// did not leave.
     pub fn finish(&mut self, killed: bool) -> Vec<u8> {
         /// Ends a picture or a title cut in two, which would swallow what
         /// follows, as the invisible screen's guard does.
@@ -1535,7 +1537,8 @@ impl<P: Pictures> Painter<P> {
             || !leave.is_empty()
             || !self.pending.is_empty()
             || !self.doomed.is_empty()
-            || self.early.keys().any(|id| !self.whole.contains(id));
+            || self.early.keys().any(|id| !self.whole.contains(id))
+            || !self.untyped().is_empty();
         let mut out = Vec::new();
         if owed && !self.tracker.ground() {
             out.extend(self.feed(UNCUT));
@@ -1554,12 +1557,56 @@ impl<P: Pictures> Painter<P> {
         for id in cut_short {
             self.unplace_early(&mut removed, &id);
         }
+        for (id, typed) in self.untyped() {
+            self.cut_to_typed(&mut removed, &id, typed);
+        }
         self.pending.append(&mut removed);
         for Doomed { image, .. } in std::mem::take(&mut self.doomed) {
             self.pending.extend_from_slice(&kitty::delete(image));
         }
         out.extend(self.pass(&[]));
         out
+    }
+
+    /// Pre-cut: each card not yet whole with a picture over rows past its
+    /// block's last typed row, and that row, in id order.
+    fn untyped(&self) -> Vec<(String, u16)> {
+        let mut out: Vec<(String, u16)> = self
+            .strips
+            .iter()
+            .filter(|(id, _)| !self.whole.contains(*id))
+            .filter_map(|(id, strips)| {
+                let typed = self.typing.get(id)?.typed;
+                strips
+                    .iter()
+                    .any(|s| s.hi > typed)
+                    .then(|| (id.clone(), typed))
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Pre-cut: deletes card `id`'s pictures of rows past `typed`, its
+    /// block's last typed row: a picture of the whole card goes whole.
+    fn cut_to_typed(&mut self, out: &mut Vec<u8>, id: &str, typed: u16) {
+        let mut kept = Vec::new();
+        for mut strip in self.strips.remove(id).unwrap_or_default() {
+            if strip.hi <= typed {
+                kept.push(strip);
+            } else if strip.whole || strip.lo > typed {
+                self.delete_strip(out, &strip, false);
+            } else {
+                let past = strip.images.split_off(usize::from(typed - strip.lo + 1));
+                for image in past {
+                    self.delete_row(out, image, false);
+                }
+                strip.hi = typed;
+                kept.push(strip);
+            }
+        }
+        self.note(|| format!("{id} pictures past typed row {typed} deleted"));
+        self.keep_strips(id, kept);
     }
 
     /// `chunk` unchanged, then the deletes still owed once the stream is at
