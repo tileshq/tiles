@@ -5766,12 +5766,16 @@ fn a_split_below_an_inline_harness_keeps_one_card_on_its_block() {
 }
 
 #[test]
-fn a_split_below_an_inline_harness_inside_a_sequence_keeps_its_colour_and_card() {
-    // As above, but the harness's read ends inside a colour when the split
-    // opens below, and the next read ends the colour and writes a letter.
-    // The model pushes the rows the terminal pushed only once the colour
-    // ends, so the colour is not text, the letter stands where the
-    // terminal shows it, and the owed paint draws one card on its block.
+fn a_split_below_an_inline_harness_inside_a_sequence_pushes_no_rows() {
+    // The split opens below an inline harness while its read ends inside a
+    // sequence: a colour the next read ends and writes a letter in, or an
+    // erase below the cursor (`CSI J`, ECMA-48 ED 0) the harness sends
+    // after moving up. A push into the model there would end the sequence
+    // and show the rest of it as text, so the model pushes nothing: it
+    // keeps its top rows and drops those at its foot, and the sequence acts
+    // as the harness sent it. Known limit, not checked here: the terminal
+    // did push rows off its top, so the card can stand off its block until
+    // the harness draws it again.
     let (rows, cols, split) = (20u16, 40u16, 14u16);
     for (shell_lines, after_lines) in [(6, 6), (30, 3), (30, 6)] {
         let shell = (1..=shell_lines).fold(String::new(), |mut s, n| {
@@ -5789,42 +5793,55 @@ fn a_split_below_an_inline_harness_inside_a_sequence_keeps_its_colour_and_card()
             b"> ",
         ]
         .concat();
-        let case = format!("{shell_lines} shell lines, {after_lines} lines after");
-        let mut term = vt100::Parser::new(rows, cols, 0);
-        term.process(format!("{shell}$ ").as_bytes());
-        let (y, x) = term.screen().cursor_position();
-        let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default())
-            .with_cursor(y, x);
-        term.process(&p.feed(&harness));
-        // The terminal's resize reads no bytes, so the open colour goes to
-        // the terminal model after the rows its resize moves.
-        let open = p.feed(b"\x1b[38;2;1");
-        resize_as_ghostty(&mut term, split, cols);
-        term.process(&open);
-        term.process(&p.resize(split, cols));
-        term.process(&p.feed(b"0;20;30mX"));
-        let model = screen_rows(&p.parser);
-        assert!(
-            model.iter().all(|r| !r.contains("0;20;30m")),
-            "{case}: the colour is text: {model:?}"
-        );
-        let shown = screen_rows(&term);
-        let at = shown.iter().position(|r| r.starts_with("> X"));
-        let at = at.unwrap_or_else(|| panic!("{case}: no letter: {shown:?}"));
-        assert_eq!(model[at].trim_end(), "> X", "{case}: {model:?}");
-        let letter = p.parser.screen().cell(u16::try_from(at).unwrap(), 2).unwrap();
-        assert_eq!(letter.fgcolor(), vt100::Color::Rgb(10, 20, 30), "{case}");
-        let block = shown.iter().position(|r| r.contains("reply")).unwrap() + 1;
-        let block = u16::try_from(block).unwrap();
-        let on_block: HashMap<usize, Vec<u16>> = (0..3u16)
-            .map(|r| (usize::from(r), vec![block + r]))
-            .collect();
-        assert_eq!(
-            card_rows_shown(&term, FIRST_CARD),
-            on_block,
-            "{case}: one whole card on its block: {shown:?}"
-        );
-        assert_eq!(tokens_shown(&term), Vec::<usize>::new(), "{case}");
+        for (open, rest) in [
+            (b"\x1b[38;2;1".as_slice(), b"0;20;30mX".as_slice()),
+            (b"\x1b[11;1H\x1b[".as_slice(), b"J".as_slice()),
+        ] {
+            let case = format!(
+                "{shell_lines} shell lines, {after_lines} lines after, then {:?}",
+                String::from_utf8_lossy(rest)
+            );
+            let mut term = vt100::Parser::new(rows, cols, 0);
+            term.process(format!("{shell}$ ").as_bytes());
+            let (y, x) = term.screen().cursor_position();
+            let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default())
+                .with_cursor(y, x)
+                .with_trace();
+            let _ = p.feed(&harness);
+            let _ = p.feed(open);
+            let before = screen_rows(&p.parser);
+            let _ = p.take_trace();
+            let _ = p.resize(split, cols);
+            let (cy, cx) = p.parser.screen().cursor_position();
+            let _ = p.feed(rest);
+            let trace = p.take_trace();
+            assert!(
+                trace.iter().all(|l| !l.contains("rows pushed off the top")),
+                "{case}: {trace:?}"
+            );
+            let model = screen_rows(&p.parser);
+            assert_eq!(model.len(), usize::from(split), "{case}");
+            assert_eq!(
+                model[..usize::from(cy)],
+                before[..usize::from(cy)],
+                "{case}: the rows above the cursor stand where they stood"
+            );
+            assert!(
+                model.iter().all(|r| !r.contains("0;20;30m") && !r.contains('J')),
+                "{case}: the sequence is text: {model:?}"
+            );
+            if rest == b"J" {
+                assert_eq!(cy, 10, "{case}");
+                assert!(
+                    model[usize::from(cy)..].iter().all(|r| r.trim().is_empty()),
+                    "{case}: the erase clears from the cursor down: {model:?}"
+                );
+            } else {
+                let letter = p.parser.screen().cell(cy, cx).unwrap();
+                assert_eq!(letter.contents(), "X", "{case}: {model:?}");
+                assert_eq!(letter.fgcolor(), vt100::Color::Rgb(10, 20, 30), "{case}");
+            }
+        }
     }
 }
 
