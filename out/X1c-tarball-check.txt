@@ -1,0 +1,4 @@
+=== tarball sha256 check ===
+cfb81931e54db94e91f8b24ad089245b1f5f9fb4cf018c68f18937f662ce8e62  tiles-v0.9.183-aarch64-apple-darwin.tar.gz
+tiles-v0.9.183-aarch64-apple-darwin.tar.gz: OK
+check exit 0

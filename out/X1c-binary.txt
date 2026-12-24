@@ -1,0 +1,27 @@
+=== binary checks 2026-12-24T04:46:26Z ===
+plain build, Route C
+arm64
+Apple M4 Pro (Virtual)
+26.6.2
+Non-fat file: /Users/lume/b38/x1c/scratch/bin/tiles is architecture: arm64
+/Users/lume/b38/x1c/scratch/bin/tiles: Mach-O 64-bit executable arm64
+0450c54fd5ae34483b5d4547ef02a710f1bbb81e49ecbbf73ae9f1384cb0af7d  /Users/lume/b38/x1c/scratch/bin/tiles
+=== xattr ===
+=== codesign ===
+Executable=/Users/lume/b38/x1c/scratch/bin/tiles
+Identifier=tiles-5f010530fc6b884e
+Format=Mach-O thin (arm64)
+CodeDirectory v=20400 size=174040 flags=0x20002(adhoc,linker-signed) hashes=5435+0 location=embedded
+Signature=adhoc
+Info.plist=not bound
+TeamIdentifier=not set
+Sealed Resources=none
+Internal requirements=none
+=== LC_BUILD_VERSION ===
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 1
+    minos 11.0
+      sdk 15.5
+=== marker ===
+   1 tiles-release-version=0.9.183;

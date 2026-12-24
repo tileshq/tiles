@@ -1,0 +1,2 @@
+/Users/lume/b38/out/X1c-line.png (line form, light theme, 1200x730 px); engine load 12.3 ms, card 17.9 ms
+exit 0

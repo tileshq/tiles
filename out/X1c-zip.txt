@@ -1,0 +1,3 @@
+=== zip digest 2026-12-24T04:46:23Z ===
+size 10245317
+eaedcf5b7ac760562d0621ea1b909037434743376c96d5494fc5a1164e3d1d10  /Users/lume/b38/x1c/scratch/dl/unsigned-aarch64-apple-darwin.zip

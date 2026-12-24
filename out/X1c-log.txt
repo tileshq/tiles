@@ -1,0 +1,255 @@
+=== X1c pre-job 2026-12-24T04:46:16Z ===
+plain build, Route C
+Grok weekly %: 81.5% last parent value
+prompts_now at 04:46:16Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Ghostty 1.4.0
+Sparkle SUEnableAutomaticChecks 0
+Sparkle SUAutomaticallyDownloadUpdates 0
+Sparkle SUHasLaunchedBefore 1
+=== ps before Ghostty ===
+new rows after Ghostty open:
+19054     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+19056     1 ??       /System/Library/PrivateFrameworks/HelpData.framework/Versions/A/Resources/helpd
+19076 19037 ??       ps
+19057 19054 ttys000  /usr/bin/login
+19058 19057 ttys000  /bin/bash
+19075 19058 ttys000  sleep
+prompts_now at 04:46:39Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: ghostty
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Ghostty	19054	0	0	30	964	699	/Users/lume/b38/x1c.sh
+doctor file ready at 1s
+prompts_now at 04:46:40Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: ghostty
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Ghostty	19054	0	0	30	964	699	/Users/lume/b38/x1c.sh
+=== version ===
+tiles 0.9.183
+exit 0
+=== doctor ===
+tiles 0.9.183 (chart schema 1)
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       not found on PATH
+  opencode not found on PATH
+  claude   not found on PATH
+  codex    not found on PATH
+  shell: Tiles is not in zsh yet, so a coding tool typed there starts without it; run tiles setup
+cards: /Users/lume/b38/x1c/scratch/home/Library/Caches/tiles/cards, 0 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none
+exit 0
+renders ready at 5s
+prompts_now at 04:46:49Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: ghostty
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Ghostty	19054	0	0	30	964	699	/Users/lume/b38/x1c.sh
+=== render column ===
+/Users/lume/b38/out/X1c-column.png (column form, dark theme, 1200x734 px); engine load 11.8 ms, card 16.6 ms
+exit 0
+=== render line ===
+/Users/lume/b38/out/X1c-line.png (line form, light theme, 1200x730 px); engine load 12.3 ms, card 17.9 ms
+exit 0
+-rw-r--r--@ 1 lume  staff  35596 Dec 23 20:46 /Users/lume/b38/out/X1c-column.png
+-rw-r--r--@ 1 lume  staff  59951 Dec 23 20:46 /Users/lume/b38/out/X1c-line.png
+=== PNG numbers ===
+/Users/lume/b38/out/X1c-column.png
+  pixelWidth: 1200
+  pixelHeight: 734
+450c9fcd62b790718d1f5c7b0a1e728fc5679906dc0deee3b9b0cf3a4dc7050d  /Users/lume/b38/out/X1c-column.png
+/Users/lume/b38/out/X1c-line.png
+  pixelWidth: 1200
+  pixelHeight: 730
+55035b8341bb5ff10fc78504794848cb3990b47fbbb5828c79260c9bb31da9f3  /Users/lume/b38/out/X1c-line.png
+=== close Ghostty 19054 ===
+stopped pid 19054
+  PID  PPID TTY      COMM
+=== ps before Preview column ===
+new rows after Preview column:
+19299  1416 ??       /Library/Developer/CoreSimulator/Volumes/iOS_24B8117/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/FaceTimeMessageStore.framework/facetimemessagestored
+19300 19260 ??       ps
+prompts_now at 04:47:02Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Preview pid 
+=== ps before Preview line ===
+new rows after Preview line:
+19333 19260 ??       ps
+prompts_now at 04:47:05Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	200	2147483630	1100	1	29	28	StatusIndicator
+Window Server	200	2147483630	1100	1	29	28	StatusIndicator
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Preview pid 
+  PID  PPID TTY      COMM
+prompts_now at 04:47:06Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Preview.app is at /System/Applications/Preview.app; /Applications/Preview.app is absent
+=== ps before Preview column ===
+new rows after Preview column:
+19482     1 ??       /System/Applications/Preview.app/Contents/MacOS/Preview
+19484     1 ??       /usr/libexec/ContainerMigrationService
+19485     1 ??       /Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python
+19486     1 ??       /System/Library/PrivateFrameworks/Synapse.framework/Support/contentlinkingd
+19487     1 ??       /System/Library/Frameworks/NetFS.framework/Versions/A/XPCServices/PlugInLibraryService.xpc/Contents/MacOS/PlugInLibraryService
+19488 19464 ??       ps
+prompts_now at 04:47:17Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Preview
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Preview	19482	0	4	33	986	657	X1c-column.png
+Preview pid 19482
+stopped pid 19482
+=== ps before Preview line ===
+new rows after Preview line:
+19522     1 ??       /System/Applications/Preview.app/Contents/MacOS/Preview
+19524     1 ??       /System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService
+19525     1 ??       /System/Library/Frameworks/NetFS.framework/Versions/A/XPCServices/PlugInLibraryService.xpc/Contents/MacOS/PlugInLibraryService
+19526     1 ??       /System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService
+19527     1 ??       /System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService
+19528     1 ??       /System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService
+19529     1 ??       /System/Library/Frameworks/AppKit.framework/Versions/C/XPCServices/com.apple.appkit.xpc.openAndSavePanelService.xpc/Contents/MacOS/com.apple.appkit.xpc.openAndSavePanelService
+19530     1 ??       /System/Library/Frameworks/QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIService
+19532 19464 ??       ps
+prompts_now at 04:47:20Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Preview
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	200	2147483630	1100	1	29	28	StatusIndicator
+Window Server	200	2147483630	1100	1	29	28	StatusIndicator
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Preview	19522	0	4	34	992	655	X1c-line.png
+Preview pid 19522
+stopped pid 19522
+  PID  PPID TTY      COMM
+prompts_now at 04:47:22Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+=== end PATH baseline 2026-12-24T04:47:28Z ===
+ls: /Users/lume/.local/bin: No such file or directory
+which -a tiles:
+tiles not found
+command -v tiles:
+tiles not on PATH
+type -a tiles:
+tiles not found
+=== ls /Users/lume/b38/x1c ===
+total 0
+drwxr-xr-x   2 lume  staff   64 Dec 23 20:47 .
+drwxr-xr-x  10 lume  staff  320 Dec 23 20:46 ..
+/Users/lume/b38/out/X1c-zip.txt
+prompts_now at 04:47:28Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+end 2026-12-24T04:47:28Z

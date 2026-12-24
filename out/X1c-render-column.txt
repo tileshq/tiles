@@ -1,0 +1,2 @@
+/Users/lume/b38/out/X1c-column.png (column form, dark theme, 1200x734 px); engine load 11.8 ms, card 16.6 ms
+exit 0

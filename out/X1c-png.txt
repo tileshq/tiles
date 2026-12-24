@@ -1,0 +1,9 @@
+=== PNG numbers ===
+/Users/lume/b38/out/X1c-column.png
+  pixelWidth: 1200
+  pixelHeight: 734
+450c9fcd62b790718d1f5c7b0a1e728fc5679906dc0deee3b9b0cf3a4dc7050d  /Users/lume/b38/out/X1c-column.png
+/Users/lume/b38/out/X1c-line.png
+  pixelWidth: 1200
+  pixelHeight: 730
+55035b8341bb5ff10fc78504794848cb3990b47fbbb5828c79260c9bb31da9f3  /Users/lume/b38/out/X1c-line.png
