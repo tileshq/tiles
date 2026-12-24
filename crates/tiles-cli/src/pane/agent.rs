@@ -986,9 +986,10 @@ fn lines(first: &str, parts: &[String], then: &str) -> String {
 
 /// `parts`, each on a line of its own, split where `budget` characters end:
 /// whole parts only, but for a first part longer than that, which is split
-/// between its lines, or where not one fits, inside one, so each answer tells
-/// some. What of a part is held back starts with its first line again, which
-/// names its card.
+/// between its lines, or where not one fits, inside the line after its first.
+/// The first line, which names its card, is never cut: what of a part is held
+/// back starts with it again, and a part where it and a character of the next
+/// line do not fit is held whole.
 fn split(parts: Vec<String>, budget: usize) -> (Vec<String>, Vec<String>) {
     let mut told = Vec::new();
     let mut left = budget;
@@ -1021,16 +1022,22 @@ fn split(parts: Vec<String>, budget: usize) -> (Vec<String>, Vec<String>) {
                 .collect::<Vec<_>>()
                 .join("\n")
         } else {
-            let k = left.saturating_sub(1).max(1);
-            told.push(part.chars().take(k).collect());
-            let rest: String = part.chars().skip(k).collect();
-            if rest.is_empty() || k < head.chars().count() {
-                rest
-            } else {
-                format!("{head}\n{}", rest.strip_prefix('\n').unwrap_or(&rest))
-            }
+            let room = left.saturating_sub(head.chars().count() + 2);
+            let Some(line) = body.first().filter(|_| room > 0) else {
+                return (told, std::iter::once(part).chain(parts).collect());
+            };
+            let (cut, rest): (String, String) = (
+                line.chars().take(room).collect(),
+                line.chars().skip(room).collect(),
+            );
+            told.push(format!("{head}\n{cut}"));
+            [head, rest.as_str()]
+                .into_iter()
+                .chain(body[1..].iter().copied())
+                .collect::<Vec<_>>()
+                .join("\n")
         };
-        let owed = (owed != head && !owed.is_empty()).then_some(owed);
+        let owed = (owed != head).then_some(owed);
         return (told, owed.into_iter().chain(parts).collect());
     }
     (told, Vec::new())
