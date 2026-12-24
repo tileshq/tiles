@@ -1,0 +1,139 @@
+P236 PR 236 pre-cut edge fix in Warp (plain build)
+plain build
+TILES_DESIGN_PACK unset
+TILES_SCALE=1
+--release
+Grok weekly % start: 94.6%
+Grok weekly % end: 94.6% (not independently readable; last launch value)
+
+MID-RUN CHANGE (FM stills-only, 2026-12-24 11:36 Lisbon):
+  no screencapture -v, no screen recording, no .mov
+  no recording was started; no .mov was written
+  video-only frame counts: NOT RUN (no recording per FM stills-only instruction)
+  analyze.py: NOT RUN (needs a recording; not run on stills)
+  ffprobe test clip: NOT RUN (no recording)
+
+Step 0:
+  git ls-remote origin refs/pull/236/head
+  4f118e9c84b8baa9ba93aaabdc4a8a60b1974f27	refs/pull/236/head
+  head unmoved
+  live main at fetch: 6e5f4733f2e26f972bc9aea8fa925a289f2b5060
+  launch note said main 6e5f4733f2e26f972bc9aea8fa925a2729aa970d; contrast build stayed e9059431 per brief
+
+Brief and rig from scratch/grok-b42-brief at 099b72adfe294f4ee970248d2098f4ab5ebb834f
+  b42/brief.md sha256 332b4baa9e13d119c6fb4af2a9d3f70052d80cfd7b21d4daeb2f586c052cf2da
+  b42/rig/standin.py sha256 209aa7d31ede6b75fb3d3d5bc96bdaf318c2ba623cfa2aa193372dea6fe9708f
+  b42/rig/analyze.py sha256 db527dbaab035484144781ab0858dcd295c23127077cd6d8923ccd6b2199726b
+  b42/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+
+Token check:
+  gh auth status: Logged in to github.com account cursor
+  gh auth exit 0
+  scratch/grok-b42-p236-token-check pushed through guard, then deleted
+
+Pinned lib:
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Builds:
+  head 4f118e9c84b8baa9ba93aaabdc4a8a60b1974f27 --release --locked wall 72.61 s exit 0
+  main e9059431ca2d7c31a643e2e339c65a2729aa970d --release --locked wall 49.14 s exit 0
+  head --version tiles 0.0.0
+  main --version tiles 0.0.0
+  head sha256 1b8c7d19de571d84f84c0ac3aa0617ad5a09333ea36b61bfb12ce587e1b36252
+  main sha256 0ef1fb32619532e4f18abac72e51ba8842c9b0716d7fb2d07c3b9389d0a50180
+  sha256 values differ
+  column.json blob 53f3e2ad3727df1aec14217e16c8f01a718bea72 at both shas
+
+Warp 0.2026.12.16.08.18.00 Homebrew Cask (brew install --cask warp)
+  binary /Applications/Warp.app/Contents/MacOS/stable
+  pid 3826; child stable 4014
+ffmpeg 9.1 (already on PATH; no brew install)
+ffprobe present; test clip NOT RUN
+
+Window:
+  asked 1000x740 (900 does not fit 1280x800)
+  given 1000x699 at 0,30
+  doctor size.txt: cols 89, rows 41
+
+Doctor (plain build, head):
+  terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+  cell size: 8x16 device px
+  scale: 1
+  still P236-doctor
+
+Pre-job:
+  Device Hub iPhone window was frontmost; hidden; not a dialog
+  first P236-start screencapture failed (could not create image from display); retaken after hide
+  prompts_now empty; still P236-start
+  Dock Tile Extension Added banner: plain notification, not clicked
+
+Prompts:
+  Gatekeeper: “Warp” is an app downloaded from the Internet. Are you sure you want to open it?
+  Homebrew Cask downloaded this file today at 3:43 AM. Apple checked it for malicious software and none was detected.
+  clicked Open at 699 381
+  Warp setup: Get started 640 460; Next 478 658; Next 478 658; Skip 368 658; Skip for now 780 436
+  first Skip for now click 778 414 missed; retry on the same allowed button
+  no log in, sign up, Continue with, or Safari window
+  Warp banners: none clicked; left session sidebar logged, not clicked
+
+Run H (head), stills-only:
+  start 2026-12-24T11:46:20Z wall 377.1 s status exit 0
+  size.txt 89 / 41
+  card 23 89 41
+  moves 180 draws 180
+  MARGINS_REPEATS default 20
+  stills: P236-H-1-card, P236-H-c1-1 .. c8-1, P236-H-9-1 .. 9-5, P236-H-2-end
+  H c1-1 was late (watcher waited 5 s for 1-card before watching moves); later cases taken ~0.1 s after the move
+  1-card: card whole, case 1 line feeds 3/20
+  c2-1: card whole, no stale row over reply text or the case box
+  c3-1: card whole
+  c4-1: card whole
+  c5-1: card whole
+  c6-1: card whole
+  c7-1: card whole
+  c8-1: card whole
+  case 9 stills 1-5: card whole in all 5
+  2-end: margins check done
+  trace: kitty-precut; case 9 placements at screen row 4 continue through the last repeats
+  frame counts: NOT RUN (no recording per FM stills-only instruction)
+  stills-only case 9: PASS (card whole in all 5)
+
+Run M (main contrast), stills-only:
+  start 2026-12-24T11:53:06Z wall 378.1 s status exit 0
+  size.txt 89 / 41
+  card 23 89 41
+  moves 180 draws 180
+  stills: P236-M-1-card, P236-M-c1-1 .. c8-1, P236-M-9-1 .. 9-5, P236-M-2-end
+  1-card landed during case 1 repeat 3; card present
+  c1-1: stale card rows over the redrawn card (as expected on main)
+  c2-1: sampled still shows the card settled; tick not caught
+  c3-1: sampled still shows the card whole
+  c4-1: sampled still shows the card whole
+  c5-1: leftover bar-bottom row under the card over reply text (as expected on main)
+  c6-1: stale card rows over the redrawn card (as expected on main)
+  c7-1: sampled still shows the card whole
+  c8-1: sampled still shows the card whole
+  case 9 stills 1-5: no card in any of the 5 (as expected on main)
+  2-end: margins check done
+  trace: last placed settled at 333840.6; no later placement; copy lost at the end
+  frame counts: NOT RUN (no recording per FM stills-only instruction)
+  main case 9: as expected (card did not come back)
+
+Head stills verdict:
+  cases 1-8 sampled stills: no stale row seen in the captured still
+  case 9: card whole in 5/5
+  brief frame-count PASS/FAIL: NOT RUN (no recording per FM stills-only instruction)
+
+ps rows used:
+  Warp open: 3826 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+  Warp child: 4014 3826 ?? /Applications/Warp.app/Contents/MacOS/stable
+  quit 4014 then 3826
+
+W236: not started yet; optional after this push
+
+guard dropped:
+dropped: rig/guard.sh (P7)
+guard: rig/guard.sh dropped by P7; standin.py and analyze.py kept
+job wall: P236 start 2026-12-24T11:37:44Z; P236 runs end 2026-12-24T11:59:59Z

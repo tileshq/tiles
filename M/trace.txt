@@ -1,0 +1,2431 @@
+tiles session 18b5786aa8d2f840 on the kitty-precut route, 41 rows by 89 columns
+    143.7 22cdeb whole: rows 1 to 23 from screen row 4
+    143.7 22cdeb rows 1..=23 of None asked of the cutter
+    143.7 22cdeb rows 1 to 23 placed settled at screen row 4
+    160.1 22cdeb rows 1..=23 of None cut
+    160.1 22cdeb in the cache
+    160.1 22cdeb rows 1 to 23 placed settled at screen row 4
+   1148.4 row 24 written back from column 0 over 61 columns
+   1148.4 row 25 written back from column 0 over 61 columns
+   1148.4 row 26 written back from column 0 over 61 columns
+   1148.4 22cdeb rows 1 to 23 placed settled at screen row 1
+   1173.6 row 1 written back from column 0 over 61 columns
+   1173.6 row 2 written back from column 0 over 61 columns
+   1173.6 row 3 written back from column 0 over 61 columns
+   1173.6 row 4 written back from column 0 over 61 columns
+   1173.6 row 5 written back from column 0 over 61 columns
+   1173.6 row 6 written back from column 0 over 61 columns
+   1173.6 22cdeb rows 1 to 23 placed settled at screen row 7
+   2178.2 row 27 written back from column 0 over 61 columns
+   2178.2 row 28 written back from column 0 over 61 columns
+   2178.2 row 29 written back from column 0 over 61 columns
+   2178.2 22cdeb rows 1 to 23 placed settled at screen row 4
+   3185.6 row 24 written back from column 0 over 61 columns
+   3185.6 row 25 written back from column 0 over 61 columns
+   3185.6 row 26 written back from column 0 over 61 columns
+   3185.6 22cdeb rows 1 to 23 placed settled at screen row 1
+   3211.1 row 1 written back from column 0 over 61 columns
+   3211.1 row 2 written back from column 0 over 61 columns
+   3211.1 row 3 written back from column 0 over 61 columns
+   3211.1 row 4 written back from column 0 over 61 columns
+   3211.1 row 5 written back from column 0 over 61 columns
+   3211.1 row 6 written back from column 0 over 61 columns
+   3211.1 22cdeb rows 1 to 23 placed settled at screen row 7
+   4216.9 row 27 written back from column 0 over 61 columns
+   4216.9 row 28 written back from column 0 over 61 columns
+   4216.9 row 29 written back from column 0 over 61 columns
+   4216.9 22cdeb rows 1 to 23 placed settled at screen row 4
+   5219.5 row 24 written back from column 0 over 61 columns
+   5219.5 row 25 written back from column 0 over 61 columns
+   5219.5 row 26 written back from column 0 over 61 columns
+   5219.5 22cdeb rows 1 to 23 placed settled at screen row 1
+   5244.7 row 1 written back from column 0 over 61 columns
+   5244.7 row 2 written back from column 0 over 61 columns
+   5244.7 row 3 written back from column 0 over 61 columns
+   5244.7 row 4 written back from column 0 over 61 columns
+   5244.7 row 5 written back from column 0 over 61 columns
+   5244.7 row 6 written back from column 0 over 61 columns
+   5244.7 22cdeb rows 1 to 23 placed settled at screen row 7
+   6249.8 row 27 written back from column 0 over 61 columns
+   6249.8 row 28 written back from column 0 over 61 columns
+   6249.8 row 29 written back from column 0 over 61 columns
+   6249.8 22cdeb rows 1 to 23 placed settled at screen row 4
+   7253.5 row 24 written back from column 0 over 61 columns
+   7253.5 row 25 written back from column 0 over 61 columns
+   7253.5 row 26 written back from column 0 over 61 columns
+   7253.5 22cdeb rows 1 to 23 placed settled at screen row 1
+   7275.4 row 1 written back from column 0 over 61 columns
+   7275.4 row 2 written back from column 0 over 61 columns
+   7275.4 row 3 written back from column 0 over 61 columns
+   7275.4 row 4 written back from column 0 over 61 columns
+   7275.4 row 5 written back from column 0 over 61 columns
+   7275.4 row 6 written back from column 0 over 61 columns
+   7275.4 22cdeb rows 1 to 23 placed settled at screen row 7
+   8276.9 row 27 written back from column 0 over 61 columns
+   8276.9 row 28 written back from column 0 over 61 columns
+   8276.9 row 29 written back from column 0 over 61 columns
+   8276.9 22cdeb rows 1 to 23 placed settled at screen row 4
+   9281.9 row 24 written back from column 0 over 61 columns
+   9281.9 row 25 written back from column 0 over 61 columns
+   9281.9 row 26 written back from column 0 over 61 columns
+   9281.9 22cdeb rows 1 to 23 placed settled at screen row 1
+   9307.7 row 1 written back from column 0 over 61 columns
+   9307.7 row 2 written back from column 0 over 61 columns
+   9307.7 row 3 written back from column 0 over 61 columns
+   9307.7 row 4 written back from column 0 over 61 columns
+   9307.7 row 5 written back from column 0 over 61 columns
+   9307.7 row 6 written back from column 0 over 61 columns
+   9307.7 22cdeb rows 1 to 23 placed settled at screen row 7
+  10312.7 row 27 written back from column 0 over 61 columns
+  10312.7 row 28 written back from column 0 over 61 columns
+  10312.7 row 29 written back from column 0 over 61 columns
+  10312.7 22cdeb rows 1 to 23 placed settled at screen row 4
+  11318.8 row 24 written back from column 0 over 61 columns
+  11318.8 row 25 written back from column 0 over 61 columns
+  11318.8 row 26 written back from column 0 over 61 columns
+  11318.8 22cdeb rows 1 to 23 placed settled at screen row 1
+  11344.7 row 1 written back from column 0 over 61 columns
+  11344.7 row 2 written back from column 0 over 61 columns
+  11344.7 row 3 written back from column 0 over 61 columns
+  11344.7 row 4 written back from column 0 over 61 columns
+  11344.7 row 5 written back from column 0 over 61 columns
+  11344.7 row 6 written back from column 0 over 61 columns
+  11344.7 22cdeb rows 1 to 23 placed settled at screen row 7
+  12346.5 row 27 written back from column 0 over 61 columns
+  12346.5 row 28 written back from column 0 over 61 columns
+  12346.5 row 29 written back from column 0 over 61 columns
+  12346.5 22cdeb rows 1 to 23 placed settled at screen row 4
+  13349.9 row 24 written back from column 0 over 61 columns
+  13349.9 row 25 written back from column 0 over 61 columns
+  13349.9 row 26 written back from column 0 over 61 columns
+  13349.9 22cdeb rows 1 to 23 placed settled at screen row 1
+  13375.0 row 1 written back from column 0 over 61 columns
+  13375.0 row 2 written back from column 0 over 61 columns
+  13375.0 row 3 written back from column 0 over 61 columns
+  13375.0 row 4 written back from column 0 over 61 columns
+  13375.0 row 5 written back from column 0 over 61 columns
+  13375.0 row 6 written back from column 0 over 61 columns
+  13375.0 22cdeb rows 1 to 23 placed settled at screen row 7
+  14382.7 row 27 written back from column 0 over 61 columns
+  14382.7 row 28 written back from column 0 over 61 columns
+  14382.7 row 29 written back from column 0 over 61 columns
+  14382.7 22cdeb rows 1 to 23 placed settled at screen row 4
+  15385.1 row 24 written back from column 0 over 61 columns
+  15385.1 row 25 written back from column 0 over 61 columns
+  15385.1 row 26 written back from column 0 over 61 columns
+  15385.1 22cdeb rows 1 to 23 placed settled at screen row 1
+  15410.7 row 1 written back from column 0 over 61 columns
+  15410.7 row 2 written back from column 0 over 61 columns
+  15410.7 row 3 written back from column 0 over 61 columns
+  15410.7 row 4 written back from column 0 over 61 columns
+  15410.7 row 5 written back from column 0 over 61 columns
+  15410.7 row 6 written back from column 0 over 61 columns
+  15410.7 22cdeb rows 1 to 23 placed settled at screen row 7
+  16413.7 row 27 written back from column 0 over 61 columns
+  16413.7 row 28 written back from column 0 over 61 columns
+  16413.7 row 29 written back from column 0 over 61 columns
+  16413.7 22cdeb rows 1 to 23 placed settled at screen row 4
+  17415.7 row 24 written back from column 0 over 61 columns
+  17415.7 row 25 written back from column 0 over 61 columns
+  17415.7 row 26 written back from column 0 over 61 columns
+  17415.7 22cdeb rows 1 to 23 placed settled at screen row 1
+  17440.8 row 1 written back from column 0 over 61 columns
+  17440.8 row 2 written back from column 0 over 61 columns
+  17440.8 row 3 written back from column 0 over 61 columns
+  17440.8 row 4 written back from column 0 over 61 columns
+  17440.8 row 5 written back from column 0 over 61 columns
+  17440.8 row 6 written back from column 0 over 61 columns
+  17440.8 22cdeb rows 1 to 23 placed settled at screen row 7
+  18447.4 row 27 written back from column 0 over 61 columns
+  18447.4 row 28 written back from column 0 over 61 columns
+  18447.4 row 29 written back from column 0 over 61 columns
+  18447.4 22cdeb rows 1 to 23 placed settled at screen row 4
+  19452.5 row 24 written back from column 0 over 61 columns
+  19452.5 row 25 written back from column 0 over 61 columns
+  19452.5 row 26 written back from column 0 over 61 columns
+  19452.5 22cdeb rows 1 to 23 placed settled at screen row 1
+  19476.9 row 1 written back from column 0 over 61 columns
+  19476.9 row 2 written back from column 0 over 61 columns
+  19476.9 row 3 written back from column 0 over 61 columns
+  19476.9 row 4 written back from column 0 over 61 columns
+  19476.9 row 5 written back from column 0 over 61 columns
+  19476.9 row 6 written back from column 0 over 61 columns
+  19476.9 22cdeb rows 1 to 23 placed settled at screen row 7
+  20482.6 row 27 written back from column 0 over 61 columns
+  20482.6 row 28 written back from column 0 over 61 columns
+  20482.6 row 29 written back from column 0 over 61 columns
+  20482.6 22cdeb rows 1 to 23 placed settled at screen row 4
+  21487.5 row 24 written back from column 0 over 61 columns
+  21487.5 row 25 written back from column 0 over 61 columns
+  21487.5 row 26 written back from column 0 over 61 columns
+  21487.5 22cdeb rows 1 to 23 placed settled at screen row 1
+  21510.2 row 1 written back from column 0 over 61 columns
+  21510.2 row 2 written back from column 0 over 61 columns
+  21510.2 row 3 written back from column 0 over 61 columns
+  21510.2 row 4 written back from column 0 over 61 columns
+  21510.2 row 5 written back from column 0 over 61 columns
+  21510.2 row 6 written back from column 0 over 61 columns
+  21510.2 22cdeb rows 1 to 23 placed settled at screen row 7
+  22511.2 row 27 written back from column 0 over 61 columns
+  22511.2 row 28 written back from column 0 over 61 columns
+  22511.2 row 29 written back from column 0 over 61 columns
+  22511.2 22cdeb rows 1 to 23 placed settled at screen row 4
+  23516.0 row 24 written back from column 0 over 61 columns
+  23516.0 row 25 written back from column 0 over 61 columns
+  23516.0 row 26 written back from column 0 over 61 columns
+  23516.0 22cdeb rows 1 to 23 placed settled at screen row 1
+  23541.1 row 1 written back from column 0 over 61 columns
+  23541.1 row 2 written back from column 0 over 61 columns
+  23541.1 row 3 written back from column 0 over 61 columns
+  23541.1 row 4 written back from column 0 over 61 columns
+  23541.1 row 5 written back from column 0 over 61 columns
+  23541.1 row 6 written back from column 0 over 61 columns
+  23541.1 22cdeb rows 1 to 23 placed settled at screen row 7
+  24547.5 row 27 written back from column 0 over 61 columns
+  24547.5 row 28 written back from column 0 over 61 columns
+  24547.5 row 29 written back from column 0 over 61 columns
+  24547.5 22cdeb rows 1 to 23 placed settled at screen row 4
+  25552.0 row 24 written back from column 0 over 61 columns
+  25552.0 row 25 written back from column 0 over 61 columns
+  25552.0 row 26 written back from column 0 over 61 columns
+  25552.0 22cdeb rows 1 to 23 placed settled at screen row 1
+  25577.2 row 1 written back from column 0 over 61 columns
+  25577.2 row 2 written back from column 0 over 61 columns
+  25577.2 row 3 written back from column 0 over 61 columns
+  25577.2 row 4 written back from column 0 over 61 columns
+  25577.2 row 5 written back from column 0 over 61 columns
+  25577.2 row 6 written back from column 0 over 61 columns
+  25577.2 22cdeb rows 1 to 23 placed settled at screen row 7
+  26582.3 row 27 written back from column 0 over 61 columns
+  26582.3 row 28 written back from column 0 over 61 columns
+  26582.3 row 29 written back from column 0 over 61 columns
+  26582.3 22cdeb rows 1 to 23 placed settled at screen row 4
+  27587.3 row 24 written back from column 0 over 61 columns
+  27587.3 row 25 written back from column 0 over 61 columns
+  27587.3 row 26 written back from column 0 over 61 columns
+  27587.3 22cdeb rows 1 to 23 placed settled at screen row 1
+  27612.5 row 1 written back from column 0 over 61 columns
+  27612.5 row 2 written back from column 0 over 61 columns
+  27612.5 row 3 written back from column 0 over 61 columns
+  27612.5 row 4 written back from column 0 over 61 columns
+  27612.5 row 5 written back from column 0 over 61 columns
+  27612.5 row 6 written back from column 0 over 61 columns
+  27612.5 22cdeb rows 1 to 23 placed settled at screen row 7
+  28618.2 row 27 written back from column 0 over 61 columns
+  28618.2 row 28 written back from column 0 over 61 columns
+  28618.2 row 29 written back from column 0 over 61 columns
+  28618.2 22cdeb rows 1 to 23 placed settled at screen row 4
+  29621.3 row 24 written back from column 0 over 61 columns
+  29621.3 row 25 written back from column 0 over 61 columns
+  29621.3 row 26 written back from column 0 over 61 columns
+  29621.3 22cdeb rows 1 to 23 placed settled at screen row 1
+  29646.5 row 1 written back from column 0 over 61 columns
+  29646.5 row 2 written back from column 0 over 61 columns
+  29646.5 row 3 written back from column 0 over 61 columns
+  29646.5 row 4 written back from column 0 over 61 columns
+  29646.5 row 5 written back from column 0 over 61 columns
+  29646.5 row 6 written back from column 0 over 61 columns
+  29646.5 22cdeb rows 1 to 23 placed settled at screen row 7
+  30651.8 row 27 written back from column 0 over 61 columns
+  30651.8 row 28 written back from column 0 over 61 columns
+  30651.8 row 29 written back from column 0 over 61 columns
+  30651.8 22cdeb rows 1 to 23 placed settled at screen row 4
+  31653.9 row 24 written back from column 0 over 61 columns
+  31653.9 row 25 written back from column 0 over 61 columns
+  31653.9 row 26 written back from column 0 over 61 columns
+  31653.9 22cdeb rows 1 to 23 placed settled at screen row 1
+  31678.0 row 1 written back from column 0 over 61 columns
+  31678.0 row 2 written back from column 0 over 61 columns
+  31678.0 row 3 written back from column 0 over 61 columns
+  31678.0 row 4 written back from column 0 over 61 columns
+  31678.0 row 5 written back from column 0 over 61 columns
+  31678.0 row 6 written back from column 0 over 61 columns
+  31678.0 22cdeb rows 1 to 23 placed settled at screen row 7
+  32683.2 row 27 written back from column 0 over 61 columns
+  32683.2 row 28 written back from column 0 over 61 columns
+  32683.2 row 29 written back from column 0 over 61 columns
+  32683.2 22cdeb rows 1 to 23 placed settled at screen row 4
+  33688.2 row 24 written back from column 0 over 61 columns
+  33688.2 row 25 written back from column 0 over 61 columns
+  33688.2 row 26 written back from column 0 over 61 columns
+  33688.2 22cdeb rows 1 to 23 placed settled at screen row 1
+  33713.3 row 1 written back from column 0 over 61 columns
+  33713.3 row 2 written back from column 0 over 61 columns
+  33713.3 row 3 written back from column 0 over 61 columns
+  33713.3 row 4 written back from column 0 over 61 columns
+  33713.3 row 5 written back from column 0 over 61 columns
+  33713.3 row 6 written back from column 0 over 61 columns
+  33713.3 22cdeb rows 1 to 23 placed settled at screen row 7
+  34715.3 row 27 written back from column 0 over 61 columns
+  34715.3 row 28 written back from column 0 over 61 columns
+  34715.3 row 29 written back from column 0 over 61 columns
+  34715.3 22cdeb rows 1 to 23 placed settled at screen row 4
+  35718.6 row 24 written back from column 0 over 61 columns
+  35718.6 row 25 written back from column 0 over 61 columns
+  35718.6 row 26 written back from column 0 over 61 columns
+  35718.6 22cdeb rows 1 to 23 placed settled at screen row 1
+  35743.7 row 1 written back from column 0 over 61 columns
+  35743.7 row 2 written back from column 0 over 61 columns
+  35743.7 row 3 written back from column 0 over 61 columns
+  35743.7 row 4 written back from column 0 over 61 columns
+  35743.7 row 5 written back from column 0 over 61 columns
+  35743.7 row 6 written back from column 0 over 61 columns
+  35743.7 22cdeb rows 1 to 23 placed settled at screen row 7
+  36748.9 row 27 written back from column 0 over 61 columns
+  36748.9 row 28 written back from column 0 over 61 columns
+  36748.9 row 29 written back from column 0 over 61 columns
+  36748.9 22cdeb rows 1 to 23 placed settled at screen row 4
+  37755.0 row 24 written back from column 0 over 61 columns
+  37755.0 row 25 written back from column 0 over 61 columns
+  37755.0 row 26 written back from column 0 over 61 columns
+  37755.0 22cdeb rows 1 to 23 placed settled at screen row 1
+  37781.1 row 1 written back from column 0 over 61 columns
+  37781.1 row 2 written back from column 0 over 61 columns
+  37781.1 row 3 written back from column 0 over 61 columns
+  37781.1 row 4 written back from column 0 over 61 columns
+  37781.1 row 5 written back from column 0 over 61 columns
+  37781.1 row 6 written back from column 0 over 61 columns
+  37781.1 22cdeb rows 1 to 23 placed settled at screen row 7
+  38787.7 row 27 written back from column 0 over 61 columns
+  38787.7 row 28 written back from column 0 over 61 columns
+  38787.7 row 29 written back from column 0 over 61 columns
+  38787.7 22cdeb rows 1 to 23 placed settled at screen row 4
+  39792.8 row 24 written back from column 0 over 61 columns
+  39792.8 row 25 written back from column 0 over 61 columns
+  39792.8 row 26 written back from column 0 over 61 columns
+  39792.8 22cdeb rows 1 to 23 placed settled at screen row 1
+  39816.2 row 1 written back from column 0 over 61 columns
+  39816.2 row 2 written back from column 0 over 61 columns
+  39816.2 row 3 written back from column 0 over 61 columns
+  39816.2 row 4 written back from column 0 over 61 columns
+  39816.2 row 5 written back from column 0 over 61 columns
+  39816.2 row 6 written back from column 0 over 61 columns
+  39816.2 22cdeb rows 1 to 23 placed settled at screen row 7
+  41829.8 row 27 written back from column 0 over 61 columns
+  41829.8 row 28 written back from column 0 over 61 columns
+  41829.8 row 29 written back from column 0 over 61 columns
+  41829.8 22cdeb rows 1 to 23 placed settled at screen row 4
+  42830.4 row 24 written back from column 0 over 61 columns
+  42830.4 row 25 written back from column 0 over 61 columns
+  42830.4 row 26 written back from column 0 over 61 columns
+  42830.4 22cdeb rows 1 to 23 placed settled at screen row 1
+  42854.4 row 1 written back from column 0 over 61 columns
+  42854.4 row 2 written back from column 0 over 61 columns
+  42854.4 row 3 written back from column 0 over 61 columns
+  42854.4 row 4 written back from column 0 over 61 columns
+  42854.4 row 5 written back from column 0 over 61 columns
+  42854.4 row 6 written back from column 0 over 61 columns
+  42854.4 22cdeb rows 1 to 23 placed settled at screen row 7
+  43855.5 row 27 written back from column 0 over 61 columns
+  43855.5 row 28 written back from column 0 over 61 columns
+  43855.5 row 29 written back from column 0 over 61 columns
+  43855.5 22cdeb rows 1 to 23 placed settled at screen row 4
+  44861.1 row 24 written back from column 0 over 61 columns
+  44861.1 row 25 written back from column 0 over 61 columns
+  44861.1 row 26 written back from column 0 over 61 columns
+  44861.1 22cdeb rows 1 to 23 placed settled at screen row 1
+  44881.8 row 1 written back from column 0 over 61 columns
+  44881.8 row 2 written back from column 0 over 61 columns
+  44881.8 row 3 written back from column 0 over 61 columns
+  44881.8 row 4 written back from column 0 over 61 columns
+  44881.8 row 5 written back from column 0 over 61 columns
+  44881.8 row 6 written back from column 0 over 61 columns
+  44881.8 22cdeb rows 1 to 23 placed settled at screen row 7
+  45886.9 row 27 written back from column 0 over 61 columns
+  45886.9 row 28 written back from column 0 over 61 columns
+  45886.9 row 29 written back from column 0 over 61 columns
+  45886.9 22cdeb rows 1 to 23 placed settled at screen row 4
+  46891.9 row 24 written back from column 0 over 61 columns
+  46891.9 row 25 written back from column 0 over 61 columns
+  46891.9 row 26 written back from column 0 over 61 columns
+  46891.9 22cdeb rows 1 to 23 placed settled at screen row 1
+  46917.1 row 1 written back from column 0 over 61 columns
+  46917.1 row 2 written back from column 0 over 61 columns
+  46917.1 row 3 written back from column 0 over 61 columns
+  46917.1 row 4 written back from column 0 over 61 columns
+  46917.1 row 5 written back from column 0 over 61 columns
+  46917.1 row 6 written back from column 0 over 61 columns
+  46917.1 22cdeb rows 1 to 23 placed settled at screen row 7
+  47922.6 row 27 written back from column 0 over 61 columns
+  47922.6 row 28 written back from column 0 over 61 columns
+  47922.6 row 29 written back from column 0 over 61 columns
+  47922.6 22cdeb rows 1 to 23 placed settled at screen row 4
+  48928.0 row 24 written back from column 0 over 61 columns
+  48928.0 row 25 written back from column 0 over 61 columns
+  48928.0 row 26 written back from column 0 over 61 columns
+  48928.0 22cdeb rows 1 to 23 placed settled at screen row 1
+  48949.8 row 1 written back from column 0 over 61 columns
+  48949.8 row 2 written back from column 0 over 61 columns
+  48949.8 row 3 written back from column 0 over 61 columns
+  48949.8 row 4 written back from column 0 over 61 columns
+  48949.8 row 5 written back from column 0 over 61 columns
+  48949.8 row 6 written back from column 0 over 61 columns
+  48949.8 22cdeb rows 1 to 23 placed settled at screen row 7
+  49953.4 row 27 written back from column 0 over 61 columns
+  49953.4 row 28 written back from column 0 over 61 columns
+  49953.4 row 29 written back from column 0 over 61 columns
+  49953.4 22cdeb rows 1 to 23 placed settled at screen row 4
+  50958.5 row 24 written back from column 0 over 61 columns
+  50958.5 row 25 written back from column 0 over 61 columns
+  50958.5 row 26 written back from column 0 over 61 columns
+  50958.5 22cdeb rows 1 to 23 placed settled at screen row 1
+  50985.7 row 1 written back from column 0 over 61 columns
+  50985.7 row 2 written back from column 0 over 61 columns
+  50985.7 row 3 written back from column 0 over 61 columns
+  50985.7 row 4 written back from column 0 over 61 columns
+  50985.7 row 5 written back from column 0 over 61 columns
+  50985.7 row 6 written back from column 0 over 61 columns
+  50985.7 22cdeb rows 1 to 23 placed settled at screen row 7
+  51990.8 row 27 written back from column 0 over 61 columns
+  51990.8 row 28 written back from column 0 over 61 columns
+  51990.8 row 29 written back from column 0 over 61 columns
+  51990.8 22cdeb rows 1 to 23 placed settled at screen row 4
+  52991.8 row 24 written back from column 0 over 61 columns
+  52991.8 row 25 written back from column 0 over 61 columns
+  52991.8 row 26 written back from column 0 over 61 columns
+  52991.8 22cdeb rows 1 to 23 placed settled at screen row 1
+  53013.0 row 1 written back from column 0 over 61 columns
+  53013.0 row 2 written back from column 0 over 61 columns
+  53013.0 row 3 written back from column 0 over 61 columns
+  53013.0 row 4 written back from column 0 over 61 columns
+  53013.0 row 5 written back from column 0 over 61 columns
+  53013.0 row 6 written back from column 0 over 61 columns
+  53013.0 22cdeb rows 1 to 23 placed settled at screen row 7
+  54014.4 row 27 written back from column 0 over 61 columns
+  54014.4 row 28 written back from column 0 over 61 columns
+  54014.4 row 29 written back from column 0 over 61 columns
+  54014.4 22cdeb rows 1 to 23 placed settled at screen row 4
+  55019.5 row 24 written back from column 0 over 61 columns
+  55019.5 row 25 written back from column 0 over 61 columns
+  55019.5 row 26 written back from column 0 over 61 columns
+  55019.5 22cdeb rows 1 to 23 placed settled at screen row 1
+  55045.6 row 1 written back from column 0 over 61 columns
+  55045.6 row 2 written back from column 0 over 61 columns
+  55045.6 row 3 written back from column 0 over 61 columns
+  55045.6 row 4 written back from column 0 over 61 columns
+  55045.6 row 5 written back from column 0 over 61 columns
+  55045.6 row 6 written back from column 0 over 61 columns
+  55045.6 22cdeb rows 1 to 23 placed settled at screen row 7
+  56053.3 row 27 written back from column 0 over 61 columns
+  56053.3 row 28 written back from column 0 over 61 columns
+  56053.3 row 29 written back from column 0 over 61 columns
+  56053.3 22cdeb rows 1 to 23 placed settled at screen row 4
+  57058.9 row 24 written back from column 0 over 61 columns
+  57058.9 row 25 written back from column 0 over 61 columns
+  57058.9 row 26 written back from column 0 over 61 columns
+  57058.9 22cdeb rows 1 to 23 placed settled at screen row 1
+  57081.3 row 1 written back from column 0 over 61 columns
+  57081.3 row 2 written back from column 0 over 61 columns
+  57081.3 row 3 written back from column 0 over 61 columns
+  57081.3 row 4 written back from column 0 over 61 columns
+  57081.3 row 5 written back from column 0 over 61 columns
+  57081.3 row 6 written back from column 0 over 61 columns
+  57081.3 22cdeb rows 1 to 23 placed settled at screen row 7
+  58082.4 row 27 written back from column 0 over 61 columns
+  58082.4 row 28 written back from column 0 over 61 columns
+  58082.4 row 29 written back from column 0 over 61 columns
+  58082.4 22cdeb rows 1 to 23 placed settled at screen row 4
+  59087.7 row 24 written back from column 0 over 61 columns
+  59087.7 row 25 written back from column 0 over 61 columns
+  59087.7 row 26 written back from column 0 over 61 columns
+  59087.7 22cdeb rows 1 to 23 placed settled at screen row 1
+  59110.2 row 1 written back from column 0 over 61 columns
+  59110.2 row 2 written back from column 0 over 61 columns
+  59110.2 row 3 written back from column 0 over 61 columns
+  59110.2 row 4 written back from column 0 over 61 columns
+  59110.2 row 5 written back from column 0 over 61 columns
+  59110.2 row 6 written back from column 0 over 61 columns
+  59110.2 22cdeb rows 1 to 23 placed settled at screen row 7
+  60113.1 row 27 written back from column 0 over 61 columns
+  60113.1 row 28 written back from column 0 over 61 columns
+  60113.1 row 29 written back from column 0 over 61 columns
+  60113.1 22cdeb rows 1 to 23 placed settled at screen row 4
+  61114.0 row 24 written back from column 0 over 61 columns
+  61114.0 row 25 written back from column 0 over 61 columns
+  61114.0 row 26 written back from column 0 over 61 columns
+  61114.0 22cdeb rows 1 to 23 placed settled at screen row 1
+  61135.7 row 1 written back from column 0 over 61 columns
+  61135.7 row 2 written back from column 0 over 61 columns
+  61135.7 row 3 written back from column 0 over 61 columns
+  61135.7 row 4 written back from column 0 over 61 columns
+  61135.7 row 5 written back from column 0 over 61 columns
+  61135.7 row 6 written back from column 0 over 61 columns
+  61135.7 22cdeb rows 1 to 23 placed settled at screen row 7
+  62147.5 row 27 written back from column 0 over 61 columns
+  62147.5 row 28 written back from column 0 over 61 columns
+  62147.5 row 29 written back from column 0 over 61 columns
+  62147.5 22cdeb rows 1 to 23 placed settled at screen row 4
+  63148.7 row 24 written back from column 0 over 61 columns
+  63148.7 row 25 written back from column 0 over 61 columns
+  63148.7 row 26 written back from column 0 over 61 columns
+  63148.7 22cdeb rows 1 to 23 placed settled at screen row 1
+  63174.7 row 1 written back from column 0 over 61 columns
+  63174.7 row 2 written back from column 0 over 61 columns
+  63174.7 row 3 written back from column 0 over 61 columns
+  63174.7 row 4 written back from column 0 over 61 columns
+  63174.7 row 5 written back from column 0 over 61 columns
+  63174.7 row 6 written back from column 0 over 61 columns
+  63174.7 22cdeb rows 1 to 23 placed settled at screen row 7
+  64183.0 row 27 written back from column 0 over 61 columns
+  64183.0 row 28 written back from column 0 over 61 columns
+  64183.0 row 29 written back from column 0 over 61 columns
+  64183.0 22cdeb rows 1 to 23 placed settled at screen row 4
+  65195.1 row 24 written back from column 0 over 61 columns
+  65195.1 row 25 written back from column 0 over 61 columns
+  65195.1 row 26 written back from column 0 over 61 columns
+  65195.1 22cdeb rows 1 to 23 placed settled at screen row 1
+  65219.2 row 1 written back from column 0 over 61 columns
+  65219.2 row 2 written back from column 0 over 61 columns
+  65219.2 row 3 written back from column 0 over 61 columns
+  65219.2 row 4 written back from column 0 over 61 columns
+  65219.2 row 5 written back from column 0 over 61 columns
+  65219.2 row 6 written back from column 0 over 61 columns
+  65219.2 22cdeb rows 1 to 23 placed settled at screen row 7
+  66221.1 row 27 written back from column 0 over 61 columns
+  66221.1 row 28 written back from column 0 over 61 columns
+  66221.1 row 29 written back from column 0 over 61 columns
+  66221.1 22cdeb rows 1 to 23 placed settled at screen row 4
+  67221.8 row 24 written back from column 0 over 61 columns
+  67221.8 row 25 written back from column 0 over 61 columns
+  67221.8 row 26 written back from column 0 over 61 columns
+  67221.8 22cdeb rows 1 to 23 placed settled at screen row 1
+  67246.9 row 1 written back from column 0 over 61 columns
+  67246.9 row 2 written back from column 0 over 61 columns
+  67246.9 row 3 written back from column 0 over 61 columns
+  67246.9 row 4 written back from column 0 over 61 columns
+  67246.9 row 5 written back from column 0 over 61 columns
+  67246.9 row 6 written back from column 0 over 61 columns
+  67246.9 22cdeb rows 1 to 23 placed settled at screen row 7
+  68249.5 row 27 written back from column 0 over 61 columns
+  68249.5 row 28 written back from column 0 over 61 columns
+  68249.5 row 29 written back from column 0 over 61 columns
+  68249.5 22cdeb rows 1 to 23 placed settled at screen row 4
+  69254.7 row 24 written back from column 0 over 61 columns
+  69254.7 row 25 written back from column 0 over 61 columns
+  69254.7 row 26 written back from column 0 over 61 columns
+  69254.7 22cdeb rows 1 to 23 placed settled at screen row 1
+  69277.5 row 1 written back from column 0 over 61 columns
+  69277.5 row 2 written back from column 0 over 61 columns
+  69277.5 row 3 written back from column 0 over 61 columns
+  69277.5 row 4 written back from column 0 over 61 columns
+  69277.5 row 5 written back from column 0 over 61 columns
+  69277.5 row 6 written back from column 0 over 61 columns
+  69277.5 22cdeb rows 1 to 23 placed settled at screen row 7
+  70282.9 row 27 written back from column 0 over 61 columns
+  70282.9 row 28 written back from column 0 over 61 columns
+  70282.9 row 29 written back from column 0 over 61 columns
+  70282.9 22cdeb rows 1 to 23 placed settled at screen row 4
+  71287.9 row 24 written back from column 0 over 61 columns
+  71287.9 row 25 written back from column 0 over 61 columns
+  71287.9 row 26 written back from column 0 over 61 columns
+  71287.9 22cdeb rows 1 to 23 placed settled at screen row 1
+  71310.7 row 1 written back from column 0 over 61 columns
+  71310.7 row 2 written back from column 0 over 61 columns
+  71310.7 row 3 written back from column 0 over 61 columns
+  71310.7 row 4 written back from column 0 over 61 columns
+  71310.7 row 5 written back from column 0 over 61 columns
+  71310.7 row 6 written back from column 0 over 61 columns
+  71310.7 22cdeb rows 1 to 23 placed settled at screen row 7
+  72317.2 row 27 written back from column 0 over 61 columns
+  72317.2 row 28 written back from column 0 over 61 columns
+  72317.2 row 29 written back from column 0 over 61 columns
+  72317.2 22cdeb rows 1 to 23 placed settled at screen row 4
+  73322.4 row 24 written back from column 0 over 61 columns
+  73322.4 row 25 written back from column 0 over 61 columns
+  73322.4 row 26 written back from column 0 over 61 columns
+  73322.4 22cdeb rows 1 to 23 placed settled at screen row 1
+  73349.0 row 1 written back from column 0 over 61 columns
+  73349.0 row 2 written back from column 0 over 61 columns
+  73349.0 row 3 written back from column 0 over 61 columns
+  73349.0 row 4 written back from column 0 over 61 columns
+  73349.0 row 5 written back from column 0 over 61 columns
+  73349.0 row 6 written back from column 0 over 61 columns
+  73349.0 22cdeb rows 1 to 23 placed settled at screen row 7
+  74358.5 row 27 written back from column 0 over 61 columns
+  74358.5 row 28 written back from column 0 over 61 columns
+  74358.5 row 29 written back from column 0 over 61 columns
+  74358.5 22cdeb rows 1 to 23 placed settled at screen row 4
+  75363.5 row 24 written back from column 0 over 61 columns
+  75363.5 row 25 written back from column 0 over 61 columns
+  75363.5 row 26 written back from column 0 over 61 columns
+  75363.5 22cdeb rows 1 to 23 placed settled at screen row 1
+  75388.9 row 1 written back from column 0 over 61 columns
+  75388.9 row 2 written back from column 0 over 61 columns
+  75388.9 row 3 written back from column 0 over 61 columns
+  75388.9 row 4 written back from column 0 over 61 columns
+  75388.9 row 5 written back from column 0 over 61 columns
+  75388.9 row 6 written back from column 0 over 61 columns
+  75388.9 22cdeb rows 1 to 23 placed settled at screen row 7
+  76399.6 row 27 written back from column 0 over 61 columns
+  76399.6 row 28 written back from column 0 over 61 columns
+  76399.6 row 29 written back from column 0 over 61 columns
+  76399.6 22cdeb rows 1 to 23 placed settled at screen row 4
+  77409.1 row 24 written back from column 0 over 61 columns
+  77409.1 row 25 written back from column 0 over 61 columns
+  77409.1 row 26 written back from column 0 over 61 columns
+  77409.1 22cdeb rows 1 to 23 placed settled at screen row 1
+  77434.5 row 1 written back from column 0 over 61 columns
+  77434.5 row 2 written back from column 0 over 61 columns
+  77434.5 row 3 written back from column 0 over 61 columns
+  77434.5 row 4 written back from column 0 over 61 columns
+  77434.5 row 5 written back from column 0 over 61 columns
+  77434.5 row 6 written back from column 0 over 61 columns
+  77434.5 22cdeb rows 1 to 23 placed settled at screen row 7
+  78439.2 row 27 written back from column 0 over 61 columns
+  78439.2 row 28 written back from column 0 over 61 columns
+  78439.2 row 29 written back from column 0 over 61 columns
+  78439.2 22cdeb rows 1 to 23 placed settled at screen row 4
+  79442.6 row 24 written back from column 0 over 61 columns
+  79442.6 row 25 written back from column 0 over 61 columns
+  79442.6 row 26 written back from column 0 over 61 columns
+  79442.6 22cdeb rows 1 to 23 placed settled at screen row 1
+  79467.4 row 1 written back from column 0 over 61 columns
+  79467.4 row 2 written back from column 0 over 61 columns
+  79467.4 row 3 written back from column 0 over 61 columns
+  79467.4 row 4 written back from column 0 over 61 columns
+  79467.4 row 5 written back from column 0 over 61 columns
+  79467.4 row 6 written back from column 0 over 61 columns
+  79467.4 22cdeb rows 1 to 23 placed settled at screen row 7
+  80472.6 row 27 written back from column 0 over 61 columns
+  80472.6 row 28 written back from column 0 over 61 columns
+  80472.6 row 29 written back from column 0 over 61 columns
+  80472.6 22cdeb rows 1 to 23 placed settled at screen row 4
+  81477.8 row 24 written back from column 0 over 61 columns
+  81477.8 row 25 written back from column 0 over 61 columns
+  81477.8 row 26 written back from column 0 over 61 columns
+  81477.8 22cdeb rows 1 to 23 placed settled at screen row 1
+  81503.0 row 1 written back from column 0 over 61 columns
+  81503.0 row 2 written back from column 0 over 61 columns
+  81503.0 row 3 written back from column 0 over 61 columns
+  81503.0 row 4 written back from column 0 over 61 columns
+  81503.0 row 5 written back from column 0 over 61 columns
+  81503.0 row 6 written back from column 0 over 61 columns
+  81503.0 22cdeb rows 1 to 23 placed settled at screen row 7
+  83518.2 row 27 written back from column 0 over 61 columns
+  83518.2 row 28 written back from column 0 over 61 columns
+  83518.2 row 29 written back from column 0 over 61 columns
+  83518.2 22cdeb rows 1 to 23 placed settled at screen row 4
+  84524.5 row 4 written back from column 0 over 61 columns
+  84524.5 row 5 written back from column 0 over 61 columns
+  84524.5 row 6 written back from column 0 over 61 columns
+  84524.5 22cdeb rows 1 to 23 placed settled at screen row 7
+  84549.7 row 24 written back from column 0 over 61 columns
+  84549.7 row 25 written back from column 0 over 61 columns
+  84549.7 row 26 written back from column 0 over 61 columns
+  84549.7 row 27 written back from column 0 over 61 columns
+  84549.7 row 28 written back from column 0 over 61 columns
+  84549.7 row 29 written back from column 0 over 61 columns
+  84549.7 22cdeb rows 1 to 23 placed settled at screen row 1
+  85555.1 row 1 written back from column 0 over 61 columns
+  85555.1 row 2 written back from column 0 over 61 columns
+  85555.1 row 3 written back from column 0 over 61 columns
+  85555.1 22cdeb rows 1 to 23 placed settled at screen row 4
+  86566.2 row 4 written back from column 0 over 61 columns
+  86566.2 row 5 written back from column 0 over 61 columns
+  86566.2 row 6 written back from column 0 over 61 columns
+  86566.2 22cdeb rows 1 to 23 placed settled at screen row 7
+  86592.7 row 24 written back from column 0 over 61 columns
+  86592.7 row 25 written back from column 0 over 61 columns
+  86592.7 row 26 written back from column 0 over 61 columns
+  86592.7 row 27 written back from column 0 over 61 columns
+  86592.7 row 28 written back from column 0 over 61 columns
+  86592.7 row 29 written back from column 0 over 61 columns
+  86592.7 22cdeb rows 1 to 23 placed settled at screen row 1
+  87599.2 row 1 written back from column 0 over 61 columns
+  87599.2 row 2 written back from column 0 over 61 columns
+  87599.2 row 3 written back from column 0 over 61 columns
+  87599.2 22cdeb rows 1 to 23 placed settled at screen row 4
+  88605.9 row 4 written back from column 0 over 61 columns
+  88605.9 row 5 written back from column 0 over 61 columns
+  88605.9 row 6 written back from column 0 over 61 columns
+  88605.9 22cdeb rows 1 to 23 placed settled at screen row 7
+  88632.0 row 24 written back from column 0 over 61 columns
+  88632.0 row 25 written back from column 0 over 61 columns
+  88632.0 row 26 written back from column 0 over 61 columns
+  88632.0 row 27 written back from column 0 over 61 columns
+  88632.0 row 28 written back from column 0 over 61 columns
+  88632.0 row 29 written back from column 0 over 61 columns
+  88632.0 22cdeb rows 1 to 23 placed settled at screen row 1
+  89637.0 row 1 written back from column 0 over 61 columns
+  89637.0 row 2 written back from column 0 over 61 columns
+  89637.0 row 3 written back from column 0 over 61 columns
+  89637.0 22cdeb rows 1 to 23 placed settled at screen row 4
+  90642.4 row 4 written back from column 0 over 61 columns
+  90642.4 row 5 written back from column 0 over 61 columns
+  90642.4 row 6 written back from column 0 over 61 columns
+  90642.4 22cdeb rows 1 to 23 placed settled at screen row 7
+  90664.1 row 24 written back from column 0 over 61 columns
+  90664.1 row 25 written back from column 0 over 61 columns
+  90664.1 row 26 written back from column 0 over 61 columns
+  90664.1 row 27 written back from column 0 over 61 columns
+  90664.1 row 28 written back from column 0 over 61 columns
+  90664.1 row 29 written back from column 0 over 61 columns
+  90664.1 22cdeb rows 1 to 23 placed settled at screen row 1
+  91668.2 row 1 written back from column 0 over 61 columns
+  91668.2 row 2 written back from column 0 over 61 columns
+  91668.2 row 3 written back from column 0 over 61 columns
+  91668.2 22cdeb rows 1 to 23 placed settled at screen row 4
+  92674.5 row 4 written back from column 0 over 61 columns
+  92674.5 row 5 written back from column 0 over 61 columns
+  92674.5 row 6 written back from column 0 over 61 columns
+  92674.5 22cdeb rows 1 to 23 placed settled at screen row 7
+  92700.5 row 24 written back from column 0 over 61 columns
+  92700.5 row 25 written back from column 0 over 61 columns
+  92700.5 row 26 written back from column 0 over 61 columns
+  92700.5 row 27 written back from column 0 over 61 columns
+  92700.5 row 28 written back from column 0 over 61 columns
+  92700.5 row 29 written back from column 0 over 61 columns
+  92700.5 22cdeb rows 1 to 23 placed settled at screen row 1
+  93705.3 row 1 written back from column 0 over 61 columns
+  93705.3 row 2 written back from column 0 over 61 columns
+  93705.3 row 3 written back from column 0 over 61 columns
+  93705.3 22cdeb rows 1 to 23 placed settled at screen row 4
+  94713.2 row 4 written back from column 0 over 61 columns
+  94713.2 row 5 written back from column 0 over 61 columns
+  94713.2 row 6 written back from column 0 over 61 columns
+  94713.2 22cdeb rows 1 to 23 placed settled at screen row 7
+  94738.6 row 24 written back from column 0 over 61 columns
+  94738.6 row 25 written back from column 0 over 61 columns
+  94738.6 row 26 written back from column 0 over 61 columns
+  94738.6 row 27 written back from column 0 over 61 columns
+  94738.6 row 28 written back from column 0 over 61 columns
+  94738.6 row 29 written back from column 0 over 61 columns
+  94738.6 22cdeb rows 1 to 23 placed settled at screen row 1
+  95742.9 row 1 written back from column 0 over 61 columns
+  95742.9 row 2 written back from column 0 over 61 columns
+  95742.9 row 3 written back from column 0 over 61 columns
+  95742.9 22cdeb rows 1 to 23 placed settled at screen row 4
+  96752.1 row 4 written back from column 0 over 61 columns
+  96752.1 row 5 written back from column 0 over 61 columns
+  96752.1 row 6 written back from column 0 over 61 columns
+  96752.1 22cdeb rows 1 to 23 placed settled at screen row 7
+  96777.5 row 24 written back from column 0 over 61 columns
+  96777.5 row 25 written back from column 0 over 61 columns
+  96777.5 row 26 written back from column 0 over 61 columns
+  96777.5 row 27 written back from column 0 over 61 columns
+  96777.5 row 28 written back from column 0 over 61 columns
+  96777.5 row 29 written back from column 0 over 61 columns
+  96777.5 22cdeb rows 1 to 23 placed settled at screen row 1
+  97786.8 row 1 written back from column 0 over 61 columns
+  97786.8 row 2 written back from column 0 over 61 columns
+  97786.8 row 3 written back from column 0 over 61 columns
+  97786.8 22cdeb rows 1 to 23 placed settled at screen row 4
+  98792.2 row 4 written back from column 0 over 61 columns
+  98792.2 row 5 written back from column 0 over 61 columns
+  98792.2 row 6 written back from column 0 over 61 columns
+  98792.2 22cdeb rows 1 to 23 placed settled at screen row 7
+  98814.0 row 24 written back from column 0 over 61 columns
+  98814.0 row 25 written back from column 0 over 61 columns
+  98814.0 row 26 written back from column 0 over 61 columns
+  98814.0 row 27 written back from column 0 over 61 columns
+  98814.0 row 28 written back from column 0 over 61 columns
+  98814.0 row 29 written back from column 0 over 61 columns
+  98814.0 22cdeb rows 1 to 23 placed settled at screen row 1
+  99821.8 row 1 written back from column 0 over 61 columns
+  99821.8 row 2 written back from column 0 over 61 columns
+  99821.8 row 3 written back from column 0 over 61 columns
+  99821.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 100826.6 row 4 written back from column 0 over 61 columns
+ 100826.6 row 5 written back from column 0 over 61 columns
+ 100826.6 row 6 written back from column 0 over 61 columns
+ 100826.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 100851.8 row 24 written back from column 0 over 61 columns
+ 100851.8 row 25 written back from column 0 over 61 columns
+ 100851.8 row 26 written back from column 0 over 61 columns
+ 100851.8 row 27 written back from column 0 over 61 columns
+ 100851.8 row 28 written back from column 0 over 61 columns
+ 100851.8 row 29 written back from column 0 over 61 columns
+ 100851.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 101856.6 row 1 written back from column 0 over 61 columns
+ 101856.6 row 2 written back from column 0 over 61 columns
+ 101856.6 row 3 written back from column 0 over 61 columns
+ 101856.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 102862.7 row 4 written back from column 0 over 61 columns
+ 102862.7 row 5 written back from column 0 over 61 columns
+ 102862.7 row 6 written back from column 0 over 61 columns
+ 102862.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 102887.9 row 24 written back from column 0 over 61 columns
+ 102887.9 row 25 written back from column 0 over 61 columns
+ 102887.9 row 26 written back from column 0 over 61 columns
+ 102887.9 row 27 written back from column 0 over 61 columns
+ 102887.9 row 28 written back from column 0 over 61 columns
+ 102887.9 row 29 written back from column 0 over 61 columns
+ 102887.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 103892.0 row 1 written back from column 0 over 61 columns
+ 103892.0 row 2 written back from column 0 over 61 columns
+ 103892.0 row 3 written back from column 0 over 61 columns
+ 103892.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 104895.4 row 4 written back from column 0 over 61 columns
+ 104895.4 row 5 written back from column 0 over 61 columns
+ 104895.4 row 6 written back from column 0 over 61 columns
+ 104895.4 22cdeb rows 1 to 23 placed settled at screen row 7
+ 104920.5 row 24 written back from column 0 over 61 columns
+ 104920.5 row 25 written back from column 0 over 61 columns
+ 104920.5 row 26 written back from column 0 over 61 columns
+ 104920.5 row 27 written back from column 0 over 61 columns
+ 104920.5 row 28 written back from column 0 over 61 columns
+ 104920.5 row 29 written back from column 0 over 61 columns
+ 104920.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 105925.9 row 1 written back from column 0 over 61 columns
+ 105925.9 row 2 written back from column 0 over 61 columns
+ 105925.9 row 3 written back from column 0 over 61 columns
+ 105925.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 106928.1 row 4 written back from column 0 over 61 columns
+ 106928.1 row 5 written back from column 0 over 61 columns
+ 106928.1 row 6 written back from column 0 over 61 columns
+ 106928.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 106952.5 row 24 written back from column 0 over 61 columns
+ 106952.5 row 25 written back from column 0 over 61 columns
+ 106952.5 row 26 written back from column 0 over 61 columns
+ 106952.5 row 27 written back from column 0 over 61 columns
+ 106952.5 row 28 written back from column 0 over 61 columns
+ 106952.5 row 29 written back from column 0 over 61 columns
+ 106952.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 107959.0 row 1 written back from column 0 over 61 columns
+ 107959.0 row 2 written back from column 0 over 61 columns
+ 107959.0 row 3 written back from column 0 over 61 columns
+ 107959.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 108964.0 row 4 written back from column 0 over 61 columns
+ 108964.0 row 5 written back from column 0 over 61 columns
+ 108964.0 row 6 written back from column 0 over 61 columns
+ 108964.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 108989.1 row 24 written back from column 0 over 61 columns
+ 108989.1 row 25 written back from column 0 over 61 columns
+ 108989.1 row 26 written back from column 0 over 61 columns
+ 108989.1 row 27 written back from column 0 over 61 columns
+ 108989.1 row 28 written back from column 0 over 61 columns
+ 108989.1 row 29 written back from column 0 over 61 columns
+ 108989.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 109993.5 row 1 written back from column 0 over 61 columns
+ 109993.5 row 2 written back from column 0 over 61 columns
+ 109993.5 row 3 written back from column 0 over 61 columns
+ 109993.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 110998.8 row 4 written back from column 0 over 61 columns
+ 110998.8 row 5 written back from column 0 over 61 columns
+ 110998.8 row 6 written back from column 0 over 61 columns
+ 110998.8 22cdeb rows 1 to 23 placed settled at screen row 7
+ 111024.0 row 24 written back from column 0 over 61 columns
+ 111024.0 row 25 written back from column 0 over 61 columns
+ 111024.0 row 26 written back from column 0 over 61 columns
+ 111024.0 row 27 written back from column 0 over 61 columns
+ 111024.0 row 28 written back from column 0 over 61 columns
+ 111024.0 row 29 written back from column 0 over 61 columns
+ 111024.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 112031.1 row 1 written back from column 0 over 61 columns
+ 112031.1 row 2 written back from column 0 over 61 columns
+ 112031.1 row 3 written back from column 0 over 61 columns
+ 112031.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 113036.2 row 4 written back from column 0 over 61 columns
+ 113036.2 row 5 written back from column 0 over 61 columns
+ 113036.2 row 6 written back from column 0 over 61 columns
+ 113036.2 22cdeb rows 1 to 23 placed settled at screen row 7
+ 113060.6 row 24 written back from column 0 over 61 columns
+ 113060.6 row 25 written back from column 0 over 61 columns
+ 113060.6 row 26 written back from column 0 over 61 columns
+ 113060.6 row 27 written back from column 0 over 61 columns
+ 113060.6 row 28 written back from column 0 over 61 columns
+ 113060.6 row 29 written back from column 0 over 61 columns
+ 113060.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 114065.8 row 1 written back from column 0 over 61 columns
+ 114065.8 row 2 written back from column 0 over 61 columns
+ 114065.8 row 3 written back from column 0 over 61 columns
+ 114065.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 115072.3 row 4 written back from column 0 over 61 columns
+ 115072.3 row 5 written back from column 0 over 61 columns
+ 115072.3 row 6 written back from column 0 over 61 columns
+ 115072.3 22cdeb rows 1 to 23 placed settled at screen row 7
+ 115092.8 row 24 written back from column 0 over 61 columns
+ 115092.8 row 25 written back from column 0 over 61 columns
+ 115092.8 row 26 written back from column 0 over 61 columns
+ 115092.8 row 27 written back from column 0 over 61 columns
+ 115092.8 row 28 written back from column 0 over 61 columns
+ 115092.8 row 29 written back from column 0 over 61 columns
+ 115092.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 116098.5 row 1 written back from column 0 over 61 columns
+ 116098.5 row 2 written back from column 0 over 61 columns
+ 116098.5 row 3 written back from column 0 over 61 columns
+ 116098.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 117103.6 row 4 written back from column 0 over 61 columns
+ 117103.6 row 5 written back from column 0 over 61 columns
+ 117103.6 row 6 written back from column 0 over 61 columns
+ 117103.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 117130.2 row 24 written back from column 0 over 61 columns
+ 117130.2 row 25 written back from column 0 over 61 columns
+ 117130.2 row 26 written back from column 0 over 61 columns
+ 117130.2 row 27 written back from column 0 over 61 columns
+ 117130.2 row 28 written back from column 0 over 61 columns
+ 117130.2 row 29 written back from column 0 over 61 columns
+ 117130.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 118135.3 row 1 written back from column 0 over 61 columns
+ 118135.3 row 2 written back from column 0 over 61 columns
+ 118135.3 row 3 written back from column 0 over 61 columns
+ 118135.3 22cdeb rows 1 to 23 placed settled at screen row 4
+ 119135.6 row 4 written back from column 0 over 61 columns
+ 119135.6 row 5 written back from column 0 over 61 columns
+ 119135.6 row 6 written back from column 0 over 61 columns
+ 119135.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 119160.9 row 24 written back from column 0 over 61 columns
+ 119160.9 row 25 written back from column 0 over 61 columns
+ 119160.9 row 26 written back from column 0 over 61 columns
+ 119160.9 row 27 written back from column 0 over 61 columns
+ 119160.9 row 28 written back from column 0 over 61 columns
+ 119160.9 row 29 written back from column 0 over 61 columns
+ 119160.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 120166.1 row 1 written back from column 0 over 61 columns
+ 120166.1 row 2 written back from column 0 over 61 columns
+ 120166.1 row 3 written back from column 0 over 61 columns
+ 120166.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 121169.5 row 4 written back from column 0 over 61 columns
+ 121169.5 row 5 written back from column 0 over 61 columns
+ 121169.5 row 6 written back from column 0 over 61 columns
+ 121169.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 121194.6 row 24 written back from column 0 over 61 columns
+ 121194.6 row 25 written back from column 0 over 61 columns
+ 121194.6 row 26 written back from column 0 over 61 columns
+ 121194.6 row 27 written back from column 0 over 61 columns
+ 121194.6 row 28 written back from column 0 over 61 columns
+ 121194.6 row 29 written back from column 0 over 61 columns
+ 121194.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 122200.8 row 1 written back from column 0 over 61 columns
+ 122200.8 row 2 written back from column 0 over 61 columns
+ 122200.8 row 3 written back from column 0 over 61 columns
+ 122200.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 123207.0 row 4 written back from column 0 over 61 columns
+ 123207.0 row 5 written back from column 0 over 61 columns
+ 123207.0 row 6 written back from column 0 over 61 columns
+ 123207.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 123232.6 row 24 written back from column 0 over 61 columns
+ 123232.6 row 25 written back from column 0 over 61 columns
+ 123232.6 row 26 written back from column 0 over 61 columns
+ 123232.6 row 27 written back from column 0 over 61 columns
+ 123232.6 row 28 written back from column 0 over 61 columns
+ 123232.6 row 29 written back from column 0 over 61 columns
+ 123232.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 125240.7 row 1 written back from column 0 over 61 columns
+ 125240.7 row 2 written back from column 0 over 61 columns
+ 125240.7 row 3 written back from column 0 over 61 columns
+ 125240.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 126241.1 row 4 written back from column 0 over 61 columns
+ 126241.1 row 5 written back from column 0 over 61 columns
+ 126241.1 row 6 written back from column 0 over 61 columns
+ 126241.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 126267.6 row 24 written back from column 0 over 61 columns
+ 126267.6 row 25 written back from column 0 over 61 columns
+ 126267.6 row 26 written back from column 0 over 61 columns
+ 126267.6 row 27 written back from column 0 over 61 columns
+ 126267.6 row 28 written back from column 0 over 61 columns
+ 126267.6 row 29 written back from column 0 over 61 columns
+ 126267.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 127272.8 row 1 written back from column 0 over 61 columns
+ 127272.8 row 2 written back from column 0 over 61 columns
+ 127272.8 row 3 written back from column 0 over 61 columns
+ 127272.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 128280.4 row 4 written back from column 0 over 61 columns
+ 128280.4 row 5 written back from column 0 over 61 columns
+ 128280.4 row 6 written back from column 0 over 61 columns
+ 128280.4 22cdeb rows 1 to 23 placed settled at screen row 7
+ 128306.1 row 24 written back from column 0 over 61 columns
+ 128306.1 row 25 written back from column 0 over 61 columns
+ 128306.1 row 26 written back from column 0 over 61 columns
+ 128306.1 row 27 written back from column 0 over 61 columns
+ 128306.1 row 28 written back from column 0 over 61 columns
+ 128306.1 row 29 written back from column 0 over 61 columns
+ 128306.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 129311.2 row 1 written back from column 0 over 61 columns
+ 129311.2 row 2 written back from column 0 over 61 columns
+ 129311.2 row 3 written back from column 0 over 61 columns
+ 129311.2 22cdeb rows 1 to 23 placed settled at screen row 4
+ 130314.3 row 4 written back from column 0 over 61 columns
+ 130314.3 row 5 written back from column 0 over 61 columns
+ 130314.3 row 6 written back from column 0 over 61 columns
+ 130314.3 22cdeb rows 1 to 23 placed settled at screen row 7
+ 130339.5 row 24 written back from column 0 over 61 columns
+ 130339.5 row 25 written back from column 0 over 61 columns
+ 130339.5 row 26 written back from column 0 over 61 columns
+ 130339.5 row 27 written back from column 0 over 61 columns
+ 130339.5 row 28 written back from column 0 over 61 columns
+ 130339.5 row 29 written back from column 0 over 61 columns
+ 130339.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 131340.3 row 1 written back from column 0 over 61 columns
+ 131340.3 row 2 written back from column 0 over 61 columns
+ 131340.3 row 3 written back from column 0 over 61 columns
+ 131340.3 22cdeb rows 1 to 23 placed settled at screen row 4
+ 132345.8 row 4 written back from column 0 over 61 columns
+ 132345.8 row 5 written back from column 0 over 61 columns
+ 132345.8 row 6 written back from column 0 over 61 columns
+ 132345.8 22cdeb rows 1 to 23 placed settled at screen row 7
+ 132371.0 row 24 written back from column 0 over 61 columns
+ 132371.0 row 25 written back from column 0 over 61 columns
+ 132371.0 row 26 written back from column 0 over 61 columns
+ 132371.0 row 27 written back from column 0 over 61 columns
+ 132371.0 row 28 written back from column 0 over 61 columns
+ 132371.0 row 29 written back from column 0 over 61 columns
+ 132371.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 133376.1 row 1 written back from column 0 over 61 columns
+ 133376.1 row 2 written back from column 0 over 61 columns
+ 133376.1 row 3 written back from column 0 over 61 columns
+ 133376.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 134377.3 row 4 written back from column 0 over 61 columns
+ 134377.3 row 5 written back from column 0 over 61 columns
+ 134377.3 row 6 written back from column 0 over 61 columns
+ 134377.3 22cdeb rows 1 to 23 placed settled at screen row 7
+ 134402.1 row 24 written back from column 0 over 61 columns
+ 134402.1 row 25 written back from column 0 over 61 columns
+ 134402.1 row 26 written back from column 0 over 61 columns
+ 134402.1 row 27 written back from column 0 over 61 columns
+ 134402.1 row 28 written back from column 0 over 61 columns
+ 134402.1 row 29 written back from column 0 over 61 columns
+ 134402.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 135402.3 row 1 written back from column 0 over 61 columns
+ 135402.3 row 2 written back from column 0 over 61 columns
+ 135402.3 row 3 written back from column 0 over 61 columns
+ 135402.3 22cdeb rows 1 to 23 placed settled at screen row 4
+ 136407.7 row 4 written back from column 0 over 61 columns
+ 136407.7 row 5 written back from column 0 over 61 columns
+ 136407.7 row 6 written back from column 0 over 61 columns
+ 136407.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 136432.1 row 24 written back from column 0 over 61 columns
+ 136432.1 row 25 written back from column 0 over 61 columns
+ 136432.1 row 26 written back from column 0 over 61 columns
+ 136432.1 row 27 written back from column 0 over 61 columns
+ 136432.1 row 28 written back from column 0 over 61 columns
+ 136432.1 row 29 written back from column 0 over 61 columns
+ 136432.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 137437.2 row 1 written back from column 0 over 61 columns
+ 137437.2 row 2 written back from column 0 over 61 columns
+ 137437.2 row 3 written back from column 0 over 61 columns
+ 137437.2 22cdeb rows 1 to 23 placed settled at screen row 4
+ 138444.1 row 4 written back from column 0 over 61 columns
+ 138444.1 row 5 written back from column 0 over 61 columns
+ 138444.1 row 6 written back from column 0 over 61 columns
+ 138444.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 138469.3 row 24 written back from column 0 over 61 columns
+ 138469.3 row 25 written back from column 0 over 61 columns
+ 138469.3 row 26 written back from column 0 over 61 columns
+ 138469.3 row 27 written back from column 0 over 61 columns
+ 138469.3 row 28 written back from column 0 over 61 columns
+ 138469.3 row 29 written back from column 0 over 61 columns
+ 138469.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 139474.9 row 1 written back from column 0 over 61 columns
+ 139474.9 row 2 written back from column 0 over 61 columns
+ 139474.9 row 3 written back from column 0 over 61 columns
+ 139474.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 140480.0 row 4 written back from column 0 over 61 columns
+ 140480.0 row 5 written back from column 0 over 61 columns
+ 140480.0 row 6 written back from column 0 over 61 columns
+ 140480.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 140505.1 row 24 written back from column 0 over 61 columns
+ 140505.1 row 25 written back from column 0 over 61 columns
+ 140505.1 row 26 written back from column 0 over 61 columns
+ 140505.1 row 27 written back from column 0 over 61 columns
+ 140505.1 row 28 written back from column 0 over 61 columns
+ 140505.1 row 29 written back from column 0 over 61 columns
+ 140505.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 141510.5 row 1 written back from column 0 over 61 columns
+ 141510.5 row 2 written back from column 0 over 61 columns
+ 141510.5 row 3 written back from column 0 over 61 columns
+ 141510.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 142511.6 row 4 written back from column 0 over 61 columns
+ 142511.6 row 5 written back from column 0 over 61 columns
+ 142511.6 row 6 written back from column 0 over 61 columns
+ 142511.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 142537.0 row 24 written back from column 0 over 61 columns
+ 142537.0 row 25 written back from column 0 over 61 columns
+ 142537.0 row 26 written back from column 0 over 61 columns
+ 142537.0 row 27 written back from column 0 over 61 columns
+ 142537.0 row 28 written back from column 0 over 61 columns
+ 142537.0 row 29 written back from column 0 over 61 columns
+ 142537.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 143542.1 row 1 written back from column 0 over 61 columns
+ 143542.1 row 2 written back from column 0 over 61 columns
+ 143542.1 row 3 written back from column 0 over 61 columns
+ 143542.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 144546.6 row 4 written back from column 0 over 61 columns
+ 144546.6 row 5 written back from column 0 over 61 columns
+ 144546.6 row 6 written back from column 0 over 61 columns
+ 144546.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 144571.7 row 24 written back from column 0 over 61 columns
+ 144571.7 row 25 written back from column 0 over 61 columns
+ 144571.7 row 26 written back from column 0 over 61 columns
+ 144571.7 row 27 written back from column 0 over 61 columns
+ 144571.7 row 28 written back from column 0 over 61 columns
+ 144571.7 row 29 written back from column 0 over 61 columns
+ 144571.7 22cdeb rows 1 to 23 placed settled at screen row 1
+ 145578.7 row 1 written back from column 0 over 61 columns
+ 145578.7 row 2 written back from column 0 over 61 columns
+ 145578.7 row 3 written back from column 0 over 61 columns
+ 145578.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 146584.2 row 4 written back from column 0 over 61 columns
+ 146584.2 row 5 written back from column 0 over 61 columns
+ 146584.2 row 6 written back from column 0 over 61 columns
+ 146584.2 22cdeb rows 1 to 23 placed settled at screen row 7
+ 146609.6 row 24 written back from column 0 over 61 columns
+ 146609.6 row 25 written back from column 0 over 61 columns
+ 146609.6 row 26 written back from column 0 over 61 columns
+ 146609.6 row 27 written back from column 0 over 61 columns
+ 146609.6 row 28 written back from column 0 over 61 columns
+ 146609.6 row 29 written back from column 0 over 61 columns
+ 146609.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 147614.8 row 1 written back from column 0 over 61 columns
+ 147614.8 row 2 written back from column 0 over 61 columns
+ 147614.8 row 3 written back from column 0 over 61 columns
+ 147614.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 148616.4 row 4 written back from column 0 over 61 columns
+ 148616.4 row 5 written back from column 0 over 61 columns
+ 148616.4 row 6 written back from column 0 over 61 columns
+ 148616.4 22cdeb rows 1 to 23 placed settled at screen row 7
+ 148638.8 row 24 written back from column 0 over 61 columns
+ 148638.8 row 25 written back from column 0 over 61 columns
+ 148638.8 row 26 written back from column 0 over 61 columns
+ 148638.8 row 27 written back from column 0 over 61 columns
+ 148638.8 row 28 written back from column 0 over 61 columns
+ 148638.8 row 29 written back from column 0 over 61 columns
+ 148638.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 149646.2 row 1 written back from column 0 over 61 columns
+ 149646.2 row 2 written back from column 0 over 61 columns
+ 149646.2 row 3 written back from column 0 over 61 columns
+ 149646.2 22cdeb rows 1 to 23 placed settled at screen row 4
+ 150651.2 row 4 written back from column 0 over 61 columns
+ 150651.2 row 5 written back from column 0 over 61 columns
+ 150651.2 row 6 written back from column 0 over 61 columns
+ 150651.2 22cdeb rows 1 to 23 placed settled at screen row 7
+ 150676.5 row 24 written back from column 0 over 61 columns
+ 150676.5 row 25 written back from column 0 over 61 columns
+ 150676.5 row 26 written back from column 0 over 61 columns
+ 150676.5 row 27 written back from column 0 over 61 columns
+ 150676.5 row 28 written back from column 0 over 61 columns
+ 150676.5 row 29 written back from column 0 over 61 columns
+ 150676.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 151678.4 row 1 written back from column 0 over 61 columns
+ 151678.4 row 2 written back from column 0 over 61 columns
+ 151678.4 row 3 written back from column 0 over 61 columns
+ 151678.4 22cdeb rows 1 to 23 placed settled at screen row 4
+ 152684.0 row 4 written back from column 0 over 61 columns
+ 152684.0 row 5 written back from column 0 over 61 columns
+ 152684.0 row 6 written back from column 0 over 61 columns
+ 152684.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 152704.5 row 24 written back from column 0 over 61 columns
+ 152704.5 row 25 written back from column 0 over 61 columns
+ 152704.5 row 26 written back from column 0 over 61 columns
+ 152704.5 row 27 written back from column 0 over 61 columns
+ 152704.5 row 28 written back from column 0 over 61 columns
+ 152704.5 row 29 written back from column 0 over 61 columns
+ 152704.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 153710.9 row 1 written back from column 0 over 61 columns
+ 153710.9 row 2 written back from column 0 over 61 columns
+ 153710.9 row 3 written back from column 0 over 61 columns
+ 153710.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 154716.0 row 4 written back from column 0 over 61 columns
+ 154716.0 row 5 written back from column 0 over 61 columns
+ 154716.0 row 6 written back from column 0 over 61 columns
+ 154716.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 154741.0 row 24 written back from column 0 over 61 columns
+ 154741.0 row 25 written back from column 0 over 61 columns
+ 154741.0 row 26 written back from column 0 over 61 columns
+ 154741.0 row 27 written back from column 0 over 61 columns
+ 154741.0 row 28 written back from column 0 over 61 columns
+ 154741.0 row 29 written back from column 0 over 61 columns
+ 154741.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 155746.1 row 1 written back from column 0 over 61 columns
+ 155746.1 row 2 written back from column 0 over 61 columns
+ 155746.1 row 3 written back from column 0 over 61 columns
+ 155746.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 156751.7 row 4 written back from column 0 over 61 columns
+ 156751.7 row 5 written back from column 0 over 61 columns
+ 156751.7 row 6 written back from column 0 over 61 columns
+ 156751.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 156772.0 row 24 written back from column 0 over 61 columns
+ 156772.0 row 25 written back from column 0 over 61 columns
+ 156772.0 row 26 written back from column 0 over 61 columns
+ 156772.0 row 27 written back from column 0 over 61 columns
+ 156772.0 row 28 written back from column 0 over 61 columns
+ 156772.0 row 29 written back from column 0 over 61 columns
+ 156772.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 157777.2 row 1 written back from column 0 over 61 columns
+ 157777.2 row 2 written back from column 0 over 61 columns
+ 157777.2 row 3 written back from column 0 over 61 columns
+ 157777.2 22cdeb rows 1 to 23 placed settled at screen row 4
+ 158778.4 row 4 written back from column 0 over 61 columns
+ 158778.4 row 5 written back from column 0 over 61 columns
+ 158778.4 row 6 written back from column 0 over 61 columns
+ 158778.4 22cdeb rows 1 to 23 placed settled at screen row 7
+ 158803.6 row 24 written back from column 0 over 61 columns
+ 158803.6 row 25 written back from column 0 over 61 columns
+ 158803.6 row 26 written back from column 0 over 61 columns
+ 158803.6 row 27 written back from column 0 over 61 columns
+ 158803.6 row 28 written back from column 0 over 61 columns
+ 158803.6 row 29 written back from column 0 over 61 columns
+ 158803.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 159808.7 row 1 written back from column 0 over 61 columns
+ 159808.7 row 2 written back from column 0 over 61 columns
+ 159808.7 row 3 written back from column 0 over 61 columns
+ 159808.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 160813.7 row 4 written back from column 0 over 61 columns
+ 160813.7 row 5 written back from column 0 over 61 columns
+ 160813.7 row 6 written back from column 0 over 61 columns
+ 160813.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 160838.9 row 24 written back from column 0 over 61 columns
+ 160838.9 row 25 written back from column 0 over 61 columns
+ 160838.9 row 26 written back from column 0 over 61 columns
+ 160838.9 row 27 written back from column 0 over 61 columns
+ 160838.9 row 28 written back from column 0 over 61 columns
+ 160838.9 row 29 written back from column 0 over 61 columns
+ 160838.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 161844.1 row 1 written back from column 0 over 61 columns
+ 161844.1 row 2 written back from column 0 over 61 columns
+ 161844.1 row 3 written back from column 0 over 61 columns
+ 161844.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 162849.5 row 4 written back from column 0 over 61 columns
+ 162849.5 row 5 written back from column 0 over 61 columns
+ 162849.5 row 6 written back from column 0 over 61 columns
+ 162849.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 162874.6 row 24 written back from column 0 over 61 columns
+ 162874.6 row 25 written back from column 0 over 61 columns
+ 162874.6 row 26 written back from column 0 over 61 columns
+ 162874.6 row 27 written back from column 0 over 61 columns
+ 162874.6 row 28 written back from column 0 over 61 columns
+ 162874.6 row 29 written back from column 0 over 61 columns
+ 162874.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 163882.6 row 1 written back from column 0 over 61 columns
+ 163882.6 row 2 written back from column 0 over 61 columns
+ 163882.6 row 3 written back from column 0 over 61 columns
+ 163882.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 164887.7 row 4 written back from column 0 over 61 columns
+ 164887.7 row 5 written back from column 0 over 61 columns
+ 164887.7 row 6 written back from column 0 over 61 columns
+ 164887.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 164914.1 row 24 written back from column 0 over 61 columns
+ 164914.1 row 25 written back from column 0 over 61 columns
+ 164914.1 row 26 written back from column 0 over 61 columns
+ 164914.1 row 27 written back from column 0 over 61 columns
+ 164914.1 row 28 written back from column 0 over 61 columns
+ 164914.1 row 29 written back from column 0 over 61 columns
+ 164914.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 166924.3 row 1 written back from column 0 over 61 columns
+ 166924.3 row 2 written back from column 0 over 61 columns
+ 166924.3 row 3 written back from column 0 over 61 columns
+ 166924.3 22cdeb rows 1 to 23 placed settled at screen row 4
+ 167929.3 row 4 written back from column 0 over 61 columns
+ 167929.3 row 5 written back from column 0 over 61 columns
+ 167929.3 row 6 written back from column 0 over 61 columns
+ 167929.3 22cdeb rows 1 to 23 placed settled at screen row 7
+ 167953.8 row 24 written back from column 0 over 61 columns
+ 167953.8 row 25 written back from column 0 over 61 columns
+ 167953.8 row 26 written back from column 0 over 61 columns
+ 167953.8 row 27 written back from column 0 over 61 columns
+ 167953.8 row 28 written back from column 0 over 61 columns
+ 167953.8 row 29 written back from column 0 over 61 columns
+ 167953.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 168958.9 row 1 written back from column 0 over 61 columns
+ 168958.9 row 2 written back from column 0 over 61 columns
+ 168958.9 row 3 written back from column 0 over 61 columns
+ 168958.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 169964.4 row 4 written back from column 0 over 61 columns
+ 169964.4 row 5 written back from column 0 over 61 columns
+ 169964.4 row 6 written back from column 0 over 61 columns
+ 169964.4 22cdeb rows 1 to 23 placed settled at screen row 7
+ 169989.2 row 24 written back from column 0 over 61 columns
+ 169989.2 row 25 written back from column 0 over 61 columns
+ 169989.2 row 26 written back from column 0 over 61 columns
+ 169989.2 row 27 written back from column 0 over 61 columns
+ 169989.2 row 28 written back from column 0 over 61 columns
+ 169989.2 row 29 written back from column 0 over 61 columns
+ 169989.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 170995.1 row 1 written back from column 0 over 61 columns
+ 170995.1 row 2 written back from column 0 over 61 columns
+ 170995.1 row 3 written back from column 0 over 61 columns
+ 170995.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 172000.1 row 4 written back from column 0 over 61 columns
+ 172000.1 row 5 written back from column 0 over 61 columns
+ 172000.1 row 6 written back from column 0 over 61 columns
+ 172000.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 172025.5 row 24 written back from column 0 over 61 columns
+ 172025.5 row 25 written back from column 0 over 61 columns
+ 172025.5 row 26 written back from column 0 over 61 columns
+ 172025.5 row 27 written back from column 0 over 61 columns
+ 172025.5 row 28 written back from column 0 over 61 columns
+ 172025.5 row 29 written back from column 0 over 61 columns
+ 172025.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 173032.5 row 1 written back from column 0 over 61 columns
+ 173032.5 row 2 written back from column 0 over 61 columns
+ 173032.5 row 3 written back from column 0 over 61 columns
+ 173032.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 174035.6 row 4 written back from column 0 over 61 columns
+ 174035.6 row 5 written back from column 0 over 61 columns
+ 174035.6 row 6 written back from column 0 over 61 columns
+ 174035.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 174061.4 row 24 written back from column 0 over 61 columns
+ 174061.4 row 25 written back from column 0 over 61 columns
+ 174061.4 row 26 written back from column 0 over 61 columns
+ 174061.4 row 27 written back from column 0 over 61 columns
+ 174061.4 row 28 written back from column 0 over 61 columns
+ 174061.4 row 29 written back from column 0 over 61 columns
+ 174061.4 22cdeb rows 1 to 23 placed settled at screen row 1
+ 175066.6 row 1 written back from column 0 over 61 columns
+ 175066.6 row 2 written back from column 0 over 61 columns
+ 175066.6 row 3 written back from column 0 over 61 columns
+ 175066.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 176069.7 row 4 written back from column 0 over 61 columns
+ 176069.7 row 5 written back from column 0 over 61 columns
+ 176069.7 row 6 written back from column 0 over 61 columns
+ 176069.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 176095.9 row 24 written back from column 0 over 61 columns
+ 176095.9 row 25 written back from column 0 over 61 columns
+ 176095.9 row 26 written back from column 0 over 61 columns
+ 176095.9 row 27 written back from column 0 over 61 columns
+ 176095.9 row 28 written back from column 0 over 61 columns
+ 176095.9 row 29 written back from column 0 over 61 columns
+ 176095.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 177101.0 row 1 written back from column 0 over 61 columns
+ 177101.0 row 2 written back from column 0 over 61 columns
+ 177101.0 row 3 written back from column 0 over 61 columns
+ 177101.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 178106.5 row 4 written back from column 0 over 61 columns
+ 178106.5 row 5 written back from column 0 over 61 columns
+ 178106.5 row 6 written back from column 0 over 61 columns
+ 178106.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 178132.8 row 24 written back from column 0 over 61 columns
+ 178132.8 row 25 written back from column 0 over 61 columns
+ 178132.8 row 26 written back from column 0 over 61 columns
+ 178132.8 row 27 written back from column 0 over 61 columns
+ 178132.8 row 28 written back from column 0 over 61 columns
+ 178132.8 row 29 written back from column 0 over 61 columns
+ 178132.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 179136.0 row 1 written back from column 0 over 61 columns
+ 179136.0 row 2 written back from column 0 over 61 columns
+ 179136.0 row 3 written back from column 0 over 61 columns
+ 179136.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 180138.0 row 4 written back from column 0 over 61 columns
+ 180138.0 row 5 written back from column 0 over 61 columns
+ 180138.0 row 6 written back from column 0 over 61 columns
+ 180138.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 180164.4 row 24 written back from column 0 over 61 columns
+ 180164.4 row 25 written back from column 0 over 61 columns
+ 180164.4 row 26 written back from column 0 over 61 columns
+ 180164.4 row 27 written back from column 0 over 61 columns
+ 180164.4 row 28 written back from column 0 over 61 columns
+ 180164.4 row 29 written back from column 0 over 61 columns
+ 180164.4 22cdeb rows 1 to 23 placed settled at screen row 1
+ 181169.5 row 1 written back from column 0 over 61 columns
+ 181169.5 row 2 written back from column 0 over 61 columns
+ 181169.5 row 3 written back from column 0 over 61 columns
+ 181169.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 182174.6 row 4 written back from column 0 over 61 columns
+ 182174.6 row 5 written back from column 0 over 61 columns
+ 182174.6 row 6 written back from column 0 over 61 columns
+ 182174.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 182197.6 row 24 written back from column 0 over 61 columns
+ 182197.6 row 25 written back from column 0 over 61 columns
+ 182197.6 row 26 written back from column 0 over 61 columns
+ 182197.6 row 27 written back from column 0 over 61 columns
+ 182197.6 row 28 written back from column 0 over 61 columns
+ 182197.6 row 29 written back from column 0 over 61 columns
+ 182197.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 183202.7 row 1 written back from column 0 over 61 columns
+ 183202.7 row 2 written back from column 0 over 61 columns
+ 183202.7 row 3 written back from column 0 over 61 columns
+ 183202.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 184207.8 row 4 written back from column 0 over 61 columns
+ 184207.8 row 5 written back from column 0 over 61 columns
+ 184207.8 row 6 written back from column 0 over 61 columns
+ 184207.8 22cdeb rows 1 to 23 placed settled at screen row 7
+ 184232.9 row 24 written back from column 0 over 61 columns
+ 184232.9 row 25 written back from column 0 over 61 columns
+ 184232.9 row 26 written back from column 0 over 61 columns
+ 184232.9 row 27 written back from column 0 over 61 columns
+ 184232.9 row 28 written back from column 0 over 61 columns
+ 184232.9 row 29 written back from column 0 over 61 columns
+ 184232.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 185239.6 row 1 written back from column 0 over 61 columns
+ 185239.6 row 2 written back from column 0 over 61 columns
+ 185239.6 row 3 written back from column 0 over 61 columns
+ 185239.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 186244.6 row 4 written back from column 0 over 61 columns
+ 186244.6 row 5 written back from column 0 over 61 columns
+ 186244.6 row 6 written back from column 0 over 61 columns
+ 186244.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 186271.2 row 24 written back from column 0 over 61 columns
+ 186271.2 row 25 written back from column 0 over 61 columns
+ 186271.2 row 26 written back from column 0 over 61 columns
+ 186271.2 row 27 written back from column 0 over 61 columns
+ 186271.2 row 28 written back from column 0 over 61 columns
+ 186271.2 row 29 written back from column 0 over 61 columns
+ 186271.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 187275.0 row 1 written back from column 0 over 61 columns
+ 187275.0 row 2 written back from column 0 over 61 columns
+ 187275.0 row 3 written back from column 0 over 61 columns
+ 187275.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 188280.0 row 4 written back from column 0 over 61 columns
+ 188280.0 row 5 written back from column 0 over 61 columns
+ 188280.0 row 6 written back from column 0 over 61 columns
+ 188280.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 188302.9 row 24 written back from column 0 over 61 columns
+ 188302.9 row 25 written back from column 0 over 61 columns
+ 188302.9 row 26 written back from column 0 over 61 columns
+ 188302.9 row 27 written back from column 0 over 61 columns
+ 188302.9 row 28 written back from column 0 over 61 columns
+ 188302.9 row 29 written back from column 0 over 61 columns
+ 188302.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 189308.1 row 1 written back from column 0 over 61 columns
+ 189308.1 row 2 written back from column 0 over 61 columns
+ 189308.1 row 3 written back from column 0 over 61 columns
+ 189308.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 190312.0 row 4 written back from column 0 over 61 columns
+ 190312.0 row 5 written back from column 0 over 61 columns
+ 190312.0 row 6 written back from column 0 over 61 columns
+ 190312.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 190336.8 row 24 written back from column 0 over 61 columns
+ 190336.8 row 25 written back from column 0 over 61 columns
+ 190336.8 row 26 written back from column 0 over 61 columns
+ 190336.8 row 27 written back from column 0 over 61 columns
+ 190336.8 row 28 written back from column 0 over 61 columns
+ 190336.8 row 29 written back from column 0 over 61 columns
+ 190336.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 191341.9 row 1 written back from column 0 over 61 columns
+ 191341.9 row 2 written back from column 0 over 61 columns
+ 191341.9 row 3 written back from column 0 over 61 columns
+ 191341.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 192348.3 row 4 written back from column 0 over 61 columns
+ 192348.3 row 5 written back from column 0 over 61 columns
+ 192348.3 row 6 written back from column 0 over 61 columns
+ 192348.3 22cdeb rows 1 to 23 placed settled at screen row 7
+ 192369.8 row 24 written back from column 0 over 61 columns
+ 192369.8 row 25 written back from column 0 over 61 columns
+ 192369.8 row 26 written back from column 0 over 61 columns
+ 192369.8 row 27 written back from column 0 over 61 columns
+ 192369.8 row 28 written back from column 0 over 61 columns
+ 192369.8 row 29 written back from column 0 over 61 columns
+ 192369.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 193376.9 row 1 written back from column 0 over 61 columns
+ 193376.9 row 2 written back from column 0 over 61 columns
+ 193376.9 row 3 written back from column 0 over 61 columns
+ 193376.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 194383.6 row 4 written back from column 0 over 61 columns
+ 194383.6 row 5 written back from column 0 over 61 columns
+ 194383.6 row 6 written back from column 0 over 61 columns
+ 194383.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 194409.1 row 24 written back from column 0 over 61 columns
+ 194409.1 row 25 written back from column 0 over 61 columns
+ 194409.1 row 26 written back from column 0 over 61 columns
+ 194409.1 row 27 written back from column 0 over 61 columns
+ 194409.1 row 28 written back from column 0 over 61 columns
+ 194409.1 row 29 written back from column 0 over 61 columns
+ 194409.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 195415.6 row 1 written back from column 0 over 61 columns
+ 195415.6 row 2 written back from column 0 over 61 columns
+ 195415.6 row 3 written back from column 0 over 61 columns
+ 195415.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 196419.0 row 4 written back from column 0 over 61 columns
+ 196419.0 row 5 written back from column 0 over 61 columns
+ 196419.0 row 6 written back from column 0 over 61 columns
+ 196419.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 196444.3 row 24 written back from column 0 over 61 columns
+ 196444.3 row 25 written back from column 0 over 61 columns
+ 196444.3 row 26 written back from column 0 over 61 columns
+ 196444.3 row 27 written back from column 0 over 61 columns
+ 196444.3 row 28 written back from column 0 over 61 columns
+ 196444.3 row 29 written back from column 0 over 61 columns
+ 196444.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 197445.0 row 1 written back from column 0 over 61 columns
+ 197445.0 row 2 written back from column 0 over 61 columns
+ 197445.0 row 3 written back from column 0 over 61 columns
+ 197445.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 198447.0 row 4 written back from column 0 over 61 columns
+ 198447.0 row 5 written back from column 0 over 61 columns
+ 198447.0 row 6 written back from column 0 over 61 columns
+ 198447.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 198467.2 row 24 written back from column 0 over 61 columns
+ 198467.2 row 25 written back from column 0 over 61 columns
+ 198467.2 row 26 written back from column 0 over 61 columns
+ 198467.2 row 27 written back from column 0 over 61 columns
+ 198467.2 row 28 written back from column 0 over 61 columns
+ 198467.2 row 29 written back from column 0 over 61 columns
+ 198467.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 199472.5 row 1 written back from column 0 over 61 columns
+ 199472.5 row 2 written back from column 0 over 61 columns
+ 199472.5 row 3 written back from column 0 over 61 columns
+ 199472.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 200479.8 row 4 written back from column 0 over 61 columns
+ 200479.8 row 5 written back from column 0 over 61 columns
+ 200479.8 row 6 written back from column 0 over 61 columns
+ 200479.8 22cdeb rows 1 to 23 placed settled at screen row 7
+ 200503.1 row 24 written back from column 0 over 61 columns
+ 200503.1 row 25 written back from column 0 over 61 columns
+ 200503.1 row 26 written back from column 0 over 61 columns
+ 200503.1 row 27 written back from column 0 over 61 columns
+ 200503.1 row 28 written back from column 0 over 61 columns
+ 200503.1 row 29 written back from column 0 over 61 columns
+ 200503.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 201504.8 row 1 written back from column 0 over 61 columns
+ 201504.8 row 2 written back from column 0 over 61 columns
+ 201504.8 row 3 written back from column 0 over 61 columns
+ 201504.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 202510.5 row 4 written back from column 0 over 61 columns
+ 202510.5 row 5 written back from column 0 over 61 columns
+ 202510.5 row 6 written back from column 0 over 61 columns
+ 202510.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 202536.2 row 24 written back from column 0 over 61 columns
+ 202536.2 row 25 written back from column 0 over 61 columns
+ 202536.2 row 26 written back from column 0 over 61 columns
+ 202536.2 row 27 written back from column 0 over 61 columns
+ 202536.2 row 28 written back from column 0 over 61 columns
+ 202536.2 row 29 written back from column 0 over 61 columns
+ 202536.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 203541.4 row 1 written back from column 0 over 61 columns
+ 203541.4 row 2 written back from column 0 over 61 columns
+ 203541.4 row 3 written back from column 0 over 61 columns
+ 203541.4 22cdeb rows 1 to 23 placed settled at screen row 4
+ 204546.4 row 4 written back from column 0 over 61 columns
+ 204546.4 row 5 written back from column 0 over 61 columns
+ 204546.4 row 6 written back from column 0 over 61 columns
+ 204546.4 22cdeb rows 1 to 23 placed settled at screen row 7
+ 204571.4 row 24 written back from column 0 over 61 columns
+ 204571.4 row 25 written back from column 0 over 61 columns
+ 204571.4 row 26 written back from column 0 over 61 columns
+ 204571.4 row 27 written back from column 0 over 61 columns
+ 204571.4 row 28 written back from column 0 over 61 columns
+ 204571.4 row 29 written back from column 0 over 61 columns
+ 204571.4 22cdeb rows 1 to 23 placed settled at screen row 1
+ 205571.6 row 1 written back from column 0 over 61 columns
+ 205571.6 row 2 written back from column 0 over 61 columns
+ 205571.6 row 3 written back from column 0 over 61 columns
+ 205571.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 206577.6 row 4 written back from column 0 over 61 columns
+ 206577.6 row 5 written back from column 0 over 61 columns
+ 206577.6 row 6 written back from column 0 over 61 columns
+ 206577.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 206602.7 row 24 written back from column 0 over 61 columns
+ 206602.7 row 25 written back from column 0 over 61 columns
+ 206602.7 row 26 written back from column 0 over 61 columns
+ 206602.7 row 27 written back from column 0 over 61 columns
+ 206602.7 row 28 written back from column 0 over 61 columns
+ 206602.7 row 29 written back from column 0 over 61 columns
+ 206602.7 22cdeb rows 1 to 23 placed settled at screen row 1
+ 208611.5 row 1 written back from column 0 over 61 columns
+ 208611.5 row 2 written back from column 0 over 61 columns
+ 208611.5 row 3 written back from column 0 over 61 columns
+ 208611.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 209616.8 row 24 written back from column 0 over 61 columns
+ 209616.8 row 25 written back from column 0 over 61 columns
+ 209616.8 row 26 written back from column 0 over 61 columns
+ 209616.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 209640.6 row 1 written back from column 0 over 61 columns
+ 209640.6 row 2 written back from column 0 over 61 columns
+ 209640.6 row 3 written back from column 0 over 61 columns
+ 209640.6 row 4 written back from column 0 over 61 columns
+ 209640.6 row 5 written back from column 0 over 61 columns
+ 209640.6 row 6 written back from column 0 over 61 columns
+ 209640.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 210645.9 row 27 written back from column 0 over 61 columns
+ 210645.9 row 28 written back from column 0 over 61 columns
+ 210645.9 row 29 written back from column 0 over 61 columns
+ 210645.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 211653.5 row 24 written back from column 0 over 61 columns
+ 211653.5 row 25 written back from column 0 over 61 columns
+ 211653.5 row 26 written back from column 0 over 61 columns
+ 211653.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 211676.9 row 1 written back from column 0 over 61 columns
+ 211676.9 row 2 written back from column 0 over 61 columns
+ 211676.9 row 3 written back from column 0 over 61 columns
+ 211676.9 row 4 written back from column 0 over 61 columns
+ 211676.9 row 5 written back from column 0 over 61 columns
+ 211676.9 row 6 written back from column 0 over 61 columns
+ 211676.9 22cdeb rows 1 to 23 placed settled at screen row 7
+ 212683.5 row 27 written back from column 0 over 61 columns
+ 212683.5 row 28 written back from column 0 over 61 columns
+ 212683.5 row 29 written back from column 0 over 61 columns
+ 212683.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 213688.6 row 24 written back from column 0 over 61 columns
+ 213688.6 row 25 written back from column 0 over 61 columns
+ 213688.6 row 26 written back from column 0 over 61 columns
+ 213688.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 213713.7 row 1 written back from column 0 over 61 columns
+ 213713.7 row 2 written back from column 0 over 61 columns
+ 213713.7 row 3 written back from column 0 over 61 columns
+ 213713.7 row 4 written back from column 0 over 61 columns
+ 213713.7 row 5 written back from column 0 over 61 columns
+ 213713.7 row 6 written back from column 0 over 61 columns
+ 213713.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 214718.3 row 27 written back from column 0 over 61 columns
+ 214718.3 row 28 written back from column 0 over 61 columns
+ 214718.3 row 29 written back from column 0 over 61 columns
+ 214718.3 22cdeb rows 1 to 23 placed settled at screen row 4
+ 215723.3 row 24 written back from column 0 over 61 columns
+ 215723.3 row 25 written back from column 0 over 61 columns
+ 215723.3 row 26 written back from column 0 over 61 columns
+ 215723.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 215748.5 row 1 written back from column 0 over 61 columns
+ 215748.5 row 2 written back from column 0 over 61 columns
+ 215748.5 row 3 written back from column 0 over 61 columns
+ 215748.5 row 4 written back from column 0 over 61 columns
+ 215748.5 row 5 written back from column 0 over 61 columns
+ 215748.5 row 6 written back from column 0 over 61 columns
+ 215748.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 216753.7 row 27 written back from column 0 over 61 columns
+ 216753.7 row 28 written back from column 0 over 61 columns
+ 216753.7 row 29 written back from column 0 over 61 columns
+ 216753.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 217758.9 row 24 written back from column 0 over 61 columns
+ 217758.9 row 25 written back from column 0 over 61 columns
+ 217758.9 row 26 written back from column 0 over 61 columns
+ 217758.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 217784.1 row 1 written back from column 0 over 61 columns
+ 217784.1 row 2 written back from column 0 over 61 columns
+ 217784.1 row 3 written back from column 0 over 61 columns
+ 217784.1 row 4 written back from column 0 over 61 columns
+ 217784.1 row 5 written back from column 0 over 61 columns
+ 217784.1 row 6 written back from column 0 over 61 columns
+ 217784.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 218789.4 row 27 written back from column 0 over 61 columns
+ 218789.4 row 28 written back from column 0 over 61 columns
+ 218789.4 row 29 written back from column 0 over 61 columns
+ 218789.4 22cdeb rows 1 to 23 placed settled at screen row 4
+ 219795.3 row 24 written back from column 0 over 61 columns
+ 219795.3 row 25 written back from column 0 over 61 columns
+ 219795.3 row 26 written back from column 0 over 61 columns
+ 219795.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 219820.5 row 1 written back from column 0 over 61 columns
+ 219820.5 row 2 written back from column 0 over 61 columns
+ 219820.5 row 3 written back from column 0 over 61 columns
+ 219820.5 row 4 written back from column 0 over 61 columns
+ 219820.5 row 5 written back from column 0 over 61 columns
+ 219820.5 row 6 written back from column 0 over 61 columns
+ 219820.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 220820.7 row 27 written back from column 0 over 61 columns
+ 220820.7 row 28 written back from column 0 over 61 columns
+ 220820.7 row 29 written back from column 0 over 61 columns
+ 220820.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 221827.4 row 24 written back from column 0 over 61 columns
+ 221827.4 row 25 written back from column 0 over 61 columns
+ 221827.4 row 26 written back from column 0 over 61 columns
+ 221827.4 22cdeb rows 1 to 23 placed settled at screen row 1
+ 221849.2 row 1 written back from column 0 over 61 columns
+ 221849.2 row 2 written back from column 0 over 61 columns
+ 221849.2 row 3 written back from column 0 over 61 columns
+ 221849.2 row 4 written back from column 0 over 61 columns
+ 221849.2 row 5 written back from column 0 over 61 columns
+ 221849.2 row 6 written back from column 0 over 61 columns
+ 221849.2 22cdeb rows 1 to 23 placed settled at screen row 7
+ 222854.1 row 27 written back from column 0 over 61 columns
+ 222854.1 row 28 written back from column 0 over 61 columns
+ 222854.1 row 29 written back from column 0 over 61 columns
+ 222854.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 223860.8 row 24 written back from column 0 over 61 columns
+ 223860.8 row 25 written back from column 0 over 61 columns
+ 223860.8 row 26 written back from column 0 over 61 columns
+ 223860.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 223885.9 row 1 written back from column 0 over 61 columns
+ 223885.9 row 2 written back from column 0 over 61 columns
+ 223885.9 row 3 written back from column 0 over 61 columns
+ 223885.9 row 4 written back from column 0 over 61 columns
+ 223885.9 row 5 written back from column 0 over 61 columns
+ 223885.9 row 6 written back from column 0 over 61 columns
+ 223885.9 22cdeb rows 1 to 23 placed settled at screen row 7
+ 224887.5 row 27 written back from column 0 over 61 columns
+ 224887.5 row 28 written back from column 0 over 61 columns
+ 224887.5 row 29 written back from column 0 over 61 columns
+ 224887.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 225892.5 row 24 written back from column 0 over 61 columns
+ 225892.5 row 25 written back from column 0 over 61 columns
+ 225892.5 row 26 written back from column 0 over 61 columns
+ 225892.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 225917.7 row 1 written back from column 0 over 61 columns
+ 225917.7 row 2 written back from column 0 over 61 columns
+ 225917.7 row 3 written back from column 0 over 61 columns
+ 225917.7 row 4 written back from column 0 over 61 columns
+ 225917.7 row 5 written back from column 0 over 61 columns
+ 225917.7 row 6 written back from column 0 over 61 columns
+ 225917.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 226923.7 row 27 written back from column 0 over 61 columns
+ 226923.7 row 28 written back from column 0 over 61 columns
+ 226923.7 row 29 written back from column 0 over 61 columns
+ 226923.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 227926.2 row 24 written back from column 0 over 61 columns
+ 227926.2 row 25 written back from column 0 over 61 columns
+ 227926.2 row 26 written back from column 0 over 61 columns
+ 227926.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 227952.8 row 1 written back from column 0 over 61 columns
+ 227952.8 row 2 written back from column 0 over 61 columns
+ 227952.8 row 3 written back from column 0 over 61 columns
+ 227952.8 row 4 written back from column 0 over 61 columns
+ 227952.8 row 5 written back from column 0 over 61 columns
+ 227952.8 row 6 written back from column 0 over 61 columns
+ 227952.8 22cdeb rows 1 to 23 placed settled at screen row 7
+ 228959.8 row 27 written back from column 0 over 61 columns
+ 228959.8 row 28 written back from column 0 over 61 columns
+ 228959.8 row 29 written back from column 0 over 61 columns
+ 228959.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 229964.4 row 24 written back from column 0 over 61 columns
+ 229964.4 row 25 written back from column 0 over 61 columns
+ 229964.4 row 26 written back from column 0 over 61 columns
+ 229964.4 22cdeb rows 1 to 23 placed settled at screen row 1
+ 229989.1 row 1 written back from column 0 over 61 columns
+ 229989.1 row 2 written back from column 0 over 61 columns
+ 229989.1 row 3 written back from column 0 over 61 columns
+ 229989.1 row 4 written back from column 0 over 61 columns
+ 229989.1 row 5 written back from column 0 over 61 columns
+ 229989.1 row 6 written back from column 0 over 61 columns
+ 229989.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 230994.3 row 27 written back from column 0 over 61 columns
+ 230994.3 row 28 written back from column 0 over 61 columns
+ 230994.3 row 29 written back from column 0 over 61 columns
+ 230994.3 22cdeb rows 1 to 23 placed settled at screen row 4
+ 231995.6 row 24 written back from column 0 over 61 columns
+ 231995.6 row 25 written back from column 0 over 61 columns
+ 231995.6 row 26 written back from column 0 over 61 columns
+ 231995.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 232019.3 row 1 written back from column 0 over 61 columns
+ 232019.3 row 2 written back from column 0 over 61 columns
+ 232019.3 row 3 written back from column 0 over 61 columns
+ 232019.3 row 4 written back from column 0 over 61 columns
+ 232019.3 row 5 written back from column 0 over 61 columns
+ 232019.3 row 6 written back from column 0 over 61 columns
+ 232019.3 22cdeb rows 1 to 23 placed settled at screen row 7
+ 233022.6 row 27 written back from column 0 over 61 columns
+ 233022.6 row 28 written back from column 0 over 61 columns
+ 233022.6 row 29 written back from column 0 over 61 columns
+ 233022.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 234030.2 row 24 written back from column 0 over 61 columns
+ 234030.2 row 25 written back from column 0 over 61 columns
+ 234030.2 row 26 written back from column 0 over 61 columns
+ 234030.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 234055.4 row 1 written back from column 0 over 61 columns
+ 234055.4 row 2 written back from column 0 over 61 columns
+ 234055.4 row 3 written back from column 0 over 61 columns
+ 234055.4 row 4 written back from column 0 over 61 columns
+ 234055.4 row 5 written back from column 0 over 61 columns
+ 234055.4 row 6 written back from column 0 over 61 columns
+ 234055.4 22cdeb rows 1 to 23 placed settled at screen row 7
+ 235063.7 row 27 written back from column 0 over 61 columns
+ 235063.7 row 28 written back from column 0 over 61 columns
+ 235063.7 row 29 written back from column 0 over 61 columns
+ 235063.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 236074.0 row 24 written back from column 0 over 61 columns
+ 236074.0 row 25 written back from column 0 over 61 columns
+ 236074.0 row 26 written back from column 0 over 61 columns
+ 236074.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 236099.1 row 1 written back from column 0 over 61 columns
+ 236099.1 row 2 written back from column 0 over 61 columns
+ 236099.1 row 3 written back from column 0 over 61 columns
+ 236099.1 row 4 written back from column 0 over 61 columns
+ 236099.1 row 5 written back from column 0 over 61 columns
+ 236099.1 row 6 written back from column 0 over 61 columns
+ 236099.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 237108.7 row 27 written back from column 0 over 61 columns
+ 237108.7 row 28 written back from column 0 over 61 columns
+ 237108.7 row 29 written back from column 0 over 61 columns
+ 237108.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 238117.1 row 24 written back from column 0 over 61 columns
+ 238117.1 row 25 written back from column 0 over 61 columns
+ 238117.1 row 26 written back from column 0 over 61 columns
+ 238117.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 238142.5 row 1 written back from column 0 over 61 columns
+ 238142.5 row 2 written back from column 0 over 61 columns
+ 238142.5 row 3 written back from column 0 over 61 columns
+ 238142.5 row 4 written back from column 0 over 61 columns
+ 238142.5 row 5 written back from column 0 over 61 columns
+ 238142.5 row 6 written back from column 0 over 61 columns
+ 238142.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 239147.6 row 27 written back from column 0 over 61 columns
+ 239147.6 row 28 written back from column 0 over 61 columns
+ 239147.6 row 29 written back from column 0 over 61 columns
+ 239147.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 240156.2 row 24 written back from column 0 over 61 columns
+ 240156.2 row 25 written back from column 0 over 61 columns
+ 240156.2 row 26 written back from column 0 over 61 columns
+ 240156.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 240176.8 row 1 written back from column 0 over 61 columns
+ 240176.8 row 2 written back from column 0 over 61 columns
+ 240176.8 row 3 written back from column 0 over 61 columns
+ 240176.8 row 4 written back from column 0 over 61 columns
+ 240176.8 row 5 written back from column 0 over 61 columns
+ 240176.8 row 6 written back from column 0 over 61 columns
+ 240176.8 22cdeb rows 1 to 23 placed settled at screen row 7
+ 241185.7 row 27 written back from column 0 over 61 columns
+ 241185.7 row 28 written back from column 0 over 61 columns
+ 241185.7 row 29 written back from column 0 over 61 columns
+ 241185.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 242190.9 row 24 written back from column 0 over 61 columns
+ 242190.9 row 25 written back from column 0 over 61 columns
+ 242190.9 row 26 written back from column 0 over 61 columns
+ 242190.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 242216.6 row 1 written back from column 0 over 61 columns
+ 242216.6 row 2 written back from column 0 over 61 columns
+ 242216.6 row 3 written back from column 0 over 61 columns
+ 242216.6 row 4 written back from column 0 over 61 columns
+ 242216.6 row 5 written back from column 0 over 61 columns
+ 242216.6 row 6 written back from column 0 over 61 columns
+ 242216.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 243223.6 row 27 written back from column 0 over 61 columns
+ 243223.6 row 28 written back from column 0 over 61 columns
+ 243223.6 row 29 written back from column 0 over 61 columns
+ 243223.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 244230.4 row 24 written back from column 0 over 61 columns
+ 244230.4 row 25 written back from column 0 over 61 columns
+ 244230.4 row 26 written back from column 0 over 61 columns
+ 244230.4 22cdeb rows 1 to 23 placed settled at screen row 1
+ 244256.0 row 1 written back from column 0 over 61 columns
+ 244256.0 row 2 written back from column 0 over 61 columns
+ 244256.0 row 3 written back from column 0 over 61 columns
+ 244256.0 row 4 written back from column 0 over 61 columns
+ 244256.0 row 5 written back from column 0 over 61 columns
+ 244256.0 row 6 written back from column 0 over 61 columns
+ 244256.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 245264.0 row 27 written back from column 0 over 61 columns
+ 245264.0 row 28 written back from column 0 over 61 columns
+ 245264.0 row 29 written back from column 0 over 61 columns
+ 245264.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 246269.1 row 24 written back from column 0 over 61 columns
+ 246269.1 row 25 written back from column 0 over 61 columns
+ 246269.1 row 26 written back from column 0 over 61 columns
+ 246269.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 246295.2 row 1 written back from column 0 over 61 columns
+ 246295.2 row 2 written back from column 0 over 61 columns
+ 246295.2 row 3 written back from column 0 over 61 columns
+ 246295.2 row 4 written back from column 0 over 61 columns
+ 246295.2 row 5 written back from column 0 over 61 columns
+ 246295.2 row 6 written back from column 0 over 61 columns
+ 246295.2 22cdeb rows 1 to 23 placed settled at screen row 7
+ 247298.9 row 27 written back from column 0 over 61 columns
+ 247298.9 row 28 written back from column 0 over 61 columns
+ 247298.9 row 29 written back from column 0 over 61 columns
+ 247298.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 248301.6 row 24 written back from column 0 over 61 columns
+ 248301.6 row 25 written back from column 0 over 61 columns
+ 248301.6 row 26 written back from column 0 over 61 columns
+ 248301.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 248326.7 row 1 written back from column 0 over 61 columns
+ 248326.7 row 2 written back from column 0 over 61 columns
+ 248326.7 row 3 written back from column 0 over 61 columns
+ 248326.7 row 4 written back from column 0 over 61 columns
+ 248326.7 row 5 written back from column 0 over 61 columns
+ 248326.7 row 6 written back from column 0 over 61 columns
+ 248326.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 250335.0 row 27 written back from column 0 over 61 columns
+ 250335.0 row 28 written back from column 0 over 61 columns
+ 250335.0 row 29 written back from column 0 over 61 columns
+ 250335.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 251337.9 row 4 written back from column 0 over 61 columns
+ 251337.9 row 5 written back from column 0 over 61 columns
+ 251337.9 row 6 written back from column 0 over 61 columns
+ 251337.9 22cdeb rows 1 to 23 placed settled at screen row 7
+ 251360.5 row 24 written back from column 0 over 61 columns
+ 251360.5 row 25 written back from column 0 over 61 columns
+ 251360.5 row 26 written back from column 0 over 61 columns
+ 251360.5 row 27 written back from column 0 over 61 columns
+ 251360.5 row 28 written back from column 0 over 61 columns
+ 251360.5 row 29 written back from column 0 over 61 columns
+ 251360.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 252362.5 row 1 written back from column 0 over 61 columns
+ 252362.5 row 2 written back from column 0 over 61 columns
+ 252362.5 row 3 written back from column 0 over 61 columns
+ 252362.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 253367.5 row 4 written back from column 0 over 61 columns
+ 253367.5 row 5 written back from column 0 over 61 columns
+ 253367.5 row 6 written back from column 0 over 61 columns
+ 253367.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 253389.1 row 24 written back from column 0 over 61 columns
+ 253389.1 row 25 written back from column 0 over 61 columns
+ 253389.1 row 26 written back from column 0 over 61 columns
+ 253389.1 row 27 written back from column 0 over 61 columns
+ 253389.1 row 28 written back from column 0 over 61 columns
+ 253389.1 row 29 written back from column 0 over 61 columns
+ 253389.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 254395.1 row 1 written back from column 0 over 61 columns
+ 254395.1 row 2 written back from column 0 over 61 columns
+ 254395.1 row 3 written back from column 0 over 61 columns
+ 254395.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 255400.1 row 4 written back from column 0 over 61 columns
+ 255400.1 row 5 written back from column 0 over 61 columns
+ 255400.1 row 6 written back from column 0 over 61 columns
+ 255400.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 255425.3 row 24 written back from column 0 over 61 columns
+ 255425.3 row 25 written back from column 0 over 61 columns
+ 255425.3 row 26 written back from column 0 over 61 columns
+ 255425.3 row 27 written back from column 0 over 61 columns
+ 255425.3 row 28 written back from column 0 over 61 columns
+ 255425.3 row 29 written back from column 0 over 61 columns
+ 255425.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 256430.4 row 1 written back from column 0 over 61 columns
+ 256430.4 row 2 written back from column 0 over 61 columns
+ 256430.4 row 3 written back from column 0 over 61 columns
+ 256430.4 22cdeb rows 1 to 23 placed settled at screen row 4
+ 257431.9 row 4 written back from column 0 over 61 columns
+ 257431.9 row 5 written back from column 0 over 61 columns
+ 257431.9 row 6 written back from column 0 over 61 columns
+ 257431.9 22cdeb rows 1 to 23 placed settled at screen row 7
+ 257453.1 row 24 written back from column 0 over 61 columns
+ 257453.1 row 25 written back from column 0 over 61 columns
+ 257453.1 row 26 written back from column 0 over 61 columns
+ 257453.1 row 27 written back from column 0 over 61 columns
+ 257453.1 row 28 written back from column 0 over 61 columns
+ 257453.1 row 29 written back from column 0 over 61 columns
+ 257453.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 258458.3 row 1 written back from column 0 over 61 columns
+ 258458.3 row 2 written back from column 0 over 61 columns
+ 258458.3 row 3 written back from column 0 over 61 columns
+ 258458.3 22cdeb rows 1 to 23 placed settled at screen row 4
+ 259462.2 row 4 written back from column 0 over 61 columns
+ 259462.2 row 5 written back from column 0 over 61 columns
+ 259462.2 row 6 written back from column 0 over 61 columns
+ 259462.2 22cdeb rows 1 to 23 placed settled at screen row 7
+ 259486.5 row 24 written back from column 0 over 61 columns
+ 259486.5 row 25 written back from column 0 over 61 columns
+ 259486.5 row 26 written back from column 0 over 61 columns
+ 259486.5 row 27 written back from column 0 over 61 columns
+ 259486.5 row 28 written back from column 0 over 61 columns
+ 259486.5 row 29 written back from column 0 over 61 columns
+ 259486.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 260487.6 row 1 written back from column 0 over 61 columns
+ 260487.6 row 2 written back from column 0 over 61 columns
+ 260487.6 row 3 written back from column 0 over 61 columns
+ 260487.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 261493.8 row 4 written back from column 0 over 61 columns
+ 261493.8 row 5 written back from column 0 over 61 columns
+ 261493.8 row 6 written back from column 0 over 61 columns
+ 261493.8 22cdeb rows 1 to 23 placed settled at screen row 7
+ 261519.0 row 24 written back from column 0 over 61 columns
+ 261519.0 row 25 written back from column 0 over 61 columns
+ 261519.0 row 26 written back from column 0 over 61 columns
+ 261519.0 row 27 written back from column 0 over 61 columns
+ 261519.0 row 28 written back from column 0 over 61 columns
+ 261519.0 row 29 written back from column 0 over 61 columns
+ 261519.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 262525.5 row 1 written back from column 0 over 61 columns
+ 262525.5 row 2 written back from column 0 over 61 columns
+ 262525.5 row 3 written back from column 0 over 61 columns
+ 262525.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 263530.6 row 4 written back from column 0 over 61 columns
+ 263530.6 row 5 written back from column 0 over 61 columns
+ 263530.6 row 6 written back from column 0 over 61 columns
+ 263530.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 263556.1 row 24 written back from column 0 over 61 columns
+ 263556.1 row 25 written back from column 0 over 61 columns
+ 263556.1 row 26 written back from column 0 over 61 columns
+ 263556.1 row 27 written back from column 0 over 61 columns
+ 263556.1 row 28 written back from column 0 over 61 columns
+ 263556.1 row 29 written back from column 0 over 61 columns
+ 263556.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 264558.0 row 1 written back from column 0 over 61 columns
+ 264558.0 row 2 written back from column 0 over 61 columns
+ 264558.0 row 3 written back from column 0 over 61 columns
+ 264558.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 265563.0 row 4 written back from column 0 over 61 columns
+ 265563.0 row 5 written back from column 0 over 61 columns
+ 265563.0 row 6 written back from column 0 over 61 columns
+ 265563.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 265584.7 row 24 written back from column 0 over 61 columns
+ 265584.7 row 25 written back from column 0 over 61 columns
+ 265584.7 row 26 written back from column 0 over 61 columns
+ 265584.7 row 27 written back from column 0 over 61 columns
+ 265584.7 row 28 written back from column 0 over 61 columns
+ 265584.7 row 29 written back from column 0 over 61 columns
+ 265584.7 22cdeb rows 1 to 23 placed settled at screen row 1
+ 266589.2 row 1 written back from column 0 over 61 columns
+ 266589.2 row 2 written back from column 0 over 61 columns
+ 266589.2 row 3 written back from column 0 over 61 columns
+ 266589.2 22cdeb rows 1 to 23 placed settled at screen row 4
+ 267593.0 row 4 written back from column 0 over 61 columns
+ 267593.0 row 5 written back from column 0 over 61 columns
+ 267593.0 row 6 written back from column 0 over 61 columns
+ 267593.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 267619.5 row 24 written back from column 0 over 61 columns
+ 267619.5 row 25 written back from column 0 over 61 columns
+ 267619.5 row 26 written back from column 0 over 61 columns
+ 267619.5 row 27 written back from column 0 over 61 columns
+ 267619.5 row 28 written back from column 0 over 61 columns
+ 267619.5 row 29 written back from column 0 over 61 columns
+ 267619.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 268625.1 row 1 written back from column 0 over 61 columns
+ 268625.1 row 2 written back from column 0 over 61 columns
+ 268625.1 row 3 written back from column 0 over 61 columns
+ 268625.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 269631.1 row 4 written back from column 0 over 61 columns
+ 269631.1 row 5 written back from column 0 over 61 columns
+ 269631.1 row 6 written back from column 0 over 61 columns
+ 269631.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 269655.4 row 24 written back from column 0 over 61 columns
+ 269655.4 row 25 written back from column 0 over 61 columns
+ 269655.4 row 26 written back from column 0 over 61 columns
+ 269655.4 row 27 written back from column 0 over 61 columns
+ 269655.4 row 28 written back from column 0 over 61 columns
+ 269655.4 row 29 written back from column 0 over 61 columns
+ 269655.4 22cdeb rows 1 to 23 placed settled at screen row 1
+ 270662.3 row 1 written back from column 0 over 61 columns
+ 270662.3 row 2 written back from column 0 over 61 columns
+ 270662.3 row 3 written back from column 0 over 61 columns
+ 270662.3 22cdeb rows 1 to 23 placed settled at screen row 4
+ 271667.6 row 4 written back from column 0 over 61 columns
+ 271667.6 row 5 written back from column 0 over 61 columns
+ 271667.6 row 6 written back from column 0 over 61 columns
+ 271667.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 271689.4 row 24 written back from column 0 over 61 columns
+ 271689.4 row 25 written back from column 0 over 61 columns
+ 271689.4 row 26 written back from column 0 over 61 columns
+ 271689.4 row 27 written back from column 0 over 61 columns
+ 271689.4 row 28 written back from column 0 over 61 columns
+ 271689.4 row 29 written back from column 0 over 61 columns
+ 271689.4 22cdeb rows 1 to 23 placed settled at screen row 1
+ 272695.4 row 1 written back from column 0 over 61 columns
+ 272695.4 row 2 written back from column 0 over 61 columns
+ 272695.4 row 3 written back from column 0 over 61 columns
+ 272695.4 22cdeb rows 1 to 23 placed settled at screen row 4
+ 273701.0 row 4 written back from column 0 over 61 columns
+ 273701.0 row 5 written back from column 0 over 61 columns
+ 273701.0 row 6 written back from column 0 over 61 columns
+ 273701.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 273722.0 row 24 written back from column 0 over 61 columns
+ 273722.0 row 25 written back from column 0 over 61 columns
+ 273722.0 row 26 written back from column 0 over 61 columns
+ 273722.0 row 27 written back from column 0 over 61 columns
+ 273722.0 row 28 written back from column 0 over 61 columns
+ 273722.0 row 29 written back from column 0 over 61 columns
+ 273722.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 274722.6 row 1 written back from column 0 over 61 columns
+ 274722.6 row 2 written back from column 0 over 61 columns
+ 274722.6 row 3 written back from column 0 over 61 columns
+ 274722.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 275726.9 row 4 written back from column 0 over 61 columns
+ 275726.9 row 5 written back from column 0 over 61 columns
+ 275726.9 row 6 written back from column 0 over 61 columns
+ 275726.9 22cdeb rows 1 to 23 placed settled at screen row 7
+ 275752.0 row 24 written back from column 0 over 61 columns
+ 275752.0 row 25 written back from column 0 over 61 columns
+ 275752.0 row 26 written back from column 0 over 61 columns
+ 275752.0 row 27 written back from column 0 over 61 columns
+ 275752.0 row 28 written back from column 0 over 61 columns
+ 275752.0 row 29 written back from column 0 over 61 columns
+ 275752.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 276757.1 row 1 written back from column 0 over 61 columns
+ 276757.1 row 2 written back from column 0 over 61 columns
+ 276757.1 row 3 written back from column 0 over 61 columns
+ 276757.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 277762.2 row 4 written back from column 0 over 61 columns
+ 277762.2 row 5 written back from column 0 over 61 columns
+ 277762.2 row 6 written back from column 0 over 61 columns
+ 277762.2 22cdeb rows 1 to 23 placed settled at screen row 7
+ 277787.3 row 24 written back from column 0 over 61 columns
+ 277787.3 row 25 written back from column 0 over 61 columns
+ 277787.3 row 26 written back from column 0 over 61 columns
+ 277787.3 row 27 written back from column 0 over 61 columns
+ 277787.3 row 28 written back from column 0 over 61 columns
+ 277787.3 row 29 written back from column 0 over 61 columns
+ 277787.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 278792.5 row 1 written back from column 0 over 61 columns
+ 278792.5 row 2 written back from column 0 over 61 columns
+ 278792.5 row 3 written back from column 0 over 61 columns
+ 278792.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 279797.8 row 4 written back from column 0 over 61 columns
+ 279797.8 row 5 written back from column 0 over 61 columns
+ 279797.8 row 6 written back from column 0 over 61 columns
+ 279797.8 22cdeb rows 1 to 23 placed settled at screen row 7
+ 279820.8 row 24 written back from column 0 over 61 columns
+ 279820.8 row 25 written back from column 0 over 61 columns
+ 279820.8 row 26 written back from column 0 over 61 columns
+ 279820.8 row 27 written back from column 0 over 61 columns
+ 279820.8 row 28 written back from column 0 over 61 columns
+ 279820.8 row 29 written back from column 0 over 61 columns
+ 279820.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 280826.0 row 1 written back from column 0 over 61 columns
+ 280826.0 row 2 written back from column 0 over 61 columns
+ 280826.0 row 3 written back from column 0 over 61 columns
+ 280826.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 281831.0 row 4 written back from column 0 over 61 columns
+ 281831.0 row 5 written back from column 0 over 61 columns
+ 281831.0 row 6 written back from column 0 over 61 columns
+ 281831.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 281854.0 row 24 written back from column 0 over 61 columns
+ 281854.0 row 25 written back from column 0 over 61 columns
+ 281854.0 row 26 written back from column 0 over 61 columns
+ 281854.0 row 27 written back from column 0 over 61 columns
+ 281854.0 row 28 written back from column 0 over 61 columns
+ 281854.0 row 29 written back from column 0 over 61 columns
+ 281854.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 282861.0 row 1 written back from column 0 over 61 columns
+ 282861.0 row 2 written back from column 0 over 61 columns
+ 282861.0 row 3 written back from column 0 over 61 columns
+ 282861.0 22cdeb rows 1 to 23 placed settled at screen row 4
+ 283861.1 row 4 written back from column 0 over 61 columns
+ 283861.1 row 5 written back from column 0 over 61 columns
+ 283861.1 row 6 written back from column 0 over 61 columns
+ 283861.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 283885.8 row 24 written back from column 0 over 61 columns
+ 283885.8 row 25 written back from column 0 over 61 columns
+ 283885.8 row 26 written back from column 0 over 61 columns
+ 283885.8 row 27 written back from column 0 over 61 columns
+ 283885.8 row 28 written back from column 0 over 61 columns
+ 283885.8 row 29 written back from column 0 over 61 columns
+ 283885.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 284886.8 row 1 written back from column 0 over 61 columns
+ 284886.8 row 2 written back from column 0 over 61 columns
+ 284886.8 row 3 written back from column 0 over 61 columns
+ 284886.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 285891.9 row 4 written back from column 0 over 61 columns
+ 285891.9 row 5 written back from column 0 over 61 columns
+ 285891.9 row 6 written back from column 0 over 61 columns
+ 285891.9 22cdeb rows 1 to 23 placed settled at screen row 7
+ 285917.0 row 24 written back from column 0 over 61 columns
+ 285917.0 row 25 written back from column 0 over 61 columns
+ 285917.0 row 26 written back from column 0 over 61 columns
+ 285917.0 row 27 written back from column 0 over 61 columns
+ 285917.0 row 28 written back from column 0 over 61 columns
+ 285917.0 row 29 written back from column 0 over 61 columns
+ 285917.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 286922.3 row 1 written back from column 0 over 61 columns
+ 286922.3 row 2 written back from column 0 over 61 columns
+ 286922.3 row 3 written back from column 0 over 61 columns
+ 286922.3 22cdeb rows 1 to 23 placed settled at screen row 4
+ 287929.1 row 4 written back from column 0 over 61 columns
+ 287929.1 row 5 written back from column 0 over 61 columns
+ 287929.1 row 6 written back from column 0 over 61 columns
+ 287929.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 287954.0 row 24 written back from column 0 over 61 columns
+ 287954.0 row 25 written back from column 0 over 61 columns
+ 287954.0 row 26 written back from column 0 over 61 columns
+ 287954.0 row 27 written back from column 0 over 61 columns
+ 287954.0 row 28 written back from column 0 over 61 columns
+ 287954.0 row 29 written back from column 0 over 61 columns
+ 287954.0 22cdeb rows 1 to 23 placed settled at screen row 1
+ 288960.2 row 1 written back from column 0 over 61 columns
+ 288960.2 row 2 written back from column 0 over 61 columns
+ 288960.2 row 3 written back from column 0 over 61 columns
+ 288960.2 22cdeb rows 1 to 23 placed settled at screen row 4
+ 289966.9 row 4 written back from column 0 over 61 columns
+ 289966.9 row 5 written back from column 0 over 61 columns
+ 289966.9 row 6 written back from column 0 over 61 columns
+ 289966.9 22cdeb rows 1 to 23 placed settled at screen row 7
+ 289987.1 row 24 written back from column 0 over 61 columns
+ 289987.1 row 25 written back from column 0 over 61 columns
+ 289987.1 row 26 written back from column 0 over 61 columns
+ 289987.1 row 27 written back from column 0 over 61 columns
+ 289987.1 row 28 written back from column 0 over 61 columns
+ 289987.1 row 29 written back from column 0 over 61 columns
+ 289987.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 291998.4 row 1 written back from column 0 over 61 columns
+ 291998.4 row 2 written back from column 0 over 61 columns
+ 291998.4 row 3 written back from column 0 over 61 columns
+ 291998.4 22cdeb rows 1 to 23 placed settled at screen row 4
+ 293003.5 row 4 written back from column 0 over 61 columns
+ 293003.5 row 5 written back from column 0 over 61 columns
+ 293003.5 row 6 written back from column 0 over 61 columns
+ 293003.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 293027.5 row 24 written back from column 0 over 61 columns
+ 293027.5 row 25 written back from column 0 over 61 columns
+ 293027.5 row 26 written back from column 0 over 61 columns
+ 293027.5 row 27 written back from column 0 over 61 columns
+ 293027.5 row 28 written back from column 0 over 61 columns
+ 293027.5 row 29 written back from column 0 over 61 columns
+ 293027.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 294032.6 row 1 written back from column 0 over 61 columns
+ 294032.6 row 2 written back from column 0 over 61 columns
+ 294032.6 row 3 written back from column 0 over 61 columns
+ 294032.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 295037.7 row 4 written back from column 0 over 61 columns
+ 295037.7 row 5 written back from column 0 over 61 columns
+ 295037.7 row 6 written back from column 0 over 61 columns
+ 295037.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 295062.9 row 24 written back from column 0 over 61 columns
+ 295062.9 row 25 written back from column 0 over 61 columns
+ 295062.9 row 26 written back from column 0 over 61 columns
+ 295062.9 row 27 written back from column 0 over 61 columns
+ 295062.9 row 28 written back from column 0 over 61 columns
+ 295062.9 row 29 written back from column 0 over 61 columns
+ 295062.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 296064.2 row 1 written back from column 0 over 61 columns
+ 296064.2 row 2 written back from column 0 over 61 columns
+ 296064.2 row 3 written back from column 0 over 61 columns
+ 296064.2 22cdeb rows 1 to 23 placed settled at screen row 4
+ 297069.3 row 4 written back from column 0 over 61 columns
+ 297069.3 row 5 written back from column 0 over 61 columns
+ 297069.3 row 6 written back from column 0 over 61 columns
+ 297069.3 22cdeb rows 1 to 23 placed settled at screen row 7
+ 297089.9 row 24 written back from column 0 over 61 columns
+ 297089.9 row 25 written back from column 0 over 61 columns
+ 297089.9 row 26 written back from column 0 over 61 columns
+ 297089.9 row 27 written back from column 0 over 61 columns
+ 297089.9 row 28 written back from column 0 over 61 columns
+ 297089.9 row 29 written back from column 0 over 61 columns
+ 297089.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 298094.9 row 1 written back from column 0 over 61 columns
+ 298094.9 row 2 written back from column 0 over 61 columns
+ 298094.9 row 3 written back from column 0 over 61 columns
+ 298094.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 299106.1 row 4 written back from column 0 over 61 columns
+ 299106.1 row 5 written back from column 0 over 61 columns
+ 299106.1 row 6 written back from column 0 over 61 columns
+ 299106.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 299130.2 row 24 written back from column 0 over 61 columns
+ 299130.2 row 25 written back from column 0 over 61 columns
+ 299130.2 row 26 written back from column 0 over 61 columns
+ 299130.2 row 27 written back from column 0 over 61 columns
+ 299130.2 row 28 written back from column 0 over 61 columns
+ 299130.2 row 29 written back from column 0 over 61 columns
+ 299130.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 300139.1 row 1 written back from column 0 over 61 columns
+ 300139.1 row 2 written back from column 0 over 61 columns
+ 300139.1 row 3 written back from column 0 over 61 columns
+ 300139.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 301149.5 row 4 written back from column 0 over 61 columns
+ 301149.5 row 5 written back from column 0 over 61 columns
+ 301149.5 row 6 written back from column 0 over 61 columns
+ 301149.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 301176.9 row 24 written back from column 0 over 61 columns
+ 301176.9 row 25 written back from column 0 over 61 columns
+ 301176.9 row 26 written back from column 0 over 61 columns
+ 301176.9 row 27 written back from column 0 over 61 columns
+ 301176.9 row 28 written back from column 0 over 61 columns
+ 301176.9 row 29 written back from column 0 over 61 columns
+ 301176.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 302189.4 row 1 written back from column 0 over 61 columns
+ 302189.4 row 2 written back from column 0 over 61 columns
+ 302189.4 row 3 written back from column 0 over 61 columns
+ 302189.4 22cdeb rows 1 to 23 placed settled at screen row 4
+ 303199.5 row 4 written back from column 0 over 61 columns
+ 303199.5 row 5 written back from column 0 over 61 columns
+ 303199.5 row 6 written back from column 0 over 61 columns
+ 303199.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 303229.6 row 24 written back from column 0 over 61 columns
+ 303229.6 row 25 written back from column 0 over 61 columns
+ 303229.6 row 26 written back from column 0 over 61 columns
+ 303229.6 row 27 written back from column 0 over 61 columns
+ 303229.6 row 28 written back from column 0 over 61 columns
+ 303229.6 row 29 written back from column 0 over 61 columns
+ 303229.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 304237.1 row 1 written back from column 0 over 61 columns
+ 304237.1 row 2 written back from column 0 over 61 columns
+ 304237.1 row 3 written back from column 0 over 61 columns
+ 304237.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 305240.4 row 4 written back from column 0 over 61 columns
+ 305240.4 row 5 written back from column 0 over 61 columns
+ 305240.4 row 6 written back from column 0 over 61 columns
+ 305240.4 22cdeb rows 1 to 23 placed settled at screen row 7
+ 305269.3 row 24 written back from column 0 over 61 columns
+ 305269.3 row 25 written back from column 0 over 61 columns
+ 305269.3 row 26 written back from column 0 over 61 columns
+ 305269.3 row 27 written back from column 0 over 61 columns
+ 305269.3 row 28 written back from column 0 over 61 columns
+ 305269.3 row 29 written back from column 0 over 61 columns
+ 305269.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 306272.6 row 1 written back from column 0 over 61 columns
+ 306272.6 row 2 written back from column 0 over 61 columns
+ 306272.6 row 3 written back from column 0 over 61 columns
+ 306272.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 307283.5 row 4 written back from column 0 over 61 columns
+ 307283.5 row 5 written back from column 0 over 61 columns
+ 307283.5 row 6 written back from column 0 over 61 columns
+ 307283.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 307314.2 row 24 written back from column 0 over 61 columns
+ 307314.2 row 25 written back from column 0 over 61 columns
+ 307314.2 row 26 written back from column 0 over 61 columns
+ 307314.2 row 27 written back from column 0 over 61 columns
+ 307314.2 row 28 written back from column 0 over 61 columns
+ 307314.2 row 29 written back from column 0 over 61 columns
+ 307314.2 22cdeb rows 1 to 23 placed settled at screen row 1
+ 308319.9 row 1 written back from column 0 over 61 columns
+ 308319.9 row 2 written back from column 0 over 61 columns
+ 308319.9 row 3 written back from column 0 over 61 columns
+ 308319.9 22cdeb rows 1 to 23 placed settled at screen row 4
+ 309330.0 row 4 written back from column 0 over 61 columns
+ 309330.0 row 5 written back from column 0 over 61 columns
+ 309330.0 row 6 written back from column 0 over 61 columns
+ 309330.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 309360.1 row 24 written back from column 0 over 61 columns
+ 309360.1 row 25 written back from column 0 over 61 columns
+ 309360.1 row 26 written back from column 0 over 61 columns
+ 309360.1 row 27 written back from column 0 over 61 columns
+ 309360.1 row 28 written back from column 0 over 61 columns
+ 309360.1 row 29 written back from column 0 over 61 columns
+ 309360.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 310365.5 row 1 written back from column 0 over 61 columns
+ 310365.5 row 2 written back from column 0 over 61 columns
+ 310365.5 row 3 written back from column 0 over 61 columns
+ 310365.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 311372.0 row 4 written back from column 0 over 61 columns
+ 311372.0 row 5 written back from column 0 over 61 columns
+ 311372.0 row 6 written back from column 0 over 61 columns
+ 311372.0 22cdeb rows 1 to 23 placed settled at screen row 7
+ 311402.1 row 24 written back from column 0 over 61 columns
+ 311402.1 row 25 written back from column 0 over 61 columns
+ 311402.1 row 26 written back from column 0 over 61 columns
+ 311402.1 row 27 written back from column 0 over 61 columns
+ 311402.1 row 28 written back from column 0 over 61 columns
+ 311402.1 row 29 written back from column 0 over 61 columns
+ 311402.1 22cdeb rows 1 to 23 placed settled at screen row 1
+ 312403.5 row 1 written back from column 0 over 61 columns
+ 312403.5 row 2 written back from column 0 over 61 columns
+ 312403.5 row 3 written back from column 0 over 61 columns
+ 312403.5 22cdeb rows 1 to 23 placed settled at screen row 4
+ 313414.5 row 4 written back from column 0 over 61 columns
+ 313414.5 row 5 written back from column 0 over 61 columns
+ 313414.5 row 6 written back from column 0 over 61 columns
+ 313414.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 313443.8 row 24 written back from column 0 over 61 columns
+ 313443.8 row 25 written back from column 0 over 61 columns
+ 313443.8 row 26 written back from column 0 over 61 columns
+ 313443.8 row 27 written back from column 0 over 61 columns
+ 313443.8 row 28 written back from column 0 over 61 columns
+ 313443.8 row 29 written back from column 0 over 61 columns
+ 313443.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 314453.6 row 1 written back from column 0 over 61 columns
+ 314453.6 row 2 written back from column 0 over 61 columns
+ 314453.6 row 3 written back from column 0 over 61 columns
+ 314453.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 315463.6 row 4 written back from column 0 over 61 columns
+ 315463.6 row 5 written back from column 0 over 61 columns
+ 315463.6 row 6 written back from column 0 over 61 columns
+ 315463.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 315493.5 row 24 written back from column 0 over 61 columns
+ 315493.5 row 25 written back from column 0 over 61 columns
+ 315493.5 row 26 written back from column 0 over 61 columns
+ 315493.5 row 27 written back from column 0 over 61 columns
+ 315493.5 row 28 written back from column 0 over 61 columns
+ 315493.5 row 29 written back from column 0 over 61 columns
+ 315493.5 22cdeb rows 1 to 23 placed settled at screen row 1
+ 316503.7 row 1 written back from column 0 over 61 columns
+ 316503.7 row 2 written back from column 0 over 61 columns
+ 316503.7 row 3 written back from column 0 over 61 columns
+ 316503.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 317512.3 row 4 written back from column 0 over 61 columns
+ 317512.3 row 5 written back from column 0 over 61 columns
+ 317512.3 row 6 written back from column 0 over 61 columns
+ 317512.3 22cdeb rows 1 to 23 placed settled at screen row 7
+ 317533.3 row 24 written back from column 0 over 61 columns
+ 317533.3 row 25 written back from column 0 over 61 columns
+ 317533.3 row 26 written back from column 0 over 61 columns
+ 317533.3 row 27 written back from column 0 over 61 columns
+ 317533.3 row 28 written back from column 0 over 61 columns
+ 317533.3 row 29 written back from column 0 over 61 columns
+ 317533.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 318539.7 row 1 written back from column 0 over 61 columns
+ 318539.7 row 2 written back from column 0 over 61 columns
+ 318539.7 row 3 written back from column 0 over 61 columns
+ 318539.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 319549.7 row 4 written back from column 0 over 61 columns
+ 319549.7 row 5 written back from column 0 over 61 columns
+ 319549.7 row 6 written back from column 0 over 61 columns
+ 319549.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 319570.6 row 24 written back from column 0 over 61 columns
+ 319570.6 row 25 written back from column 0 over 61 columns
+ 319570.6 row 26 written back from column 0 over 61 columns
+ 319570.6 row 27 written back from column 0 over 61 columns
+ 319570.6 row 28 written back from column 0 over 61 columns
+ 319570.6 row 29 written back from column 0 over 61 columns
+ 319570.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 320580.7 row 1 written back from column 0 over 61 columns
+ 320580.7 row 2 written back from column 0 over 61 columns
+ 320580.7 row 3 written back from column 0 over 61 columns
+ 320580.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 321583.6 row 4 written back from column 0 over 61 columns
+ 321583.6 row 5 written back from column 0 over 61 columns
+ 321583.6 row 6 written back from column 0 over 61 columns
+ 321583.6 22cdeb rows 1 to 23 placed settled at screen row 7
+ 321603.8 row 24 written back from column 0 over 61 columns
+ 321603.8 row 25 written back from column 0 over 61 columns
+ 321603.8 row 26 written back from column 0 over 61 columns
+ 321603.8 row 27 written back from column 0 over 61 columns
+ 321603.8 row 28 written back from column 0 over 61 columns
+ 321603.8 row 29 written back from column 0 over 61 columns
+ 321603.8 22cdeb rows 1 to 23 placed settled at screen row 1
+ 322605.8 row 1 written back from column 0 over 61 columns
+ 322605.8 row 2 written back from column 0 over 61 columns
+ 322605.8 row 3 written back from column 0 over 61 columns
+ 322605.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 323616.7 row 4 written back from column 0 over 61 columns
+ 323616.7 row 5 written back from column 0 over 61 columns
+ 323616.7 row 6 written back from column 0 over 61 columns
+ 323616.7 22cdeb rows 1 to 23 placed settled at screen row 7
+ 323639.7 row 24 written back from column 0 over 61 columns
+ 323639.7 row 25 written back from column 0 over 61 columns
+ 323639.7 row 26 written back from column 0 over 61 columns
+ 323639.7 row 27 written back from column 0 over 61 columns
+ 323639.7 row 28 written back from column 0 over 61 columns
+ 323639.7 row 29 written back from column 0 over 61 columns
+ 323639.7 22cdeb rows 1 to 23 placed settled at screen row 1
+ 324649.8 row 1 written back from column 0 over 61 columns
+ 324649.8 row 2 written back from column 0 over 61 columns
+ 324649.8 row 3 written back from column 0 over 61 columns
+ 324649.8 22cdeb rows 1 to 23 placed settled at screen row 4
+ 325653.9 row 4 written back from column 0 over 61 columns
+ 325653.9 row 5 written back from column 0 over 61 columns
+ 325653.9 row 6 written back from column 0 over 61 columns
+ 325653.9 22cdeb rows 1 to 23 placed settled at screen row 7
+ 325677.3 row 24 written back from column 0 over 61 columns
+ 325677.3 row 25 written back from column 0 over 61 columns
+ 325677.3 row 26 written back from column 0 over 61 columns
+ 325677.3 row 27 written back from column 0 over 61 columns
+ 325677.3 row 28 written back from column 0 over 61 columns
+ 325677.3 row 29 written back from column 0 over 61 columns
+ 325677.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 326687.4 row 1 written back from column 0 over 61 columns
+ 326687.4 row 2 written back from column 0 over 61 columns
+ 326687.4 row 3 written back from column 0 over 61 columns
+ 326687.4 22cdeb rows 1 to 23 placed settled at screen row 4
+ 327698.5 row 4 written back from column 0 over 61 columns
+ 327698.5 row 5 written back from column 0 over 61 columns
+ 327698.5 row 6 written back from column 0 over 61 columns
+ 327698.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 327726.9 row 24 written back from column 0 over 61 columns
+ 327726.9 row 25 written back from column 0 over 61 columns
+ 327726.9 row 26 written back from column 0 over 61 columns
+ 327726.9 row 27 written back from column 0 over 61 columns
+ 327726.9 row 28 written back from column 0 over 61 columns
+ 327726.9 row 29 written back from column 0 over 61 columns
+ 327726.9 22cdeb rows 1 to 23 placed settled at screen row 1
+ 328738.1 row 1 written back from column 0 over 61 columns
+ 328738.1 row 2 written back from column 0 over 61 columns
+ 328738.1 row 3 written back from column 0 over 61 columns
+ 328738.1 22cdeb rows 1 to 23 placed settled at screen row 4
+ 329750.1 row 4 written back from column 0 over 61 columns
+ 329750.1 row 5 written back from column 0 over 61 columns
+ 329750.1 row 6 written back from column 0 over 61 columns
+ 329750.1 22cdeb rows 1 to 23 placed settled at screen row 7
+ 329771.3 row 24 written back from column 0 over 61 columns
+ 329771.3 row 25 written back from column 0 over 61 columns
+ 329771.3 row 26 written back from column 0 over 61 columns
+ 329771.3 row 27 written back from column 0 over 61 columns
+ 329771.3 row 28 written back from column 0 over 61 columns
+ 329771.3 row 29 written back from column 0 over 61 columns
+ 329771.3 22cdeb rows 1 to 23 placed settled at screen row 1
+ 330780.7 row 1 written back from column 0 over 61 columns
+ 330780.7 row 2 written back from column 0 over 61 columns
+ 330780.7 row 3 written back from column 0 over 61 columns
+ 330780.7 22cdeb rows 1 to 23 placed settled at screen row 4
+ 331791.5 row 4 written back from column 0 over 61 columns
+ 331791.5 row 5 written back from column 0 over 61 columns
+ 331791.5 row 6 written back from column 0 over 61 columns
+ 331791.5 22cdeb rows 1 to 23 placed settled at screen row 7
+ 331820.6 row 24 written back from column 0 over 61 columns
+ 331820.6 row 25 written back from column 0 over 61 columns
+ 331820.6 row 26 written back from column 0 over 61 columns
+ 331820.6 row 27 written back from column 0 over 61 columns
+ 331820.6 row 28 written back from column 0 over 61 columns
+ 331820.6 row 29 written back from column 0 over 61 columns
+ 331820.6 22cdeb rows 1 to 23 placed settled at screen row 1
+ 333840.6 row 1 written back from column 0 over 61 columns
+ 333840.6 row 2 written back from column 0 over 61 columns
+ 333840.6 row 3 written back from column 0 over 61 columns
+ 333840.6 22cdeb rows 1 to 23 placed settled at screen row 4
+ 375214.1 row 4 written back from column 0 over 61 columns
+ 375214.1 row 5 written back from column 0 over 61 columns
+ 375214.1 row 6 written back from column 0 over 61 columns
+ 375214.1 row 7 written back from column 0 over 61 columns
+ 375214.1 row 8 written back from column 0 over 61 columns
+ 375214.1 row 9 written back from column 0 over 61 columns
+ 375214.1 row 10 written back from column 0 over 61 columns
+ 375214.1 row 11 written back from column 0 over 61 columns
+ 375214.1 row 12 written back from column 0 over 61 columns
+ 375214.1 row 13 written back from column 0 over 61 columns
+ 375214.1 row 14 written back from column 0 over 61 columns
+ 375214.1 row 15 written back from column 0 over 61 columns
+ 375214.1 row 16 written back from column 0 over 61 columns
+ 375214.1 row 17 written back from column 0 over 61 columns
+ 375214.1 row 18 written back from column 0 over 61 columns
+ 375214.1 row 19 written back from column 0 over 61 columns
+ 375214.1 row 20 written back from column 0 over 61 columns
+ 375214.1 row 21 written back from column 0 over 61 columns
+ 375214.1 row 22 written back from column 0 over 61 columns
+ 375214.1 row 23 written back from column 0 over 61 columns
+ 375214.1 row 24 written back from column 0 over 61 columns
+ 375214.1 row 25 written back from column 0 over 61 columns
+ 375214.1 row 26 written back from column 0 over 61 columns
+ 375214.1 22cdeb copy lost at screen row 4; pictures deleted
