@@ -116,10 +116,10 @@
 //!   again, so a card whose picture comes after the resize is still drawn
 //!   from them. On the main screen the model instead pushes rows off its
 //!   top as the terminal does: with placeholders as Ghostty does (blank
-//!   foot rows first, then rows off the top), so a paint after the resize
-//!   draws the card where the terminal moved its block, not a second copy
-//!   on the block's old rows; on the sixel route every row lost up to the
-//!   cursor's;
+//!   foot rows first, then rows off the top) and only at ground, so a
+//!   paint after the resize draws the card where the terminal moved its
+//!   block, not a second copy on the block's old rows; on the sixel route
+//!   every row lost up to the cursor's;
 //! - while the harness holds a synchronized update, the paint waits for the
 //!   update's end and goes in just before it, so it never reads a frame the
 //!   harness has half drawn; otherwise it is wrapped in synchronized output;
