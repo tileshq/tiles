@@ -15796,6 +15796,132 @@ fn m26_the_schema_names_every_form_that_takes_a_target_or_a_step() {
     }
 }
 
+/// A form that refuses a note, a log scale, a line unit, a today rule, a
+/// closing total or quadrants names, in its fix, every form that takes it
+/// and no other, so a model told to use another form is told all of them.
+/// Which forms take each is found by sending each form's fixture with it: a
+/// form takes it unless it is refused with that key's "draws no" problem.
+#[test]
+fn m26_every_form_list_in_a_refusal_names_every_form_that_takes_it() {
+    let e = engine();
+    let probes: [(&str, serde_json::Value, &str); 6] = [
+        ("note", "After the launch".into(), "does not draw a note"),
+        ("scale", "log".into(), "draws no log scale"),
+        (
+            "line_unit",
+            "percent".into(),
+            "draws no line on a scale of its own",
+        ),
+        ("today", 3.into(), "draws no today rule"),
+        ("total", "W3".into(), "draws no closing total"),
+        (
+            "quadrants",
+            serde_json::json!({ "x": 1, "y": 1 }),
+            "draws no quadrants",
+        ),
+    ];
+    for (field, value, refusal) in probes {
+        let mut takes = Vec::new();
+        let mut fixes = Vec::new();
+        for form in e.forms() {
+            let mut v = fixture(&form.name);
+            v[field] = value.clone();
+            // A note rides on a highlighted mark and is left out without
+            // one, so a fixture with no highlight names its first x.
+            if field == "note" && v.get("highlight").is_none() {
+                let x = v["fields"]["x"].as_str().unwrap().to_owned();
+                let first = match &v["data"]["rows"][0][x.as_str()] {
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                v["highlight"] = serde_json::json!([first]);
+            }
+            let intent = tiles_intent::parse(&v.to_string())
+                .unwrap_or_else(|err| panic!("{field} on {}: {err}", form.name));
+            assert!(
+                field != "note" || intent.note.is_some(),
+                "the note on {} is kept to be probed",
+                form.name
+            );
+            match e.scene(&intent, &Options::default()) {
+                Err(RenderError::Intent(err))
+                    if err.key == field && err.problem.ends_with(refusal) =>
+                {
+                    fixes.push((form.name.clone(), err.fix));
+                }
+                _ => takes.push(form.name.clone()),
+            }
+        }
+        assert!(!takes.is_empty(), "some form takes {field}");
+        assert!(!fixes.is_empty(), "some form refuses {field}");
+        takes.sort();
+        for (form, fix) in fixes {
+            let (_, named) = fix
+                .rsplit_once(", or use ")
+                .unwrap_or_else(|| panic!("{field} on {form}: {fix}"));
+            let mut named: Vec<String> = named
+                .split(", ")
+                .flat_map(|n| n.split(" or "))
+                .map(str::to_owned)
+                .collect();
+            named.sort();
+            assert_eq!(named, takes, "{field} on {form}: {fix}");
+        }
+    }
+}
+
+/// The intent schema a model reads names, for a log scale, a today rule, a
+/// closing total and quadrants, every form that takes one and no other, so
+/// a model is not steered off a form the engine would have drawn. Which
+/// forms take each is found as the refusal test above finds them.
+#[test]
+fn m26_the_schema_names_every_form_that_takes_scale_today_total_or_quadrants() {
+    let e = engine();
+    let schema = tiles_intent::schema::intent_schema(&[]);
+    let probes: [(&str, serde_json::Value, &str); 4] = [
+        ("scale", "log".into(), "draws no log scale"),
+        ("today", 3.into(), "draws no today rule"),
+        ("total", "W3".into(), "draws no closing total"),
+        (
+            "quadrants",
+            serde_json::json!({ "x": 1, "y": 1 }),
+            "draws no quadrants",
+        ),
+    ];
+    for (field, value, refusal) in probes {
+        let mut takes = Vec::new();
+        for form in e.forms() {
+            let mut v = fixture(&form.name);
+            v[field] = value.clone();
+            let intent = tiles_intent::parse(&v.to_string()).unwrap();
+            match e.scene(&intent, &Options::default()) {
+                Err(RenderError::Intent(err))
+                    if err.key == field && err.problem.ends_with(refusal) => {}
+                _ => takes.push(form.name.clone()),
+            }
+        }
+        takes.sort();
+        let description = schema["properties"][field]["description"].as_str().unwrap();
+        // "Optional, for line, multi-line and scatter: ..." or
+        // "Waterfall and table only. ..." / "Timeline only: ...".
+        let named = description
+            .strip_prefix("Optional, for ")
+            .and_then(|d| d.split_once(':'))
+            .or_else(|| description.split_once(" only"))
+            .map_or_else(
+                || panic!("{field}: {description}"),
+                |(named, _)| named.to_lowercase(),
+            );
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" and "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        assert_eq!(named, takes, "{field}: {description}");
+    }
+}
+
 /// The target is a value the person typed, so its text keeps the decimals
 /// it was sent with, not the precision of the values on the card: a band
 /// line computed from one row per request, whose percentiles fall between
