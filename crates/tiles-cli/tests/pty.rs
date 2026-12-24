@@ -488,8 +488,9 @@ fn placed_and_deleted(out: &[u8]) -> (Vec<u32>, Vec<u32>) {
 
 /// A fake harness that stamps its card, goes to the alternate screen with
 /// mouse reports and kitty keys on and its cursor hidden, prints the
-/// block, and once the card is up writes its last words, inside an update
-/// of its own when `held`, and ends with `end`.
+/// block, and once the card is up writes its last words, when `held` in an
+/// update of its own that drew the block again lower down, and ends with
+/// `end`.
 fn killed_harness(end: &str, held: bool) -> String {
     format!(
         "#!/bin/sh\n{ANSWERS_VERSION}\
@@ -503,7 +504,9 @@ fn killed_harness(end: &str, held: bool) -> String {
          {end}\n\
          sleep 5\n",
         held = if held {
-            "printf '\\033[?2026hmore'\n"
+            "printf '\\033[?2026h\\033[H\\033[2J\\033[6;1H'\n\
+             cat \"$TILES_TEST_BLOCK\"\n\
+             printf 'more'\n"
         } else {
             ""
         },
@@ -615,6 +618,11 @@ fn a_killed_harness_leaves_the_terminal_as_the_shell_had_it() {
         placed.retain(|id| !deleted.contains(id));
         if !placed.is_empty() {
             miss(format!("pictures {placed:?} never deleted"));
+        }
+        // The leave deletes the frame the harness held, so it is not drawn.
+        let (drawn, _) = placed_and_deleted(after);
+        if !drawn.is_empty() {
+            miss(format!("pictures {drawn:?} placed after the harness"));
         }
         if screen.mouse_protocol_mode() != vt100::MouseProtocolMode::None {
             miss(format!("mouse reports {:?}", screen.mouse_protocol_mode()));

@@ -1362,6 +1362,11 @@ impl<P: Pictures> Painter<P> {
 
     /// The harness's bytes, then whatever paint they call for.
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.feed_by(chunk, Self::feed_painted)
+    }
+
+    /// [`Painter::feed`], with the bytes read by `read`.
+    fn feed_by(&mut self, chunk: &[u8], read: fn(&mut Self, &[u8]) -> Vec<u8>) -> Vec<u8> {
         self.free_freed();
         if self.broken {
             self.tracker.feed(chunk);
@@ -1373,7 +1378,7 @@ impl<P: Pictures> Painter<P> {
         // still.
         let before = self.tracker.clone();
         let owed = self.pending.clone();
-        contained(|| self.feed_painted(chunk)).unwrap_or_else(|| {
+        contained(|| read(self, chunk)).unwrap_or_else(|| {
             self.tracker = before;
             self.pending = owed;
             self.tracker.feed(chunk);
@@ -1512,36 +1517,48 @@ impl<P: Pictures> Painter<P> {
     /// it was `killed` by a signal: ends a sequence or string it cut short,
     /// then its synchronized update, then its kitty keys and its alternate
     /// screen, through the painter, so the pictures placed there go as at
-    /// any leave. On any exit: ends an update it held, and deletes the
-    /// pictures a move replaced that still wait their tick to go, each card
-    /// placed early over rows its block never reached and, pre-cut, each
-    /// picture of a card over rows past its block's last typed row, ending
-    /// a sequence it cut short first only so those are not swallowed. A
-    /// card whose block was typed whole stays beside its text, as do a
-    /// pre-cut card's typed rows and every picture of a screen the harness
-    /// did not leave.
+    /// any leave. A frame it held in that update is not painted, as the
+    /// leave deletes whatever the paint would place. On any exit: ends an
+    /// update it held, and deletes the pictures a move replaced that still
+    /// wait their tick to go, each card placed early over rows its block
+    /// never reached and, pre-cut, each picture of a card over rows past
+    /// its block's last typed row, ending a sequence it cut short first
+    /// only so those are not swallowed. A card whose block was typed whole
+    /// stays beside its text, as do a pre-cut card's typed rows and every
+    /// picture of a screen the harness did not leave.
     pub fn finish(&mut self, killed: bool) -> Vec<u8> {
         /// Ends a picture or a title cut in two, which would swallow what
         /// follows, as the invisible screen's guard does.
         const UNCUT: &[u8] = b"\x18\x1b\\";
+        let end: &[u8] = if self.tracker.harness_sync {
+            b"\x1b[?2026l"
+        } else {
+            b""
+        };
         let mut leave = Vec::new();
-        if self.tracker.harness_sync {
-            leave.extend_from_slice(b"\x1b[?2026l");
-        }
         if killed && self.parser.screen().alternate_screen() {
             // kitty keeps a stack of key flags for each screen and keeps the
             // alternate one after the leave, for the next program there.
             leave.extend_from_slice(b"\x1b[<16u\x1b[=0;1u\x1b[?1049l");
         }
         let owed = killed
+            || !end.is_empty()
             || !leave.is_empty()
             || !self.pending.is_empty()
             || !self.doomed.is_empty()
             || self.early.keys().any(|id| !self.whole.contains(id))
             || !self.untyped().is_empty();
+        let read = if end.is_empty() || leave.is_empty() {
+            Self::feed_painted
+        } else {
+            Self::feed_unpainted
+        };
         let mut out = Vec::new();
         if owed && !self.tracker.ground() {
-            out.extend(self.feed(UNCUT));
+            out.extend(self.feed_by(UNCUT, read));
+        }
+        if !end.is_empty() {
+            out.extend(self.feed_by(end, read));
         }
         if !leave.is_empty() {
             out.extend(self.feed(&leave));
@@ -1620,6 +1637,13 @@ impl<P: Pictures> Painter<P> {
             out.append(&mut self.pending);
         }
         out
+    }
+
+    /// The harness's bytes, read with no paint.
+    fn feed_unpainted(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.tracker.feed(chunk);
+        self.follow(chunk);
+        chunk.to_vec()
     }
 
     /// While the harness holds a synchronized update its frame is half
