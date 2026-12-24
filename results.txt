@@ -1,0 +1,148 @@
+K3 PR 218 row K3, SIGTERM and a death inside an update (Ghostty 1.4.0, head only, TILES_SCALE=1, plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM (logged before first job and after K1 and K3)
+
+Heads (git ls-remote before build, 2026-12-24T00:24:23Z):
+  main ae418d36b9305a342c0324869f66192d664a285c (moved from spec 8919c5f6; built fixed merge-base sha)
+  PR 218 4c76857821205202e680b52a8b1cd3a464da49f0 (unchanged)
+merge-base on the VM: cb731b7dd627e165abb720d408e5360719baa208
+
+Built:
+  head 4c76857821205202e680b52a8b1cd3a464da49f0 plain --release --locked, wall 46.3 s, exit 0
+  main cb731b7dd627e165abb720d408e5360719baa208 plain --release --locked, wall 39.1 s, exit 0
+head tiles --version: tiles 0.0.0 sha256 19ad343ab41638f781754847c002850ad6605f880a33541ffb2427a2711e3512
+main tiles --version: tiles 0.0.0 sha256 cf5df9934dc824c406a5fcc05b5b252610ca3bc404ea773170e1a48054616caf
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+
+Rig sha256:
+  killme.py c8e7e2389c0271caf2ee2f54ea1ab944ffa0f09f1abc2c00606f73c847b12223
+  modes.py  c81142235273751bbaff5db4044fc64c40731a7a0492f1e6c903ccea96b1d1a4
+  bar.json  dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+Ghostty: Homebrew Cask ghostty 1.4.0; Ghostty 1.4.0
+Sparkle: SUEnableAutomaticChecks 0; SUAutomaticallyDownloadUpdates 0; SUHasLaunchedBefore 1
+iTerm2: not opened in this job
+
+Doctor (from doctor step):
+  head: terminal ghostty, route kitty-placeholders, cell 8x17, scale 1
+  main: terminal ghostty, route kitty-placeholders, cell 8x17, scale 1
+
+Window size:
+  method: Ghostty flags --window-width=120 --window-height=39
+  asked 120x39; given 964x699
+  size.txt K3a-head: 99 35
+  size.txt K3b-head: 99 35
+  tiles trace: 39 rows by 120 columns
+
+K3 pre-job check:
+  prompts_now at 00:28:32Z: lib dlg empty; no dialog
+  still K3-start: desktop; Dock Tile Extension Added banner (plain notification, not clicked)
+  K3b pre-job at 00:28:43Z: empty of dialogs; still K3b-start
+
+System prompts:
+  Gatekeeper Open for Ghostty was done once at doctor (still ghostty-gatekeeper); not repeated
+  no password, Keychain, Automation, or other dialog in K3
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  K3a Ghostty: 7332 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  K3b Ghostty: 7478 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+
+--- K3a SIGTERM ---
+env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b31/ws/K3a-head/cache
+R=/Users/lume/b31/rig
+T=/Users/lume/b31/bin/head/tiles
+W=/Users/lume/b31/ws/K3a-head
+CARD_JSON=/Users/lume/b31/rig/bar.json
+PATH=/Users/lume/b31/ws/K3a-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b31/ws/K3a-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b31/home
+
+status-1.txt:
+143
+
+modes-1.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+trace tail -n 8:
+tiles session 18e8db0fc2614eb8 on the kitty-placeholders route, 39 rows by 120 columns
+     90.8 330c25 whole: rows 1 to 21 from screen row 1
+     90.8 330c25 drawn in its block at row 1
+     90.8 330c25 sent settled, 24148 bytes
+   1415.4 the harness ended on signal 15
+ended on signal:
+5:   1415.4 the harness ended on signal 15
+
+K3a PASS:
+  still K3-head-1-card.png: stand-in, key line, card, after the block
+  still K3-head-1-ended.png: shell screen back, K3a-head$ prompt, visible cursor, no chart, no stand-in text
+  status-1.txt 143
+  modes-1.txt kitty 0; 1000/1002/1006/1049/2026 reset; 25 set
+  trace: the harness ended on signal 15
+
+--- K3b death inside an open update ---
+env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b31/ws/K3b-head/cache
+R=/Users/lume/b31/rig
+T=/Users/lume/b31/bin/head/tiles
+W=/Users/lume/b31/ws/K3b-head
+CARD_JSON=/Users/lume/b31/rig/bar.json
+PATH=/Users/lume/b31/ws/K3b-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b31/ws/K3b-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b31/home
+
+status-2.txt:
+137
+
+modes-2.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+trace tail -n 8:
+tiles session 18e95412116b94f8 on the kitty-placeholders route, 39 rows by 120 columns
+     89.7 ac5fba whole: rows 1 to 21 from screen row 1
+     89.7 ac5fba drawn in its block at row 1
+     89.7 ac5fba sent settled, 24148 bytes
+   1184.2 the harness ended on signal 9
+ended on signal:
+5:   1184.2 the harness ended on signal 9
+
+K3b PASS:
+  pressed u at 1798072125.847; still K3-head-2-held.png at 1798072125.956 (0.109 s later, within 0.3 s): shell already back, prompt, cursor, no chart, no "half a frame"
+  still K3-head-2-held-2s.png: shell still back, window updating
+  still K3-head-2-modes.png: typed echo $? and modes.py showing; window still updates
+  status-2.txt 137
+  modes-2.txt 2026 reset; kitty 0; mouse modes reset; 25 set
+  trace: the harness ended on signal 9
+
+VERDICT: PASS
+  K3a PASS
+  K3b PASS
+
+guard: nothing dropped
+job wall: start 2026-12-24T00:28:32Z; end 2026-12-24T00:28:53Z; about 21 s driver, 29 s including collection
