@@ -524,8 +524,12 @@ enum Scroll {
     Reverse,
     /// `CSI n S`.
     Up(u16),
-    /// `CSI T`, `CSI L` or `CSI M`: lines moved down, inserted or deleted.
-    Other,
+    /// `CSI n T`.
+    Down(u16),
+    /// `CSI n L`: lines inserted at the cursor.
+    Insert(u16),
+    /// `CSI n M`: lines deleted at the cursor.
+    Delete(u16),
     /// `CSI t ; b r`, the margins, from 1; none for the screen's edge.
     Margins(Option<u16>, Option<u16>),
     /// `ESC c`.
@@ -534,9 +538,41 @@ enum Scroll {
 
 /// Pre-cut: where the screen's lines stood when a picture went up: the
 /// lines the whole screen had scrolled up by, which take every picture up
-/// with their text, and how many other moves of lines there had been,
-/// after which where a picture stands is not known ([`Painter::scrolled`]).
+/// with their text, and how many other moves of lines there had been
+/// ([`Painter::moves`]), each followed from there ([`Painter::now_at`]).
 type Stamp = (i64, u64);
+
+/// Pre-cut: a move of the screen's lines other than a scroll of the whole
+/// screen up, which takes the pictures on them along (ADR-194).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moved {
+    /// Lines `top` to `bottom` moved up `up` lines, down when negative: a
+    /// scroll inside the margins (a line feed at the bottom margin, a
+    /// reverse index at the top one, `CSI S` or `T`), a reverse index or
+    /// `CSI T` over the whole screen, or lines inserted or deleted from the
+    /// cursor's to the bottom margin (`CSI L`, `M`). A picture's row on one
+    /// of them goes with its text, and leaves the screen with it, as the
+    /// kitty graphics protocol asks of a scroll and as a terminal that
+    /// keeps a picture on its cells does for any move of lines (`WezTerm`,
+    /// VS Code's xterm.js); one in the scrollback stays there.
+    Lines { top: u16, bottom: u16, up: i32 },
+    /// A reset (`ESC c`) cleared every picture on screen.
+    Cleared,
+    /// A move not followed: a resize, or text that may wrap past the last
+    /// column and ends on the bottom margin. Where each picture up before
+    /// it stands is not known.
+    Unknown,
+}
+
+/// Pre-cut: the moves of lines kept ([`Painter::moves`]); a picture that
+/// went up before the oldest kept stands where is not known.
+const MOVES_KEPT: usize = 1024;
+
+/// Pre-cut: where [`Painter::now_at`] puts a picture's row that a move took
+/// off the screen for good: out of the margins it scrolled in, or cleared
+/// by a reset. Far above the screen, so it is neither on screen nor under
+/// any picture.
+const GONE: i64 = -(1 << 40);
 
 /// Pre-cut: a picture replaced on screen, deleted once its time comes: its
 /// image id, when, and for a row of a card's picture, where it went up, so
@@ -702,9 +738,9 @@ pub struct Painter<P: Pictures> {
     /// screen so only a new row restarts its reach.
     typing: HashMap<String, Typing>,
     /// Pre-cut: cards whose pictures were on screen when the terminal
-    /// changed size. They stay until the next paint places each again over
-    /// them, wherever its block now is, since the terminal may have moved
-    /// a picture with its text.
+    /// changed size, or when a reset cleared them. They stay until the next
+    /// paint places each again over them, wherever its block now is, since
+    /// the terminal may have moved a picture with its text, or cleared it.
     resized: HashSet<String>,
     /// The alternate screen lost rows on a route that places cards by its
     /// cells: the terminal kept the rows it chose (Ghostty those at the
@@ -737,8 +773,12 @@ pub struct Painter<P: Pictures> {
     margins: Option<(u16, u16)>,
     /// Lines the whole screen has scrolled up by ([`Painter::scrolled`]).
     scroll_lines: i64,
-    /// Other moves of the screen's lines that may have moved a picture.
-    reflows: u64,
+    /// Pre-cut: the other moves of the screen's lines, the newest
+    /// [`MOVES_KEPT`], each with [`Painter::scroll_lines`] when it came
+    /// ([`Painter::now_at`]).
+    moves: std::collections::VecDeque<(i64, Moved)>,
+    /// How many moves came before the oldest in [`Painter::moves`].
+    moves_dropped: u64,
     /// Pre-cut: image ids of rows deleted while on screen in an earlier
     /// write, taken again before any new id ([`Painter::take_image_id`]).
     free_images: Vec<u32>,
@@ -1117,7 +1157,8 @@ impl<P: Pictures> Painter<P> {
             drift: None,
             margins: None,
             scroll_lines: 0,
-            reflows: 0,
+            moves: std::collections::VecDeque::new(),
+            moves_dropped: 0,
             free_images: Vec::new(),
             freed_images: Vec::new(),
         }
@@ -1451,7 +1492,7 @@ impl<P: Pictures> Painter<P> {
             }
             self.painted.clear();
             self.margins = None;
-            self.reflows += 1;
+            self.moved(Moved::Unknown);
             if self.route != Route::KittyPrecut {
                 self.forget |= lost;
                 if lost {
@@ -1867,7 +1908,7 @@ impl<P: Pictures> Painter<P> {
         if usize::from(col) + width > usize::from(cols)
             && self.parser.screen().cursor_position().0 >= bottom
         {
-            self.reflows += 1;
+            self.moved(Moved::Unknown);
         }
     }
 
@@ -1890,16 +1931,23 @@ impl<P: Pictures> Painter<P> {
         if !(0x40..=0x7e).contains(&b) || csi.first().is_some_and(|c| (b'<'..=b'?').contains(c)) {
             return None;
         }
+        // The first parameter, 1 when none or 0, as many as a `u16` holds.
         let count = || {
             std::str::from_utf8(csi)
                 .ok()
-                .and_then(|n| n.parse::<u16>().ok())
-                .unwrap_or(1)
+                .and_then(|n| n.split(';').next()?.parse::<u32>().ok())
+                .map_or(1, |n| u16::try_from(n).unwrap_or(u16::MAX))
                 .max(1)
         };
+        if csi.iter().any(|c| !(b'0'..=b';').contains(c)) {
+            // An intermediate byte, as in `CSI SP @`: another sequence.
+            return None;
+        }
         match b {
             b'S' => Some(Scroll::Up(count())),
-            b'T' | b'L' | b'M' => Some(Scroll::Other),
+            b'T' => Some(Scroll::Down(count())),
+            b'L' => Some(Scroll::Insert(count())),
+            b'M' => Some(Scroll::Delete(count())),
             b'r' => {
                 let mut n = std::str::from_utf8(csi).unwrap_or("").split(';');
                 let mut at = || {
@@ -1915,27 +1963,26 @@ impl<P: Pictures> Painter<P> {
 
     /// Follows `scroll`, at the cursor where the screen model stands: the
     /// lines the whole screen has scrolled up by, which move every picture
-    /// with its text, and anything else that may have moved a picture.
+    /// with its text, and every other move of lines, each picture on them
+    /// moved with them ([`Moved`]).
     fn scrolled(&mut self, scroll: Scroll) {
         let screen = self.parser.screen();
         let rows = screen.size().0;
         let y = screen.cursor_position().0;
         let (top, bottom) = self.margins.unwrap_or((0, rows.saturating_sub(1)));
         let whole = top == 0 && bottom + 1 >= rows;
+        let inside = (top..=bottom).contains(&y);
+        let lines = |top: u16, up: i32| Moved::Lines { top, bottom, up };
         match scroll {
             Scroll::Feed if y == bottom && whole => self.scroll_lines += 1,
             Scroll::Up(n) if whole => self.scroll_lines += i64::from(n),
-            Scroll::Feed => {
-                if y == bottom {
-                    self.reflows += 1;
-                }
-            }
-            Scroll::Reverse => {
-                if y == top {
-                    self.reflows += 1;
-                }
-            }
-            Scroll::Up(_) | Scroll::Other => self.reflows += 1,
+            Scroll::Feed if y == bottom => self.moved(lines(top, 1)),
+            Scroll::Reverse if y == top => self.moved(lines(top, -1)),
+            Scroll::Up(n) => self.moved(lines(top, i32::from(n))),
+            Scroll::Down(n) => self.moved(lines(top, -i32::from(n))),
+            Scroll::Insert(n) if inside => self.moved(lines(y, -i32::from(n))),
+            Scroll::Delete(n) if inside => self.moved(lines(y, i32::from(n))),
+            Scroll::Feed | Scroll::Reverse | Scroll::Insert(_) | Scroll::Delete(_) => {}
             Scroll::Margins(t, b) => {
                 let t = t.map_or(0, |t| t - 1);
                 let b = b.map_or(rows.saturating_sub(1), |b| {
@@ -1945,9 +1992,29 @@ impl<P: Pictures> Painter<P> {
             }
             Scroll::Reset => {
                 self.margins = None;
-                self.reflows += 1;
+                self.moved(Moved::Cleared);
+                // The reset cleared every picture: each card goes up again,
+                // even where its block stands as it did.
+                self.resized.extend(self.strips.keys().cloned());
             }
         }
+    }
+
+    /// Notes `moved`, a move of the screen's lines ([`Painter::now_at`]),
+    /// keeping the newest [`MOVES_KEPT`].
+    fn moved(&mut self, moved: Moved) {
+        self.moves.push_back((self.scroll_lines, moved));
+        if self.moves.len() > MOVES_KEPT {
+            self.moves.pop_front();
+            self.moves_dropped += 1;
+        }
+    }
+
+    /// Pre-cut: where the screen's lines stand now, for a picture going up
+    /// ([`Stamp`]).
+    fn stamp(&self) -> Stamp {
+        let moves = u64::try_from(self.moves.len()).unwrap_or(u64::MAX);
+        (self.scroll_lines, self.moves_dropped + moves)
     }
 
     /// The harness put its cursor on a row of the main screen by number (the
@@ -2271,9 +2338,31 @@ impl<P: Pictures> Painter<P> {
 
     /// Pre-cut: the screen row a picture's row at `y` when it went up, with
     /// the screen's lines at `stamp`, stands at now, above the screen when
-    /// negative; `None` when it may have moved in a way not followed.
-    fn now_at(&self, y: u16, (lines, reflows): Stamp) -> Option<i64> {
-        (reflows == self.reflows).then(|| i64::from(y) - (self.scroll_lines - lines))
+    /// negative, [`GONE`] when a move took it off the screen for good;
+    /// `None` when it may have moved in a way not followed. Each move of
+    /// lines since takes it with its text ([`Moved`]).
+    fn now_at(&self, y: u16, (lines, moves): Stamp) -> Option<i64> {
+        let since = usize::try_from(moves.checked_sub(self.moves_dropped)?).ok()?;
+        let mut at = i64::from(y);
+        let mut scrolled = lines;
+        for &(when, moved) in self.moves.iter().skip(since) {
+            at -= when - scrolled;
+            scrolled = when;
+            match moved {
+                Moved::Lines { top, bottom, up } => {
+                    let region = i64::from(top)..=i64::from(bottom);
+                    if region.contains(&at) {
+                        at -= i64::from(up);
+                        if !region.contains(&at) {
+                            return Some(GONE);
+                        }
+                    }
+                }
+                Moved::Cleared => return Some(GONE),
+                Moved::Unknown => return None,
+            }
+        }
+        Some(at - (self.scroll_lines - scrolled))
     }
 
     /// Pre-cut: deletes `image`, a row of a picture, giving its id back
@@ -4370,7 +4459,7 @@ impl<P: Pictures> Painter<P> {
             hi: piece.hi,
             width,
             images,
-            stamp: (self.scroll_lines, self.reflows),
+            stamp: self.stamp(),
             frame,
             whole,
         };

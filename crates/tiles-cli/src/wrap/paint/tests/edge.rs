@@ -9,12 +9,24 @@
 //!   does, no row of the card's body that showed a picture loses it while
 //!   the card is still there (ADR-044's blank).
 //!
-//! ADR-161.
+//! The terminal moves a picture with the lines of its text, as the kitty
+//! graphics protocol asks of a scroll: a full-screen scroll takes every
+//! picture with it; a scroll inside the margins (a line feed at the bottom
+//! margin, a reverse index at the top one, `CSI S` or `T`) takes only the
+//! pictures wholly inside them, deletes one moved wholly out of them and
+//! clips one moved partly out; an insert or delete of lines (`CSI L`, `M`)
+//! moves the lines from the cursor's to the bottom margin the same way, as
+//! a terminal that keeps a picture on its cells does (`WezTerm`, VS Code's
+//! xterm.js; kitty itself leaves its pictures where they are there); and a
+//! reset (`ESC c`) clears every picture.
+//!
+//! ADR-161, ADR-194.
 
 use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::wrap::escape::Tracker;
+use crate::wrap::paint::{GONE, MOVES_KEPT};
 
 /// What a picture shows: card rows from `first`, from 1, `count` of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +41,9 @@ struct Placed {
     image: u32,
     top: i32,
     rows: u16,
+    /// Rows of the image clipped off its top by a scroll inside the
+    /// margins.
+    clipped: u16,
     /// When a later placement first went up over any of its screen rows.
     under: Option<u64>,
 }
@@ -51,8 +66,11 @@ struct Term {
     /// A command not ended yet: its keys and payload so far.
     partial: Option<(String, String)>,
     placed: Vec<Placed>,
-    /// Lines the screen has scrolled up by.
-    scrolled: i32,
+    /// The scroll margins, from 0, when set.
+    margins: Option<(u16, u16)>,
+    /// Each move of lines so far, for the judges to follow the rows they
+    /// saw.
+    moves: Vec<Lines>,
     /// Synchronized updates ended.
     ends: usize,
     ms: u64,
@@ -124,7 +142,8 @@ impl Term {
             sent: HashSet::new(),
             partial: None,
             placed: Vec::new(),
-            scrolled: 0,
+            margins: None,
+            moves: Vec::new(),
             ends: 0,
             ms: 0,
             card,
@@ -170,6 +189,7 @@ impl Term {
                     image,
                     top,
                     rows,
+                    clipped: 0,
                     under: None,
                 });
             }
@@ -191,24 +211,23 @@ impl Term {
         for &b in bytes {
             let ground = self.tracker.ground();
             let (y0, x0) = self.cells.screen().cursor_position();
-            let (rows, cols) = self.cells.screen().size();
+            let cols = self.cells.screen().size().1;
+            let (top, bottom) = self.region();
             self.tracker.feed(&[b]);
             self.cells.process(&[b]);
             if ground && b != 0x1b {
-                // A line feed on the last row, or a character written there
-                // past its last column, which wraps, scrolls the pictures
-                // with the text.
+                // A line feed on the bottom margin, or a character written
+                // there past its last column, which wraps, scrolls the
+                // pictures with the text.
                 let wraps = (0x20..0x7f).contains(&b) && x0 >= cols;
-                if (b == b'\n' || wraps) && y0 + 1 == rows {
-                    self.scrolled += 1;
-                    for p in &mut self.placed {
-                        p.top -= 1;
-                    }
+                if (matches!(b, 0x0a..=0x0c) || wraps) && y0 == bottom {
+                    self.lines(top, 1);
                 }
             } else {
                 self.seq.push(b);
                 if self.tracker.ground() {
                     let seq = String::from_utf8_lossy(&std::mem::take(&mut self.seq)).into_owned();
+                    self.moved(&seq, y0, (top, bottom));
                     if let Some(body) = seq.strip_prefix("\x1b_G") {
                         self.kitty(body.trim_end_matches("\x1b\\"));
                     } else if seq == "\x1b[?2026h" {
@@ -225,6 +244,104 @@ impl Term {
         }
     }
 
+    /// The scroll margins, from 0: the screen's edges when none are set.
+    fn region(&self) -> (u16, u16) {
+        let rows = self.cells.screen().size().0;
+        self.margins.unwrap_or((0, rows.saturating_sub(1)))
+    }
+
+    /// Follows the sequence `seq`, just read with the cursor on row `y`
+    /// and the margins `(top, bottom)`, where it moves lines or sets the
+    /// margins.
+    fn moved(&mut self, seq: &str, y: u16, (top, bottom): (u16, u16)) {
+        match seq {
+            "\x1bD" | "\x1bE" if y == bottom => self.lines(top, 1),
+            "\x1bM" if y == top => self.lines(top, -1),
+            "\x1bc" => {
+                self.margins = None;
+                self.placed.clear();
+                self.moves.push(Lines::Cleared);
+            }
+            _ => {
+                let Some(body) = seq.strip_prefix("\x1b[") else {
+                    return;
+                };
+                let Some(last) = body.chars().last() else {
+                    return;
+                };
+                let params = &body[..body.len() - last.len_utf8()];
+                if !params.bytes().all(|c| c.is_ascii_digit() || c == b';') {
+                    return;
+                }
+                let mut each = params.split(';').map(|p| p.parse::<i32>().unwrap_or(0));
+                let n = each.next().unwrap_or(0).max(1);
+                let inside = (top..=bottom).contains(&y);
+                match last {
+                    'S' => self.lines(top, n),
+                    'T' => self.lines(top, -n),
+                    'L' if inside => self.lines(y, -n),
+                    'M' if inside => self.lines(y, n),
+                    'r' => {
+                        let rows = self.cells.screen().size().0;
+                        let t = u16::try_from(n - 1).unwrap_or(0);
+                        let b = each
+                            .next()
+                            .filter(|b| *b > 0)
+                            .map_or(rows - 1, |b| u16::try_from(b - 1).unwrap_or(rows - 1));
+                        self.margins = (t < b && !(t == 0 && b + 1 >= rows)).then_some((t, b));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// Moves the lines from `top` to the bottom margin up `up` lines (down
+    /// when negative), and the pictures on them: with the margins at the
+    /// screen's edges every picture moves, one in the scrollback staying
+    /// there on a move down; inside other margins only those wholly inside
+    /// them move, and one moved out of them is deleted, or clipped where
+    /// it is partly out.
+    fn lines(&mut self, top: u16, up: i32) {
+        let rows = self.cells.screen().size().0;
+        let bottom = self.region().1;
+        let whole = top == 0 && bottom + 1 >= rows;
+        let (t, b) = (i32::from(top), i32::from(bottom));
+        self.moves.push(Lines::Moved {
+            top: t,
+            bottom: b,
+            up,
+            whole,
+        });
+        self.placed.retain_mut(|p| {
+            let end = p.top + i32::from(p.rows) - 1;
+            if whole {
+                if up > 0 || end >= 0 {
+                    p.top -= up;
+                }
+                return true;
+            }
+            if p.top < t || end > b {
+                return true;
+            }
+            p.top -= up;
+            let end = p.top + i32::from(p.rows) - 1;
+            if end < t || p.top > b {
+                return false;
+            }
+            if p.top < t {
+                let cut = u16::try_from(t - p.top).unwrap();
+                p.clipped += cut;
+                p.rows -= cut;
+                p.top = t;
+            }
+            if end > b {
+                p.rows -= u16::try_from(end - b).unwrap();
+            }
+            true
+        });
+    }
+
     /// Each screen row a picture the terminal draws now covers, with the
     /// card row it shows there.
     fn drawn(&self) -> Vec<(i32, u16)> {
@@ -236,10 +353,50 @@ impl Term {
                 (self.ms >= *from).then_some((p, *what))
             })
             .flat_map(|(p, what)| {
-                (0..p.rows.min(what.count)).map(move |i| (p.top + i32::from(i), what.first + i))
+                let shown = what.count.saturating_sub(p.clipped);
+                (0..p.rows.min(shown))
+                    .map(move |i| (p.top + i32::from(i), what.first + p.clipped + i))
             })
             .filter(|(y, _)| (0..rows).contains(y))
             .collect()
+    }
+}
+
+/// A move of the terminal's lines.
+#[derive(Debug, Clone, Copy)]
+enum Lines {
+    /// Lines `top` to `bottom` moved up `up` lines (down when negative);
+    /// `whole` when they are the screen's, so that a line moved off the
+    /// top goes to the scrollback rather than away.
+    Moved {
+        top: i32,
+        bottom: i32,
+        up: i32,
+        whole: bool,
+    },
+    /// A reset cleared the screen.
+    Cleared,
+}
+
+impl Lines {
+    /// Where a row at `y` stands after this move: `None` once it is no
+    /// longer on screen or in the scrollback.
+    fn follow(self, y: i32) -> Option<i32> {
+        match self {
+            Lines::Moved {
+                top,
+                bottom,
+                up,
+                whole,
+            } => {
+                if !(top..=bottom).contains(&y) {
+                    return Some(y);
+                }
+                let to = y - up;
+                (whole && to < top || (top..=bottom).contains(&to)).then_some(to)
+            }
+            Lines::Cleared => None,
+        }
     }
 }
 
@@ -306,6 +463,8 @@ struct Found {
     points: usize,
     /// Image ids sent over the run.
     ids: usize,
+    /// The block's rows that showed a picture at the last point.
+    shown_at_end: usize,
 }
 
 /// Feeds `steps` (a write of the harness, at a time in ms) through a
@@ -326,9 +485,9 @@ fn run(
     let mut found = Found::default();
     // The card rows each screen row of the card's body (not its first or
     // last row, its shadow's margins) showed at the last point, and the
-    // lines the screen had scrolled by then.
+    // terminal's moves of lines by then.
     let mut before: HashMap<i32, u16> = HashMap::new();
-    let mut scrolled = 0;
+    let mut seen = 0;
     let end = steps.last().map_or(0, |(t, _)| *t) + 200;
     let mut feeds = steps.iter().peekable();
     let mut t = 0;
@@ -367,21 +526,22 @@ fn run(
                         found.stale_rows = found.stale_rows.max(outside.len());
                     }
                     let shown: HashMap<i32, u16> = drawn.iter().copied().collect();
+                    found.shown_at_end = shown.keys().filter(|y| inside(**y)).count();
                     let body = |y: i32| {
                         place.is_some_and(|top| {
                             let row = y - top + 1;
                             row > 1 && row < i32::from(card)
                         })
                     };
-                    let up = term.scrolled - scrolled;
+                    let moves = &term.moves[seen..];
                     let lost = before
                         .keys()
-                        .map(|y| y - up)
+                        .filter_map(|&y| moves.iter().try_fold(y, |y, m| m.follow(y)))
                         .any(|y| y >= 0 && body(y) && !shown.contains_key(&y));
                     if lost {
                         found.blank_points += 1;
                     }
-                    scrolled = term.scrolled;
+                    seen = term.moves.len();
                     before = shown.into_iter().filter(|(y, _)| body(*y)).collect();
                 });
             }
@@ -695,5 +855,326 @@ fn precut_a_card_scrolled_off_and_back_takes_a_bounded_run_of_ids() {
             found.blank_points, 0,
             "decoding in {decode_ms} ms: {found:?}"
         );
+    }
+}
+
+/// A move of the lines the painter follows (ADR-194): a harness's bytes,
+/// with the margins it sets first, that move a 10-row card's block typed
+/// at screen row `from` (from 0) to row `to`.
+struct LineMove {
+    name: &'static str,
+    margins: &'static str,
+    from: i32,
+    bytes: &'static str,
+    to: i32,
+}
+
+/// Each move [`LineMove`] names: a scroll inside margins of rows 1 to 20
+/// by line feeds at the bottom margin, `CSI S`, a reverse index at the top
+/// margin and `CSI T`; an insert and a delete of lines over the block's
+/// head; the reverse index and `CSI T` with no margins set.
+const LINE_MOVES: [LineMove; 8] = [
+    LineMove {
+        name: "line feeds at the bottom margin",
+        margins: "\x1b[1;20r",
+        from: 4,
+        bytes: "\x1b[20;1H\n\n\n",
+        to: 1,
+    },
+    LineMove {
+        name: "CSI S inside the margins",
+        margins: "\x1b[1;20r",
+        from: 4,
+        bytes: "\x1b[3S",
+        to: 1,
+    },
+    LineMove {
+        name: "reverse indexes at the top margin",
+        margins: "\x1b[1;20r",
+        from: 4,
+        bytes: "\x1b[1;1H\x1bM\x1bM\x1bM",
+        to: 7,
+    },
+    LineMove {
+        name: "CSI T inside the margins",
+        margins: "\x1b[1;20r",
+        from: 4,
+        bytes: "\x1b[3T",
+        to: 7,
+    },
+    LineMove {
+        name: "CSI L over the block",
+        margins: "\x1b[1;20r",
+        from: 4,
+        bytes: "\x1b[2;1H\x1b[3L",
+        to: 7,
+    },
+    LineMove {
+        name: "CSI M over the block",
+        margins: "\x1b[1;20r",
+        from: 4,
+        bytes: "\x1b[2;1H\x1b[3M",
+        to: 1,
+    },
+    LineMove {
+        name: "a reverse index with no margins",
+        margins: "",
+        from: 4,
+        bytes: "\x1b[1;1H\x1bM\x1bM\x1bM",
+        to: 7,
+    },
+    LineMove {
+        name: "CSI T with no margins",
+        margins: "",
+        from: 4,
+        bytes: "\x1b[3T",
+        to: 7,
+    },
+];
+
+/// A 10-row card typed whole, moved by each of [`LINE_MOVES`], whose
+/// pictures the terminal takes with its lines, then drawn again by the
+/// harness 20 ms later six rows away, within the tick: the picture the
+/// painter placed again over the moved block, which the second placement
+/// replaces, leaves no row over the text, since the painter knows where
+/// each of its rows went. Before ADR-194 every row replaced after one of
+/// these moves waited a tick, and showed over the text.
+#[test]
+fn precut_a_card_moved_inside_the_margins_leaves_no_picture_over_the_text() {
+    let mut faults = Vec::new();
+    for m in &LINE_MOVES {
+        let again = if m.to < m.from { m.to + 6 } else { m.to - 6 };
+        let steps = vec![
+            (
+                100,
+                [m.margins.as_bytes(), &screen(24, 10, m.from)].concat(),
+            ),
+            (300, m.bytes.as_bytes().to_vec()),
+            (320, screen(24, 10, again)),
+        ];
+        for decode_ms in [0, 40] {
+            let found = run(wheel_painter(0), 24, 60, 10, decode_ms, &steps);
+            assert!(found.points > 0);
+            if found.stale_points > 0 || found.blank_points > 0 || found.shown_at_end != 10 {
+                faults.push(format!("{}, decoding in {decode_ms} ms: {found:?}", m.name));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// A 10-row card typed whole above margins of rows 15 to 24, a log line
+/// scrolled into them under it, so the card stays where it is, then the
+/// card drawn again three rows lower: its old rows the new picture leaves
+/// bare go in the update that places it. Before ADR-194 a scroll inside
+/// the margins left the place of every picture up before it unknown, so
+/// they all waited a tick over the text.
+#[test]
+fn precut_a_card_moved_after_a_scroll_under_it_leaves_no_picture_over_the_text() {
+    let steps = vec![
+        (
+            100,
+            [b"\x1b[15;24r".as_slice(), &screen(24, 10, 2)].concat(),
+        ),
+        (200, b"\x1b[24;1H\nlog line".to_vec()),
+        (300, screen(24, 10, 5)),
+    ];
+    for decode_ms in [0, 40] {
+        let found = run(wheel_painter(0), 24, 60, 10, decode_ms, &steps);
+        assert!(found.points > 0);
+        assert_eq!(
+            found.stale_points, 0,
+            "decoding in {decode_ms} ms, up to {} rows of the card showed off its place: {found:?}",
+            found.stale_rows
+        );
+        assert_eq!(
+            found.blank_points, 0,
+            "decoding in {decode_ms} ms: {found:?}"
+        );
+    }
+}
+
+/// A 10-row card typed whole, then `ESC c` and the same screen drawn
+/// again in one read: a reset clears every picture, so the card goes up
+/// again where it stands.
+#[test]
+fn precut_a_card_drawn_again_after_a_reset_shows_again() {
+    let steps = vec![
+        (100, screen(24, 10, 4)),
+        (300, [b"\x1bc".as_slice(), &screen(24, 10, 4)].concat()),
+        // A move of the cursor, a point once the picture has decoded.
+        (400, b"\x1b[24;1H".to_vec()),
+    ];
+    for decode_ms in [0, 40] {
+        let found = run(wheel_painter(0), 24, 60, 10, decode_ms, &steps);
+        assert!(found.points > 0);
+        assert_eq!(
+            found.stale_points, 0,
+            "decoding in {decode_ms} ms: {found:?}"
+        );
+        assert_eq!(
+            found.shown_at_end, 10,
+            "decoding in {decode_ms} ms: {found:?}"
+        );
+    }
+}
+
+/// Where a picture's row the painter placed stands after each move of
+/// lines it follows (ADR-194), from its record of them: inside margins of
+/// rows 5 to 14 a row moves with its text and leaves with it, a row
+/// outside them stays; over the whole screen a reverse index leaves the
+/// scrollback where it is; an insert or delete of lines moves the lines
+/// from the cursor's to the bottom margin, and none when the cursor is
+/// outside the margins; a reset clears every row.
+#[test]
+fn precut_follows_each_move_of_lines_to_where_a_row_stands() {
+    // The harness's bytes, then each row (from 0) and where it stands after
+    // them: `None` when not known, `GONE` when off the screen for good.
+    type Case = (&'static [u8], &'static [(u16, Option<i64>)]);
+    let cases: [Case; 9] = [
+        (
+            b"\x1b[6;15r\x1b[15;1H\n",
+            &[
+                (3, Some(3)),
+                (5, Some(GONE)),
+                (10, Some(9)),
+                (14, Some(13)),
+                (20, Some(20)),
+            ],
+        ),
+        (
+            b"\x1b[6;15r\x1b[2S",
+            &[(4, Some(4)), (6, Some(GONE)), (7, Some(5)), (15, Some(15))],
+        ),
+        (
+            b"\x1b[6;15r\x1b[6;1H\x1bM",
+            &[
+                (5, Some(6)),
+                (13, Some(14)),
+                (14, Some(GONE)),
+                (16, Some(16)),
+            ],
+        ),
+        (
+            b"\x1b[6;15r\x1b[3T",
+            &[(5, Some(8)), (12, Some(GONE)), (2, Some(2))],
+        ),
+        (
+            b"\x1b[6;15r\x1b[9;1H\x1b[2L",
+            &[
+                (7, Some(7)),
+                (8, Some(10)),
+                (13, Some(GONE)),
+                (15, Some(15)),
+            ],
+        ),
+        (
+            b"\x1b[6;15r\x1b[9;1H\x1b[2M",
+            &[
+                (7, Some(7)),
+                (8, Some(GONE)),
+                (9, Some(GONE)),
+                (10, Some(8)),
+                (15, Some(15)),
+            ],
+        ),
+        (
+            b"\x1b[6;15r\x1b[3;1H\x1b[2L\x1b[18;1H\x1b[2M",
+            &[(2, Some(2)), (8, Some(8)), (17, Some(17))],
+        ),
+        (
+            b"\x1b[24;1H\n\n\x1b[H\x1bM",
+            &[(1, Some(-1)), (5, Some(4)), (22, Some(21)), (23, Some(22))],
+        ),
+        (b"\x1b[6;15r\x1bc", &[(3, Some(GONE)), (10, Some(GONE))]),
+    ];
+    for (bytes, rows) in cases {
+        let mut p = Painter::new(24, 60, Route::KittyPrecut, Fake::default());
+        let stamp = p.stamp();
+        let _ = p.feed(bytes);
+        for &(y, at) in rows {
+            assert_eq!(
+                p.now_at(y, stamp),
+                at,
+                "{:?}: the row at {y}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+    }
+}
+
+/// The painter keeps only the newest [`MOVES_KEPT`] moves of lines: a
+/// picture up before the oldest of them stands where is not known, so its
+/// replaced rows wait a tick, as after a move not followed.
+#[test]
+fn precut_keeps_a_bounded_record_of_moves_of_lines() {
+    let mut p = Painter::new(24, 60, Route::KittyPrecut, Fake::default());
+    let _ = p.feed(b"\x1b[6;15r\x1b[15;1H");
+    let stamp = p.stamp();
+    let _ = p.feed(&b"\n".repeat(MOVES_KEPT + 500));
+    assert_eq!(p.moves.len(), MOVES_KEPT);
+    assert_eq!(p.now_at(3, stamp), None);
+    assert_eq!(p.now_at(3, p.stamp()), Some(3));
+    let _ = p.resize(24, 60);
+    assert_eq!(p.now_at(3, p.stamp()), Some(3), "placed since the resize");
+}
+
+/// What the painter does with moves of lines at their edges, each checked
+/// against what ECMA-48 and xterm do with the sequence: a count past the
+/// region's height scrolls every line in it out, and leaves the lines
+/// outside it alone; a line feed below the bottom margin, or a reverse index
+/// above the top one, moves nothing; a sequence with a private marker
+/// (`CSI > 1 T`, xterm's title-mode reset) or an intermediate byte
+/// (`CSI 2 SP T`) is another control function and moves nothing; `CSI 0 S`
+/// scrolls one line, as with no parameter.
+#[test]
+fn precut_follows_moves_of_lines_at_their_edges() {
+    type Case = (&'static [u8], &'static [(u16, Option<i64>)]);
+    let cases: [Case; 7] = [
+        (
+            b"\x1b[6;15r\x1b[70000S",
+            &[
+                (4, Some(4)),
+                (5, Some(GONE)),
+                (14, Some(GONE)),
+                (15, Some(15)),
+            ],
+        ),
+        (
+            b"\x1b[6;15r\x1b[300T",
+            &[
+                (4, Some(4)),
+                (5, Some(GONE)),
+                (14, Some(GONE)),
+                (15, Some(15)),
+            ],
+        ),
+        (
+            b"\x1b[6;15r\x1b[24;1H\n\n",
+            &[(3, Some(3)), (10, Some(10)), (23, Some(23))],
+        ),
+        (
+            b"\x1b[6;15r\x1b[1;1H\x1bM",
+            &[(0, Some(0)), (5, Some(5)), (10, Some(10))],
+        ),
+        (b"\x1b[>1T", &[(0, Some(0)), (10, Some(10)), (23, Some(23))]),
+        (b"\x1b[2 T", &[(0, Some(0)), (10, Some(10)), (23, Some(23))]),
+        (
+            b"\x1b[6;15r\x1b[0S",
+            &[(5, Some(GONE)), (6, Some(5)), (14, Some(13))],
+        ),
+    ];
+    for (bytes, rows) in cases {
+        let mut p = Painter::new(24, 60, Route::KittyPrecut, Fake::default());
+        let stamp = p.stamp();
+        let _ = p.feed(bytes);
+        for &(y, at) in rows {
+            assert_eq!(
+                p.now_at(y, stamp),
+                at,
+                "{:?}: the row at {y}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
     }
 }
