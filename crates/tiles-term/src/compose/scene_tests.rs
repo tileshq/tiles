@@ -4878,15 +4878,34 @@ fn an_early_card_stays_where_it_stood_until_the_agent_draws_its_new_screen() {
     assert!(lab.scene.notes().is_empty());
 }
 
+/// The agent moves the block on its old screen, its rows scrolling there
+/// as for the old size: the card stays, as it would move again at the
+/// agent's redraw. On a screen with its box at the new size's foot, the
+/// agent's own for it, a block moved lays the card out from that screen
+/// (before, a move on the old screen did too).
 #[test]
-fn an_early_card_kept_at_a_resize_moves_when_the_agent_moves_the_block() {
+fn an_early_card_kept_at_a_resize_moves_when_the_agent_moves_the_block_on_its_new_screen() {
     let (mut lab, before, cut) = resized_ahead();
     let s = lab.step(&cut);
-    assert_eq!((s.bands, kept(&lab)), (before.bands, (true, false)));
+    assert_eq!((&s.bands, kept(&lab)), (&before.bands, (true, false)));
     // The agent's cut screen, everything a row higher.
     let mut up = cut[1..].to_vec();
     up.push(String::new());
     let s = lab.step(&up);
+    assert_eq!((&s.bands, kept(&lab)), (&before.bands, (true, false)));
+    assert_eq!(s.text[..], before.text[..36]);
+    // Its screen for 36 rows, the conversation a row higher than it draws
+    // it, over two blank rows: no plan, the box at the foot.
+    lab.cursor.0 = INPUT - 4;
+    let l = Layout {
+        rows: 36,
+        ..OPENCODE
+    };
+    let new = &typed(l, N)[34];
+    let mut moved = new[1..30].to_vec();
+    moved.extend([String::new(), String::new()]);
+    moved.extend_from_slice(&new[31..]);
+    let s = lab.step(&moved);
     assert_eq!((s.held, s.bands.len()), (false, 1));
     assert_eq!(kept(&lab), (false, false));
     assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.loose));
@@ -4907,11 +4926,13 @@ fn typed_on(cut: &[String], n: u16) -> Vec<String> {
 }
 
 /// A card kept at a resize while the agent draws nothing stays, however
-/// long: moved at a bound, it would move again at the agent's redraw. Past
-/// [`REDRAW`] the agent typing on its old screen is one that does not draw
-/// for the new size: the card is laid out from its screen as it stands.
+/// long: moved at a bound, it would move again at the agent's redraw. Nor
+/// do the agent's rows on its old screen move it, under [`REDRAW`] or past
+/// it: they tell nothing of where the block ends at the new size (before,
+/// a row past [`REDRAW`] laid the card out from the old screen, and the
+/// redraw moved it again). It moves once, at the agent's redraw.
 #[test]
-fn an_early_card_is_kept_at_a_resize_until_the_agent_types_on_its_old_screen() {
+fn an_early_card_is_kept_at_a_resize_while_the_agent_types_on_its_old_screen() {
     let (mut lab, before, cut) = resized_ahead();
     let t = lab.now + 45 * MS;
     let s = lab.at(t, &cut);
@@ -4925,11 +4946,58 @@ fn an_early_card_is_kept_at_a_resize_until_the_agent_types_on_its_old_screen() {
         assert!(s.next.is_some_and(|n| n > t + REDRAW), "{at:?}");
         assert_eq!(kept(&lab), (true, false), "{at:?}");
     }
-    // The next row on it, past the bound.
+    // The next row on it, past the bound: the card stays, and wakes by the
+    // stall.
     let s = lab.at(t + 3 * REDRAW + MS, &typed_on(&on, 12));
-    assert_eq!((s.held, s.bands.len()), (false, 1));
-    assert_eq!(kept(&lab), (false, false));
-    assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.loose));
+    assert_eq!(s.text[..], before.text[..36]);
+    assert!(s.next.is_some_and(|n| n <= grew(&lab) + MOST));
+    assert_eq!(kept(&lab), (true, false));
+    // The agent's screen for the new size: a plan, where the block ends.
+    lab.cursor.0 = INPUT - 4;
+    let l = Layout {
+        rows: 36,
+        ..OPENCODE
+    };
+    let s = lab.at(t + 3 * REDRAW + 40 * MS, &typed(l, N)[34]);
+    assert_eq!((s.held, s.bands.len(), s.bands[0].3), (false, 1, 9));
+    assert_eq!(kept(&lab), (false, true));
+}
+
+/// A window two rows taller: the agent's old screen, two blank rows under
+/// its box, has the box at the foot for all that can be told, but no plan.
+/// The block grows into the room over the box, its top where it stood. The
+/// card stays while nothing tells the agent has drawn for the new size; a
+/// row it types [`REDRAW`] or more after the first look lays the card out
+/// from its screen as it stands.
+#[test]
+fn an_early_card_kept_with_the_box_at_the_foot_is_laid_out_at_a_row_past_redraw() {
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let taller = |s: &[String]| [s, &[String::new(), String::new()]].concat();
+    for (at, stays) in [(100 * MS, true), (REDRAW + MS, false)] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        lab.cursor = (INPUT, true);
+        let (all, before) = half(&mut lab, l, 5 + 30);
+        assert_eq!((before.held, before.bands.len()), (false, 1));
+        lab.scene.resized();
+        lab.rows = 42;
+        let t = lab.now + 45 * MS;
+        let s = lab.at(t, &taller(&all[34]));
+        assert_eq!(
+            (&s.bands, kept(&lab)),
+            (&before.bands, (true, false)),
+            "{at:?}"
+        );
+        // Row 11, whole.
+        let s = lab.at(t + at, &taller(&all[37]));
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{at:?}");
+        assert_eq!(kept(&lab), (stays, false), "{at:?}");
+        let loose = lab.scene.ahead.as_ref().is_some_and(|a| a.loose);
+        assert_eq!(loose, !stays, "{at:?}");
+    }
 }
 
 /// When the block of the card shown ahead last grew: the stall rule gives
@@ -4963,6 +5031,25 @@ fn an_early_card_kept_at_a_resize_is_given_up_at_the_stall_while_the_agent_draws
     let s = lab.at(grew + MOST, &cut);
     assert_eq!(lab.scene.notes(), ["early: stalled"]);
     assert!(lab.scene.ahead.is_none(), "{:?}", s.bands);
+}
+
+/// A second resize before the agent has drawn its screen for the first:
+/// its screen is still its old one, cut again, and a row it types there
+/// [`REDRAW`] and more after the second resize keeps the card where it
+/// stood, as at the first.
+#[test]
+fn an_early_card_kept_at_two_resizes_stays_while_the_agent_types_on_its_old_screen() {
+    let (mut lab, before, cut) = resized_ahead();
+    let t = lab.now + 45 * MS;
+    lab.at(t, &cut);
+    lab.scene.resized();
+    (lab.rows, lab.cursor.0) = (38, 37);
+    let cut = typed(OPENCODE, N)[34][..38].to_vec();
+    lab.at(t + 100 * MS, &cut);
+    let s = lab.at(t + 100 * MS + REDRAW + MS, &typed_on(&cut, 11));
+    assert_eq!(s.bands, before.bands);
+    assert_eq!(s.text[..36], before.text[..36]);
+    assert_eq!(kept(&lab), (true, false));
 }
 
 /// `OpenCode`'s screen at `rows` rows, and the row of its input.
@@ -5165,9 +5252,9 @@ fn half_a_row_typed_slowly_in_the_looks_of_resizes_keeps_the_card() {
 }
 
 /// After a resize that cut the block's last rows off, the agent draws its
-/// screen for the new size in a look of its own, the block still cut, but a
-/// row further down in view: no row is typed until they are back, so the
-/// stall comes [`MOST`] after the last row typed.
+/// screen for the new size in a look of its own, its box at the foot, the
+/// block still cut, but a row further down in view: no row is typed until
+/// they are back, so the stall comes [`MOST`] after the last row typed.
 #[test]
 fn a_screen_drawn_for_the_new_size_with_the_block_still_cut_types_no_row() {
     let mut lab = Lab::new(40, 60);
@@ -5182,8 +5269,16 @@ fn a_screen_drawn_for_the_new_size_with_the_block_still_cut_types_no_row() {
     // The old screen cut at the foot: rows 7 to 10 off.
     lab.at(last + 100 * MS, &all[34][..30]);
     assert_eq!(grew(&lab), last);
-    // The agent's screen for 30 rows, a row lower: row 7 in view, not 8.
-    let drawn = all[34][1..31].to_vec();
+    // The agent's screen for 30 rows, a row lower: row 7 in view, not 8,
+    // over its box (before, a stand-in with no box, which is the old screen).
+    let seven = all[34]
+        .iter()
+        .position(|l| l.contains(&format!("07/{N:02}]")))
+        .expect("row 7");
+    let mut drawn = all[34][seven - 23..=seven].to_vec();
+    drawn.extend_from_slice(&all[34][34..]);
+    assert_eq!(drawn.len(), 30);
+    lab.cursor = (26, true);
     lab.at(last + 210 * MS, &drawn);
     assert_eq!(grew(&lab), last);
     lab.at(last + MOST - MS, &drawn);
@@ -5498,6 +5593,41 @@ fn an_agents_view_wheeled_up_as_a_card_first_shows_in_its_own_place_puts_the_sta
     lab.at(moved + MOST, &up);
     assert!(lab.scene.notes().contains(&"early: stalled"));
     assert!(lab.scene.ahead.is_none());
+}
+
+/// A card in its block's own place (Pi, by default) reads no view of the
+/// agent, so its box was never told: kept at a resize that cuts the box
+/// off, the card is laid out from the agent's screen by a row typed
+/// [`REDRAW`] or more after the first look, as before the old screen was
+/// told apart.
+#[test]
+fn a_card_in_its_own_place_kept_at_a_resize_is_laid_out_at_a_row_past_redraw() {
+    let draw = |k: usize| {
+        let mut s: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        let mut s = s[s.len() - 30..].to_vec();
+        s.extend([String::new(), "─".repeat(60), String::new()]);
+        s.extend(["─".repeat(60), "~/work".into(), "0.1%".into()]);
+        s
+    };
+    let mut lab = Lab::new(36, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (32, true);
+    lab.step(&draw(0));
+    let mut k = 0;
+    while lab.scene.ahead.is_none() {
+        k += 1;
+        assert!(k < usize::from(N), "the card never shown");
+        lab.step(&draw(k));
+    }
+    assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.view.is_none()));
+    lab.scene.resized();
+    (lab.rows, lab.cursor.0) = (33, 32);
+    let t = lab.now + 45 * MS;
+    lab.at(t, &draw(k)[..33]);
+    assert_eq!(kept(&lab), (true, false));
+    lab.at(t + REDRAW + MS, &draw(k + 1)[..33]);
+    assert!(!kept(&lab).0);
 }
 
 /// Half a row begun under the block's last, in the look of a resize: it is

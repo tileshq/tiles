@@ -261,20 +261,51 @@ fn opencode(lines: &[String], h: usize) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// How the agent of [`synthetic`] meets a resize.
+#[derive(Clone, Copy)]
+struct Story {
+    /// When the window changes size (ms), while the card is shown ahead.
+    resize: u64,
+    /// Its rows from then.
+    small: u16,
+    /// How long after the resize the agent goes on drawing its screen for
+    /// the old size; the terminal puts the rows past its foot on its last.
+    old: u64,
+    /// How long after it the agent draws its screen for the new size, the
+    /// rows typed meanwhile in it, having drawn nothing since `old`.
+    redraw: u64,
+}
+
+impl Story {
+    /// The agent silent from the resize until `redraw` ms after it.
+    fn silent(redraw: u64) -> Self {
+        Self {
+            resize: 605,
+            small: 34,
+            old: 0,
+            redraw,
+        }
+    }
+}
+
 /// A session of `OpenCode`'s in a window 40 rows high: 12 lines of talk,
-/// then block c0ffee of 30 rows, one every 40 ms from 200 ms. The window goes
-/// to 34 rows at 605 ms, while the card is shown ahead; the agent draws
-/// nothing more until `redraw` ms after it, and then its screen for the new
-/// size, the rows it typed meanwhile in it.
-fn synthetic(redraw: u64) -> Vec<u8> {
-    let (resize, small) = (605, 34);
+/// then block c0ffee of 30 rows, one every 40 ms from 200 ms. The window
+/// changes size as `story` tells, and the agent with it.
+fn synthetic(story: Story) -> Vec<u8> {
+    let Story {
+        resize,
+        small,
+        old,
+        redraw,
+    } = story;
     let mut bytes = Vec::new();
     let mut w = log::Writer::new(&mut bytes).unwrap();
     w.write(0, &Rec::Resize { rows: 40, cols: 80 }).unwrap();
     let mut lines: Vec<String> = (0..12)
         .map(|n| format!("     Line {n} of the talk."))
         .collect();
-    let mut h = 40;
+    // The size the agent draws for, and whether the window has changed.
+    let (mut h, mut said) = (40, false);
     let mut out = b"\x1b[?1049h".to_vec();
     out.extend(opencode(&lines, h));
     w.write(100_000, &Rec::Out(&out)).unwrap();
@@ -286,11 +317,9 @@ fn synthetic(redraw: u64) -> Vec<u8> {
     w.write(150_000, &card).unwrap();
     lines.push(String::new());
     let rows = block::lines("c0ffee", 30, "", 60);
-    // Until when the agent draws nothing.
-    let mut silent = None;
     for k in 0..=rows.len() {
         let t = 200 + 40 * u64::try_from(k).unwrap();
-        if t > resize && h == 40 {
+        if t > resize && !said {
             w.write(
                 resize * 1000,
                 &Rec::Resize {
@@ -299,20 +328,27 @@ fn synthetic(redraw: u64) -> Vec<u8> {
                 },
             )
             .unwrap();
-            (h, silent) = (usize::from(small), Some(resize + redraw));
+            said = true;
         }
-        silent = silent.filter(|until| *until > t);
+        if said && t >= resize + redraw {
+            h = usize::from(small);
+        }
         match rows.get(k) {
             Some(row) => lines.push(format!("     {}", row.trim_end())),
             None => lines.extend([String::new(), "     The chart is above.".into()]),
         }
-        if silent.is_none() {
+        let silent = said && h == 40 && t >= resize + old;
+        if !silent {
             w.write(t * 1000, &Rec::Out(&opencode(&lines, h))).unwrap();
         }
     }
-    if let Some(until) = silent {
-        w.write(until * 1000, &Rec::Out(&opencode(&lines, h)))
-            .unwrap();
+    if said && h == 40 {
+        let small = usize::from(small);
+        w.write(
+            (resize + redraw) * 1000,
+            &Rec::Out(&opencode(&lines, small)),
+        )
+        .unwrap();
     }
     bytes
 }
@@ -330,8 +366,95 @@ fn an_early_card_moves_once_when_the_agent_is_silent_after_a_resize() {
     let mut out = Vec::new();
     for redraw in [700, 1000, 1500, 450, 100] {
         let name = format!("silent {redraw} ms");
-        let r = replay(&synthetic(redraw), "c0ffee");
+        let r = replay(&synthetic(Story::silent(redraw)), "c0ffee");
         out.extend(faults(&name, &r, 1));
     }
     assert!(out.is_empty(), "{} frames: {out:#?}", out.len());
+}
+
+/// The card's moves in `r` from the resize to the block's last row in view:
+/// when, and from where to where. It ends where the block does.
+fn moves(name: &str, r: &Run) -> Vec<(u128, Option<i32>, Option<i32>)> {
+    let resized = r.resized.expect("a resize while the block is typed");
+    let last = r.last.expect("the block's last row");
+    let mut stood = r
+        .frames
+        .iter()
+        .rev()
+        .find(|f| f.0 < resized)
+        .expect("the card ahead before the resize")
+        .1;
+    let mut out = Vec::new();
+    for (t, top) in r.frames.iter().filter(|f| f.0 >= resized && f.0 <= last) {
+        if *top != stood {
+            out.push((t.as_millis(), stood, *top));
+            stood = *top;
+        }
+    }
+    let agent = r.agent.iter().rev().find(|a| a.0 <= last).map(|a| a.1);
+    assert_eq!(stood, agent, "{name}: the card ends where the block does");
+    out
+}
+
+/// One move of the card in `story`, at the agent's redraw for the new size
+/// or after it.
+fn moves_once(name: &str, story: Story) {
+    let r = replay(&synthetic(story), "c0ffee");
+    let moves = moves(name, &r);
+    let redraw = u128::from(story.resize + story.redraw);
+    assert!(
+        moves.len() == 1 && moves[0].0 >= redraw,
+        "{name}: the agent draws for the new size from {redraw} ms; the card's moves {moves:?}"
+    );
+}
+
+/// The agent types on its old screen for [`REDRAW`] and more after a
+/// resize, then draws its screen for the new size. Its rows on the old
+/// screen, past the bound, laid the card out from that screen, and the
+/// redraw moved it again: 1 to 0, back to 1, then -5. They tell nothing of
+/// where the block ends: the card moves once, at the redraw.
+///
+/// [`REDRAW`]: tiles_term::compose::scene::REDRAW
+#[test]
+fn an_early_card_moves_once_when_the_agent_types_on_its_old_screen_after_a_resize() {
+    let story = Story {
+        resize: 305,
+        small: 34,
+        old: 600,
+        redraw: 700,
+    };
+    moves_once("types on its old screen for 600 ms", story);
+}
+
+/// The agent's rows on its old screen scroll the conversation there, the
+/// block's top a row higher, before [`REDRAW`]: that laid the card out from
+/// the old screen at once, and the redraw moved it again, 1 to -1 then -9.
+/// The old screen's scroll is no move of the agent's for the new size: the
+/// card moves once, at the redraw.
+///
+/// [`REDRAW`]: tiles_term::compose::scene::REDRAW
+#[test]
+fn an_early_card_moves_once_when_the_old_screen_scrolls_after_a_resize() {
+    let story = Story {
+        resize: 805,
+        small: 30,
+        old: 150,
+        redraw: 300,
+    };
+    moves_once("the old screen scrolls", story);
+}
+
+/// The agent silent past the stall after a resize ([`MOST`] after the
+/// block's last row), then drawing its screen for the new size with the
+/// rows typed meanwhile: the card is given up at the stall to the old
+/// screen's place, 1 to 13, and moves again at the redraw, to -7. It should
+/// move once, at the redraw.
+///
+/// [`MOST`]: tiles_term::compose::scene::MOST
+#[test]
+// The redraw comes 4505 ms after the block's last row; waiting for it keeps
+// the card past compose_gate's 4.5 s cover limit for an abandoned block.
+#[ignore = "case 3: needs the gate's cover limit changed; follow-up tiles-resize-case3-stall"]
+fn an_early_card_moves_once_when_the_agent_redraws_past_the_stall_after_a_resize() {
+    moves_once("silent 4500 ms", Story::silent(4500));
 }
