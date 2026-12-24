@@ -474,9 +474,11 @@ function sent(lines: string[]): { cols: number; iterm: boolean } | null {
   return cols >= 1 && cols <= 255 ? { cols, iterm: kitty === null } : null;
 }
 
-/** Whether Pi drew this row with a picture, kitty's or iTerm2's. */
-function isImageRow(row: string): boolean {
-  return row.includes("\u001b_G") || row.includes("\u001b]1337;File=");
+/** Whether Pi drew this row with a picture, kitty's or iTerm2's, by how the
+ * row starts, as `sent` reads it: iTerm2's row holds the picture's whole
+ * base64, which a search of the row would read on every frame. */
+export function isImageRow(row: string): boolean {
+  return /^(?:\u001b\[\d+A)?\u001b(?:_G|\]1337;File=)/.test(row);
 }
 
 /** A saved card as pi-tui's Image, no taller than the window's share, read on
@@ -574,11 +576,16 @@ class CardImage extends Image {
 /** What the text in place of a card says under its title. */
 const TOO_SHORT = "Window too short for this card.";
 
-/** `text` cleaned and cut to `width` columns, ending in an ellipsis where it
- * is cut and the width is at least three columns. */
+/** `text` cleaned and cut to `width` columns as `fit` cuts it, ending in an
+ * ellipsis where it is cut and the width is at least three columns. The
+ * ellipsis follows the last character shown, past any space before it, and
+ * comes before the theme's codes that close the cut text's style. */
 function elided(text: string, width: number): string {
   const cut = fit(text, width);
-  return width < 3 || cut === clean(text) ? cut : `${fit(text, width - columns("\u2026")).trimEnd()}\u2026`;
+  if (width < 3 || cut === fit(text, Infinity)) return cut;
+  const shown = fit(text, width - columns("\u2026"));
+  const tail = /(?:\s|\u001b\[[0-9;:]*m)*$/.exec(shown)?.[0] ?? "";
+  return `${shown.slice(0, shown.length - tail.length)}\u2026${tail.replace(/\s/g, "")}`;
 }
 
 /** The text in place of a card the window is too short for, within `width`
@@ -641,11 +648,12 @@ function piDrawsPictures(): boolean {
   return typeof capabilities !== "function" || Boolean(capabilities().images);
 }
 
-/** A one-line pi-tui component: render(width) returns the lines. The
- * caller cleans the untrusted parts before the theme styles them. */
+/** A one-line pi-tui component: render(width) returns the lines, cut with
+ * an ellipsis as the text in place of a card is. The caller cleans the
+ * untrusted parts before the theme styles them. */
 export function line(text: string) {
   return {
-    render: (width: number) => [fit(text, Math.max(0, width))],
+    render: (width: number) => [elided(text, Math.max(0, width))],
     invalidate: () => {},
   };
 }

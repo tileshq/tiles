@@ -118,7 +118,7 @@ register(
     return next(specifier, context);
   }`)}`,
 );
-const { default: tiles, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, line, loadSpec, omniTopics, readCard, runTiles, specFile, stack, standsDown, tooShort, toolResult, unnest, warehouseLookup, warehouseTargets, why } =
+const { default: tiles, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, isImageRow, line, loadSpec, omniTopics, readCard, runTiles, specFile, stack, standsDown, tooShort, toolResult, unnest, warehouseLookup, warehouseTargets, why } =
   await import("./index.ts");
 const { Image, Box, pi, exportCapabilities, visibleWidth, widthIn } = (await import("@earendil-works/pi-tui" as string)) as {
   Image: any;
@@ -168,7 +168,8 @@ test("toolResult gives the model text only and keeps the card for the renderer",
 test("clean removes escapes and bidi controls, keeps text", () => {
   assert.equal(clean("a\u001b[2Jb\u202ec\u0007 €"), "a[2Jbc €");
   assert.equal(clean("a\u200bb\u00adc\ufeffd\u2060e\u{E0049}f 👍"), "abcdef 👍", "every format character goes");
-  assert.deepEqual(line("x\u001b]8;;y").render(3), ["x]8"]);
+  assert.deepEqual(line("x\u001b]8;;y").render(6), ["x]8;;y"]);
+  assert.deepEqual(line("x\u001b]8;;y").render(3), ["x]\u2026"]);
 });
 
 test("the factory registers the tool, its renderers and the instruction", async () => {
@@ -256,10 +257,10 @@ test("the call line reads title first, the form after it (ADR-116)", () => {
 test("rows are cut by visible width and keep closing their styles", () => {
   const registered: any[] = [];
   tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
-  const [cut] = registered[0].renderCall({ title: "Signups", form: "bar" }, ansiTheme).render(17);
+  const [cut] = registered[0].renderCall({ title: "Signups", form: "bar" }, ansiTheme).render(18);
   // The middle dot is one column to pi-tui and to the terminal, so the cut
   // keeps the form's first letter (ADR-116).
-  assert.equal(visible(cut), "tiles Signups \u00b7 b");
+  assert.equal(visible(cut), "tiles Signups \u00b7 b\u2026");
   assert.ok(cut.endsWith("\u001b[39m"));
   assert.equal(visible(fit("a\u00b7b", 3)), "a\u00b7b");
   assert.equal(visible(fit("週報 sales", 5)), "週報 ");
@@ -286,7 +287,7 @@ test("an accented or Hangul title is cut where pi-tui's own count cuts it", () =
   const registered: any[] = [];
   tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
   const [cut] = registered[0].renderCall({ title: "naïve résumé", form: "area" }, ansiTheme).render(24);
-  assert.equal(visible(cut), "tiles naïve résumé · are");
+  assert.equal(visible(cut), "tiles naïve résumé · ar\u2026");
   for (const title of ["naïve résumé · area", "Q3 \u2014 revenue", "週報 sales", report, "cafe\u0301\u{1F4C8}"]) {
     for (let width = 0; width <= 24; width += 1) {
       const shown = fit(title, width);
@@ -1158,7 +1159,7 @@ test("the panel and the picture take the padding the user set, as Pi's own panel
   const { tool, card } = carded();
   const refusal = { content: [{ type: "text", text: "form: nope" }], isError: true };
   const plain = { renderCall: (a: unknown, th: unknown) => tool.renderCall(a, th), renderResult: (r: unknown, o: unknown, th: unknown) => tool.renderResult(r, o, th) };
-  for (const pad of [0, 1, 2, 5]) {
+  for (const pad of [0, 1, 2, 5, 40]) {
     for (const result of [undefined, refusal]) {
       assert.deepEqual(shell(tool, signups, result, 80, true, pad), shell(plain, signups, result, 80, false, pad), `padding ${pad}`);
     }
@@ -1172,7 +1173,7 @@ test("an odd or missing padding is one column, as in Pi 1.0.0", () => {
   const { tool, card } = carded();
   const refusal = { content: [{ type: "text", text: "form: nope" }], isError: true };
   const usual = [shell(tool, signups, refusal), shell(tool, signups, card)];
-  for (const pad of [null, -1, 1.5, NaN, Infinity, 1e9, 81, "2", [2], {}]) {
+  for (const pad of [null, -1, 1.5, NaN, Infinity, 1e9, 41, 81, "2", [2], {}]) {
     assert.deepEqual([shell(tool, signups, refusal, 80, true, pad), shell(tool, signups, card, 80, true, pad)], usual, String(pad));
   }
 });
@@ -1243,6 +1244,35 @@ test("a title cut at the pane's edge ends in an ellipsis, one that fits does not
   assert.equal(at("Our year", 0), "");
   assert.equal(at("Our‮ year", 8), "Our year", "the bidi control is no reason to cut");
   for (let width = 0; width <= 60; width += 1) assert.ok(at("Our year in charts", width).length <= width);
+});
+
+test("a call row cut at the pane's edge ends in an ellipsis, one that fits does not", () => {
+  const { tool } = carded();
+  const call = (args: unknown, width: number, theme: unknown = plainTheme) => tool.renderCall(args, theme).render(width)[0];
+  const long = { title: "Revenue by region and product line", form: "column" };
+  assert.equal(call(long, 49), "tiles Revenue by region and product line \u00b7 column");
+  assert.equal(call(long, 48), "tiles Revenue by region and product line \u00b7 colu\u2026");
+  assert.equal(call(long, 40), "tiles Revenue by region and product lin\u2026");
+  assert.equal(visible(call(long, 42, ansiTheme)), "tiles Revenue by region and product line\u2026", "no space before it, though a style starts between");
+  assert.ok(call(long, 48, ansiTheme).endsWith("colu\u2026\u001b[39m"), "the ellipsis takes the cut text's style, which still closes");
+  assert.equal(call({ title: "\u9031\u5831\u9031\u5831" }, 12), "tiles \u9031\u5831\u2026");
+  assert.equal(call(long, 2), "ti", "no room for it");
+  assert.equal(call(long, 0), "");
+  for (let width = 0; width <= 60; width += 1) assert.ok(visibleWidth(visible(call(long, width, ansiTheme))) <= width, `width ${width}`);
+  assert.deepEqual(line("form: nope, too many series").render(10), ["form: nop\u2026"], "a result's row is cut the same way");
+});
+
+// Pi's iTerm2 row holds the picture's whole base64 after its parameters, and
+// the check runs on every frame, so a row is a picture's by how it starts:
+// searching the whole row read the whole picture each frame.
+test("a row is a picture's only when it starts with one, so a frame never searches the picture's data", () => {
+  const data = "A".repeat(4096);
+  assert.ok(isImageRow(`\u001b_Ga=T,f=100,q=2,C=1,c=61,r=12;${data}\u001b\\`), "kitty");
+  assert.ok(isImageRow(`\u001b]1337;File=inline=1;width=61;height=auto:${data}\u0007`), "iTerm2, one row");
+  assert.ok(isImageRow(`\u001b[11A\u001b]1337;File=inline=1;width=61;height=auto:${data}\u0007`), "iTerm2, after its cursor-up");
+  for (const row of ["", "Our year", `Our year \u001b]1337;File=inline=1:${data}\u0007`, `Our year \u001b_Ga=T;${data}`, "\u001b[2J\u001b_Ga=T;x"]) {
+    assert.ok(!isImageRow(row), JSON.stringify(row.slice(0, 24)));
+  }
 });
 
 // Every place a card's text reaches the terminal feeds on the hostile corpus.
