@@ -7,9 +7,11 @@
 # "true" (ADR-101), since a private repository pays for its runner minutes.
 #
 # A draft pull request runs every job but lint and test (macOS); marking it
-# ready starts a run with every job, and `checks passed` fails on a pull
-# request that is not a draft, or in the merge queue, unless that job ran and
-# passed (ADR-191).
+# ready starts a run with every job. `checks passed` fails a run whose event
+# says the pull request is not a draft, and a merge queue run, unless that job
+# ran and passed; with the merge queue required, nothing merges without macOS
+# passing on the queue run. A draft run's green `checks passed` can still stand
+# on a ready pull request until the ready run's own finishes (ADR-191).
 name: CI
 
 on:
@@ -109,7 +111,6 @@ jobs:
         timeout-minutes: 3
         env:
           EVENT: ${{ github.event_name }}
-          ACTION: ${{ github.event.action }}
           DRAFT: ${{ github.event.pull_request.draft }}
           REPO: ${{ github.repository }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -750,11 +751,17 @@ jobs:
   # A skipped job passes, so it reads the pull request itself rather than the
   # plan job's output: a plan that fails cannot open it. A matrix job's
   # needs result can read success with a leg cancelled, so it also reads each
-  # job of this run attempt, legs one by one, from the API (ADR-180). On a pull
-  # request that is not a draft, and in the merge queue, it fails unless
-  # lint and test (macOS) ran and passed, whatever skipped it, but for the
-  # plan's skip of every build job for docs text alone; it reads the draft
-  # state from the event, and one it cannot read needs macOS (ADR-191).
+  # job of this run attempt, legs one by one, from the API (ADR-180). On a run
+  # whose event says the pull request is not a draft, and in the merge queue,
+  # it fails unless lint and test (macOS) ran and passed, whatever skipped it,
+  # but for the plan's skip of every build job for docs text alone; it reads
+  # the draft state from the event, and one it cannot read needs macOS. With
+  # the merge queue required, nothing merges without macOS passing on the
+  # queue run. On the pull request itself a draft run's green check can stand
+  # on a ready pull request until the ready run's own finishes: when a draft
+  # that passed is marked ready with no new push, and when an old draft run is
+  # re-run, which replays the draft event, skips macOS again and, in the same
+  # concurrency group, cancels the ready run if still going (ADR-191).
   checks-passed:
     name: checks passed
     needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]

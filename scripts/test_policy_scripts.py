@@ -2538,29 +2538,27 @@ class CiPlan(unittest.TestCase):
 
     def test_a_draft_pull_request_skips_only_macos(self):
         # Only a pull request event that says the pull request is a draft
-        # skips macOS (ADR-191); marking it ready, or any other event, plans it.
-        self.assertTrue(ci_plan.skips_macos("pull_request", "synchronize", "true"))
-        self.assertTrue(ci_plan.skips_macos("pull_request", "opened", "true"))
-        self.assertTrue(ci_plan.skips_macos("pull_request", "labeled", "true"))
-        self.assertFalse(ci_plan.skips_macos("pull_request", "ready_for_review", "true"))
-        self.assertFalse(ci_plan.skips_macos("pull_request", "ready_for_review", "false"))
-        self.assertFalse(ci_plan.skips_macos("pull_request", "synchronize", "false"))
+        # skips macOS (ADR-191); a ready one, or any other event, plans it.
+        self.assertTrue(ci_plan.skips_macos("pull_request", "true"))
+        self.assertFalse(ci_plan.skips_macos("pull_request", "false"))
         for event in ("push", "merge_group", "schedule", "workflow_dispatch"):
-            self.assertFalse(ci_plan.skips_macos(event, "", "true"), event)
+            self.assertFalse(ci_plan.skips_macos(event, "true"), event)
 
     def test_a_draft_state_it_cannot_read_plans_macos(self):
         for draft in ("", "null", "True", "1", "yes", " true"):
             with self.subTest(draft=draft):
-                self.assertFalse(ci_plan.skips_macos("pull_request", "synchronize", draft))
+                self.assertFalse(ci_plan.skips_macos("pull_request", draft))
 
     def test_writes_skip_macos_for_a_draft_and_nothing_else(self):
-        line, outputs = self.run_plan({"crates/x.rs": "\n"}, ACTION="synchronize", DRAFT="true")
+        line, outputs = self.run_plan({"crates/x.rs": "\n"}, DRAFT="true")
         self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\n")
         self.assertIn("A draft pull request: lint and test (macOS) skips until it is marked ready.", line)
-        line, outputs = self.run_plan({"crates/x.rs": "\n"}, ACTION="ready_for_review", DRAFT="false")
+        # GitHub's ready_for_review payload carries the pull request with
+        # draft false, so marking it ready plans macOS.
+        line, outputs = self.run_plan({"crates/x.rs": "\n"}, DRAFT="false")
         self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
         self.assertNotIn("draft", line)
-        line, outputs = self.run_plan({"crates/x.rs": "\n"}, ACTION="synchronize")
+        line, outputs = self.run_plan({"crates/x.rs": "\n"})
         self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
 
 
@@ -3165,6 +3163,114 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
 
 
+GITHUB_TOKEN_RE = re.compile(r"\s*(?:(&&|\|\||==|!=|!|\(|\))|'((?:[^']|'')*)'|([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)(\(\))?)")
+
+
+def github_if(expression: str, context: dict[str, str]) -> bool:
+    """Evaluate a job's `if` as GitHub Actions does, for the subset ci.yml uses.
+
+    The subset is `||`, `&&`, `!`, `==`, `!=`, parentheses, string literals,
+    context names given in `context`, and `always()` and `cancelled()` for a
+    run that was not cancelled. Strings compare ignoring case, as GitHub's
+    expression docs say. Anything else, an unknown name or function, or a
+    value of the wrong type for its operator, raises ValueError.
+    """
+    whole = re.fullmatch(r"\s*\$\{\{(.*)\}\}\s*", expression, re.S)
+    text = whole[1] if whole else expression
+    tokens: list[tuple[str, str]] = []
+    at = 0
+    while text[at:].strip():
+        match = GITHUB_TOKEN_RE.match(text, at)
+        if not match:
+            raise ValueError(f"cannot read {text[at:]!r}")
+        operator, literal, name, call = match.groups()
+        if operator:
+            tokens.append(("op", operator))
+        elif literal is not None:
+            tokens.append(("str", literal.replace("''", "'")))
+        elif call:
+            tokens.append(("call", name))
+        else:
+            tokens.append(("name", name))
+        at = match.end()
+    position = 0
+
+    def peek() -> tuple[str, str] | None:
+        return tokens[position] if position < len(tokens) else None
+
+    def take(kind: str, value: str | None = None) -> str:
+        nonlocal position
+        token = peek()
+        if token is None or token[0] != kind or (value is not None and token[1] != value):
+            raise ValueError(f"expected {value or kind} at {token!r} in {text!r}")
+        position += 1
+        return token[1]
+
+    def boolean(value: object) -> bool:
+        if not isinstance(value, bool):
+            raise ValueError(f"{value!r} is not a boolean in {text!r}")
+        return value
+
+    def disjunction() -> object:
+        value = conjunction()
+        while peek() == ("op", "||"):
+            take("op", "||")
+            right = conjunction()
+            value = boolean(value) or boolean(right)
+        return value
+
+    def conjunction() -> object:
+        value = comparison()
+        while peek() == ("op", "&&"):
+            take("op", "&&")
+            right = comparison()
+            value = boolean(value) and boolean(right)
+        return value
+
+    def comparison() -> object:
+        left = unary()
+        token = peek()
+        if token in (("op", "=="), ("op", "!=")):
+            take("op", token[1])
+            right = unary()
+            if not isinstance(left, str) or not isinstance(right, str):
+                raise ValueError(f"compares {left!r} with {right!r} in {text!r}")
+            return (left.lower() == right.lower()) == (token[1] == "==")
+        return left
+
+    def unary() -> object:
+        if peek() == ("op", "!"):
+            take("op", "!")
+            return not boolean(unary())
+        return primary()
+
+    def primary() -> object:
+        token = peek()
+        if token == ("op", "("):
+            take("op", "(")
+            value = disjunction()
+            take("op", ")")
+            return value
+        if token is not None and token[0] == "str":
+            return take("str")
+        if token is not None and token[0] == "call":
+            name = take("call")
+            if name not in ("always", "cancelled"):
+                raise ValueError(f"unknown function {name}() in {text!r}")
+            return name == "always"
+        if token is not None and token[0] == "name":
+            name = take("name")
+            if name not in context:
+                raise ValueError(f"unknown context {name} in {text!r}")
+            return context[name]
+        raise ValueError(f"unexpected {token!r} in {text!r}")
+
+    value = boolean(disjunction())
+    if position != len(tokens):
+        raise ValueError(f"unread {tokens[position:]!r} in {text!r}")
+    return value
+
+
 class CiDraftWorkflow(unittest.TestCase):
     """.github/workflows/ci.yml runs macOS on a pull request once it is ready, and never lets a ready one pass without it (ADR-191)."""
 
@@ -3180,15 +3286,47 @@ class CiDraftWorkflow(unittest.TestCase):
         self.assertEqual(plan["outputs"]["skip-macos"], "${{ steps.decide.outputs.skip-macos }}")
         env = plan["steps"][-1]["env"]
         self.assertEqual(env["DRAFT"], "${{ github.event.pull_request.draft }}")
-        self.assertEqual(env["ACTION"], "${{ github.event.action }}")
+        self.assertNotIn("ACTION", env)
+
+    # A ready pull request's run in which every job would run: the plan
+    # succeeded and skips nothing, the main gate (push alone) was skipped and
+    # left no output, PUBLIC is true.
+    RUN_ALL = {
+        "github.event_name": "pull_request",
+        "vars.PUBLIC": "true",
+        "needs.plan.result": "success",
+        "needs.plan.outputs.outside": "false",
+        "needs.plan.outputs.skip-build": "false",
+        "needs.plan.outputs.skip-deep": "false",
+        "needs.main-gate.outputs.skip": "",
+        "needs.release-binary.result": "success",
+    }
+    # The plan writes true or false, and a plan that crashed leaves none.
+    SKIP_MACOS = ("true", "false", "")
+
+    def test_the_evaluator_reads_github_expressions(self):
+        context = {"a": "x", "b": "Y"}
+        self.assertTrue(github_if("${{ a == 'X' && b != 'z' }}", context))
+        self.assertFalse(github_if("!(a == 'x' && b == 'y')", context))
+        self.assertTrue(github_if("a == 'q' || !cancelled() && always()", context))
+        self.assertTrue(github_if("a == 'it''s' || b == 'y'", context))
+        for wrong in ("a", "!a == 'x'", "c == 'x'", "success()", "a == 'x' &&", "a == 'x' & b == 'y'", "contains(a, 'x')", "a == 'x')"):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                github_if(wrong, context)
 
     def test_only_the_macos_job_skips_on_a_draft(self):
         jobs = self.doc()["jobs"]
-        users = sorted(name for name, job in jobs.items() if "skip-macos" in json.dumps(job) and name != "plan")
-        self.assertEqual(users, ["rust-macos"])
-        condition = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", jobs["rust-macos"]["if"])[1]
-        self.assertNotIn("||", condition)
-        self.assertIn("needs.plan.outputs.skip-macos != 'true'", [part.strip() for part in condition.split("&&")])
+        macos = jobs["rust-macos"]["if"]
+        for skip in self.SKIP_MACOS:
+            with self.subTest(skip_macos=skip):
+                runs = github_if(macos, {**self.RUN_ALL, "needs.plan.outputs.skip-macos": skip})
+                self.assertEqual(runs, skip != "true")
+        for name, job in jobs.items():
+            if name == "rust-macos" or "if" not in job:
+                continue
+            with self.subTest(job=name):
+                outcomes = {github_if(job["if"], {**self.RUN_ALL, "needs.plan.outputs.skip-macos": skip}) for skip in self.SKIP_MACOS}
+                self.assertEqual(len(outcomes), 1, f"{name}'s condition changes with skip-macos")
 
     def test_the_gate_reads_the_draft_state_from_the_event_not_the_plan(self):
         jobs = self.doc()["jobs"]
