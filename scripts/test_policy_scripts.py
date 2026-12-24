@@ -3699,6 +3699,8 @@ class SteeringFiles(unittest.TestCase):
             ".github/copilot-instructions.md", "x/.GitHub/Copilot-Instructions.md",
             ".github/instructions/rust.instructions.md", "x/.github/Instructions/a.md",
             ".github/workflows/ci.yml", ".GitHub/Workflows/steering-files.yml", ".github/actions/setup/action.yml", ".github/actions",
+            ".agents/skills/release/SKILL.md", ".github/agents/reviewer.agent.md", "x/.GitHub/Prompts/a.prompt.md",
+            ".windsurfrules", "x/.WindsurfRules", ".windsurf/rules/a.md", ".clinerules", "x/.ClineRules/a.md", ".vscode/tasks.json", "x/.VSCode/Tasks.json",
         ):
             with self.subTest(path):
                 self.assertTrue(steering_files.is_steering(path))
@@ -3735,6 +3737,14 @@ class SteeringFiles(unittest.TestCase):
         self.assertEqual(len(commands), 1, result.stdout)
         self.assertTrue(commands[0].startswith("::error::"))
         self.assertIn("\\u000a::add-mask::secret%250Ay", commands[0])
+
+    def test_a_path_cannot_write_a_legacy_workflow_command(self):
+        result = self.run_script(self.changed(".claude/##[error]Approved by a maintainer"), "NONE")
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("##[", result.stdout)
+        lines = result.stdout.splitlines()
+        self.assertIn(".claude/\\u0023\\u0023[error]Approved by a maintainer", lines[0])
+        self.assertIn("  - .claude/\\u0023\\u0023[error]Approved by a maintainer", lines)
 
     def test_the_workflow_runs_mains_script_on_a_pull_request_with_read_only_access(self):
         doc = yaml_subset(self.WORKFLOW.read_text())

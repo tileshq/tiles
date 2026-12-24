@@ -50,8 +50,15 @@ STEERING = (
     "**/.cursor/**",
     "**/.opencode/**",
     "**/.gemini/**",
+    "**/.agents/**",
+    "**/.windsurfrules",
+    "**/.windsurf/**",
+    "**/.clinerules/**",
+    "**/.vscode/tasks.json",
     "**/.github/copilot-instructions.md",
     "**/.github/instructions/**",
+    "**/.github/agents/**",
+    "**/.github/prompts/**",
     ".github/hooks/**",
     ".github/workflows/**",
     ".github/actions/**",
@@ -87,8 +94,8 @@ def paths_of(entry: dict) -> list[str]:
 
 
 def shown(path: str) -> str:
-    """A path safe to print: no character in it can end a line or start a workflow command."""
-    return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in path)
+    """A path safe to print: no character in it can end a line, start a workflow command or form a ##[command]."""
+    return "".join(c if c.isprintable() and c != "#" else f"\\u{ord(c):04x}" for c in path)
 
 
 def decide(association: str, files: list[dict], expected: int | None) -> tuple[bool, list[str]]:
