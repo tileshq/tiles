@@ -1,0 +1,32 @@
+Tiles drew "Germany leads revenue by region" as a bar card (id 3f4eca, 58x11 cells).
+`tiles open 3f4eca` shows it in a window of its own.
+
+Values on the card:
+  region: Germany · revenue: 2.29M
+  region: France · revenue: 1.58M
+  region: Netherlands · revenue: 1.21M
+  region: Spain · revenue: 0.94M
+  region: Italy · revenue: 0.81M
+  PNG: /Users/lume/b43/ws/W-main/cache/cards/3f4eca.png
+
+Put all 11 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:3f4eca 01/11] Germany leads revenue by region
+[tile:3f4eca 02/11]
+[tile:3f4eca 03/11]
+[tile:3f4eca 04/11]
+[tile:3f4eca 05/11]
+[tile:3f4eca 06/11]
+[tile:3f4eca 07/11]
+[tile:3f4eca 08/11]
+[tile:3f4eca 09/11]
+[tile:3f4eca 10/11]
+[tile:3f4eca 11/11]
+```
+The user can open this card in a window of its own by running `tiles open 3f4eca`.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Germany leads revenue by region" as a bar card.
+`tiles open 3f4eca` shows it in a window of its own.

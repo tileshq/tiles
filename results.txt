@@ -1,0 +1,135 @@
+S224b PR 224 blank cursor row: one card on its block after a shrink or a split
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly % at start: 92.6
+Grok weekly % at end: 92.6 (not re-read on this VM)
+
+Step 0: git ls-remote origin refs/pull/224/head printed 67c09be1aa7e19ecce74c42a84d1b92ba6f25601
+main at the same check: 61b3d82fc5191fcf02935b7632b5fd0bcd6ed495
+contrast stays 38d8580f1ded07d91b243301d5b53242f0b1dbbf
+gh auth status: Logged in to github.com account cursor
+Empty branch check: pushed, then deleted. Both steps succeeded.
+
+Built head 67c09be1aa7e19ecce74c42a84d1b92ba6f25601
+  checkout git rev-parse HEAD: 67c09be1aa7e19ecce74c42a84d1b92ba6f25601
+  build wall 94.8s exit 0
+  --version: tiles 0.0.0
+  sha256: d3327c17d968b5c37c42126c6a94a81d84a16c2c90cf59480af2213e37fe12df
+Built contrast 38d8580f1ded07d91b243301d5b53242f0b1dbbf
+  checkout git rev-parse HEAD: 38d8580f1ded07d91b243301d5b53242f0b1dbbf
+  build wall 43.0s exit 0
+  --version: tiles 0.0.0
+  sha256: 32659271575ee2846846a0a74f7ca728174698e5f2b3123833daedf32e92ffc7
+The two sha256 values differ.
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+standin.py sha256: e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6 (2227 bytes)
+bar.json sha256: dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+Ghostty 1.4.0
+Sparkle defaults read back:
+  SUEnableAutomaticChecks 0
+  SUAutomaticallyDownloadUpdates 0
+  SUHasLaunchedBefore 1
+
+Doctor lines:
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+Doctor window 804x699, pid 3273, closed by pid. Gatekeeper Open did not appear.
+
+Launch note: after S-head closed, the specified open restored Ghostty's saved split. First S-main size.txt 99 by 35, cols 100 19, trace 19 rows by 100 columns. That open is VOID: size. Still S224b-S-main-0-size. Closed by pid 4794. Retry added --window-save-state=never. Retry size.txt still 99 by 35 at script start; cols 100 39; trace 39 rows by 100 columns; window 804x699. The kept S-main uses the live 39-row window.
+
+W-head
+  size gate: 58x11 cells. cols file 100 39. card json cols 58 rows 11. mcp: tiles: drew card 0ec893 (bar)
+  size.txt: 100 then 39
+  env.txt: BLANK=1, CARD_SCALE=0.5, TILES_SCALE=1, no TILES_ROWS
+  pid 3588. tiles on ttys000 pid 3597. stand-in Python on ttys001 pid 3626. mcp tiles pid 3627.
+  still 1-before: 1 card, top row right under stand-in reply, after the block 1/2/3 whole, nothing follows after the block 3, no [tile: text. stand-in reply screen row 23 counting the first visible content row as 0.
+  resize asked 804x597, given 804x597.
+  still 2-shrunk: 1 card, top under stand-in reply, after the block 1/2/3 whole, no [tile: text.
+  still 3-write: 1 card, top under stand-in reply, after the block 1/2/3 and typed whole, no card pixels over them, no [tile: text.
+  trace:
+    tiles session 18fa2000bc016ef8 on the kitty-placeholders route, 39 rows by 100 columns
+    2544.4 0ec893 drawn in its block at row 27
+    2544.4 0ec893 sent settled, 10062 bytes
+    2545.2 rows 35 to 37 written back from column 0 over 58 columns
+    25163.2 6 rows pushed off the top before the resize
+    38856.0 0ec893 drawn in its block at row 17
+  No resized to line. On this route the painter writes resized to only for a lost alternate-screen resize.
+  Row 17 is the row under stand-in reply after the shrink.
+  W-head PASS. Stills 2 and 3 each show exactly one card on its block.
+
+W-main
+  size gate: 58x11 cells. cols file 100 39. card json cols 58 rows 11. mcp: tiles: drew card 3f4eca (bar)
+  size.txt: 100 then 39
+  pid 3944. tiles on ttys000 pid 3975. stand-in Python on ttys001 pid 4006. mcp tiles pid 4045.
+  resize asked 804x597, given 804x597.
+  still 1-before: 1 card, top under stand-in reply, after lines whole, blank cursor row, no [tile: text.
+  still 2-shrunk: 1 card, top under stand-in reply, after lines whole, no [tile: text.
+  still 3-write: 2 cards. The first card stays under stand-in reply. A second copy covers the lines under the block. after the block 1/2/3 are not whole. typed shows under the second card. No [tile: text.
+  trace, no pushed off the top line, no resized to line:
+    tiles session 18fbaa117c6a51b8 on the kitty-placeholders route, 39 rows by 100 columns
+    18520.4 3f4eca drawn in its block at row 27
+    18520.4 3f4eca sent settled, 10061 bytes
+    19731.7 rows 35 to 37 written back from column 0 over 58 columns
+    71986.4 3f4eca drawn in its block at row 23
+  W-main still 3: as expected on main. A second copy of the card over the lines under the block after the write.
+
+S-head
+  size gate: 58x11 cells. cols file 100 39. card json cols 58 rows 11. mcp: tiles: drew card d8f624 (bar)
+  size.txt: 100 then 39
+  pid 4405. tiles on ttys000 pid 4409. stand-in Python on ttys001 pid 4438. mcp tiles pid 4439.
+  still 1-before: 1 card, top under stand-in reply, after lines whole, blank cursor row, no [tile: text. stand-in reply screen row 23.
+  still 2-split: 1 card, top under stand-in reply, after the block 1/2/3 whole, no [tile: text. Lower pane is a plain shell.
+  still 3-write: 1 card, top under stand-in reply, after the block 1/2/3 and typed whole, no [tile: text.
+  Cmd+[ focused the upper pane; no click was needed.
+  trace:
+    tiles session 18e514278322fbe8 on the kitty-placeholders route, 39 rows by 100 columns
+    1739.0 d8f624 drawn in its block at row 24
+    1739.0 d8f624 sent settled, 10061 bytes
+    16981.4 20 rows pushed off the top before the resize
+    38802.9 d8f624 drawn in its block at row 3
+  No resized to line. Row 3 is the row under stand-in reply in the upper pane.
+  S-head PASS. Stills 2 and 3 each show exactly one card on its block.
+
+S-main
+  first open VOID: size, restored split, pid 4794.
+  kept open pid 4965 with --window-save-state=never.
+  size gate: 58x11 cells. cols file 100 39. card json cols 58 rows 11. mcp: tiles: drew card d923e4 (bar)
+  size.txt: 99 then 35. Trace: 39 rows by 100 columns. Window 804x699.
+  tiles on ttys000 pid 4969. stand-in Python on ttys001 pid 4987. mcp tiles pid 4988.
+  still 1-before: 1 card, top under stand-in reply, after lines whole, blank cursor row, no [tile: text.
+  still 2-split: 1 card, top under stand-in reply, after lines whole, no [tile: text.
+  still 3-write: 1 card, top under stand-in reply, after the block 1/2/3 and typed whole, no [tile: text.
+  Main shows one clean card on its block in still 3. That differs from a second copy, [tile: text, or a card off its block. S is then a head check only.
+  trace, no pushed off the top line, no resized to line:
+    tiles session 18e74437ba3d5398 on the kitty-placeholders route, 39 rows by 100 columns
+    330.1 d923e4 drawn in its block at row 28
+    330.1 d923e4 sent settled, 10062 bytes
+    330.8 rows 37 to 37 written back from column 0 over 58 columns
+    331.0 rows 35 to 36 written back from column 0 over 58 columns
+  The split and the write did not add a drawn-in-its-block line on main.
+  S-main still 3: differs. One clean card on its block.
+
+prompts_now:
+  S224b pre-job 11:26:13Z: lib dlg empty; frontmost DeviceHub; Device Hub pid 2249 window iPhone 27.2. Still S224b-start. Not a PART 6 dialog. Window closed, pid 2249 stopped. Still S224b-start-cleared: no window.
+  Doctor before open 11:26:25Z: lib dlg empty.
+  Doctor after open 11:26:47Z: lib dlg empty; Ghostty pid 3273.
+  W-head before open 11:27:08Z: lib dlg empty.
+  W-main before open 11:28:10Z: lib dlg empty.
+  S-head before open 11:29:54Z: lib dlg empty.
+  S-main before first open 11:30:51Z: lib dlg empty.
+  S-main retry before open 11:31:08Z: lib dlg empty.
+System prompts seen:
+  plain notification banner, top right, no buttons: Dock Tile Extension Added, Warp added 1 Dock tile extension. Logged, not clicked.
+  no Gatekeeper dialog, no keychain dialog, no password prompt.
+No click points.
+
+guard: nothing dropped
+wall: start 2026-12-24T11:22:59Z; end 2026-12-24T11:31:40Z
+gh auth status before the job push: logged below
+gh auth status before the job push:   ✓ Logged in to github.com account cursor (/Users/lume/.config/gh/hosts.yml)
