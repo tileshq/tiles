@@ -15718,6 +15718,44 @@ fn m26_a_target_refusal_names_every_form_that_takes_one() {
     }
 }
 
+/// A form that refuses a step names, in its fix, every form that draws
+/// lines to step and no other, so a model told to use another form is told
+/// all of them (ADR-165). Which forms take one is found by sending each a
+/// step.
+#[test]
+fn m26_a_step_refusal_names_every_form_that_takes_one() {
+    let e = engine();
+    let mut takes = Vec::new();
+    let mut fixes = Vec::new();
+    for form in e.forms() {
+        let mut v = fixture(&form.name);
+        v["step"] = true.into();
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        match e.scene(&intent, &Options::default()) {
+            Ok(_) => takes.push(form.name.clone()),
+            Err(RenderError::Intent(err)) if err.problem.ends_with("draws no line to step") => {
+                fixes.push((form.name.clone(), err.fix));
+            }
+            Err(err) => panic!("{}: {err}", form.name),
+        }
+    }
+    assert!(!fixes.is_empty(), "some form refuses a step");
+    for (form, fix) in fixes {
+        let named = fix
+            .strip_prefix("drop step, or use ")
+            .unwrap_or_else(|| panic!("{form}: {fix}"));
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" or "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        let mut want = takes.clone();
+        want.sort();
+        assert_eq!(named, want, "{form}: {fix}");
+    }
+}
+
 /// The intent schema a model reads names, for target and for step, every
 /// form that takes one and no other, so a model is not steered off a form
 /// the engine would have drawn (ADR-165). Which forms take one is found by

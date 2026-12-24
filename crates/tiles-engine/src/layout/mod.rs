@@ -1128,7 +1128,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         return Err(IntentError::new(
             "step",
             format!("form {} draws no line to step", form.name),
-            "drop step, or use line, area or multi-line",
+            format!("drop step, or use {}", step_forms()),
         ));
     }
     if intent.today.is_some() && form.layout != Layout::Timeline {
@@ -1330,6 +1330,27 @@ fn target_forms() -> &'static str {
 /// (ADR-165).
 fn takes_step(layout: Layout) -> bool {
     layout == Layout::Line
+}
+
+/// The forms that draw lines to step, by [`takes_step`], in the order the
+/// build lists them and written as a refusal names them: "line, area,
+/// area-labelled or multi-line". A form added later is named with no edit
+/// here.
+fn step_forms() -> &'static str {
+    static NAMES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let names: Vec<String> = crate::forms::load(crate::dev_dir().as_deref())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|f| takes_step(f.layout))
+            .map(|f| f.name)
+            .collect();
+        match names.split_last() {
+            Some((last, [])) => last.clone(),
+            Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+            None => String::new(),
+        }
+    })
 }
 
 /// Whether a form draws a line on a scale of its own, whose values an
