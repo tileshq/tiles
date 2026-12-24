@@ -137,6 +137,12 @@
 //!   widening back too, as when the split closes, until the harness
 //!   writes its block again, which sends it again, settled, under a new
 //!   image id. The alternate screen keeps its cards;
+//! - a harness that erases its whole screen (`CSI 2J`), as Claude Code does
+//!   at a resize, takes the pictures on it away with its text (the kitty
+//!   graphics protocol has the clear take every image off): each early card
+//!   and each pre-cut card is placed again by the first paint that finds its
+//!   block back on screen, and one whose block does not come back goes as
+//!   before;
 //! - while the harness holds a synchronized update, the paint waits for the
 //!   update's end and goes in just before it, so it never reads a frame the
 //!   harness has half drawn; otherwise it is wrapped in synchronized output;
@@ -771,9 +777,11 @@ pub struct Painter<P: Pictures> {
     /// screen so only a new row restarts its reach.
     typing: HashMap<String, Typing>,
     /// Pre-cut: cards whose pictures were on screen when the terminal
-    /// changed size, or when a reset cleared them. They stay until the next
-    /// paint places each again over them, wherever its block now is, since
-    /// the terminal may have moved a picture with its text, or cleared it.
+    /// changed size, when a reset cleared them, or when the harness
+    /// cleared the screen ([`Painter::screen_cleared`]). They stay until the
+    /// next paint places each again over them, wherever its block now is,
+    /// since the terminal may have moved a picture with its text, or
+    /// cleared it.
     resized: HashSet<String>,
     /// The alternate screen lost rows on a route that places cards by its
     /// cells: the terminal kept the rows it chose (Ghostty those at the
@@ -2041,11 +2049,15 @@ impl<P: Pictures> Painter<P> {
                 let mut placed = false;
                 while !placed && at < rest.len() && !text(&self.reader, rest[at]) {
                     let scroll = self.scroll_from(rest[at]);
+                    let clear = self.clears_screen(rest[at]);
                     self.reader.feed(&rest[at..=at]);
                     if let Some(scroll) = scroll {
                         self.scrolled(scroll);
                     }
                     self.parser.process(&rest[at..=at]);
+                    if clear {
+                        self.screen_cleared();
+                    }
                     at += 1;
                     placed = self.reader.take_placed();
                 }
@@ -2141,6 +2153,46 @@ impl<P: Pictures> Painter<P> {
                 Some(Scroll::Margins(at(), at()))
             }
             _ => None,
+        }
+    }
+
+    /// Whether byte `b`, read next at the reader's state, ends an erase of
+    /// the whole screen (`CSI 2J`).
+    fn clears_screen(&self, b: u8) -> bool {
+        b == b'J'
+            && self
+                .reader
+                .csi()
+                .and_then(|csi| std::str::from_utf8(csi).ok())
+                .and_then(|n| n.parse::<u16>().ok())
+                == Some(2)
+    }
+
+    /// The harness erased the whole screen (`CSI 2J`), which takes the
+    /// pictures placed on it away with its text: the kitty graphics protocol
+    /// has the clear take every image off, and Rex does so too. Each early
+    /// card and its backing are removed, their deletes owed to the next
+    /// paint, and each pre-cut card stays on record until the next paint
+    /// places it again wherever its block now is, as after a resize; a card
+    /// whose block the harness does not draw again goes then, as before.
+    /// Kept as placed, a card whose block came back where it stood was
+    /// placed again only at its next move: Claude Code clears its screen and
+    /// draws it again at a resize, and a recorded session's card stood blank
+    /// 2.3 s, until the next one.
+    fn screen_cleared(&mut self) {
+        let mut owed = Vec::new();
+        let mut early: Vec<String> = self.early.keys().cloned().collect();
+        early.sort_unstable();
+        for id in &early {
+            self.unplace_early(&mut owed, id);
+        }
+        self.pending.append(&mut owed);
+        if self.route == Route::KittyPrecut {
+            self.resized.extend(self.strips.keys().cloned());
+        }
+        let cards = early.len() + self.resized.len();
+        if cards > 0 {
+            self.note(|| format!("the harness cleared the screen; {cards} cards to place again"));
         }
     }
 
