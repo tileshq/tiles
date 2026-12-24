@@ -271,26 +271,68 @@ impl Kept {
 /// first. `vt100` keeps one for both screens, so a save made on one came
 /// back on the other with that one's colours; xterm keeps a save for each
 /// screen, and a screen with none of its own restores normal rendition.
-struct Saved([Vec<u8>; 2]);
+///
+/// And where the alternate screen's own save stands, if it made one.
+/// `vt100` puts that save, and the cursor, home on every `?1049h`; xterm
+/// keeps the save from one visit to the next, and through a reset, and a
+/// second `?1049h` on the alternate screen leaves the cursor in place and
+/// saves it there.
+struct Saved([Vec<u8>; 2], Option<(u16, u16)>);
 
 impl Default for Saved {
     fn default() -> Self {
-        Self([b"\x1b[m".to_vec(), b"\x1b[m".to_vec()])
+        Self([b"\x1b[m".to_vec(), b"\x1b[m".to_vec()], None)
     }
 }
 
 impl Saved {
-    /// Follows `piece`, just drawn, that may save or restore the cursor.
-    fn follow(&mut self, parser: &mut vt100::Parser<Unheld>, piece: &[u8], was_alternate: bool) {
+    /// Follows `piece`, just drawn, that may save or restore the cursor;
+    /// `was_at` is where the cursor stood before it.
+    fn follow(
+        &mut self,
+        parser: &mut vt100::Parser<Unheld>,
+        piece: &[u8],
+        was_alternate: bool,
+        was_at: (u16, u16),
+    ) {
         let on = usize::from(parser.screen().alternate_screen());
         match piece {
-            b"\x1b7" => self.0[on] = parser.screen().attributes_formatted(),
+            b"\x1b7" => {
+                self.0[on] = parser.screen().attributes_formatted();
+                if on == 1 {
+                    self.1 = Some(was_at);
+                }
+            }
             // Saved on the screen it leaves.
             b"\x1b[?1049h" => {
                 self.0[usize::from(was_alternate)] = parser.screen().attributes_formatted();
+                if was_alternate {
+                    self.1 = Some(was_at);
+                }
+                if let Some((row, col)) = self.1 {
+                    // `vt100` has just cleared the screen's region and origin
+                    // mode, so each move is to the screen's own row.
+                    let (y, x) = if was_alternate {
+                        was_at
+                    } else {
+                        parser.screen().cursor_position()
+                    };
+                    parser.process(
+                        format!(
+                            "\x1b[{};{}H\x1b7\x1b[{};{}H",
+                            row + 1,
+                            col + 1,
+                            y + 1,
+                            x + 1
+                        )
+                        .as_bytes(),
+                    );
+                }
             }
             b"\x1b8" | b"\x1b[?1049l" => parser.process(&self.0[on]),
-            b"\x1bc" => *self = Self::default(),
+            // A reset drops the main screen's save; xterm keeps the
+            // alternate screen's.
+            b"\x1bc" => self.0[0] = b"\x1b[m".to_vec(),
             _ => {}
         }
     }
@@ -311,6 +353,7 @@ fn draw(
         rest = after;
         let screen = parser.screen_mut();
         let was_alternate = screen.alternate_screen();
+        let was_at = screen.cursor_position();
         // vt100 does not say how many lines left. A view one line up moves
         // up by one with each.
         screen.set_scrollback(1);
@@ -318,7 +361,7 @@ fn draw(
         if piece[0] == 0x1b {
             stand.apart();
             parser.process(piece);
-            saved.follow(parser, piece, was_alternate);
+            saved.follow(parser, piece, was_alternate, was_at);
         } else {
             let screen = parser.screen();
             let room = screen.size().1.saturating_sub(screen.cursor_position().1);
