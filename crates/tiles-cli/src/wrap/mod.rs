@@ -85,6 +85,21 @@ pub struct Motion {
     /// column from 0 ([`Session::cursor`]): the screen model starts there.
     /// `None`, for a terminal that did not say, starts it at the top left.
     pub cursor: Option<(u16, u16)>,
+    /// The terminal pulls rows back from its scrollback when its screen
+    /// grows with the cursor on its last row (Ghostty, with no multiplexer
+    /// between): the screen model pulls back the rows it pushed
+    /// ([`paint::Painter::with_pull`]).
+    pub pull: bool,
+}
+
+/// Whether the terminal `detected` pulls rows back from its scrollback when
+/// its screen grows with the cursor on its last row ([`Motion::pull`]):
+/// Ghostty does (`PageList.resizeWithoutReflow`); kitty does not by default
+/// (`scrollback_fill_enlarged_window`), and a multiplexer between keeps a
+/// screen of its own.
+#[must_use]
+pub fn pulls_back(detected: &tiles_term::detect::Detected) -> bool {
+    detected.terminal == tiles_term::detect::Terminal::Ghostty && detected.multiplexer.is_none()
 }
 
 /// Writes the conversation's width in a terminal `cols` wide, and the
@@ -957,7 +972,8 @@ fn painter<P: paint::Pictures>(
 ) -> paint::Painter<P> {
     let mut painter = paint::Painter::new(rows, cols, route, pictures)
         .with_panel(motion.panel)
-        .with_session(motion.session);
+        .with_session(motion.session)
+        .with_pull(motion.pull);
     if let Some((row, col)) = motion.cursor {
         painter = painter.with_cursor(row, col);
     }
@@ -1159,6 +1175,30 @@ mod tests {
     use std::os::fd::AsFd as _;
 
     use super::collect_replies;
+
+    #[test]
+    fn only_ghostty_with_nothing_between_pulls_rows_back() {
+        use tiles_term::detect::{Detected, Multiplexer, Route, Terminal};
+        let detected = |terminal, multiplexer| Detected {
+            terminal,
+            multiplexer,
+            route: Route::KittyPlaceholders,
+            reason: String::new(),
+            ignored: None,
+        };
+        assert!(super::pulls_back(&detected(Terminal::Ghostty, None)));
+        for (terminal, multiplexer) in [
+            (Terminal::Ghostty, Some(Multiplexer::Tmux)),
+            (Terminal::Ghostty, Some(Multiplexer::Herdr)),
+            (Terminal::Kitty, None),
+            (Terminal::Iterm2, None),
+        ] {
+            assert!(
+                !super::pulls_back(&detected(terminal, multiplexer)),
+                "{terminal:?} {multiplexer:?}"
+            );
+        }
+    }
 
     #[test]
     fn the_session_line_says_what_detection_ignored() {

@@ -115,11 +115,14 @@
 //!   alternate screen forgets: an inline harness does not write its rows
 //!   again, so a card whose picture comes after the resize is still drawn
 //!   from them. On the main screen the model instead pushes rows off its
-//!   top as the terminal does: with placeholders as Ghostty does (blank
-//!   foot rows first, then rows off the top) and only at ground, so a
-//!   paint after the resize draws the card where the terminal moved its
-//!   block, not a second copy on the block's old rows; on the sixel route
-//!   every row lost up to the cursor's;
+//!   top as the terminal does: with placeholders as Ghostty and kitty do
+//!   (blank foot rows first, then rows off the top), beside the harness's
+//!   parser so a resize inside a sequence still pushes, and a paint after
+//!   the resize draws the card where the terminal moved its block, not a
+//!   second copy on the block's old rows; a grow with the cursor on the
+//!   last row pulls those rows back in Ghostty, as it does from its
+//!   scrollback ([`Painter::with_pull`]); on the sixel route every row
+//!   lost up to the cursor's;
 //! - placeholders: when the terminal changes width, Ghostty and kitty
 //!   rewrap the main screen's rows, on screen and in the scrollback, and
 //!   the model, which keeps them where they stood, forgets every card's
@@ -548,6 +551,11 @@ enum Scroll {
     Margins(Option<u16>, Option<u16>),
     /// `ESC c`.
     Reset,
+    /// `CSI 2 J`: the whole screen erased, which a terminal may move to its
+    /// scrollback.
+    Erased,
+    /// `CSI 3 J`: the scrollback erased.
+    ScrollbackErased,
 }
 
 /// Pre-cut: where the screen's lines stood when a picture went up: the
@@ -810,7 +818,27 @@ pub struct Painter<P: Pictures> {
     /// Pre-cut: image ids of rows deleted while on screen in this write,
     /// free from the next ([`Painter::delete_row`]).
     freed_images: Vec<u32>,
+    /// The terminal pulls rows back from its scrollback when its main
+    /// screen grows with the cursor on its last row (Ghostty), so the model
+    /// pulls back the rows that went off its top
+    /// ([`Painter::pull_rows_as_ghostty`]).
+    pulls: bool,
+    /// Placeholders, while [`Painter::pulls`]: the rows that went off the
+    /// main screen's top, pushed by a resize or scrolled up by a line feed
+    /// on the last row, newest last, as the terminal keeps them in its
+    /// scrollback: each as the bytes that write it again from its first
+    /// column, the newest [`ABOVE_KEPT`] ([`Painter::keep_above`]). On the
+    /// main screen, text that may have scrolled lines no sequence counts, a
+    /// scroll by sequence or an erase of the whole screen, and anywhere an
+    /// erase of the scrollback, a reset, the alternate screen's resize or
+    /// one that rewraps empties it: the rows the terminal keeps are no
+    /// longer known.
+    above: Vec<Vec<u8>>,
 }
+
+/// The most rows the model keeps of those that went off its top
+/// ([`Painter::above`]): a grow by more pulls back no more.
+const ABOVE_KEPT: usize = 512;
 
 /// First image id the painter's own pictures use (pre-cut and sixel
 /// pictures, entrances, backings); ids count up from here over even ids
@@ -843,6 +871,14 @@ fn session_first_image(session: u64) -> u32 {
     let even = u64::from((LAST_SESSION_IMAGE - SESSION_IMAGES) / 2 + 1);
     let step = u32::try_from(z % even).unwrap_or(0);
     SESSION_IMAGES + 2 * step
+}
+
+/// The bytes that scroll `pushed` rows off a screen's top and move its
+/// cursor up with them ([`Painter::push_rows`]).
+fn push_bytes(pushed: u16) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let _ = write!(Sink(&mut bytes), "\x1b[{pushed}S\x1b[{pushed}A");
+    bytes
 }
 
 fn cup(out: &mut Vec<u8>, y: u16, x: u16) {
@@ -1188,6 +1224,8 @@ impl<P: Pictures> Painter<P> {
             moves_dropped: 0,
             free_images: Vec::new(),
             freed_images: Vec::new(),
+            pulls: false,
+            above: Vec::new(),
         }
     }
 
@@ -1218,6 +1256,15 @@ impl<P: Pictures> Painter<P> {
         let col = col.min(cols.saturating_sub(1));
         self.parser
             .process(format!("\x1b[{};{}H", u32::from(row) + 1, u32::from(col) + 1).as_bytes());
+        self
+    }
+
+    /// Pulls back the rows that went off the screen model's top when the
+    /// main screen grows with the cursor on its last row, as the terminal
+    /// does when `pulls` (Ghostty; [`Painter::pull_rows_as_ghostty`]).
+    #[must_use]
+    pub fn with_pull(mut self, pulls: bool) -> Self {
+        self.pulls = pulls;
         self
     }
 
@@ -1477,12 +1524,13 @@ impl<P: Pictures> Painter<P> {
     /// question (`CSI 14 t`), drew a second card in Ghostty where the first
     /// had been, under the first moved up with its text. The main screen
     /// keeps its rows, as an inline harness does not write them again; with
-    /// placeholders it pushes off its top the rows Ghostty does
+    /// placeholders it pushes off its top the rows Ghostty and kitty do
     /// ([`Painter::push_rows_as_ghostty`]), so the block stands where the
-    /// terminal moved its card. Inside a sequence of the harness's it pushes
-    /// nothing, as a push there ended the sequence for the model and showed
-    /// the rest of it as text: the card may then stand off its block until
-    /// the harness draws it again.
+    /// terminal moved its card, and in Ghostty a taller one pulls them back
+    /// ([`Painter::pull_rows_as_ghostty`]). Both go to the model's screen
+    /// beside its parser ([`Painter::feed_beside`]), so a sequence of the
+    /// harness's that the resize came inside ends on the rows as they then
+    /// stand, as in the terminal.
     ///
     /// Placeholders: a change of width, which Ghostty and kitty rewrap the
     /// main screen at, makes the model forget every card's rows there, so a
@@ -1505,19 +1553,29 @@ impl<P: Pictures> Painter<P> {
             let screen = self.parser.screen();
             let main = !screen.alternate_screen();
             let sixel = self.route == Route::Sixel && main;
-            let shorter = rows < screen.size().0;
+            let (old, old_cols) = screen.size();
+            let shorter = rows < old;
             let lost = shorter && !main;
-            self.rewrapped |= self.route == Route::KittyPlaceholders && cols != screen.size().1;
+            self.rewrapped |= self.route == Route::KittyPlaceholders && cols != old_cols;
+            let placeholders = main && self.route == Route::KittyPlaceholders;
+            let at_foot = screen.cursor_position().0 + 1 >= old;
+            if !placeholders {
+                self.above.clear();
+            }
             if sixel {
                 self.push_lost_rows(rows);
-            } else if shorter
-                && main
-                && self.route == Route::KittyPlaceholders
-                && self.reader.ground()
-            {
+            } else if shorter && placeholders {
                 self.push_rows_as_ghostty(rows);
             }
+            if cols != old_cols {
+                // A wider or narrower screen rewraps the terminal's
+                // scrollback too.
+                self.above.clear();
+            }
             self.parser.screen_mut().set_size(rows, cols);
+            if placeholders && rows > old && at_foot {
+                self.pull_rows_as_ghostty(rows - old);
+            }
             self.reader.after_text = false;
             if sixel {
                 let y = self.parser.screen().cursor_position().0;
@@ -1574,13 +1632,19 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// Kitty placeholders, before a resize of the main screen to `rows`:
-    /// the terminal (Ghostty) drops the blank rows at its foot first, then
-    /// pushes rows off its top into its scrollback, its text, placeholder
-    /// cells and cursor moving up together, while the model's screen drops
-    /// rows at its foot. The model pushes as many rows off its top first,
-    /// so the block stands where the terminal moved its card and a paint
-    /// draws the card there, not again on the block's old rows. A blank row
-    /// counts as lost only under the cursor's row, which the terminal keeps.
+    /// the terminal drops the blank rows at its foot first, then pushes rows
+    /// off its top into its scrollback, its text, placeholder cells and
+    /// cursor moving up together, while the model's screen drops rows at its
+    /// foot. The model pushes as many rows off its top first, so the block
+    /// stands where the terminal moved its card and a paint draws the card
+    /// there, not again on the block's old rows. A blank row counts as lost
+    /// only under the cursor's row, which the terminal keeps. The terminal
+    /// keeps its last rows, so text under a cursor high on the screen pushes
+    /// rows off past the cursor's own: Ghostty's active area is its last
+    /// rows (`PageList.resizeWithoutReflow`) and a cursor whose row went to
+    /// the scrollback goes to the top row (`Screen.cursorReload`); kitty
+    /// 0.32.2, measured live with text to the last of 20 rows and the
+    /// cursor on row 3, kept rows 7 to 20 of a split 6 rows high.
     fn push_rows_as_ghostty(&mut self, rows: u16) {
         let screen = self.parser.screen();
         let (old, cols) = screen.size();
@@ -1591,9 +1655,81 @@ impl<P: Pictures> Painter<P> {
             .count();
         let pushed = old
             .saturating_sub(rows)
-            .saturating_sub(u16::try_from(blank).unwrap_or(u16::MAX))
-            .min(cursor);
-        self.push_rows(pushed);
+            .saturating_sub(u16::try_from(blank).unwrap_or(u16::MAX));
+        if pushed == 0 {
+            return;
+        }
+        self.keep_above(pushed);
+        self.feed_beside(&push_bytes(pushed));
+        self.note(|| format!("{pushed} rows pushed off the top before the resize"));
+    }
+
+    /// Kitty placeholders in Ghostty ([`Painter::pulls`]), after a resize of
+    /// the main screen `grown` rows taller with the cursor on its last row:
+    /// Ghostty pulls rows back from its scrollback, as many as it holds up
+    /// to the rows grown (`PageList.resizeWithoutReflow`), its text,
+    /// placeholder cells and cursor moving down together, while the model's
+    /// screen adds rows at its foot. The model pulls back the newest of the
+    /// rows that went off its top ([`Painter::above`]), those a shorter
+    /// screen pushed first when a split closes again, so the block stands
+    /// where the terminal moved its card. kitty adds blank rows at its foot
+    /// (`scrollback_fill_enlarged_window` is off by default; measured live in
+    /// 0.32.2), as the model of a painter not told otherwise does. Rows the
+    /// terminal held before the harness started are not known: a terminal
+    /// pulling those too moves the block further than the model, until the
+    /// harness draws it again.
+    fn pull_rows_as_ghostty(&mut self, grown: u16) {
+        let pulled = usize::from(grown).min(self.above.len());
+        if !self.pulls || pulled == 0 {
+            return;
+        }
+        let back = self.above.split_off(self.above.len() - pulled);
+        let n = u16::try_from(pulled).unwrap_or(u16::MAX);
+        self.feed_beside(format!("\x1b[{n}T\x1b[{n}B").as_bytes());
+        let screen = self.parser.screen();
+        let state = [
+            screen.cursor_state_formatted(),
+            screen.attributes_formatted(),
+        ];
+        let mut bytes = Vec::new();
+        for (y, row) in (0..).zip(&back) {
+            bytes.extend_from_slice(b"\x1b[m");
+            cup(&mut bytes, y, 0);
+            bytes.extend_from_slice(row);
+        }
+        bytes.extend(state.concat());
+        self.feed_beside(&bytes);
+        self.note(|| format!("{n} rows pulled back to the top after the resize"));
+    }
+
+    /// Keeps the model's top `count` rows, about to go off the main screen's
+    /// top into the terminal's scrollback, in [`Painter::above`] while
+    /// [`Painter::pulls`], on the placeholder route.
+    fn keep_above(&mut self, count: u16) {
+        let screen = self.parser.screen();
+        if !self.pulls || self.route != Route::KittyPlaceholders || screen.alternate_screen() {
+            return;
+        }
+        // Each row on its own (a width past the screen's keeps it from
+        // following on from a wrapped row above), to be written again from
+        // its first column on any row.
+        self.above
+            .extend(screen.rows_formatted(0, u16::MAX).take(usize::from(count)));
+        let over = self.above.len().saturating_sub(ABOVE_KEPT);
+        self.above.drain(..over);
+    }
+
+    /// Feeds the screen model `bytes` of the painter's own beside the
+    /// harness's: through a parser of their own, at ground, so a sequence
+    /// the harness's last read left open goes on where it stopped and ends
+    /// on the screen they made. A terminal's resize does not go through its
+    /// parser either: a push into the model's own ended the sequence there
+    /// and showed the rest of it as text.
+    fn feed_beside(&mut self, bytes: &[u8]) {
+        let mut beside = vt100::Parser::new(1, 1, 0);
+        std::mem::swap(self.parser.screen_mut(), beside.screen_mut());
+        beside.process(bytes);
+        std::mem::swap(self.parser.screen_mut(), beside.screen_mut());
     }
 
     /// Scrolls `pushed` rows off the model's top and moves its cursor up
@@ -1602,9 +1738,7 @@ impl<P: Pictures> Painter<P> {
         if pushed == 0 {
             return;
         }
-        let mut bytes = Vec::new();
-        let _ = write!(Sink(&mut bytes), "\x1b[{pushed}S\x1b[{pushed}A");
-        self.parser.process(&bytes);
+        self.parser.process(&push_bytes(pushed));
         self.note(|| format!("{pushed} rows pushed off the top before the resize"));
     }
 
@@ -1946,12 +2080,16 @@ impl<P: Pictures> Painter<P> {
             && self.parser.screen().cursor_position().0 >= bottom
         {
             self.moved(Moved::Unknown);
+            if !self.parser.screen().alternate_screen() {
+                self.above.clear();
+            }
         }
     }
 
     /// The scroll byte `b` makes, read next at the reader's state, if any:
     /// a line feed, an index or a next line, a reverse index, the scroll,
-    /// insert and delete line sequences, margins set, a reset.
+    /// insert and delete line sequences, margins set, a reset, an erase of
+    /// the whole screen or the scrollback.
     fn scroll_from(&self, b: u8) -> Option<Scroll> {
         if self.reader.in_text() {
             return matches!(b, 0x0a..=0x0c).then_some(Scroll::Feed);
@@ -1985,6 +2123,14 @@ impl<P: Pictures> Painter<P> {
             b'T' => Some(Scroll::Down(count())),
             b'L' => Some(Scroll::Insert(count())),
             b'M' => Some(Scroll::Delete(count())),
+            b'J' => std::str::from_utf8(csi)
+                .ok()
+                .and_then(|n| n.split(';').next()?.parse::<u32>().ok())
+                .and_then(|n| match n {
+                    2 => Some(Scroll::Erased),
+                    3 => Some(Scroll::ScrollbackErased),
+                    _ => None,
+                }),
             b'r' => {
                 let mut n = std::str::from_utf8(csi).unwrap_or("").split(';');
                 let mut at = || {
@@ -2008,11 +2154,21 @@ impl<P: Pictures> Painter<P> {
         let y = screen.cursor_position().0;
         let (top, bottom) = self.margins.unwrap_or((0, rows.saturating_sub(1)));
         let whole = top == 0 && bottom + 1 >= rows;
+        let main = !screen.alternate_screen();
         let inside = (top..=bottom).contains(&y);
         let lines = |top: u16, up: i32| Moved::Lines { top, bottom, up };
         match scroll {
-            Scroll::Feed if y == bottom && whole => self.scroll_lines += 1,
-            Scroll::Up(n) if whole => self.scroll_lines += i64::from(n),
+            Scroll::Feed if y == bottom && whole => {
+                self.keep_above(1);
+                self.scroll_lines += 1;
+            }
+            Scroll::Up(n) if whole => {
+                // Whether the terminal keeps these rows is not known.
+                if main {
+                    self.above.clear();
+                }
+                self.scroll_lines += i64::from(n);
+            }
             Scroll::Feed if y == bottom => self.moved(lines(top, 1)),
             Scroll::Reverse if y == top => self.moved(lines(top, -1)),
             Scroll::Up(n) => self.moved(lines(top, i32::from(n))),
@@ -2027,7 +2183,14 @@ impl<P: Pictures> Painter<P> {
                 });
                 self.margins = (t < b && !(t == 0 && b + 1 >= rows)).then_some((t, b));
             }
+            Scroll::Erased => {
+                if main {
+                    self.above.clear();
+                }
+            }
+            Scroll::ScrollbackErased => self.above.clear(),
             Scroll::Reset => {
+                self.above.clear();
                 self.margins = None;
                 self.moved(Moved::Cleared);
                 // The reset cleared every picture: each card goes up again,

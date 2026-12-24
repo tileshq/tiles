@@ -5268,32 +5268,87 @@ fn recorded_opencode_sessions_never_show_a_token_or_lose_a_letter() {
     }
 }
 
-/// Takes `term` to `rows` by `cols` as Ghostty does with a screen that
-/// loses rows: its blank rows at the foot under the cursor's row go first
-/// (the cursor's row stays even when blank: Ghostty's trim of blank rows
-/// stops at the cursor's tracked pin, and kitty keeps a blank cursor row
-/// at column 0 as content), then the rows at the top, so the cursor and
-/// the rows under it stay. A placeholder cell is text, so a card moves up
-/// with the rows around it.
+/// Takes `term` to `rows` by `cols` as Ghostty does ([`resize_as`]): a
+/// grow with the cursor on the last row pulls rows back from the
+/// scrollback.
 fn resize_as_ghostty(term: &mut vt100::Parser, rows: u16, cols: u16) {
-    let (old, _) = term.screen().size();
-    let blank = (term.screen().cursor_position().0 + 1..old)
+    resize_as(term, rows, cols, true);
+}
+
+/// Takes `term` to `rows` by `cols` as kitty 0.32.2 does ([`resize_as`]):
+/// a screen that loses rows as in Ghostty, and one that grows takes blank
+/// rows at its foot, never rows from the scrollback
+/// (`scrollback_fill_enlarged_window` is off by default; measured live with
+/// 30 lines on 20 rows, shrunk to 14 and grown back).
+fn resize_as_kitty(term: &mut vt100::Parser, rows: u16, cols: u16) {
+    resize_as(term, rows, cols, false);
+}
+
+/// Takes `term` to `rows` by `cols` as a terminal with placeholders does.
+/// A screen that loses rows drops its blank rows at the foot under the
+/// cursor's row first (the cursor's row stays even when blank: Ghostty's
+/// trim of blank rows stops at the cursor's tracked pin, and kitty keeps a
+/// blank cursor row at column 0 as content), then the rows at the top, as
+/// many as it still loses, past the cursor's row too: the screen keeps its
+/// last rows, and a cursor above them goes to the top row (Ghostty's
+/// `resizeWithoutReflow` and `cursorReload`; kitty 0.32.2, measured live,
+/// keeps the same rows). A placeholder cell is text, so a card moves up
+/// with the rows around it.
+///
+/// A screen that grows with its cursor on its last row pulls rows back
+/// from its scrollback, as many as it holds up to the rows grown, when
+/// `pull` (Ghostty's `resizeWithoutReflow`), the text and cursor moving
+/// down with them; otherwise it takes blank rows at its foot. A pulled row
+/// also stays in `term`'s scrollback, so each test pulls once.
+///
+/// The terminal's resize does not go through its parser, so the rig's own
+/// writes go to `term`'s screen through a parser of their own, and a
+/// sequence `term` holds open ends on the screen they made.
+fn resize_as(term: &mut vt100::Parser, rows: u16, cols: u16, pull: bool) {
+    let mut beside = vt100::Parser::new(1, 1, 0);
+    std::mem::swap(term.screen_mut(), beside.screen_mut());
+    let (old, old_cols) = beside.screen().size();
+    let (y, x) = beside.screen().cursor_position();
+    let blank = (y + 1..old)
         .rev()
-        .take_while(|&y| {
-            (0..term.screen().size().1)
-                .all(|x| term.screen().cell(y, x).is_none_or(|c| !c.has_contents()))
+        .take_while(|&r| {
+            (0..old_cols).all(|c| beside.screen().cell(r, c).is_none_or(|c| !c.has_contents()))
         })
         .count();
     let off = old
         .saturating_sub(rows)
         .saturating_sub(u16::try_from(blank).unwrap());
     if off > 0 {
-        let (y, x) = term.screen().cursor_position();
-        term.process(format!("\x1b[{old};1H").as_bytes());
-        term.process(&b"\n".repeat(usize::from(off)));
-        term.process(format!("\x1b[{};{}H", y.saturating_sub(off) + 1, x + 1).as_bytes());
+        beside.process(format!("\x1b[{old};1H").as_bytes());
+        beside.process(&b"\n".repeat(usize::from(off)));
+        beside.process(format!("\x1b[{};{}H", y.saturating_sub(off) + 1, x + 1).as_bytes());
     }
-    term.screen_mut().set_size(rows, cols);
+    let screen = beside.screen_mut();
+    screen.set_scrollback(usize::MAX);
+    let kept = u16::try_from(screen.scrollback()).unwrap_or(u16::MAX);
+    let n = if pull && y + 1 >= old {
+        rows.saturating_sub(old).min(kept)
+    } else {
+        0
+    };
+    screen.set_scrollback(usize::from(n));
+    let back: Vec<Vec<u8>> = screen
+        .rows_formatted(0, u16::MAX)
+        .take(usize::from(n))
+        .collect();
+    screen.set_scrollback(0);
+    let pen = screen.attributes_formatted();
+    screen.set_size(rows, cols);
+    if n > 0 {
+        beside.process(format!("\x1b[{n}T").as_bytes());
+        for (r, row) in (1..).zip(&back) {
+            beside.process(format!("\x1b[m\x1b[{r};1H").as_bytes());
+            beside.process(row);
+        }
+        beside.process(format!("\x1b[{};{}H", y + n + 1, x + 1).as_bytes());
+        beside.process(&pen);
+    }
+    std::mem::swap(term.screen_mut(), beside.screen_mut());
 }
 
 /// Each card row the screen shows by `image`'s placeholder cells, with the
@@ -5366,7 +5421,7 @@ fn logged_card(log: &str) -> LoggedCard {
 }
 
 /// Each card row of `id`'s block on the model's screen, with its screen row.
-fn block_rows(p: &Painter<Named>, id: &str) -> HashMap<usize, Vec<u16>> {
+fn block_rows<P: Pictures>(p: &Painter<P>, id: &str) -> HashMap<usize, Vec<u16>> {
     screen_rows(&p.parser)
         .iter()
         .zip(0..)
@@ -5846,17 +5901,18 @@ fn a_split_below_an_inline_harness_keeps_one_card_on_its_block() {
 }
 
 #[test]
-fn a_split_below_an_inline_harness_inside_a_sequence_pushes_no_rows() {
+fn a_split_below_an_inline_harness_inside_a_sequence_keeps_one_card_on_its_block() {
     // The split opens below an inline harness while its read ends inside a
     // sequence: a colour the next read ends and writes a letter in, or an
     // erase below the cursor (`CSI J`, ECMA-48 ED 0) the harness sends
-    // after moving up. A push into the model there would end the sequence
-    // and show the rest of it as text, so the model pushes nothing: it
-    // keeps its top rows and drops those at its foot, and the sequence acts
-    // as the harness sent it. Known limit, not checked here: the terminal
-    // did push rows off its top, so the card can stand off its block until
-    // the harness draws it again.
+    // after moving up. The terminal's resize does not go through its
+    // parser: it pushes rows off its top, and the sequence then ends on the
+    // rows as they stand. The model pushes as many beside its parser, so
+    // the sequence acts as the harness sent it, never as text, and the card
+    // is drawn once, on its block where the terminal moved it (on main the
+    // model pushed nothing there and the terminal showed a second copy).
     let (rows, cols, split) = (20u16, 40u16, 14u16);
+    let mut faults = Vec::new();
     for (shell_lines, after_lines) in [(6, 6), (30, 3), (30, 6)] {
         let shell = (1..=shell_lines).fold(String::new(), |mut s, n| {
             let _ = write!(s, "{n}\r\n");
@@ -5881,33 +5937,41 @@ fn a_split_below_an_inline_harness_inside_a_sequence_pushes_no_rows() {
             let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default())
                 .with_cursor(y, x)
                 .with_trace();
-            let _ = p.feed(&harness);
-            let _ = p.feed(open);
+            term.process(&p.feed(&harness));
+            term.process(&p.feed(open));
             let before = screen_rows(&p.parser);
+            let by = p.parser.screen().cursor_position().0;
+            let blank = before[usize::from(by) + 1..]
+                .iter()
+                .rev()
+                .take_while(|r| r.trim().is_empty())
+                .count();
+            let pushed = usize::from(rows - split) - blank;
             let _ = p.take_trace();
-            let _ = p.resize(split, cols);
+            resize_as_ghostty(&mut term, split, cols);
+            term.process(&p.resize(split, cols));
             let (cy, cx) = p.parser.screen().cursor_position();
-            let _ = p.feed(rest);
+            term.process(&p.feed(rest));
             let trace = p.take_trace();
-            assert!(
-                trace.iter().all(|l| !l.contains("rows pushed off the top")),
-                "{case}: {trace:?}"
-            );
+            let line = format!("{pushed} rows pushed off the top before the resize");
+            assert!(trace.iter().any(|l| l.contains(&line)), "{case}: {trace:?}");
             let model = screen_rows(&p.parser);
             assert_eq!(model.len(), usize::from(split), "{case}");
+            assert_eq!(usize::from(cy), usize::from(by) - pushed, "{case}");
             assert_eq!(
                 model[..usize::from(cy)],
-                before[..usize::from(cy)],
-                "{case}: the rows above the cursor stand where they stood"
+                before[pushed..usize::from(by)],
+                "{case}: the rows above the cursor moved up as the terminal's"
             );
-            assert!(
-                model
-                    .iter()
-                    .all(|r| !r.contains("0;20;30m") && !r.contains('J')),
-                "{case}: the sequence is text: {model:?}"
-            );
+            for (screen, name) in [(&model, "model"), (&screen_rows(&term), "terminal")] {
+                assert!(
+                    screen
+                        .iter()
+                        .all(|r| !r.contains("0;20;30m") && !r.contains('J')),
+                    "{case}: the sequence is text on the {name}: {screen:?}"
+                );
+            }
             if rest == b"J" {
-                assert_eq!(cy, 10, "{case}");
                 assert!(
                     model[usize::from(cy)..].iter().all(|r| r.trim().is_empty()),
                     "{case}: the erase clears from the cursor down: {model:?}"
@@ -5917,8 +5981,442 @@ fn a_split_below_an_inline_harness_inside_a_sequence_pushes_no_rows() {
                 assert_eq!(letter.contents(), "X", "{case}: {model:?}");
                 assert_eq!(letter.fgcolor(), vt100::Color::Rgb(10, 20, 30), "{case}");
             }
+            term.process(&p.tick(Duration::from_millis(50)));
+            term.process(&p.feed(b"\x1b[?25h"));
+            if block_rows(&p, "a1b2c3").len() == 3 {
+                if let Some(wrong) = card_faults(&term, true) {
+                    faults.push(format!("{case}: {wrong}"));
+                }
+            } else if !card_rows_shown(&term, FIRST_CARD).is_empty()
+                || !tokens_shown(&term).is_empty()
+            {
+                // The erase cleared the block, in the terminal too.
+                faults.push(format!(
+                    "{case}: a card or tokens where the erase cleared the block"
+                ));
+            }
         }
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// What is wrong with the card `term` shows for the block under the line
+/// that says `reply`, if anything: a card row on two screen rows, two
+/// copies, a card off its block, token text beside a card, and, when
+/// `whole`, anything but one whole card on its block without token text.
+fn card_faults(term: &vt100::Parser, whole: bool) -> Option<String> {
+    let screen = screen_rows(term);
+    let Some(block) = screen
+        .iter()
+        .position(|r| r.contains("reply"))
+        .and_then(|y| u16::try_from(y + 1).ok())
+    else {
+        return Some("the reply is off the screen".to_string());
+    };
+    let shown = card_rows_shown(term, FIRST_CARD);
+    let tokens = tokens_shown(term);
+    let on_block: HashMap<usize, Vec<u16>> = (0..3u16)
+        .map(|r| (usize::from(r), vec![block + r]))
+        .collect();
+    let mut wrong = Vec::new();
+    if shown.values().any(|ys| ys.len() > 1) {
+        wrong.push("a card row on two screen rows");
+    }
+    if card_offsets(&shown).len() > 1 {
+        wrong.push("two copies of the card");
+    }
+    if !shown.is_empty() && card_offsets(&shown) != [i64::from(block)] {
+        wrong.push("a card off its block");
+    }
+    if !shown.is_empty() && !tokens.is_empty() {
+        wrong.push("token text beside a card");
+    }
+    if whole && (shown != on_block || !tokens.is_empty()) {
+        wrong.push("not one whole card on its block");
+    }
+    (!wrong.is_empty()).then(|| {
+        format!(
+            "{}; block at {block}, card {shown:?}, tokens on {tokens:?}",
+            wrong.join(", ")
+        )
+    })
+}
+
+#[test]
+fn a_split_closed_below_an_inline_harness_keeps_one_card_on_its_block() {
+    // A split opens below an inline harness and closes again: the screen
+    // loses rows, then gets them back. With its cursor on its last row,
+    // Ghostty pulls rows back from its scrollback as the screen grows, the
+    // newest first: those the harness scrolled up while the split was
+    // open, then those the shrink pushed, so the block and its card move
+    // down; the model pulls back the rows that went off its top, so the
+    // card is drawn there, not again rows above. kitty takes blank rows at
+    // its foot instead, and so does the model of a painter not told the
+    // terminal pulls rows back. With the cursor above the last row (the
+    // shrink dropped only blank rows) both terminals take blank rows at the
+    // foot. So does Ghostty when the harness writes a footer under its
+    // prompt and puts its cursor back up a row, as a composer above a
+    // status line does: the shrink pushed rows, but the cursor no longer
+    // stands on the last row, and Ghostty pulls only from there
+    // (`PageList.resizeWithoutReflow`). Checked after the grow, after the
+    // next tick, and after the owed paint at the harness's next write.
+    let (rows, cols, split) = (20u16, 40u16, 14u16);
+    let mut faults = Vec::new();
+    for (pos, shell_lines, after_lines, tail, between) in [
+        ("mid", 6, 6, "> ", ""),
+        ("mid", 6, 6, "", ""),
+        ("mid", 6, 6, "> ", "\r\nmore\r\n> "),
+        ("mid", 6, 0, "> ", ""),
+        ("last", 30, 3, "> ", ""),
+        ("last", 30, 6, "> ", ""),
+        ("last", 30, 6, "> ", "\r\nmore\r\n> "),
+        ("last", 30, 6, "> ", "\r\nstatus\x1b[1A\x1b[3G"),
+        ("last", 30, 6, "> ", "\x1b[?1049h\x1b[2J\x1b[?1049l"),
+        ("last", 30, 6, "> ", "\x1b[?1049h\x1b[3S\x1b[?1049l"),
+        (
+            "last",
+            30,
+            6,
+            "> ",
+            "\x1b[?1049h\x1b[14;1Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyz\x1b[?1049l",
+        ),
+    ] {
+        let shell = (1..=shell_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "{n}\r\n");
+            s
+        });
+        let after = (0..after_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "after {n}\r\n");
+            s
+        });
+        let harness = [
+            b"reply\r\n".as_slice(),
+            BLOCK,
+            after.as_bytes(),
+            tail.as_bytes(),
+        ]
+        .concat();
+        for (terminal, pulls) in [("Ghostty", true), ("kitty", false)] {
+            let case = format!(
+                "{terminal}, {pos}, {after_lines} lines after, tail {tail:?}, then {between:?}"
+            );
+            let mut term = vt100::Parser::new(rows, cols, 100);
+            term.process(format!("{shell}$ ").as_bytes());
+            let (y, x) = term.screen().cursor_position();
+            let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default())
+                .with_cursor(y, x)
+                .with_pull(pulls);
+            let resize = if pulls {
+                resize_as_ghostty
+            } else {
+                resize_as_kitty
+            };
+            term.process(&p.feed(&harness));
+            resize(&mut term, split, cols);
+            term.process(&p.resize(split, cols));
+            term.process(&p.tick(Duration::from_millis(50)));
+            term.process(&p.feed(b"\x1b[?25h"));
+            term.process(&p.feed(between.as_bytes()));
+            if let Some(wrong) = card_faults(&term, true) {
+                faults.push(format!("{case}, split open: {wrong}"));
+                continue;
+            }
+            resize(&mut term, rows, cols);
+            for stage in ["after the grow", "after the tick", "after the owed paint"] {
+                let out = match stage {
+                    "after the grow" => p.resize(rows, cols),
+                    "after the tick" => p.tick(Duration::from_millis(100)),
+                    _ => p.feed(b"\x1b[?25l"),
+                };
+                term.process(&out);
+                if let Some(wrong) = card_faults(&term, stage == "after the owed paint") {
+                    faults.push(format!("{case}, {stage}: {wrong}"));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn an_inline_harness_on_the_last_row_keeps_one_card_on_its_block_as_the_screen_grows() {
+    // An inline harness started on a full screen's last row scrolls rows
+    // up as it writes; then the window grows. Ghostty pulls those rows back
+    // from its scrollback and the model pulls back the rows it saw go off
+    // its top; kitty and a painter not told the terminal pulls take blank
+    // rows at the foot. Known limit, not checked here: a grow by more rows
+    // than the model saw go off its top pulls back the shell's rows too in
+    // Ghostty, which the model does not know of, so the card stands off its
+    // block until the harness draws it again (a reply and a block alone,
+    // four rows, under a grow by six).
+    let (rows, cols, tall) = (14u16, 40u16, 20u16);
+    let mut faults = Vec::new();
+    for after_lines in [3, 6] {
+        let after = (0..after_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "after {n}\r\n");
+            s
+        });
+        let harness = [b"reply\r\n".as_slice(), BLOCK, after.as_bytes(), b"> "].concat();
+        for (terminal, pulls) in [("Ghostty", true), ("kitty", false)] {
+            let case = format!("{terminal}, {after_lines} lines after");
+            let mut term = vt100::Parser::new(rows, cols, 100);
+            term.process(
+                (1..=30)
+                    .fold(String::new(), |s, n| s + &format!("{n}\r\n"))
+                    .as_bytes(),
+            );
+            term.process(b"$ ");
+            let (y, x) = term.screen().cursor_position();
+            let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default())
+                .with_cursor(y, x)
+                .with_pull(pulls);
+            term.process(&p.feed(&harness));
+            term.process(&p.tick(Duration::from_millis(50)));
+            if let Some(wrong) = card_faults(&term, true) {
+                faults.push(format!("{case}, before the grow: {wrong}"));
+                continue;
+            }
+            if pulls {
+                resize_as_ghostty(&mut term, tall, cols);
+            } else {
+                resize_as_kitty(&mut term, tall, cols);
+            }
+            for stage in ["after the grow", "after the tick", "after the owed paint"] {
+                let out = match stage {
+                    "after the grow" => p.resize(tall, cols),
+                    "after the tick" => p.tick(Duration::from_millis(100)),
+                    _ => p.feed(b"\x1b[?25l"),
+                };
+                term.process(&out);
+                if let Some(wrong) = card_faults(&term, stage == "after the owed paint") {
+                    faults.push(format!("{case}, {stage}: {wrong}"));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn rows_whose_scroll_is_not_known_are_not_pulled_back() {
+    // Text that wraps on the last row may scroll lines no sequence counts,
+    // whether a terminal keeps the rows `CSI S` scrolls up or the screen
+    // `CSI 2 J` erases is not known, and `CSI 3 J` and a reset clear its
+    // scrollback: the model then pulls nothing back, as before it pulled at
+    // all.
+    for (n, after) in [
+        b"\x1b[10;1Hxxxxxxxxxxxxxxxxxxxxxyz".as_slice(),
+        b"\x1b[2S".as_slice(),
+        b"\x1b[2J".as_slice(),
+        b"\x1b[3J".as_slice(),
+        b"\x1bc\x1b[10;1H".as_slice(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut p = Painter::new(10, 20, Route::KittyPlaceholders, Fake::default())
+            .with_pull(true)
+            .with_trace();
+        let _ = p.feed(
+            &(0..10)
+                .map(|n| format!("line {n}"))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+                .into_bytes(),
+        );
+        let _ = p.resize(7, 20);
+        let _ = p.feed(after);
+        let _ = p.take_trace();
+        let _ = p.resize(10, 20);
+        let trace = p.take_trace();
+        assert!(
+            trace.iter().all(|l| !l.contains("pulled back")),
+            "{n}: {trace:?}"
+        );
+    }
+}
+
+#[test]
+fn rows_scrolled_on_the_alternate_screen_leave_the_pushed_rows_to_pull_back() {
+    // The alternate screen has no scrollback of its own: text that wraps on
+    // its last row, `CSI S`, `CSI 2 J` and line feeds at its foot there
+    // leave the main screen's scrollback as it was, so the rows the shrink
+    // pushed come back, not the alternate screen's.
+    for (n, alt) in [
+        b"\x1b[7;1Hxxxxxxxxxxxxxxxxxxxxxyz".as_slice(),
+        b"\x1b[2S".as_slice(),
+        b"\x1b[2J".as_slice(),
+        b"\x1b[7;1Halt a\nalt b\n".as_slice(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut p = Painter::new(10, 20, Route::KittyPlaceholders, Fake::default())
+            .with_pull(true)
+            .with_trace();
+        let _ = p.feed(
+            &(0..10)
+                .map(|n| format!("line {n}"))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+                .into_bytes(),
+        );
+        let _ = p.resize(7, 20);
+        let _ = p.feed(&[b"\x1b[?1049h".as_slice(), alt, b"\x1b[?1049l"].concat());
+        let _ = p.take_trace();
+        let _ = p.resize(10, 20);
+        let trace = p.take_trace();
+        assert!(
+            trace.iter().any(|l| l.contains("3 rows pulled back")),
+            "{n}: {trace:?}"
+        );
+        let shown = screen_rows(&p.parser);
+        for (y, row) in shown.iter().enumerate() {
+            assert_eq!(row.trim_end(), format!("line {y}"), "{n}: {shown:?}");
+        }
+    }
+}
+
+#[test]
+fn rows_pushed_by_a_resize_that_rewraps_are_not_pulled_back() {
+    // A shrink that also narrows the screen pushes rows the terminal then
+    // rewraps in its scrollback, to a number of rows not known: a later
+    // grow at the new width pulls none of them back, the old width's rows
+    // never written again across the narrower screen, and takes blank rows
+    // at the foot.
+    let mut p = Painter::new(10, 40, Route::KittyPlaceholders, Fake::default())
+        .with_pull(true)
+        .with_trace();
+    let lines: Vec<String> = (0..10)
+        .map(|n| format!("line {n} {}", "x".repeat(25)))
+        .collect();
+    let _ = p.feed(lines.join("\r\n").as_bytes());
+    let _ = p.resize(7, 20);
+    let _ = p.take_trace();
+    let _ = p.resize(10, 20);
+    let trace = p.take_trace();
+    assert!(
+        trace.iter().all(|l| !l.contains("pulled back")),
+        "{trace:?}"
+    );
+    let shown = screen_rows(&p.parser);
+    for (y, row) in shown.iter().enumerate().take(7) {
+        assert_eq!(row.trim_end(), &lines[y + 3][..20], "{shown:?}");
+    }
+    assert!(shown[7..].iter().all(|r| r.trim().is_empty()), "{shown:?}");
+}
+
+#[test]
+fn a_grow_inside_a_sequence_of_the_harnesss_leaves_the_sequence_whole() {
+    // The split closes while the harness's read ends inside a colour: the
+    // rows pulled back go to the model's screen beside its parser, so the
+    // colour ends as the harness sent it and colours the letter after it,
+    // never shows as text.
+    let mut p = Painter::new(10, 20, Route::KittyPlaceholders, Fake::default())
+        .with_pull(true)
+        .with_trace();
+    let _ = p.feed(
+        &(0..10)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\r\n")
+            .into_bytes(),
+    );
+    let _ = p.resize(7, 20);
+    let _ = p.feed(b"\x1b[38;2;10;20");
+    let _ = p.take_trace();
+    let _ = p.resize(10, 20);
+    let trace = p.take_trace();
+    assert!(
+        trace.iter().any(|l| l.contains("3 rows pulled back")),
+        "{trace:?}"
+    );
+    let _ = p.feed(b";30mX");
+    let shown = screen_rows(&p.parser);
+    assert!(shown.iter().all(|r| !r.contains("30m")), "{shown:?}");
+    let (y, x) = p.parser.screen().cursor_position();
+    let letter = p.parser.screen().cell(y, x - 1).unwrap();
+    assert_eq!(letter.contents(), "X", "{shown:?}");
+    assert_eq!(letter.fgcolor(), vt100::Color::Rgb(10, 20, 30), "{shown:?}");
+}
+
+#[test]
+fn a_split_closed_below_an_inline_harness_gives_back_the_rows_pushed() {
+    // The rows the model pushed off its top come back whole, colour and
+    // all, the newest first, and its cursor and pen stand where they did
+    // on its rows; a grow past them takes blank rows at the foot.
+    let (rows, cols) = (10u16, 20u16);
+    let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default()).with_pull(true);
+    let lines: Vec<String> = (0..10)
+        .map(|n| format!("\x1b[38;2;1;2;{n}mline {n}"))
+        .collect();
+    let _ = p.feed(lines.join("\r\n").as_bytes());
+    let _ = p.feed(b"\x1b[1;4m");
+    let pen = p.parser.screen().attributes_formatted();
+    let _ = p.resize(7, cols);
+    let _ = p.resize(8, cols);
+    let _ = p.resize(12, cols);
+    let screen = p.parser.screen();
+    let shown = screen_rows(&p.parser);
+    for (y, row) in shown.iter().enumerate().take(10) {
+        assert_eq!(row.trim_end(), format!("line {y}"), "{shown:?}");
+        let cell = screen.cell(u16::try_from(y).unwrap(), 0).unwrap();
+        assert_eq!(
+            cell.fgcolor(),
+            vt100::Color::Rgb(1, 2, u8::try_from(y).unwrap())
+        );
+    }
+    assert!(shown[10..].iter().all(|r| r.trim().is_empty()), "{shown:?}");
+    assert_eq!(screen.cursor_position(), (9, 6));
+    assert_eq!(screen.attributes_formatted(), pen);
+}
+
+#[test]
+fn a_split_below_text_under_a_high_cursor_keeps_one_card_on_its_block() {
+    // An inline harness writes its reply, a block and lines down to the
+    // screen's last row, then puts its cursor up near the top; a split
+    // opens below. With no blank row to drop, the terminal keeps its last
+    // rows and pushes the rest off its top, past the cursor's row: kitty
+    // 0.32.2 (measured live: 20 rows of text, the cursor on row 3, 6 rows
+    // lost, rows 7 to 20 kept) and Ghostty (its active area is the last
+    // rows; a cursor whose row went to the scrollback goes to the top). The
+    // model pushes as many, so the card is drawn on the block where the
+    // terminal moved it.
+    let (rows, cols, split) = (20u16, 40u16, 14u16);
+    let mut faults = Vec::new();
+    for up in [1u16, 3, 5] {
+        let after = (0..8).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "\r\nafter {n}");
+            s
+        });
+        let harness = [
+            b"1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\nreply\r\n".as_slice(),
+            BLOCK,
+            &after.as_bytes()[2..],
+            format!("\x1b[{up};1H").as_bytes(),
+        ]
+        .concat();
+        let mut term = vt100::Parser::new(rows, cols, 0);
+        let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default());
+        term.process(&p.feed(&harness));
+        assert!(
+            !screen_rows(&term)[19].trim().is_empty(),
+            "the text reaches the last row"
+        );
+        resize_as_ghostty(&mut term, split, cols);
+        for stage in ["after the resize", "after the tick", "after the owed paint"] {
+            let out = match stage {
+                "after the resize" => p.resize(split, cols),
+                "after the tick" => p.tick(Duration::from_millis(50)),
+                _ => p.feed(b"\x1b[?25h"),
+            };
+            term.process(&out);
+            if let Some(wrong) = card_faults(&term, stage == "after the owed paint") {
+                faults.push(format!("cursor on row {up}, {stage}: {wrong}"));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
 #[test]
