@@ -1,0 +1,67 @@
+X1 PR 200 cross-built arm64 tiles (plain build)
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: 81.5% from parent; not independently readable on this VM
+FM-MAC decision: Route B only; scratch/grok-x1-artifact stays absent on purpose
+
+Heads:
+  git ls-remote origin refs/pull/200/head at X1 start 2026-12-24T04:33:26Z:
+    3d9244bbfd5ecd9498e83b4ff542fd59add2b650
+  matches the pinned PR 200 head; no move
+Pinned dry-run values (not downloaded; Route A absent):
+  release dry run id 51494871545
+  artifact id 17732596607
+  artifact zip sha256 eaedcf5b7ac760562d0621ea1b909037434743376c96d5494fc5a1164e3d1d10
+  version 0.9.183
+
+Token check:
+  scratch/grok-b36-x1-token-check pushed through guard (empty commit 054e96eca8b642655c5bb1e3eb45e08416455c12), then deleted
+  after delete, ls-remote of that branch was empty
+
+Pinned lib:
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Ghostty 1.4.0
+Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+
+X1 pre-step:
+  prompts_now empty; still X1-start
+  Dock Tile Extension Added banner: plain notification, no buttons, not clicked
+
+Route:
+  git ls-remote origin refs/heads/scratch/grok-x1-artifact: empty (branch absent)
+  Route A not used
+  Route B attempted only as far as the Rosetta check
+  arch -x86_64 /usr/bin/true
+    arch: posix_spawnp: /usr/bin/true: Bad CPU type in executable
+    exit 1
+  Rosetta was not installed
+  rustup x86_64 toolchain was not installed
+  worktree was not added
+  native cargo build was not used
+
+Host at start:
+  uname -m arm64
+  sysctl -n machdep.cpu.brand_string: Apple M4 Pro (Virtual)
+  sw_vers -productVersion 26.6.2
+
+PATH baseline at start (bash 3.2 has no command -v -a; logged which -a / command -v / type -a):
+  ls -la /Users/lume/.local/bin: No such file or directory
+  tiles not on PATH
+PATH baseline at end:
+  ls -la /Users/lume/.local/bin: No such file or directory
+  tiles not on PATH
+  unchanged
+
+Ghostty version/doctor/render: not run
+Preview stills: not taken
+binary checks (lipo, file, marker, --version): not run
+
+X1: NOT RUN
+  reason: no artifact branch, and Rosetta is absent (arch -x86_64 /usr/bin/true failed)
+
+guard: nothing dropped
+du -sh $G/b36/x1: 8.0K
+no Ghostty or Preview opened
+job wall: X1 start 2026-12-24T04:33:26Z; X1 end 2026-12-24T04:36:38Z

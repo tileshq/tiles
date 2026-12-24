@@ -1,0 +1,5 @@
+NOT RUN (no artifact, no Rosetta)
+Route A: scratch/grok-x1-artifact absent at ls-remote
+Route B: arch -x86_64 /usr/bin/true failed: Bad CPU type in executable
+Rosetta was not installed
+native cargo build was not used as a stand-in

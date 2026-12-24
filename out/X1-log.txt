@@ -1,0 +1,59 @@
+=== X1 pre-step 2026-12-24T04:36:27Z ===
+Grok weekly % from parent: 81.5%
+plain build
+TILES_DESIGN_PACK unset
+prompts_now at 04:36:27Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+Ghostty version 1.4.0
+Sparkle SUEnableAutomaticChecks 0
+Sparkle SUAutomaticallyDownloadUpdates 0
+Sparkle SUHasLaunchedBefore 1
+=== Route A ls-remote ===
+(empty means scratch/grok-x1-artifact absent)
+=== Rosetta ===
+arch -x86_64 /usr/bin/true exit 1
+=== start PATH baseline ===
+ls: /Users/lume/.local/bin: No such file or directory
+which -a tiles:
+tiles not found
+command -v tiles:
+tiles not on PATH
+type -a tiles:
+tiles not found
+=== lib ===
+scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1  /Users/lume/b36/lib/lib.sh
+=== PR 200 ===
+3d9244bbfd5ecd9498e83b4ff542fd59add2b650	refs/pull/200/head
+=== X1 end PATH baseline 2026-12-24T04:36:38Z ===
+ls: /Users/lume/.local/bin: No such file or directory
+which -a tiles:
+tiles not found
+command -v tiles:
+tiles not on PATH
+type -a tiles:
+tiles not found
+PATH unchanged: ~/.local/bin still absent; tiles still not on PATH
+prompts_now at 04:36:38Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+end 2026-12-24T04:36:38Z
