@@ -1,0 +1,132 @@
+S224 PR 224 rerun: one card on its block after a split below an inline harness
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly % at start: 85.9
+Grok weekly % at end: 85.9 (not re-read on this VM)
+
+Step 0: git ls-remote origin refs/pull/224/head printed ee181841121e9002b70dd68c9aac17b52a14b315
+main at the same check: 2040f0c927ef367617e3344c8701fa8c04aa4ef3
+contrast stays b770bbe87a7ae265ac3a513b589c63d5b841bf22
+gh auth status: Logged in to github.com account cursor
+Empty branch check: pushed, then deleted. Both steps succeeded.
+
+Built head ee181841121e9002b70dd68c9aac17b52a14b315
+  checkout git rev-parse HEAD: ee181841121e9002b70dd68c9aac17b52a14b315
+  build wall 55.3s exit 0
+  --version: tiles 0.0.0
+  sha256: dbd6e9a5e69896300fdbf4683f7ccc8b8ef1b3ec253567436ee34b9ad0742483
+Built contrast b770bbe87a7ae265ac3a513b589c63d5b841bf22
+  checkout git rev-parse HEAD: b770bbe87a7ae265ac3a513b589c63d5b841bf22
+  build wall 50.4s exit 0
+  --version: tiles 0.0.0
+  sha256: 395455a2a702c930610eab7f9f24cbe498a7be3d551a4c6672aa5e760a89a9e7
+The two sha256 values differ.
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256 read from the VM copy: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+standin.py sha256: 0665a32ecb75542a0c0fac144c91a068560d0585660c8806b3d88f7fcb81d7b1
+bar.json sha256: dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+Ghostty 1.4.0
+Sparkle defaults read back:
+  SUEnableAutomaticChecks 0
+  SUAutomaticallyDownloadUpdates 0
+  SUHasLaunchedBefore 1
+
+Doctor lines:
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+Doctor window 804x699, pid 3022, closed by pid. Gatekeeper Open did not appear.
+
+Launch note: after S-head closed, the specified open restored Ghostty's saved split. Two opens of S-main came up already split, size.txt 99 by 35, trace 19 rows by 100 columns. Those windows were closed by pid. Later opens added --window-save-state=never so the window stayed one pane. size.txt is written at script start and often reads 99 by 35 even when the trace then says 39 rows by 100 columns and the window is 804x699. The runs below use the trace and the still for the live size.
+
+S-head
+  size gate: 58x11 cells. cols file 100 39. card json cols 58 rows 11. mcp: tiles: drew card 53815d (bar)
+  size.txt: 100 then 39
+  env.txt: CARD_SCALE=0.5, TILES_SCALE=1, no TILES_ROWS
+  pid 3191. tiles on ttys000 pid 3195. stand-in Python on ttys001 pid 3215. mcp tiles pid 3216.
+  stand-in reply screen row before the split: 24, counting the first visible content row as 0. The prompt $ and stand-in reply share that row.
+  still 1-before: 1 card, top row right under stand-in reply, after the block 1/2/3 and > whole, no [tile: text.
+  still 2-split: 1 card, top row right under stand-in reply, after the block 1/2/3 and > whole, no [tile: text. Lower pane is a plain shell.
+  still 3-write: 1 card, top row right under stand-in reply, after the block 1/2/3, typed and > whole, no card pixels over them, no [tile: text.
+  trace:
+    tiles session 18f8629c7d31e508 on the kitty-placeholders route, 39 rows by 100 columns
+    331.7 53815d drawn in its block at row 36
+    331.7 53815d sent settled, 10061 bytes
+    332.7 rows 35 to 37 written back from column 0 over 58 columns
+    7376.3 20 rows pushed off the top before the resize
+    16587.7 53815d drawn in its block at row 3
+  No resized to line. On this route the painter writes resized to only for a lost alternate-screen resize.
+  Row 3 is the row under stand-in reply in the upper pane.
+  S-head PASS. Stills 2 and 3 each show exactly one card on its block.
+
+S-main
+  size gate: 58x11 cells. cols file 100 39. card json cols 58 rows 11. mcp: tiles: drew card 779996 (bar)
+  size.txt: 99 then 35. Trace: 39 rows by 100 columns. Window 804x699.
+  pid 3974. tiles on ttys000 pid 3980. stand-in Python on ttys001 pid 3997. mcp tiles pid 3998.
+  still 1-before: 1 card, top under stand-in reply, after lines whole, no [tile: text. differs from nothing required before the split.
+  still 2-split: 1 card, top under stand-in reply, after lines whole, no [tile: text.
+  still 3-write: 1 card, top under stand-in reply, after the block 1/2/3, typed and > whole, no [tile: text.
+  Main shows one clean card on its block in still 3. That differs from the PR body's expected second copy, [tile: text, or card off its block. The head's split pass then shows nothing for this geometry.
+  trace, no pushed off the top line, no resized to line:
+    tiles session 18fb95addd72a810 on the kitty-placeholders route, 39 rows by 100 columns
+    96.0 779996 drawn in its block at row 37
+    96.0 779996 sent settled, 10061 bytes
+    96.6 rows 35 to 37 written back from column 0 over 58 columns
+  The split and the write did not add trace lines on main.
+  S-main still 3: differs. One clean card on its block.
+
+W-head
+  size gate: 58x11 cells. cols file 100 39. card json cols 58 rows 11. mcp: tiles: drew card 7fef58 (bar)
+  size.txt: 99 then 35. Trace: 39 rows by 100 columns. Window 804x699.
+  resize asked 804x597, given 804x597.
+  pid 4440. tiles on ttys000 pid 4445. stand-in Python on ttys001 pid 4462. mcp tiles pid 4463.
+  still 1-before: 1 card, top under stand-in reply, after lines whole, no [tile: text.
+  still 2-resize: 1 card, top under stand-in reply, after lines whole, no [tile: text.
+  still 3-write: 1 card, top under stand-in reply, after the block 1/2/3, typed and > whole, no [tile: text.
+  trace:
+    tiles session 18e544bc93ba9070 on the kitty-placeholders route, 39 rows by 100 columns
+    103.6 7fef58 drawn in its block at row 27
+    103.6 7fef58 sent settled, 10061 bytes
+    103.9 rows 35 to 37 written back from column 0 over 58 columns
+    4493.8 6 rows pushed off the top before the resize
+    13452.4 7fef58 drawn in its block at row 17
+  No resized to line. Row 17 is the row under stand-in reply after the resize.
+  W-head PASS. Stills 2 and 3 each show exactly one card on its block.
+
+W-main
+  size gate: 58x11 cells. cols file 100 39. card json cols 58 rows 11. mcp: tiles: drew card 563e43 (bar)
+  size.txt: 99 then 35. Trace: 39 rows by 100 columns. Window 804x699.
+  resize asked 804x597, given 804x597.
+  pid 4726. tiles on ttys000 pid 4731. stand-in Python on ttys001 pid 4749. mcp tiles pid 4750.
+  still 1-before: 1 card, top under stand-in reply, after lines whole, no [tile: text.
+  still 2-resize: 1 card, top under stand-in reply, after lines whole, no [tile: text.
+  still 3-write: 2 cards. The first card stays under stand-in reply. A second copy covers the lines under the block. after the block 1/2/3 are not whole. typed and > show under the second card. No [tile: text.
+  trace, no pushed off the top line, no resized to line:
+    tiles session 18e662c42d7cd270 on the kitty-placeholders route, 39 rows by 100 columns
+    111.0 563e43 drawn in its block at row 27
+    111.0 563e43 sent settled, 10061 bytes
+    111.4 rows 35 to 37 written back from column 0 over 58 columns
+    7921.6 563e43 drawn in its block at row 23
+  W-main still 3: as expected on main. A second copy of the card over the lines under the block after the write.
+
+prompts_now:
+  S224 pre-job 05:31:36Z: lib dlg empty; frontmost Finder; no dialog. Still S224-start shows a plain notification banner only.
+  Doctor 05:31:39Z: lib dlg empty; frontmost ghostty; Ghostty pid 3022.
+  S-head before open 05:31:50Z: lib dlg empty.
+  S-head after open: lib dlg empty; Ghostty pid 3191, 804x699.
+  S-head after split: lib dlg empty; Ghostty pid 3191.
+  S-main before the saved-split opens and before the kept open 05:33:05Z: lib dlg empty.
+  W-head before open 05:34:08Z: lib dlg empty.
+  W-main before open 05:34:41Z: lib dlg empty.
+System prompts seen:
+  plain notification banner, top right, no buttons: Dock Tile Extension Added, Warp added 1 Dock tile extension. Logged, not clicked.
+  no Gatekeeper dialog, no keychain dialog, no password prompt.
+No click points. Cmd+[ focused the upper pane; no click was needed.
+
+guard: nothing dropped
+wall: start 2026-12-24T05:29:01Z; end 2026-12-24T05:35:12Z
+gh auth status before the job push: Logged in to github.com account cursor
