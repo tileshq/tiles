@@ -237,12 +237,6 @@ fn session_login() -> Result<OmniConfig, String> {
         .map_err(|e| session_refusal(&e, absent(set_up)))
 }
 
-/// The login a session's server uses, whose refusal stands for the session.
-fn server_login() -> Result<OmniConfig, String> {
-    let (set_up, login) = this_session()?;
-    standing(set_up, login)
-}
-
 /// What a session set up as `set_up` ([`run_omni`]) says of no login.
 fn absent(set_up: Option<bool>) -> &'static str {
     if set_up == Some(true) {
@@ -258,16 +252,16 @@ fn absent(set_up: Option<bool>) -> &'static str {
 /// ([`run_omni`]).
 fn session_omni(
     started: Result<(Option<bool>, Login<OmniConfig>), String>,
-) -> (bool, Result<(), String>) {
+) -> (bool, Result<OmniConfig, String>) {
     match started {
-        Ok((set_up, login)) => omni_on(set_up, login.map(drop)),
+        Ok((set_up, login)) => omni_on(set_up, login),
         Err(why) => (false, Err(why)),
     }
 }
 
-fn omni_on(set_up: Option<bool>, login: Login<()>) -> (bool, Result<(), String>) {
-    let offers = match login {
-        Login::Found(()) => true,
+fn omni_on<T>(set_up: Option<bool>, login: Login<T>) -> (bool, Result<T, String>) {
+    let offers = match &login {
+        Login::Found(_) => true,
         Login::Unreadable(..) => set_up == Some(true),
         Login::Absent => false,
     };
@@ -484,8 +478,6 @@ pub(crate) fn omni_rows(omni: &OmniClient, source: &OmniSource) -> Result<Fetche
 struct Omni<'a> {
     login: Box<dyn Fn() -> Result<OmniConfig, String> + 'a>,
     client: SharedOmni,
-    /// Why a session's server refuses Omni until it is started again.
-    refused: Option<String>,
 }
 
 impl<'a> Omni<'a> {
@@ -493,27 +485,26 @@ impl<'a> Omni<'a> {
         Self {
             login: Box::new(login),
             client: SharedOmni::default(),
-            refused: None,
         }
     }
 
-    /// A session's, whose start found `started`: a refusal then stands,
-    /// whatever `login` would find later.
-    fn started(
-        login: impl Fn() -> Result<OmniConfig, String> + 'a,
-        started: Result<(), String>,
-    ) -> Self {
-        Self {
-            refused: started.err(),
-            ..Self::new(login)
-        }
+    /// A session's, whose start found `started`: the login its panes are
+    /// told of is the one it asks with, and a refusal stands, whatever is
+    /// stored later.
+    fn started(started: Result<OmniConfig, String>) -> Self {
+        let found = std::cell::Cell::new(None);
+        let why = match started {
+            Ok(login) => {
+                found.set(Some(login));
+                String::new()
+            }
+            Err(why) => why,
+        };
+        Self::new(move || found.take().ok_or_else(|| why.clone()))
     }
 
     fn client(&self) -> Result<&OmniClient, String> {
-        match &self.refused {
-            Some(why) => Err(why.clone()),
-            None => omni_of(&self.client, &self.login),
-        }
+        omni_of(&self.client, &self.login)
     }
 
     fn fetch(&self, source: &OmniSource) -> Result<Fetched, String> {
@@ -616,7 +607,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         _ => None,
     };
     let (offers_omni, login) = session_omni(started);
-    let omni = Omni::started(server_login, login);
+    let omni = Omni::started(login);
     // A source configured after the session started stays off until the
     // next one, since the harness's tool approvals were set without it.
     let offered = offered(sources);
@@ -934,7 +925,7 @@ mod tests {
                     "TILES_OMNI_MODEL_ID is not a model UUID; start the session again once this is fixed",
                 ),
             ] {
-                let login = Login::Unreadable(Source::Keychain, e.clone());
+                let login: Login<()> = Login::Unreadable(Source::Keychain, e.clone());
                 assert_eq!(
                     super::omni_on(set_up, login),
                     (set_up == Some(true), Err(want.to_string()))
@@ -946,26 +937,27 @@ mod tests {
                 );
             }
             assert_eq!(super::omni_on(set_up, Login::Found(())), (true, Ok(())));
-            let (offers, refused) = super::omni_on(set_up, Login::Absent);
+            let (offers, refused) = super::omni_on(set_up, Login::<()>::Absent);
             assert!(!offers && refused.is_err());
         }
     }
 
     /// A refusal the session started with stands, whatever login is there
-    /// later; a session that started with a login reads it on first use.
+    /// later; a session that started with a login asks the Omni of that one,
+    /// which its panes are told of (ADR-073), on every call.
     #[test]
-    fn a_session_keeps_the_refusal_it_started_with() {
-        fn never() -> Result<OmniConfig, String> {
-            panic!("a refused session read the login again")
-        }
-        fn later() -> Result<OmniConfig, String> {
-            Err("read on first use".into())
-        }
-        let refused = super::Omni::started(never, Err("no login".into()));
+    fn a_session_keeps_the_refusal_or_the_login_it_started_with() {
+        use tiles_mcp::server::Browse as _;
+        let refused = super::Omni::started(Err("no login".into()));
         for _ in 0..2 {
             assert_eq!(refused.client().err().as_deref(), Some("no login"));
         }
-        let started = super::Omni::started(later, Ok(()));
-        assert_eq!(started.client().err().as_deref(), Some("read on first use"));
+        let server =
+            tiles_omni::replay::ReplayServer::start("replay-key", tiles_omni::replay::recorded());
+        let started = super::Omni::started(Ok(server.config()));
+        for _ in 0..2 {
+            let topics = started.topics().unwrap();
+            assert!(topics.starts_with("2 topics in Omni"), "{topics}");
+        }
     }
 }

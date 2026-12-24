@@ -677,6 +677,44 @@ fn picks_told_once_come_before_the_words_of_a_long_shown_card() {
     });
 }
 
+// Picks told once that are longer than a tool's result (8000 characters) are
+// never cut: what does not fit is told by the next read, and the words of the
+// first end with the marker a cut result ends with.
+#[test]
+fn picks_told_once_longer_than_a_result_are_told_whole_over_two_reads() {
+    const CUT: &str = "\n(The rest was cut: the answer was too long.)";
+    let read = |agent: &Agent<'_>| {
+        let start = Instant::now();
+        loop {
+            let said = agent.state(None, &[]).unwrap().0;
+            if !said.contains("loading") || start.elapsed() > Duration::from_secs(5) {
+                break said;
+            }
+        }
+    };
+    in_herdr(&[Takes::Fills], std::process::id(), |agent, _| {
+        agent.open(ID, ROWS, &[]).unwrap();
+        agent.open("d4e5f6", ROWS, &[]).unwrap();
+        assert!(read(agent).starts_with(OLD_PICKS));
+        agent.open("c0ffee", ROWS, &[]).unwrap();
+        let first = read(agent);
+        assert!(first.starts_with("On card d4e5f6"), "{first}");
+        assert!(first.ends_with(CUT), "{first}");
+        assert!(first.chars().count() <= 8000, "{}", first.chars().count());
+        let second = agent.state(None, &[]).unwrap().0;
+        assert!(!second.contains("On card d4e5f6"), "{second}");
+        let (rest, shown) = second
+            .split_once("\nThe pane is open on card c0ffee")
+            .unwrap_or_else(|| panic!("{second}"));
+        assert!(!shown.contains("d4e5f6"), "{second}");
+        let told = format!("{}\n{rest}", first.strip_suffix(CUT).unwrap());
+        for card in 1..=120 {
+            let line = format!("\n- card {card} \"Orders by region and by the week");
+            assert_eq!(told.matches(&line).count(), 1, "card {card}: {told}");
+        }
+    });
+}
+
 #[test]
 fn picks_not_yet_told_stay_to_be_told_where_the_next_card_does_not_come() {
     in_herdr(&[Takes::Once], std::process::id(), |agent, panes| {
@@ -867,8 +905,8 @@ fn a_card_that_did_not_come_is_told_with_the_next_one() {
         assert_eq!(
             said,
             format!(
-                "The pane now shows card c0ffee, in place of card a1b2c3.\n{OLD_PICKS}\nCard \
-                 d4e5f6 could not be shown: no room."
+                "The pane now shows card c0ffee, in place of card a1b2c3.\nCard d4e5f6 could not \
+                 be shown: no room.\n{OLD_PICKS}"
             )
         );
         let said = agent.state(None, &[]).unwrap().0;
