@@ -119,7 +119,7 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let mut out = Vec::new();
     let mut cards = None;
-    let terminal = match detect::detect(i.env, i.replies) {
+    let terminal = match detect::detect(i.env, i.replies).map(detect::Detected::on_main_path) {
         Ok(d) => {
             out.push(format!("terminal: {d}"));
             cards = crate::companion::text_route_line(&d, i.env);

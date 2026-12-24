@@ -746,14 +746,6 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         .map_err(Early::Failed)?
         .forms();
     let (reach, login, in_settings) = reach(args.harness, sources, serve::session_source());
-    let look_env = look_env(
-        replies.as_ref(),
-        &env,
-        &cache,
-        args.harness,
-        &detected,
-        Screen::now(),
-    );
     // Not there: said before the terminal is asked anything more or any
     // screen of Tiles' opens for it, and the keys kept for it said to be
     // lost as the session goes.
@@ -768,6 +760,24 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         .as_mut()
         .filter(|_| !args.dry_run)
         .and_then(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
+    // The invisible screen draws a terminal Tiles does not know by what it
+    // answered; main's path draws it no picture (ADR-196).
+    #[cfg(feature = "compose")]
+    let detected = if composed.is_some() {
+        detected
+    } else {
+        detected.on_main_path()
+    };
+    #[cfg(not(feature = "compose"))]
+    let detected = detected.on_main_path();
+    let look_env = look_env(
+        replies.as_ref(),
+        &env,
+        &cache,
+        args.harness,
+        &detected,
+        Screen::now(),
+    );
     #[cfg(feature = "compose")]
     let look_env = block_env(look_env, composed.is_some());
     let setup = Setup {
@@ -1076,7 +1086,9 @@ mod tests {
         let mut pairs = vec![(r.env.0.to_string(), r.env.1.to_string())];
         pairs.extend(config.map(|c| ("TILES_CONFIG_DIR".to_string(), c.display().to_string())));
         let env = |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
-        let detected = tiles_term::detect::detect(&env, Some(&replies)).unwrap();
+        let detected = tiles_term::detect::detect(&env, Some(&replies))
+            .unwrap()
+            .on_main_path();
         let screen = Screen {
             size: (40, 120),
             window: Some(r.window),

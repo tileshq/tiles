@@ -33,7 +33,7 @@ With Omni configured ([omni.md](omni.md)), the model also gets `omni_topics` and
 | iTerm2 | placeholders | Pi's own image | the wrapper | the wrapper |
 | Warp, WezTerm, VS Code, Rex, anything inside herdr | pre-cut placements | the wrapper | the wrapper | the wrapper |
 | foot, Windows Terminal | sixel | the wrapper | the wrapper | the wrapper |
-| Terminal.app, Alacritty, GNOME Terminal, tmux | text | summary and PNG path | summary and PNG path | summary and PNG path |
+| Terminal.app, Alacritty, GNOME Terminal, tmux, any terminal Tiles does not know, such as Konsole ([ADR-196](adr/ADR-196-main-s-path-draws-a-terminal-tiles-does-not-know-as-text.md)) | text | summary and PNG path | summary and PNG path | summary and PNG path |
 
 In iTerm2, Pi 1.7.0's fullscreen mode draws no picture: one text line stands for the card. That is Pi's own, by the read in [ADR-083](adr/ADR-083-pi-card-fits-the-window.md), and which mode Pi starts in was not seen.
 
