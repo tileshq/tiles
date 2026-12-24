@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::super::facts::Facts;
 use super::super::memory::Vt100Memory;
 use super::super::mirror::{self, Ledger, MAX_CLIPBOARD, MAX_DEPTH, MAX_TITLE, RESTORE, decode};
-use super::super::sniff::{Item, MAX_DCS, MAX_OSC, Splitter, Str};
+use super::super::sniff::{Item, MAX_CSI, MAX_DCS, MAX_OSC, Splitter, Str};
 use super::super::types::{CursorShape, Grid, Memory};
 use super::{Action, Host, LINES, MAX_NAMES, MAX_REPLY, MAX_REQUESTS, Now, Router, TABLE};
 
@@ -881,6 +881,39 @@ fn an_escape_is_marked_only_where_its_sequence_gives_no_item() {
         (&[b"\x1b]0;t\x1a"], "Escape |"),
     ] {
         assert_eq!(items(reads), want, "{reads:?}");
+    }
+}
+
+/// A CSI's parameters are taken a run at a time, so however reads cut it,
+/// one is kept whole up to [`MAX_CSI`] bytes and cut past it, as when they
+/// were taken a byte at a time.
+#[test]
+fn a_csi_is_kept_or_cut_the_same_however_reads_cut_it() {
+    let lengths = [0, 1, MAX_CSI - 1, MAX_CSI, MAX_CSI + 1, 3 * MAX_CSI];
+    let body = |n: usize| -> Vec<u8> { b"12;3 ".iter().copied().cycle().take(n).collect() };
+    let mut stream = Vec::new();
+    let mut want = Vec::new();
+    for n in lengths {
+        stream.extend_from_slice(b"a\x1b[");
+        stream.extend(body(n));
+        stream.extend_from_slice(b"mb");
+        want.push(if n <= MAX_CSI {
+            format!("{:?}", Item::Csi(&body(n), b'm'))
+        } else {
+            format!("{:?}", Item::Cut("CSI over its limit"))
+        });
+    }
+    for step in 1..=stream.len() {
+        let mut s = Splitter::default();
+        let mut got = Vec::new();
+        for read in stream.chunks(step) {
+            s.feed(read, &mut |item| {
+                if !matches!(item, Item::Text(_) | Item::Escape) {
+                    got.push(format!("{item:?}"));
+                }
+            });
+        }
+        assert_eq!(got, want, "reads of {step} bytes");
     }
 }
 

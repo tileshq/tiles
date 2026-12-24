@@ -93,6 +93,18 @@ impl Splitter {
                 i = end + 1;
                 continue;
             }
+            if self.state == State::Csi {
+                // A CSI's parameters and intermediates, taken as a run.
+                let run = bytes[i..]
+                    .iter()
+                    .position(|b| !(0x20..=0x3f).contains(b))
+                    .unwrap_or(bytes.len() - i);
+                if run > 0 {
+                    self.keep_run(&bytes[i..i + run], MAX_CSI);
+                    i += run;
+                    continue;
+                }
+            }
             self.step(bytes[i], sink);
             i += 1;
         }
@@ -250,6 +262,13 @@ impl Splitter {
         } else {
             self.over = true;
         }
+    }
+
+    /// [`Self::keep`] for each byte of `run`.
+    fn keep_run(&mut self, run: &[u8], max: usize) {
+        let take = run.len().min(max.saturating_sub(self.buf.len()));
+        self.buf.extend_from_slice(&run[..take]);
+        self.over |= take < run.len();
     }
 
     fn end(&mut self, kind: Kind, bel: bool, sink: &mut dyn FnMut(Item<'_>)) {
