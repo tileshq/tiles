@@ -510,13 +510,42 @@ fn killed_harness(end: &str, held: bool) -> String {
     )
 }
 
+/// What is wrong with `after`, a harness's last bytes and what `tiles run`
+/// wrote after them, when the harness exited on its own, inside an update
+/// of its own when `held`, with `undeleted` pictures never deleted: its
+/// modes stay as it left them, and it is given only the end of that update
+/// and the deletes the update kept back.
+fn exited_on_its_own(after: &[u8], held: bool, undeleted: &[u32]) -> Vec<String> {
+    let mut missed = Vec::new();
+    let mut unsent = vec!["\x1b[?1000l", "\x1b[<", "\x1b[?25h"];
+    if held {
+        if !has(after, b"\x1b[?2026l") {
+            missed.push("the update it held never ended".into());
+        }
+        if !undeleted.is_empty() {
+            missed.push(format!("pictures {undeleted:?} never deleted"));
+        }
+    } else {
+        unsent.extend(["\x1b[?2026l", "\x1b[?1049l"]);
+    }
+    for sent in unsent {
+        if has(after, sent.as_bytes()) {
+            missed.push(format!("{sent:?} written after the harness"));
+        }
+    }
+    missed
+}
+
 /// A harness killed with its card up on the alternate screen, its mouse
 /// and kitty keyboard modes on and its cursor hidden, on the placeholder
 /// and the pre-cut routes, and once inside its own synchronized update:
 /// after it, `tiles run` ends that update, leaves the alternate screen,
 /// deletes the pictures it placed there, turns those modes off, and ends
 /// with the status a shell gives a process killed by that signal. A
-/// harness that exits on its own is given nothing after its last words.
+/// harness that exits on its own keeps its status and its modes: it is
+/// given nothing after its last words but the end of an update it held
+/// and the deletes that update kept back, here of the pictures of the
+/// alternate screen it left inside it.
 #[test]
 fn a_killed_harness_leaves_the_terminal_as_the_shell_had_it() {
     use std::os::unix::process::ExitStatusExt as _;
@@ -527,6 +556,7 @@ fn a_killed_harness_leaves_the_terminal_as_the_shell_had_it() {
         ("warp", "kill -KILL $$", true),
         ("warp", "kill -TERM $$", false),
         ("kitty", "exit 3", false),
+        ("warp", "printf '\\033[?1049l'; exit 1", true),
     ];
     // Every miss of every case, so one run tells all that is wrong.
     let mut missed = Vec::new();
@@ -552,20 +582,13 @@ fn a_killed_harness_leaves_the_terminal_as_the_shell_had_it() {
         let mut term = vt100::Parser::new(40, 120, 0);
         term.process(&out);
         let screen = term.screen();
-        if end.starts_with("exit") {
-            if status.code() != Some(3) {
-                miss(format!("status {status:?}"));
+        if let Some((_, code)) = end.rsplit_once("exit ") {
+            if status.code() != code.parse().ok() {
+                miss(format!("status {status:?}, not {code}"));
             }
-            for sent in [
-                "\x1b[?2026l",
-                "\x1b[?1049l",
-                "\x1b[?1000l",
-                "\x1b[<",
-                "\x1b[?25h",
-            ] {
-                if has(after, sent.as_bytes()) {
-                    miss(format!("{sent:?} written after the harness"));
-                }
+            placed.retain(|id| !deleted.contains(id));
+            for what in exited_on_its_own(after, held, &placed) {
+                miss(what);
             }
             done(&lab);
             continue;

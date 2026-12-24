@@ -1508,32 +1508,53 @@ impl<P: Pictures> Painter<P> {
         self.pass(chunk)
     }
 
-    /// The harness died on a signal and left the terminal as its last bytes
-    /// did: ends a sequence or string it cut short, then its synchronized
-    /// update, then its kitty keys and its alternate screen, through the
-    /// painter, so the pictures placed there go as at any leave, and deletes
-    /// the pictures a move replaced that still wait their tick to go. The
-    /// main screen's cards stay beside their text, as after any exit.
-    pub fn finish(&mut self) -> Vec<u8> {
+    /// The harness ended and left the terminal as its last bytes did. When
+    /// it was `killed` by a signal: ends a sequence or string it cut short,
+    /// then its synchronized update, then its kitty keys and its alternate
+    /// screen, through the painter, so the pictures placed there go as at
+    /// any leave. On any exit: ends an update it held, and deletes the
+    /// pictures a move replaced that still wait their tick to go and each
+    /// card placed early over rows its block never reached, ending a
+    /// sequence it cut short first only so those are not swallowed. A card
+    /// whose block was typed whole stays beside its text, as does every
+    /// picture of a screen the harness did not leave.
+    pub fn finish(&mut self, killed: bool) -> Vec<u8> {
         /// Ends a picture or a title cut in two, which would swallow what
         /// follows, as the invisible screen's guard does.
         const UNCUT: &[u8] = b"\x18\x1b\\";
-        let mut out = Vec::new();
-        if !self.tracker.ground() {
-            out.extend(self.feed(UNCUT));
-        }
         let mut leave = Vec::new();
         if self.tracker.harness_sync {
             leave.extend_from_slice(b"\x1b[?2026l");
         }
-        if self.parser.screen().alternate_screen() {
+        if killed && self.parser.screen().alternate_screen() {
             // kitty keeps a stack of key flags for each screen and keeps the
             // alternate one after the leave, for the next program there.
             leave.extend_from_slice(b"\x1b[<16u\x1b[=0;1u\x1b[?1049l");
         }
+        let owed = killed
+            || !leave.is_empty()
+            || !self.pending.is_empty()
+            || !self.doomed.is_empty()
+            || self.early.keys().any(|id| !self.whole.contains(id));
+        let mut out = Vec::new();
+        if owed && !self.tracker.ground() {
+            out.extend(self.feed(UNCUT));
+        }
         if !leave.is_empty() {
             out.extend(self.feed(&leave));
         }
+        let mut cut_short: Vec<String> = self
+            .early
+            .keys()
+            .filter(|id| !self.whole.contains(*id))
+            .cloned()
+            .collect();
+        cut_short.sort_unstable();
+        let mut removed = Vec::new();
+        for id in cut_short {
+            self.unplace_early(&mut removed, &id);
+        }
+        self.pending.append(&mut removed);
         for Doomed { image, .. } in std::mem::take(&mut self.doomed) {
             self.pending.extend_from_slice(&kitty::delete(image));
         }

@@ -1141,7 +1141,7 @@ fn a_harness_that_dies_inside_its_update_has_it_ended_and_its_pictures_deleted()
     assert_eq!(up.len(), 3, "a picture a row");
     let chunk = b"\x1b[?2026h\x1b[?1049l";
     assert_eq!(p.feed(chunk), chunk, "the paint waits for the update's end");
-    let end = p.finish();
+    let end = p.finish(true);
     let mut gone = deleted(&end);
     gone.sort_unstable();
     assert_eq!(gone, up);
@@ -1154,7 +1154,7 @@ fn a_harness_that_dies_inside_its_update_has_it_ended_and_its_pictures_deleted()
         String::from_utf8_lossy(&rest)
     );
     assert!(!contains(&rest, b"\x1b[?2026h") && !contains(&rest, b"\x1b[?1049"));
-    assert_eq!(p.finish(), b"", "nothing is owed twice");
+    assert_eq!(p.finish(true), b"", "nothing is owed twice");
 }
 
 /// A harness that dies on the alternate screen, in an update of its own,
@@ -1169,7 +1169,7 @@ fn a_harness_that_dies_on_the_alternate_screen_has_its_keys_popped_there() {
         let _ = p.feed(b"\x1b[>1u");
         let _ = p.feed(BLOCK);
         let _ = p.feed(b"\x1b[?2026hhalf");
-        let end = not_graphics(&p.finish());
+        let end = not_graphics(&p.finish(true));
         let at = |sent: &[u8]| end.windows(sent.len()).position(|w| w == sent);
         let (update, pop, leave) = (
             at(b"\x1b[?2026l"),
@@ -1184,9 +1184,96 @@ fn a_harness_that_dies_on_the_alternate_screen_has_its_keys_popped_there() {
     }
 }
 
-/// A harness that dies on the main screen just after its card moved: the
-/// card's picture from before the move, which waited a tick to go, goes
-/// now. The card itself stays beside its text, as after any exit, and the
+/// A harness that exits on its own on the alternate screen, inside an
+/// update of its own: [`Painter::finish`] ends the update, which the
+/// terminal would otherwise hold for good, and leaves the screen and the
+/// keys as the harness did.
+#[test]
+fn a_harness_that_exits_inside_its_update_has_only_the_update_ended() {
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut] {
+        let mut p = on_alternate(route);
+        let _ = p.feed(b"\x1b[>1u");
+        let _ = p.feed(BLOCK);
+        let _ = p.feed(b"\x1b[?2026hhalf");
+        let end = p.finish(false);
+        let rest = not_graphics(&end);
+        assert!(
+            contains(&rest, b"\x1b[?2026l"),
+            "{route:?}: {:?}",
+            String::from_utf8_lossy(&rest)
+        );
+        assert!(
+            !contains(&rest, b"\x1b[?1049l") && !contains(&rest, b"\x1b[<"),
+            "{route:?}: {:?}",
+            String::from_utf8_lossy(&rest)
+        );
+        assert_eq!(deleted(&end), Vec::<u32>::new(), "{route:?}");
+        assert!(p.parser.screen().alternate_screen(), "{route:?}");
+    }
+}
+
+/// A harness that dies on the main screen while it types a card's block a
+/// row at a time (`drive-kitty-stream.sh`): the card placed early over the
+/// rows the block would take, and its backing, would hide whatever the
+/// shell writes there next, so [`Painter::finish`] removes both, on a
+/// signal or not.
+#[test]
+fn a_harness_that_dies_mid_block_leaves_no_early_card() {
+    for killed in [true, false] {
+        let mut p = animated(3);
+        let id = FIRST_CARD;
+        let first = b"[tile:a1b2c3 01/03] Signups\r\n";
+        let paint = added(first, &p.feed(first));
+        assert!(
+            contains(&paint, &kitty::place(id, 2, 20, 3, 2, Some(crop(18)))),
+            "placed early over the block's three rows"
+        );
+        let backing = FIRST_IMAGE + 2;
+        assert!(
+            contains(&paint, format!("a=p,q=2,C=1,i={backing},p=1,").as_bytes()),
+            "its backing under it: {}",
+            String::from_utf8_lossy(&paint)
+        );
+        let end = p.finish(killed);
+        assert!(
+            contains(
+                &end,
+                &[kitty::delete_placement(id, 2), kitty::delete(backing)].concat()
+            ),
+            "killed {killed}: {}",
+            String::from_utf8_lossy(&end)
+        );
+        assert_eq!(not_graphics(&end), b"", "killed {killed}");
+        assert_eq!(p.finish(killed), b"", "nothing is owed twice");
+    }
+}
+
+/// A harness that dies once its card's block is typed whole, while the
+/// entrance still plays over it: the card stays beside its text, as after
+/// any exit.
+#[test]
+fn a_harness_that_dies_after_its_block_is_whole_keeps_its_card() {
+    for killed in [true, false] {
+        let mut p = sent_ahead(3);
+        let block =
+            b"[tile:a1b2c3 01/03] Signups\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
+        let paint = added(block, &p.feed(block));
+        assert!(contains(&paint, b"a=p,"), "placed early");
+        assert!(!p.early.is_empty(), "the entrance still plays");
+        let end = p.finish(killed);
+        assert_eq!(
+            deleted(&end),
+            Vec::<u32>::new(),
+            "killed {killed}: {}",
+            String::from_utf8_lossy(&end)
+        );
+        assert!(!contains(&end, b"a=d,"), "killed {killed}");
+    }
+}
+
+/// A harness that dies, on a signal or not, on the main screen just after
+/// its card moved: the card's pictures from before the move, which waited
+/// a tick to go, go now. The card itself stays beside its text, as after any exit, and the
 /// screen is left as the harness left it.
 #[test]
 fn a_harness_that_dies_after_its_card_moved_leaves_no_old_picture() {
@@ -1204,24 +1291,26 @@ fn a_harness_that_dies_after_its_card_moved_leaves_no_old_picture() {
         "",
         "",
     ];
-    let mut p = in_cache(
-        Painter::new(10, 40, Route::KittyPrecut, Fake::default()),
-        &["a1b2c3"],
-    );
-    let _ = p.feed(&diff_frame(&[""; 5], &before));
-    p.set_now(Duration::from_millis(100));
-    let _ = p.feed(&diff_frame(&before, &after));
-    let now = row_images(&p, "a1b2c3");
-    let mut waiting: Vec<u32> = p.doomed.iter().map(|d| d.image).collect();
-    waiting.sort_unstable();
-    assert!(!waiting.is_empty(), "an old picture waits its turn");
-    let end = p.finish();
-    let mut gone = deleted(&end);
-    gone.sort_unstable();
-    assert_eq!(gone, waiting);
-    assert!(now.iter().all(|i| !gone.contains(i)), "{now:?} {gone:?}");
-    assert_eq!(not_graphics(&end), b"");
-    assert!(p.doomed.is_empty());
+    for killed in [true, false] {
+        let mut p = in_cache(
+            Painter::new(10, 40, Route::KittyPrecut, Fake::default()),
+            &["a1b2c3"],
+        );
+        let _ = p.feed(&diff_frame(&[""; 5], &before));
+        let shown = row_images(&p, "a1b2c3");
+        p.set_now(Duration::from_millis(100));
+        let moved = deleted(&p.feed(&diff_frame(&before, &after)));
+        let now = row_images(&p, "a1b2c3");
+        let mut old: Vec<u32> = shown.into_iter().filter(|i| !now.contains(i)).collect();
+        old.sort_unstable();
+        let end = p.finish(killed);
+        let at_end = deleted(&end);
+        assert!(!at_end.is_empty(), "killed {killed}: an old picture waited");
+        let mut gone = [moved, at_end].concat();
+        gone.sort_unstable();
+        assert_eq!(gone, old, "killed {killed}");
+        assert_eq!(not_graphics(&end), b"", "killed {killed}");
+    }
 }
 
 /// A small deterministic generator, so a failure names its seed.

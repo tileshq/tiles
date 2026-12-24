@@ -1064,14 +1064,15 @@ pub fn run(
         }
     }
     let status = child.wait()?;
-    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
-        let mut ended = Ended {
-            stdout: &mut stdout,
-            trace: trace.as_mut(),
-            started,
-        };
-        ended.give_back(&mut painter, signal);
-    }
+    let mut ended = Ended {
+        stdout: &mut stdout,
+        trace: trace.as_mut(),
+        started,
+    };
+    ended.give_back(
+        &mut painter,
+        std::os::unix::process::ExitStatusExt::signal(&status),
+    );
     drop(raw);
     if painter.broken() {
         eprintln!(
@@ -1089,25 +1090,35 @@ struct Ended<'a, W: Write> {
 }
 
 impl<W: Write> Ended<'_, W> {
-    /// The harness died on `signal` with the terminal as it left it: the
-    /// painter ends what it left open and deletes its pictures
-    /// ([`paint::Painter::finish`]), and the modes it may have left on go
-    /// ([`MODES_OFF`]).
-    fn give_back<P: paint::Pictures>(&mut self, painter: &mut paint::Painter<P>, signal: i32) {
+    /// The harness ended with the terminal as it left it: the painter ends
+    /// what it left open and deletes the pictures it owes
+    /// ([`paint::Painter::finish`]), and when it died on `signal` the modes
+    /// it may have left on go too ([`MODES_OFF`]).
+    fn give_back<P: paint::Pictures>(
+        &mut self,
+        painter: &mut paint::Painter<P>,
+        signal: Option<i32>,
+    ) {
         painter.set_now(self.started.elapsed());
-        let mut bytes = painter.finish();
-        bytes.extend_from_slice(MODES_OFF);
+        let mut bytes = painter.finish(signal.is_some());
+        if signal.is_some() {
+            bytes.extend_from_slice(MODES_OFF);
+        }
         let at = self.started.elapsed();
-        let _ = self
-            .stdout
-            .write_all(&bytes)
-            .and_then(|()| self.stdout.flush());
+        if !bytes.is_empty() {
+            let _ = self
+                .stdout
+                .write_all(&bytes)
+                .and_then(|()| self.stdout.flush());
+        }
         if let Some(file) = &mut self.trace {
-            let _ = writeln!(
-                file,
-                "{:9.1} the harness ended on signal {signal}",
-                at.as_secs_f64() * 1000.0
-            );
+            if let Some(signal) = signal {
+                let _ = writeln!(
+                    file,
+                    "{:9.1} the harness ended on signal {signal}",
+                    at.as_secs_f64() * 1000.0
+                );
+            }
             write_trace(file, painter, at, self.started.elapsed(), bytes.len());
         }
     }
