@@ -25,7 +25,7 @@ from typing import Callable
 
 Api = Callable[[str], object]
 
-QUEUE_REF = re.compile(r"(?:refs/heads/)?gh-readonly-queue/main/pr-([1-9][0-9]*)-(?:[0-9a-f]{40}|[0-9a-f]{64})")
+QUEUE_REF = re.compile(r"refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-[0-9a-f]{40}")
 
 
 def queued_pull(ref: str) -> int | None:

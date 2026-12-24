@@ -1,6 +1,6 @@
 # ADR-055: A push to main skips CI's heavy jobs when its tree is one a pull request's CI passed on
 
-- Status: Accepted; amends [ADR-007](ADR-007-stack-and-delivery.md)'s CI for pushes to main; [ADR-058](ADR-058-add-ons-and-fixture-cards-run-with-no-network.md)'s `no-network` job joins the gated jobs; [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md) splits the gated `rust` and `fuzz` jobs into parallel jobs, which also skip when its `plan` job finds the change cannot reach them; [ADR-190](ADR-190-pull-requests-merge-through-a-merge-queue-that-runs-the-whole-suite.md) adds a second proof, a tree a merge queue run passed on, and matches the gate's own job by the name the API lists
+- Status: Accepted; amends [ADR-007](ADR-007-stack-and-delivery.md)'s CI for pushes to main; [ADR-058](ADR-058-add-ons-and-fixture-cards-run-with-no-network.md)'s `no-network` job joins the gated jobs; [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md) splits the gated `rust` and `fuzz` jobs into parallel jobs, which also skip when its `plan` job finds the change cannot reach them; [ADR-190](ADR-190-pull-requests-merge-through-a-merge-queue-that-runs-the-whole-suite.md) adds a second proof, a tree a merge queue run passed on
 - Date: 2026-10-22
 - Decision: A push to main skips CI's heavy jobs when the GitHub API shows its tree is a merged pull request's head tree, the head contains main before the push, and that head's newest CI run passed every job; any doubt runs everything; `policy` runs on every push to main
 

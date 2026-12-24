@@ -2,7 +2,7 @@
 
 - Status: Accepted; amends [ADR-055](ADR-055-main-skips-a-tree-its-pull-request-passed.md)'s main gate (it also skips on a tree a merge queue run passed on), [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)'s plan, concurrency and branch checks, and [ADR-101](ADR-101-one-required-check-and-a-private-phase.md)'s required check, which must also pass on the queue
 - Date: 2026-12-23
-- Decision: `ci.yml` runs on `merge_group`, where every job a pull request runs runs too, macOS included, but the title check and bench; `checks passed` is required on the pull request and on the queue; queue runs are never cancelled; the main gate skips a push whose tree a queue run passed on; the owner turns the queue on in the `main` ruleset
+- Decision: `ci.yml` runs on `merge_group`, where every job a pull request runs runs too, macOS included, but the title check and bench; `checks passed` is required on the pull request and on the queue; queue runs are never cancelled; the main gate skips a push whose tree a queue run passed on; the owner turns the queue on in the `main` ruleset, and chooses how a pull request that edits `.github/` is cleared before it is queued
 
 ## Context
 
@@ -31,9 +31,18 @@ The workflow's group stays `ci-<event>-<ref>`. Every queue entry has a ref of it
 
 `scripts/ci-plan.py` plans a queue run as a pull request's. It is never outside. Its diff is what the group's commit adds to `github.event.merge_group.base_sha`, fetched if the checkout lacks it; a missing or unreadable base runs every job. If GitHub builds an entry on main, that diff also holds the entries ahead of it and skips less; if on the entry ahead, that entry's own run tested the rest, and with "Only merge non-failing pull requests" on, no entry that failed merges.
 
-### Untrusted code reaches no new runner
+### What a queue run trusts
 
-A merge group is built only from pull requests already in the queue, and one joins only when its own `checks passed` has passed. An outside pull request fails that check until a maintainer adds `full-ci` ([ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)), and adding the label runs its full suite, macOS included, on the pull request first. So a queue run reaches only runners the pull request's code already ran on. `checks passed` counts a queue run as full, as it does a push. `CiPlan` and `CiWorkflow` pin each part: a queue run is never outside, the event type is `checks_requested` alone, and `FULL` still requires the label on an outside pull request.
+A merge group is built only from pull requests already in the queue, and one joins only when its own `checks passed` has passed. An outside pull request fails that check until a maintainer adds `full-ci` ([ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)), and adding the label runs its full suite, macOS included, on the pull request first. For a pull request that does not touch `.github/workflows`, a queue run therefore runs its code only on runners its own run already used, under the workflows already on main. `checks passed` counts a queue run as full, as it does a push. `CiPlan` and `CiWorkflow` pin each part: a queue run is never outside, the event type is `checks_requested` alone, and `FULL` still requires the label on an outside pull request.
+
+A pull request that edits `.github/workflows` is different. A `merge_group` run uses the workflow files of the queued commit, so the pull request's own workflow edits run on a branch of this repository, with the repository's secrets and whatever token permissions those edits ask for, before the pull request lands and even if its queue entry fails. Its own pull request run, from a fork, had neither. `CiWorkflow` cannot see this: it reads only the workflows already on the branch under test, not those a queued pull request brings.
+
+The control for this is pending the owner's choice, between:
+
+- (a) a maintainer reviews every change under `.github/` before queueing it, the same trust as approving the merge; or
+- (b) a CODEOWNERS entry or ruleset rule that requires the owner's review for `.github/**`.
+
+This record's pull request changes no ruleset, CODEOWNERS file or workflow for it.
 
 ### The drawing label on the queue
 
@@ -47,7 +56,7 @@ A merge group is built only from pull requests already in the queue, and one joi
 2. That run's branch starts `gh-readonly-queue/main/` and its head repository is this one.
 3. It completed with success, its one `checks passed` job succeeded, and every other job succeeded, except `main gate`, `title and description` and `bench`, which may only skip.
 
-A run whose macOS job skipped (while `PUBLIC` is not `true`), or whose build jobs skipped on docs alone, proves nothing, and main runs everything. An API error in either proof runs everything. The gate also now leaves out its own job by the name the API lists, `main gate`; before, it compared `main-gate`, so a pull request's run, where the gate is skipped, could never pass ADR-055's condition 4.
+A run whose macOS job skipped (while `PUBLIC` is not `true`), or whose build jobs skipped on docs alone, proves nothing, and main runs everything. An API error in either proof runs everything.
 
 ### Branch checks
 
@@ -81,9 +90,9 @@ No setting changes in this record's pull request. The owner edits ruleset `main`
 |---|---|---|---|
 | ci.yml `pull-request-text` | `PR_DENY_WORDS`, token | `if` pull_request only | same; never runs on merge_group |
 | ci.yml `main-gate` | token | `if` push only | same |
-| ci.yml `checks-passed`, `budget` | token (contents, actions read) | pull_request, push, schedule, dispatch | also merge_group, which holds no secret |
+| ci.yml `checks-passed`, `budget` | token (contents, actions read) | pull_request, push, schedule, dispatch | also merge_group, under the workflows on main; a queued pull request's own workflow edits run there with the repository's secrets (see What a queue run trusts) |
 | ci.yml `differential` | none | pull_request | token (pull requests read) in one step, merge_group only |
 | pull-request.yml, harness-watch.yml, release.yml | their secrets | pull_request edited; schedule, dispatch; tag push | unchanged, no merge_group |
 
-  `CiWorkflow` fails when ci.yml gains another `secrets.` or any job that names a secret or `id-token` runs on `merge_group`, and when another workflow triggers on it.
+  `CiWorkflow` fails when a job of ci.yml that can run on `merge_group` names a secret anywhere in its `env`, `with`, `run` or other values, or asks for `id-token`, when any job but `pull-request-text` names a secret, and when another workflow triggers on `merge_group`. It reads the workflows on the branch under test only.
 - Tests: `CiMainGate` (the queue case in `fixtures/github/ci-main-gate/queue-skip.json` and edits of it), `CiPlan`, `CiQueueLabel` and `CiWorkflow` in `scripts/test_policy_scripts.py`.

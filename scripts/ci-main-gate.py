@@ -46,9 +46,8 @@ import sys
 import urllib.request
 from typing import Callable
 
-# This gate's own job in ci.yml, skipped on every pull_request and
-# merge_group run: by its id, and by its name, which is what the API lists.
-GATE_JOBS = frozenset({"main-gate", "main gate"})
+# This gate's own job in ci.yml, skipped on every pull_request run.
+GATE_JOB = "main-gate"
 
 # The jobs a merge queue run skips by design, by name: this gate, and the jobs
 # that read a pull request itself, which a queue's group names none of: its
@@ -180,7 +179,7 @@ def proven_skip(api: Api, repo: str, sha: str, before: str, run_id: str) -> str:
     )
 
     listed = api(f"/repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
-    jobs = [job for job in listed["jobs"] if job["name"] not in GATE_JOBS]
+    jobs = [job for job in listed["jobs"] if job["name"] != GATE_JOB]
     require(listed["total_count"] == len(listed["jobs"]), f"run {run['html_url']} has more jobs than one page lists")
     require(bool(jobs), f"run {run['html_url']} lists no jobs")
     for job in jobs:

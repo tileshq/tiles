@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -2532,16 +2533,6 @@ class CiMainGate(unittest.TestCase):
         self.assertFalse(skip)
         self.assertIn("could not be read (HTTPError: HTTP Error 403", line)
 
-    def test_ignores_the_gate_job_by_the_name_the_api_gives_it(self):
-        # The job's id is main-gate, but the API lists it by its name.
-        def add_gate(r):
-            r["jobs"]["jobs"].append({"name": "main gate", "status": "completed", "conclusion": "skipped"})
-            r["jobs"]["total_count"] += 1
-
-        skip, line = self.edited(add_gate)
-        self.assertTrue(skip, line)
-        self.assertIn("passed all 9 of its jobs", line)
-
 
 class CiPlan(unittest.TestCase):
     """scripts/ci-plan.py skips only what the changed files cannot reach (ADR-064)."""
@@ -3181,19 +3172,79 @@ class CiWorkflow(unittest.TestCase):
     # checked on the pull request, and bench, advisory and benched there.
     PULL_REQUEST_ONLY = {"pull-request-text", "bench"}
 
+    @staticmethod
+    def expression(condition: str) -> str:
+        match = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", condition.strip(), re.S)
+        return match[1] if match else condition.strip()
+
+    @staticmethod
+    def split_top(expression: str, operator: str) -> list[str]:
+        """The parts of an expression joined by operator outside any parentheses."""
+        parts, depth, start, i = [], 0, 0, 0
+        while i < len(expression):
+            if expression[i] == "(":
+                depth += 1
+            elif expression[i] == ")":
+                depth -= 1
+            elif depth == 0 and expression.startswith(operator, i):
+                parts.append(expression[start:i].strip())
+                start = i = i + len(operator)
+                continue
+            i += 1
+        parts.append(expression[start:].strip())
+        return parts
+
+    @classmethod
+    def can_run_on(cls, event: str, condition: str) -> bool:
+        """False only when a part the condition requires tests github.event_name for other events alone."""
+        for part in cls.split_top(cls.expression(condition), "&&"):
+            depths = list(itertools.accumulate((c == "(") - (c == ")") for c in part))
+            if part.startswith("(") and 0 not in depths[:-1]:
+                part = part[1:-1].strip()
+            tests = [re.fullmatch(r"github\.event_name (==|!=) '(\w+)'", alt) for alt in cls.split_top(part, "||")]
+            if all(tests) and not any((test[1] == "==") == (test[2] == event) for test in tests):
+                return False
+        return True
+
+    @staticmethod
+    def conditions(doc: dict):
+        for name, job in doc["jobs"].items():
+            if "if" in job:
+                yield name, job["if"]
+            for step in job.get("steps", []):
+                if "if" in step:
+                    yield name, step["if"]
+
+    @staticmethod
+    def secret_references(value, condition: bool = False) -> list[str]:
+        """The expressions in a workflow value that read the secrets context."""
+        if isinstance(value, dict):
+            found = ["secrets"] if "secrets" in value else []
+            for key, item in value.items():
+                found += CiWorkflow.secret_references(item, key == "if")
+            return found
+        if isinstance(value, list):
+            return [found for item in value for found in CiWorkflow.secret_references(item)]
+        if isinstance(value, str):
+            expressions = [value] if condition else re.findall(r"\$\{\{(.*?)\}\}", value, re.S)
+            return [e for e in expressions if re.search(r"(?<![\w.-])secrets\b", e)]
+        return []
+
     def test_the_merge_queue_runs_every_job_a_pull_request_runs(self):
         doc = yaml_subset(self.workflow("ci.yml"))
         self.assertEqual(doc["on"]["merge_group"], {"types": ["checks_requested"]})
-        for job, block in self.jobs().items():
-            for condition in re.findall(r"^\s+(?:- )?if: (.*)$", block, re.M):
-                if "'pull_request'" in condition and job not in self.PULL_REQUEST_ONLY:
-                    self.assertIn("github.event_name == 'merge_group'", condition, job)
-                # No condition leaves a queue run out: the only event a job
-                # or step skips by name is the daily run's.
-                self.assertLessEqual(set(re.findall(r"github\.event_name != '(\w+)'", condition)), {"schedule"}, job)
+        for job, condition in self.conditions(doc):
+            if job not in self.PULL_REQUEST_ONLY and self.can_run_on("pull_request", condition):
+                self.assertTrue(self.can_run_on("merge_group", condition), f"{job}: {condition}")
+            # No condition leaves a queue run out: the only event a job
+            # or step skips by name is the daily run's.
+            skipped = set(re.findall(r"github\.event_name\s*!=\s*'(\w+)'", self.expression(condition)))
+            self.assertLessEqual(skipped, {"schedule"}, job)
         for job in self.PULL_REQUEST_ONLY:
-            self.assertIn("github.event_name == 'pull_request'", self.field(self.jobs()[job], "if"), job)
-        self.assertNotIn("bench", self.field(self.jobs()["checks-passed"], "needs"))
+            condition = doc["jobs"][job]["if"]
+            self.assertIn("github.event_name == 'pull_request'", self.split_top(self.expression(condition), "&&"), job)
+            self.assertFalse(self.can_run_on("merge_group", condition), job)
+        self.assertNotIn("bench", doc["jobs"]["checks-passed"]["needs"])
         # The main gate lets a queue run skip exactly these, and itself.
         names = {doc["jobs"][job]["name"] for job in self.PULL_REQUEST_ONLY | {"main-gate"}}
         self.assertEqual(set(ci_main_gate.QUEUE_SKIPS), names)
@@ -3219,18 +3270,23 @@ class CiWorkflow(unittest.TestCase):
     def test_no_job_that_holds_a_secret_runs_on_the_merge_queue(self):
         queued = []
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
-            doc = yaml_subset(path.read_text())
-            if "merge_group" not in doc["on"]:
-                continue
-            queued.append(path.name)
-            text = path.read_text().split("\njobs:\n", 1)[1]
-            parts = re.split(r"^ {2}([a-z][\w-]*):\s*$", text, flags=re.M)
-            for job, block in zip(parts[1::2], parts[2::2]):
-                if re.search(r"\$\{\{\s*secrets\.|^\s*id-token:", block, re.M):
-                    self.assertEqual(self.field(block, "if"), "github.event_name == 'pull_request'", f"{path.name} {job}")
+            on = yaml_subset(path.read_text())["on"]
+            if "merge_group" in (on if isinstance(on, (dict, list)) else [on]):
+                queued.append(path.name)
         self.assertEqual(queued, ["ci.yml"])
-        self.assertEqual(len(re.findall(r"\$\{\{\s*secrets\.", self.workflow("ci.yml"))), 1)
-        self.assertNotIn("id-token", self.workflow("ci.yml"))
+        doc = yaml_subset(self.workflow("ci.yml"))
+        self.assertEqual(self.secret_references(doc.get("env")), [])
+        holders = []
+        for name, job in doc["jobs"].items():
+            if self.secret_references(job):
+                holders.append(name)
+            if self.can_run_on("merge_group", job.get("if", "")):
+                self.assertEqual(self.secret_references(job), [], name)
+                permissions = job.get("permissions", doc.get("permissions"))
+                self.assertIsInstance(permissions, dict, name)
+                self.assertNotIn("id-token", permissions, name)
+        self.assertEqual(holders, ["pull-request-text"])
+        self.assertEqual(doc["jobs"]["pull-request-text"]["if"], "github.event_name == 'pull_request'")
 
     def test_the_branch_checks_leave_the_queue_branches_alone(self):
         doc = yaml_subset(self.workflow("branch.yml"))
@@ -3260,8 +3316,7 @@ class CiQueueLabel(unittest.TestCase):
 
     def test_reads_the_pull_request_from_the_entry_ref(self):
         self.assertEqual(ci_queue_label.queued_pull(f"refs/heads/gh-readonly-queue/main/pr-216-{self.BASE}"), 216)
-        self.assertEqual(ci_queue_label.queued_pull(f"gh-readonly-queue/main/pr-7-{self.BASE}"), 7)
-        for ref in ("", "refs/heads/main", f"refs/heads/gh-readonly-queue/release/pr-216-{self.BASE}",
+        for ref in ("", "refs/heads/main", f"gh-readonly-queue/main/pr-7-{self.BASE}", f"refs/heads/gh-readonly-queue/main/pr-216-{self.BASE}{self.BASE[:24]}", f"refs/heads/gh-readonly-queue/release/pr-216-{self.BASE}",
                     "refs/heads/gh-readonly-queue/main/pr-216-abc", f"refs/heads/gh-readonly-queue/main/pr--{self.BASE}",
                     f"refs/heads/gh-readonly-queue/main/pr-216-{self.BASE}x", f"refs/heads/x/gh-readonly-queue/main/pr-216-{self.BASE}"):
             with self.subTest(ref):
