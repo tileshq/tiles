@@ -2177,8 +2177,11 @@ impl<P: Pictures> Painter<P> {
                 });
                 self.margins = (t < b && !(t == 0 && b + 1 >= rows)).then_some((t, b));
             }
-            Scroll::Erased if main => self.above.clear(),
-            Scroll::Erased => {}
+            Scroll::Erased => {
+                if main {
+                    self.above.clear();
+                }
+            }
             Scroll::ScrollbackErased => self.above.clear(),
             Scroll::Reset => {
                 self.above.clear();
