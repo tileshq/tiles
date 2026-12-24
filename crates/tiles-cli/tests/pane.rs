@@ -618,41 +618,60 @@ fn waited_ms(trace: &str) -> f64 {
 }
 
 // ADR-073: Rex starts a split at 24 rows of 80 columns and tells its real
-// size about 400 ms later, in two steps 42 ms apart.
+// size about 400 ms later, in two steps 42 ms apart. The pane draws once the
+// size has stayed for 60 ms, so a try whose steps came further apart (a
+// loaded runner that slept late) told two sizes, and the pane rightly drew
+// the first: such a try proves nothing and is made again.
 #[cfg(debug_assertions)]
 #[test]
 fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
-    let line = Line::new();
-    let mut pane = Pane::start(
-        "late-size",
-        &fixture("dashboard.json"),
-        &[
-            ("TILES_TEST_AGENT", line.address.as_str()),
-            ("TILES_TEST_SIZE", "24x80"),
-        ],
-    );
-    pane.answer();
-    std::thread::sleep(Duration::from_millis(300));
-    while let Ok(chunk) = pane.chunks.try_recv() {
-        pane.seen.extend_from_slice(&chunk);
+    /// The pane's 60 ms, less what a signal may take to arrive.
+    const APART: Duration = Duration::from_millis(50);
+    let mut gaps = Vec::new();
+    for _ in 0..5 {
+        let line = Line::new();
+        let mut pane = Pane::start(
+            "late-size",
+            &fixture("dashboard.json"),
+            &[
+                ("TILES_TEST_AGENT", line.address.as_str()),
+                ("TILES_TEST_SIZE", "24x80"),
+            ],
+        );
+        pane.answer();
+        std::thread::sleep(Duration::from_millis(300));
+        while let Ok(chunk) = pane.chunks.try_recv() {
+            pane.seen.extend_from_slice(&chunk);
+        }
+        assert!(
+            !has(&pane.seen, b"i=700"),
+            "a card drawn at a size not told"
+        );
+        let told = Instant::now();
+        pane.pty.resize(size(50, 100)).unwrap();
+        std::thread::sleep(Duration::from_millis(42));
+        pane.pty.resize(size(ROWS, 120)).unwrap();
+        let gap = told.elapsed();
+        pane.first_frame();
+        pane.send(b"q");
+        let (status, out, trace) = pane.finish();
+        assert!(status.success(), "{status:?}");
+        if gap >= APART {
+            gaps.push(gap);
+            continue;
+        }
+        assert!(has(&out, b"\x1b[60;1H\x1b[2K"), "the status line's row");
+        for row in [24, 50] {
+            let at = format!("\x1b[{row};1H\x1b[2K");
+            assert!(
+                !has(&out, at.as_bytes()),
+                "a frame {row} rows tall, the sizes told {gap:?} apart:\n{trace}"
+            );
+        }
+        assert!(updates(&trace, "resize").is_empty(), "{trace}");
+        return;
     }
-    assert!(
-        !has(&pane.seen, b"i=700"),
-        "a card drawn at a size not told"
-    );
-    pane.pty.resize(size(50, 100)).unwrap();
-    std::thread::sleep(Duration::from_millis(42));
-    pane.pty.resize(size(ROWS, 120)).unwrap();
-    pane.first_frame();
-    pane.send(b"q");
-    let (status, out, trace) = pane.finish();
-    assert!(status.success(), "{status:?}");
-    assert!(has(&out, b"\x1b[60;1H\x1b[2K"), "the status line's row");
-    for row in [24, 50] {
-        let at = format!("\x1b[{row};1H\x1b[2K");
-        assert!(!has(&out, at.as_bytes()), "a frame {row} rows tall");
-    }
-    assert!(updates(&trace, "resize").is_empty(), "{trace}");
+    panic!("no try told both sizes within {APART:?}: {gaps:?}");
 }
 
 // A terminal that never says another size is drawn at once, unless the pane
