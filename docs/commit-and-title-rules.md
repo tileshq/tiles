@@ -31,4 +31,11 @@ Write about the change, not the people or tools behind it. A title, description,
 python3 scripts/check_pr.py --text message.txt
 ```
 
-The words in backticks or code blocks are left alone, and so are their code senses: a file owner, an owner-only file, GitHub's author association values (`OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `NONE`), a worker thread, a chart's lanes.
+The name of each file a pull request adds or renames, and the text of each document it adds (anything under `docs/`, any `.md` file, a README or a CHANGELOG), are held to the same rules and the private word list. A record's file name reaches main as written, so `ADR-163-the-owners-palette.md` fails where `ADR-163-a-blue-to-violet-palette.md` passes. A document may name a path, so local paths are not refused there:
+
+```sh
+python3 scripts/check_pr.py --name docs/adr/ADR-163-a-blue-to-violet-palette.md
+python3 scripts/check_pr.py --doc docs/adr/ADR-163-a-blue-to-violet-palette.md
+```
+
+The words in backticks or code blocks are left alone, and so are their code senses: a file owner, an owner-only file, GitHub's author association values (`OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `NONE`), a file only its owner can read, a network endpoint's documented owner, a worker thread or worker request, a chart's lanes.

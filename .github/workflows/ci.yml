@@ -756,6 +756,34 @@ jobs:
             python3 scripts/check_pr.py --text "$RUNNER_TEMP/message.txt" --deny "$RUNNER_TEMP/deny.txt" || status=1
           done < "$RUNNER_TEMP/commits.txt"
           exit "$status"
+      # The name of each file it adds or renames, and the text of each document it
+      # adds, with the same leak rules: both reach main as they are written. A
+      # renamed document keeps its text, and a picture has none to read.
+      - name: Check added file names and documents
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          DENY: ${{ secrets.PR_DENY_WORDS }}
+        run: |
+          set -eu
+          printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[] | select(.status == "added" or .status == "renamed" or .status == "copied") | [.status, .sha, .filename] | @tsv' > "$RUNNER_TEMP/files.tsv"
+          status=0
+          while IFS=$'\t' read -r change sha name; do
+            echo "$change $name"
+            python3 scripts/check_pr.py --name "$name" --deny "$RUNNER_TEMP/deny.txt" || status=1
+            case "$change:$name" in
+              renamed:*) ;;
+              *:docs/*|*.md|*:README*|*/README*|*:CHANGELOG*|*/CHANGELOG*)
+                gh api "repos/$GITHUB_REPOSITORY/git/blobs/$sha" --jq .content | base64 -d > "$RUNNER_TEMP/document.txt"
+                if grep -Iq . "$RUNNER_TEMP/document.txt"; then
+                  python3 scripts/check_pr.py --doc "$RUNNER_TEMP/document.txt" --deny "$RUNNER_TEMP/deny.txt" || status=1
+                fi
+                ;;
+            esac
+          done < "$RUNNER_TEMP/files.tsv"
+          exit "$status"
 
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.

@@ -3428,16 +3428,25 @@ class CiWorkflow(unittest.TestCase):
             token = {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"} if "run" in step else None
             self.assertEqual(step.get("env"), token)
 
-    def run_step(self, run: str, env: dict[str, str], gh: str | None = None) -> subprocess.CompletedProcess:
-        """A workflow step's script under bash from the repository root, with RUNNER_TEMP and a stub `gh`."""
+    def run_step(self, run: str, env: dict[str, str], gh: str | None = None, files: str = "",
+                 blobs: dict[str, bytes] | None = None) -> subprocess.CompletedProcess:
+        """A workflow step's script under bash from the repository root, with RUNNER_TEMP and a stub `gh`.
+
+        The stub answers as GitHub's API does: a pull request's files as the step's jq prints
+        them, a blob as its base64 content, and anything else with `gh`, the commit lines."""
         with tempfile.TemporaryDirectory() as tmp:
             temp, stubs = Path(tmp) / "runner", Path(tmp) / "bin"
             temp.mkdir()
             stubs.mkdir()
             (temp / "deny.txt").write_text("")
             (stubs / "commits.out").write_text(gh or "")
+            (stubs / "files.out").write_text(files)
+            for sha, data in (blobs or {}).items():
+                (stubs / f"blob-{sha}").write_text(base64.encodebytes(data).decode())
             stub = stubs / "gh"
-            stub.write_text('#!/bin/sh\ncat "$(dirname "$0")/commits.out"\n')
+            stub.write_text('#!/bin/sh\nhere="$(dirname "$0")"\nfor a in "$@"; do case "$a" in\n'
+                            '  */git/blobs/*) cat "$here/blob-${a##*/}"; exit ;;\n'
+                            '  */files) cat "$here/files.out"; exit ;;\nesac; done\ncat "$here/commits.out"\n')
             stub.chmod(0o755)
             path = f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}"
             return subprocess.run(["bash", "-c", run], cwd=HERE.parent, capture_output=True, text=True,
@@ -3461,6 +3470,50 @@ class CiWorkflow(unittest.TestCase):
         self.assertIn("FAIL P4 no word for who asked, wrote or ran it  [owner]", run.stdout)
         run = self.run_step(step["run"], env, commits(good, ("c" * 40, "fix(cli): keep charts on screen after a resize\n")))
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("base64") and shutil.which("grep"), "needs bash, base64 and grep")
+    def test_every_added_file_name_and_document_is_held_to_the_leak_rules(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["pull-request-text"]
+        step = next(step for step in job["steps"] if step.get("name") == "Check added file names and documents")
+        self.assertEqual(step["if"], "success() || failure()")
+        env = {"GITHUB_REPOSITORY": "example/repo", "NUMBER": "7", "DENY": ""}
+        record = b"# A bar line draws its line over its columns\n\nThe line reads the right-hand axis.\n"
+        blobs = {
+            "1" * 40: record,
+            "2" * 40: b"# Palette\n\nThe owner chose the blue to violet palette.\n",
+            "3" * 40: b"\x89PNG\r\n\x1a\n\x00\x00 the owner",
+            "4" * 40: b"Series colours use palette A4.\n",
+        }
+
+        def files(*rows: tuple[str, str, str]) -> str:
+            return "".join("\t".join(row) + "\n" for row in rows)
+
+        clean = (
+            ("added", "1" * 40, "docs/adr/ADR-163-a-bar-line-draws-its-line-over-its-columns.md"),
+            ("added", "3" * 40, "docs/readme/card.png"),
+            ("renamed", "2" * 40, "docs/palette-notes.md"),
+            ("added", "4" * 40, "crates/tiles-cli/src/owner_only.rs"),
+        )
+        run = self.run_step(step["run"], env, files=files(*clean), blobs=blobs)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        for change, _, name in clean:
+            self.assertIn(f"{change} {name}", run.stdout.splitlines())
+        for rows, word in (
+            ((("added", "1" * 40, "docs/adr/ADR-163-the-house-series-take-the-owners-blue-to-violet-palette.md"),), "owners"),
+            ((("renamed", "1" * 40, "docs/adr/ADR-163-as-the-captain-asked.md"),), "captain"),
+            ((("added", "2" * 40, "docs/palette.md"),), "owner"),
+            ((("copied", "2" * 40, "CHANGELOG.md"),), "owner"),
+        ):
+            with self.subTest(rows[0][2]):
+                run = self.run_step(step["run"], env, files=files(*clean, *rows), blobs=blobs)
+                self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertIn(f"FAIL P4 no word for who asked, wrote or ran it  [{word}]", run.stdout)
+                for change, _, name in clean + rows:
+                    self.assertIn(f"{change} {name}", run.stdout.splitlines())
+        run = self.run_step(step["run"], {**env, "DENY": "build-host-7"},
+                            files=files(("added", "4" * 40, "docs/build-host-7-notes.md")), blobs=blobs)
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("FAIL P3 no denied word  [1 hit]", run.stdout)
 
     @unittest.skipUnless(shutil.which("bash"), "needs bash")
     def test_a_maintainers_comment_is_held_to_the_leak_rules(self):
@@ -4286,6 +4339,56 @@ A plain revert undoes the change and leaves nothing behind.
             self.assertIn("FAIL P4 no word for who asked, wrote or ran it  [owner]", run.stdout)
             both = subprocess.run([sys.executable, "-I", script, "--text", str(message), "--title", "x"], capture_output=True)
             self.assertEqual(both.returncode, 2)
+
+    def test_holds_an_added_file_name_or_document_to_the_leak_rules(self):
+        def failed(results) -> list[str]:
+            return [rule.split(" ")[0] for rule, ok, _ in results if not ok]
+
+        for name, rules in (
+            ("docs/adr/ADR-163-the-house-series-take-the-owners-blue-to-violet-palette.md", ["P4"]),
+            ("docs/adr/ADR-163-the_captain's_palette.md", ["P4"]),
+            ("docs/notes/we-decided-the-palette.md", ["P5"]),
+            ("docs/build-host-7-notes.md", []),
+            ("docs/adr/ADR-163-the-house-series-take-a-blue-to-violet-palette.md", []),
+            ("crates/tiles-cli/src/owner_only.rs", []),
+            ("crates/tiles-term/src/worker_thread.rs", []),
+            ("fixtures/tmp/session.tlog", []),
+            ("fixtures/github/author-association-OWNER.json", []),
+        ):
+            with self.subTest(name):
+                self.assertEqual(failed(check_pr.named(name, ())), rules)
+        self.assertEqual(failed(check_pr.named("docs/build-host-7-notes.md", ["build-host-7"])), ["P3"])
+        for text, rules in (
+            ("# Palette\n\nSeries colours use palette A4; A5 is the fallback.\n", []),
+            ("# Palette\n\nThe owner chose palette A4.\n", ["P4"]),
+            ("# Palette\n\nWe decided on palette A4.\n", ["P5"]),
+            ("## Intent\n\nKeep charts on screen.\n", ["P6"]),
+            ("The trace is written to /tmp/tiles-trace.log.\n", []),
+            ("It is written to a new file only its owner can read.\n", []),
+            ("A failed TUI worker request now answers with an error.\n", []),
+            ("No documented owner is allowed.\n", []),
+        ):
+            with self.subTest(text):
+                self.assertEqual(failed(check_pr.document(text, ())), rules)
+        self.assertEqual(failed(check_pr.document("Tested on build-host-7.\n", ["build-host-7"])), ["P3"])
+        # A wrapped line may break a code sense in two; it is still the code sense.
+        for text in ("A file only its\nowner can read.\n", "A failed worker\nrequest answers.\n", "Cut on a worker\nthread. The worker waits.\n",
+                     "An owner,\nmember or collaborator passes.\n"):
+            with self.subTest(text):
+                self.assertEqual(failed(check_pr.leaks(text, ())), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            doc, script = Path(tmp) / "record.md", str(HERE / "check_pr.py")
+            doc.write_text("The owner chose palette A4.\n")
+            for args, code in (
+                (["--name", "docs/adr/ADR-163-a-blue-to-violet-palette.md"], 0),
+                (["--name", "docs/adr/ADR-163-the-owners-palette.md"], 1),
+                (["--doc", str(doc)], 1),
+                (["--doc", str(doc), "--name", "docs/x.md"], 2),
+                (["--name", "docs/x.md", "--title", "x", "--body", str(doc)], 2),
+            ):
+                with self.subTest(args):
+                    run = subprocess.run([sys.executable, "-I", script, *args], capture_output=True, text=True)
+                    self.assertEqual(run.returncode, code, run.stdout + run.stderr)
 
 
 class CheckPrAppendix(unittest.TestCase):
