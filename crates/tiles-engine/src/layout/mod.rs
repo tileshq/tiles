@@ -4451,3 +4451,43 @@ fn spread(ys: &mut [(usize, f32)], gap: f32, (top, bottom): (f32, f32)) {
         }
     }
 }
+
+#[cfg(test)]
+mod words {
+    use super::{Layout, takes_scale, takes_step, takes_target};
+    use crate::forms::load;
+
+    /// Each form's summary, which `tiles forms` and the chart tool's
+    /// description print, names the options beside its roles that the form
+    /// takes and no other: a target rule, a step line and a log scale
+    /// (ADR-164, ADR-165). The band line says what its target marks in its
+    /// own words.
+    #[test]
+    fn each_summary_names_the_options_its_form_takes() {
+        for form in load(None).unwrap() {
+            let says = |words: &str| form.summary.contains(words);
+            let target = takes_target(form.layout) && form.layout != Layout::BandLine;
+            assert_eq!(
+                says("a target rule"),
+                target,
+                "{}: {}",
+                form.name,
+                form.summary
+            );
+            assert_eq!(
+                says("a step line"),
+                takes_step(form.layout),
+                "{}: {}",
+                form.name,
+                form.summary
+            );
+            assert_eq!(
+                says("a log scale"),
+                takes_scale(&form),
+                "{}: {}",
+                form.name,
+                form.summary
+            );
+        }
+    }
+}
