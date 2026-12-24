@@ -1,0 +1,159 @@
+S1-100 PR 219 head: split a 100-column Ghostty window after a quiet stand-in wide5 card (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM (logged before first job at 2026-12-24T03:05:29Z; spec stated 61.9% at launch)
+Grok weekly % before S1-100: not readable on this VM
+Grok weekly % after S1-100: not readable on this VM
+
+Heads (git ls-remote origin refs/heads/main refs/pull/219/head before build, 2026-12-24T03:05:31Z):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 219 f5f0ed333e6448b3bf52f25598d1f9e66d3f2e1a (matches spec)
+Built these exact shas:
+  PR 219 head f5f0ed333e6448b3bf52f25598d1f9e66d3f2e1a --release --locked, wall 177.2 s, exit 0
+  main contrast fe2a8f5f1deae097549ff3de7255a0b9aca0df6a --release --locked, wall 43.1 s, exit 0
+head checkout git rev-parse HEAD: f5f0ed333e6448b3bf52f25598d1f9e66d3f2e1a
+main checkout git rev-parse HEAD: fe2a8f5f1deae097549ff3de7255a0b9aca0df6a
+head binary $G/b34/bin/head/tiles --version: tiles 0.0.0
+head sha256 3287f88e0efa0ff564c7f36a7639177fe4d594c340924c7b6f68112ed9bcbc19
+main binary $G/b34/bin/main/tiles --version: tiles 0.0.0
+main sha256 096fdbf6f95ff0afbfa452a5bd06896b2a53a1ca207ed443fcf165524498ff4e
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b34/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Rig sha256 (must match spec):
+  f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2  standin.py
+  bf92b4c20521b1bdd009a41b411ea1ea33fc6682c0f7838a71f73ceacafc0810  wide5.json
+  ecb78f767e9cd07d33a6f9245f5d2dda5adc2a29d8ebdea6ab72c2804cc7140b  wide6.json (written, not used on VM-A)
+
+Ghostty:
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+
+Token check:
+  pushed scratch/grok-b34-token-check-a, then deleted it; both steps exit 0
+
+Doctor (Ghostty, before S1-100):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell 8x17, scale 1
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  size.txt at doctor: 100 cols, 38 rows (asked --window-width=100 --window-height=40)
+  live window rect at doctor: 0,30 804x698
+  Gatekeeper: appeared; still ghostty-gatekeeper; text named Ghostty; Homebrew Cask download; clicked Open once at 699 380
+  still doctor-window: Ghostty window after doctor wrote doctor.txt; Last login only (doctor stdout redirected)
+  pid 6883 closed after stills
+  doctor.txt:
+    tiles 0.0.0 (chart schema 1)
+    terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+      answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+      cell size: 8x17 device px, from the terminal's cell-size reply
+      scale: 1 device px a CSS px, from TILES_SCALE
+
+S1-100 pre-job check:
+  prompts_now at 03:12:01Z: lib dlg empty; windows Control Center, Menubar, Notification Center, Dock; no dialog
+  still S1-100-start: desktop, Dock Tile Extension Added Ghostty banner (plain notification, no buttons; not clicked)
+  no password, Keychain, Automation, or anyrun-guest-agent-launcher prompt
+
+System prompts seen:
+  doctor: Gatekeeper Open for Ghostty, clicked once
+  App Background Activity python3 banner, Ghostty Notifications banner, Dock Tile Extension Added banner: plain notifications, not clicked
+  S1-100: no system dialog
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  doctor Ghostty: 6883 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  doctor tty: 7123 6883 ttys000 /usr/bin/login ; 7127 7123 ttys000 /bin/sleep
+  S1-100 Ghostty: 7359 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  S1-100 left: 7371 7359 ttys000 /usr/bin/login ; 7372 7371 ttys000 /Users/lume/b34/bin/head/tiles
+  S1-100 harness: 7395 7372 ttys001 .../Python ; 7396 7395 ttys001 /Users/lume/b34/bin/head/tiles
+  S1-100 right after Cmd+D: 7549 7359 ttys002 /usr/bin/login ; 7550 7549 ttys002 -/bin/zsh
+
+Window sizes:
+  S1-100 asked --window-width=100 --window-height=40 at 1798081925.308
+  size.txt: 100 cols, 39 rows (matches 100 +/- 2)
+  live trace: tiles session 18e8ddfc17df3388 on the kitty-placeholders route, 39 rows by 100 columns
+  live window rect after open: 0,30 804x699; given size 804x699
+  after Cmd+D window rect still 0,30 804x699; left pane about 49 columns (trace deleted past 49)
+
+answer.txt card line:
+  Tiles drew "Contacts and orders rose every month" as a bar-line card (id f329c7, 82x23 cells).
+  card 82 cols is wider than left pane 49 cols after Cmd+D
+
+S1-100 env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b34/ws/S1-100/cache
+TILES_TRACE=/Users/lume/b34/ws/S1-100/trace.txt
+TILES_SCALE=1
+
+S1-100 size.txt:
+100
+39
+
+Trace lines holding deleted, drawn in its block, sent settled or rewrapped:
+    100.1 f329c7 drawn in its block at row 3
+    100.1 f329c7 sent settled, 52007 bytes
+  11500.7 f329c7 deleted: rewrapped past 49 columns
+  28730.9 f329c7 drawn in its block at row 16
+  28730.9 f329c7 sent settled, 52007 bytes
+
+Clicks:
+  step 3 left pane: 160 78
+  step 5 right pane: 600 400
+  step 6 remaining pane: 200 400
+  Gatekeeper Open: 699 380
+
+S1-100 step 1: PASS
+  still S1-100-head-1-card
+  whole 82x23 bar-line card on the main screen; no strips
+  card line logged above
+
+S1-100 step 2: PASS
+  still S1-100-head-2-split
+  Cmd+D split; left pane empty rows where the card stood; no strips; no interleaved card rows
+  trace: f329c7 deleted: rewrapped past 49 columns
+  N=49
+
+S1-100 step 3: PASS
+  still S1-100-head-3-prompt
+  click 160 78, typed p; "> prompt" printed
+  no card or part of one in the left pane; text readable
+  trace has no drawn in its block after deleted
+
+S1-100 step 4: FAIL
+  still S1-100-head-4-again
+  typed r; "the block again:" printed
+  one left-part pane-wide card under that line
+  rows above the card are not empty of chart pieces: title fragment "Contacts and orders rose ever" and subtitle fragment "y month" sit above the card
+  strips: title and subtitle fragments above the card in the left pane
+  trace: 28730.9 f329c7 drawn in its block at row 16
+  trace: 28730.9 f329c7 sent settled, 52007 bytes
+  FAIL because strips returned above the card
+
+S1-100 step 5: FAIL
+  still S1-100-head-5-closed
+  click 600 400, Cmd+W; split closed; window about 100 columns again
+  first card's place stays blank
+  step 4 copy visible
+  strips: title line "Contacts and orders rose every month" remains above the card graphic
+  card remains left-clipped after the pane widened
+  FAIL against no strips
+
+S1-100 step 6:
+  typed q; still S1-100-head-6-quit shows the desktop because Ghostty closed when the stand-in exited
+  pid 7359 already gone
+
+guard: nothing dropped
+
+VERDICT: FAIL
+  Steps 1-3 passed: card drawn, split deleted it past 49 columns, prompt left empty rows
+  Steps 4-5 failed: title/subtitle strips above the redrawn card
+  Card 82 cols was wider than left pane 49 cols, so the VOID-by-design width check did not fire
+
+job wall: S1-100 start 2026-12-24T03:12:01Z; S1-100 end 2026-12-24T03:13:02Z
