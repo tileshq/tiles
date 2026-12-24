@@ -1118,3 +1118,63 @@ fn precut_keeps_a_bounded_record_of_moves_of_lines() {
     let _ = p.resize(24, 60);
     assert_eq!(p.now_at(3, p.stamp()), Some(3), "placed since the resize");
 }
+
+/// What the painter does with moves of lines at their edges, each checked
+/// against what ECMA-48 and xterm do with the sequence: a count past the
+/// region's height scrolls every line in it out, and leaves the lines
+/// outside it alone; a line feed below the bottom margin, or a reverse index
+/// above the top one, moves nothing; a sequence with a private marker
+/// (`CSI > 1 T`, xterm's title-mode reset) or an intermediate byte
+/// (`CSI 2 SP T`) is another control function and moves nothing; `CSI 0 S`
+/// scrolls one line, as with no parameter.
+#[test]
+fn precut_follows_moves_of_lines_at_their_edges() {
+    type Case = (&'static [u8], &'static [(u16, Option<i64>)]);
+    let cases: [Case; 7] = [
+        (
+            b"\x1b[6;15r\x1b[70000S",
+            &[
+                (4, Some(4)),
+                (5, Some(GONE)),
+                (14, Some(GONE)),
+                (15, Some(15)),
+            ],
+        ),
+        (
+            b"\x1b[6;15r\x1b[300T",
+            &[
+                (4, Some(4)),
+                (5, Some(GONE)),
+                (14, Some(GONE)),
+                (15, Some(15)),
+            ],
+        ),
+        (
+            b"\x1b[6;15r\x1b[24;1H\n\n",
+            &[(3, Some(3)), (10, Some(10)), (23, Some(23))],
+        ),
+        (
+            b"\x1b[6;15r\x1b[1;1H\x1bM",
+            &[(0, Some(0)), (5, Some(5)), (10, Some(10))],
+        ),
+        (b"\x1b[>1T", &[(0, Some(0)), (10, Some(10)), (23, Some(23))]),
+        (b"\x1b[2 T", &[(0, Some(0)), (10, Some(10)), (23, Some(23))]),
+        (
+            b"\x1b[6;15r\x1b[0S",
+            &[(5, Some(GONE)), (6, Some(5)), (14, Some(13))],
+        ),
+    ];
+    for (bytes, rows) in cases {
+        let mut p = Painter::new(24, 60, Route::KittyPrecut, Fake::default());
+        let stamp = p.stamp();
+        let _ = p.feed(bytes);
+        for &(y, at) in rows {
+            assert_eq!(
+                p.now_at(y, stamp),
+                at,
+                "{:?}: the row at {y}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+    }
+}
