@@ -559,11 +559,73 @@ fn the_paint_writes_only_its_own_sequences() {
 }
 
 #[test]
-fn an_unknown_card_is_left_as_text() {
+fn an_unknown_card_is_not_drawn() {
     let mut p = painter(Route::KittyPlaceholders);
     let chunk = b"[tile:ffffff 01/01] other machine\r\n";
     let paint = added(chunk, &p.feed(chunk));
     assert!(!contains(&paint, b"\x1b_G"));
+}
+
+#[test]
+fn a_whole_block_whose_card_is_refused_is_blanked_and_keeps_its_title() {
+    // A resumed session prints again a block whose card an earlier session
+    // drew, which this session may not draw: its tokens are blanked as a
+    // half-seen block's are, while its title, the text beside its rows and
+    // a card drawn below it stay as they were.
+    let refused =
+        b"[tile:dddddd 01/03] Old chart\r\n[tile:dddddd 02/03] beside\r\n[tile:dddddd 03/03]\r\n";
+    let blank = " ".repeat(20);
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = painter(route);
+        let mut term = vt100::Parser::new(10, 40, 0);
+        term.process(&p.feed(refused));
+        let paint = p.feed(BLOCK);
+        term.process(&paint);
+        let rows = screen_rows(&term);
+        let rows: Vec<&str> = rows.iter().map(|r| r.trim_end()).collect();
+        assert_eq!(
+            rows[..3],
+            [
+                format!("{blank}Old chart").as_str(),
+                &format!("{blank}beside"),
+                ""
+            ],
+            "{route:?}"
+        );
+        assert!(
+            contains(&paint, b"\x1b_G") || contains(&paint, b"\x1bP"),
+            "{route:?}: the other card is drawn"
+        );
+    }
+    // Once the card may be drawn, it is.
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = painter(route);
+        p.pictures.pending = true;
+        let mut term = vt100::Parser::new(10, 40, 0);
+        let paint = p.feed(BLOCK);
+        term.process(&paint);
+        assert!(
+            !contains(&paint, b"\x1b_G") && !contains(&paint, b"\x1bP"),
+            "{route:?}: not drawn"
+        );
+        assert_eq!(tokens_shown(&term), Vec::<usize>::new(), "{route:?}");
+        assert_eq!(
+            screen_rows(&term)[0].trim_end(),
+            format!("{blank}Signups dipped"),
+            "{route:?}"
+        );
+        p.pictures.pending = false;
+        p.pictures.fresh = vec!["a1b2c3".into()];
+        let mut paint = p.tick(Duration::from_millis(50));
+        p.settle_cuts();
+        paint.extend(p.tick(Duration::from_millis(100)));
+        paint.extend(p.feed(b"\x1b[?25h"));
+        term.process(&paint);
+        assert!(
+            contains(&paint, b"\x1b_G") || contains(&paint, b"\x1bP"),
+            "{route:?}: drawn once it may be"
+        );
+    }
 }
 
 #[test]

@@ -323,7 +323,7 @@ impl CachePictures {
     /// Whether geometry `meta` names this session. The wrapper draws only
     /// such cards: a block naming any other, from an earlier session in
     /// scrollback, another `tiles run`, a file the harness shows or a model
-    /// reply, stays text.
+    /// reply, is not drawn.
     fn names_session(&self, meta: &serde_json::Value) -> bool {
         meta.get("session")
             .and_then(serde_json::Value::as_str)
@@ -494,7 +494,7 @@ impl Pictures for CachePictures {
                 frame_ms: small("frame_ms").min(1000),
             })
         })();
-        // A card the block names but this machine never made stays text;
+        // A card the block names but this machine never made is not drawn;
         // look again later in case it is still being written.
         if info.is_some() {
             self.loaded.insert(id.to_string(), info.clone());

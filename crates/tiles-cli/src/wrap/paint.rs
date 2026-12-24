@@ -2858,12 +2858,15 @@ impl<P: Pictures> Painter<P> {
             best.extend(growing);
         }
         self.above_last_row(&mut best, rows.min(self.reach().saturating_add(1)));
+        // A block whose card this session may not draw (another session's,
+        // or one this machine has not made) is blanked like a half-seen
+        // one: its markers go and its title stays as the harness wrote it.
+        best.retain(|id, _| self.pictures.card(id).is_some());
         self.give_back_left(&mut out, &best);
         self.give_back_placed(&mut out, &best);
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
-        let mut ids: Vec<&String> = best.keys().collect();
+        let mut ids: Vec<String> = best.keys().cloned().collect();
         ids.sort();
-        let ids: Vec<String> = ids.into_iter().cloned().collect();
         for id in &ids {
             let copy = best[id];
             if let Some(card) = self.pictures.card(id) {
