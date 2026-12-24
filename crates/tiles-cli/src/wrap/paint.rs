@@ -124,13 +124,16 @@
 //!   rewrap the main screen's rows, on screen and in the scrollback, and
 //!   the model, which keeps them where they stood, forgets every card's
 //!   rows there, so a card is drawn again only where the harness writes
-//!   its block again. When it narrows past a card drawn there, as when a
-//!   split opens beside it, the card's rows each go on under themselves,
-//!   and the painter deletes its picture, so the strips stand empty, and
-//!   the card's place stays blank, after a widening back too, as when the
-//!   split closes, until the harness writes its block again, which sends
-//!   it again, settled, under a new image id. The alternate screen keeps
-//!   its cards;
+//!   its block again; but a card whose picture is still to come keeps its
+//!   rows when each fits the new width, text included, so it is drawn
+//!   from them, and only one with a row past that width waits for the
+//!   harness to write its block again. When it narrows past a card drawn
+//!   there, as when a split opens beside it, the card's rows each go on
+//!   under themselves, and the painter deletes its picture, so the strips
+//!   stand empty, and the card's place stays blank, after a widening back
+//!   too, as when the split closes, until the harness writes its block
+//!   again, which sends it again, settled, under a new image id. The
+//!   alternate screen keeps its cards;
 //! - while the harness holds a synchronized update, the paint waits for the
 //!   update's end and goes in just before it, so it never reads a frame the
 //!   harness has half drawn; otherwise it is wrapped in synchronized output;
@@ -685,8 +688,11 @@ pub struct Painter<P: Pictures> {
     /// Placeholders: the terminal changed width, so Ghostty and kitty
     /// rewrapped the main screen's rows, which the model keeps where they
     /// stood. It forgets every card's rows there at its next ground point
-    /// on it ([`Painter::forget_screen`]).
-    rewrapped: bool,
+    /// on it ([`Painter::forget_screen`]), but those of the cards held
+    /// here: not drawn yet, and every row of theirs, text included, fit
+    /// each width since, so the terminal left them where they stood and a
+    /// picture that comes after is drawn from them ([`Painter::unwrapped`]).
+    rewrapped: Option<HashSet<String>>,
     painted: HashMap<u16, u64>,
     /// The cells the last paint blanked: row, first column, length.
     blanked: Vec<(u16, u16, u16)>,
@@ -1140,7 +1146,7 @@ impl<P: Pictures> Painter<P> {
             placed: HashMap::new(),
             uploaded: HashSet::new(),
             wide: HashMap::new(),
-            rewrapped: false,
+            rewrapped: None,
             cards: kitty::CardImages::default(),
             painted: HashMap::new(),
             blanked: Vec::new(),
@@ -1484,7 +1490,9 @@ impl<P: Pictures> Painter<P> {
     /// Placeholders: a change of width, which Ghostty and kitty rewrap the
     /// main screen at, makes the model forget every card's rows there, so a
     /// card is drawn again only where the harness writes its block again
-    /// ([`Painter::forget_screen`]); a narrowing past a card drawn there
+    /// ([`Painter::forget_screen`]), but those of a card whose picture is
+    /// still to come and whose rows all fit the new width
+    /// ([`Painter::unwrapped`]); a narrowing past a card drawn there
     /// also deletes its picture, with the other deletes ([`Painter::rewrap`]).
     ///
     /// Sixel: a resize of the main screen starts [`Painter::drift`], or
@@ -1502,7 +1510,13 @@ impl<P: Pictures> Painter<P> {
             let sixel = self.route == Route::Sixel && main;
             let shorter = rows < screen.size().0;
             let lost = shorter && !main;
-            self.rewrapped |= self.route == Route::KittyPlaceholders && cols != screen.size().1;
+            if self.route == Route::KittyPlaceholders && cols != screen.size().1 {
+                let mut kept = self.unwrapped(cols);
+                if let Some(was) = self.rewrapped.take() {
+                    kept.retain(|id| was.contains(id));
+                }
+                self.rewrapped = Some(kept);
+            }
             if sixel {
                 self.push_lost_rows(rows);
             } else if shorter
@@ -2121,11 +2135,11 @@ impl<P: Pictures> Painter<P> {
     /// which keeps its rows.
     ///
     /// Placeholders: on the main screen, after a change of width
-    /// ([`Painter::rewrapped`]), it erases every row holding a token or a
-    /// half-typed one, so a card is drawn again only where the harness
-    /// writes its block again, and no token is blanked where the terminal
-    /// no longer has it. They wait while the harness is on the alternate
-    /// screen.
+    /// ([`Painter::rewrapped`]), it erases every row holding a half-typed
+    /// token or a token of a card not kept there, so a card is drawn again
+    /// only where the harness writes its block again, and no token is
+    /// blanked where the terminal no longer has it. They wait while the
+    /// harness is on the alternate screen.
     fn forget_screen(&mut self) {
         if !self.reader.ground() {
             return;
@@ -2139,13 +2153,14 @@ impl<P: Pictures> Painter<P> {
             (0..rows).filter(|y| !self.written.contains(y)).collect()
         } else {
             self.forget = false;
-            if !std::mem::take(&mut self.rewrapped) {
+            let Some(kept) = self.rewrapped.take() else {
                 return;
-            }
+            };
             (0..rows)
                 .filter(|&y| {
                     let row = Self::row_cells(screen, y, cols);
-                    !block::find(&row).is_empty() || block::partial(&row).is_some()
+                    block::partial(&row).is_some()
+                        || block::find(&row).iter().any(|t| !kept.contains(&t.id))
                 })
                 .collect()
         };
@@ -2316,6 +2331,36 @@ impl<P: Pictures> Painter<P> {
         out.extend_from_slice(b"\x1b[0m");
         out.extend_from_slice(&row);
         true
+    }
+
+    /// Placeholders, at a change of width to `cols`: the cards on the main
+    /// screen no copy of which is drawn there yet, as one whose picture is
+    /// still to come, whose every row,
+    /// the harness's text on it included, fits `cols` columns, so the
+    /// terminal rewraps none of them. Ghostty and kitty still move them
+    /// down under a row above that they rewrap. None while the harness is
+    /// on the alternate screen, whose model hides the main screen's rows.
+    fn unwrapped(&self, cols: u16) -> HashSet<String> {
+        let screen = self.parser.screen();
+        if screen.alternate_screen() {
+            return HashSet::new();
+        }
+        let (rows, width) = screen.size();
+        let mut fits = HashSet::new();
+        let mut cut = HashSet::new();
+        for y in 0..rows {
+            let row = Self::row_cells(screen, y, width);
+            let reach = row.iter().rposition(|c| *c != ' ').map_or(0, |x| x + 1);
+            for token in block::find(&row) {
+                if reach > usize::from(cols) {
+                    cut.insert(token.id);
+                } else {
+                    fits.insert(token.id);
+                }
+            }
+        }
+        fits.retain(|id| !cut.contains(id) && !self.wide.values().any(|(drawn, _)| drawn == id));
+        fits
     }
 
     fn forget_placements(&mut self) -> Vec<u8> {
