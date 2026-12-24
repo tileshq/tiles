@@ -301,6 +301,9 @@ struct Entrance {
     /// The frame kitty shows, from 1.
     shown: u32,
     state: Play,
+    /// When it was queued, from which it waits for its card to show
+    /// [`AHEAD_WAIT`] at most.
+    queued: Duration,
 }
 
 impl Entrance {
@@ -411,6 +414,10 @@ pub(super) const TICK: Duration = Duration::from_millis(50);
 /// interrupted, or a stream the network dropped, leaves a block that never
 /// grows again under the harness's next lines.
 const STALL: Duration = Duration::from_millis(1500);
+/// Longest an entrance sent ahead waits for its card to show before it is
+/// dropped, as kitty keeps the data of every image deleted meanwhile
+/// ([`Painter::delete_image`]).
+const AHEAD_WAIT: Duration = Duration::from_secs(10);
 
 /// When an entrance first shown at `now` began, so that its first frame on
 /// screen is its second, the first visible one: the frame at 0 ms is the
@@ -502,6 +509,9 @@ struct Reel {
     frame_ms: u32,
     /// When the card first showed, which the frame on screen is timed from.
     since: Option<Duration>,
+    /// When its frames were queued, from which they wait for the card to
+    /// show [`AHEAD_WAIT`] at most.
+    queued: Duration,
     /// Since when the frame on screen has waited for its cut
     /// ([`Painter::hold_reel`]): the entrance's clock stands meanwhile.
     held: Option<Duration>,
@@ -517,6 +527,14 @@ impl Reel {
             .filter(|i| (1..=self.images.len()).contains(i))
             .and_then(|i| u16::try_from(i).ok())
             .map(|f| f.max(self.reached))
+    }
+
+    /// Whether a frame of it sent ahead is in the terminal, never placed.
+    fn waits(&self) -> bool {
+        self.images[..self.sent.min(self.images.len())]
+            .iter()
+            .zip(&self.used)
+            .any(|(frame, used)| !used && !frame.is_empty())
     }
 
     /// Whether the entrance is over at `now`: never while a frame waits
@@ -1444,6 +1462,7 @@ impl<P: Pictures> Painter<P> {
             }
             // Owed deletes before anything that may place a card again.
             out.append(&mut self.pending);
+            self.expire_ahead(&mut out);
             self.free_unfreed(&mut out, false);
             if self.precut || due {
                 self.tick_precut(&mut out);
@@ -2601,13 +2620,7 @@ impl<P: Pictures> Painter<P> {
     /// placement yet: a pre-cut entrance frame never placed, or an entrance
     /// image not shown yet.
     fn sent_ahead(&self) -> bool {
-        let frames = self.reels.values().any(|r| {
-            r.images[..r.sent.min(r.images.len())]
-                .iter()
-                .zip(&r.used)
-                .any(|(frame, used)| !used && !frame.is_empty())
-        });
-        frames
+        self.reels.values().any(Reel::waits)
             || !self.sending.is_empty()
             || self.entrances.values().any(|e| e.state == Play::Ready)
     }
@@ -2617,7 +2630,9 @@ impl<P: Pictures> Painter<P> {
     /// 0.32.2 frees at such a delete every image that has no placement, so
     /// the entrance's frames sent ahead went and the block stood empty
     /// from the next frame's turn. Then the data is kept (`d=i`) until the
-    /// first tick nothing waits ([`Painter::free_unfreed`]).
+    /// first tick nothing waits ([`Painter::free_unfreed`]), which an
+    /// entrance whose card has not shown in [`AHEAD_WAIT`] no longer does
+    /// ([`Painter::expire_ahead`]).
     fn delete_image(&mut self, out: &mut Vec<u8>, image: u32) {
         if self.sent_ahead() {
             out.extend_from_slice(&kitty::unplace(image));
@@ -2625,6 +2640,36 @@ impl<P: Pictures> Painter<P> {
         } else {
             out.extend_from_slice(&kitty::delete(image));
             self.unfreed.remove(&image);
+        }
+    }
+
+    /// Drops each entrance sent ahead whose card has not shown in
+    /// [`AHEAD_WAIT`], as one shown before its entrance is in the terminal
+    /// is: the card shows settled once its block is typed.
+    fn expire_ahead(&mut self, out: &mut Vec<u8>) {
+        let now = self.now;
+        let late = |queued: Duration| now.saturating_sub(queued) >= AHEAD_WAIT;
+        let mut reels: Vec<String> = self
+            .reels
+            .iter()
+            .filter(|(_, r)| r.since.is_none() && r.waits() && late(r.queued))
+            .map(|(id, _)| id.clone())
+            .collect();
+        reels.sort();
+        let why = format!("not shown in {} s", AHEAD_WAIT.as_secs());
+        for id in reels {
+            self.drop_reel(out, &id, &why);
+        }
+        let mut entrances: Vec<String> = self
+            .sending
+            .iter()
+            .chain(&self.entrances)
+            .filter(|(_, e)| e.state == Play::Ready && late(e.queued))
+            .map(|(id, _)| id.clone())
+            .collect();
+        entrances.sort();
+        for id in entrances {
+            self.settle(out, &id);
         }
     }
 
@@ -3732,6 +3777,7 @@ impl<P: Pictures> Painter<P> {
                 frame_ms: u32::from(card.frame_ms.max(1)),
                 shown: 1,
                 state: Play::Ready,
+                queued: self.now,
             },
         );
     }
@@ -4457,6 +4503,7 @@ impl<P: Pictures> Painter<P> {
                 reached: 0,
                 frame_ms: u32::from(card.frame_ms.max(1)),
                 since: None,
+                queued: self.now,
                 held: None,
             },
         );
