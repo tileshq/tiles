@@ -408,6 +408,103 @@ fn rex_blanks_a_block_drawn_again_unchanged_after_a_resize() {
     done(&lab);
 }
 
+/// A split opens below an inline harness on a full screen's last row, then
+/// closes. `tiles run` tells its painter which terminal it is in: Ghostty,
+/// with nothing between, pulls rows back from its scrollback as the screen
+/// grows with the cursor on its last row, so the painter pulls back the
+/// rows the split pushed off its top; kitty takes blank rows at the foot,
+/// so the painter pulls nothing.
+#[test]
+fn a_split_closed_in_ghostty_pulls_back_the_rows_it_pushed_and_in_kitty_does_not() {
+    for (terminal, pulls) in [("ghostty", true), ("kitty", false)] {
+        let lab = lab(&format!("pull-{terminal}"));
+        let go = lab.dir.join("go");
+        let trace = lab.dir.join("trace");
+        std::fs::write(
+            lab.bin.join("codex"),
+            fake_harness("\"$TILES_SESSION\"")
+                .replace(
+                    "cat \"$TILES_TEST_BLOCK\"\n",
+                    "seq 1 60\ncat \"$TILES_TEST_BLOCK\"\n",
+                )
+                .replace(
+                    "sleep 1\n",
+                    "i=0\nwhile [ ! -e \"$TILES_TEST_GO\" ] && [ $i -lt 400 ]; do \
+                     sleep 0.05; i=$((i+1)); done\nprintf '\\033[?25h'\nsleep 0.5\n",
+                ),
+        )
+        .unwrap();
+        let (pty, pts) = pty_process::blocking::open().unwrap();
+        pty.resize(pty_process::Size::new(40, 120)).unwrap();
+        let path = format!(
+            "{}:{}",
+            lab.bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut child = pty_process::blocking::Command::new(TILES)
+            .args(["run", "--terminal", terminal, "codex"])
+            .env("TILES_DISPLAYS", "off")
+            .env("PATH", path)
+            .env("TILES_CACHE_DIR", &lab.cache)
+            .env("TILES_CELL_PX", "16x32")
+            .env("TILES_TEST_BLOCK", &lab.block)
+            .env("TILES_TEST_CARD", &lab.card)
+            .env("TILES_TEST_GO", &go)
+            .env("TILES_TRACE", &trace)
+            .env("TERM", "xterm-256color")
+            .env_remove("TERM_PROGRAM")
+            .env_remove("TILES_THEME")
+            .env_remove("TMUX")
+            .env_remove("STY")
+            .env_remove("HERDR_PANE_ID")
+            .env_remove("HERDR_SESSION")
+            .spawn(pts)
+            .unwrap();
+        let reader = std::os::fd::AsFd::as_fd(&pty).try_clone_to_owned().unwrap();
+        std::thread::spawn(move || {
+            let mut from = std::fs::File::from(reader);
+            let mut buf = vec![0u8; 65536];
+            while let Ok(n) = from.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+            }
+        });
+        let text = || std::fs::read_to_string(&trace).unwrap_or_default();
+        // Waits until `seen` holds, or 20 s.
+        let wait = |seen: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !seen() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            seen()
+        };
+        let drawn = wait(&|| text().contains("drawn in its block"));
+        assert!(drawn, "{terminal}: the card is drawn\n{}", text());
+        pty.resize(pty_process::Size::new(34, 120)).unwrap();
+        let pushed = wait(&|| text().contains("6 rows pushed off the top before the resize"));
+        assert!(pushed, "{terminal}: the split pushed 6 rows\n{}", text());
+        pty.resize(pty_process::Size::new(40, 120)).unwrap();
+        // The size file is written as the grow is taken: the harness's next
+        // bytes come after it.
+        let size = || {
+            std::fs::read_dir(&lab.cache)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("cols-"))
+                .any(|e| std::fs::read_to_string(e.path()).is_ok_and(|s| s.ends_with(" 40")))
+        };
+        assert!(wait(&size), "{terminal}: the grow is taken\n{}", text());
+        std::fs::write(&go, "").unwrap();
+        let _ = child.wait();
+        let text = text();
+        let pulled = text.contains("6 rows pulled back to the top after the resize");
+        assert_eq!(pulled, pulls, "{terminal}: rows pulled back\n{text}");
+        done(&lab);
+    }
+}
+
 /// The security review's F9: a block naming a card made for no session or
 /// for another `tiles run` (an earlier session in scrollback, a second tab,
 /// a file the harness shows) stays text on every route, even when the card

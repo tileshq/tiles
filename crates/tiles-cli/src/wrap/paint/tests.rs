@@ -6054,8 +6054,12 @@ fn a_split_closed_below_an_inline_harness_keeps_one_card_on_its_block() {
     // its foot instead, and so does the model of a painter not told the
     // terminal pulls rows back. With the cursor above the last row (the
     // shrink dropped only blank rows) both terminals take blank rows at the
-    // foot. Checked after the grow, after the next tick, and after the
-    // owed paint at the harness's next write.
+    // foot. So does Ghostty when the harness writes a footer under its
+    // prompt and puts its cursor back up a row, as a composer above a
+    // status line does: the shrink pushed rows, but the cursor no longer
+    // stands on the last row, and Ghostty pulls only from there
+    // (`PageList.resizeWithoutReflow`). Checked after the grow, after the
+    // next tick, and after the owed paint at the harness's next write.
     let (rows, cols, split) = (20u16, 40u16, 14u16);
     let mut faults = Vec::new();
     for (pos, shell_lines, after_lines, tail, between) in [
@@ -6066,6 +6070,7 @@ fn a_split_closed_below_an_inline_harness_keeps_one_card_on_its_block() {
         ("last", 30, 3, "> ", ""),
         ("last", 30, 6, "> ", ""),
         ("last", 30, 6, "> ", "\r\nmore\r\n> "),
+        ("last", 30, 6, "> ", "\r\nstatus\x1b[1A\x1b[3G"),
         ("last", 30, 6, "> ", "\x1b[?1049h\x1b[2J\x1b[?1049l"),
         ("last", 30, 6, "> ", "\x1b[?1049h\x1b[3S\x1b[?1049l"),
         (
@@ -6234,12 +6239,14 @@ fn rows_whose_scroll_is_not_known_are_not_pulled_back() {
 #[test]
 fn rows_scrolled_on_the_alternate_screen_leave_the_pushed_rows_to_pull_back() {
     // The alternate screen has no scrollback of its own: text that wraps on
-    // its last row, `CSI S` and `CSI 2 J` there leave the main screen's
-    // scrollback as it was, so the rows the shrink pushed come back.
+    // its last row, `CSI S`, `CSI 2 J` and line feeds at its foot there
+    // leave the main screen's scrollback as it was, so the rows the shrink
+    // pushed come back, not the alternate screen's.
     for (n, alt) in [
         b"\x1b[7;1Hxxxxxxxxxxxxxxxxxxxxxyz".as_slice(),
         b"\x1b[2S".as_slice(),
         b"\x1b[2J".as_slice(),
+        b"\x1b[7;1Halt a\nalt b\n".as_slice(),
     ]
     .into_iter()
     .enumerate()
@@ -6268,6 +6275,40 @@ fn rows_scrolled_on_the_alternate_screen_leave_the_pushed_rows_to_pull_back() {
             assert_eq!(row.trim_end(), format!("line {y}"), "{n}: {shown:?}");
         }
     }
+}
+
+#[test]
+fn a_grow_inside_a_sequence_of_the_harnesss_leaves_the_sequence_whole() {
+    // The split closes while the harness's read ends inside a colour: the
+    // rows pulled back go to the model's screen beside its parser, so the
+    // colour ends as the harness sent it and colours the letter after it,
+    // never shows as text.
+    let mut p = Painter::new(10, 20, Route::KittyPlaceholders, Fake::default())
+        .with_pull(true)
+        .with_trace();
+    let _ = p.feed(
+        &(0..10)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\r\n")
+            .into_bytes(),
+    );
+    let _ = p.resize(7, 20);
+    let _ = p.feed(b"\x1b[38;2;10;20");
+    let _ = p.take_trace();
+    let _ = p.resize(10, 20);
+    let trace = p.take_trace();
+    assert!(
+        trace.iter().any(|l| l.contains("3 rows pulled back")),
+        "{trace:?}"
+    );
+    let _ = p.feed(b";30mX");
+    let shown = screen_rows(&p.parser);
+    assert!(shown.iter().all(|r| !r.contains("30m")), "{shown:?}");
+    let (y, x) = p.parser.screen().cursor_position();
+    let letter = p.parser.screen().cell(y, x - 1).unwrap();
+    assert_eq!(letter.contents(), "X", "{shown:?}");
+    assert_eq!(letter.fgcolor(), vt100::Color::Rgb(10, 20, 30), "{shown:?}");
 }
 
 #[test]
