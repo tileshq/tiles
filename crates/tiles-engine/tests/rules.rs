@@ -16762,11 +16762,8 @@ fn m25_a_flow_refuses_rows_it_cannot_draw_in_two_to_four_stages() {
     );
 }
 
-/// Whether a ribbon, drawn as its path ops trace it, crosses `r`: its top
-/// edge eases from (x0, y0) to (x1, y1) along a cubic with both handles
-/// at the middle x, and it is `h` thick all the way.
-#[allow(clippy::many_single_char_names)] // A curve's own terms: x, y, t and u.
 /// Whether `r` lies wholly within the ribbon, checked along its columns.
+#[allow(clippy::many_single_char_names)] // A curve's own terms: x, y, t and u.
 fn ribbon_holds(ribbon: &Ribbon<'_>, r: &skia_safe::Rect) -> bool {
     let ((x0, y0), (x1, y1), h, _) = *ribbon;
     let xm = f32::midpoint(x0, x1);
@@ -16782,6 +16779,10 @@ fn ribbon_holds(ribbon: &Ribbon<'_>, r: &skia_safe::Rect) -> bool {
         })
 }
 
+/// Whether a ribbon, drawn as its path ops trace it, crosses `r`: its top
+/// edge eases from (x0, y0) to (x1, y1) along a cubic with both handles
+/// at the middle x, and it is `h` thick all the way.
+#[allow(clippy::many_single_char_names)] // A curve's own terms: x, y, t and u.
 fn ribbon_crosses(ribbon: &Ribbon<'_>, r: &skia_safe::Rect) -> bool {
     let ((x0, y0), (x1, y1), h, _) = *ribbon;
     let xm = f32::midpoint(x0, x1);
@@ -17212,8 +17213,13 @@ fn m25_a_focused_flow_is_painted_under_every_label_it_meets() {
                     "M25: {:?} reads {on:.2}:1 on the focused flow at {width} px in {theme:?}",
                     i.text()
                 );
-                let beside_card =
-                    !matches!(i.shape, Shape::Text { anchor: Anchor::Middle, .. });
+                let beside_card = !matches!(
+                    i.shape,
+                    Shape::Text {
+                        anchor: Anchor::Middle,
+                        ..
+                    }
+                );
                 if beside_card && !ribbon_holds(r, &b) {
                     let off = i.color.contrast(card);
                     assert!(

@@ -829,7 +829,11 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         let held = focused.iter().any(|b| b.holds(r));
         let reads = |text: Rgba| {
             let on = text.contrast(lit);
-            if held { on } else { on.min(text.contrast(under)) }
+            if held {
+                on
+            } else {
+                on.min(text.contrast(under))
+            }
         };
         if reads(card_col) >= reads(ink_col) {
             (Emphasis::Card, card_col)
