@@ -336,7 +336,9 @@ impl Still {
     /// The hold's block has `typed` rows in view at `now`. Fewer than it had
     /// for `SCROLLED`: the person wheels the agent's own view; a frame
     /// caught half drawn is not that. Fewer from at most `FOLLOWS` after
-    /// the person's `wheel` went to the agent: that wheel, at once. Once
+    /// the person's `wheel` went to the agent: that wheel, at once. A hold
+    /// begun that soon after it is the wheel's too: the wheel brought the
+    /// block into view, and the snapshot is of the view before it. Once
     /// wheeled, more rows in view need not be its end, as the block may
     /// grow under the view: it stays wheeled for the rest of the hold.
     fn wheel(&mut self, typed: u16, now: Duration, wheel: Option<Duration>) -> Wheel {
@@ -345,7 +347,7 @@ impl Still {
         let follows = |t: Duration| wheel.is_some_and(|w| w <= t && t <= w + FOLLOWS);
         let wait = |t: Duration| if follows(t) { t } else { t + SCROLLED };
         let due = self.fewer.filter(|_| !self.resized).map(wait);
-        let scrolled = self.wheeled || due.is_some_and(|t| now >= t);
+        let scrolled = self.wheeled || follows(self.began) || due.is_some_and(|t| now >= t);
         Wheel {
             due,
             scrolled,

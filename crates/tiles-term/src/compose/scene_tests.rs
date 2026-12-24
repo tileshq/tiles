@@ -3165,6 +3165,28 @@ fn a_wheel_the_agent_hears_shows_its_moved_view_at_once() {
     }
 }
 
+/// The person's wheel takes the agent's view up from a held block to where
+/// only the fence that opens it shows: a hold begun there is the wheel's,
+/// and shows the agent's view as it has it, not that view a row lower under
+/// the snapshot's top row.
+#[test]
+fn a_wheel_up_to_a_blocks_fence_shows_the_agents_view() {
+    let mut lab = Lab::new(40, 60);
+    lab.cursor = (INPUT, true);
+    let (_, held) = half(&mut lab, OPENCODE, 5 + 3 * 12);
+    assert!(held.held);
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    let t = lab.now + 45 * MS;
+    lab.scene.wheel(t);
+    let up = screen(OPENCODE, &talk, 60);
+    let s = lab.at(t, &up);
+    assert!(s.held);
+    let own: Vec<String> = up.iter().map(|l| l.trim_end().to_owned()).collect();
+    assert_eq!(s.text, own);
+    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
+}
+
 /// Rows that go long after the person's wheel, or before it, are not its:
 /// a frame caught half drawn waits `SCROLLED` as with no wheel.
 #[test]
