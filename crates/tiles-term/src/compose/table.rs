@@ -769,7 +769,7 @@ impl Router {
                     "newline mode"
                 })
             }
-            (b'?', 0, b'h' | b'l') => self.modes(&p, end),
+            (b'?', 0, b'h' | b'l') => self.modes(&p, end, host),
             (b'?', b'$', b'p') => {
                 let now = host.now();
                 Decision::answer(self.mode_report(first, &now))
@@ -899,7 +899,7 @@ impl Router {
         Decision::draw(format!("\x1b[{}m", out.join(";")))
     }
 
-    fn modes(&mut self, p: &[Vec<u16>], end: u8) -> Decision {
+    fn modes(&mut self, p: &[Vec<u16>], end: u8, host: &mut dyn Host) -> Decision {
         let on = end == b'h';
         let set = char::from(end);
         let mut d = Decision::default();
@@ -907,7 +907,14 @@ impl Router {
             match n {
                 2026 => d.update = Some(on),
                 6 | 25 | 47 | 1049 => d.draw.extend(format!("\x1b[?{n}{set}").bytes()),
-                1047 => d.draw.extend(format!("\x1b[?47{set}").bytes()),
+                1047 => {
+                    // What came before it in the sequence is drawn first, so
+                    // the screen it leaves is the one it reads.
+                    if !d.draw.is_empty() {
+                        host.draw(&std::mem::take(&mut d.draw));
+                    }
+                    d.draw = switched(on, host.now());
+                }
                 1048 => {
                     let saved = if on { self.save() } else { self.restore() };
                     d.draw.extend(saved.draw);
@@ -1176,6 +1183,26 @@ fn columns(host: &mut dyn Host) -> (usize, usize) {
     let cols = usize::from(now.size.1.max(1));
     let at = usize::from(now.cursor.1);
     (cols, if at + 1 >= cols { cols } else { at })
+}
+
+/// `CSI ? 1047 h` or `l` for the memory terminal, from the screen as it
+/// stands. As xterm has it, the cursor stays where it is across the switch,
+/// and the alternate screen is cleared on the way out. The memory terminal
+/// keeps a cursor for each screen, so the one switched to is put where the
+/// other stood. A switch to the screen already shown is nothing.
+fn switched(on: bool, now: Now) -> Vec<u8> {
+    if on == now.alternate {
+        return Vec::new();
+    }
+    let (y, x) = now.cursor;
+    let clear = if on { "" } else { "\x1b[2J" };
+    let set = if on { 'h' } else { 'l' };
+    // A known limit: the memory terminal reads this move under the origin
+    // mode and scroll region of the screen switched to, so if that screen has
+    // `CSI ? 6 h` on, the cursor lands in the wrong row, where xterm keeps it.
+    // Neither `Now` nor the router knows each screen's origin mode and scroll
+    // top, so it is left so.
+    format!("{clear}\x1b[?47{set}\x1b[{};{}H", y + 1, x + 1).into_bytes()
 }
 
 /// The cells `c` takes on the memory terminal, asked of a small one of its
