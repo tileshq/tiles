@@ -1,6 +1,6 @@
 # ADR-101: One required check, Linux alone while the repository is private, and a checked pull request text
 
-- Status: Accepted; amends [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)'s required checks and its macOS and daily runs, and [ADR-040](ADR-040-licence-cla-and-trademark-files.md)'s contribution rules; its required check is amended by [ADR-180](ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md), which also reads each job of the run attempt, every matrix leg on its own, since a matrix's `needs` result can read success with a leg cancelled
+- Status: Accepted; amends [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)'s required checks and its macOS and daily runs, and [ADR-040](ADR-040-licence-cla-and-trademark-files.md)'s contribution rules; its required check is amended by [ADR-180](ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md), which also reads each job of the run attempt, every matrix leg on its own, since a matrix's `needs` result can read success with a leg cancelled, and by [ADR-191](ADR-191-a-draft-pull-request-runs-linux-alone-and-a-ready-one-needs-macos.md), under which a pull request that is not a draft cannot pass without macOS, so a private phase fails it
 - Date: 2026-12-01
 - Decision: `checks passed` is the one required check; macOS, scheduled and release jobs run only while the repository variable `PUBLIC` is `true`; CI checks each pull request's title and description; the guides for people live in `docs/` and `verify/cli/`
 

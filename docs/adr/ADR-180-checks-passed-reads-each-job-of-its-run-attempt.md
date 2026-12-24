@@ -1,6 +1,6 @@
 # ADR-180: `checks passed` reads each job of its run attempt, every matrix leg on its own
 
-- Status: Accepted; amends [ADR-101](ADR-101-one-required-check-and-a-private-phase.md)'s one required check
+- Status: Accepted; amends [ADR-101](ADR-101-one-required-check-and-a-private-phase.md)'s one required check; amended by [ADR-191](ADR-191-a-draft-pull-request-runs-linux-alone-and-a-ready-one-needs-macos.md), which also fails a pull request that is not a draft, and the merge queue, when the macOS job did not run
 - Date: 2026-12-23
 - Decision: Besides its `needs` results, `checks passed` reads every job of its own run attempt from the GitHub API and fails unless each, matrix legs one by one, finished with `success` or `skipped`; it leaves out only itself and the advisory jobs it lists, and fails when it cannot read the list
 

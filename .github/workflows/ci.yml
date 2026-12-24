@@ -5,6 +5,11 @@
 #
 # The macOS jobs and the daily run wait for the repository variable PUBLIC to be
 # "true" (ADR-101), since a private repository pays for its runner minutes.
+#
+# A draft pull request runs every job but lint and test (macOS); marking it
+# ready starts a run with every job, and `checks passed` fails on a pull
+# request that is not a draft, or in the merge queue, unless that job ran and
+# passed (ADR-191).
 name: CI
 
 on:
@@ -13,7 +18,9 @@ on:
     # request's full suite (ADR-064). Any other label runs the whole workflow
     # again, as a push would: a run that skipped its jobs would publish
     # skipped checks over the ones it replaced and hide a failure.
-    types: [opened, synchronize, reopened, labeled]
+    # ready_for_review starts the run with macOS that a draft's runs left out
+    # (ADR-191).
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
   push:
     branches: [main]
   # Once a day every job runs on main and saves its cache, the only caches a
@@ -27,7 +34,10 @@ permissions:
   contents: read
 
 # A newer push to the same branch or pull request cancels the older run. The
-# event name keeps the daily run on main apart from pushes to main.
+# event name keeps the daily run on main apart from pushes to main. A draft's
+# run holds no macOS job, so a push that supersedes it cancels Linux jobs
+# alone; marking the draft ready cancels its run and starts the full one
+# (ADR-191).
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
@@ -74,8 +84,9 @@ jobs:
   # alone skips the build, fuzz, tear, formal and frame-model jobs, a change
   # to docs text and add-ons alone skips fuzz, tear, formal and frame-model,
   # and an outside pull request without the full-ci label runs only policy
-  # and secrets. Only an output of `true` skips a job, so a crash, which
-  # leaves no output, runs everything.
+  # and secrets. A draft pull request skips lint and test (macOS) until it is
+  # marked ready (ADR-191). Only an output of `true` skips a job, so a crash,
+  # which leaves no output, runs everything.
   plan:
     name: plan
     if: github.event_name != 'schedule' || vars.PUBLIC == 'true'
@@ -85,6 +96,7 @@ jobs:
       outside: ${{ steps.decide.outputs.outside }}
       skip-build: ${{ steps.decide.outputs.skip-build }}
       skip-deep: ${{ steps.decide.outputs.skip-deep }}
+      skip-macos: ${{ steps.decide.outputs.skip-macos }}
     steps:
       # Two commits: a pull request's merge commit and main, its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,6 +109,8 @@ jobs:
         timeout-minutes: 3
         env:
           EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          DRAFT: ${{ github.event.pull_request.draft }}
           REPO: ${{ github.repository }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
@@ -194,11 +208,12 @@ jobs:
   # runner, not two (ADR-188): clippy twice, the tests twice, the Keychain
   # refusals and the installer tests. rustfmt reads the same files on every
   # system, so it runs on Linux alone. It restores main's macOS `test` cache,
-  # the larger build of the two.
+  # the larger build of the two. A draft pull request skips it until it is
+  # marked ready, and `checks passed` lets it skip there alone (ADR-191).
   rust-macos:
     name: lint and test (macOS)
     needs: [main-gate, plan]
-    if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-build != 'true' }}
+    if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-build != 'true' && needs.plan.outputs.skip-macos != 'true' }}
     runs-on: macos-15
     # The tests alone took about 30 minutes warm, and 25 cold, in the job
     # this one replaces; clippy adds a few.
@@ -735,7 +750,11 @@ jobs:
   # A skipped job passes, so it reads the pull request itself rather than the
   # plan job's output: a plan that fails cannot open it. A matrix job's
   # needs result can read success with a leg cancelled, so it also reads each
-  # job of this run attempt, legs one by one, from the API (ADR-180).
+  # job of this run attempt, legs one by one, from the API (ADR-180). On a pull
+  # request that is not a draft, and in the merge queue, it fails unless
+  # lint and test (macOS) ran and passed, whatever skipped it, but for the
+  # plan's skip of every build job for docs text alone; it reads the draft
+  # state from the event, and one it cannot read needs macOS (ADR-191).
   checks-passed:
     name: checks passed
     needs: [plan, pull-request-text, rust-lint, rust-test, rust-macos, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
@@ -776,6 +795,10 @@ jobs:
           ADVISORY: |
             time budget
             bench
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          SKIP_BUILD: ${{ needs.plan.outputs.skip-build }}
+          MACOS: lint and test (macOS)
         run: python3 scripts/ci-checks-passed.py
 
   # Warns, never fails, when a job ran longer than the budget (ADR-064): three

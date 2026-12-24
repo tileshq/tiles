@@ -2516,25 +2516,52 @@ class CiPlan(unittest.TestCase):
     def test_reads_a_pull_requests_merge_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"})
         self.assertIn("All 1 changed files are docs text", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\nskip-macos=false\n")
         line, outputs = self.run_plan({"docs/a.md": "a\n", "crates/x/src/lib.rs": "\n"})
         self.assertIn("crates/x/src/lib.rs is code", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
 
     def test_writes_run_everything_for_the_daily_run(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="schedule")
         self.assertIn("Running every job: this run has no diff to read.", line)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
 
     def test_writes_run_everything_when_a_push_names_no_earlier_commit(self):
         line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="push", BEFORE="0" * 40)
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
 
     def test_an_outside_pull_request_skips_without_reading_the_diff(self):
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["bug"]')
-        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\n")
+        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\nskip-macos=false\n")
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["full-ci"]')
-        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
+
+    def test_a_draft_pull_request_skips_only_macos(self):
+        # Only a pull request event that says the pull request is a draft
+        # skips macOS (ADR-191); marking it ready, or any other event, plans it.
+        self.assertTrue(ci_plan.skips_macos("pull_request", "synchronize", "true"))
+        self.assertTrue(ci_plan.skips_macos("pull_request", "opened", "true"))
+        self.assertTrue(ci_plan.skips_macos("pull_request", "labeled", "true"))
+        self.assertFalse(ci_plan.skips_macos("pull_request", "ready_for_review", "true"))
+        self.assertFalse(ci_plan.skips_macos("pull_request", "ready_for_review", "false"))
+        self.assertFalse(ci_plan.skips_macos("pull_request", "synchronize", "false"))
+        for event in ("push", "merge_group", "schedule", "workflow_dispatch"):
+            self.assertFalse(ci_plan.skips_macos(event, "", "true"), event)
+
+    def test_a_draft_state_it_cannot_read_plans_macos(self):
+        for draft in ("", "null", "True", "1", "yes", " true"):
+            with self.subTest(draft=draft):
+                self.assertFalse(ci_plan.skips_macos("pull_request", "synchronize", draft))
+
+    def test_writes_skip_macos_for_a_draft_and_nothing_else(self):
+        line, outputs = self.run_plan({"crates/x.rs": "\n"}, ACTION="synchronize", DRAFT="true")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=true\n")
+        self.assertIn("A draft pull request: lint and test (macOS) skips until it is marked ready.", line)
+        line, outputs = self.run_plan({"crates/x.rs": "\n"}, ACTION="ready_for_review", DRAFT="false")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
+        self.assertNotIn("draft", line)
+        line, outputs = self.run_plan({"crates/x.rs": "\n"}, ACTION="synchronize")
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\nskip-macos=false\n")
 
 
 class CiBudget(unittest.TestCase):
@@ -2714,6 +2741,130 @@ class CiChecksPassed(unittest.TestCase):
         result = self.run_step(None)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("::error::The jobs of this run attempt could not be read (HTTPError", result.stdout)
+
+
+class CiChecksPassedMacos(unittest.TestCase):
+    """`checks passed` lets lint and test (macOS) skip only on a draft pull request (ADR-191)."""
+
+    OWN = "checks passed"
+    MACOS = "lint and test (macOS)"
+
+    def jobs(self, macos: str | None, status: str = "completed") -> list[dict]:
+        jobs = [
+            {"name": self.OWN, "status": "in_progress", "conclusion": None},
+            {"name": "plan", "status": "completed", "conclusion": "success"},
+            {"name": "test (Linux)", "status": "completed", "conclusion": "success"},
+        ]
+        if macos is not None:
+            jobs.append({"name": self.MACOS, "status": status, "conclusion": macos})
+        return jobs
+
+    def judge(self, jobs: list[dict], event: str = "pull_request", draft: str = "false", skip_build: str = "false") -> list[str]:
+        return ci_checks_passed.problems(jobs, self.OWN, set()) + ci_checks_passed.unrun_macos(jobs, event, draft, skip_build, self.MACOS)
+
+    def test_a_draft_with_macos_skipped_passes(self):
+        self.assertEqual(self.judge(self.jobs("skipped"), draft="true"), [])
+
+    def test_a_pull_request_that_is_not_a_draft_with_macos_skipped_fails(self):
+        self.assertEqual(
+            self.judge(self.jobs("skipped"), draft="false"),
+            ["lint and test (macOS) concluded skipped, and it must run on a pull request that is not a draft"],
+        )
+
+    def test_a_pull_request_that_is_not_a_draft_with_macos_cancelled_fails(self):
+        for draft in ("false", ""):
+            with self.subTest(draft=draft):
+                self.assertEqual(self.judge(self.jobs("cancelled"), draft=draft), ["lint and test (macOS) concluded cancelled"])
+
+    def test_a_draft_state_it_cannot_read_needs_macos(self):
+        for draft in ("", "null", "True", "1", " true"):
+            with self.subTest(draft=draft):
+                self.assertEqual(
+                    self.judge(self.jobs("skipped"), draft=draft),
+                    ["lint and test (macOS) concluded skipped, and it must run on a pull request that is not a draft"],
+                )
+
+    def test_a_job_list_without_macos_fails(self):
+        self.assertEqual(
+            self.judge(self.jobs(None)),
+            ["lint and test (macOS) is not in this run attempt's job list, and it must run on a pull request that is not a draft"],
+        )
+
+    def test_the_merge_queue_needs_macos_whatever_draft_says(self):
+        for draft in ("true", "false", ""):
+            with self.subTest(draft=draft):
+                self.assertEqual(
+                    self.judge(self.jobs("skipped"), event="merge_group", draft=draft),
+                    ["lint and test (macOS) concluded skipped, and it must run in the merge queue"],
+                )
+
+    def test_a_pull_request_that_is_not_a_draft_passes_when_macos_passed(self):
+        self.assertEqual(self.judge(self.jobs("success")), [])
+        self.assertEqual(self.judge(self.jobs("success"), event="merge_group"), [])
+
+    def test_docs_text_alone_still_skips_macos_with_the_linux_build(self):
+        # ADR-064's plan skips every build job, on Linux and macOS, for docs
+        # text alone; only its literal true opens that skip.
+        self.assertEqual(self.judge(self.jobs("skipped"), skip_build="true"), [])
+        for skip_build in ("false", "", "True"):
+            with self.subTest(skip_build=skip_build):
+                self.assertTrue(self.judge(self.jobs("skipped"), skip_build=skip_build))
+
+    def test_other_events_keep_their_rules(self):
+        # A push to main may skip macOS on the main gate's tree proof (ADR-055).
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertEqual(self.judge(self.jobs("skipped"), event=event), [])
+
+    def run_step(self, jobs: list[dict], **env: str) -> subprocess.CompletedProcess:
+        import http.server
+        import threading
+
+        path = "/repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100&page=1"
+        answer = {"total_count": len(jobs), "jobs": jobs}
+
+        class Replay(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(answer if self.path == path else {"message": "Not Found"}).encode()
+                self.send_response(200 if self.path == path else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Replay)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            base = {
+                "PATH": "/usr/bin:/bin",
+                "GITHUB_API_URL": f"http://127.0.0.1:{server.server_address[1]}",
+                "GITHUB_REPOSITORY": "o/r",
+                "GITHUB_RUN_ID": "7",
+                "GITHUB_RUN_ATTEMPT": "1",
+                "GITHUB_TOKEN": "t",
+                "SELF": self.OWN,
+                "MACOS": self.MACOS,
+            }
+            return subprocess.run([sys.executable, str(HERE / "ci-checks-passed.py")], env={**base, **env}, capture_output=True, text=True, timeout=60)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_the_step_reads_the_event_draft_state_and_plan(self):
+        skipped = self.jobs("skipped")
+        draft = self.run_step(skipped, EVENT="pull_request", DRAFT="true", SKIP_BUILD="false")
+        self.assertEqual(draft.returncode, 0, draft.stderr)
+        self.assertIn("A draft pull request: lint and test (macOS) may skip until it is marked ready.", draft.stdout)
+        for env in ({"DRAFT": "false"}, {}):
+            with self.subTest(env=env):
+                ready = self.run_step(skipped, EVENT="pull_request", SKIP_BUILD="false", **env)
+                self.assertEqual(ready.returncode, 1, ready.stderr)
+                self.assertEqual(ready.stdout, "::error::lint and test (macOS) concluded skipped, and it must run on a pull request that is not a draft.\n")
+        passed = self.run_step(self.jobs("success"), EVENT="pull_request", DRAFT="false", SKIP_BUILD="false")
+        self.assertEqual(passed.returncode, 0, passed.stderr)
 
 
 KEY = re.compile(r"^([\w.-]+):(?:\s+(.*))?$")
@@ -3012,6 +3163,45 @@ class CiWorkflow(unittest.TestCase):
         advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
         unwaited = set(doc) - set(job["needs"]) - {"main-gate", "checks-passed"}
         self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
+
+
+class CiDraftWorkflow(unittest.TestCase):
+    """.github/workflows/ci.yml runs macOS on a pull request once it is ready, and never lets a ready one pass without it (ADR-191)."""
+
+    def doc(self) -> dict:
+        return yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())
+
+    def test_marking_a_pull_request_ready_starts_a_run(self):
+        types = self.doc()["on"]["pull_request"]["types"]
+        self.assertEqual(set(types), {"opened", "synchronize", "reopened", "labeled", "ready_for_review"})
+
+    def test_the_plan_reads_the_draft_state_from_the_event(self):
+        plan = self.doc()["jobs"]["plan"]
+        self.assertEqual(plan["outputs"]["skip-macos"], "${{ steps.decide.outputs.skip-macos }}")
+        env = plan["steps"][-1]["env"]
+        self.assertEqual(env["DRAFT"], "${{ github.event.pull_request.draft }}")
+        self.assertEqual(env["ACTION"], "${{ github.event.action }}")
+
+    def test_only_the_macos_job_skips_on_a_draft(self):
+        jobs = self.doc()["jobs"]
+        users = sorted(name for name, job in jobs.items() if "skip-macos" in json.dumps(job) and name != "plan")
+        self.assertEqual(users, ["rust-macos"])
+        condition = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", jobs["rust-macos"]["if"])[1]
+        self.assertNotIn("||", condition)
+        self.assertIn("needs.plan.outputs.skip-macos != 'true'", [part.strip() for part in condition.split("&&")])
+
+    def test_the_gate_reads_the_draft_state_from_the_event_not_the_plan(self):
+        jobs = self.doc()["jobs"]
+        env = jobs["checks-passed"]["steps"][-1]["env"]
+        self.assertEqual(env["EVENT"], "${{ github.event_name }}")
+        self.assertEqual(env["DRAFT"], "${{ github.event.pull_request.draft }}")
+        self.assertEqual(env["SKIP_BUILD"], "${{ needs.plan.outputs.skip-build }}")
+        self.assertEqual(env["MACOS"], jobs["rust-macos"]["name"])
+
+    def test_a_newer_push_still_cancels_the_older_run_on_every_pull_request(self):
+        # Draft or not, the concurrency group is the event and the ref: a draft
+        # run holds no macOS job to cancel, and a ready one is cancelled as before.
+        self.assertEqual(self.doc()["concurrency"], {"group": "ci-${{ github.event_name }}-${{ github.ref }}", "cancel-in-progress": True})
 
 
 class BenchGate(unittest.TestCase):

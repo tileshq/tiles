@@ -13,8 +13,17 @@ ADVISORY, which may still be running beside it.
 Anything it cannot read, an API error or a list that lacks this job, fails
 the check: a required check that cannot see the jobs does not pass them.
 
+A skipped job passes, but the macOS job, named in MACOS, must have run and
+passed on a pull request and in the merge queue (ADR-191). It may skip only
+on a pull request whose event says, with the literal `true` in DRAFT, that it
+is a draft, which cannot merge, or when the plan skipped every build job for
+docs text alone (SKIP_BUILD `true`, ADR-064). A draft state the event does not
+hold needs macOS.
+
 Reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT,
-GITHUB_TOKEN, SELF (this job's name) and ADVISORY (one job name a line).
+GITHUB_TOKEN, SELF (this job's name), ADVISORY (one job name a line), EVENT
+(github.event_name), DRAFT (github.event.pull_request.draft), SKIP_BUILD (the
+plan's skip-build output) and MACOS (the macOS job's name).
 """
 
 from __future__ import annotations
@@ -28,6 +37,10 @@ from typing import Callable
 Api = Callable[[str], object]
 
 PASSED = {"success", "skipped"}
+MACOS = "lint and test (macOS)"
+# The events whose `checks passed` lets a change merge: a pull request's and
+# the merge queue's.
+MERGING = {"pull_request": "on a pull request that is not a draft", "merge_group": "in the merge queue"}
 
 
 def jobs_of(api: Api, repo: str, run_id: str, attempt: str) -> list[dict]:
@@ -55,6 +68,23 @@ def problems(jobs: list[dict], own: str, advisory: set[str]) -> list[str]:
         elif job["conclusion"] not in PASSED:
             found.append(f"{name} concluded {job['conclusion']}")
     return found
+
+
+def unrun_macos(jobs: list[dict], event: str, draft: str, skip_build: str, macos: str) -> list[str]:
+    """The line that keeps the check from passing when macOS did not run but had to; none means pass.
+
+    A macOS job that ran and did not pass is `problems`' to report.
+    """
+    if event not in MERGING:
+        return []
+    if event == "pull_request" and draft == "true":
+        return []
+    if skip_build == "true":
+        return []
+    found = [job for job in jobs if job["name"] == macos]
+    if not found:
+        return [f"{macos} is not in this run attempt's job list, and it must run {MERGING[event]}"]
+    return [f"{macos} concluded skipped, and it must run {MERGING[event]}" for job in found if job["conclusion"] == "skipped"]
 
 
 def github(base: str, token: str) -> Api:
@@ -85,6 +115,7 @@ def main() -> int:
             env.get("GITHUB_RUN_ATTEMPT", "1"),
         )
         found = problems(jobs, own, advisory)
+        found += unrun_macos(jobs, env.get("EVENT", ""), env.get("DRAFT", ""), env.get("SKIP_BUILD", ""), env.get("MACOS", MACOS))
     except Exception as error:
         print(f"::error::The jobs of this run attempt could not be read ({type(error).__name__}: {error}).")
         return 1
@@ -92,6 +123,8 @@ def main() -> int:
         print(f"::error::{line}.")
     if found:
         return 1
+    if env.get("EVENT") == "pull_request" and env.get("DRAFT") == "true":
+        print(f"A draft pull request: {env.get('MACOS', MACOS)} may skip until it is marked ready.")
     checked = sum(1 for job in jobs if job["name"] != own and job["name"] not in advisory)
     print(f"All {checked} jobs of this run attempt but this one and the advisory ones passed or were skipped.")
     return 0

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Decide which of CI's jobs a run may skip (ADR-064).
 
-Writes three outputs to GITHUB_OUTPUT, each `true` or `false`:
+Writes four outputs to GITHUB_OUTPUT, each `true` or `false`:
 
   outside     A pull request from a fork whose author has no write access and
               which lacks the full-ci label. Only policy and secrets run, and
@@ -13,12 +13,16 @@ Writes three outputs to GITHUB_OUTPUT, each `true` or `false`:
   skip-deep   fuzz, tear, formal and frame-model skip: every changed file is
               docs text or under adapters/, which no fuzz target, model test
               or proof reads, or the pull request is outside.
+  skip-macos  lint and test (macOS) skips: the pull request event says the
+              pull request is a draft, and it is not the event of marking it
+              ready (ADR-191). The Linux jobs run as the outputs above say.
 
 A job skips only on the literal `true`. Any doubt writes `false`: an event
 other than a pull request or a push, a diff git cannot produce, an empty diff.
 A crash leaves no output, which the workflow reads as run every job.
 
-Reads EVENT (github.event_name), REPO, HEAD_REPO, AUTHOR_ASSOCIATION, LABELS
+Reads EVENT (github.event_name), ACTION (github.event.action), DRAFT
+(github.event.pull_request.draft), REPO, HEAD_REPO, AUTHOR_ASSOCIATION, LABELS
 (a JSON list of label names), BEFORE (the commit a push replaced) and the
 checkout in the working directory: the merge commit a pull request's CI
 tests, or the pushed commit.
@@ -66,6 +70,15 @@ def is_outside(event: str, repo: str, head_repo: str, association: str, labels: 
     if head_repo == repo or association in WRITE_ACCESS:
         return False
     return FULL_CI_LABEL not in labels
+
+
+def skips_macos(event: str, action: str, draft: str) -> bool:
+    """A draft pull request runs Linux alone until it is marked ready (ADR-191).
+
+    Only the literal `true` reads as a draft, so a draft state the event does
+    not hold plans macOS; the event of marking it ready always plans macOS.
+    """
+    return event == "pull_request" and action != "ready_for_review" and draft == "true"
 
 
 def plan(outside: bool, changed: list[str] | None) -> tuple[dict[str, bool], str]:
@@ -133,6 +146,9 @@ def main() -> int:
         labels = []
     outside = is_outside(event, env.get("REPO", ""), env.get("HEAD_REPO", ""), env.get("AUTHOR_ASSOCIATION", ""), labels)
     outputs, line = plan(outside, None if outside else changed_files(event, env.get("BEFORE", "")))
+    outputs["skip-macos"] = skips_macos(event, env.get("ACTION", ""), env.get("DRAFT", ""))
+    if outputs["skip-macos"]:
+        line += "\nA draft pull request: lint and test (macOS) skips until it is marked ready."
     print(line)
     if "GITHUB_OUTPUT" in env:
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
