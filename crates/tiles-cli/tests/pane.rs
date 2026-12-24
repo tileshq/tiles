@@ -940,16 +940,19 @@ fn waited_ms(trace: &str) -> f64 {
 
 // ADR-073: Rex starts a split at 24 rows of 80 columns and tells its real
 // size about 400 ms later, in two steps 42 ms apart (size.rs's tests keep that
-// timing). Here the steps are 20 ms apart: two resizes on a Mac take some
-// 12 ms more than the sleep between them. The pane draws once the size has
-// stayed for 60 ms, so a try whose steps still came 50 ms or more apart told
-// two sizes, and the pane rightly drew the first: such a try proves nothing
-// and is made again.
+// timing). Here the steps are 20 ms apart. The pane is told to wait for the
+// size to stay 300 ms, not its own 60 ms: two resizes on a loaded Mac runner
+// take up to some 85 ms more than the sleep between them, so a 60 ms window
+// cannot be judged there. A try whose steps still came 290 ms or more apart
+// told two sizes, and the pane rightly drew the first: such a try proves
+// nothing and is made again.
 #[cfg(debug_assertions)]
 #[test]
 fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
-    /// The pane's 60 ms, less what a signal may take to arrive.
-    const APART: Duration = Duration::from_millis(50);
+    /// The window the pane is given, in milliseconds.
+    const QUIET: &str = "300";
+    /// That window, less what a signal may take to arrive.
+    const APART: Duration = Duration::from_millis(290);
     let mut gaps = Vec::new();
     for _ in 0..5 {
         let line = Line::new();
@@ -959,6 +962,7 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
             &[
                 ("TILES_TEST_AGENT", line.address.as_str()),
                 ("TILES_TEST_SIZE", "24x80"),
+                ("TILES_TEST_QUIET", QUIET),
             ],
         );
         pane.answer();
