@@ -1277,6 +1277,34 @@ fn a_harness_that_dies_mid_block_leaves_no_precut_row_it_never_typed() {
     }
 }
 
+/// Pre-cut, as above, but the harness dies once it has typed the block's
+/// second row: the pictures over both typed rows stay beside their text and
+/// only the third row's, never typed, goes.
+#[test]
+fn a_harness_that_dies_past_a_blocks_first_row_keeps_its_typed_rows() {
+    for killed in [true, false] {
+        let mut p = painter(Route::KittyPrecut);
+        let first = b"[tile:a1b2c3 01/03] Signups\r\n";
+        let paint = added(first, &p.feed(first));
+        assert!(
+            sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1),
+            "the whole card over the block's three rows, a picture a row"
+        );
+        let second = b"[tile:a1b2c3 02/03]\r\n";
+        let paint = p.feed(second);
+        assert_eq!(deleted(&paint), Vec::<u32>::new(), "killed {killed}");
+        let end = p.finish(killed);
+        assert_eq!(
+            deleted(&end),
+            vec![FIRST_IMAGE + 4],
+            "killed {killed}: row 3, never typed, goes; rows 1 and 2 stay: {}",
+            String::from_utf8_lossy(&end)
+        );
+        assert_eq!(not_graphics(&end), b"", "killed {killed}");
+        assert_eq!(p.finish(killed), b"", "nothing is owed twice");
+    }
+}
+
 /// A harness that dies once its card's block is typed whole, while the
 /// entrance still plays over it: the card stays beside its text, as after
 /// any exit.
