@@ -171,11 +171,19 @@ pub fn focused(shown: &[Intent], value: &str) -> usize {
         .count()
 }
 
-/// The slot under device pixel `x`, `y` with cells `cell` pixels in size,
-/// and the pixel inside it.
+/// The slot under device pixel `x`, `y` of the view with cells `cell`
+/// pixels in size, when the page stands `offset` rows down (ADR-063's
+/// scroll), and the pixel inside it.
 #[must_use]
-pub fn slot_at(slots: &[Slot], cell: (u16, u16), x: u32, y: u32) -> Option<(usize, (i32, i32))> {
+pub fn slot_at(
+    slots: &[Slot],
+    cell: (u16, u16),
+    offset: u16,
+    x: u32,
+    y: u32,
+) -> Option<(usize, (i32, i32))> {
     let (cw, ch) = (u32::from(cell.0), u32::from(cell.1));
+    let y = y.saturating_add(u32::from(offset) * ch);
     slots.iter().enumerate().find_map(|(i, s)| {
         let left = u32::from(s.at.0) * cw;
         let top = u32::from(s.at.1) * ch;
@@ -400,10 +408,32 @@ mod tests {
     #[test]
     fn a_pixel_finds_its_slot_and_the_place_inside_it() {
         let slots = [slot((0, 0), (10, 4)), slot((11, 0), (10, 4))];
-        assert_eq!(slot_at(&slots, (8, 16), 5, 5), Some((0, (5, 5))));
-        assert_eq!(slot_at(&slots, (8, 16), 88, 63), Some((1, (0, 63))));
-        assert_eq!(slot_at(&slots, (8, 16), 80, 5), None, "the gutter");
-        assert_eq!(slot_at(&slots, (8, 16), 5, 64), None, "below");
+        assert_eq!(slot_at(&slots, (8, 16), 0, 5, 5), Some((0, (5, 5))));
+        assert_eq!(slot_at(&slots, (8, 16), 0, 88, 63), Some((1, (0, 63))));
+        assert_eq!(slot_at(&slots, (8, 16), 0, 80, 5), None, "the gutter");
+        assert_eq!(slot_at(&slots, (8, 16), 0, 5, 64), None, "below");
+    }
+
+    #[test]
+    fn a_pixel_on_a_scrolled_page_finds_the_slot_drawn_under_it() {
+        // A slot four rows tall at row 6, under one at row 0; cells of 8 by
+        // 16 pixels.
+        let slots = [slot((0, 0), (10, 4)), slot((0, 6), (10, 4))];
+        // At the top, view row 6 is the second slot's first row.
+        assert_eq!(slot_at(&slots, (8, 16), 0, 5, 6 * 16), Some((1, (5, 0))));
+        // Five rows down, the same slot's second row is at view row 2, the
+        // gap between the slots at view row 0, and the first slot above
+        // the view.
+        assert_eq!(
+            slot_at(&slots, (8, 16), 5, 5, 2 * 16 + 3),
+            Some((1, (5, 16 + 3)))
+        );
+        assert_eq!(slot_at(&slots, (8, 16), 5, 5, 0), None);
+        assert_eq!(slot_at(&slots, (8, 16), 6, 5, 0), Some((1, (5, 0))));
+        assert_eq!(slot_at(&slots, (8, 16), 6, 5, 16), Some((1, (5, 16))));
+        // Past the last slot's foot is no slot, and no offset overflows.
+        assert_eq!(slot_at(&slots, (8, 16), 5, 5, 5 * 16), None);
+        assert_eq!(slot_at(&slots, (8, 16), u16::MAX, 5, u32::MAX), None);
     }
 
     #[test]

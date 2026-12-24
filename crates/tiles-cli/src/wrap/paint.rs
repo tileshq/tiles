@@ -1362,6 +1362,11 @@ impl<P: Pictures> Painter<P> {
 
     /// The harness's bytes, then whatever paint they call for.
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.feed_by(chunk, Self::feed_painted)
+    }
+
+    /// [`Painter::feed`], with the bytes read by `read`.
+    fn feed_by(&mut self, chunk: &[u8], read: fn(&mut Self, &[u8]) -> Vec<u8>) -> Vec<u8> {
         self.free_freed();
         if self.broken {
             self.tracker.feed(chunk);
@@ -1373,7 +1378,7 @@ impl<P: Pictures> Painter<P> {
         // still.
         let before = self.tracker.clone();
         let owed = self.pending.clone();
-        contained(|| self.feed_painted(chunk)).unwrap_or_else(|| {
+        contained(|| read(self, chunk)).unwrap_or_else(|| {
             self.tracker = before;
             self.pending = owed;
             self.tracker.feed(chunk);
@@ -1508,6 +1513,119 @@ impl<P: Pictures> Painter<P> {
         self.pass(chunk)
     }
 
+    /// The harness ended and left the terminal as its last bytes did. When
+    /// it was `killed` by a signal: ends a sequence or string it cut short,
+    /// then its synchronized update, then its kitty keys and its alternate
+    /// screen, through the painter, so the pictures placed there go as at
+    /// any leave. A frame it held in that update is not painted, as the
+    /// leave deletes whatever the paint would place. On any exit: ends an
+    /// update it held, and deletes the pictures a move replaced that still
+    /// wait their tick to go, each card placed early over rows its block
+    /// never reached and, pre-cut, each picture of a card over rows past
+    /// its block's last typed row, ending a sequence it cut short first
+    /// only so those are not swallowed. A card whose block was typed whole
+    /// stays beside its text, as do a pre-cut card's typed rows and every
+    /// picture of a screen the harness did not leave.
+    pub fn finish(&mut self, killed: bool) -> Vec<u8> {
+        /// Ends a picture or a title cut in two, which would swallow what
+        /// follows, as the invisible screen's guard does.
+        const UNCUT: &[u8] = b"\x18\x1b\\";
+        let end: &[u8] = if self.tracker.harness_sync {
+            b"\x1b[?2026l"
+        } else {
+            b""
+        };
+        let mut leave = Vec::new();
+        if killed && self.parser.screen().alternate_screen() {
+            // kitty keeps a stack of key flags for each screen and keeps the
+            // alternate one after the leave, for the next program there.
+            leave.extend_from_slice(b"\x1b[<16u\x1b[=0;1u\x1b[?1049l");
+        }
+        let owed = killed
+            || !end.is_empty()
+            || !leave.is_empty()
+            || !self.pending.is_empty()
+            || !self.doomed.is_empty()
+            || self.early.keys().any(|id| !self.whole.contains(id))
+            || !self.untyped().is_empty();
+        let read = if end.is_empty() || leave.is_empty() {
+            Self::feed_painted
+        } else {
+            Self::feed_unpainted
+        };
+        let mut out = Vec::new();
+        if owed && !self.tracker.ground() {
+            out.extend(self.feed_by(UNCUT, read));
+        }
+        if !end.is_empty() {
+            out.extend(self.feed_by(end, read));
+        }
+        if !leave.is_empty() {
+            out.extend(self.feed(&leave));
+        }
+        let mut cut_short: Vec<String> = self
+            .early
+            .keys()
+            .filter(|id| !self.whole.contains(*id))
+            .cloned()
+            .collect();
+        cut_short.sort_unstable();
+        let mut removed = Vec::new();
+        for id in cut_short {
+            self.unplace_early(&mut removed, &id);
+        }
+        for (id, typed) in self.untyped() {
+            self.cut_to_typed(&mut removed, &id, typed);
+        }
+        self.pending.append(&mut removed);
+        for Doomed { image, .. } in std::mem::take(&mut self.doomed) {
+            self.pending.extend_from_slice(&kitty::delete(image));
+        }
+        out.extend(self.pass(&[]));
+        out
+    }
+
+    /// Pre-cut: each card not yet whole with a picture over rows past its
+    /// block's last typed row, and that row, in id order.
+    fn untyped(&self) -> Vec<(String, u16)> {
+        let mut out: Vec<(String, u16)> = self
+            .strips
+            .iter()
+            .filter(|(id, _)| !self.whole.contains(*id))
+            .filter_map(|(id, strips)| {
+                let typed = self.typing.get(id)?.typed;
+                strips
+                    .iter()
+                    .any(|s| s.hi > typed)
+                    .then(|| (id.clone(), typed))
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Pre-cut: deletes card `id`'s pictures of rows past `typed`, its
+    /// block's last typed row: a picture of the whole card goes whole.
+    fn cut_to_typed(&mut self, out: &mut Vec<u8>, id: &str, typed: u16) {
+        let mut kept = Vec::new();
+        for mut strip in self.strips.remove(id).unwrap_or_default() {
+            if strip.hi <= typed {
+                kept.push(strip);
+            } else if strip.whole || strip.lo > typed {
+                self.delete_strip(out, &strip, false);
+            } else {
+                let past = strip.images.split_off(usize::from(typed - strip.lo + 1));
+                for image in past {
+                    self.delete_row(out, image, false);
+                }
+                strip.hi = typed;
+                kept.push(strip);
+            }
+        }
+        self.note(|| format!("{id} pictures past typed row {typed} deleted"));
+        self.keep_strips(id, kept);
+    }
+
     /// `chunk` unchanged, then the deletes still owed once the stream is at
     /// ground.
     fn pass(&mut self, chunk: &[u8]) -> Vec<u8> {
@@ -1519,6 +1637,13 @@ impl<P: Pictures> Painter<P> {
             out.append(&mut self.pending);
         }
         out
+    }
+
+    /// The harness's bytes, read with no paint.
+    fn feed_unpainted(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.tracker.feed(chunk);
+        self.follow(chunk);
+        chunk.to_vec()
     }
 
     /// While the harness holds a synchronized update its frame is half

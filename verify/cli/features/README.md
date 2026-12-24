@@ -49,6 +49,7 @@ Chart forms, one per file:
 - [timeline](./timeline.md): "Pane tests take 9m 40s, more than half of a 16-minute CI run".
 - [table](./table.md): "test_pane_resize fails most, and it is getting worse".
 - [band-line](./band-line.md): "p95 latency broke the 300 ms SLO for an hour after the 12:30 deploy".
+- [flow](./flow.md): "212 of 310 failed CI runs passed on retry, so they are flaky and not broken".
 
 Across forms:
 

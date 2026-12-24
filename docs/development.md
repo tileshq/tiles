@@ -47,7 +47,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | frame model | `sh verify/formal/pipe/check.sh` |
 | checks passed | the one required check; it waits for the rest and fails when any job of the run, each matrix leg on its own, did not pass or skip (`scripts/ci-checks-passed.py`, [ADR-180](adr/ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md)), except the advisory jobs it names: time budget, and bench until its noise on a hosted runner is measured ([ADR-181](adr/ADR-181-a-pull-request-is-benched-against-its-base-on-one-runner.md)) |
 
-A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)).
+A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)). A pull request that changes a file the release's macOS jobs run also gets the release dry run, `.github/workflows/release-dry-run.yml`: the release's build, bottle-tag and sign steps with no secret and nothing published ([ADR-183](adr/ADR-183-release-builds-arm64-on-free-intel-runners.md)).
 
 ## Rules that are easy to miss
 

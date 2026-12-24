@@ -74,6 +74,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             usage: vec![
                 crate::setup::USAGE.to_string(),
                 crate::setup::SCALE_USAGE.to_string(),
+                crate::setup::AUTO_USAGE.to_string(),
             ],
             options: vec![
                 opt("--yes", "change without asking"),
@@ -83,6 +84,16 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     "--scale <n|auto>",
                     "save the display scale cards are drawn at where the terminal proves \
                      none, and set up nothing else; auto forgets it",
+                ),
+                opt(
+                    "--auto",
+                    "set up without asking, read nothing from the keyboard, and print one \
+                     line of what was set up; install.sh and tiles update run it",
+                ),
+                opt(
+                    "--tools",
+                    "with --auto, set up the coding tools alone, add no line to a startup \
+                     file, and print nothing when nothing needed it",
                 ),
             ],
         },

@@ -16,6 +16,7 @@ mod columns;
 mod diverging;
 mod donut;
 mod dumbbell;
+mod flow;
 mod funnel;
 mod grouped;
 mod heatmap;
@@ -57,6 +58,7 @@ use columns::columns;
 use diverging::diverging;
 use donut::donut;
 use dumbbell::dumbbell;
+use flow::flow;
 use funnel::funnel;
 use grouped::grouped;
 use heatmap::heatmap;
@@ -486,6 +488,7 @@ pub(crate) fn scene(
         Layout::Timeline => timeline(&mut ctx),
         Layout::Table => table(&mut ctx),
         Layout::BandLine => bandline(&mut ctx),
+        Layout::Flow => flow(&mut ctx),
     };
     if let Some(e) = ctx.unfit.take() {
         return Err(e);
@@ -832,6 +835,16 @@ fn shown_measures(intent: &Intent) -> String {
     }
 }
 
+/// A flow's line under the title: its count by stage where its columns are
+/// named `from` and `to`, which a flow already says, else its columns.
+fn flow_subtitle(y: &str, x: &str, to: &str) -> String {
+    if x.eq_ignore_ascii_case("from") && to.eq_ignore_ascii_case("to") {
+        format!("{y} by stage")
+    } else {
+        format!("{y} from {x} to {to}")
+    }
+}
+
 /// The line under the title of a card that was given none: its columns'
 /// names. Empty when one of them shows nothing, since the rest is no
 /// sentence without it.
@@ -896,6 +909,11 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("y").unwrap_or_default(),
             col("x").unwrap_or_default(),
             col("series").unwrap_or_default()
+        ),
+        Layout::Flow => flow_subtitle(
+            &col("y").unwrap_or_default(),
+            &col("x").unwrap_or_default(),
+            &col("to").unwrap_or_default(),
         ),
         Layout::Heatmap => format!(
             "{} by {} and {}",
@@ -1053,6 +1071,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Timeline => timeline::check(intent)?,
         Layout::Table => table::check(intent)?,
         Layout::BandLine => bandline::check(intent)?,
+        Layout::Flow => flow::check(intent)?,
         _ => {}
     }
     for key in intent.lists.keys() {

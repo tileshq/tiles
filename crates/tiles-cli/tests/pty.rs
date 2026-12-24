@@ -126,6 +126,15 @@ fn run(lab: &Lab, terminal: &str) -> Vec<u8> {
 
 /// [`run`], with `vars` set for it.
 fn run_with(lab: &Lab, terminal: &str, vars: &[(&str, &Path)]) -> Vec<u8> {
+    run_ended(lab, terminal, vars).0
+}
+
+/// [`run_with`], and the exit status `tiles run` ended with.
+fn run_ended(
+    lab: &Lab,
+    terminal: &str,
+    vars: &[(&str, &Path)],
+) -> (Vec<u8>, std::process::ExitStatus) {
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(40, 120)).unwrap();
     let path = format!(
@@ -161,8 +170,8 @@ fn run_with(lab: &Lab, terminal: &str, vars: &[(&str, &Path)]) -> Vec<u8> {
             Ok(n) => out.extend_from_slice(&buf[..n]),
         }
     }
-    let _ = child.wait();
-    out
+    let status = child.wait().unwrap();
+    (out, status)
 }
 
 fn has(hay: &[u8], needle: &[u8]) -> bool {
@@ -441,6 +450,208 @@ fn a_terminal_without_images_runs_the_harness_unwrapped() {
         "the block stays as the harness printed it"
     );
     done(&lab);
+}
+
+/// The kitty graphics commands in `out`, each as its keys (`a=T,i=7,...`).
+fn graphics_keys(out: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(out)
+        .split("\x1b_G")
+        .skip(1)
+        .map(|rest| {
+            let end = rest.find([';', '\x1b']).unwrap_or(rest.len());
+            rest[..end].to_string()
+        })
+        .collect()
+}
+
+/// The image ids of the pictures `out` places where they show (`a=T` or
+/// `a=p`, not a virtual placement), and of those it deletes.
+fn placed_and_deleted(out: &[u8]) -> (Vec<u32>, Vec<u32>) {
+    let (mut placed, mut deleted) = (Vec::new(), Vec::new());
+    for keys in graphics_keys(out) {
+        let key = |k: &str| {
+            keys.split(',')
+                .find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='))
+                .map(str::to_string)
+        };
+        let Some(id) = key("i").and_then(|i| i.parse::<u32>().ok()) else {
+            continue;
+        };
+        match key("a").as_deref() {
+            Some("T" | "p") if key("U").is_none() => placed.push(id),
+            Some("d") => deleted.push(id),
+            _ => {}
+        }
+    }
+    (placed, deleted)
+}
+
+/// A fake harness that stamps its card, goes to the alternate screen with
+/// mouse reports and kitty keys on and its cursor hidden, prints the
+/// block, and once the card is up writes its last words, when `held` in an
+/// update of its own that drew the block again lower down, and ends with
+/// `end`.
+fn killed_harness(end: &str, held: bool) -> String {
+    format!(
+        "#!/bin/sh\n{ANSWERS_VERSION}\
+         sed 's/\"session\":null/\"session\":\"'\"$TILES_SESSION\"'\"/' \"$TILES_TEST_CARD\" \
+         > \"$TILES_TEST_CARD.new\" && mv \"$TILES_TEST_CARD.new\" \"$TILES_TEST_CARD\"\n\
+         printf '\\033[?1049h\\033[H\\033[2J\\033[>1u\\033[?1000h\\033[?1002h\\033[?1006h\\033[?25l'\n\
+         cat \"$TILES_TEST_BLOCK\"\n\
+         sleep 1.5\n\
+         {held}\
+         printf 'last words'\n\
+         {end}\n\
+         sleep 5\n",
+        held = if held {
+            "printf '\\033[?2026h\\033[H\\033[2J\\033[6;1H'\n\
+             cat \"$TILES_TEST_BLOCK\"\n\
+             printf 'more'\n"
+        } else {
+            ""
+        },
+    )
+}
+
+/// What is wrong with `after`, a harness's last bytes and what `tiles run`
+/// wrote after them, when the harness exited on its own, inside an update
+/// of its own when `held`, with `undeleted` pictures never deleted: its
+/// modes stay as it left them, and it is given only the end of that update
+/// and the deletes the update kept back.
+fn exited_on_its_own(after: &[u8], held: bool, undeleted: &[u32]) -> Vec<String> {
+    let mut missed = Vec::new();
+    let mut unsent = vec!["\x1b[?1000l", "\x1b[<", "\x1b[?25h"];
+    if held {
+        if !has(after, b"\x1b[?2026l") {
+            missed.push("the update it held never ended".into());
+        }
+        if !undeleted.is_empty() {
+            missed.push(format!("pictures {undeleted:?} never deleted"));
+        }
+    } else {
+        unsent.extend(["\x1b[?2026l", "\x1b[?1049l"]);
+    }
+    for sent in unsent {
+        if has(after, sent.as_bytes()) {
+            missed.push(format!("{sent:?} written after the harness"));
+        }
+    }
+    missed
+}
+
+/// A harness killed with its card up on the alternate screen, its mouse
+/// and kitty keyboard modes on and its cursor hidden, on the placeholder
+/// and the pre-cut routes, and once inside its own synchronized update:
+/// after it, `tiles run` ends that update, leaves the alternate screen,
+/// deletes the pictures it placed there, turns those modes off, and ends
+/// with the status a shell gives a process killed by that signal. A
+/// harness that exits on its own keeps its status and its modes: it is
+/// given nothing after its last words but the end of an update it held
+/// and the deletes that update kept back, here of the pictures of the
+/// alternate screen it left inside it.
+#[test]
+fn a_killed_harness_leaves_the_terminal_as_the_shell_had_it() {
+    use std::os::unix::process::ExitStatusExt as _;
+    // Terminal, how the harness ends, whether it holds an update open.
+    let cases = [
+        ("kitty", "kill -KILL $$", false),
+        ("kitty", "kill -TERM $$", true),
+        ("warp", "kill -KILL $$", true),
+        ("warp", "kill -TERM $$", false),
+        ("kitty", "exit 3", false),
+        ("warp", "printf '\\033[?1049l'; exit 1", true),
+    ];
+    // Every miss of every case, so one run tells all that is wrong.
+    let mut missed = Vec::new();
+    for (i, (terminal, end, held)) in cases.into_iter().enumerate() {
+        let case = format!("{terminal}, {end}, held {held}");
+        let mut miss = |what: String| missed.push(format!("{case}: {what}"));
+        // A lab each: the card is stamped with one run's session only.
+        let lab = lab(&format!("killed-{i}"));
+        std::fs::write(lab.bin.join("codex"), killed_harness(end, held)).unwrap();
+        let (out, status) = run_ended(&lab, terminal, &[]);
+        let Some(words) = out.windows(10).rposition(|w| w == b"last words") else {
+            miss("the harness never wrote its last words".into());
+            continue;
+        };
+        let after = &out[words..];
+        let (mut placed, deleted) = placed_and_deleted(&out);
+        let up = if terminal == "kitty" {
+            has(&out, "\u{10EEEE}".as_bytes())
+        } else {
+            !placed.is_empty()
+        };
+        assert!(up, "{case}: the card was up");
+        let mut term = vt100::Parser::new(40, 120, 0);
+        term.process(&out);
+        let screen = term.screen();
+        if let Some((_, code)) = end.rsplit_once("exit ") {
+            if status.code() != code.parse().ok() {
+                miss(format!("status {status:?}, not {code}"));
+            }
+            placed.retain(|id| !deleted.contains(id));
+            for what in exited_on_its_own(after, held, &placed) {
+                miss(what);
+            }
+            done(&lab);
+            continue;
+        }
+        let signal = if end.contains("KILL") { 9 } else { 15 };
+        if (status.code(), status.signal()) != (Some(128 + signal), None) {
+            miss(format!("status {status:?}, not {}", 128 + signal));
+        }
+        let at = |sent: &[u8]| after.windows(sent.len()).position(|w| w == sent);
+        if held {
+            match (at(b"\x1b[?2026l"), at(b"\x1b[?1049l")) {
+                (Some(end), Some(leave)) if end < leave => {}
+                (end, leave) => miss(format!(
+                    "the update's end at {end:?} not before the leave at {leave:?}"
+                )),
+            }
+        }
+        if screen.alternate_screen() {
+            miss("left on the alternate screen".into());
+        }
+        if screen.contents().contains("[tile:") || has(after, "\u{10EEEE}".as_bytes()) {
+            miss("card text after the harness".into());
+        }
+        placed.retain(|id| !deleted.contains(id));
+        if !placed.is_empty() {
+            miss(format!("pictures {placed:?} never deleted"));
+        }
+        // The leave deletes the frame the harness held, so it is not drawn.
+        let (drawn, _) = placed_and_deleted(after);
+        if !drawn.is_empty() {
+            miss(format!("pictures {drawn:?} placed after the harness"));
+        }
+        if screen.mouse_protocol_mode() != vt100::MouseProtocolMode::None {
+            miss(format!("mouse reports {:?}", screen.mouse_protocol_mode()));
+        }
+        if screen.hide_cursor() {
+            miss("the cursor left hidden".into());
+        }
+        if at(b"\x1b[?1006l").is_none() {
+            miss("SGR mouse reports left on".into());
+        }
+        // kitty keeps a stack of key flags for each screen, and keeps the
+        // alternate one after the leave: it is emptied before the leave,
+        // and the main screen's after it.
+        let last = |sent: &[u8]| after.windows(sent.len()).rposition(|w| w == sent);
+        match (at(b"\x1b[<16u"), at(b"\x1b[?1049l")) {
+            (Some(pop), Some(leave)) if pop < leave => {}
+            (pop, leave) => miss(format!(
+                "the alternate screen's kitty keys popped at {pop:?}, not before the leave at {leave:?}"
+            )),
+        }
+        match (last(b"\x1b[<16u"), last(b"\x1b[?1049l")) {
+            (Some(pop), Some(leave)) if pop > leave => {}
+            (pop, leave) => miss(format!(
+                "the main screen's kitty keys popped at {pop:?}, not after the leave at {leave:?}"
+            )),
+        }
+        done(&lab);
+    }
+    assert!(missed.is_empty(), "{}", missed.join("\n"));
 }
 
 #[test]

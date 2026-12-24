@@ -14,16 +14,19 @@
 //! never Homebrew's link, never a file Tiles did not put there, never one
 //! newer than Homebrew's when Homebrew's tap is behind the release. Any other
 //! copy is named with the command that moves it. The last line says which
-//! `tiles` a terminal runs. When the `tiles` that runs changed, the shell
-//! scripts follow it, and a coding tool still set up with the old one is
-//! handed to the kept one's own `tiles setup`.
+//! `tiles` a terminal runs. Then the shell scripts follow the kept one, and
+//! its own `tiles setup --auto` sets every coding tool and shell on this
+//! machine up with it, asking nothing (ADR-185). With nothing to install,
+//! only a coding tool found since, that Tiles is not set up for, is set up,
+//! by `tiles setup --auto --tools`, which adds no line to a startup file;
+//! with none, no setup runs.
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
+use tiles_mcp::source::Source;
 use tiles_term::sanitize;
 
 use super::{Args, BREW_UPGRADE, Installed, Version, in_cellar};
@@ -301,41 +304,23 @@ pub(super) fn settle(
     out
 }
 
-/// The files Tiles' setup writes that name the `tiles` a coding tool or a
-/// new terminal starts: its shell scripts, Claude Code's `.claude.json`,
-/// Codex's `config.toml` and `OpenCode`'s `config.json`.
-fn wiring(dirs: &crate::install::Dirs, places: &crate::shell::Places) -> Vec<PathBuf> {
-    vec![
-        places.script.clone(),
-        places.fish.clone(),
-        crate::setup::claude_json(&dirs.home, crate::serve::env("CLAUDE_CONFIG_DIR")),
-        dirs.codex_file(),
-        dirs.opencode_file(),
-    ]
-}
-
-/// Whether one of `files` still names one of `old`, a `tiles` that no
-/// longer runs.
-fn names_any(files: &[PathBuf], old: &[PathBuf]) -> bool {
-    let old: Vec<String> = old.iter().map(|p| p.display().to_string()).collect();
-    files.iter().any(|f| {
-        fs::read_to_string(f).is_ok_and(|text| {
-            old.iter()
-                .any(|o| !o.is_empty() && text.contains(o.as_str()))
-        })
-    })
-}
-
 /// After `kept` is current and the other copies settled: Tiles' shell
-/// scripts follow `kept` ([`crate::shell::follow`]), and when a file
-/// [`wiring`] lists still names one of `old`, the `tiles` that no longer
-/// runs, `kept`'s own `tiles setup` brings it up to date: in a terminal it
-/// runs here and asks once; otherwise the line says to run it.
+/// scripts follow `kept` ([`crate::shell::follow`]), then, when `updated`
+/// says the update changed `kept`, moved a copy aside or ran from another
+/// `tiles` ([`after`]), `kept`'s own `tiles setup --auto` sets
+/// every coding tool and shell on this machine up with it, asking nothing
+/// and reading nothing from standard input, and its line comes last
+/// ([`set_up_with`], ADR-185). Otherwise, only when
+/// [`crate::setup::unset`] finds a coding tool on `PATH` that Tiles is not
+/// set up for, which reads files and starts no coding tool, `kept`'s
+/// `tiles setup --auto --tools` sets the coding tools up and leaves the
+/// startup files as they are, so shell lines the user took out stay out.
 fn rewire(
     kept: &Path,
-    old: &[PathBuf],
+    updated: bool,
     env: &dyn Fn(&str) -> Option<String>,
     path: &OsStr,
+    sources: &[&dyn Source],
 ) -> Vec<String> {
     let Some(dirs) = crate::install::Dirs::from_env(env) else {
         return Vec::new();
@@ -356,41 +341,67 @@ fn rewire(
             "{e}; run tiles setup to point the shell at the new tiles"
         )),
     }
-    if old.is_empty() || !names_any(&wiring(&dirs, &places), old) {
-        return out;
-    }
-    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-        for l in out.drain(..) {
-            println!("{}", sanitize::line(&l, 600));
-        }
-        println!(
-            "your coding tools are still set up with the old tiles; running {} setup",
-            shown(kept)
-        );
-        match Command::new(kept).arg("setup").status() {
-            Ok(s) if s.success() => {}
-            _ => out.push(format!(
-                "{} setup did not finish; run it again to set your coding tools up with this tiles",
-                shown(kept)
-            )),
-        }
-    } else {
-        out.push(format!(
-            "your coding tools are still set up with the old tiles; run {} setup",
-            shown(kept)
-        ));
+    if updated {
+        out.extend(set_up_with(kept, false));
+    } else if !crate::setup::unset(&dirs, sources).is_empty() {
+        out.extend(set_up_with(kept, true));
     }
     out
 }
 
+/// What `kept setup --auto` prints, run with nothing on standard input, so
+/// it asks nothing: one line of what it set up, after a line for each step
+/// it left to the person. A `kept` from before `--auto`, which refuses it
+/// as a usage error (status 2), runs `tiles setup --yes` instead. With
+/// `tools`, `kept setup --auto --tools`, and nothing at all from a `kept`
+/// that refuses it, as `--yes` would add the shell lines.
+pub(super) fn set_up_with(kept: &Path, tools: bool) -> Vec<String> {
+    let run = |args: &[&str]| Command::new(kept).args(args).stdin(Stdio::null()).output();
+    let ran = match run(if tools {
+        &["setup", "--auto", "--tools"]
+    } else {
+        &["setup", "--auto"]
+    }) {
+        Ok(o) if o.status.code() == Some(2) && tools => return Vec::new(),
+        Ok(o) if o.status.code() == Some(2) => run(&["setup", "--yes"]),
+        ran => ran,
+    };
+    match ran {
+        Ok(o) => {
+            let mut out: Vec<String> = String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .chain(String::from_utf8_lossy(&o.stderr).lines())
+                .filter(|l| !l.trim().is_empty())
+                .map(str::to_string)
+                .collect();
+            if out.is_empty() && !o.status.success() {
+                out.push(format!(
+                    "{} setup did not finish; run it to set your coding tools up with this tiles",
+                    shown(kept)
+                ));
+            }
+            out
+        }
+        Err(e) => vec![format!(
+            "cannot run {} setup: {e}; run it to set your coding tools up with this tiles",
+            shown(kept)
+        )],
+    }
+}
+
 /// [`settle`] and [`rewire`] on this machine once `kept` is current, where
-/// `running` is the `tiles` that ran `tiles update`, as `PATH` names it.
-/// Nothing when `kept` does not run, and no [`rewire`] when `kept`,
-/// Homebrew's, is behind a copy of Tiles' own that stays.
+/// `running` is the `tiles` that ran `tiles update`, as `PATH` names it,
+/// and `updated` says the update changed `kept`. [`rewire`] sets up with
+/// `kept` too when a copy was moved aside or `running` is another file, as
+/// a coding tool may be set up with that one. Nothing when `kept` does not
+/// run, and no [`rewire`] when `kept`, Homebrew's, is behind a copy of
+/// Tiles' own that stays.
 pub(super) fn after(
     kept: &Path,
     running: &Path,
+    updated: bool,
     env: &dyn Fn(&str) -> Option<String>,
+    sources: &[&dyn Source],
 ) -> Vec<String> {
     if !runs(kept) {
         return Vec::new();
@@ -406,17 +417,15 @@ pub(super) fn after(
     if settled.behind {
         return settled.lines;
     }
-    let mut old = settled.moved;
     // The tiles that ran, when it is another file than the one kept.
     let id = |p: &Path| {
         use std::os::unix::fs::MetadataExt as _;
         fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
     };
-    if running != kept && (id(running).is_none() || id(running) != id(kept)) {
-        old.push(running.to_path_buf());
-    }
+    let other = running != kept && (id(running).is_none() || id(running) != id(kept));
+    let changed = updated || other || !settled.moved.is_empty();
     let mut out = settled.lines;
-    out.extend(rewire(kept, &old, env, &path));
+    out.extend(rewire(kept, changed, env, &path, sources));
     out
 }
 
@@ -467,9 +476,10 @@ fn brew_upgrade(brew: &Path) -> std::io::Result<ExitStatus> {
 }
 
 /// `tiles update` for a `tiles` Homebrew keeps, `brewed`: when it already
-/// is `latest()`, the latest release, no `brew` runs and [`after`] alone
-/// settles the copies, one line saying there is nothing to do when it
-/// changed nothing; else [`brew_upgrade`] in this terminal, then
+/// is `latest()`, the latest release, no `brew` runs and [`after`] alone,
+/// told nothing was installed, settles the copies and sets up a coding
+/// tool found since from `sources`, one line saying there is nothing to do
+/// when it changed nothing; else [`brew_upgrade`] in this terminal, then
 /// [`after`]. A named release is refused: Homebrew installs the latest one
 /// only.
 ///
@@ -482,6 +492,7 @@ pub(super) fn by_brew(
     running: &Path,
     env: &dyn Fn(&str) -> Option<String>,
     latest: &dyn Fn() -> Option<Version>,
+    sources: &[&dyn Source],
 ) -> Result<Vec<String>, String> {
     if let Some(tag) = args.tag {
         return Err(format!(
@@ -497,7 +508,7 @@ pub(super) fn by_brew(
     if let Some(v) = latest()
         && ask(copies::PATIENCE).as_deref().and_then(Version::parse) == Some(v)
     {
-        let rest = after(brewed, running, env);
+        let rest = after(brewed, running, false, env, sources);
         let first = format!(
             "tiles at {} is already {v}, the latest release",
             shown(brewed)
@@ -519,6 +530,7 @@ pub(super) fn by_brew(
         "Homebrew keeps this machine's tiles, {}; running {BREW_UPGRADE}",
         shown(brewed)
     );
+    let before = fs::canonicalize(brewed).ok();
     let status = brew_upgrade(&brew).map_err(|e| format!("cannot run {}: {e}", shown(&brew)))?;
     if !status.success() {
         return Err(format!(
@@ -533,7 +545,9 @@ pub(super) fn by_brew(
         |v| format!("version {v}"),
     );
     let mut out = vec![format!("tiles at {} is {version}", shown(brewed))];
-    out.extend(after(brewed, running, env));
+    // brew upgrade links a new Cellar folder when it installed a release.
+    let updated = fs::canonicalize(brewed).ok() != before;
+    out.extend(after(brewed, running, updated, env, sources));
     Ok(out)
 }
 

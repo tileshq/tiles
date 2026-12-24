@@ -16,7 +16,7 @@ On a Mac, Apple Silicon or Intel:
 curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 ```
 
-In a terminal, the script then runs `tiles setup`, which asks before it changes anything. Then open a new terminal tab, so `tiles` runs by name. There, `tiles check` tests how cards draw in your terminal.
+The script then sets Tiles up for every coding tool on your `PATH` and for your shell, asks nothing, and says what it set up in one line. Then open a new terminal tab, so `tiles` runs by name. There, `tiles check` tests how cards draw in your terminal.
 
 | Another way | How |
 |---|---|
@@ -60,11 +60,11 @@ Ask for several charts at once and Tiles lays them out as a dashboard.
 </tr>
 </table>
 
-These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md) shows all 30 forms, and `tiles forms` says when to use each.
+These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md) shows all 31 forms, and `tiles forms` says when to use each.
 
 ## What you get
 
-- **30 chart forms.** Columns and bars, lines and areas, shares of a whole, distributions, flows, rankings, heatmaps, a table and a big number.
+- **31 chart forms.** Columns and bars, lines and areas, shares of a whole, distributions, flows, rankings, heatmaps, a table and a big number.
 - **Craft built in.** The model says what the chart claims and which value to highlight. Tiles picks the sort order, colours, labels and axes.
 - **Wrong charts refused.** A slip in the request is corrected and named. One that cannot be drawn right is refused with a one-line fix the model can act on.
 - **Three themes** in the official build: Obsidian, light and dark. `tiles theme light` switches.
@@ -84,7 +84,7 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 
 ## Coding tools
 
-`tiles setup` finds the coding tools on your `PATH` and asks before it changes anything.
+Installing or updating sets Tiles up for each coding tool on your `PATH`, asking nothing; `tiles setup` does the same for one installed later, after one question.
 
 | Coding tool | What Tiles adds |
 |---|---|

@@ -85,6 +85,10 @@ pub enum Key {
     PageUp,
     /// Page down.
     PageDown,
+    /// Home.
+    Home,
+    /// End.
+    End,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +187,8 @@ impl Parser {
                 match b {
                     b'A' => Some(Event::Key(Key::Up)),
                     b'B' => Some(Event::Key(Key::Down)),
+                    b'H' => Some(Event::Key(Key::Home)),
+                    b'F' => Some(Event::Key(Key::End)),
                     0x1b => {
                         self.state = State::Escape;
                         None
@@ -295,7 +301,11 @@ fn interpret(params: &[u8], last: u8) -> Option<Event> {
         (None, b'O') => Some(Event::Focus(false)),
         (None, b'A') => Some(Event::Key(Key::Up)),
         (None, b'B') => Some(Event::Key(Key::Down)),
+        (None, b'H') => Some(Event::Key(Key::Home)),
+        (None, b'F') => Some(Event::Key(Key::End)),
         (Some(_), b'~') => match numbers::<1>(params)? {
+            ([1 | 7], 1) => Some(Event::Key(Key::Home)),
+            ([4 | 8], 1) => Some(Event::Key(Key::End)),
             ([5], 1) => Some(Event::Key(Key::PageUp)),
             ([6], 1) => Some(Event::Key(Key::PageDown)),
             _ => None,
@@ -421,6 +431,21 @@ mod tests {
                 Event::Key(Key::Down),
                 Event::Key(Key::PageUp),
                 Event::Key(Key::PageDown),
+            ]
+        );
+        // Home and End as xterm sends them, in cursor and application
+        // mode, and as the VT220 and rxvt codes.
+        assert_eq!(
+            parse(b"\x1b[H\x1bOH\x1b[1~\x1b[7~\x1b[F\x1bOF\x1b[4~\x1b[8~\x1b[2~"),
+            [
+                Event::Key(Key::Home),
+                Event::Key(Key::Home),
+                Event::Key(Key::Home),
+                Event::Key(Key::Home),
+                Event::Key(Key::End),
+                Event::Key(Key::End),
+                Event::Key(Key::End),
+                Event::Key(Key::End),
             ]
         );
     }
