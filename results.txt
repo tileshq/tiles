@@ -1,0 +1,144 @@
+S1 PR 219 head: split a 120-column Ghostty window after a quiet stand-in card (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM (logged before S1 at 2026-12-24T02:35:58Z; spec stated 58.0%)
+
+Heads (git ls-remote origin refs/heads/main refs/pull/190/head refs/pull/219/head before build, 2026-12-24T02:29:06Z):
+  main 2578a856b900dc0b847c65bd231ac39bd6312516 (moved from the VM snapshot; spec did not pin this tip)
+  PR 190 37ce0cf0748b7cba81930bb0c8387a954510181d
+  PR 219 b19b67394c8dd607e309ff3996f2a257cb70656f (unchanged; matches spec)
+Built even though main moved. Spec shas:
+  PR 219 head b19b67394c8dd607e309ff3996f2a257cb70656f --release --locked, wall 176.8 s, exit 0
+  main contrast cb731b7dd627e165abb720d408e5360719baa208 (merge base of PR 219 head with origin/main) --release --locked, wall 116.0 s, exit 0
+head checkout git rev-parse HEAD: b19b67394c8dd607e309ff3996f2a257cb70656f
+main checkout git rev-parse HEAD: cb731b7dd627e165abb720d408e5360719baa208
+head binary $G/b33/bin/head/tiles --version: tiles 0.0.0
+head sha256 45658587dbc71a0f757c20bc37849b9a11603cac83bcbb6fd164780a311f76c1
+main binary $G/b33/bin/main/tiles --version: tiles 0.0.0
+main sha256 cf5df9934dc824c406a5fcc05b5b252610ca3bc404ea773170e1a48054616caf
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b33/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Rig sha256 (must match spec):
+  f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2  standin.py
+  dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8  bar.json
+
+Ghostty:
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+
+Token check:
+  pushed scratch/grok-b33-token-check-b, then deleted it; both steps exit 0
+
+Doctor (Ghostty, before S1):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell 8x17, scale 1
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  size.txt at doctor: 100 cols, 38 rows (asked --window-width=100 --window-height=40)
+  Gatekeeper: did not appear; Ghostty opened with no Open dialog
+  still doctor-window: Ghostty window after doctor wrote doctor.txt; Last login only (doctor stdout redirected)
+  pid 5125 closed after stills
+  doctor.txt:
+    tiles 0.0.0 (chart schema 1)
+    terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+      answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+      cell size: 8x17 device px, from the terminal's cell-size reply
+      scale: 1 device px a CSS px, from TILES_SCALE
+
+S1 pre-job check:
+  prompts_now at 02:35:58Z: lib dlg empty; windows Control Center, Menubar, Notification Center, Dock; no dialog
+  still S1-start: desktop, App Background Activity python3 banner (plain notification, no buttons; not clicked)
+  no password, Keychain, Automation, Gatekeeper, or anyrun-guest-agent-launcher prompt
+
+System prompts seen:
+  doctor: no Gatekeeper dialog
+  App Background Activity python3 banner, Ghostty Notifications banner: plain notifications, not clicked
+  S1: no system dialog
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  doctor Ghostty: 5125 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  doctor tty: 5132 5125 ttys000 /usr/bin/login ; 5133 5132 ttys000 /bin/bash
+  S1 Ghostty: 5332 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  S1 left: 5334 5332 ttys000 /usr/bin/login ; 5335 5334 ttys000 /Users/lume/b33/bin/head/tiles
+  S1 harness: 5352 5335 ttys001 .../Python ; 5353 5352 ttys001 /Users/lume/b33/bin/head/tiles
+  S1 right after Cmd+D: 5440 5332 ttys002 /usr/bin/login ; 5441 5440 ttys002 -/bin/zsh
+
+Window sizes:
+  S1 asked --window-width=120 --window-height=40; size.txt 120 39; window rect 0,30 964x699
+  answer.txt: card f1fcbf 58x21 cells
+
+S1 env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b33/ws/S1/cache
+TILES_TRACE=/Users/lume/b33/ws/S1/trace.txt
+TILES_SCALE=1
+
+S1 size.txt:
+120
+39
+
+Trace lines holding deleted, drawn in its block, sent settled or rewrapped:
+     90.0 f1fcbf drawn in its block at row 2
+     90.0 f1fcbf sent settled, 24149 bytes
+  34403.8 f1fcbf drawn in its block at row 17
+  no deleted line; no rewrapped line
+
+Clicks:
+  step 3 left pane: 220 520
+  step 5 right pane: 720 400
+  step 6 remaining pane: 220 520
+
+S1 step 1: card drawn. still S1-head-1-card. Whole bar card "Germany leads revenue by region" on the main screen. No strips.
+
+S1 step 2: FAIL
+  still S1-head-2-split
+  Cmd+D split; left pane kept the whole card, not empty rows
+  no strip, no interleaved card rows
+  card is 58 columns; left pane after a 120-column split is about 60 columns, so the card still fits
+  trace has no "<card> deleted: rewrapped past N columns"
+  PASS required empty rows where the card stood; that did not happen
+
+S1 step 3: FAIL
+  still S1-head-3-prompt
+  click 220 520, typed p; "> prompt" printed
+  the whole first card is still in the left pane
+  text is readable and nothing is drawn over the prompt
+  trace has no drawn in its block after a deleted line (there was no deleted line)
+  PASS required no card anywhere in the left pane
+
+S1 step 4: FAIL
+  still S1-head-4-again
+  typed r; "the block again:" and one whole card under it
+  the first card did not stay empty: Spain and Italy rows of the first card remain at the top of the left pane
+  trace: 34403.8 f1fcbf drawn in its block at row 17
+  trace has no second "sent settled" line
+
+S1 step 5: FAIL
+  still S1-head-5-closed
+  click 720 400, Cmd+W; split closed; window about 120 columns again
+  no chart strip
+  first card did not stay blank: Spain and Italy of the first card still show, and the step-4 card shows whole
+  FAIL against "the first card's place stays blank"; no strip
+
+S1 step 6:
+  typed q; still S1-head-6-quit shows the desktop because Ghostty closed when the stand-in exited
+  pid 5332 already gone
+
+guard: nothing dropped
+
+VERDICT: FAIL
+  The 120-column split left a 58-column card fitting in the left pane, so head never deleted it
+  No strips appeared
+  Steps 2-5 did not meet the empty-row PASS lines
+
+job wall: S1 start 2026-12-24T02:35:58Z; S1 end 2026-12-24T02:37:00Z
+Grok weekly % after S1: not readable on this VM
