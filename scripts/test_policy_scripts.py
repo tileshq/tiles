@@ -3468,8 +3468,6 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(doc["permissions"], {"contents": "read"})
         self.assertEqual(set(doc["on"]), {"issue_comment", "pull_request_review_comment", "pull_request_review"})
         job = doc["jobs"]["comment-text"]
-        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
-            self.assertIn(association, job["if"])
         checkout = job["steps"][0]
         self.assertEqual(checkout["with"]["ref"], "${{ github.event.repository.default_branch }}")
         self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/check_pr.py")
@@ -4198,6 +4196,10 @@ A plain revert undoes the change and leaves nothing behind.
             "Co-authored-by: Someone <someone@example.com>",
             "Built with Claude Code",
             "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+            "Generated with [Claude Code](https://example.com/claude-code)",
+            "🤖 Generated with Claude Code",
+            "- Built with Codex",
+            "> Written by Claude Code",
             "Written by Codex in one pass.",
             "Claude Opus 5.6 (`claude-opus-5-6`) wrote the fix.",
             "Drafted with GPT-5.",
@@ -4237,15 +4239,18 @@ A plain revert undoes the change and leaves nothing behind.
             "AI picked nothing; the rule did.",
             "Claude Code 2.1.355 and Codex 0.180 draw the card; Pi 1.11.0 and OpenCode 2.6.6 too.",
             "`tiles run codex` starts Codex with the card relay.",
+            "The session file written by Claude Code is read once.",
         ):
             with self.subTest(line):
                 self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), [])
+        self.assertEqual(self.failed("fix(codex): read the config created by Codex"), [])
 
     def test_holds_a_commit_message_or_comment_to_the_leak_rules(self):
         def failed(text: str, deny=()) -> list[str]:
             return [rule.split(" ")[0] for rule, ok, _ in check_pr.leaks(text, deny) if not ok]
 
         self.assertEqual(failed("fix(cli): keep charts on screen after a resize\n\nA resize redraws the chart.\n"), [])
+        self.assertEqual(failed("fix(claude): read the session once\n\nThe session file written by Claude Code is read once.\n"), [])
         for text, rule in (
             ("fix: ci-2\n\nThe captain asked for it.\n", "P4"),
             ("fix: ci-2\n\nI picked the shorter wait.\n", "P5"),

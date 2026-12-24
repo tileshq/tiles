@@ -30,7 +30,7 @@ HEADS = ["Problem", "Change", "Verification", "Risk"]
 # Words that name the people, agents and models behind a change rather than the change:
 # who asked, which helper or model wrote it, and a home folder outside a code span. The
 # coding tools Tiles draws in (Claude Code, Codex, OpenCode, Pi) pass by name; only a line
-# that says one made the change counts. Names of private hosts, folders and tools belong
+# that opens by saying one made the change counts, as trailers, badges and footers do. Names of private hosts, folders and tools belong
 # in the --deny list. Text in backticks or a code block is left out, and so are the code
 # senses in ALLOWED (a file's owner, a worker thread, an author association value). A
 # chart's lanes are no agent's, so "lane" counts only beside a word that makes it one.
@@ -38,7 +38,7 @@ WHO = re.compile(r"\b(?:owner(?:'s|s)?|captain(?:'s|s)?|workers?)\b"
                  r"|\b(?:ship|scout|my|our|sibling) lanes?\b"
                  r"|\blanes?(?= (?:ids?|names?|workers?|status|notes?|pushed|opened)\b)"
                  r"|(?<![\w~/])~/\.?[\w-]+(?:[./]+[\w-]+)*"
-                 r"|^co-authored-by:|\b(?:built|generated|made|written|drafted|authored|created) (?:with|by|using) \[?"
+                 r"|^co-authored-by:|^[ \t]*(?:[^\w\s]+[ \t]*)?(?:built|generated|made|written|drafted|authored|created) (?:with|by|using) \[?"
                  r"(?:claude(?: code)?|codex|opencode|pi|chatgpt|copilot|cursor|gemini|an? (?:ai|agent|model))\b"
                  r"|\bclaude[- ](?:opus|sonnet|haiku|fable)\b|\b(?:opus|sonnet|haiku|fable) \d|\bgpt-\d|\bpi agent\b",
                  re.I | re.M)
