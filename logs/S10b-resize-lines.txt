@@ -1,0 +1,30 @@
+17.820 begin update=1 kind=first
+34.384 writing update=1 kind=first
+41.039 write update=1 kind=first bytes=233875 cards=9
+2197.067 begin update=2 kind=scroll
+2197.104 writing update=2 kind=scroll
+2197.129 write update=2 kind=scroll bytes=405 cards=0
+2657.723 begin update=3 kind=scroll
+2657.744 writing update=3 kind=scroll
+2657.766 write update=3 kind=scroll bytes=224 cards=0
+3032.016 begin update=4 kind=scroll
+3032.044 writing update=4 kind=scroll
+3032.068 write update=4 kind=scroll bytes=224 cards=0
+3405.738 begin update=5 kind=scroll
+3405.772 writing update=5 kind=scroll
+3405.877 write update=5 kind=scroll bytes=224 cards=0
+3777.661 begin update=6 kind=scroll
+3777.744 writing update=6 kind=scroll
+3777.889 write update=6 kind=scroll bytes=224 cards=0
+4151.666 begin update=7 kind=scroll
+4151.743 writing update=7 kind=scroll
+4151.853 write update=7 kind=scroll bytes=224 cards=0
+6200.094 winch size=20x100
+6200.141 begin update=8 kind=resize
+6212.953 writing update=8 kind=resize
+6216.478 write update=8 kind=resize bytes=233532 cards=9
+6216.700 raw update=8 bytes=233532
+11893.404 winch size=38x100
+11893.482 begin update=9 kind=resize
+11902.297 writing update=9 kind=resize
+11904.294 write update=9 kind=resize bytes=233671 cards=9

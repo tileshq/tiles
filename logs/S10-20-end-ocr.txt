@@ -1,0 +1,18 @@
+Ghostty
+File
+Edit
+View
+/Users/lume/b32/pane.sh
+Window
+Help
+tiles pane • tall-dashboard.json click to focus
+q quit r reset
+Wed
+23
+• Wed 23 Dec 4:39 PM
+Dock Tile Extension Added
+"Ghostty" added 1 Dock tile extension. You
+can manage extensions in Login Items &
+Extensions.
+sortd drill
+etv

@@ -1,0 +1,45 @@
+Ghostty
+File
+Edit
+View
+Window
+/Users/lume/b32/pane.sh
+Germany's revenue climbs fastest
+500k
+450k
+400k
+350k
+300k
+250k
+200k
+150k
+100k
+Help
+Jan
+Feb
+Mar
+tiles pane • tall-dashboard.json
+click to focus
+Apr
+May
+quit
+Wed
+23
+r
+Jun
+reset
+• Wed 23 Dec 4:41 PM
+Dock Tile Extension Added
+"Ghostty" added 1 Dock tile extension. You
+can manage extensions in Login Items &
+Extensions.
+Germany
+France
+Netherlands
+Spain
+Italy
+sort
+d
+drill
+etv
+Q

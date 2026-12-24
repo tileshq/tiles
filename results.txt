@@ -1,0 +1,230 @@
+S10 PR 190 rows S10 and S10b with the raw dump (Ghostty 1.4.0, TILES_SCALE=1, plain build)
+plain build
+TILES_DESIGN_PACK unset
+--profile pane
+Grok weekly %: not readable on this VM (logged before first job at 2026-12-24T00:34:06Z and after S10)
+
+Heads (git ls-remote origin refs/heads/main refs/pull/190/head before build):
+  main ae418d36b9305a342c0324869f66192d664a285c (unchanged from the spec's ~00:25Z tip)
+  PR 190 65032ee783aec5d40570443befade450ae26a6b1 (unchanged)
+Built sha 65032ee783aec5d40570443befade450ae26a6b1 --profile pane --locked, wall 71.7 s, exit 0
+Binary tiles-65032ee7-pane
+--version: tiles 0.0.0
+sha256 35e409521c5210da3ceb7e6c9b271523675fc680d223aec93508661df20f8735
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b32/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+mkreplay.py sha256 e47bc5b0fc048e69935c323ee4d7cb9abb7ffe6c8e8e853b97d2b38d1a351d2f (matches e47bc5b0fc048e69935c323ee4d7cb9abb7ffe6c8e8e853b97d2b38d1a351d2f)
+
+Replay files made on the VM:
+c0429e522fdec31f819d5e56c89a00ea015cb2283915d5840418cef32e40cad5  s10-pre-cursor-last-row.bin
+bc174c87c99ff42f69549918e6b5e84b3870bd9d094a1d51abf4fde892f867fb  s10-pre-no-placements.bin
+718fbf786c102c544975af76922b236258da0cfd5ccf5970bfdc823c9e076f5e  s10-pre.bin
+4b4b28d1d54938709e39f9976c0002d2eb19f0e8b3f64f154072807b2d517333  s10-resize.bin
+e046adbeae928fef99b2640bb9055da97c8a7198886027f24942a875cd39e69e  s10b-pre.bin
+e4ea71530f0754f7fb4390f3c58ea6fa06697cc25c7a3d693d47594bfc20f8bb  s10b-resize.bin
+  234305 s10-pre-cursor-last-row.bin
+  234314 s10-pre-no-placements.bin
+  234298 s10-pre.bin
+  233602 s10-resize.bin
+  235418 s10b-pre.bin
+  233532 s10b-resize.bin
+ 1405469 total
+replay files: host bytes, 6/6 sha256 equal
+
+Ghostty:
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+
+Doctor (Ghostty, before S10):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell 8x17, scale 1
+  size.txt at doctor: 99 cols, 35 rows (asked --window-width=100 --window-height=40)
+  window given 804x698
+  Gatekeeper Open clicked once; see System prompts
+
+Token check:
+  pushed scratch/grok-b32-token-check, then deleted it; both steps exit 0
+
+S10 pre-job check:
+  prompts_now at 00:39:10Z: lib dlg empty; windows Control Center, Menubar, Notification Center, Dock; no dialog
+  still S10-start: desktop, Dock Tile Extension Added banner for Ghostty (plain notification, no buttons; not clicked)
+  no password, Keychain, Automation, or anyrun-guest-agent-launcher prompt
+
+S10b pre-job check:
+  prompts_now at 00:41:50Z: lib dlg empty; no dialog
+  still S10b-prejob: desktop, same Dock Tile banner; not clicked
+
+System prompts seen:
+  doctor: Gatekeeper still ghostty-gatekeeper; text: "Ghostty" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 4:34 PM. Apple checked it for malicious software and none was detected. Buttons Cancel, Open. Clicked Open once under the Ghostty Gatekeeper rule.
+  App Background Activity python3 banner, Ghostty Notifications banner, Dock Tile Extension Added banner: plain notifications, not clicked
+  S10/S10b: no system dialog
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  doctor Ghostty: 5317 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  Gatekeeper agent: 403 1 ?? /System/Library/CoreServices/CoreServicesUIAgent.app/Contents/MacOS/CoreServicesUIAgent
+  S10 Ghostty: 5898 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  S10b Ghostty: 8289 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+
+Window sizes:
+  S10 asked --window-width=100 --window-height=40; size.txt 100 39; rect 0,30 804x699
+  S10 shrink asked 804x376 given 804x376 returned 1798072756.664
+  S10 grow asked 804x699 given 804x698 returned 1798072763.509
+  S10b asked --window-width=100 --window-height=40; size.txt 99 35 (early tput); window rect 0,30 804x699; first write bytes=233875 cards=9 (same 39-row first frame as S10)
+  S10b shrink asked 804x376 given 804x376 returned 1798072917.163
+  S10b grow asked 804x699 given 804x698 returned 1798072922.858
+
+Grid rect used for band checks:
+  39-row window 0,30 804x699: grid x=2 y=64 w=800, 17 px rows; view above the status line
+  20-row window 0,30 804x376: grid x=2 y=64 w=800, 19 view rows above the status line
+  Ghostty background (40,44,52); page colour about (23,22,20)
+  a band is a whole 17 px view row in which every pixel is within 3 of (40,44,52)
+
+trace start S10: 14.505 start terminal=ghostty pixels=yes cell=8x17 scale=1
+trace start S10b: 17.734 start terminal=ghostty pixels=yes cell=8x17 scale=1
+
+S10 env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b32/ws/S10/cache
+TILES_TRACE_RAW=/tmp/s10-raw.bin
+TILES_SCALE=1
+
+S10b env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b32/ws/S10b/cache
+TILES_TRACE_RAW=/tmp/s10b-raw.bin
+TILES_SCALE=1
+
+S10 size.txt:
+100
+39
+
+S10b size.txt:
+99
+35
+
+S10: FAIL
+  End first: still S10-end
+    cards in view: multi-line cut at the top ("Germany's revenue climbs fastest"), stacked bar "Card leads payments in four regions", lollipop "Spain refunds the most orders"
+    lollipop foot above the status line
+    End added kind=scroll (count 0 -> 3)
+  still S10-first: heading on row 1, status line on the last row
+  timed stills:
+    S10-20-t02 at 1798072756.985 dt=0.321s: Ghostty overlay "100 x 20"; pane view blank Ghostty background; only the status line drawn
+    S10-20-t1 at 1798072757.773 dt=1.109s: blank view, only status line
+    S10-20-t3 at 1798072759.758 dt=3.094s: blank view, only status line
+  band check S10-20-t1: every view row 0-18 is a band; top row samples (40,44,52) (40,44,52) (40,44,52)
+  band check S10-20-t3: every view row 0-18 is a band; top row samples (40,44,52) (40,44,52) (40,44,52)
+  S10-20-t1 vs S10-20-t3 window region: 0 px changed
+  stacked bars and lollipop did not show; lollipop foot not on the row above the status line
+  End after shrink: no new kind=scroll line (scroll count stayed 3)
+  still S10-20-end: still blank
+  still S10-back after 1 s: cards return; stacked bars and lollipop show; lollipop foot above the status line; no band
+  resize lines, shrink:
+    5423.826 winch size=20x100
+    5423.876 begin update=3 kind=resize
+    5434.685 writing update=3 kind=resize
+    5436.794 write update=3 kind=resize bytes=233602 cards=9
+    5437.020 raw update=3 bytes=233602
+  resize lines, grow:
+    12273.599 winch size=38x100
+    12273.674 begin update=4 kind=resize
+    12284.695 writing update=4 kind=resize
+    12289.077 write update=4 kind=resize bytes=233672 cards=9
+  raw line follows the first resize (the shrink) only
+  FAIL evidence:
+    shrink: last winch to writing 10.859 ms; writing to write 2.109 ms
+    shrink: no later winch of the same size after the write; no second kind=resize update
+    shrink: S10-20-t3 window region does not differ from S10-20-t1
+    grow: last winch to writing 11.096 ms; writing to write 4.382 ms
+    the pane wrote cards=9 for the shrink, and Ghostty still showed a blank view
+  raw dump /tmp/s10-raw.bin sha256 4b4b28d1d54938709e39f9976c0002d2eb19f0e8b3f64f154072807b2d517333 bytes 233602
+    equals table 4b4b28d1d54938709e39f9976c0002d2eb19f0e8b3f64f154072807b2d517333
+    equals VM replay/s10-resize.bin
+
+S10b: PASS
+  End, then Up 5 times 0.3 s apart
+  still S10b-start: line chart "Germany's revenue climbs fastest" cut at the top; stacked bars; lollipop; lollipop foot above the status line
+  timed stills:
+    S10b-20-t02 at 1798072917.435 dt=0.272s: line chart still drawn
+    S10b-20-t1 at 1798072918.236 dt=1.073s: line chart from the top row, cut at the top; no band
+    S10b-20-t3 at 1798072920.236 dt=3.073s: same; no band
+  band check S10b-20-t1: no band; top row samples (23,22,20) (34,33,30) (23,22,20)
+  band check S10b-20-t3: no band
+  still S10b-back: line chart, stacked bars and lollipop; no band
+  resize lines, shrink:
+    6200.094 winch size=20x100
+    6200.141 begin update=8 kind=resize
+    6212.953 writing update=8 kind=resize
+    6216.478 write update=8 kind=resize bytes=233532 cards=9
+    6216.700 raw update=8 bytes=233532
+  resize lines, grow:
+    11893.404 winch size=38x100
+    11893.482 begin update=9 kind=resize
+    11902.297 writing update=9 kind=resize
+    11904.294 write update=9 kind=resize bytes=233671 cards=9
+  raw dump /tmp/s10b-raw.bin sha256 e4ea71530f0754f7fb4390f3c58ea6fa06697cc25c7a3d693d47594bfc20f8bb bytes 233532
+    equals table e4ea71530f0754f7fb4390f3c58ea6fa06697cc25c7a3d693d47594bfc20f8bb
+    equals VM replay/s10b-resize.bin
+
+NOTE: first S10b opens wrote size.txt 99 35 before Ghostty applied 100x39; those windows were closed by pid. The reported S10b run used window rect 804x699 and first-frame bytes=233875.
+
+guard: nothing dropped
+
+VERDICT: FAIL
+  FAIL S10: shrink from End left the pane view blank at t1 and t3; every view row was a Ghostty-background band
+  PASS S10b: shrink from off the foot kept the cards, with no band
+  grow back drew the cards in both rows
+  raw dumps equal the host table and the VM replay files
+
+job wall: S10 start 2026-12-24T00:39:10Z; S10b end 2026-12-24T00:42:06Z
+
+pane-trace.py Ghostty-1x-S10:
+Terminal: Ghostty-1x-S10; cell 8x17, scale 1, pixel mouse yes
+
+| Measure | Value | Go | Result | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | not measured | 16 ms or less | not measured | 0 hover updates |
+| Bytes per hover update | not measured | 64 KB or less | not measured | largest of 0; p95 not measured KB |
+| One card redrawn after a click, p95 | not measured | 16 ms or less | not measured | 0 cards over 0 clicks; whole click p95 not measured ms |
+| Eight-card dashboard redrawn | 15.4 ms | 50 ms or less | go | slowest of 2 resizes of 8 or more cards |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | 0.1 ms | 33 ms or less | go | 1 scroll steps |
+| Start to first full frame | 28.3 ms | 200 ms or less | go | process start to the first frame written |
+| Resident memory, steady | 25.6 MB | 100 MB or less | go | median of 13 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | 0.00 % | under 1% | go | 9 idle seconds, sampler included |
+
+By hand:
+
+- [ ] Hover as seen in a 60 fps screen recording: tooltip within 2 frames of the pointer, no flicker
+- [ ] Fuzz target on the input parser: 60 s under AddressSanitizer, no crash
+- [ ] Warp, in a split opened by hand: mouse reports arrive and cards replace cleanly
+- [ ] Orca's terminal: the same, and `orca terminal split` with `orca terminal create --command` places the pane
+
+pane-trace.py Ghostty-1x-S10b:
+Terminal: Ghostty-1x-S10b; cell 8x17, scale 1, pixel mouse yes
+
+| Measure | Value | Go | Result | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | not measured | 16 ms or less | not measured | 0 hover updates |
+| Bytes per hover update | not measured | 64 KB or less | not measured | largest of 0; p95 not measured KB |
+| One card redrawn after a click, p95 | not measured | 16 ms or less | not measured | 0 cards over 0 clicks; whole click p95 not measured ms |
+| Eight-card dashboard redrawn | 16.3 ms | 50 ms or less | go | slowest of 2 resizes of 8 or more cards |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | 0.3 ms | 33 ms or less | go | 6 scroll steps |
+| Start to first full frame | 41.0 ms | 200 ms or less | go | process start to the first frame written |
+| Resident memory, steady | 25.6 MB | 100 MB or less | go | median of 11 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | 0.14 % | under 1% | go | 7 idle seconds, sampler included |
+
+By hand:
+
+- [ ] Hover as seen in a 60 fps screen recording: tooltip within 2 frames of the pointer, no flicker
+- [ ] Fuzz target on the input parser: 60 s under AddressSanitizer, no crash
+- [ ] Warp, in a split opened by hand: mouse reports arrive and cards replace cleanly
+- [ ] Orca's terminal: the same, and `orca terminal split` with `orca terminal create --command` places the pane

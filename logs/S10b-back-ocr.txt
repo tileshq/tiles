@@ -1,0 +1,63 @@
+Ghostty
+File
+Edit
+View
+Window
+Help
+/Users/lume/b32/pane.sh
+Germany's revenue climbs fastest
+500k
+450k
+400k
+350k
+300k
+250k
+200k
+150k
+100k
+& Wed 23 Dec 4:42 PM
+Dock Tile Extension Added
+"Ghostty" added 1 Dock tile extension. You
+can manage extensions in Login Items &
+Extensions.
+Germany
+France
+Netherlands
+Spain
+Italy
+Jan
+Feb
+Mar
+Apr
+May
+Jun
+Card leads payments in four regions
+• Card
+• IDEAL • PayPal
+9,200
+8,400
+8,500
+8,600
+8,600
+tiles pane
+tall-dashboard.json
+click to
+focus
+Spain refunds the most orders
+Spain
+Germany
+France
+Italy
+quit
+reset
+Wed
+23
+Average 189
+320
+• 210
+0: 180
+140฿
+sort
+etv
+drill
+A

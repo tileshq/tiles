@@ -1,0 +1,256 @@
+S10 driver start 2026-12-24T00:39:10Z
+Grok weekly %: not readable on this VM
+===== RUN S10 =====
+prompts_now at 00:39:10Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	482	25	1050	0	31	30	Item-0
+Control Center	482	25	1081	0	42	30	BentoBox-0
+Control Center	482	25	1123	0	157	30	Clock
+Window Server	188	24	0	0	1280	30	Menubar
+Notification Center	568	21	0	0	1280	800	Notification Center
+Dock	480	20	0	0	1280	800	Dock
+still /Users/lume/b32/stills/S10-start.png at 1798072750.819
+pre-job S10: dlg empty
+S10 ghostty pid=5898
+S10 size.txt: cols=100 rows=39
+trace start: 14.505 start terminal=ghostty pixels=yes cell=8x17 scale=1
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b32/ws/S10/cache
+TILES_TRACE_RAW=/tmp/s10-raw.bin
+TILES_SCALE=1
+still /Users/lume/b32/stills/S10-first.png at 1798072753.600
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+scroll count before End: 0
+scroll count after End: 3
+still /Users/lume/b32/stills/S10-end.png at 1798072755.274
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+window rect 0,30 804x699
+grid x=2 y=64 w=800 rows=38 row_h=17 image=1280x800 window=0,30 804x699
+top row samples (23,22,20) (34,33,30) (23,22,20)
+view_row=0 y=64 ghost=0 page=884 other=12716 band=no
+view_row=1 y=81 ghost=0 page=884 other=12716 band=no
+view_row=2 y=98 ghost=0 page=884 other=12716 band=no
+view_row=3 y=115 ghost=0 page=884 other=12716 band=no
+view_row=4 y=132 ghost=0 page=884 other=12716 band=no
+view_row=5 y=149 ghost=0 page=884 other=12716 band=no
+view_row=6 y=166 ghost=0 page=884 other=12716 band=no
+view_row=7 y=183 ghost=0 page=884 other=12716 band=no
+view_row=8 y=200 ghost=0 page=884 other=12716 band=no
+view_row=9 y=217 ghost=0 page=884 other=12716 band=no
+view_row=10 y=234 ghost=0 page=884 other=12716 band=no
+view_row=11 y=251 ghost=0 page=884 other=12716 band=no
+view_row=12 y=268 ghost=0 page=884 other=12716 band=no
+view_row=13 y=285 ghost=0 page=888 other=12712 band=no
+view_row=14 y=302 ghost=0 page=11376 other=2224 band=no
+view_row=15 y=319 ghost=0 page=5728 other=7872 band=no
+view_row=16 y=336 ghost=0 page=1360 other=12240 band=no
+view_row=17 y=353 ghost=0 page=1360 other=12240 band=no
+view_row=18 y=370 ghost=0 page=1360 other=12240 band=no
+view_row=19 y=387 ghost=0 page=1360 other=12240 band=no
+view_row=20 y=404 ghost=0 page=1360 other=12240 band=no
+view_row=21 y=421 ghost=0 page=1360 other=12240 band=no
+view_row=22 y=438 ghost=0 page=1360 other=12240 band=no
+view_row=23 y=455 ghost=0 page=1360 other=12240 band=no
+view_row=24 y=472 ghost=0 page=1360 other=12240 band=no
+view_row=25 y=489 ghost=0 page=1360 other=12240 band=no
+view_row=26 y=506 ghost=0 page=1360 other=12240 band=no
+view_row=27 y=523 ghost=0 page=1360 other=12240 band=no
+view_row=28 y=540 ghost=0 page=1360 other=12240 band=no
+view_row=29 y=557 ghost=0 page=1360 other=12240 band=no
+view_row=30 y=574 ghost=0 page=1360 other=12240 band=no
+view_row=31 y=591 ghost=0 page=1360 other=12240 band=no
+view_row=32 y=608 ghost=0 page=1360 other=12240 band=no
+view_row=33 y=625 ghost=0 page=1360 other=12240 band=no
+view_row=34 y=642 ghost=0 page=1360 other=12240 band=no
+view_row=35 y=659 ghost=0 page=1360 other=12240 band=no
+view_row=36 y=676 ghost=0 page=1368 other=12232 band=no
+view_row=37 y=693 ghost=0 page=11480 other=2120 band=no
+status_line shows nonbg=13600/13600
+bands: no band
+verdict drawn
+still /Users/lume/b32/stills/S10-20-t02.png at 1798072756.985 dt=0.321
+still /Users/lume/b32/stills/S10-20-t1.png at 1798072757.773 dt=1.109
+still /Users/lume/b32/stills/S10-20-t3.png at 1798072759.758 dt=3.094
+=== band S10-20-t02 ===
+1798072756.985 dt=0.321
+window rect 0,30 804x376
+grid x=2 y=64 w=800 rows=19 row_h=17 image=1280x800 window=0,30 804x376
+top row samples (40,44,52) (40,44,52) (40,44,52)
+view_row=0 y=64 ghost=13600 page=0 other=0 band=yes
+view_row=1 y=81 ghost=13600 page=0 other=0 band=yes
+view_row=2 y=98 ghost=13600 page=0 other=0 band=yes
+view_row=3 y=115 ghost=13600 page=0 other=0 band=yes
+view_row=4 y=132 ghost=13600 page=0 other=0 band=yes
+view_row=5 y=149 ghost=13600 page=0 other=0 band=yes
+view_row=6 y=166 ghost=13600 page=0 other=0 band=yes
+view_row=7 y=183 ghost=13600 page=0 other=0 band=yes
+view_row=8 y=200 ghost=13600 page=0 other=0 band=yes
+view_row=9 y=217 ghost=12634 page=0 other=966 band=no
+view_row=10 y=234 ghost=12634 page=0 other=966 band=no
+view_row=11 y=251 ghost=13600 page=0 other=0 band=yes
+view_row=12 y=268 ghost=13600 page=0 other=0 band=yes
+view_row=13 y=285 ghost=13600 page=0 other=0 band=yes
+view_row=14 y=302 ghost=13600 page=0 other=0 band=yes
+view_row=15 y=319 ghost=13600 page=0 other=0 band=yes
+view_row=16 y=336 ghost=13600 page=0 other=0 band=yes
+view_row=17 y=353 ghost=13600 page=0 other=0 band=yes
+view_row=18 y=370 ghost=13600 page=0 other=0 band=yes
+status_line shows nonbg=3892/13600
+bands: 0,1,2,3,4,5,6,7,8,11,12,13,14,15,16,17,18
+verdict part
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+=== band S10-20-t1 ===
+1798072757.773 dt=1.109
+window rect 0,30 804x376
+grid x=2 y=64 w=800 rows=19 row_h=17 image=1280x800 window=0,30 804x376
+top row samples (40,44,52) (40,44,52) (40,44,52)
+view_row=0 y=64 ghost=13600 page=0 other=0 band=yes
+view_row=1 y=81 ghost=13600 page=0 other=0 band=yes
+view_row=2 y=98 ghost=13600 page=0 other=0 band=yes
+view_row=3 y=115 ghost=13600 page=0 other=0 band=yes
+view_row=4 y=132 ghost=13600 page=0 other=0 band=yes
+view_row=5 y=149 ghost=13600 page=0 other=0 band=yes
+view_row=6 y=166 ghost=13600 page=0 other=0 band=yes
+view_row=7 y=183 ghost=13600 page=0 other=0 band=yes
+view_row=8 y=200 ghost=13600 page=0 other=0 band=yes
+view_row=9 y=217 ghost=13600 page=0 other=0 band=yes
+view_row=10 y=234 ghost=13600 page=0 other=0 band=yes
+view_row=11 y=251 ghost=13600 page=0 other=0 band=yes
+view_row=12 y=268 ghost=13600 page=0 other=0 band=yes
+view_row=13 y=285 ghost=13600 page=0 other=0 band=yes
+view_row=14 y=302 ghost=13600 page=0 other=0 band=yes
+view_row=15 y=319 ghost=13600 page=0 other=0 band=yes
+view_row=16 y=336 ghost=13600 page=0 other=0 band=yes
+view_row=17 y=353 ghost=13600 page=0 other=0 band=yes
+view_row=18 y=370 ghost=13600 page=0 other=0 band=yes
+status_line shows nonbg=3892/13600
+bands: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18
+verdict blank
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+=== band S10-20-t3 ===
+1798072759.758 dt=3.094
+window rect 0,30 804x376
+grid x=2 y=64 w=800 rows=19 row_h=17 image=1280x800 window=0,30 804x376
+top row samples (40,44,52) (40,44,52) (40,44,52)
+view_row=0 y=64 ghost=13600 page=0 other=0 band=yes
+view_row=1 y=81 ghost=13600 page=0 other=0 band=yes
+view_row=2 y=98 ghost=13600 page=0 other=0 band=yes
+view_row=3 y=115 ghost=13600 page=0 other=0 band=yes
+view_row=4 y=132 ghost=13600 page=0 other=0 band=yes
+view_row=5 y=149 ghost=13600 page=0 other=0 band=yes
+view_row=6 y=166 ghost=13600 page=0 other=0 band=yes
+view_row=7 y=183 ghost=13600 page=0 other=0 band=yes
+view_row=8 y=200 ghost=13600 page=0 other=0 band=yes
+view_row=9 y=217 ghost=13600 page=0 other=0 band=yes
+view_row=10 y=234 ghost=13600 page=0 other=0 band=yes
+view_row=11 y=251 ghost=13600 page=0 other=0 band=yes
+view_row=12 y=268 ghost=13600 page=0 other=0 band=yes
+view_row=13 y=285 ghost=13600 page=0 other=0 band=yes
+view_row=14 y=302 ghost=13600 page=0 other=0 band=yes
+view_row=15 y=319 ghost=13600 page=0 other=0 band=yes
+view_row=16 y=336 ghost=13600 page=0 other=0 band=yes
+view_row=17 y=353 ghost=13600 page=0 other=0 band=yes
+view_row=18 y=370 ghost=13600 page=0 other=0 band=yes
+status_line shows nonbg=3892/13600
+bands: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18
+verdict blank
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+scroll after shrink End: before=3 after=3
+still /Users/lume/b32/stills/S10-20-end.png at 1798072762.676
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+still /Users/lume/b32/stills/S10-back.png at 1798072764.598
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+window rect 0,30 804x698
+grid x=2 y=64 w=800 rows=38 row_h=17 image=1280x800 window=0,30 804x698
+top row samples (23,22,20) (34,33,30) (23,22,20)
+view_row=0 y=64 ghost=0 page=884 other=12716 band=no
+view_row=1 y=81 ghost=0 page=884 other=12716 band=no
+view_row=2 y=98 ghost=0 page=884 other=12716 band=no
+view_row=3 y=115 ghost=0 page=884 other=12716 band=no
+view_row=4 y=132 ghost=0 page=884 other=12716 band=no
+view_row=5 y=149 ghost=0 page=884 other=12716 band=no
+view_row=6 y=166 ghost=0 page=884 other=12716 band=no
+view_row=7 y=183 ghost=0 page=884 other=12716 band=no
+view_row=8 y=200 ghost=0 page=884 other=12716 band=no
+view_row=9 y=217 ghost=0 page=884 other=12716 band=no
+view_row=10 y=234 ghost=0 page=884 other=12716 band=no
+view_row=11 y=251 ghost=0 page=884 other=12716 band=no
+view_row=12 y=268 ghost=0 page=888 other=12712 band=no
+view_row=13 y=285 ghost=0 page=11376 other=2224 band=no
+view_row=14 y=302 ghost=0 page=5728 other=7872 band=no
+view_row=15 y=319 ghost=0 page=1360 other=12240 band=no
+view_row=16 y=336 ghost=0 page=1360 other=12240 band=no
+view_row=17 y=353 ghost=0 page=1360 other=12240 band=no
+view_row=18 y=370 ghost=0 page=1360 other=12240 band=no
+view_row=19 y=387 ghost=0 page=1360 other=12240 band=no
+view_row=20 y=404 ghost=0 page=1360 other=12240 band=no
+view_row=21 y=421 ghost=0 page=1360 other=12240 band=no
+view_row=22 y=438 ghost=0 page=1360 other=12240 band=no
+view_row=23 y=455 ghost=0 page=1360 other=12240 band=no
+view_row=24 y=472 ghost=0 page=1360 other=12240 band=no
+view_row=25 y=489 ghost=0 page=1360 other=12240 band=no
+view_row=26 y=506 ghost=0 page=1360 other=12240 band=no
+view_row=27 y=523 ghost=0 page=1360 other=12240 band=no
+view_row=28 y=540 ghost=0 page=1360 other=12240 band=no
+view_row=29 y=557 ghost=0 page=1360 other=12240 band=no
+view_row=30 y=574 ghost=0 page=1360 other=12240 band=no
+view_row=31 y=591 ghost=0 page=1360 other=12240 band=no
+view_row=32 y=608 ghost=0 page=1360 other=12240 band=no
+view_row=33 y=625 ghost=0 page=1360 other=12240 band=no
+view_row=34 y=642 ghost=0 page=1360 other=12240 band=no
+view_row=35 y=659 ghost=0 page=1368 other=12232 band=no
+view_row=36 y=676 ghost=0 page=11480 other=2120 band=no
+view_row=37 y=693 ghost=0 page=9920 other=3680 band=no
+status_line shows nonbg=103/13600
+bands: no band
+verdict drawn
+still /Users/lume/b32/stills/S10-quit.png at 1798072766.532
+=== S10 resize/raw lines ===
+14.593 begin update=1 kind=first
+26.123 writing update=1 kind=first
+28.260 write update=1 kind=first bytes=233875 cards=9
+3154.353 begin update=2 kind=scroll
+3154.385 writing update=2 kind=scroll
+3154.416 write update=2 kind=scroll bytes=405 cards=0
+5423.826 winch size=20x100
+5423.876 begin update=3 kind=resize
+5434.685 writing update=3 kind=resize
+5436.794 write update=3 kind=resize bytes=233602 cards=9
+5437.020 raw update=3 bytes=233602
+12273.599 winch size=38x100
+12273.674 begin update=4 kind=resize
+12284.695 writing update=4 kind=resize
+12289.077 write update=4 kind=resize bytes=233672 cards=9
+=== S10 raw dump ===
+4b4b28d1d54938709e39f9976c0002d2eb19f0e8b3f64f154072807b2d517333  /tmp/s10-raw.bin
+  233602 /tmp/s10-raw.bin
+4b4b28d1d54938709e39f9976c0002d2eb19f0e8b3f64f154072807b2d517333  /Users/lume/b32/replay/s10-resize.bin
+  233602 /Users/lume/b32/replay/s10-resize.bin
+S10 raw dump equals VM s10-resize.bin
+pid 5898 already gone
+===== RUN S10b =====
+prompts_now at 00:39:27Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	188	2147483630	1100	1	28	28	StatusIndicator
+Window Server	188	2147483630	1100	1	28	28	StatusIndicator
+Control Center	482	25	1050	0	31	30	Item-0
+Control Center	482	25	1081	0	42	30	BentoBox-0
+Control Center	482	25	1123	0	157	30	Clock
+Window Server	188	24	0	0	1280	30	Menubar
+Notification Center	568	21	0	0	1280	800	Notification Center
+Dock	480	20	0	0	1280	800	Dock
+still /Users/lume/b32/stills/S10b-start.png at 1798072767.357
+pre-job S10b: dlg empty
+moved old /tmp/g7.trace to /Users/lume/b32/out/old-g7-1798072767.trace
+S10b ghostty pid=6205
+S10b size.txt: cols=99 rows=35
+VOID S10b for size: cols=99
+still /Users/lume/b32/stills/S10b-void-size.png at 1798072769.169

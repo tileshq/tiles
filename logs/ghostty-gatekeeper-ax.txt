@@ -1,0 +1,8 @@
+window: 
+desc: alert
+static: “Ghostty” is an app downloaded from the Internet. Are you sure you want to open it?
+static: Homebrew Cask downloaded this file today at 4:34 PM. Apple checked it for malicious software and none was detected.
+button: missing value
+button: Cancel
+button: Open
+
