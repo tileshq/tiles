@@ -1,0 +1,9 @@
+kitty key flags (alternate screen): 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?64;1;2;4;6;17;18;21;22;52c'

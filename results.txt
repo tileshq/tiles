@@ -1,0 +1,143 @@
+K7i PR 218 head: inline harness killed with its card up in iTerm2 (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM
+
+Heads (git ls-remote before build):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1
+ls-remote after K7i (unchanged):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a
+  PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1
+merge-base on the VM: 660c86197cdc0163b073abb940f8033ae0c465f4
+Built head 5bd7a145 --release --locked, wall 35.5 s, exit 0, sha256 ce09e7f53c2d06ae6562c2e416f6a28b68d10c7518527d060de53093a7e325ac, --version tiles 0.0.0
+Built main 660c8619 --release --locked, wall 39.3 s, exit 0, sha256 e8d6eb0263f809fc21f79cb0f5c45291922f33f2d02296d9eca97b472ed0d0ec, --version tiles 0.0.0
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  (the VM copy at $G/b35/lib has no .git; the commit was recorded on this VM when the pin was checked out)
+grok/lib.sh sha256 read from the VM copy: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Rig: killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+     modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+     bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+iTerm2 3.7.10, Homebrew Cask (Caskroom 3.7.10). Ghostty and Warp not used in this job.
+Sparkle defaults: not applicable to iTerm2.
+
+Doctor iterm2 head:
+terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+cell 7x17 px, scale 1
+full doctor file: doctor/doctor-iterm2-head.txt
+
+K7i pre-job prompts_now (2026-12-24T03:49:37Z):
+prompts_now at 03:49:37Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: iTerm2
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	405	25	1050	0	31	30	Item-0
+Control Center	405	25	1081	0	42	30	BentoBox-0
+Control Center	405	25	1123	0	157	30	Clock
+Window Server	202	24	0	0	1280	30	Menubar
+Notification Center	470	21	0	0	1280	800	Notification Center
+Dock	402	20	0	0	1280	800	Dock
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	350	167	867	683	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+=== dialog hits ===
+
+Banner: "Dock Tile Extension Added" / "Ghostty" added 1 Dock tile extension. Logged, not clicked.
+Dialogs during this job:
+  Locale sheet on the new iTerm2 window: "No valid UNIX locale exists for your computer's current language and country. This may cause command-line apps to misbehave. Please select one from the list below." Offered English (Australia), UTF-8. Clicked OK at 944 375 under the locale rule. Still K7i-locale-new.png.
+  Resize dialog after CSI 8, because set_front_window_size left the window at 630x661 and 86 columns: "A program has tried to resize the window. Allow it?" Clicked Allow Once at 573 124. Still K7i-resize-dialog-moved.png. More Actions was not opened.
+
+Window size:
+  asked set_front_window_size iTerm2 880x740, given 630x661
+  asked set_front_window_size iTerm2 900x740, given 630x661 (size did not change)
+  fallback printf CSI 8;39;120 t, Allow Once
+  given window 867x683 at 180,67
+  size.txt at run: 120 columns, 38 rows
+  row.sh first wrote 86 / 36 before the CSI resize; size.txt was rewritten after the resize, before the run
+
+env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=iTerm.app
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b35/ws/K7i-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K7i-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K7i-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K7i-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+size.txt:
+120
+38
+
+ps rows:
+  iTerm2 15808 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  iTermServer 16555 15808 ?? .../iTermServer-3.7.10
+  window bash 26702 26605 ttys007 /bin/bash
+  tiles 27711 26702 ttys007 /Users/lume/b35/bin/head/tiles
+  stand-in before kill: 27716 27711 ttys008 Python (pid file 27716)
+
+Clicks and wheel:
+  focus clicks 400 280, 400 400, 400 500
+  middle click after Ctrl+C: 613 408
+  wheel 613 408 count 8 lines 5 usleep 30000, repeated until the card was in scrollback (3 up, 1 down to check ^C, 1 up for the scrollback still)
+
+card: Tiles drew "Germany leads revenue by region" as a bar card (id 8f41c7, 58x21 cells).
+
+status-3.txt:
+137
+
+main.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?64;1;2;4;6;17;18;21;22;52c'
+
+alt.txt:
+kitty key flags (alternate screen): 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?64;1;2;4;6;17;18;21;22;52c'
+
+trace tail -n 8:
+tiles session 18982b2ae1ae6050 on the kitty-placeholders route, 38 rows by 120 columns
+     92.4 8f41c7 drawn in its block at row 3
+     92.4 8f41c7 sent settled, 24052 bytes
+     94.3 8f41c7 whole: rows 1 to 21 from screen row 3
+   6592.2 the harness ended on signal 9
+
+ended on signal:
+   6592.2 the harness ended on signal 9
+
+K7i step 1: PASS still K7-iterm2-1-card; inline stand-in line and whole card
+K7i step 2: PASS still K7-iterm2-2-killed; stand-in lines and whole card stayed; prompt below after the block; earlier screen did not come back
+K7i step 3: PASS still K7-iterm2-3-modes; status 137; main flags 0; alt flags 0; iTerm2 answered CSI ? u and DECRQM
+K7i step 4: PASS still K7-iterm2-4-scrolled; sleep ended; click typed nothing; seq 80 scrolled the card away with no picture over the numbers; no [99;5u
+K7i step 5: PASS still K7-iterm2-5-scrollback; card still beside its text in scrollback
+trace ended on signal 9
+
+guard: nothing dropped
+VERDICT: PASS
+job wall: K7i start 2026-12-24T03:49:37Z; K7i end 2026-12-24T03:53:23Z
