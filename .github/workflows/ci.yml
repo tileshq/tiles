@@ -326,7 +326,14 @@ jobs:
     env:
       TILES_CUT_INLINE: "1"
     steps:
-      # Before anything is built, and the one step with the token.
+      # Two commits: the pull request's merge commit, or the queue group's
+      # commit, and the commit before it, its first parent.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # Right after the checkout it reads from, before anything is built, and
+      # the one step with the token.
       - id: queued
         name: Whether a maintainer accepted a queued pull request's drawing
         if: github.event_name == 'merge_group'
@@ -335,12 +342,6 @@ jobs:
           QUEUE_REF: ${{ github.event.merge_group.head_ref }}
           LABEL: draws-differently
         run: python3 scripts/ci-queue-label.py
-      # Two commits: the pull request's merge commit, or the queue group's
-      # commit, and the commit before it, its first parent.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - name: Install Skia's system libraries

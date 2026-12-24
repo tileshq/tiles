@@ -3302,8 +3302,15 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(step["if"], "github.event_name == 'merge_group'")
         self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")
         self.assertEqual(step["env"]["LABEL"], "draws-differently")
-        # It runs before anything is built, and no other step gets the token.
-        builds = [i for i, step in enumerate(steps) if "cargo" in step.get("run", "")]
+        # The script is in the checkout, so a checkout without credentials
+        # comes first and nothing else does; it runs before the toolchain or
+        # anything is built, and no other step gets the token.
+        before = steps[:reads[0]]
+        self.assertTrue(before)
+        for earlier in before:
+            self.assertRegex(earlier.get("uses", ""), r"^actions/checkout@")
+            self.assertIs(earlier["with"]["persist-credentials"], False)
+        builds = [i for i, step in enumerate(steps) if re.search(r"\b(cargo|rustup)\b", step.get("run", ""))]
         self.assertLess(reads[0], min(builds))
         self.assertEqual([i for i, step in enumerate(steps) if "github.token" in json.dumps(step)], reads)
         judge = steps[-1]["env"]["ACCEPTED"]

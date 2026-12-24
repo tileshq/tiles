@@ -2,7 +2,7 @@
 
 - Status: Accepted; amends [ADR-055](ADR-055-main-skips-a-tree-its-pull-request-passed.md)'s main gate (it also skips on a tree a merge queue run passed on), [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)'s plan, concurrency and branch checks, and [ADR-101](ADR-101-one-required-check-and-a-private-phase.md)'s required check, which must also pass on the queue
 - Date: 2026-12-23
-- Decision: `ci.yml` runs on `merge_group`, where every job a pull request runs runs too, macOS included, but the title check and bench; `checks passed` is required on the pull request and on the queue; queue runs are never cancelled; the main gate skips a push whose tree a queue run passed on; the owner turns the queue on in the `main` ruleset, and chooses how a pull request that edits `.github/` is cleared before it is queued
+- Decision: `ci.yml` runs on `merge_group`, where every job a pull request runs runs too, macOS included, but the title check and bench; `checks passed` is required on the pull request and on the queue; queue runs are never cancelled; the main gate skips a push whose tree a queue run passed on; the owner turns the queue on in the `main` ruleset; the maintainers' merge path queues no outside author's pull request without the owner's word, and no pull request touching CI, secrets or write permissions without a maintainer read at its exact head
 
 ## Context
 
@@ -37,16 +37,26 @@ A merge group is built only from pull requests already in the queue, and one joi
 
 A pull request that edits `.github/workflows` is different. A `merge_group` run uses the workflow files of the queued commit, so the pull request's own workflow edits run on a branch of this repository, with the repository's secrets and whatever token permissions those edits ask for, before the pull request lands and even if its queue entry fails. Its own pull request run, from a fork, had neither. `CiWorkflow` cannot see this: it reads only the workflows already on the branch under test, not those a queued pull request brings.
 
-The control for this is pending the owner's choice, between:
+What `ci.yml` can reach today:
 
-- (a) a maintainer reviews every change under `.github/` before queueing it, the same trust as approving the merge; or
-- (b) a CODEOWNERS entry or ruleset rule that requires the owner's review for `.github/**`.
+- the repository secret `PR_DENY_WORDS`;
+- a `GITHUB_TOKEN` whose default is read, though a workflow can ask for write;
+- not the release environment's `TAP_DEPLOY_KEY`, `TILES_DESIGN_DEPLOY_KEY` or `TILES_SIGNING_KEY`, which are restricted to `v*` tags. The `APPLE_*` secrets `release.yml` names are not repository or release environment secrets. Organization secrets, if any, are not listed here (no admin view).
 
-This record's pull request changes no ruleset, CODEOWNERS file or workflow for it.
+#### The control: a guard before the queue
+
+Decided by the owner, 24 Dec 2026. The control is the maintainers' merge path, not a GitHub setting. A guard in the maintainers' merge tooling, run before a pull request is queued or merged, refuses:
+
+1. any pull request whose author is not on the known-author list (the owner and the project's bot identity), unless the owner says so in writing for that pull request;
+2. any pull request, the maintainers' own included, that touches `.github/**` or adds a `secrets.*` reference or a write permission, unless a maintainer read naming that change at that exact head is on record.
+
+In plain words: pull requests from outside authors are never queued without the owner's word; the maintainers' ordinary pull requests go through; any pull request touching CI, secrets or write permissions gets a maintainer read at its exact head before it is queued.
+
+The risk that remains: a `merge_group` run executes the queued commit's workflow files with the repository's secrets, and the guard lives outside the repository, so a maintainer who queues a pull request by hand bypasses it. This record's pull request changes no ruleset, CODEOWNERS file or workflow for the control.
 
 ### The drawing label on the queue
 
-`recorded sessions` compares the group's commit with its first parent: the queue as it stands before this pull request, since a squash merge makes one commit an entry. A queue run's event carries no labels, so its first step, before anything is built and the one step given the token, runs `scripts/ci-queue-label.py`. The script reads the pull request number from the entry's ref and accepts only when the API shows that pull request open into main with `draws-differently`. Any doubt accepts nothing, and a drawing change then fails the entry. The job may read pull requests (`pull-requests: read`) for this.
+`recorded sessions` compares the group's commit with its first parent: the queue as it stands before this pull request, since a squash merge makes one commit an entry. A queue run's event carries no labels, so the step right after the checkout, which keeps no credentials, runs `scripts/ci-queue-label.py`: before the toolchain is installed or anything is built, and the one step given the token. The script reads the pull request number from the entry's ref and accepts only when the API shows that pull request open into main with `draws-differently`. Any doubt accepts nothing, and a drawing change then fails the entry. The job may read pull requests (`pull-requests: read`) for this.
 
 ### The main gate
 
@@ -82,6 +92,7 @@ No setting changes in this record's pull request. The owner edits ruleset `main`
 
 - Main receives only trees that passed the whole suite, macOS included. A merge still costs two full runs, as today, but the second, the queue's, runs before the merge on what main will hold, and the push to main then skips its heavy jobs instead of testing that tree again. A merge waits about an hour longer than a direct one.
 - A pull request is merged by adding it to the queue: "Merge when ready", or `gh pr merge`, which queues it once its checks pass. `--admin` still merges directly, past the queue.
+- A pull request reaches the queue through the maintainers' guard (see The control: a guard before the queue); queueing one by hand bypasses it.
 - A queue entry that fails, a cancelled macOS job included, leaves the queue, and the pull request has to be queued again.
 - A push that bypasses the queue runs ADR-055's proof as before.
 - Jobs that can see a secret or the run's token, before and after this record:
