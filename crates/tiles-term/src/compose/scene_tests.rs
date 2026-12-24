@@ -2033,6 +2033,55 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_
     }
 }
 
+/// A block held on Claude Code's main screen under a short conversation,
+/// revealed while the next is typed, no resize: the next hold keeps the
+/// conversation where the first had it.
+#[test]
+fn a_reveal_while_the_next_is_typed_keeps_a_short_conversation_where_it_stood() {
+    for said in [4usize, 12, 20] {
+        let l = Layout {
+            said,
+            head: 0,
+            status: false,
+            pinned: false,
+            rows: 39,
+            ..FULL
+        };
+        let claude = |talk: &[String], tick: usize| -> Vec<String> {
+            let mut s = screen(l, talk, tick);
+            s.push(String::new());
+            s
+        };
+        let mut lab = Lab::new(40, 60);
+        lab.card_rows = 4;
+        let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        talk.push("  Here is the chart.".into());
+        lab.step(&claude(&talk, 0));
+        talk.push("  ```tiles".into());
+        let mut stood = None;
+        for k in 1..=3 {
+            talk.push(format!("  [tile:a1b2c3 {k:02}/04]"));
+            stood = Some(lab.step(&claude(&talk, k)));
+        }
+        let stood = stood.expect("a frame");
+        assert!(stood.held, "said {said}: {stood:#?}");
+        talk.push("  [tile:a1b2c3 04/04]".into());
+        talk.push("  And another.".into());
+        talk.push("  ```tiles".into());
+        for k in 1..=3 {
+            talk.push(format!("  [tile:d4e5f6 {k:02}/04]"));
+            let s = lab.step(&claude(&talk, 3 + k));
+            assert!(s.held, "said {said}, row {k}: {s:#?}");
+            for y in 0..=said {
+                assert_eq!(
+                    s.text[y], stood.text[y],
+                    "said {said}, row {k}, line {y}\n{s:#?}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_view_scrolled_up_is_the_agents_own_and_the_hold_goes_on_after() {
     let mut lab = Lab::new(40, 60);
