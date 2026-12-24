@@ -1,0 +1,129 @@
+G7 PR 197: agent opens pane beside itself in iTerm2 3.7
+plain build
+TILES_DESIGN_PACK unset
+--profile pane
+Grok weekly % at start: 88.3
+Grok weekly % before G7: 88.3 (not re-read on this VM)
+
+ls-remote before building:
+  1f31a97747144c4d93b9366a8d03339a7db69d24 refs/heads/main
+  f36fdce8bdf4d2abf2375c5619cc32c3ba13b259 refs/pull/197/head
+PR 197 head matches the fixed sha f36fdce8bdf4d2abf2375c5619cc32c3ba13b259
+main moved from the 07:07Z note; built the fixed sha anyway
+
+checkout git rev-parse HEAD: f36fdce8bdf4d2abf2375c5619cc32c3ba13b259
+build wall 98.0s exit 0
+binary --version: tiles 0.0.0
+binary sha256: 2aff988591bf2699ebb1b35e18ee923e7db23fba25023f574ce4ae78d25be7e6
+binary file name: tiles
+fixtures/pane/dashboard.json: present
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+s3.py sha256: ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+iTerm2 3.7.10, already installed as Homebrew cask iterm2 3.7.10
+  /opt/homebrew/Caskroom/iterm2/3.7.10/iTerm.app
+
+iTerm2 prep:
+  first open pid 6081. Sheets: locale "No valid UNIX locale exists..." offered English (Australia), UTF-8; updates "Check for updates automatically?"
+  clicked OK on locale sheet at 07:24:18Z (Save selection left unticked)
+  clicked Don't Check on updates at 07:24:20Z
+  no local-networks prompt, no Gatekeeper dialog
+  still iterm2-prep: one -zsh window, no sheet
+  quit pid 6081. iTermServer child with ppid 6081: none at that moment
+  second open pid 6394: locale sheet came back because the selection was not saved. still iterm2-prep-2
+  quit pid 6394 without leaving the sheet up
+  reopen pid 6503, ticked Save selection to profile Default, clicked OK at 07:24:55Z
+  reopen pid 6612: no locale sheet, no updates sheet. still iterm2-prep-2 overwritten with this clean reopen. Two restored windows and an in-terminal restore banner. Quit pid 6612.
+
+G7 pre-job prompts_now at 07:25:15Z
+  lib dlg empty. frontmost Finder. no dialog. still G7-start
+  plain banner: Dock Tile Extension Added, Warp added 1 Dock tile extension. Logged, not clicked.
+
+G7 open:
+  first open pid 6798 restored two windows and tabs. still G7-opened
+  pressed space to dismiss the in-terminal restore banner
+  clicked close on the front window. Dialog "Close Window #2? This window will be closed." Cancel / OK. Not on the allowed list. Did not click. still G7-close-window-dialog. Quit pid 6798.
+  leftover iTermServer pids from this job's earlier opens had ppid 1, not the iTerm2 pid: 6209, 6578, 6616, 6802. Stopped those pids. Also stopped 7236 and its child 7239 after a restore reopen.
+  moved iTerm2 SavedState aside, then restored it at the end
+  clean open pid 7460. one window -zsh. still G7-clean-open. no dialog.
+
+Window size:
+  asked set_front_window_size iTerm2 1240 700, given 930x561 (window was at x=350)
+  then moved to 0,30 and asked 1280x740, given 1280x698
+  size.txt at G7.sh start: cols=129 rows=30
+  173 columns does not fit this 1280-wide screen at the Default profile font. Logged the live size.
+
+ps rows:
+  iTerm2 7460 ppid 1
+  wrapper tiles 7577 ppid 7465 tty ttys000 comm /Users/lume/b39/bin/head/tiles
+  S3 Python 7616 ppid 7577 tty ttys001
+  mcp tiles 7617 ppid 7616 tty ttys001
+  tiles pane 7777 ppid 7463 tty ttys003 comm /Users/lume/b39/bin/head/tiles
+  iTermServer child of 7460: 7463 ppid 7460
+
+Step 2 G7-card: PASS
+  stand-in printed after the block (card 4543f8)
+  card 4543f8, dashboard Payments Q2 2026
+
+Step 3 pane_open: PASS
+  typed o at 07:26:48Z
+  no Automation prompt
+  answer in 0.362 s, osascript answered at once
+  The pane is open on card 4543f8, in a split to the right in iTerm2.
+  still G7-pane: split to the right in the same tab. Pane shows the dashboard. Agent-side card garbled by reflow (note, not counted). Keyboard stayed on the agent side.
+  trace has no "did not answer" line
+  trace tail:
+    tiles session 18e986dec907aa10 on the kitty-placeholders route, 30 rows by 129 columns
+    130.4 4543f8 drawn in its block at row 4
+    130.4 4543f8 sent settled, 198717 bytes
+    137.5 wrote 16305 bytes to the terminal in 27.6 ms
+    204.0 4543f8 whole: rows 66 to 94 from screen row 0
+    206.8 rows 28 to 28 written back from column 0 over 121 columns
+    208.3 rows 27 to 27 written back from column 0 over 121 columns
+    208.3 row 28 written back from column 0 over 3 columns
+    14274.9 4543f8 drawn in its block at row 0
+    21663.5 4543f8 drawn in its block at row 0
+    56525.9 rows 0 to 26 written back from column 0 over 87 columns
+    56525.9 row 27 written back from column 0 over 3 columns
+
+Step 4 first s: PASS
+  typed s with no click. s3-log pane_state elapsed 0.000
+  state-1 keyed by 4543f8, picked nothing
+  still G7-state-1
+
+Step 5 pick: PASS
+  click pane header 800 95
+  Shift+Cmd+Return maximize. still G7-zoom: Germany bar visible
+  click Germany bar 446 424
+  still G7-pick: Germany bar accent, status line "1 value focused, 4 cards"
+  Shift+Cmd+Return unzoom. still G7-unzoom: pane header shows region Germany
+  click agent side 200 400, typed s
+  state-2 keyed by 4543f8, focus card 4, column region, row 1, title Germany leads revenue by region
+  still G7-state-2: second pane_state text on the agent side
+
+Step 6 quit: PASS
+  typed q. typed.txt = ossq
+  quit iTerm2 pid 7460, then iTermServer 7463 (reparented to ppid 1 after iTerm2 quit)
+  prompts_now empty. still G7-end
+
+s3-log.txt:
+  chart elapsed 0.087, id 4543f8
+  pane_open elapsed 0.362, The pane is open on card 4543f8, in a split to the right in iTerm2.
+  pane_state 1: picked nothing
+  pane_state 2: Germany region row 1
+
+G7 PASS
+plain build
+
+clicks:
+  800 95 pane header
+  446 424 Germany bar
+  200 400 agent side
+
+guard: nothing dropped
+wall: G7 2026-12-24T07:25:15Z to 07:27:41Z
+gh auth status before the G7 push: logged below
+Grok weekly % after G7: 88.3 (not re-read on this VM)
+gh auth status before the G7 push:   ✓ Logged in to github.com account cursor (/Users/lume/.config/gh/hosts.yml)

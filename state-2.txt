@@ -1,0 +1,3 @@
+The pane is open on card 4543f8, "Payments, Q2 2026" (8 cards). The user picked:
+- card 4 "Germany leads revenue by region": focused a mark by region, row 1 of its data.rows, from 1
+As JSON: {"4543f8":{"cards":8,"drill":[],"focus":{"card":4,"column":"region","labels":[],"rows":[1],"title":"Germany leads revenue by region"},"hidden":[],"sort":[],"title":"Payments, Q2 2026"}}

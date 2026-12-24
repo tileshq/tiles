@@ -1,0 +1,13 @@
+prompts_now at 07:25:57Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	203	2147483630	5	5	28	40	Cursor
+Control Center	440	25	1040	0	32	30	Item-0
+Control Center	440	25	1072	0	42	30	BentoBox-0
+Control Center	440	25	1114	0	166	30	Clock
+Window Server	203	24	0	0	1280	30	Menubar
+Notification Center	484	21	0	0	1280	800	Notification Center
+Dock	439	20	0	0	1280	800	Dock
