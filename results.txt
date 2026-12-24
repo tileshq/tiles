@@ -1,0 +1,75 @@
+G7 PR 197 pane beside the agent in iTerm2 (plain build)
+plain build
+TILES_DESIGN_PACK unset
+profile pane
+Grok weekly %: 71.5% from parent; not independently readable on this VM
+
+Heads (git ls-remote origin refs/heads/main refs/pull/197/head refs/pull/223/head refs/pull/200/head before build, 2026-12-24T03:46:36Z):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 197 96a6d2e6cdaa477a37e601f4e45c0a403880621f (matches spec)
+  PR 223 9edbf32e01faed944eaaf864958cc7b68cbc07da (matches spec)
+  PR 200 3d9244bbfd5ecd9498e83b4ff542fd59add2b650 (moved; X1 not run)
+Built:
+  PR 197 head 96a6d2e6 --profile pane --locked, wall 144.2 s, exit 0
+96a6d2e6 checkout: 96a6d2e6cdaa477a37e601f4e45c0a403880621f
+96a6d2e6 --version: tiles 0.0.0
+96a6d2e6 sha256 98d5ab82cf6bb8342c792ee1f323d65b82a7caa3fef422518a955ea9fe2092ca
+
+Pinned lib:
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+S3 sha256 ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+Ghostty 1.4.0 Homebrew Cask
+Sparkle: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+iTerm2 3.7.10 Homebrew Cask (brew install --cask iterm2)
+  Gatekeeper: accepted, Notarized Developer ID, GEORGE NACHMAN
+  CFBundleShortVersionString 3.7.10
+
+iTerm2 prep (before G7 pre-job):
+  ps new row: 14982 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  Gatekeeper still iterm2-gatekeeper
+    text: “iTerm” is an app downloaded from the Internet. Are you sure you want to open it?
+    text: Homebrew Cask downloaded this file today at 8:29 PM. Apple checked it for malicious software and none was detected.
+    clicked Open at 699 381 (PART 6 iTerm2 Gatekeeper Open)
+  local networks still iterm2-local-network
+    text: Allow “iTerm” to find devices on local networks?
+    text: An application in iTerm2 wants to access the local network.
+    clicked Don’t Allow at 581 327
+  locale sheet still iterm2-locale
+    text: No valid UNIX locale exists for your computer’s current language and country. This may cause command-line apps to misbehave. Please select one from the list below.
+    popup: English (Australia), UTF-8
+    clicked OK at 644 475
+  prompts_now empty; still iterm2-prep; window -zsh
+  quit iTerm2 pid 14982 and iTermServer 15344 (ppid 14982)
+  after quit: no iTerm rows; prompts_now empty
+
+G7 pre-job:
+  prompts_now empty; still G7-start
+  Dock Tile Extension Added banner: plain notification, not clicked
+
+G7 open:
+  ps new row: 15625 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  window size before any resize: 587x462 at 350,167
+  still G7-iterm-open and G7-unlisted-dialog show two dialogs:
+    1. locale sheet again (PART 6 would allow OK): No valid UNIX locale exists... English (Australia), UTF-8; OK / Use Minimal POSIX Locale
+    2. not on PART 6: Check for updates automatically?
+       Should iTerm2 automatically check for updates? You can always check for updates manually from the iTerm2 menu.
+       buttons: Check Automatically, Don’t Check
+  action: did not click either dialog; did not press Return
+  still G7-unlisted-dialog
+  quit iTerm2 pid 15625; iTermServer child was not yet in ps (session had not started)
+  after quit: no iTerm rows; prompts_now empty; still G7-after-quit
+
+G7 steps 1-7: not run
+  no G7.sh typed
+  no pane_open
+  no Automation prompt
+  no pick
+
+G7: VOID
+  reason: iTerm2 "Check for updates automatically?" is not on PART 6's allowed-click list
+  stills: G7-start, G7-iterm-open, G7-unlisted-dialog, G7-after-quit
+
+guard: nothing dropped
+job wall: G7 start 2026-12-24T04:30:51Z; G7 end 2026-12-24T04:31:06Z

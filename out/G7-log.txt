@@ -1,0 +1,87 @@
+Grok weekly % before G7: 71.5% (parent)
+start 2026-12-24T04:30:51Z
+=== G7 pre-job ===
+prompts_now at 04:30:51Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941  /Users/lume/b36/s3.py
+=== ps before G7 iTerm ===
+new rows after open:
+15625     1 ??       /Applications/iTerm.app/Contents/MacOS/iTerm2
+15627     1 ??       /Applications/iTerm.app/Contents/XPCServices/pidinfo.xpc/Contents/MacOS/pidinfo
+15634 15589 ??       ps
+prompts_now at 04:30:53Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: iTerm2
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+iTerm2	15625	0	514	257	260	282	
+iTerm2	15625	0	350	167	587	462	
+iTerm2	15625	0	396	102	437	189	
+before size 587x462 pos 350,167
+=== G7 unlisted dialog 2026-12-24T04:31:04Z ===
+dialog 1 (allowed locale sheet, not clicked because another dialog is off the list):
+  No valid UNIX locale exists for your computer’s current language and country. This may cause command-line apps to misbehave. Please select one from the list below.
+  popup English (Australia), UTF-8; buttons OK, Use Minimal POSIX Locale
+dialog 2 (NOT on PART 6 list):
+  Check for updates automatically?
+  Should iTerm2 automatically check for updates? You can always check for updates manually from the iTerm2 menu.
+  buttons: Check Automatically, Don’t Check
+action: do not click; still; quit iTerm2 by pid; G7 VOID
+prompts_now at 04:31:04Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: iTerm2
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	200	2147483630	1100	1	29	28	StatusIndicator
+Window Server	200	2147483630	1100	1	29	28	StatusIndicator
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+iTerm2	15625	0	514	257	260	282	
+iTerm2	15625	0	350	167	587	462	
+iTerm2	15625	0	396	102	437	189	
+=== iTerm rows ===
+  PID  PPID TTY      COMM
+15625     1 ??       /Applications/iTerm.app/Contents/MacOS/iTerm2
+15627     1 ??       /Applications/iTerm.app/Contents/XPCServices/pidinfo.xpc/Contents/MacOS/pidinfo
+iTerm2 pid 15625 iTermServer 
+stopped pid 15625
+  PID  PPID TTY      COMM
+prompts_now at 04:31:06Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Window Server	200	2147483630	1100	1	28	28	StatusIndicator
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+end 2026-12-24T04:31:06Z
