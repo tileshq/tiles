@@ -1251,13 +1251,15 @@ class CheckReleaseVersion(unittest.TestCase):
         self.assertIn("is not a v tag", result.stderr)
 
 
-def github_expression(value, variables: dict[str, str]):
+def github_expression(value, variables: dict[str, str], context: dict[str, str] | None = None):
     """A workflow value as GitHub Actions resolves it, for the part of its
-    expression language the release workflow uses: `vars.<name>` (an unset
-    variable is ''), string literals, `==` and `!=` (strings compare without
-    case), `&&` and `||` (each gives one of its operands, as GitHub's do) and
-    parentheses. A value that is not one whole `${{ }}` expression comes back
-    unchanged."""
+    expression language the release workflows use: `vars.<name>` (an unset
+    variable is ''), the other context names given in `context` (such as
+    `github.repository`), string literals, `==` and `!=` (strings compare
+    without case), `&&` and `||` (each gives one of its operands, as GitHub's
+    do) and parentheses. A value that is not one whole `${{ }}` expression
+    comes back unchanged."""
+    context = context or {}
     if not isinstance(value, str):
         return value
     whole = re.fullmatch(r"\$\{\{(.*)\}\}", value.strip())
@@ -1287,6 +1289,8 @@ def github_expression(value, variables: dict[str, str]):
             return variables.get(token[len("vars."):], "")
         if token in ("true", "false"):
             return token == "true"
+        if token in context:
+            return context[token]
         raise ValueError(f"not in the subset: {token} in {value}")
 
     def compared():
@@ -1318,6 +1322,14 @@ def github_expression(value, variables: dict[str, str]):
     if at != len(tokens):
         raise ValueError(f"not in the subset: {tokens[at]} in {value}")
     return result
+
+
+def github_job_runs(condition: str, variables: dict[str, str], context: dict[str, str]) -> bool:
+    """Whether GitHub starts a job with this `if`, which may be bare or one
+    whole `${{ }}`: an empty string or false skips it, any other value runs it."""
+    if not re.fullmatch(r"\s*\$\{\{.*\}\}\s*", condition):
+        condition = "${{ " + condition + " }}"
+    return bool(github_expression(condition, variables, context))
 
 
 # GitHub's hosted runner labels and the architecture each runs, from GitHub's
@@ -1376,6 +1388,12 @@ class ReleaseArm64Switch(unittest.TestCase):
         self.assertEqual(github_expression("macos-15", {}), "macos-15")
         with self.assertRaises(ValueError):
             github_expression("${{ secrets.X }}", {})
+        repository = {"github.repository": "o/r"}
+        self.assertTrue(github_job_runs("github.repository == 'O/R'", {}, repository))
+        self.assertFalse(github_job_runs("${{ vars.X == 'true' && github.repository == 'o/r' }}", {}, repository))
+        self.assertTrue(github_job_runs("vars.X == 'true' && github.repository == 'o/s' || true", {}, repository))
+        with self.assertRaises(ValueError):
+            github_job_runs("github.repository == github.actor", {}, repository)
 
 
 class ReleaseDryRun(unittest.TestCase):
@@ -1442,11 +1460,24 @@ class ReleaseDryRun(unittest.TestCase):
             self.assertEqual(set(scope["permissions"].values()), {"read"})
 
     def test_waits_for_the_public_variable_and_skips_forks(self):
+        # ADR-101: no macOS runner before the repository is public; and a
+        # fork's pull request, whose head lives in another repository, starts none.
         _, dry = self.workflows()
+        repository = "tileshq/tiles"
+        same = {"github.repository": repository, "github.event.pull_request.head.repo.full_name": repository}
+        fork = {**same, "github.event.pull_request.head.repo.full_name": "someone/tiles"}
+        cases = [
+            ({}, same, False),
+            ({}, fork, False),
+            ({"PUBLIC": "false"}, same, False),
+            ({"PUBLIC": "true"}, same, True),
+            ({"PUBLIC": "true"}, fork, False),
+            ({"PUBLIC": "TRUE"}, same, True),
+        ]
         for name in ("build", "bottle-tag"):
             condition = dry["jobs"][name]["if"]
-            self.assertTrue(condition.startswith("vars.PUBLIC == 'true' && "), name)
-            self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", condition)
+            for variables, context, runs in cases:
+                self.assertEqual(github_job_runs(condition, variables, context), runs, (name, variables, context))
         self.assertEqual(sorted(dry["jobs"]["sign"]["needs"]), ["bottle-tag", "build"])
 
     def test_runs_on_a_pull_request_that_changes_any_file_the_release_jobs_run(self):
