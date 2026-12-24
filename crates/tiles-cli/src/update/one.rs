@@ -306,7 +306,8 @@ pub(super) fn settle(
 
 /// After `kept` is current and the other copies settled: Tiles' shell
 /// scripts follow `kept` ([`crate::shell::follow`]), then, when `updated`
-/// says the update changed `kept`, `kept`'s own `tiles setup --auto` sets
+/// says the update changed `kept`, moved a copy aside or ran from another
+/// `tiles` ([`after`]), `kept`'s own `tiles setup --auto` sets
 /// every coding tool and shell on this machine up with it, asking nothing
 /// and reading nothing from standard input, and its line comes last
 /// ([`set_up_with`], ADR-185). Otherwise, only when
