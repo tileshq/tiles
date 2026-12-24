@@ -558,6 +558,12 @@ fn the_reply_note_comes_just_before_the_two_lines_for_the_person() {
             "Reply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since the \
              user sees no chart"
         );
+        // Nor a chart to reply after, for values kept here (ADR-195).
+        let text = text_of(&call(s, serde_json::from_str(OMNI_INTENT).unwrap()));
+        assert_eq!(
+            before_last_two(&text),
+            "Reply: 1 own line, none of its numbers, none guessed"
+        );
     });
 }
 
@@ -2042,4 +2048,90 @@ fn a_server_that_is_told_nothing_describes_its_chart_tool_as_main_does() {
         assert!(tools.contains("make one call that draws them all"));
         assert!(!tools.contains("Two or more charts asked for together"));
     });
+}
+
+/// A card under `row` or `rows` that is no object, such as data rows sent
+/// as the call's `rows` or a card sent as a list, is refused in plain words
+/// on every route: no internal type name, none of the call's values, and a
+/// list is never read by position as a card's keys (ADR-195).
+#[test]
+fn a_card_that_is_no_object_is_refused_in_plain_words_on_every_route() {
+    let fix = "send each card as an object of its own keys, such as form, title, claim, fields \
+               and data; row is a list of such cards, rows a list of lists of them, and a card's \
+               own rows go under its data.rows";
+    let good: Value = serde_json::from_str(INTENT).unwrap();
+    let as_list = json!([
+        "column",
+        "Orders rose in W3",
+        null,
+        good["claim"],
+        good["fields"],
+        ["W3"],
+        null,
+        null,
+        null,
+        good["data"]
+    ]);
+    let with = |key: &str, v: Value| {
+        let mut call = good.clone();
+        call[key] = v;
+        call
+    };
+    let cases = [
+        (
+            with("rows", json!([["W1", 90], ["W2", 120]])),
+            "rows[0][0]",
+            "text",
+        ),
+        (
+            with("rows", json!([[good, ["W1", 90]]])),
+            "rows[0][1]",
+            "a list",
+        ),
+        (
+            with("rows", json!([[[good, good]]])),
+            "rows[0][0]",
+            "a list",
+        ),
+        (with("rows", json!([[as_list]])), "rows[0][0]", "a list"),
+        (with("row", json!([as_list])), "row[0]", "a list"),
+        (with("row", json!([[good]])), "row[0]", "a list"),
+        (with("row", json!(["W1"])), "row[0]", "text"),
+        (with("row", json!([412])), "row[0]", "a number"),
+        (with("row", json!([true])), "row[0]", "true or false"),
+        (with("row", json!([null])), "row[0]", "null"),
+    ];
+    for route in [
+        (Draw::Block, false),
+        (Draw::Text, false),
+        (Draw::Text, true),
+        (Draw::Image, false),
+    ] {
+        with_draw(false, &no_omni, false, route, |s| {
+            for (args, key, what) in &cases {
+                let r = call(s, args.clone());
+                assert_eq!(r["result"]["isError"], true, "{route:?} {args}");
+                let text = text_of(&r);
+                assert_eq!(
+                    text,
+                    format!(
+                        "Tiles' chart refused: {key}: is {what}, but a card is an object, so \
+                         Tiles drew nothing; {fix}"
+                    ),
+                    "{route:?} {args}"
+                );
+                for said in [
+                    "RawIntent",
+                    "struct",
+                    "invalid type",
+                    "expected",
+                    "W1",
+                    "90",
+                    "Orders",
+                ] {
+                    assert!(!text.contains(said), "{said} in {text}");
+                }
+            }
+        });
+    }
 }
