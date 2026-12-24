@@ -1387,6 +1387,213 @@ fn every_pane_tooltip_leaves_the_title_and_value_labels_clear() {
     }
 }
 
+/// The box a hover tooltip covers on its tile, its hairline and shadow
+/// included, in CSS pixels: every box the tooltip's picture draws, moved to
+/// where the picture goes.
+#[allow(clippy::cast_precision_loss)] // Pixel offsets.
+fn tip_footprint(tip: &tiles_engine::pane::Piece, scale: f32) -> skia_safe::Rect {
+    let shift = (tip.left as f32 / scale, tip.top as f32 / scale);
+    tip.scene
+        .items
+        .iter()
+        .filter(|i| matches!(i.shape, Shape::Rect { .. }))
+        .map(|i| i.bounds().with_offset(shift))
+        .reduce(|a, b| {
+            skia_safe::Rect::from_ltrb(
+                a.left.min(b.left),
+                a.top.min(b.top),
+                a.right.max(b.right),
+                a.bottom.max(b.bottom),
+            )
+        })
+        .expect("a tooltip draws its box")
+}
+
+/// Every pane tooltip, its hairline and shadow included, stays inside its
+/// card's border wherever the card has a place clear of its title and
+/// value labels (ADR-070), never over the border or in the tile's margin
+/// round the card; only where the margin alone leaves the labels clear does
+/// it go there, as before. Every mark on every dashboard card and on a flow
+/// and a bar-line card, alone and among others, with the pointer at the
+/// left, middle and right of the mark and each hint the pane shows: the
+/// tooltips reach each of the card's four edges, a last column's at the
+/// right, a tall column's at the bottom, a flow's first node's at the top.
+#[test]
+#[allow(clippy::cast_precision_loss, clippy::too_many_lines)] // Pixel sizes and hit maps; one sweep.
+fn every_pane_tooltip_stays_inside_the_card_border() {
+    let e = engine();
+    let border = e.tokens().card.border;
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pane/dashboard.json");
+    let board: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut cards: Vec<_> = board["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r.as_array().unwrap().iter().cloned())
+        .collect();
+    cards.extend([fixture("flow"), fixture("bar-line")]);
+    let aligns = [
+        tiles_engine::Align::default(),
+        tiles_engine::Align {
+            among: true,
+            ..tiles_engine::Align::default()
+        },
+    ];
+    let feet = [
+        None,
+        Some("click again to clear"),
+        Some("click to focus Netherlands"),
+    ];
+    let scale = 2.0;
+    // How near each edge, left, top, right and bottom, a tooltip inside
+    // the border came.
+    let mut nearest = [f32::INFINITY; 4];
+    let mut crossed = Vec::new();
+    // How far past each edge a tooltip went.
+    let mut past = [0.0f32; 4];
+    // The cards and widths whose tooltips go in the margin, each clear of
+    // the labels.
+    let mut margin = std::collections::BTreeSet::new();
+    for card in &cards {
+        let intent = tiles_intent::parse(&card.to_string()).unwrap();
+        let widths = (280..=720).step_by(16).map(|w| w as f32);
+        let widths = widths.chain([288.0, 357.0]);
+        for (width, align) in widths.flat_map(|w| aligns.map(|a| (w, a))) {
+            let opts = Options {
+                width,
+                theme: dark(),
+                cell_height: Some(12.5),
+            };
+            let s = e.scene_aligned(&intent, &opts, align).unwrap();
+            let inner = s.card.with_inset((border, border));
+            let mut clear: Vec<_> = s.part(Part::Title).map(|t| text_box(&e, t)).collect();
+            clear.extend(s.part(Part::Value).map(|v| text_box(&e, v)));
+            let hits = hit_map(&s, scale);
+            for hit in hits.iter().filter(|h| h.row.is_some()) {
+                let (from, to) = (hit.left as f32 / scale, hit.right as f32 / scale);
+                for (pointer, hint) in [from, f32::midpoint(from, to), to - 0.5]
+                    .into_iter()
+                    .flat_map(|p| feet.map(|n| (p, n)))
+                {
+                    let cue = tiles_engine::pane::Cue {
+                        pointer_x: Some(pointer),
+                        hint,
+                        focused: false,
+                    };
+                    let foot = tip_footprint(&e.hover(&s, hit, scale, cue).tip, scale);
+                    let gaps = [
+                        foot.left - inner.left,
+                        foot.top - inner.top,
+                        inner.right - foot.right,
+                        inner.bottom - foot.bottom,
+                    ];
+                    if gaps.iter().all(|&g| g >= -0.01) {
+                        for (n, g) in nearest.iter_mut().zip(gaps) {
+                            *n = n.min(g);
+                        }
+                        continue;
+                    }
+                    let title = s.part(Part::Title).next().and_then(Item::text);
+                    let at = format!(
+                        "{title:?} at {width}{}: {:?} at x {pointer}, tooltip {foot:?} in {inner:?}",
+                        if align.among { " among others" } else { "" },
+                        hit.tip.lines().next(),
+                    );
+                    for (p, g) in past.iter_mut().zip(gaps) {
+                        *p = p.max(-g);
+                    }
+                    if clear.iter().any(|c| skia_safe::Rect::intersects2(foot, c)) {
+                        crossed.push(at);
+                    } else {
+                        margin.insert(format!("{} at {width}", card["form"].as_str().unwrap()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        crossed.is_empty(),
+        "{} tooltips cross the card's border and cover a label, and {} cards and widths put one in the margin; past the border's left, top, right and bottom by up to {past:?}, first:\n{}",
+        crossed.len(),
+        margin.len(),
+        crossed[..crossed.len().min(12)].join("\n")
+    );
+    // Only there do the card's title and value labels leave no clear place
+    // inside the card for a tooltip as wide as the one the pane draws.
+    assert_eq!(
+        margin.into_iter().collect::<Vec<_>>(),
+        [
+            "bar at 280",
+            "bar at 288",
+            "bar-line at 280",
+            "bar-line at 288",
+            "bar-line at 296",
+            "bar-line at 312",
+            "bar-line at 408",
+            "flow at 288",
+            "flow at 296",
+            "flow at 472",
+        ],
+        "the tooltips that go in the margin, clear of the labels there, past the border's left, top, right and bottom by up to {past:?}"
+    );
+    assert!(
+        nearest.iter().all(|&g| g < 1.0),
+        "a tooltip comes within a pixel of each edge: {nearest:?}"
+    );
+}
+
+/// A tooltip wider than its card's inside, a long name's on a narrow card,
+/// cannot stay inside the border across: there it keeps the tile's bound,
+/// as before, its left at the tile's edge and its right no further than the
+/// tile's, while top and bottom it still stays inside the border.
+#[test]
+#[allow(clippy::cast_precision_loss)] // Pixel sizes.
+fn a_tooltip_wider_than_its_card_stays_inside_the_tile() {
+    let e = engine();
+    let border = e.tokens().card.border;
+    let long = "Benachrichtigungseinstellungen und Datenschutzoptionen";
+    let mut card = fixture("bar");
+    card["data"]["rows"][0]["account"] = long.into();
+    let intent = tiles_intent::parse(&card.to_string()).unwrap();
+    let scale = 2.0;
+    for width in [280.0, 320.0] {
+        let opts = Options {
+            width,
+            theme: dark(),
+            cell_height: Some(12.5),
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let inner = s.card.with_inset((border, border));
+        let hits = hit_map(&s, scale);
+        let hit = hits
+            .iter()
+            .find(|h| h.tip.contains(long))
+            .expect("the long name's bar");
+        let cue = tiles_engine::pane::Cue {
+            pointer_x: Some(f32::midpoint(hit.left as f32, hit.right as f32) / scale),
+            hint: Some("click to focus Northwind"),
+            focused: false,
+        };
+        let tip = e.hover(&s, hit, scale, cue).tip;
+        let f = tip_footprint(&tip, scale);
+        // The footprint less its shadow either side: the tooltip's box.
+        let (left, right) = (f.left + 4.0, f.right - 4.0);
+        assert!(
+            right - left > inner.width() - 8.0,
+            "at {width} the tooltip {f:?} is wider than the card's inside {inner:?}"
+        );
+        assert!(
+            left.abs() < 0.01 && right <= s.width + 0.01,
+            "at {width} the tooltip {f:?} keeps to the tile, from its left edge"
+        );
+        assert!(
+            f.top >= inner.top - 0.01 && f.bottom <= inner.bottom + 0.01,
+            "at {width} the tooltip {f:?} stays inside the border top and bottom of {inner:?}"
+        );
+    }
+}
+
 /// A big number's tooltip for its sparkline's last point never covers the
 /// point's hover ring (ADR-070): the point sits in the card's bottom right
 /// corner, where the tooltip once landed on the point and its ring when

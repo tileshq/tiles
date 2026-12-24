@@ -70,6 +70,12 @@ pub const SCROLLED: Duration = Duration::from_millis(100);
 /// went to the agent are that wheel at once ([`Scene::wheel`]): the agent
 /// moves its view in about 150 ms.
 pub const FOLLOWS: Duration = Duration::from_millis(500);
+
+/// Whether `t` is at most [`FOLLOWS`] after the person's `wheel`.
+fn follows(wheel: Option<Duration>, t: Duration) -> bool {
+    wheel.is_some_and(|w| w <= t && t <= w + FOLLOWS)
+}
+
 /// How long one card's entrance lasts at main's frames, reveal to settled
 /// card: eight moving frames 50 ms apart (ADR-030).
 pub const ENTRANCE: Duration = Duration::from_millis(400);
@@ -342,8 +348,7 @@ impl Still {
     fn wheel(&mut self, typed: u16, now: Duration, wheel: Option<Duration>) -> Wheel {
         self.peak = self.peak.max(typed);
         self.fewer = (typed < self.peak).then(|| self.fewer.unwrap_or(now));
-        let follows = |t: Duration| wheel.is_some_and(|w| w <= t && t <= w + FOLLOWS);
-        let wait = |t: Duration| if follows(t) { t } else { t + SCROLLED };
+        let wait = |t: Duration| if follows(wheel, t) { t } else { t + SCROLLED };
         let due = self.fewer.filter(|_| !self.resized).map(wait);
         let scrolled = self.wheeled || due.is_some_and(|t| now >= t);
         Wheel {
@@ -2243,6 +2248,19 @@ impl Scene {
                 self.give_up(&g.id);
                 return false;
             }
+            // A held block's rows that go right after the person's wheel, as
+            // the view switches from it to the next block's fence, are that
+            // wheel's: the new hold takes the old one's peak. Known narrow
+            // gap: this alone decides by time, so a block that begins in the
+            // very frame another ends with no card known, within FOLLOWS of
+            // a wheel that moved nothing, loses its hold (shown as the agent
+            // has it; nothing tears).
+            let held = self.still.as_ref().map_or(0, |s| s.peak);
+            let peak = if follows(self.wheel, now) {
+                held.max(g.typed)
+            } else {
+                g.typed
+            };
             self.still = Some(Still {
                 id: g.id.clone(),
                 typed: g.typed,
@@ -2253,7 +2271,7 @@ impl Scene {
                 furthest: g.typed,
                 rose: now,
                 stop: None,
-                peak: g.typed,
+                peak,
                 fewer: None,
                 wheeled: false,
                 resized: false,
@@ -2335,7 +2353,7 @@ impl Scene {
             _ => keys.0.new_text(g.to, &keys.1).map(|key| (key, now)),
         };
         let (most, long) = still.end(g, grid.rows);
-        let w = still.wheel(g.typed, now, wheel);
+        let mut w = still.wheel(g.typed, now, wheel);
         // The earliest of the other ways a block is given up; a wheel is
         // none, and in the agent's wheeled view what stands under the rows
         // in view is the view's: a notice, or more of the block.
@@ -2389,7 +2407,18 @@ impl Scene {
             self.before = Some(before);
             return None;
         }
-        let covered = fit.above == 0 && keys.0.texts(fit.head..g.from) >= 3 && still.rows > 0;
+        let covered = fit.above == 0 && keys.0.texts(fit.head..g.from) >= 3;
+        // A hold begun at most FOLLOWS after the person's wheel, with none
+        // of its block's rows held yet and none of the conversation above it
+        // the snapshot's, is that wheel's: the view moved under it. Known
+        // narrow gap: a burst of the agent's that replaces every row above
+        // the fence matches nothing either, so within FOLLOWS of a wheel
+        // that moved nothing it loses its hold (shown as the agent has it;
+        // nothing tears).
+        if covered && still.rows == 0 && follows(wheel, still.began) {
+            (still.wheeled, w.scrolled) = (true, true);
+        }
+        let covered = covered && still.rows > 0;
         if w.scrolled || covered || carried(grid, &before, &order, edge) {
             // The person wheeled the agent's view, or none of the
             // conversation is what it was: they scrolled it, or a dialog

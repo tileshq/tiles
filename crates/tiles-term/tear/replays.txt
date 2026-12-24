@@ -3,3 +3,5 @@
 # tear found and printed; each must pass now. A fix for a bug a token found
 # adds its line here in the same pull request.
 terminal-stream tpbt1_VFBCVAEBnqaWqJWAnGEFAAADAAERGQABAAABAAAEBQAAAAAAAAMAAQEZAAEAAAEAAAMFAAEABgABAAABAAAEBQAAAABKg087 with autowrap off, a wide character cut between two reads is drawn whole
+composed-screen tpbt1_VFBCVAEBexeRb_4wOmwFAAgkAAAAAAAABgAEAQMAABIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAOEgAAAwAArQIAAwAABAMAAgMCAgAABAYAAw4ZDAADAACtAgACAAADAwECAAAEBgADFxkMAAMAAK0CAAIAAAMDAQIAHPOHPA a wheel that brings only a block's fence into view shows the agent's view, no line of it twice
+composed-screen tpbt1_VFBCVAEBQ_M0nj5ZFKIHAAAkAAcAAwACAwAAAgAABAAAIQABBAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAQMAABIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMABxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAMEgAAAwAArQIAAwAABAMAAgMCAgAABAYAAxQZDAADAACtAgACAAADAwECACmLI0w the same with OpenCode's 16-row screen, the card shown ahead before the wheel

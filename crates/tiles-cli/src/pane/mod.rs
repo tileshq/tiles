@@ -864,9 +864,15 @@ impl App<'_> {
             self.piece_rgba(&overlay.tip)?,
         );
         let ring_top = i64::from(overlay.ring.top);
-        // The engine places the tooltip in the whole tile: in a tile the
-        // view cuts, it goes where it shows whole, a quarter cell clear of
-        // the ring.
+        // The engine places the tooltip on the whole card, inside its
+        // border: in a tile the view cuts, it goes where it shows whole, a
+        // quarter cell clear of the ring, inside the border where it can.
+        let inner = tiles_engine::pane::inside(&slot.scene, self.engine().tokens().card.border);
+        #[allow(clippy::cast_possible_truncation)] // Card coordinates are far below i64::MAX.
+        let inside = (
+            (inner.top * scale).floor() as i64,
+            (inner.bottom * scale).ceil() as i64,
+        );
         let (tip_at, tip_ring, gap) = (
             i64::from(overlay.tip.top),
             (ring_top, ring_top + i64::from(ring.height)),
@@ -876,11 +882,11 @@ impl App<'_> {
         let tip_top = match at {
             TipAt::Kept(top) if scroll::shows_whole(top, height, band) => top,
             TipAt::Kept(_) => return Ok(None),
-            TipAt::Whole => match scroll::tip_spot(tip_at, height, tip_ring, band, gap) {
+            TipAt::Whole => match scroll::tip_spot(tip_at, height, tip_ring, band, inside, gap) {
                 Some(top) => top,
                 None => return Ok(None),
             },
-            TipAt::Any => scroll::tip_top(tip_at, height, tip_ring, band, gap),
+            TipAt::Any => scroll::tip_top(tip_at, height, tip_ring, band, inside, gap),
         };
         let ring = self.piece_bytes(slot, (overlay.ring.left, ring_top), &ring, band, id);
         let tip = self.piece_bytes(

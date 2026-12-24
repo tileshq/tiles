@@ -124,31 +124,64 @@ pub fn band(top: i64, rows: u16, view: u16, cell_height: u16) -> Option<(i64, i6
     (first < last).then_some((first * ch, last * ch))
 }
 
-/// Where a tooltip `height` pixels tall, placed at `top` for the whole
-/// tile, goes to show whole in its tile's `band` in view: where it is
-/// when it fits there; else above the ring spanning `ring`, `gap` pixels
-/// clear of it; else below it; else at the foot of the band, or at its
-/// top when taller than the band. Pixels from the tile's top.
+/// Where a tooltip `height` pixels tall, placed at `top` by the engine,
+/// goes to show whole in its tile's `band` in view: where it is when it
+/// fits there; else above the ring spanning `ring`, `gap` pixels clear of
+/// it, or below it, inside the card's border spanning `inside`; else at
+/// the foot of the band inside the border; else above or below the ring
+/// in the band; else at the foot of the band, or at its top when taller
+/// than the band. Pixels from the tile's top.
 #[must_use]
-pub fn tip_top(top: i64, height: i64, ring: (i64, i64), band: (i64, i64), gap: i64) -> i64 {
-    tip_spot(top, height, ring, band, gap).unwrap_or((band.1 - height).max(band.0))
+pub fn tip_top(
+    top: i64,
+    height: i64,
+    ring: (i64, i64),
+    band: (i64, i64),
+    inside: (i64, i64),
+    gap: i64,
+) -> i64 {
+    first_whole(top, height, ring, (band, inside), gap, true)
+        .unwrap_or((band.1 - height).max(band.0))
 }
 
-/// Where [`tip_top`] puts a tooltip when that place is on the tile, so
-/// it moves with the page: where it is, above the ring or below it;
-/// `None` when it fits whole at none of them, and [`tip_top`] holds it to
-/// the band, at the view's edge.
+/// Where a tooltip goes on its tile, as [`tip_top`] places it, so it
+/// moves with the page: where it is, else above the ring or below it
+/// inside the card's border spanning `inside`, else at the border's foot
+/// when the band reaches past it, else above or below the ring past the
+/// border; `None` when it fits whole at none of them, where [`tip_top`]
+/// holds it to the view's edge.
 #[must_use]
 pub fn tip_spot(
     top: i64,
     height: i64,
     ring: (i64, i64),
     band: (i64, i64),
+    inside: (i64, i64),
     gap: i64,
 ) -> Option<i64> {
-    [top, ring.0 - gap - height, ring.1 + gap]
+    first_whole(top, height, ring, (band, inside), gap, inside.1 < band.1)
+}
+
+/// The first of [`tip_top`]'s places where a tooltip `height` pixels tall
+/// shows whole, the foot of the border's inside in view tried only when
+/// `foot`.
+fn first_whole(
+    top: i64,
+    height: i64,
+    ring: (i64, i64),
+    (band, inside): ((i64, i64), (i64, i64)),
+    gap: i64,
+    foot: bool,
+) -> Option<i64> {
+    let shown = (band.0.max(inside.0), band.1.min(inside.1));
+    let near = [ring.0 - gap - height, ring.1 + gap];
+    [(top, band)]
         .into_iter()
-        .find(|&t| shows_whole(t, height, band))
+        .chain(near.map(|t| (t, shown)))
+        .chain(foot.then_some((shown.1 - height, shown)))
+        .chain(near.map(|t| (t, band)))
+        .find(|&(t, span)| shows_whole(t, height, span))
+        .map(|(t, _)| t)
 }
 
 /// Whether a tooltip `height` pixels tall at `top` shows whole in its
@@ -361,18 +394,52 @@ mod tests {
     fn a_tooltip_that_falls_out_of_view_goes_where_it_shows_whole() {
         let band = (0, 300);
         // Below the ring and in view: where the engine put it.
-        assert_eq!(super::tip_top(200, 80, (100, 190), band, 8), 200);
+        assert_eq!(super::tip_top(200, 80, (100, 190), band, band, 8), 200);
         // Below the view's foot: above the ring.
-        assert_eq!(super::tip_top(260, 80, (150, 250), band, 8), 62);
+        assert_eq!(super::tip_top(260, 80, (150, 250), band, band, 8), 62);
         // No room above, cut at the top: below the ring.
-        assert_eq!(super::tip_top(-90, 80, (20, 100), (40, 300), 8), 108);
+        assert_eq!(super::tip_top(-90, 80, (20, 100), (40, 300), band, 8), 108);
         // Room on neither side: at the band's foot, or its top.
-        assert_eq!(super::tip_top(300, 80, (60, 290), band, 8), 220);
-        assert_eq!(super::tip_top(300, 400, (60, 290), band, 8), 0);
+        assert_eq!(super::tip_top(300, 80, (60, 290), band, band, 8), 220);
+        assert_eq!(super::tip_top(300, 400, (60, 290), band, band, 8), 0);
         // Those two hold it to the view's edge, off any place on the tile.
-        assert_eq!(super::tip_spot(260, 80, (150, 250), band, 8), Some(62));
-        assert_eq!(super::tip_spot(300, 80, (60, 290), band, 8), None);
-        assert_eq!(super::tip_spot(300, 400, (60, 290), band, 8), None);
+        assert_eq!(
+            super::tip_spot(260, 80, (150, 250), band, band, 8),
+            Some(62)
+        );
+        assert_eq!(super::tip_spot(300, 80, (60, 290), band, band, 8), None);
+        assert_eq!(super::tip_spot(300, 400, (60, 290), band, band, 8), None);
+    }
+
+    #[test]
+    fn a_tooltip_on_a_card_cut_at_its_top_stays_inside_its_border() {
+        // A tile 704 px tall cut 288 px from its top, its card's border
+        // ending at 674 px, above the tile's margin.
+        let (band, inside) = ((288, 704), (2, 674));
+        // Below a tall column's ring: there when that stays inside the
+        // border, else at the foot inside it, never in the margin.
+        assert_eq!(super::tip_top(100, 80, (250, 580), band, inside, 8), 588);
+        assert_eq!(super::tip_top(100, 80, (250, 600), band, inside, 8), 594);
+        assert_eq!(
+            super::tip_spot(100, 80, (250, 580), band, inside, 8),
+            Some(588)
+        );
+        // Held at the band's foot: the foot of the border.
+        assert_eq!(super::tip_top(100, 198, (140, 590), band, inside, 8), 476);
+        // Too tall for the card's inside in view: the band as before.
+        assert_eq!(super::tip_top(100, 400, (140, 590), band, inside, 8), 304);
+        // After a scroll, no room by the ring inside the border: the
+        // border's foot, which is in view and so moves with the page.
+        assert_eq!(
+            super::tip_spot(100, 80, (250, 600), band, inside, 8),
+            Some(594)
+        );
+        // The border's foot out of view: nowhere, as a tooltip held to the
+        // view's foot would not move with the page.
+        assert_eq!(
+            super::tip_spot(100, 80, (250, 610), (288, 690), (2, 700), 8),
+            None
+        );
     }
 
     #[test]

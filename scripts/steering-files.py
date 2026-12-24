@@ -20,11 +20,13 @@ MEMBER or COLLABORATOR, or its branch is in this repository, which only
 someone with write access can push to (the event's author_association does
 not show private organization membership). For anyone else the check fails
 when an added, changed, renamed (either name) or removed path matches
-STEERING, or when the list holds fewer files than CHANGED_FILES says the pull
-request changes: a list that cannot show every file does not pass them. Input it cannot read crashes, which fails too.
+STEERING, or when the list does not hold exactly as many files as
+CHANGED_FILES says the pull request changes, or CHANGED_FILES is missing or
+not a whole number: a list that may not show every file does not pass them.
+Input it cannot read crashes, which fails too.
 
-.github/workflows/steering-files.yml runs the base branch's copy of this script,
-never the pull request's.
+It is meant to be run by .github/workflows/steering-files.yml, which reads
+the base branch's copy of this script, never the pull request's.
 """
 
 from __future__ import annotations
@@ -119,9 +121,14 @@ def decide(association: str, same_repo: bool, files: list[dict], expected: int |
             "The files:",
             *(f"  - {shown(path)}" for path in touched),
         ]
-    if expected is not None and len(files) < expected:
+    if expected is None:
         return False, [
-            f"::error::The API listed {len(files)} of the {expected} files this pull request changes, "
+            "::error::CHANGED_FILES, the number of files this pull request changes, is missing or not a whole number, "
+            "so the listed files cannot be shown to be all of them. The workflow must set it from the pull request event."
+        ]
+    if len(files) != expected:
+        return False, [
+            f"::error::The API's file list has {len(files)} {'entry' if len(files) == 1 else 'entries'}, but the pull request event counts {expected} changed, "
             "so the files it did not list cannot be checked for agent instructions, hooks or CI files. Split the pull request."
         ]
     return True, ["No file that steers an agent, runs as a hook or controls CI changed."]
@@ -136,7 +143,9 @@ def main(argv: list[str]) -> int:
     count = os.environ.get("CHANGED_FILES", "").strip()
     repo = os.environ.get("REPO", "")
     same_repo = bool(repo) and os.environ.get("HEAD_REPO", "") == repo
-    passed, lines = decide(os.environ.get("AUTHOR_ASSOCIATION", ""), same_repo, files, int(count) if count else None)
+    # Only ASCII digits: int() also takes "-1", "+2" and other scripts' digits.
+    expected = int(count) if count.isascii() and count.isdigit() else None
+    passed, lines = decide(os.environ.get("AUTHOR_ASSOCIATION", ""), same_repo, files, expected)
     for line in lines:
         print(line)
     return 0 if passed else 1

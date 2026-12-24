@@ -928,6 +928,34 @@ mod tests {
     }
 
     #[test]
+    fn with_this_one_a_development_build_off_path_no_copy_is_older_or_newer() {
+        let root = dir("only-dev");
+        let this = tiles(&root, "target", "tiles 0.0.0\n");
+        // A development build compares with no release, off PATH as on it:
+        // a release first or later on PATH is named with no rank.
+        for (one, two) in [("0.1.2", "0.2.0"), ("0.2.0", "0.1.2")] {
+            let (a, b) = (format!("first-{one}"), format!("later-{two}"));
+            let first = tiles(&root, &a, &format!("tiles {one}\n"));
+            let later = tiles(&root, &b, &format!("tiles {two}\n"));
+            let found = find(&path(&root, &[&a, &b]), &this, "0.0.0", me(&this), &ask);
+            assert!(!found.on_path);
+            assert!(found.others.iter().all(|o| o.against.is_none()), "{one}");
+            assert_eq!(found.moves(), Vec::<&super::Other>::new(), "{one}");
+            let lines = [
+                format!(
+                    "tiles: {}, version {one}, comes first on PATH, so a terminal runs it; this one ({}, version 0.0.0) is not on PATH",
+                    first.display(),
+                    this.display()
+                ),
+                format!("tiles: {}, version {two}, is also on PATH", later.display()),
+            ];
+            assert_eq!(found.found(), lines);
+            assert_eq!(found.doctor(&[], None), lines);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_copy_ahead_the_same_or_newer_is_named_so_and_never_offered() {
         let root = dir("newer");
         let newer = tiles(&root, "local", "tiles 0.2.0 (intent schema 1)\n");

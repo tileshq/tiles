@@ -452,6 +452,282 @@ fn a_terminal_without_images_runs_the_harness_unwrapped() {
     done(&lab);
 }
 
+/// Konsole 23.08.5's answers to the first round as it wrote them on
+/// 1 December 2026 under Xvfb (ADR-103): kitty graphics `OK`, a name Tiles
+/// does not know, its cell, its background and sixel.
+const KONSOLE: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;1;4c";
+
+/// The variables a terminal or multiplexer Tiles knows is named by, taken
+/// out of the environment of a run in a terminal it does not know.
+const NAMES: &[&str] = &[
+    "TERM_PROGRAM",
+    "TILES_TERMINAL",
+    "TILES_ROUTE",
+    "TILES_COMPOSE",
+    "TILES_THEME",
+    "TMUX",
+    "STY",
+    "HERDR_PANE_ID",
+    "HERDR_SESSION",
+    "KITTY_WINDOW_ID",
+    "GHOSTTY_RESOURCES_DIR",
+    "ITERM_SESSION_ID",
+    "WEZTERM_PANE",
+    "WT_SESSION",
+    "ALACRITTY_WINDOW_ID",
+    "WARP_IS_LOCAL_SHELL_SESSION",
+    "WARP_SESSION_ID",
+    "WARP_TERMINAL_SESSION_UUID",
+    "VTE_VERSION",
+];
+
+/// The longest pause [`konsole_lab`]'s harness keeps between two writes of
+/// the recording, so the replay is short.
+const PAUSE: Duration = Duration::from_millis(250);
+
+/// A lab whose fake `codex` plays `OpenCode`'s screen from the session
+/// recorded in Konsole (`fixtures/compose/konsole/opencode.txt`), up to the
+/// drag that begins 32.6 s in, its card's id written over by the lab's own
+/// card of the same size, where the server was told to give the model a
+/// block (`TILES_DRAW=block`): what a model typing that block writes.
+/// Told otherwise, it prints the card's summary, as the text route's
+/// result gives it. Then `done`.
+fn konsole_lab(name: &str) -> Lab {
+    use std::fmt::Write as _;
+    let dir = std::env::temp_dir().join(format!("tiles-pty-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = dir.join("cache");
+    let bin = dir.join("bin");
+    let writes = dir.join("writes");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&writes).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Konsole's cell, so the card is the recorded one's 63 by 41 cells.
+    let out = Command::new(TILES)
+        .args(["card", "crates/tiles-engine/tests/intents/column.json"])
+        .current_dir(&root)
+        .env("TILES_CACHE_DIR", &cache)
+        .env("TILES_COLS", "120")
+        .env("TILES_CELL_PX", "9x18")
+        .env("TILES_DRAW", "block")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let card: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (card["cols"].as_u64(), card["rows"].as_u64()),
+        (Some(63), Some(41))
+    );
+    let id = card["card"].as_str().unwrap();
+    let log = std::fs::read_to_string(root.join("fixtures/compose/konsole/opencode.txt")).unwrap();
+    let mut script = format!(
+        "#!/bin/sh\n{ANSWERS_VERSION}\
+         sed 's/\"session\":null/\"session\":\"'\"$TILES_SESSION\"'\"/' \"$TILES_TEST_CARD\" > \"$TILES_TEST_CARD.new\" \\\n\
+         && mv \"$TILES_TEST_CARD.new\" \"$TILES_TEST_CARD\"\n\
+         if [ \"$TILES_DRAW\" != block ]; then\n\
+         \x20 echo 'Tiles drew \"Signups dipped in W3\" as a column card.'; echo done; sleep 1; exit 0\n\
+         fi\n\
+         cd '{}'\n",
+        writes.display()
+    );
+    let mut last = None;
+    for (n, line) in log.lines().filter(|l| l.starts_with("o ")).enumerate() {
+        let mut parts = line.splitn(3, ' ').skip(1);
+        let at = Duration::from_micros(parts.next().unwrap().parse().unwrap());
+        if at > Duration::from_millis(32_600) {
+            break;
+        }
+        let bytes = unescaped(parts.next().unwrap_or(""));
+        let bytes = String::from_utf8_lossy(&bytes).replace("a7c117", id);
+        std::fs::write(writes.join(n.to_string()), bytes).unwrap();
+        if let Some(before) = last {
+            let pause = at.saturating_sub(before).min(PAUSE);
+            writeln!(script, "sleep {:.3}", pause.as_secs_f64()).unwrap();
+        }
+        writeln!(script, "cat {n}").unwrap();
+        last = Some(at);
+    }
+    script.push_str("sleep 0.5\nprintf '\\033[?1049l'\necho done\nsleep 1\n");
+    let fake = bin.join("codex");
+    std::fs::write(&fake, script).unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    Lab {
+        dir: dir.clone(),
+        cache: cache.clone(),
+        bin,
+        block: dir.join("unused"),
+        card: cache.join(format!("cards/{id}.json")),
+    }
+}
+
+/// A recording's text written back as its bytes: `\\` a backslash, `\1b`
+/// a byte by its two hex digits.
+fn unescaped(text: &str) -> Vec<u8> {
+    let (mut out, mut bytes) = (Vec::new(), text.bytes());
+    while let Some(b) = bytes.next() {
+        if b != b'\\' {
+            out.push(b);
+            continue;
+        }
+        let first = bytes.next().unwrap();
+        if first == b'\\' {
+            out.push(first);
+            continue;
+        }
+        let digit = |b: u8| u8::try_from(char::from(b).to_digit(16).unwrap()).unwrap();
+        out.push(digit(first) * 16 + digit(bytes.next().unwrap()));
+    }
+    out
+}
+
+/// Whether a row of `screen` shows a marker's text, whole or in part: its
+/// head (`[tile:`) or its row mark (`01/23]`).
+fn shows_marker(screen: &vt100::Screen) -> bool {
+    let (rows, cols) = screen.size();
+    (0..rows).any(|y| {
+        let row: Vec<u8> = (0..cols)
+            .filter_map(|x| screen.cell(y, x).map(|c| c.contents().to_string()))
+            .collect::<String>()
+            .into_bytes();
+        let mark = |w: &[u8]| {
+            w[0].is_ascii_digit()
+                && w[1].is_ascii_digit()
+                && w[2] == b'/'
+                && w[3].is_ascii_digit()
+                && w[4].is_ascii_digit()
+                && w[5] == b']'
+        };
+        has(&row, b"[tile") || has(&row, b"tile:") || row.windows(6).any(mark)
+    })
+}
+
+/// Runs `tiles run codex` in a 56x120 pseudo-terminal, the recording's,
+/// whose environment
+/// names no terminal Tiles knows, as Konsole's does, answering the first
+/// round as Konsole does and every later question as it would, with `extra`
+/// set after; with the frames read and how many showed marker text.
+fn run_in_konsole(lab: &Lab, extra: &[(&str, &str)]) -> (Vec<u8>, usize, usize) {
+    use std::io::Write as _;
+    let (mut pty, pts) = pty_process::blocking::open().unwrap();
+    pty.resize(pty_process::Size::new(56, 120)).unwrap();
+    let path = format!(
+        "{}:{}",
+        lab.bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut command = pty_process::blocking::Command::new(TILES)
+        .args(["run", "codex"])
+        .env("TILES_DISPLAYS", "off")
+        .env("PATH", path)
+        .env("TILES_CACHE_DIR", &lab.cache)
+        .env("TILES_CELL_PX", "9x18")
+        .env("TILES_TEST_BLOCK", &lab.block)
+        .env("TILES_TEST_CARD", &lab.card)
+        .env("TILES_MOTION", "on")
+        .env("TILES_UPDATE_CHECK", "off")
+        .env("TERM", "xterm-256color")
+        .env("COLORTERM", "truecolor")
+        .env("KONSOLE_VERSION", "230805");
+    for name in NAMES {
+        command = command.env_remove(name);
+    }
+    for (name, value) in extra {
+        command = command.env(name, value);
+    }
+    let mut child = command.spawn(pts).unwrap();
+    let mut screen = vt100::Parser::new(56, 120, 0);
+    let count =
+        |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
+    let (mut reported, mut attributes) = (0, 0);
+    let (mut out, mut frames, mut marked) = (Vec::new(), 0, 0);
+    let mut buf = vec![0u8; 65536];
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let left = rustix::event::Timespec::try_from(left.min(Duration::from_millis(100))).unwrap();
+        let mut fds = [rustix::event::PollFd::new(
+            &pty,
+            rustix::event::PollFlags::IN,
+        )];
+        if rustix::event::poll(&mut fds, Some(&left)).unwrap_or(0) == 0 {
+            continue;
+        }
+        match pty.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                out.extend_from_slice(&buf[..n]);
+                screen.process(&buf[..n]);
+                frames += 1;
+                marked += usize::from(shows_marker(screen.screen()));
+            }
+        }
+        // In order: where the cursor is, then device attributes, the first
+        // time with the rest of the first round's answers.
+        while reported < count(&out, b"\x1b[6n") {
+            reported += 1;
+            let (y, x) = screen.screen().cursor_position();
+            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
+                .unwrap();
+        }
+        while attributes < count(&out, b"\x1b[c") {
+            attributes += 1;
+            pty.write_all(if attributes == 1 {
+                KONSOLE
+            } else {
+                b"\x1b[?62;1;4c"
+            })
+            .unwrap();
+        }
+    }
+    if Instant::now() >= deadline {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    (out, frames, marked)
+}
+
+/// Konsole does not say it holds a synchronized update (23.08.5 answers
+/// no `CSI ? 2026 $ p`), and a terminal Tiles does not know is not asked:
+/// any of the bytes it is sent may be on its screen, so every read is a
+/// frame, and no marker's text may reach it at all.
+#[test]
+fn a_terminal_tiles_does_not_know_never_shows_marker_text() {
+    let lab = konsole_lab("konsole");
+    let (out, frames, marked) = run_in_konsole(&lab, &[]);
+    println!("{marked} of {frames} frames showed marker text");
+    assert_eq!(marked, 0, "{marked} of {frames} frames showed marker text");
+    assert!(
+        !has(&out, b"[tile:"),
+        "a marker's text reached the terminal"
+    );
+    assert!(has(&out, b"done"), "the harness ran to its end");
+    done(&lab);
+}
+
+/// Konsole opened from a shell in a herdr pane keeps the pane's `HERDR_*`
+/// and, setting none of its own, its `TERM_PROGRAM=herdr`, but answers
+/// XTVERSION with its own name, where herdr answers libghostty: no herdr
+/// pane is between, and no marker's text reaches it.
+#[test]
+fn a_terminal_tiles_does_not_know_opened_from_a_herdr_pane_never_shows_marker_text() {
+    let lab = konsole_lab("konsole-herdr");
+    let (out, frames, marked) = run_in_konsole(
+        &lab,
+        &[
+            ("TERM_PROGRAM", "herdr"),
+            ("HERDR_PANE_ID", "w1-t1-p2"),
+            ("HERDR_SESSION", "main"),
+        ],
+    );
+    println!("{marked} of {frames} frames showed marker text");
+    assert_eq!(marked, 0, "{marked} of {frames} frames showed marker text");
+    assert!(
+        !has(&out, b"[tile:"),
+        "a marker's text reached the terminal"
+    );
+    assert!(has(&out, b"done"), "the harness ran to its end");
+    done(&lab);
+}
+
 /// The kitty graphics commands in `out`, each as its keys (`a=T,i=7,...`).
 fn graphics_keys(out: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(out)
