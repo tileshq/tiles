@@ -1,0 +1,6 @@
+# Per-repository settings for the no-mistakes review pipeline, read from the
+# default branch only. A pull request's description says what changed for the
+# user, in the words of docs/commit-and-title-rules.md, so the pipeline never
+# pastes the text it was started with into one.
+pr:
+  publish_intent: false

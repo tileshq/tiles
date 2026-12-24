@@ -3427,6 +3427,22 @@ class CiWorkflow(unittest.TestCase):
             token = {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"} if "run" in step else None
             self.assertEqual(step.get("env"), token)
 
+    def test_commit_messages_and_maintainers_comments_are_held_to_the_leak_rules(self):
+        block = self.jobs()["pull-request-text"]
+        self.assertRegex(block, r"pulls/\$NUMBER/commits")
+        self.assertIn('check_pr.py --text "$RUNNER_TEMP/message.txt" --deny', block)
+        self.assertIn("if: success() || failure()", block)
+        doc = yaml_subset(self.workflow("comment.yml"))
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertEqual(set(doc["on"]), {"issue_comment", "pull_request_review_comment", "pull_request_review"})
+        job = doc["jobs"]["comment-text"]
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            self.assertIn(association, job["if"])
+        checkout = job["steps"][0]
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.repository.default_branch }}")
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/check_pr.py")
+        self.assertIn('check_pr.py --text "$RUNNER_TEMP/comment.md"', job["steps"][1]["run"])
+
     def test_every_action_is_pinned_to_a_commit(self):
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
             for used in re.findall(r"uses: (\S+)", path.read_text()):
@@ -4128,6 +4144,88 @@ A plain revert undoes the change and leaves nothing behind.
         self.assertEqual(self.failed(body=self.BODY + "\nStacked on another change.\n"), ["P2"])
         self.assertEqual(self.failed(body=self.BODY + "\nFor Northwind.\n", deny=["northwind"]), ["P3"])
 
+    def test_refuses_a_word_for_who_asked_wrote_or_ran_it(self):
+        for line in (
+            "The owner picked palette A4.",
+            "This was the owner's call.",
+            "Firstmate sent the fix back for a second round.",
+            "Tested on fm-vps under load.",
+            "The traces are in ~/fm-home/data.",
+            "The captain asked for a smaller card.",
+            "Saiem saw it on a 1x display.",
+            "A worker found it while measuring cards.",
+            "The scout lane found it first.",
+            "Taken from the lane brief.",
+            "As the brief says, nothing else changed.",
+            "Nothing is downloaded or installed on the host.",
+            "Co-authored-by: Someone <someone@example.com>",
+            "Built with Claude Code",
+            "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+            "Written by Codex in one pass.",
+            "Claude Opus 5.6 (`claude-opus-5-6`) wrote the fix.",
+            "Drafted with GPT-5.",
+            "The Pi agent ran the tests.",
+        ):
+            with self.subTest(line):
+                self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), ["P4"])
+        # The title too, and text a reader of the page does not see.
+        self.assertEqual(self.failed("fix(cli): keep the owner's charts on screen"), ["P4"])
+        self.assertEqual(self.failed(body=self.BODY + "\n<!-- for the captain -->\n"), ["P4"])
+        rule, _, why = [r for r in check_pr.check(self.TITLE, self.BODY + "\nThe owner and firstmate.\n") if not r[1]][0]
+        self.assertEqual((rule.split(" ")[0], why), ("P4", "firstmate, owner"))
+
+    def test_refuses_a_choice_told_as_who_made_it(self):
+        for line in ("I picked A4 on 21 Dec.", "We decided to keep the old wait.", "I asked for a test first.",
+                     "I chose the shorter wait.", "We've agreed on 3 s.", "My call: keep it."):
+            with self.subTest(line):
+                self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), ["P5"])
+        # The same choice, stated as the fact it produced.
+        self.assertEqual(self.failed(body=self.BODY + "\nSeries colours use palette A4; A5 is the fallback.\n"), [])
+
+    def test_lets_the_code_senses_of_those_words_through(self):
+        for line in (
+            "Cards are written owner-only, and the file owner can read them.",
+            "`check-network-owners.py` reads who the network owners are.",
+            "`TILES_RELEASES_REPO=<owner>/<repo>` reads another repository.",
+            "The table's owner column ends in an ellipsis.",
+            "A pull request by an owner, member or collaborator passes.",
+            "The cutter runs on a worker thread.",
+            "Each part is cut on a worker thread. The worker holds at most 16 parts.",
+            "Four lanes run at once until the freeze, each beside its lane label.",
+            "A brief pause, then the card.",
+            "The `owner` key and `captain` in code are fine.",
+            "```\nowner: fm-vps\n```",
+            "AI picked nothing; the rule did.",
+            "Claude Code 2.1.355 and Codex 0.180 draw the card; Pi 1.11.0 and OpenCode 2.6.6 too.",
+            "`tiles run codex` starts Codex with the card relay.",
+        ):
+            with self.subTest(line):
+                self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), [])
+
+    def test_holds_a_commit_message_or_comment_to_the_leak_rules(self):
+        def failed(text: str, deny=()) -> list[str]:
+            return [rule.split(" ")[0] for rule, ok, _ in check_pr.leaks(text, deny) if not ok]
+
+        self.assertEqual(failed("fix(cli): keep charts on screen after a resize\n\nA resize redraws the chart.\n"), [])
+        for text, rule in (
+            ("fix: ci-2\n\nThe test cannot be built on fm-vps.\n", "P4"),
+            ("fix: ci-2\n\nI picked the shorter wait.\n", "P5"),
+            ("fix: ci-2\n\nSee /tmp/nm-drive/out.log.\n", "P1"),
+            ("fix: ci-2\n\nFor Northwind.\n", "P3"),
+        ):
+            with self.subTest(text):
+                self.assertEqual(failed(text, ["northwind"]), [rule])
+        with tempfile.TemporaryDirectory() as tmp:
+            message = Path(tmp) / "message.txt"
+            script = str(HERE / "check_pr.py")
+            for text, code in (("docs(docs): name the cache folder\n", 0), ("docs(docs): as the owner asked\n", 1)):
+                message.write_text(text)
+                run = subprocess.run([sys.executable, "-I", script, "--text", str(message)], capture_output=True, text=True)
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+            self.assertIn("FAIL P4 no word for who asked, wrote or ran it  [owner]", run.stdout)
+            both = subprocess.run([sys.executable, "-I", script, "--text", str(message), "--title", "x"], capture_output=True)
+            self.assertEqual(both.returncode, 2)
+
 
 class CheckPrAppendix(unittest.TestCase):
     """Style rules skip the review pipeline's appendix; leak rules still read it."""
@@ -4245,6 +4343,11 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
         )
         self.assertEqual(self.failed(title, body, deny=["northwind"]), ["P1", "P3"])
 
+    def test_refuses_the_pipelines_intent_pasted_into_its_appendix(self):
+        title = self.GHOSTTY_CARDS[0]
+        intent = "## Intent\n\nThe owner picked A4 on 21 Dec, so I decided to ship it.\n"
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(intent)), ["P4", "P5"])
+
     def test_judges_markers_it_cannot_trust_as_plain_text(self):
         title = self.GHOSTTY_CARDS[0]
         authored = self.authored(self.GHOSTTY_CARDS)
@@ -4275,7 +4378,7 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
     def test_names_only_rules_that_exist_as_leak_rules(self):
         rules = {rule.split(" ")[0] for rule, _, _ in check_pr.check(CheckPr.TITLE, CheckPr.BODY)}
         self.assertLessEqual(check_pr.LEAK, rules)
-        self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3"})
+        self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3", "P4", "P5"})
 
 
 def npm(*versions: str, deprecated: tuple[str, ...] = ()) -> dict:

@@ -24,3 +24,11 @@ python3 scripts/check_pr.py --title "fix(cli): keep charts on screen after a res
 ```
 
 Add `--visual` when the change can be seen in a terminal, so the check asks for pictures.
+
+Write about the change, not the people or tools behind it. A title, description, commit message or comment names no one who asked for it, wrote it or ran it, and no machine or home folder it ran in: no "the owner", no helper agent's name or task name, no local path, and no line that says a model or coding tool made it (no `Co-authored-by:` trailer, no "Built with" or "Generated with" line, no model name). The coding tools Tiles works in are named freely when the change is about them. A choice is stated as the fact it produced, "Series colours use palette A4; A5 is the fallback", never "I picked A4" or "we decided". The same check holds each commit message and each maintainer's comment on a pull request to those rules, and to the private word list:
+
+```sh
+python3 scripts/check_pr.py --text message.txt
+```
+
+The words in backticks or code blocks are left alone, and so are their code senses: a file owner, an owner-only file, a worker thread, a chart's lanes.

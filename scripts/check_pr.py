@@ -2,10 +2,12 @@
 """Pass/fail check of one pull request title and description.
 
     python3 check_pr.py --title "fix(cli): ..." --body body.md [--visual] [--deny words.txt]
+    python3 check_pr.py --text message.txt [--deny words.txt]
 
 --visual   the change is visible in a terminal, so a picture is required.
 --deny     one regular expression a line: private words to refuse (names, hosts,
            customers, working notes). Keep that file outside the repository.
+--text     check one commit message or comment, whole, with the leak rules alone.
 Exit status 0 when every line passes. The rules are in docs/commit-and-title-rules.md.
 
 The review pipeline ends a description with its own block between appendix markers,
@@ -24,8 +26,30 @@ INTERNAL = r"\b(painter|second screen|ground tracking|oracle|mutant)\b|ADR-\d|[A
 PATHS = r"(/Users/|/Volumes/|/private/|/var/folders/|/tmp/|/home/)[\w.<]"
 PROCESS = (r"\b(this text|earlier (text|head|push)|at this head|round \d|rebased? (on|onto)|stacked on|on top of https)")
 HEADS = ["Problem", "Change", "Verification", "Risk"]
+# Words that name the people, machines, agents and models behind a change rather than the
+# change: who asked, which helper or model wrote it, where it ran. The coding tools Tiles
+# draws in (Claude Code, Codex, OpenCode, Pi) pass by name; only a line that says one made
+# the change counts. Text in backticks or a code block is
+# left out, and so are the code senses in ALLOWED (a file's owner, a worker thread). A
+# chart's lanes are no agent's, so "lane" counts only beside a word that makes it one.
+WHO = re.compile(r"\b(?:owner(?:'s|s)?|(?:first|second|crew)mates?|captain(?:'s|s)?|saiem|workers?)\b"
+                 r"|\b(?:fm-vps|fm-home|tiles-vps)\b|~/fm-home|/home/fm\b|\bnothing is downloaded or installed\b"
+                 r"|\b(?:ship|scout|my|our|sibling) lanes?\b"
+                 r"|\blanes?(?= (?:ids?|names?|briefs?|workers?|status|notes?|pushed|opened)\b)"
+                 r"|\bbrief text\b|\b(?:lane|task|launch)[- ]?briefs?\b"
+                 r"|^co-authored-by:|\b(?:built|generated|made|written|drafted|authored|created) (?:with|by|using) \[?"
+                 r"(?:claude(?: code)?|codex|opencode|pi|chatgpt|copilot|cursor|gemini|an? (?:ai|agent|model))\b"
+                 r"|\bclaude[- ](?:opus|sonnet|haiku|fable)\b|\b(?:opus|sonnet|haiku|fable) \d|\bgpt-\d|\bpi agent\b"
+                 r"|\b(?:the|this|my|our) brief(?:'s)?(?= (?:says|said|asks|asked|names|gives|wants|requires|forbids)\b|[.,;:)]|$)",
+                 re.I | re.M)
+ALLOWED = re.compile(r"\bfile owners?\b|\bowner[- ]only\b|\bnetwork[- ]owners?\b|\bcodeowners\b|<owner>|\bowner/repo\b"
+                     r"|\bowners? (?:column|field)s?\b|\bowners?, members?\b|\b(?:web|service) workers?\b|\bworker threads?\b", re.I)
+# A choice is written as the fact it produced, not as who made it.
+CHOSE = re.compile(r"(?:\bI|\b[Ww]e)(?:'ve|'d| have| had)?(?: (?:then|also|first|later|already|just|finally))?"
+                   r" (?:picked|chose|chosen|decided|asked|agreed|opted|went with|settled on|preferred|wanted)\b"
+                   r"|\b(?:[Mm]y|[Oo]ur) (?:decision|choice|call)\b")
 # Rules that refuse a leak run on the whole description; every other rule is a style rule.
-LEAK = {"T5", "P1", "P3"}
+LEAK = {"T5", "P1", "P3", "P4", "P5"}
 MARK = "no-mistakes-pr-appendix:v1"
 APPENDIX = re.compile(rf"^<!-- {MARK} sha256=([0-9a-f]{{64}}) -->\r?\n(.*?)\r?\n<!-- /{MARK} -->\s*\Z", re.S | re.M)
 
@@ -40,6 +64,31 @@ def authored(body):
 def prose(body):
     b = re.sub(r"<!--.*?-->", "", body, flags=re.S)
     return b, re.sub(r"<details>.*?</details>", "", b, flags=re.S)
+
+def unquoted(text):
+    """`text` without code blocks, code spans and the code senses of WHO's words."""
+    text = re.sub(r"^ {0,3}(```|~~~).*?^ {0,3}\1[^\n]*$", "", text, flags=re.S | re.M)
+    return ALLOWED.sub("", re.sub(r"`[^`\n]+`", "", text))
+
+def found(pattern, text):
+    hits = {m.group(0).lower() for m in pattern.finditer(unquoted(text))}
+    # Text that names a worker thread means that thread by "the worker" further on.
+    if re.search(r"\bworker threads?\b", text, re.I):
+        hits -= {"worker", "workers"}
+    return sorted(hits)
+
+def leaks(text, deny):
+    """The leak rules a commit message or a comment is held to: P1, P3, P4 and P5."""
+    r = []
+    def t(rule, ok, why=""): r.append((rule, bool(ok), why))
+    t("P1 no local path", not re.search(PATHS, text), str([x.group(0) for x in re.finditer(PATHS, text)][:3]))
+    hits = [d for d in deny if re.search(d, text, re.I)]
+    t("P3 no denied word", not hits, str(len(hits)) + " hit")
+    who = found(WHO, text)
+    t("P4 no word for who asked, wrote or ran it", not who, ", ".join(who))
+    chose = found(CHOSE, text)
+    t("P5 a choice is stated as its result, not as who chose", not chose, ", ".join(chose))
+    return r
 
 def check(title, body, visual=False, deny=()):
     whole, kept = rules(title, body, visual, deny), authored(body)
@@ -83,13 +132,20 @@ def rules(title, body, visual, deny):
     t("P2 no working notes", not re.search(PROCESS, full, re.I), str([x.group(0) for x in re.finditer(PROCESS, full, re.I)][:3]))
     hits = [d for d in deny if re.search(d, title + "\n" + full, re.I)]
     t("P3 no denied word", not hits, str(len(hits)) + " hit")
+    # Comments count here: the pipeline's appendix and a pasted note hide in them.
+    r += [x for x in leaks(title + "\n" + body, ()) if x[0][:2] in ("P4", "P5")]
     return r
 
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(); a.add_argument("--title", required=True); a.add_argument("--body", required=True)
+    a = argparse.ArgumentParser(); a.add_argument("--title"); a.add_argument("--body"); a.add_argument("--text")
     a.add_argument("--visual", action="store_true"); a.add_argument("--deny")
     o = a.parse_args()
+    if (o.text is None) == (o.title is None or o.body is None) or (o.text and (o.title or o.body)):
+        a.error("give --title and --body, or --text")
     deny = [l.strip() for l in open(o.deny) if l.strip()] if o.deny else []
-    res = check(o.title, open(o.body).read(), o.visual, deny)
+    if o.text:
+        res = leaks(open(o.text).read(), deny)
+    else:
+        res = check(o.title, open(o.body).read(), o.visual, deny)
     for rule, ok, why in res: print(("PASS " if ok else "FAIL ") + rule + ("" if ok or not why else f"  [{why}]"))
     sys.exit(0 if all(ok for _, ok, _ in res) else 1)

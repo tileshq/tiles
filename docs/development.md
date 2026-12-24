@@ -31,7 +31,8 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 
 | Job | What to run |
 |---|---|
-| title and description | `python3 scripts/check_pr.py --title "..." --body body.md` |
+| title and description | `python3 scripts/check_pr.py --title "..." --body body.md`, then `python3 scripts/check_pr.py --text message.txt` for each commit's message |
+| comment text | `python3 scripts/check_pr.py --text comment.md`, for a maintainer's comment, review or review reply on a pull request (`.github/workflows/comment.yml`) |
 | lint | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | test | `cargo test --workspace --locked`; on a Mac also `sh scripts/test_install.sh` and `sh scripts/test_package.sh` |
 | add-ons | `node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts` and `claude plugin test adapters/claude` |
