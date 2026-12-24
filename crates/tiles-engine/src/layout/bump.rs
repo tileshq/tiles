@@ -114,7 +114,7 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let mut order: Vec<usize> = (0..series.len()).collect();
     // Stacked as the call named them, so a focus changes no target.
     let leads: Vec<bool> = series.iter().map(|s| c.leads(s)).collect();
-    let lead_any = leads.iter().any(|l| *l);
+    let lead_any = leads.iter().any(|l| *l) || c.named_hidden();
     order.sort_by_key(|&i| leads[i]);
     let x_name = c.column_name("x");
     let s_name = c.column_name("series");

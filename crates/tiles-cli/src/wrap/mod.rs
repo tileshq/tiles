@@ -1016,61 +1016,34 @@ fn open_trace(
     Some(file)
 }
 
-/// The painter of a run on `route` in a terminal of `rows` by `cols`, as
-/// `motion` says: its panel, session, start and motion.
-fn painter<P: paint::Pictures>(
-    (rows, cols): (u16, u16),
-    route: Route,
-    pictures: P,
-    motion: &Motion,
-) -> paint::Painter<P> {
-    let mut painter = paint::Painter::new(rows, cols, route, pictures)
-        .with_panel(motion.panel)
-        .with_session(motion.session)
-        .with_pull(motion.pull);
-    if let Some((row, col)) = motion.cursor {
-        painter = painter.with_cursor(row, col);
-    }
-    if motion.on {
-        painter = painter.with_motion(motion.background);
-    }
-    if motion.each_tick {
-        painter = painter.with_frames_each_tick();
-    }
-    painter
-}
-
 /// Writes the keys typed while Tiles asked the terminal, then every key
-/// read, to the harness. With `watched`, the pointer is watched (ADR-173):
-/// every byte goes on but a left press on a legend entry, its drag and its
-/// release, and motion is told to the paint loop through the sender.
+/// read, to the harness, the terminal's answers to the cards' graphics
+/// commands taken out ([`answers::pass_keys`]). With `watched`, the pointer
+/// is watched (ADR-173): every byte goes on but a left press on a legend
+/// entry, its drag and its release, and motion is told to the paint loop
+/// through the sender.
 fn send_keys(
     typed: &[u8],
     to_child: &mut std::fs::File,
-    keys: mpsc::Receiver<Vec<u8>>,
+    keys: &mpsc::Receiver<Vec<u8>>,
     watched: Option<(crate::hover::Shared, mpsc::Sender<Event>)>,
 ) {
     let Some((shared, tell)) = watched else {
-        answers::pass_keys(typed, &keys, to_child);
+        answers::pass_keys(typed, keys, to_child);
         return;
     };
-    if !typed.is_empty() && to_child.write_all(typed).is_err() {
-        return;
-    }
     let mut watch = crate::hover::Keys::default();
-    for bytes in keys {
+    answers::pass_keys_by(typed, keys, to_child, |bytes| {
         let at = Instant::now();
         let targets = shared
             .lock()
             .map_or_else(|e| e.into_inner().clone(), |t| t.clone());
         let (bytes, told) = watch.read(&bytes, &targets, at);
-        if !bytes.is_empty() && to_child.write_all(&bytes).is_err() {
-            break;
-        }
         for pointer in told {
             let _ = tell.send(Event::Pointer(pointer));
         }
-    }
+        bytes
+    });
 }
 
 /// Reads the harness's output from `reader` into the paint loop, then
@@ -1111,6 +1084,30 @@ fn start_hover(
     })
 }
 
+/// The painter of a run on `route` in a terminal of `rows` by `cols`, as
+/// `motion` says: its panel, session, start and motion.
+fn painter<P: paint::Pictures>(
+    (rows, cols): (u16, u16),
+    route: Route,
+    pictures: P,
+    motion: &Motion,
+) -> paint::Painter<P> {
+    let mut painter = paint::Painter::new(rows, cols, route, pictures)
+        .with_panel(motion.panel)
+        .with_session(motion.session)
+        .with_pull(motion.pull);
+    if let Some((row, col)) = motion.cursor {
+        painter = painter.with_cursor(row, col);
+    }
+    if motion.on {
+        painter = painter.with_motion(motion.background);
+    }
+    if motion.each_tick {
+        painter = painter.with_frames_each_tick();
+    }
+    painter
+}
+
 /// Runs the harness under the wrapper and returns its exit code.
 ///
 /// # Errors
@@ -1148,13 +1145,13 @@ pub fn run(
     let master = pty.as_fd().try_clone_to_owned()?;
     let mut to_child = std::fs::File::from(master);
     let keys = read_keys();
-    // The keys typed while Tiles asked the terminal, then those it read
-    // while it asked where the cursor is, then the rest.
-    let ahead = [typed.as_slice(), unread.as_slice()].concat();
     let (tx, rx) = mpsc::channel();
     let shared = crate::hover::Shared::default();
     let watched = motion.hover.then(|| (Arc::clone(&shared), tx.clone()));
-    std::thread::spawn(move || send_keys(&ahead, &mut to_child, keys, watched));
+    // The keys typed while Tiles asked the terminal, then those it read
+    // while it asked where the cursor is, then the rest.
+    let ahead = [typed.as_slice(), unread.as_slice()].concat();
+    std::thread::spawn(move || send_keys(&ahead, &mut to_child, &keys, watched));
     read_output(pty.as_fd().try_clone_to_owned()?, tx.clone());
     tick_every(paint::TICK, tx.clone());
     let mut hover = motion
