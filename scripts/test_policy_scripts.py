@@ -697,7 +697,7 @@ def skia_bindings_version() -> str:
 class FetchSkia(unittest.TestCase):
     """scripts/fetch-skia.sh accepts only the archive whose SHA-256 is pinned."""
 
-    def fetch(self, archive: bytes, pinned: bytes, target: str = "aarch64-apple-darwin"):
+    def fetch(self, archive: bytes, pinned: bytes, target: str = "aarch64-apple-darwin", cdpath: str | None = None):
         import hashlib
         import subprocess
 
@@ -709,9 +709,15 @@ class FetchSkia(unittest.TestCase):
         sums = base / "sums"
         sums.write_text(f"{hashlib.sha256(pinned).hexdigest()}  {version}/{name}\n")
         out = base / "out"
+        env = {"PATH": "/usr/bin:/bin", "TILES_SKIA_BASE": f"file://{base}", "TILES_SKIA_SUMS": str(sums)}
+        # With CDPATH set, run the script by a relative path, as a build does.
+        script, cwd = (str(HERE / "fetch-skia.sh"), None) if cdpath is None else ("scripts/fetch-skia.sh", HERE.parent)
+        if cdpath is not None:
+            env["CDPATH"] = cdpath
         return subprocess.run(
-            ["sh", str(HERE / "fetch-skia.sh"), target, str(out)],
-            env={"PATH": "/usr/bin:/bin", "TILES_SKIA_BASE": f"file://{base}", "TILES_SKIA_SUMS": str(sums)},
+            ["sh", script, target, str(out)],
+            env=env,
+            cwd=cwd,
             capture_output=True,
             text=True,
         ), out / name
@@ -722,6 +728,30 @@ class FetchSkia(unittest.TestCase):
         url = result.stdout.strip()
         self.assertTrue(url.startswith("file:///"), url)
         self.assertEqual(Path(url.removeprefix("file://")).resolve(), path.resolve())
+
+    def test_ignores_an_exported_cdpath(self):
+        # A CDPATH entry holding its own scripts folder makes a plain `cd scripts`
+        # go there and print the path, so the script would read the wrong folder.
+        decoy = Path(tempfile.mkdtemp())
+        (decoy / "scripts").mkdir()
+        result, path = self.fetch(b"skia", b"skia", cdpath=str(decoy))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 1, result.stdout)
+        self.assertEqual(Path(lines[0].removeprefix("file://")).resolve(), path.resolve())
+
+        # The default pinned list is the repository's own, named in the refusal.
+        import subprocess
+
+        result = subprocess.run(
+            ["sh", "scripts/fetch-skia.sh", "riscv64-none", tempfile.mkdtemp()],
+            env={"PATH": "/usr/bin:/bin", "CDPATH": str(decoy)},
+            cwd=HERE.parent,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{HERE / 'skia-binaries.sha256'} pins no single archive", result.stderr)
 
     def test_refuses_and_removes_a_tampered_archive(self):
         result, path = self.fetch(b"evil", b"skia")
@@ -753,6 +783,43 @@ class FetchSkia(unittest.TestCase):
             pattern = rf"skia-binaries-[0-9a-f]+-{re.escape(target)}-[a-z-]+\.tar\.gz"
             matching = [f for f in pins if re.fullmatch(pattern, f)]
             self.assertEqual(len(matching), 1, target)
+
+
+class OwnFolderUnderCdpath(unittest.TestCase):
+    """Scripts that find their own folder with `cd` ignore an exported CDPATH."""
+
+    # Each script, the variable it keeps its folder in, the folder, and its arguments.
+    SCRIPTS = [
+        ("fetch-skia.sh", "here", HERE, ["aarch64-apple-darwin", "out"]),
+        ("package-macos.sh", "here", HERE, ["dist", "v1.2.3"]),
+        ("release-rustflags.sh", "root", HERE.parent, []),
+        ("test_install.sh", "here", HERE, []),
+        ("test_package.sh", "here", HERE, []),
+    ]
+
+    def test_each_script_finds_its_own_folder(self):
+        import subprocess
+
+        # A CDPATH entry holding a scripts folder makes a plain `cd scripts` go
+        # there and print the path, so the variable would hold two lines.
+        decoy = Path(tempfile.mkdtemp())
+        (decoy / "scripts").mkdir()
+        for name, var, folder, args in self.SCRIPTS:
+            with self.subTest(name):
+                lines = (HERE / name).read_text().splitlines(keepends=True)
+                end = next(i for i, line in enumerate(lines) if line.startswith(f'{var}="$(cd "$(dirname "$0")'))
+                # The script's own lines up to where it finds its folder, run as
+                # a build runs it: by a relative path from the checkout.
+                head = "".join(lines[: end + 1]) + f'printf "%s\\n" "${var}"\n'
+                result = subprocess.run(
+                    ["sh", "-c", head, f"scripts/{name}", *args],
+                    env={"PATH": "/usr/bin:/bin", "CDPATH": str(decoy)},
+                    cwd=HERE.parent,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{folder}\n")
 
 
 class FetchGitleaks(unittest.TestCase):
@@ -1055,6 +1122,21 @@ class ReleaseRustflags(unittest.TestCase):
             self.assertIn(source, mapped)
         self.assertLess(mapped.index(root), mapped.index(sources[0]))
         self.assertEqual(len(self.run_script("--map").splitlines()), len(sources))
+
+    def test_prints_the_same_flags_with_an_exported_cdpath(self):
+        import subprocess
+
+        decoy = Path(tempfile.mkdtemp())
+        (decoy / "scripts").mkdir()
+        result = subprocess.run(
+            ["sh", "scripts/release-rustflags.sh"],
+            env={**os.environ, "CDPATH": str(decoy)},
+            cwd=HERE.parent,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.run_script())
 
 
 class SignMacos(unittest.TestCase):
