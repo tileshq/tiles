@@ -4188,6 +4188,7 @@ A plain revert undoes the change and leaves nothing behind.
         for line in (
             "The owner picked palette A4.",
             "This was the owner's call.",
+            "This was the owner’s call.",
             "The traces are in ~/work/notes.",
             "The captain asked for a smaller card.",
             "A worker found it while measuring cards.",
@@ -4217,7 +4218,7 @@ A plain revert undoes the change and leaves nothing behind.
 
     def test_refuses_a_choice_told_as_who_made_it(self):
         for line in ("I picked A4 on 21 Dec.", "We decided to keep the old wait.", "I asked for a test first.",
-                     "I chose the shorter wait.", "We've agreed on 3 s.", "My call: keep it."):
+                     "I chose the shorter wait.", "We've agreed on 3 s.", "We’ve decided on 3 s.", "My call: keep it."):
             with self.subTest(line):
                 self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), ["P5"])
         # The same choice, stated as the fact it produced.

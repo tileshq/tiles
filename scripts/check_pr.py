@@ -34,7 +34,7 @@ HEADS = ["Problem", "Change", "Verification", "Risk"]
 # in the --deny list. Text in backticks or a code block is left out, and so are the code
 # senses in ALLOWED (a file's owner, a worker thread, an author association value). A
 # chart's lanes are no agent's, so "lane" counts only beside a word that makes it one.
-WHO = re.compile(r"\b(?:owner(?:'s|s)?|captain(?:'s|s)?|workers?)\b"
+WHO = re.compile(r"\b(?:owner(?:['’]s|s)?|captain(?:['’]s|s)?|workers?)\b"
                  r"|\b(?:ship|scout|my|our|sibling) lanes?\b"
                  r"|\blanes?(?= (?:ids?|names?|workers?|status|notes?|pushed|opened)\b)"
                  r"|(?<![\w~/])~/\.?[\w-]+(?:[./]+[\w-]+)*"
@@ -47,7 +47,7 @@ ALLOWED = re.compile(r"\bfile owners?\b|\bowner[- ]only\b|\bnetwork[- ]owners?\b
                      r"|\bowners? (?:column|field)s?\b|\bowners?, members?\b|\b(?:web|service) workers?\b|\bworker threads?\b"
                      rf"|(?-i:\b(?:{ASSOCIATION})\b)|\bauthor[_ ]association(?: is| of|:|=)? ?(?:{ASSOCIATION})\b", re.I)
 # A choice is written as the fact it produced, not as who made it.
-CHOSE = re.compile(r"(?:\bI|\b[Ww]e)(?:'ve|'d| have| had)?(?: (?:then|also|first|later|already|just|finally))?"
+CHOSE = re.compile(r"(?:\bI|\b[Ww]e)(?:['’](?:ve|d)| have| had)?(?: (?:then|also|first|later|already|just|finally))?"
                    r" (?:picked|chose|chosen|decided|asked|agreed|opted|went with|settled on|preferred|wanted)\b"
                    r"|\b(?:[Mm]y|[Oo]ur) (?:decision|choice|call)\b")
 # Rules that refuse a leak run on the whole description; every other rule is a style rule.
