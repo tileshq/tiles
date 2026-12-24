@@ -12,6 +12,7 @@ use tiles_term::kitty;
 
 use super::{
     CardInfo, Cut, CutWork, FIRST_IMAGE, LAST_SESSION_IMAGE, Painter, Pictures, SESSION_IMAGES,
+    SYNC_WAIT,
 };
 use crate::wrap::cutter::Cutter;
 
@@ -1181,6 +1182,73 @@ fn a_harness_that_dies_on_the_alternate_screen_has_its_keys_popped_there() {
             "{route:?}: update end {update:?}, pop {pop:?}, leave {leave:?} in {:?}",
             String::from_utf8_lossy(&end)
         );
+    }
+}
+
+/// Whether `out` sends or places a picture on any route: a kitty upload or
+/// placement, a sixel, or a placeholder cell.
+fn shows_a_picture(out: &[u8]) -> bool {
+    [&b"a=T"[..], b"a=p", b"\x1bP", "\u{10EEEE}".as_bytes()]
+        .iter()
+        .any(|sent| contains(out, sent))
+}
+
+/// A harness killed on the alternate screen inside an update it holds,
+/// with a card's block written in it: the leave that follows deletes
+/// whatever a paint of that frame would place, so [`Painter::finish`] ends
+/// the update, pops the keys and leaves the screen, in that order, and
+/// sends and places no picture. So too when the harness was cut off
+/// inside a title once the update was held past [`SYNC_WAIT`], when the
+/// end of that title would otherwise call for the paint.
+#[test]
+fn a_harness_killed_inside_its_update_has_the_frame_it_held_left_unpainted() {
+    let routes = [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel];
+    for (route, cut) in routes.into_iter().flat_map(|r| [(r, false), (r, true)]) {
+        let mut p = on_alternate(route);
+        let _ = p.feed(b"\x1b[>1u");
+        let held = [SYNC_ON, BLOCK].concat();
+        assert_eq!(p.feed(&held), held, "{route:?}: the paint waits");
+        if cut {
+            let _ = p.feed(b"\x1b]0;half a ti");
+            p.set_now(SYNC_WAIT);
+        }
+        let end = p.finish(true);
+        assert!(
+            !shows_a_picture(&end),
+            "{route:?} cut {cut}: {:?}",
+            String::from_utf8_lossy(&end)
+        );
+        let at = |sent: &[u8]| end.windows(sent.len()).position(|w| w == sent);
+        let (update, pop, leave) = (
+            at(b"\x1b[?2026l"),
+            at(b"\x1b[<16u\x1b[=0;1u"),
+            at(b"\x1b[?1049l"),
+        );
+        assert!(
+            matches!((update, pop, leave), (Some(u), Some(k), Some(l)) if u < k && k < l),
+            "{route:?}: update end {update:?}, pop {pop:?}, leave {leave:?} in {:?}",
+            String::from_utf8_lossy(&end)
+        );
+        assert!(!p.parser.screen().alternate_screen(), "{route:?}");
+    }
+}
+
+/// The same frame held by a harness that exits on its own: its screen
+/// stays, so [`Painter::finish`] paints the frame before it ends the update.
+#[test]
+fn a_harness_that_exits_inside_its_update_has_the_frame_it_held_painted() {
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = on_alternate(route);
+        let held = [SYNC_ON, BLOCK].concat();
+        assert_eq!(p.feed(&held), held, "{route:?}: the paint waits");
+        let end = p.finish(false);
+        let update = end.windows(8).position(|w| w == b"\x1b[?2026l");
+        assert!(
+            update.is_some_and(|u| shows_a_picture(&end[..u])),
+            "{route:?}: {:?}",
+            String::from_utf8_lossy(&end)
+        );
+        assert!(p.parser.screen().alternate_screen(), "{route:?}");
     }
 }
 
