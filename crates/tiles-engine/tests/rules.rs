@@ -15718,6 +15718,46 @@ fn m26_a_target_refusal_names_every_form_that_takes_one() {
     }
 }
 
+/// The intent schema a model reads names, for target and for step, every
+/// form that takes one and no other, so a model is not steered off a form
+/// the engine would have drawn (ADR-165). Which forms take one is found by
+/// sending each a target, then a step.
+#[test]
+fn m26_the_schema_names_every_form_that_takes_a_target_or_a_step() {
+    let e = engine();
+    let schema = tiles_intent::schema::intent_schema(&[]);
+    let probes: [(&str, serde_json::Value, &str); 2] = [
+        ("target", 1.into(), "draws no target rule"),
+        ("step", true.into(), "draws no line to step"),
+    ];
+    for (field, value, refusal) in probes {
+        let mut takes = Vec::new();
+        for form in e.forms() {
+            let mut v = fixture(&form.name);
+            v[field] = value.clone();
+            let intent = tiles_intent::parse(&v.to_string()).unwrap();
+            match e.scene(&intent, &Options::default()) {
+                Ok(_) => takes.push(form.name.clone()),
+                Err(RenderError::Intent(err)) if err.problem.ends_with(refusal) => {}
+                Err(err) => panic!("{field} on {}: {err}", form.name),
+            }
+        }
+        takes.sort();
+        let description = schema["properties"][field]["description"].as_str().unwrap();
+        let (named, _) = description
+            .strip_prefix("Optional, for ")
+            .and_then(|d| d.split_once(':'))
+            .unwrap_or_else(|| panic!("{field}: {description}"));
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" and "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        assert_eq!(named, takes, "{field}: {description}");
+    }
+}
+
 /// The target is a value the person typed, so its text keeps the decimals
 /// it was sent with, not the precision of the values on the card: a band
 /// line computed from one row per request, whose percentiles fall between
