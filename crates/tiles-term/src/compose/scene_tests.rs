@@ -4638,7 +4638,7 @@ fn a_line_under_a_space_that_goes_as_the_conversation_sinks_shows_gone() {
     let before = [1, 2, 3, 4, 9, 0, 0, 0, 0, 0, 7, 0, 8];
     let live = [60, 61, 62, 63, 1, 2, 3, 4, 9, 0, 50, 0, 8];
     let (fit, shown) = held(&before, &live, (10, 11), 1);
-    assert_eq!(fit.sink, 0, "{fit:?}");
+    assert_eq!((fit.sink, fit.went), (0, true), "{fit:?}");
     assert!(!shown.contains(&7), "{fit:?} {shown:?}");
     assert_eq!(
         shown,
