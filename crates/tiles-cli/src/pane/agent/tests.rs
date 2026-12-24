@@ -12,7 +12,7 @@ use tiles_mcp::server::Panes as _;
 use super::super::link::Guest;
 use super::super::open::Cmd;
 use super::super::wire::{Ask, Pick, Report, Say, What};
-use super::{Agent, Omni, run, start};
+use super::{Agent, Omni, run, split, start};
 
 const ID: &str = "a1b2c3";
 
@@ -778,6 +778,33 @@ fn a_line_owed_longer_than_the_room_is_told_in_pieces_under_its_card() {
     }
     assert_eq!(told, line);
     assert!(agent.owed.borrow().is_empty());
+}
+
+// Where the line naming a part's card and a character of the line after it
+// do not fit, nothing of the part is told and nothing is lost: it is held as
+// it came, and an answer with room tells it whole under its card.
+#[test]
+fn a_part_whose_card_line_does_not_fit_is_held_whole_and_told_with_room() {
+    let run = |_: &Cmd| Ok(String::new());
+    let agent = Agent::new(&herdr, &run, tiles(), None);
+    let head = "On card d4e5f6, \"Orders\" (1 card), shown before it, the user picked:";
+    let part = format!("{head}\n- card 1 \"Orders\": hid 2 series of region, Germany, France");
+    let shown = "The pane is open on card c0ffee, \"\" (0 cards). The user has picked nothing.";
+    let size = head.chars().count();
+    for budget in [0, 5, size - 1, size + 2] {
+        let (told, kept) = split(vec![part.clone()], budget);
+        assert!(told.is_empty(), "budget {budget}: {told:?}");
+        assert_eq!(kept, [part.as_str()], "budget {budget}");
+        *agent.owed.borrow_mut() = kept;
+        assert_eq!(
+            agent.with_owed("", shown, LIMIT),
+            format!("{part}\n{shown}")
+        );
+        assert!(agent.owed.borrow().is_empty());
+    }
+    let (told, kept) = split(vec![part.clone()], size + 3);
+    assert_eq!(told, [format!("{head}\n-")]);
+    assert_eq!(kept, [format!("{head}\n{}", &part[size + 2..])]);
 }
 
 #[test]
