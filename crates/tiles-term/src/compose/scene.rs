@@ -80,12 +80,14 @@ fn follows(wheel: Option<Duration>, t: Duration) -> bool {
 /// card: eight moving frames 50 ms apart (ADR-030).
 pub const ENTRANCE: Duration = Duration::from_millis(400);
 /// How long a card shown ahead stays where it stood after the window changed
-/// size, while the agent's screen is not yet drawn for the new size and the
-/// agent has not moved the block, if the agent types on: past it, the block's
-/// next row on the old screen lays the card out from that screen. An agent
-/// that draws nothing keeps it there until it draws, or until the stall:
-/// [`MOST`] after the block's last row it is given up as any block that
-/// stops. `OpenCode` draws its own in about 110 ms.
+/// size, while the agent's screen shows its box at the foot but no plan can
+/// be made from it and the agent has not moved the block, if the agent types
+/// on: past it, the block's next row lays the card out from that screen.
+/// While the box is not at the new size's foot, the agent has not drawn its
+/// screen for the new size, and nothing it writes on its old screen moves
+/// the card: it stays until the agent draws, or until the stall: [`MOST`]
+/// after the block's last row it is given up as any block that stops.
+/// `OpenCode` draws its own in about 110 ms.
 pub const REDRAW: Duration = Duration::from_millis(500);
 /// Blank stretches looked at for the space an agent opened.
 const RUNS: usize = 4;
@@ -506,6 +508,9 @@ struct Kept {
     order: Vec<Option<u16>>,
     /// Since when it is shown at the new size.
     since: Option<Duration>,
+    /// The agent's box was told at the foot of its screen before: until it
+    /// is at the new size's, the agent's screen is its old one.
+    boxed: bool,
 }
 
 /// A block shown ahead that has just ended, while the lines the agent adds
@@ -1160,7 +1165,11 @@ impl Scene {
             self.note("hold: resized");
         }
         if let Some(a) = &mut self.ahead {
-            (a.plan, a.view) = (None, None);
+            // A second resize before the agent drew for the first: its
+            // screen is the old one still.
+            let kept = a.kept.as_ref().is_some_and(|k| k.boxed);
+            let boxed = std::mem::take(&mut a.view).is_some() || kept;
+            a.plan = None;
             a.resized = true;
             // Where its card stood, until the agent's screen is drawn for
             // the new size.
@@ -1169,6 +1178,7 @@ impl Scene {
                 grid,
                 order: std::mem::take(&mut self.order),
                 since: None,
+                boxed,
             });
         }
         self.before = None;
@@ -2037,14 +2047,16 @@ impl Scene {
 
     /// After a resize, the layout the card shown ahead stood in, at the new
     /// size: while the agent has not drawn its screen for the new size,
-    /// which is no screen to lay the card out from. The card moves once the
-    /// agent moves the block, a plan is made, or the block grows on the old
-    /// screen [`REDRAW`] or more after the first look at it. [`REDRAW`]
-    /// passing alone never moves it: an agent that draws nothing tells
-    /// nothing of where the block will end, and the card would move again at
-    /// its redraw. The one time that ends it is the stall, [`MOST`] after the
-    /// block last grew, which `show_ahead` reads before this: the block is
-    /// given up there as any that stops, and each kept frame wakes by then.
+    /// which is no screen to lay the card out from. The card moves once a
+    /// plan is made; and, with the agent's box at the new size's foot (not
+    /// `old`), once the agent moves the block or the block grows [`REDRAW`]
+    /// or more after the first look at it. On its `old` screen, cut or with
+    /// room under it, neither does: the agent's rows scroll and grow there
+    /// as for the old size, and the card would move again at its redraw.
+    /// [`REDRAW`] passing alone never moves it. The one time that ends it is
+    /// the stall, [`MOST`] after the block last grew, which `show_ahead`
+    /// reads before this: the block is given up there as any that stops,
+    /// and each kept frame wakes by then.
     fn keep_place(
         &mut self,
         ahead: &mut Ahead,
@@ -2057,7 +2069,15 @@ impl Scene {
             self.note("early: kept at a resize");
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
-        if ahead.plan.is_some() || top != ahead.top || ahead.grew >= bound {
+        // The agent's screen is its old one: what the agent writes there
+        // tells nothing of where the block ends.
+        let old = kept.boxed
+            && matches!(
+                region::region(grid),
+                Err(region::Refuse::NoFoot | region::Refuse::Loose)
+            );
+        let drawn = !old && (top != ahead.top || ahead.grew >= bound);
+        if ahead.plan.is_some() || drawn {
             ahead.kept = None;
             return None;
         }
