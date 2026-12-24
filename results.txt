@@ -1,0 +1,125 @@
+K3 PR 218 head: SIGTERM (K3a) and synchronized-update kill -9 (K3b) in Ghostty (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM
+
+Heads: main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (not built); PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1
+merge-base 660c86197cdc0163b073abb940f8033ae0c465f4
+head sha256 ce09e7f53c2d06ae6562c2e416f6a28b68d10c7518527d060de53093a7e325ac tiles 0.0.0 wall 37.9 s
+main sha256 e8d6eb0263f809fc21f79cb0f5c45291922f33f2d02296d9eca97b472ed0d0ec tiles 0.0.0 wall 36.1 s
+lib f2e2261840be117be684fb762922d3cb40f576db lib.sh e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+rig killme d12ab4eb... modes f6542228... bar dd4820c4...
+Ghostty 1.4.0; Sparkle checks 0 download 0 launched 1
+Doctor: ghostty kitty-placeholders cell 8x17 scale 1
+
+K3 pre-job prompts_now empty; still K3-start
+Windows asked 120x39; size.txt 99 35; live trace 120 columns; rect 0,30 964x699
+K3a Ghostty pid 15179; K3b Ghostty pid 15370
+Clicks: 200 200 to focus each window
+K3a: pressed t (keystroke). K3b: pressed u (keystroke).
+
+K3a-head env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b35/ws/K3a-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K3a-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K3a-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K3a-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K3a-head size.txt:
+99
+35
+
+K3b-head env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b35/ws/K3b-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K3b-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K3b-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K3b-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K3b-head size.txt:
+99
+35
+
+
+K3a card: Tiles drew "Germany leads revenue by region" as a bar card (id dffee9, 58x21 cells).
+K3b card: Tiles drew "Germany leads revenue by region" as a bar card (id 646550, 58x21 cells).
+
+K3a status-1.txt:
+143
+
+K3a modes-1.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+K3a trace tail:
+tiles session 18cf6eb0e6913aa0 on the kitty-placeholders route, 39 rows by 120 columns
+    101.6 dffee9 drawn in its block at row 1
+    101.6 dffee9 sent settled, 24148 bytes
+    102.6 dffee9 whole: rows 1 to 21 from screen row 1
+   1335.3 the harness ended on signal 15
+
+K3a ended on signal:
+   1335.3 the harness ended on signal 15
+
+K3b status-2.txt:
+137
+
+K3b modes-2.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+K3b trace tail:
+tiles session 18c82ab467927030 on the kitty-placeholders route, 39 rows by 120 columns
+     90.0 646550 drawn in its block at row 1
+     90.0 646550 sent settled, 24148 bytes
+     91.0 646550 whole: rows 1 to 21 from screen row 1
+   1293.3 the harness ended on signal 9
+
+K3b ended on signal:
+   1293.3 the harness ended on signal 9
+
+K3a: PASS stills K3a-card, K3-head-1-ended, K3-head-1-modes
+  shell screen from before tiles run; no chart; no stand-in text; visible cursor
+  status 143; flags 0; 1000/1002/1006/1049/2026 reset; 25 set; 2004 reset
+  trace ended on signal 15
+
+K3b: PASS stills K3b-card, K3-head-2-held, K3-head-2-held-2s, K3-head-2-modes
+  still K3-head-2-held taken 0.066 s after u: shell already back
+  still K3-head-2-held-2s: shell still back; window kept updating
+  status 137; flags 0; 2026 reset; 1000/1002/1006/1049 reset; 25 set; 2004 reset
+  typed commands showed after the kill
+  trace ended on signal 9
+
+guard: nothing dropped
+VERDICT K3a: PASS
+VERDICT K3b: PASS
+job wall: K3 start 2026-12-24T03:25:00Z; K3 end 2026-12-24T03:25:25Z
