@@ -196,13 +196,31 @@ fn auto_line_says_what_was_set_up_in_one_line() {
     assert_eq!(
         line(Done {
             already: vec![Harness::Pi],
-            ..here
+            ..here.clone()
         }),
         "Nothing to set up: Tiles is already set up for Pi."
     );
     assert_eq!(
         line(Done::default()),
         "No coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+    );
+    // ADR-192: after tiles shell off, the line says the shell stays off.
+    let off = " The shell stays off, as tiles shell off left it; tiles shell on wires it.";
+    assert_eq!(
+        line(Done {
+            set: vec![Harness::Codex],
+            shell_off: true,
+            ..here.clone()
+        }),
+        format!("Set up Tiles for Codex.{off}")
+    );
+    assert_eq!(
+        line(Done {
+            already: vec![Harness::Pi],
+            shell_off: true,
+            ..here
+        }),
+        format!("Nothing to set up: Tiles is already set up for Pi.{off}")
     );
 }
 

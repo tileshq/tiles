@@ -34,7 +34,11 @@
 //! update` and the package's first run run it (ADR-185). With `--tools` it
 //! sets up the coding tools alone and adds no line to a startup file, and
 //! says nothing when nothing needed it: `tiles update` runs it when it has
-//! nothing to install and [`unset`] finds a coding tool to set up.
+//! nothing to install and [`unset`] finds a coding tool to set up. After
+//! `tiles shell off`, until `tiles shell on`, `--auto` adds no harness line
+//! to a startup file and writes no shell script of Tiles' (ADR-192); a
+//! `tiles setup` typed by hand still offers the shell, and once it wires it
+//! the shell is no longer off.
 
 use std::cmp::Ordering;
 use std::fs;
@@ -851,6 +855,10 @@ pub struct Report {
     pub copies: Copies,
     /// The shell wiring, `None` when no zsh, bash or fish was found.
     pub shell: Option<crate::shell::Plan>,
+    /// Whether `tiles shell off` turned the shell off (ADR-192), so
+    /// [`Report::shell`] holds only the edits that put `tiles` on `PATH`
+    /// ([`crate::shell::Plan::off`]).
+    pub shell_off: bool,
     /// The file each harness's own command changes, by its program: Claude
     /// Code's `.claude.json` ([`claude_json`]) and Codex's `config.toml`;
     /// empty when not looked for.
@@ -967,6 +975,7 @@ pub fn report(
         left,
         copies: copies.clone(),
         shell: None,
+        shell_off: false,
         run_files: Vec::new(),
     }
 }
@@ -1009,7 +1018,7 @@ const SAID: [Harness; 4] = [
 ];
 
 /// `harnesses` in [`SAID`] order.
-fn in_said_order(harnesses: impl IntoIterator<Item = Harness>) -> Vec<Harness> {
+pub(crate) fn in_said_order(harnesses: impl IntoIterator<Item = Harness>) -> Vec<Harness> {
     let mut out: Vec<Harness> = harnesses.into_iter().collect();
     out.sort_by_key(|h| SAID.iter().position(|s| s == h));
     out
@@ -1812,14 +1821,27 @@ pub struct Done {
     pub on_path: bool,
     /// Whether a step failed.
     pub failed: bool,
+    /// Whether `tiles shell off` turned the shell off, so it added no shell.
+    pub shell_off: bool,
 }
 
 /// The one line `tiles setup --auto` prints: what it set up, and in which
 /// shells, what it pointed at `tiles` and what it cleaned, each part after
 /// a semicolon; that no harness is on `PATH`, and what to install; that a
-/// step failed; or that nothing needed it, naming what is set up.
+/// step failed; or that nothing needed it, naming what is set up. After
+/// `tiles shell off`, it then says the shell stays off.
 #[must_use]
 pub fn auto_line(done: &Done, tiles: &Path) -> String {
+    let line = auto_said(done, tiles);
+    if done.shell_off {
+        format!("{line} The shell stays off, as tiles shell off left it; tiles shell on wires it.")
+    } else {
+        line
+    }
+}
+
+/// [`auto_line`] before what it says of a shell turned off.
+fn auto_said(done: &Done, tiles: &Path) -> String {
     use crate::shell::Kind;
     let names = |hs: &[Harness]| -> String {
         let names: Vec<&str> = in_said_order(hs.iter().copied())
@@ -1895,7 +1917,10 @@ pub fn auto_line(done: &Done, tiles: &Path) -> String {
 /// changed or named, Tiles' own shell scripts are rewritten only where they
 /// already are, so a new terminal starts a harness set up now through Tiles
 /// wherever a startup file still reads them, and nothing is printed when
-/// nothing needed it. Returns whether every step succeeded.
+/// nothing needed it. After `tiles shell off` ([`Report::shell_off`]) the
+/// shell's plan holds only the edits that put `tiles` on `PATH`: they are
+/// made, the `Tiles on PATH` step says so, and no shell is named as set up.
+/// Returns whether every step succeeded.
 pub fn run_auto(
     report: &Report,
     style: Style,
@@ -1909,14 +1934,27 @@ pub fn run_auto(
         width: label_width(report),
     };
     let shell = report.shell.as_ref().filter(|_| !tools);
+    let off = report.shell_off && !tools;
     let (failed, (added, _)) = shell_edits(shell, false, true);
+    // With the shell off, the edits only put `tiles` on `PATH`.
+    let added = added.or_else(|| {
+        shell
+            .filter(|s| off && failed.is_none() && !s.edits.is_empty())
+            .and_then(|s| s.path.as_deref())
+    });
     let mut done = Done {
         on_path: report.on_path,
+        shell_off: off,
         ..Done::default()
     };
-    if !report.copies.on_path && added.is_none() {
+    if !report.copies.on_path && (added.is_none() || off) {
         printer.print(
-            &binary_row(&report.copies, false, (None, None), report.shell.as_ref()),
+            &binary_row(
+                &report.copies,
+                false,
+                (added.filter(|_| off), None),
+                report.shell.as_ref(),
+            ),
             out,
         )?;
     }
@@ -1962,6 +2000,8 @@ pub fn run_auto(
         if let Some(e) = &failed {
             done.failed = true;
             printer.print(&shell_row(shell, Change::Failed(e)), out)?;
+        } else if off {
+            // Nothing of the harnesses' wiring to say.
         } else if !shell.edits.is_empty() {
             done.shells = shell.to_wire();
         } else if !shell.files.is_empty() {
@@ -2191,6 +2231,41 @@ pub(crate) fn unset(dirs: &Dirs, sources: &[&dyn Source]) -> Vec<Harness> {
         .collect()
 }
 
+/// The shell's plan on this machine, with whether it is the plan for a
+/// shell turned off: after `tiles shell off` (`off`), until `tiles shell
+/// on`, `--auto` wires no harness into the shell (ADR-192); setup typed by
+/// hand still offers it.
+fn shell_plan(
+    places: &crate::shell::Places,
+    off: bool,
+    args: Args,
+) -> (Option<crate::shell::Plan>, bool) {
+    let plan = crate::shell::plan(
+        places,
+        &crate::serve::env,
+        &crate::shell::this_tiles(),
+        &crate::shell::found(),
+    );
+    if off && args.auto && !args.tools {
+        (plan.map(crate::shell::Plan::off), true)
+    } else {
+        (plan, false)
+    }
+}
+
+/// Forgets that the shell is off once setup typed by hand wired it, so the
+/// next install or update keeps it wired.
+fn forget_off(places: &crate::shell::Places) {
+    if crate::shell::wired_tiles(places).is_some()
+        && let Err(e) = tiles_mcp::settings::save_shell_off(&crate::serve::env, false)
+    {
+        eprintln!(
+            "tiles: {}; installs and updates still leave the shell off until tiles shell on",
+            sanitize::line(&e.to_person(), 400)
+        );
+    }
+}
+
 /// Runs `tiles setup` on this machine.
 pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode {
     use std::process::ExitCode;
@@ -2245,12 +2320,9 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
         ),
         ("codex", dirs.codex_file()),
     ];
-    report.shell = crate::shell::plan(
-        &crate::shell::Places::new(&dirs, &crate::serve::env),
-        &crate::serve::env,
-        &crate::shell::this_tiles(),
-        &crate::shell::found(),
-    );
+    let places = crate::shell::Places::new(&dirs, &crate::serve::env);
+    let off = tiles_mcp::settings::shell_off(&crate::serve::env);
+    (report.shell, report.shell_off) = shell_plan(&places, off, args);
     let mut answer = || {
         let mut line = String::new();
         let read = std::io::stdin().lock().read_line(&mut line);
@@ -2279,6 +2351,9 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     } else {
         run(args, &report, tty, style, &mut out, &mut answer, &apply)
     };
+    if off && !args.auto && !args.dry_run {
+        forget_off(&places);
+    }
     match ran {
         Ok(true) => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,

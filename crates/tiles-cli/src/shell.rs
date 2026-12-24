@@ -29,7 +29,10 @@
 //! appended for the harnesses, deletes a startup file setup created, and
 //! deletes Tiles' own scripts. It leaves the files and lines that put
 //! `tiles` on `PATH`, so turning the harness wiring off never takes the
-//! `tiles` command away.
+//! `tiles` command away. It also records in the settings file that the
+//! shell is off (ADR-192), so `tiles setup --auto`, which every install and
+//! update runs, wires no harness again ([`Plan::off`]); `tiles shell on`
+//! forgets that and wires the shell as setup does.
 
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -42,7 +45,7 @@ use crate::harness::Harness;
 use crate::install::Dirs;
 
 /// Usage of `tiles shell`.
-pub const USAGE: &str = "tiles shell off [--dry-run]";
+pub const USAGE: &str = "tiles shell <off|on> [--dry-run]";
 
 /// The first line of every block setup appends, and of each Tiles script.
 const MARK: &str = "# Added by tiles setup:";
@@ -454,6 +457,21 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The plan for a shell `tiles shell off` turned off (ADR-192): only the
+    /// edits that put the folder of `tiles` on `PATH`, which `tiles shell
+    /// off` keeps too, so no startup file reads Tiles' script and no
+    /// script of it is written.
+    #[must_use]
+    pub fn off(mut self) -> Self {
+        self.edits.retain(|e| match e {
+            Edit::Write(_, text) | Edit::Append(_, text) => text.starts_with(PATH_MARK),
+        });
+        self.files.clear();
+        self.wired.clear();
+        self.left.clear();
+        self
+    }
+
     /// The shells the edits wire: those not wired yet, or every shell when
     /// the edits only rewrite the scripts.
     #[must_use]
@@ -942,8 +960,59 @@ pub fn off_line(tiles: Option<&Path>, home: &Path) -> String {
         },
     );
     format!(
-        "Open a new terminal tab: claude, codex, opencode and pi start plain there. {name} setup wires them again."
+        "Open a new terminal tab: claude, codex, opencode and pi start plain there. Installs and updates leave them so; {name} shell on wires them again."
     )
+}
+
+/// What `tiles shell on` did, or would do with `dry_run`, for `plan`: one
+/// line per change, one per startup file left as it is, then the last line.
+#[must_use]
+pub fn on_lines(plan: Option<&Plan>, dry_run: bool) -> Vec<String> {
+    let Some(plan) = plan else {
+        return vec![
+            "No zsh, bash or fish found: start each session with tiles run, such as tiles run claude."
+                .to_string(),
+        ];
+    };
+    let mut out: Vec<String> = plan
+        .edits
+        .iter()
+        .map(|e| match (e, dry_run) {
+            (Edit::Write(p, _), false) => format!("wrote {}", p.display()),
+            (Edit::Write(p, _), true) => format!("would write {}", p.display()),
+            (Edit::Append(p, _), false) => format!("added 2 lines to the end of {}", p.display()),
+            (Edit::Append(p, _), true) => {
+                format!("would add 2 lines to the end of {}", p.display())
+            }
+        })
+        .collect();
+    out.extend(plan.left.iter().map(|p| {
+        format!(
+            "left {}: its Tiles lines were changed; remove them by hand, then tiles shell on again",
+            p.display()
+        )
+    }));
+    let names: Vec<&str> = plan.shells.iter().map(|k| k.name()).collect();
+    let names = crate::setup::listed(&names);
+    if plan.edits.is_empty() {
+        out.push(format!("Nothing to add: Tiles is already in {names}."));
+    } else if !dry_run {
+        let tools: Vec<&str> = crate::setup::in_said_order(plan.harnesses.iter().copied())
+            .into_iter()
+            .map(Harness::name)
+            .collect();
+        out.push(if tools.is_empty() {
+            format!(
+                "Added Tiles to {names}. No coding tool Tiles supports is on PATH yet; tiles setup adds one installed later."
+            )
+        } else {
+            format!(
+                "Added Tiles to {names}. Open a new terminal tab: {}, typed there, start with Tiles.",
+                crate::setup::listed(&tools)
+            )
+        });
+    }
+    out
 }
 
 /// What [`undo`] did, or would do, to one file.
@@ -1369,23 +1438,28 @@ pub fn steps_aside(harness: Harness, args: &[String]) -> bool {
     }
 }
 
-/// Runs `tiles shell off [--dry-run]`: removes the wiring.
+/// Runs `tiles shell off [--dry-run]`, which removes the wiring and records
+/// that the shell is off, or `tiles shell on [--dry-run]`, which forgets
+/// that and wires the shell as `tiles setup` does, asking nothing.
 pub fn main(args: &[String]) -> std::process::ExitCode {
     use std::process::ExitCode;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let dry_run = match args.as_slice() {
-        ["off"] => false,
-        ["off", "--dry-run"] => true,
-        ["off", rest @ ..] => {
+    let (on, dry_run) = match args.as_slice() {
+        [cmd @ ("off" | "on")] => (*cmd == "on", false),
+        [cmd @ ("off" | "on"), "--dry-run"] => (*cmd == "on", true),
+        [cmd @ ("off" | "on"), rest @ ..] => {
             let why = match rest.iter().find(|a| **a != "--dry-run") {
-                Some(other) => crate::help::unexpected("shell off", other),
-                None => "shell off takes --dry-run once".to_string(),
+                Some(other) => crate::help::unexpected(&format!("shell {cmd}"), other),
+                None => format!("shell {cmd} takes --dry-run once"),
             };
             return crate::help::Misuse::of("shell", why).exit();
         }
         _ => {
-            return crate::help::Misuse::of("shell", "the only shell command is tiles shell off")
-                .exit();
+            return crate::help::Misuse::of(
+                "shell",
+                "the shell commands are tiles shell off and tiles shell on",
+            )
+            .exit();
         }
     };
     let env = crate::serve::env;
@@ -1395,28 +1469,64 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     };
     let places = Places::new(&dirs, &env);
     let clean = |s: &str| tiles_term::sanitize::line(s, 600);
+    // Whether the settings file now says what was asked; a failure leaves
+    // the next install or update to wire the shell as it says.
+    let record = |off: bool| match tiles_mcp::settings::save_shell_off(&env, off) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => {
+            let then = if off {
+                "the next install or update adds the shell lines back"
+            } else {
+                "installs and updates still leave the shell off"
+            };
+            eprintln!("tiles: {}; {then}", clean(&e.to_person()));
+            ExitCode::FAILURE
+        }
+    };
+    if on {
+        let plan = plan(&places, &env, &this_tiles(), &found());
+        if !dry_run && let Err(e) = apply(plan.as_ref().map_or(&[], |p| p.edits.as_slice())) {
+            eprintln!("tiles: {}; then tiles shell on again", clean(&e));
+            return ExitCode::FAILURE;
+        }
+        for line in on_lines(plan.as_ref(), dry_run) {
+            println!("{}", clean(&line));
+        }
+        return if dry_run {
+            ExitCode::SUCCESS
+        } else {
+            record(false)
+        };
+    }
     let wired = wired_tiles(&places);
     match undo(&places, dry_run) {
         Ok(done) if done.is_empty() => {
-            println!("Nothing to remove: no shell is wired.");
-            ExitCode::SUCCESS
+            if dry_run {
+                println!("Nothing to remove: no shell is wired.");
+                return ExitCode::SUCCESS;
+            }
+            println!(
+                "Nothing to remove: no shell is wired. Installs and updates leave it so; tiles shell on wires it."
+            );
+            record(true)
         }
         Ok(done) => {
             for d in &done {
                 println!("{}", clean(&d.describe(dry_run)));
             }
-            if !dry_run {
-                let tiles = wired.and_then(|w| {
-                    lost_tiles(
-                        &places,
-                        w,
-                        login_shell(&env),
-                        &std::env::var_os("PATH").unwrap_or_default(),
-                    )
-                });
-                println!("{}", clean(&off_line(tiles.as_deref(), &dirs.home)));
+            if dry_run {
+                return ExitCode::SUCCESS;
             }
-            ExitCode::SUCCESS
+            let tiles = wired.and_then(|w| {
+                lost_tiles(
+                    &places,
+                    w,
+                    login_shell(&env),
+                    &std::env::var_os("PATH").unwrap_or_default(),
+                )
+            });
+            println!("{}", clean(&off_line(tiles.as_deref(), &dirs.home)));
+            record(true)
         }
         Err(e) => {
             eprintln!("tiles: {}", clean(&e));

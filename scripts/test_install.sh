@@ -4,8 +4,10 @@
 # (ADR-056), a browser download's quarantine flag is removed, a binary that
 # prints no version is never reported installed, it runs tiles setup --auto,
 # which asks nothing, with nothing to read, in a terminal or not, piped or
-# not (ADR-185), and without an archive it downloads with curl from the
-# releases of the repository it names. Run: sh scripts/test_install.sh
+# not (ADR-185), leaves the shell lines out after tiles shell off until
+# tiles shell on (ADR-192), and without an archive it downloads with curl
+# from the releases of the repository it names. Run: sh
+# scripts/test_install.sh
 # (CI job `rust`).
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -537,4 +539,63 @@ PATH="$work/fakebin:$hb2/bin:$PATH" HOME="$work/hb2home" env -u TILES_BIN_DIR -u
 [ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not update as it always does when Tiles' tap cannot fast-forward"; exit 1; }
 [ "$(git -C "$hb2/Library/Taps/tileshq/homebrew-tap" rev-parse HEAD)" = "$mine" ] || { echo "FAIL: a tap with the user's own commit was rewritten"; exit 1; }
 
-echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, and every run ends with tiles update for next time"
+# tiles shell off sticks across install.sh (ADR-192), with the tiles built
+# here in a signed archive of its own (TILES_BUILT, else target/debug/tiles,
+# which cargo test builds): a first install wires zsh and bash, tiles shell
+# off takes Tiles' lines out, and the next install, whose tiles setup --auto
+# runs, leaves them out and says so; after tiles shell on, the next install
+# keeps them. No coding tool is on its PATH, so setup starts none.
+built="${TILES_BUILT:-$here/../target/debug/tiles}"
+real_said=
+if [ -x "$built" ]; then
+  real_version="$("$built" --version < /dev/null | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p')"
+  real="tiles-v$real_version-$target"
+  mkdir -p "$work/real/$real" "$work/realhome"
+  cp "$built" "$work/real/$real/tiles"
+  tar -czf "$work/real/$real.tar.gz" -C "$work/real" "$real"
+  ( cd "$work/real" && shasum -a 256 "$real.tar.gz" > SHA256SUMS )
+  sign "$work/real/SHA256SUMS"
+  printf '# the user'"'"'s .zshrc\n' > "$work/realhome/.zshrc"
+  printf '# the user'"'"'s .bashrc\n' > "$work/realhome/.bashrc"
+  # PATH less every folder that holds a coding tool Tiles sets up.
+  bare_path=
+  old_ifs="$IFS"; IFS=:
+  for d in $PATH; do
+    case "$d" in "$work"/*) continue ;; esac
+    tool=
+    for h in claude codex opencode pi; do [ ! -x "$d/$h" ] || tool=yes; done
+    [ -n "$tool" ] || bare_path="$bare_path${bare_path:+:}$d"
+  done
+  IFS="$old_ifs"
+  real_tiles() { # <args...>: the installed tiles, as a terminal runs it
+    PATH="$work/realbin:$bare_path" HOME="$work/realhome" SHELL=/bin/zsh env -u XDG_CONFIG_HOME -u TILES_CONFIG_DIR -u ZDOTDIR "$work/realbin/tiles" "$@" < /dev/null
+  }
+  real_install() { # <output>
+    PATH="$work/realbin:$bare_path" HOME="$work/realhome" SHELL=/bin/zsh TILES_ARCHIVE="$work/real/$real.tar.gz" TILES_SUMS="$work/real/SHA256SUMS" TILES_BIN_DIR="$work/realbin" env -u XDG_CONFIG_HOME -u TILES_CONFIG_DIR -u ZDOTDIR sh "$installer" < /dev/null > "$1" 2>&1 || { cat "$1"; echo "FAIL: install.sh with the built tiles failed"; exit 1; }
+  }
+  # Each startup file in the home, and Tiles' shell script, as one text.
+  real_shell() {
+    for f in "$work/realhome"/.zshrc "$work/realhome"/.bash* "$work/realhome"/.profile "$work/realhome/.config/tiles/shell.sh"; do
+      [ ! -e "$f" ] || { echo "== $f"; cat "$f"; }
+    done
+  }
+  real_install "$work/real1.txt"
+  grep -q "# Added by tiles setup:" "$work/realhome/.zshrc" && grep -q "# Added by tiles setup:" "$work/realhome/.bashrc" || { cat "$work/real1.txt"; real_shell; echo "FAIL: a first install did not wire zsh and bash"; exit 1; }
+  wired="$(real_shell)"
+  real_tiles shell off > "$work/realoff.txt" 2>&1 || { cat "$work/realoff.txt"; echo "FAIL: tiles shell off failed"; exit 1; }
+  off="$(real_shell)"
+  ! grep -q "# Added by tiles setup:" "$work/realhome/.zshrc" "$work/realhome/.bashrc" || { real_shell; echo "FAIL: tiles shell off left Tiles' lines"; exit 1; }
+  real_install "$work/real2.txt"
+  [ "$(real_shell)" = "$off" ] || { cat "$work/real2.txt"; real_shell; echo "FAIL: an install after tiles shell off put Tiles' shell lines back"; exit 1; }
+  grep -q "The shell stays off, as tiles shell off left it; tiles shell on wires it\.$" "$work/real2.txt" || { cat "$work/real2.txt"; echo "FAIL: an install after tiles shell off did not say the shell stays off"; exit 1; }
+  real_tiles shell on > "$work/realon.txt" 2>&1 || { cat "$work/realon.txt"; echo "FAIL: tiles shell on failed"; exit 1; }
+  [ "$(real_shell)" = "$wired" ] || { cat "$work/realon.txt"; real_shell; echo "FAIL: tiles shell on did not wire the shell as setup did"; exit 1; }
+  real_install "$work/real3.txt"
+  [ "$(real_shell)" = "$wired" ] || { cat "$work/real3.txt"; real_shell; echo "FAIL: an install after tiles shell on changed the shell"; exit 1; }
+  ! grep -q "stays off" "$work/real3.txt" || { cat "$work/real3.txt"; echo "FAIL: an install after tiles shell on says the shell stays off"; exit 1; }
+  real_said=", and with the tiles built here an install after tiles shell off leaves the shell lines out until tiles shell on"
+else
+  echo "skip: no built tiles at $built, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT"
+fi
+
+echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, and every run ends with tiles update for next time$real_said"

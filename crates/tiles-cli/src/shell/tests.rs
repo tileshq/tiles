@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use super::{
     Edit, Found, Kind, Places, Undone, answers_as_pi, apply, block, fish, follow, installed,
-    lost_tiles, off_line, plan, refresh, script, status_line, steps_aside, undo, wired_tiles,
+    lost_tiles, off_line, on_lines, plan, refresh, script, status_line, steps_aside, undo,
+    wired_tiles,
 };
 use crate::harness::Harness;
 use crate::install::Dirs;
@@ -947,10 +948,11 @@ fn a_refresh_leaves_a_script_for_another_tiles_and_a_file_tiles_did_not_write() 
 }
 
 #[test]
-fn shell_off_names_tiles_setup_by_name_unless_tiles_leaves_path() {
+fn shell_off_names_tiles_shell_on_by_name_unless_tiles_leaves_path() {
     let (root, places) = home("off-line");
-    let start = "Open a new terminal tab: claude, codex, opencode and pi start plain there.";
-    let bare = format!("{start} tiles setup wires them again.");
+    let start = "Open a new terminal tab: claude, codex, opencode and pi start plain there. \
+                 Installs and updates leave them so;";
+    let bare = format!("{start} tiles shell on wires them again.");
     let tiles = root.join(".local/bin/tiles");
     let dir = tiles.parent().unwrap();
     let off_path = OsStr::new("/usr/bin:/bin");
@@ -979,9 +981,9 @@ fn shell_off_names_tiles_setup_by_name_unless_tiles_leaves_path() {
     );
     assert_eq!(
         off_line(Some(&tiles), &root),
-        format!("{start} ~/.local/bin/tiles setup wires them again.")
+        format!("{start} ~/.local/bin/tiles shell on wires them again.")
     );
-    // Setup's own files keep the folder on PATH: tiles setup by name.
+    // Setup's own files keep the folder on PATH: tiles shell on by name.
     fs::write(&places.path_sh, super::path_file(dir)).unwrap();
     fs::write(&places.zshrc, super::path_block(&places.path_sh, false)).unwrap();
     assert_eq!(
@@ -1120,4 +1122,89 @@ fn shell_off_keeps_the_path_line_a_refreshed_v0_3_0_script_held() {
         assert!(places.keeps(dir, Some(shell)), "{shell:?}");
     }
     let _ = fs::remove_dir_all(&root);
+}
+
+/// ADR-192: the plan `tiles setup --auto` makes after `tiles shell off`
+/// keeps only what puts `tiles` on `PATH`, which `tiles shell off` keeps
+/// too: no startup file gets the harness lines and no script is written.
+#[test]
+fn a_plan_for_a_shell_turned_off_only_puts_tiles_on_path() {
+    let (root, places) = home("plan-off");
+    fs::write(&places.zshrc, "export EDITOR=vi\n").unwrap();
+    let tiles = root.join(".local/bin/tiles");
+    let env = |k: &str| match k {
+        "SHELL" => Some("/bin/zsh".to_string()),
+        "PATH" => Some("/usr/bin:/bin".to_string()),
+        _ => None,
+    };
+    let full = plan(&places, &env, &tiles, &of(&[Harness::Pi])).unwrap();
+    assert_eq!(full.edits.len(), 4, "{:?}", full.edits);
+    let off = full.off();
+    let dir = tiles.parent().unwrap();
+    assert_eq!(
+        off.edits,
+        vec![
+            Edit::Write(places.path_sh.clone(), super::path_file(dir)),
+            Edit::Append(
+                places.zshrc.clone(),
+                super::path_block(&places.path_sh, false)
+            ),
+        ]
+    );
+    assert!(off.files.is_empty() && off.wired.is_empty());
+    assert_eq!(off.path.as_deref(), Some(dir));
+    apply(&off.edits).unwrap();
+    let zshrc = fs::read_to_string(&places.zshrc).unwrap();
+    assert!(zshrc.contains(&super::path_block(&places.path_sh, false)));
+    assert!(!zshrc.contains(super::MARK), "{zshrc}");
+    assert!(!places.script.exists());
+    let _ = fs::remove_dir_all(root);
+    // With tiles on PATH and nothing kept, nothing is left to do.
+    let (root, places) = home("plan-off-on-path");
+    fs::write(&places.zshrc, "export EDITOR=vi\n").unwrap();
+    assert_eq!(plan_for(&places, "zsh").unwrap().off().edits, vec![]);
+    let _ = fs::remove_dir_all(root);
+}
+
+/// ADR-192: `tiles shell on` says each change, or with `--dry-run` each
+/// it would make, then how to use it; with nothing to change, that Tiles is
+/// already there.
+#[test]
+fn shell_on_says_each_change_then_how_to_use_it() {
+    let (root, places) = home("on-lines");
+    fs::write(&places.zshrc, "export EDITOR=vi\n").unwrap();
+    let wire = plan_for(&places, "zsh").unwrap();
+    let writes = format!("{}", places.script.display());
+    let adds = format!("2 lines to the end of {}", places.zshrc.display());
+    assert_eq!(
+        on_lines(Some(&wire), true),
+        vec![format!("would write {writes}"), format!("would add {adds}")]
+    );
+    assert_eq!(
+        on_lines(Some(&wire), false),
+        vec![
+            format!("wrote {writes}"),
+            format!("added {adds}"),
+            "Added Tiles to zsh. Open a new terminal tab: claude, codex, opencode and pi, typed there, start with Tiles."
+                .to_string(),
+        ]
+    );
+    apply(&wire.edits).unwrap();
+    assert_eq!(
+        on_lines(plan_for(&places, "zsh").as_ref(), false),
+        vec!["Nothing to add: Tiles is already in zsh.".to_string()]
+    );
+    let none = plan(&places, &shell_is("zsh"), Path::new(TILES), &of(&[])).unwrap();
+    assert_eq!(
+        on_lines(Some(&none), false).last().unwrap(),
+        "Added Tiles to zsh. No coding tool Tiles supports is on PATH yet; tiles setup adds one installed later."
+    );
+    assert_eq!(
+        on_lines(None, false),
+        vec![
+            "No zsh, bash or fish found: start each session with tiles run, such as tiles run claude."
+                .to_string()
+        ]
+    );
+    let _ = fs::remove_dir_all(root);
 }
