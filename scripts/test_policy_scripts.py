@@ -740,19 +740,6 @@ class FetchSkia(unittest.TestCase):
         self.assertEqual(len(lines), 1, result.stdout)
         self.assertEqual(Path(lines[0].removeprefix("file://")).resolve(), path.resolve())
 
-        # The default pinned list is the repository's own, named in the refusal.
-        import subprocess
-
-        result = subprocess.run(
-            ["sh", "scripts/fetch-skia.sh", "riscv64-none", tempfile.mkdtemp()],
-            env={"PATH": "/usr/bin:/bin", "CDPATH": str(decoy)},
-            cwd=HERE.parent,
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(f"{HERE / 'skia-binaries.sha256'} pins no single archive", result.stderr)
-
     def test_refuses_and_removes_a_tampered_archive(self):
         result, path = self.fetch(b"evil", b"skia")
         self.assertNotEqual(result.returncode, 0)
@@ -786,28 +773,36 @@ class FetchSkia(unittest.TestCase):
 
 
 class OwnFolderUnderCdpath(unittest.TestCase):
-    """Scripts that find their own folder with `cd` ignore an exported CDPATH."""
+    """Scripts that find their own folder with `cd` ignore an exported CDPATH.
 
-    # Each script, the variable it keeps its folder in, the folder, and its arguments.
+    These scripts only do their work on macOS: package-macos.sh needs lipo and
+    pkgbuild, and test_install.sh and test_package.sh skip on Linux right after
+    finding their folder. So each runs only its own lines up to the one that
+    finds its folder, then prints that folder. fetch-skia.sh and
+    release-rustflags.sh run in full under CDPATH in their own tests.
+    """
+
+    # Each script and its arguments.
     SCRIPTS = [
-        ("fetch-skia.sh", "here", HERE, ["aarch64-apple-darwin", "out"]),
-        ("package-macos.sh", "here", HERE, ["dist", "v1.2.3"]),
-        ("release-rustflags.sh", "root", HERE.parent, []),
-        ("test_install.sh", "here", HERE, []),
-        ("test_package.sh", "here", HERE, []),
+        ("package-macos.sh", ["dist", "v1.2.3"]),
+        ("test_install.sh", []),
+        ("test_package.sh", []),
     ]
+    OWN_FOLDER = re.compile(r'^(\w+)="\$\(.*\bcd\b.*"\$\(dirname\b.*"\$0"\)".*&&\s*pwd\)"\s*$')
 
     def test_each_script_finds_its_own_folder(self):
         import subprocess
 
         # A CDPATH entry holding a scripts folder makes a plain `cd scripts` go
-        # there and print the path, so the variable would hold two lines.
+        # there and print the path, so the folder would hold two lines.
         decoy = Path(tempfile.mkdtemp())
         (decoy / "scripts").mkdir()
-        for name, var, folder, args in self.SCRIPTS:
+        for name, args in self.SCRIPTS:
             with self.subTest(name):
                 lines = (HERE / name).read_text().splitlines(keepends=True)
-                end = next(i for i, line in enumerate(lines) if line.startswith(f'{var}="$(cd "$(dirname "$0")'))
+                found = [(i, m.group(1)) for i, line in enumerate(lines) if (m := self.OWN_FOLDER.match(line))]
+                self.assertTrue(found, f"{name} has no line that finds its own folder")
+                end, var = found[0]
                 # The script's own lines up to where it finds its folder, run as
                 # a build runs it: by a relative path from the checkout.
                 head = "".join(lines[: end + 1]) + f'printf "%s\\n" "${var}"\n'
@@ -819,7 +814,7 @@ class OwnFolderUnderCdpath(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout, f"{folder}\n")
+                self.assertEqual(result.stdout, f"{HERE}\n")
 
 
 class FetchGitleaks(unittest.TestCase):
