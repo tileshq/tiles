@@ -2082,6 +2082,63 @@ fn a_reveal_while_the_next_is_typed_keeps_a_short_conversation_where_it_stood() 
     }
 }
 
+/// The same when the rows between the two holds outgrow the blank rows the
+/// first left under the box, its view not yet scrolled at its last held
+/// grid: the revealed block's last row, the line after it, the next fence
+/// and its first row come in one frame and scroll the agent's view by two.
+/// The next hold keeps the conversation where the first had it; the two
+/// lines gone from the agent's screen show the page.
+#[test]
+fn a_reveal_while_the_next_is_typed_keeps_a_conversation_the_rows_between_scrolled() {
+    let said = 29;
+    let l = Layout {
+        said,
+        head: 0,
+        status: false,
+        pinned: false,
+        rows: 39,
+        ..FULL
+    };
+    let claude = |talk: &[String], tick: usize| -> Vec<String> {
+        let mut s = screen(l, talk, tick);
+        s.push(String::new());
+        s
+    };
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = 4;
+    let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+    talk.push("  Here is the chart.".into());
+    lab.step(&claude(&talk, 0));
+    talk.push("  ```tiles".into());
+    let mut stood = None;
+    for k in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {k:02}/04]"));
+        stood = Some(lab.step(&claude(&talk, k)));
+    }
+    let stood = stood.expect("a frame");
+    assert!(stood.held, "{stood:#?}");
+    // Three blank rows under the box, the cursor's the last of them.
+    assert_eq!(stood.live[0], "  line 1", "{stood:#?}");
+    assert!(stood.live[37..].iter().all(String::is_empty), "{stood:#?}");
+    assert!(!stood.live[36].is_empty(), "{stood:#?}");
+    talk.push("  [tile:a1b2c3 04/04]".into());
+    talk.push("  And another.".into());
+    talk.push("  ```tiles".into());
+    for k in 1..=3 {
+        talk.push(format!("  [tile:d4e5f6 {k:02}/04]"));
+        let s = lab.step(&claude(&talk, 3 + k));
+        assert!(s.held, "row {k}: {s:#?}");
+        assert_eq!(s.live[0], format!("  line {}", 2 + k), "row {k}: {s:#?}");
+        for y in 0..=said {
+            let (a, b) = (&s.text[y], &stood.text[y]);
+            assert!(
+                a == b || y < 2 && a.is_empty(),
+                "row {k}, line {y}: {a:?} stood {b:?}\n{s:#?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_view_scrolled_up_is_the_agents_own_and_the_hold_goes_on_after() {
     let mut lab = Lab::new(40, 60);

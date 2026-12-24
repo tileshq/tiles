@@ -989,7 +989,7 @@ impl Scene {
             if revealed {
                 // A block is revealed while the next is typed: the snapshot
                 // is this grid without that one.
-                let up = self.scrolled(&g).filter(|up| *up == 0);
+                let up = self.unscrolled(grid, look, &g, edge).then_some(0);
                 self.still = None;
                 self.before = Some(without(grid, &g, edge, up));
                 self.keys = None;
@@ -2258,6 +2258,28 @@ impl Scene {
         } else {
             s.fit.up.saturating_add(since)
         })
+    }
+
+    /// Whether the agent's view has scrolled none under the conversation
+    /// since the last held grid of the block just revealed, as `g` is typed
+    /// under it: that hold saw none scroll, and every line over the block
+    /// stands where that grid has it.
+    fn unscrolled(&self, grid: &Grid, look: &Look, g: &Growing, edge: usize) -> bool {
+        let Some((s, before)) = self.still.as_ref().zip(self.before.as_ref()) else {
+            return false;
+        };
+        let above = |b: &&Block| b.id == s.id && b.ends() && b.y + b.count <= g.from;
+        let Some(b) = look.blocks.iter().rfind(above) else {
+            return false;
+        };
+        let (now, then) = (Keys::of(grid, edge), Keys::of(before, edge));
+        let text =
+            |y: &u16| look.rows.get(usize::from(*y)) == Some(&Row::Text) && now.at(*y).is_some();
+        let mut lines = (0..b.y).filter(text).peekable();
+        s.rows > 0
+            && s.fit.up == 0
+            && lines.peek().is_some()
+            && lines.all(|y| now.at(y) == then.at(y))
     }
 
     /// The block shows as far as it is typed, and is not held again.
