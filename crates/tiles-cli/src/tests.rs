@@ -568,12 +568,9 @@ fn licence_prints_the_code_design_and_font_licences() {
 /// Every command this build has, as `tiles --help` and the parser know them.
 fn every_command() -> Vec<&'static str> {
     let mut names = vec![
-        "setup", "run", "check", "doctor", "update", "theme", "open", "cache", "install", "shell",
-        "omni", "render", "forms", "card", "mcp",
+        "setup", "run", "check", "doctor", "update", "theme", "open", "pane", "cache", "install",
+        "shell", "omni", "render", "forms", "card", "mcp",
     ];
-    if cfg!(debug_assertions) {
-        names.push("pane");
-    }
     if cfg!(feature = "compose") {
         names.push("replay");
     }
@@ -728,19 +725,14 @@ fn a_refusal_about_the_whole_chart_names_the_file() {
     assert_eq!(named("title: too long", "x.json"), "title: too long");
 }
 
-/// `tiles --help` as a new user reads it, pinned whole.
+/// `tiles --help` as a new user reads it, pinned whole: a release build
+/// names the pane as every build does (ADR-197).
 #[test]
 fn the_list_of_commands_reads_as_pinned() {
     let text = help::overview(&[]);
-    let pane = if cfg!(debug_assertions) {
-        "  tiles pane          show a card as an interactive dashboard (dev builds)\n"
-    } else {
-        ""
-    };
     assert_eq!(
         text,
-        format!(
-            "\
+        "\
 Tiles draws charts in your terminal for Claude Code, Codex, OpenCode and Pi.
 
 usage: tiles <command> [<options>]
@@ -755,6 +747,7 @@ Start here
 Cards
   tiles theme         list the themes, or switch to one
   tiles open          show a card again and print its file
+  tiles pane          show a card as an interactive dashboard
   tiles cache clear   delete every saved card
 
 Set up by hand
@@ -767,10 +760,9 @@ For scripts and add-ons
   tiles forms         list the chart forms and when to use each
   tiles card          draw one card (the Pi extension runs this)
   tiles mcp           the MCP server (coding tools start it)
-{pane}
+
 tiles <command> --help shows what a command does and its options.
 tiles --version prints the version, and tiles --licence the licences."
-        )
     );
 }
 

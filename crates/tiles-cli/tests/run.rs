@@ -400,7 +400,6 @@ fn claude_plan(c: &mut Command) -> (Option<String>, serde_json::Map<String, serd
 const DRY_RUN: [&str; 5] = ["run", "--dry-run", "--terminal", "warp", "claude"];
 
 // ADR-073: the openers read the terminal's own variables, and `--terminal`.
-#[cfg(debug_assertions)]
 #[test]
 fn the_mcp_server_gets_the_terminals_own_variables() {
     let root = machine("opener-env");

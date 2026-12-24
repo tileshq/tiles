@@ -1,6 +1,6 @@
 //! `pane_open` and `pane_state` (ADR-073): the agent opens the
 //! interactive pane beside itself on a card it drew, and reads what the user
-//! picked there. Only a build that has the pane compiles them (ADR-070).
+//! picked there. Every build has them since the pane launched (ADR-197).
 //!
 //! Opening takes a card id and nothing else, so a chart call has one way in,
 //! the chart tool. Reading returns columns, positions and counts of picks,

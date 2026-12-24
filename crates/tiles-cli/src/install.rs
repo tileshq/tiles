@@ -2420,4 +2420,41 @@ mod tests {
             }))
         );
     }
+
+    // ADR-197: an OpenCode install a release made before the pane shipped
+    // lists neither of its tools, and OpenCode runs a tool it does not list
+    // without asking. It is not the file an install writes now, so the
+    // `tiles setup --auto` that `tiles update` runs writes it again, asking
+    // before both; and where a source is set up its asks are added in place.
+    #[test]
+    fn an_opencode_install_made_before_the_pane_shipped_is_made_to_ask_before_it() {
+        let now = crate::addons::opencode_config(
+            "/opt/tiles",
+            &[],
+            &tiles_mcp::source::Reach::default(),
+            &[],
+            Path::new("/home/u/.config/opencode/tiles-instructions.md"),
+        );
+        let mut before = now.clone();
+        let permission = before["permission"].as_object_mut().unwrap();
+        for tool in tiles_mcp::PANE_TOOLS {
+            let key = crate::addons::opencode_permission(tool);
+            assert_eq!(permission.remove(&key), Some("ask".into()), "{key}");
+        }
+        let (now, before) = (now.to_string(), before.to_string());
+        assert!(super::opencode_file_is_current(
+            now.as_bytes(),
+            now.as_bytes()
+        ));
+        assert!(!super::opencode_file_is_current(
+            before.as_bytes(),
+            now.as_bytes()
+        ));
+        let asked = super::opencode_ask(before.as_bytes(), &[]).unwrap();
+        let asked: serde_json::Value = serde_json::from_slice(&asked).unwrap();
+        for tool in tiles_mcp::PANE_TOOLS {
+            let key = crate::addons::opencode_permission(tool);
+            assert_eq!(asked["permission"][&key], "ask", "{key}");
+        }
+    }
 }

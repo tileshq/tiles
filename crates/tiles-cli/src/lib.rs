@@ -56,7 +56,6 @@ mod login;
 mod motion;
 mod omni;
 mod opencode;
-#[cfg(debug_assertions)]
 mod pane;
 mod proved;
 #[cfg(feature = "compose")]
@@ -125,9 +124,8 @@ enum Command {
     /// A registered source's command: its index and the arguments after
     /// its name.
     Source(usize, Vec<String>),
-    /// The interactive dashboard pane (ADR-063, ADR-065), only in a build
-    /// with debug assertions (ADR-070).
-    #[cfg(debug_assertions)]
+    /// The interactive dashboard pane (ADR-063, ADR-065), in every build
+    /// since it launched (ADR-197).
     Pane(Vec<String>),
     /// A log of the invisible screen played again, only in a build with it.
     #[cfg(feature = "compose")]
@@ -225,7 +223,6 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
                 "the only cache command is tiles cache clear",
             )),
         },
-        #[cfg(debug_assertions)]
         "pane" => Ok(Command::Pane(rest.to_vec())),
         #[cfg(feature = "compose")]
         "replay" => Ok(Command::Replay(rest.to_vec())),
@@ -886,7 +883,6 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
         Ok(Command::Theme(name)) => serve::theme(name.as_deref()),
         Ok(Command::Open(id)) => serve::open(&id, sources),
         Ok(Command::CacheClear) => serve::cache_clear(),
-        #[cfg(debug_assertions)]
         Ok(Command::Pane(rest)) => return pane::main(&rest, sources),
         Ok(Command::Source(i, rest)) => source_command(
             sources[i],

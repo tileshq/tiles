@@ -2066,7 +2066,6 @@ fn a_server_that_is_told_nothing_describes_its_chart_tool_as_main_does() {
 
 /// A pane that records what it is asked and answers with `said`, or
 /// `read` where it is read and has that to say.
-#[cfg(debug_assertions)]
 #[derive(Default)]
 struct FakePanes {
     asked: std::cell::RefCell<Vec<String>>,
@@ -2074,7 +2073,6 @@ struct FakePanes {
     read: Option<(String, Option<Value>)>,
 }
 
-#[cfg(debug_assertions)]
 impl super::Panes for FakePanes {
     fn open(&self, id: &str, asks: card::Asks, shared: &[String]) -> Result<String, String> {
         let omni = if asks.omni { " omni" } else { "" };
@@ -2102,7 +2100,6 @@ impl super::Panes for FakePanes {
 }
 
 /// [`with_draw`]'s server with `panes`, over a cache of its own.
-#[cfg(debug_assertions)]
 fn with_panes<T>(
     name: &str,
     browse: bool,
@@ -2132,12 +2129,10 @@ fn with_panes<T>(
     out
 }
 
-#[cfg(debug_assertions)]
 fn pane_call(s: &Server<'_>, tool: &str, args: Value) -> Value {
     ask(s, "tools/call", json!({ "name": tool, "arguments": args }))
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn the_pane_tools_are_listed_only_with_a_pane_and_opening_is_never_read_only() {
     let names = |s: &Server<'_>| -> Vec<String> {
@@ -2179,7 +2174,6 @@ fn the_pane_tools_are_listed_only_with_a_pane_and_opening_is_never_read_only() {
     }
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn the_pane_opens_only_a_card_by_its_id() {
     let panes = FakePanes {
@@ -2230,10 +2224,8 @@ fn the_pane_opens_only_a_card_by_its_id() {
 // picks as JSON". A read too long for one result loses words, never JSON.
 /// What ends a pane tool's words cut to fit, so the model knows some are
 /// missing.
-#[cfg(debug_assertions)]
 const CUT_SAID: &str = "\n(The rest was cut: the answer was too long.)";
 
-#[cfg(debug_assertions)]
 #[test]
 fn a_long_read_of_one_card_is_cut_in_its_words_and_ends_with_its_json_whole() {
     let titles: Vec<String> = (0..100)
@@ -2290,7 +2282,6 @@ fn a_long_read_of_one_card_is_cut_in_its_words_and_ends_with_its_json_whole() {
 
 // ADR-073: the cache holds every session's cards, and a session opens only
 // the ones it drew itself.
-#[cfg(debug_assertions)]
 #[test]
 fn a_card_another_session_drew_opens_no_pane() {
     let dir = std::env::temp_dir().join(format!("tiles-mcp-pane-shared-{}", std::process::id()));
@@ -2329,7 +2320,6 @@ fn a_card_another_session_drew_opens_no_pane() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn opening_says_whether_the_cards_rows_come_from_omni() {
     let panes = FakePanes::default();
@@ -2353,7 +2343,6 @@ fn opening_says_whether_the_cards_rows_come_from_omni() {
     });
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn reading_the_pane_passes_only_the_origins_the_user_opted_in_to() {
     let panes = FakePanes::default();
@@ -2366,7 +2355,6 @@ fn reading_the_pane_passes_only_the_origins_the_user_opted_in_to() {
     assert_eq!(*panes.asked.borrow(), ["state ", "state Omni"]);
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn the_hostile_corpus_never_reaches_a_pane_result_raw() {
     for e in corpus() {

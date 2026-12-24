@@ -89,7 +89,7 @@ pub struct Server<'a> {
     /// Each registered source that is configured, with what it offered
     /// when the session started: its tools and instruction sentences.
     pub sources: Vec<(&'a dyn Source, Offer)>,
-    /// The pane, in a build that has it (ADR-070).
+    /// The pane, where the session can open one (ADR-073).
     pub panes: Option<&'a dyn Panes>,
     /// The card cache, or why it could not be opened.
     pub cache: Result<Cache, Failure>,
@@ -517,9 +517,7 @@ impl Server<'_> {
     #[must_use]
     #[cfg(not(feature = "compose"))]
     pub fn tools(&self) -> Value {
-        #[allow(unused_mut)] // Only a build with the pane adds to it.
         let mut listed = tools(&self.painter.forms(), &self.reach());
-        #[cfg(debug_assertions)]
         if self.panes.is_some()
             && let Some(list) = listed["tools"].as_array_mut()
         {
@@ -538,7 +536,6 @@ impl Server<'_> {
         {
             said.push_str(BESIDE);
         }
-        #[cfg(debug_assertions)]
         if self.panes.is_some()
             && let Some(list) = tools["tools"].as_array_mut()
         {
@@ -659,7 +656,6 @@ impl Server<'_> {
                 true,
             ),
         };
-        #[cfg(debug_assertions)]
         if let Some(panes) = self.panes
             && crate::PANE_TOOLS.contains(&name)
         {
