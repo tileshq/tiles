@@ -258,8 +258,19 @@ impl Pane {
             self.seen.extend_from_slice(&chunk);
         }
         let trace = self.trace();
+        (status, std::mem::take(&mut self.seen), trace)
+    }
+}
+
+/// A test that fails with its pane still running ends it, so the next one
+/// runs alone.
+impl Drop for Pane {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
         let _ = std::fs::remove_dir_all(&self.dir);
-        (status, self.seen, trace)
     }
 }
 
@@ -1527,7 +1538,8 @@ fn a_refusal_that_echoes_hostile_text_is_one_clean_line() {
 #[cfg(debug_assertions)]
 struct Session {
     child: std::process::Child,
-    replies: std::io::BufReader<std::process::ChildStdout>,
+    replies: std::process::ChildStdout,
+    heard: Vec<u8>,
     next: u64,
 }
 
@@ -1558,10 +1570,11 @@ impl Session {
             .stderr(std::process::Stdio::null())
             .envs(env.iter().copied());
         let mut child = cmd.spawn().unwrap();
-        let replies = std::io::BufReader::new(child.stdout.take().unwrap());
+        let replies = child.stdout.take().unwrap();
         Self {
             child,
             replies,
+            heard: Vec::new(),
             next: 1,
         }
     }
@@ -1583,12 +1596,35 @@ impl Session {
         writeln!(to, "{request}").unwrap();
     }
 
-    /// The text of the call asked last.
+    /// The text of the call asked last. A server that says nothing more
+    /// within [`SAYS_WITHIN`] fails the test, with what it said so far.
     fn reply(&mut self) -> String {
-        use std::io::BufRead as _;
-        let mut line = String::new();
-        self.replies.read_line(&mut line).unwrap();
-        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let ends = Instant::now() + SAYS_WITHIN;
+        let line = loop {
+            if let Some(end) = self.heard.iter().position(|&b| b == b'\n') {
+                break self.heard.drain(..=end).collect::<Vec<_>>();
+            }
+            let mut fds = [PollFd::new(&self.replies, PollFlags::IN)];
+            let soon = Timespec::try_from(Duration::from_millis(50)).unwrap();
+            if matches!(poll(&mut fds, Some(&soon)), Ok(n) if n > 0) {
+                let mut chunk = [0; 1 << 12];
+                let n = self.replies.read(&mut chunk).unwrap();
+                assert!(
+                    n > 0,
+                    "the server ended, after {:?}",
+                    String::from_utf8_lossy(&self.heard)
+                );
+                self.heard.extend_from_slice(&chunk[..n]);
+                continue;
+            }
+            assert!(
+                Instant::now() < ends,
+                "the server said nothing more within {SAYS_WITHIN:?}, after {:?}",
+                String::from_utf8_lossy(&self.heard)
+            );
+        };
+        let reply: serde_json::Value = serde_json::from_slice(&line).unwrap();
         reply["result"]["content"][0]["text"]
             .as_str()
             .unwrap_or_else(|| panic!("{reply}"))

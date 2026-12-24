@@ -2267,6 +2267,15 @@ impl App<'_> {
         })
     }
 
+    /// Takes the screen again after a stop, at `size`: what the terminal
+    /// still owed went with the input thrown away as it stopped.
+    fn again(&mut self, size: (u16, u16)) -> Result<(), String> {
+        self.size = size;
+        self.fence = None;
+        self.answers_due = 0;
+        self.resize()
+    }
+
     fn resize(&mut self) -> Result<(), String> {
         self.begin("resize");
         self.lay_out()?;
@@ -3364,6 +3373,23 @@ mod tests {
             assert!(app.show(2, "d4e5f6", &mut Parser::new()).unwrap());
             app.fence = Instant::now().checked_sub(super::FENCE_WAIT);
             app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("W1"));
+        });
+    }
+
+    // A stop throws away what the terminal still sends, the answer to a
+    // fence too: once the pane runs again, the next card's answer is the one
+    // it waits for.
+    #[test]
+    fn a_fence_pending_as_the_pane_stops_is_clear_once_it_runs_again() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            app.again((40, 120)).unwrap();
+            assert!(app.fence.is_none());
+            assert!(app.show(2, "d4e5f6", &mut Parser::new()).unwrap());
+            let (x, y) = mark(app);
+            app.handle(&[Event::DeviceAttributes, press(x, y)]).unwrap();
             assert_eq!(focus(app).as_deref(), Some("W1"));
         });
     }
