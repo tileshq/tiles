@@ -4256,11 +4256,18 @@ A plain revert undoes the change and leaves nothing behind.
 
         self.assertEqual(failed("fix(cli): keep charts on screen after a resize\n\nA resize redraws the chart.\n"), [])
         self.assertEqual(failed("fix(claude): read the session once\n\nThe session file written by Claude Code is read once.\n"), [])
+        # The intent scope, the word in prose and quoted markers are not pasted instructions.
+        self.assertEqual(failed("fix(intent): read the intent once\n\nThe intent parser keeps its cache.\n"), [])
+        self.assertEqual(failed("docs(docs): name the markers\n\n`-----BEGIN USER INTENT-----` opens the block.\n"), [])
         for text, rule in (
             ("fix: ci-2\n\nThe captain asked for it.\n", "P4"),
             ("fix: ci-2\n\nI picked the shorter wait.\n", "P5"),
             ("fix: ci-2\n\nSee /tmp/nm-drive/out.log.\n", "P1"),
             ("fix: ci-2\n\nFor Northwind.\n", "P3"),
+            ("fix: ci-2\n\n-----BEGIN USER INTENT-----\nKeep charts on screen.\n-----END USER INTENT-----\n", "P6"),
+            ("fix: ci-2\n\nUser intent: Keep charts on screen after a resize.\n", "P6"),
+            ("fix: ci-2\n\nIntent: Keep charts on screen after a resize.\n", "P6"),
+            ("fix: ci-2\n\n### User intent\n\nKeep charts on screen after a resize.\n", "P6"),
         ):
             with self.subTest(text):
                 self.assertEqual(failed(text, ["northwind"]), [rule])
@@ -4400,7 +4407,13 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
     def test_refuses_the_pipelines_intent_pasted_into_its_appendix(self):
         title = self.GHOSTTY_CARDS[0]
         intent = "## Intent\n\nThe owner picked A4 on 21 Dec, so I decided to ship it.\n"
-        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(intent)), ["P4", "P5"])
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(intent)), ["P4", "P5", "P6"])
+        # Intent text with no word for a person is still the instruction the pipeline was given.
+        intent = "## Intent\n\nKeep charts on screen after a resize. Tests must fail on main and pass with the change.\n"
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(intent)), ["P6"])
+        # A report from the pipeline that only uses the word passes.
+        report = "Low: The change is bounded and matches the intent. Both fixes from round 1 are in place."
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(report)), [])
 
     def test_judges_markers_it_cannot_trust_as_plain_text(self):
         title = self.GHOSTTY_CARDS[0]
@@ -4432,7 +4445,7 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
     def test_names_only_rules_that_exist_as_leak_rules(self):
         rules = {rule.split(" ")[0] for rule, _, _ in check_pr.check(CheckPr.TITLE, CheckPr.BODY)}
         self.assertLessEqual(check_pr.LEAK, rules)
-        self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3", "P4", "P5"})
+        self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3", "P4", "P5", "P6"})
 
 
 def npm(*versions: str, deprecated: tuple[str, ...] = ()) -> dict:

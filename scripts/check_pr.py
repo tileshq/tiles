@@ -13,7 +13,8 @@ Exit status 0 when every line passes. The rules are in docs/commit-and-title-rul
 The review pipeline ends a description with its own block between appendix markers,
 and the author may not edit inside it. Style rules skip that block; the LEAK rules
 (local paths, internal words, denied words, words for who asked for, wrote or ran a
-change, and a choice told as who made it) judge the whole text, the block included.
+change, a choice told as who made it, and pasted instruction text) judge the whole
+text, the block included.
 Only one block is skipped: it must end the description and match its own sha256, so
 markers that are malformed, repeated, unmatched, followed by text or edited are judged
 as plain text.
@@ -50,8 +51,12 @@ ALLOWED = re.compile(r"\bfile owners?\b|\bowner[- ]only\b|\bnetwork[- ]owners?\b
 CHOSE = re.compile(r"(?:\bI|\b[Ww]e)(?:['’](?:ve|d)| have| had)?(?: (?:then|also|first|later|already|just|finally))?"
                    r" (?:picked|chose|chosen|decided|asked|agreed|opted|went with|settled on|preferred|wanted)\b"
                    r"|\b(?:[Mm]y|[Oo]ur) (?:decision|choice|call)\b")
+# Instruction text pasted in as it was given: an "Intent" or "User intent" heading or
+# label, or the markers around a user's intent.
+PASTED = re.compile(r"^#{1,6}[ \t]+(?:user[ \t]+)?intent[ \t]*:?[ \t]*$|^(?:user[ \t]+)?intent:|\b(?:begin|end) user intent\b",
+                    re.I | re.M)
 # Rules that refuse a leak run on the whole description; every other rule is a style rule.
-LEAK = {"T5", "P1", "P3", "P4", "P5"}
+LEAK = {"T5", "P1", "P3", "P4", "P5", "P6"}
 MARK = "no-mistakes-pr-appendix:v1"
 APPENDIX = re.compile(rf"^<!-- {MARK} sha256=([0-9a-f]{{64}}) -->\r?\n(.*?)\r?\n<!-- /{MARK} -->\s*\Z", re.S | re.M)
 
@@ -80,7 +85,7 @@ def found(pattern, text):
     return sorted(hits)
 
 def leaks(text, deny):
-    """The leak rules a commit message or a comment is held to: P1, P3, P4 and P5."""
+    """The leak rules a commit message or a comment is held to: P1, P3, P4, P5 and P6."""
     r = []
     def t(rule, ok, why=""): r.append((rule, bool(ok), why))
     t("P1 no local path", not re.search(PATHS, text), str([x.group(0) for x in re.finditer(PATHS, text)][:3]))
@@ -90,6 +95,8 @@ def leaks(text, deny):
     t("P4 no word for who asked, wrote or ran it", not who, ", ".join(who))
     chose = found(CHOSE, text)
     t("P5 a choice is stated as its result, not as who chose", not chose, ", ".join(chose))
+    pasted = found(PASTED, text)
+    t("P6 no pasted instruction text", not pasted, ", ".join(pasted))
     return r
 
 def check(title, body, visual=False, deny=()):
@@ -135,7 +142,7 @@ def rules(title, body, visual, deny):
     hits = [d for d in deny if re.search(d, title + "\n" + full, re.I)]
     t("P3 no denied word", not hits, str(len(hits)) + " hit")
     # Comments count here: the pipeline's appendix and a pasted note hide in them.
-    r += [x for x in leaks(title + "\n" + body, ()) if x[0][:2] in ("P4", "P5")]
+    r += [x for x in leaks(title + "\n" + body, ()) if x[0][:2] in ("P4", "P5", "P6")]
     return r
 
 if __name__ == "__main__":
