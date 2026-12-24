@@ -1306,8 +1306,9 @@ fn takes_target(layout: Layout) -> bool {
 }
 
 /// The forms that draw a target rule, by [`takes_target`], in the order the
-/// build lists them and written as a refusal names them: "column, line, area
-/// or band-line". A form added later is named with no edit here.
+/// build lists them and written as a refusal names them: "column, line, area,
+/// area-labelled, multi-line or band-line". A form added later is named with
+/// no edit here.
 fn target_forms() -> &'static str {
     static NAMES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAMES.get_or_init(|| {
