@@ -168,7 +168,8 @@ test("toolResult gives the model text only and keeps the card for the renderer",
 test("clean removes escapes and bidi controls, keeps text", () => {
   assert.equal(clean("a\u001b[2Jb\u202ec\u0007 €"), "a[2Jbc €");
   assert.equal(clean("a\u200bb\u00adc\ufeffd\u2060e\u{E0049}f 👍"), "abcdef 👍", "every format character goes");
-  assert.deepEqual(line("x\u001b]8;;y").render(3), ["x]8"]);
+  assert.deepEqual(line("x\u001b]8;;y").render(6), ["x]8;;y"]);
+  assert.deepEqual(line("x\u001b]8;;y").render(3), ["x]\u2026"]);
 });
 
 test("the factory registers the tool, its renderers and the instruction", async () => {
@@ -256,10 +257,10 @@ test("the call line reads title first, the form after it (ADR-116)", () => {
 test("rows are cut by visible width and keep closing their styles", () => {
   const registered: any[] = [];
   tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
-  const [cut] = registered[0].renderCall({ title: "Signups", form: "bar" }, ansiTheme).render(17);
+  const [cut] = registered[0].renderCall({ title: "Signups", form: "bar" }, ansiTheme).render(18);
   // The middle dot is one column to pi-tui and to the terminal, so the cut
   // keeps the form's first letter (ADR-116).
-  assert.equal(visible(cut), "tiles Signups \u00b7 b");
+  assert.equal(visible(cut), "tiles Signups \u00b7 b\u2026");
   assert.ok(cut.endsWith("\u001b[39m"));
   assert.equal(visible(fit("a\u00b7b", 3)), "a\u00b7b");
   assert.equal(visible(fit("週報 sales", 5)), "週報 ");
@@ -286,7 +287,7 @@ test("an accented or Hangul title is cut where pi-tui's own count cuts it", () =
   const registered: any[] = [];
   tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
   const [cut] = registered[0].renderCall({ title: "naïve résumé", form: "area" }, ansiTheme).render(24);
-  assert.equal(visible(cut), "tiles naïve résumé · are");
+  assert.equal(visible(cut), "tiles naïve résumé · ar\u2026");
   for (const title of ["naïve résumé · area", "Q3 \u2014 revenue", "週報 sales", report, "cafe\u0301\u{1F4C8}"]) {
     for (let width = 0; width <= 24; width += 1) {
       const shown = fit(title, width);
