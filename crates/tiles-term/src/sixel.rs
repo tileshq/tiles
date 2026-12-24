@@ -15,9 +15,9 @@
 //! Pixels under half opacity are left transparent (P2=1), as foot and
 //! Windows Terminal draw them. A terminal that paints them anyway paints
 //! them in register 0, as a VT340 does for P2=0 or 2, so register 0 holds
-//! the picture's background ([`background`]): a card's clear margin then
-//! shows the card's own colour there, never a bar's. iTerm2 paints them in
-//! some register of the palette whatever P2 says, so for it
+//! the picture's background ([`Census::background`]): a card's clear
+//! margin then shows the card's own colour there, never a bar's. iTerm2
+//! paints them in some register of the palette whatever P2 says, so for it
 //! [`encode_filled`] leaves no pixel clear: every pixel not wholly opaque,
 //! a card's margin, its rounded corners and its anti-aliased edge, is laid
 //! on the colour under the card where it is known, else on the card's own.
@@ -38,9 +38,9 @@ const REGISTERS: usize = 256;
 /// work low, as each register drawn in a band is one more walk across it.
 const MERGE: u32 = 2;
 
-/// How many pixels in from a clear margin [`background`] reads a row: past
-/// a card's border and its anti-aliased edge, at scale 1 or 2, and short of
-/// its content.
+/// How many pixels in from a clear margin [`Census::read_inside`] reads a
+/// row: past a card's border and its anti-aliased edge, at scale 1 or 2,
+/// and short of its content.
 const INSET: usize = 4;
 
 /// A channel as the whole percent sixel writes it, rounded to the nearest.
@@ -77,72 +77,116 @@ fn nearest(palette: &[u32], c: u32, within: Option<u32>) -> Option<usize> {
         .map(|(_, reg)| reg)
 }
 
-/// The colours that fill a 2x2 block of `pixels`, rows of `w`: the marks'.
-fn marks(pixels: &[Option<u32>], w: usize) -> HashSet<u32> {
-    let mut found = HashSet::new();
-    if w < 2 {
-        return found;
-    }
-    // The last colour found, as a flat area finds the same one at each pixel.
-    let mut last = None;
-    for (top, below) in pixels.chunks_exact(w).zip(pixels.chunks_exact(w).skip(1)) {
-        for x in 0..w - 1 {
-            if let Some(c) = top[x]
-                && last != Some(c)
-                && top[x + 1] == Some(c)
-                && below[x] == Some(c)
-                && below[x + 1] == Some(c)
-            {
-                found.insert(c);
-                last = Some(c);
-            }
-        }
-    }
-    found
+/// A pixel at half opacity or more at sixel's precision; a clear one, none.
+fn drawn(p: [u8; 4]) -> Option<u32> {
+    (p[3] >= 128).then(|| colour(p))
 }
 
-/// The background of `pixels`, rows of `w`: the colour most often found
-/// [`INSET`] pixels in from a row's drawn part where clear pixels lie
-/// beyond it, inside a card's border. An edge with no clear pixels beyond
-/// it, where a strip is cut through the card, is not read. None where no
-/// row has a clear margin.
-fn background(pixels: &[Option<u32>], w: usize) -> Option<u32> {
-    let mut count: HashMap<u32, usize> = HashMap::new();
-    for row in pixels.chunks_exact(w.max(1)) {
+/// `line`, one row of pixels, at sixel's precision by `conv`, into `row`.
+/// A card is mostly runs of one colour: each run is converted once.
+fn convert(line: &[[u8; 4]], conv: impl Fn([u8; 4]) -> Option<u32>, row: &mut Vec<Option<u32>>) {
+    row.clear();
+    let mut last: Option<([u8; 4], Option<u32>)> = None;
+    row.extend(line.iter().map(|p| match last {
+        Some((seen, c)) if seen == *p => c,
+        _ => {
+            let c = conv(*p);
+            last = Some((*p, c));
+            c
+        }
+    }));
+}
+
+/// What a picture's palette is made from, read a row at a time: no buffer
+/// as large as the picture is made, as one made and dropped for each
+/// picture has the allocator give its heap back to the system and fault it
+/// in again for the next.
+#[derive(Default)]
+struct Census {
+    /// How many pixels have each colour.
+    count: HashMap<u32, usize>,
+    /// The colours that fill a 2x2 block: the marks'.
+    marks: HashSet<u32>,
+    /// How often each colour is found [`INSET`] pixels in from a row's
+    /// drawn part where clear pixels lie beyond it ([`Census::background`]).
+    inside: HashMap<u32, usize>,
+}
+
+impl Census {
+    /// The census of `px`, rows of `w`, each pixel's colour by `conv`.
+    fn of(px: &[[u8; 4]], w: usize, conv: impl Fn([u8; 4]) -> Option<u32> + Copy) -> Self {
+        let mut census = Self::default();
+        let (mut above, mut row) = (Vec::with_capacity(w), Vec::with_capacity(w));
+        // The last mark found, as a flat area finds the same one at each pixel.
+        let mut last = None;
+        for (y, line) in px.chunks_exact(w.max(1)).enumerate() {
+            convert(line, conv, &mut row);
+            for run in row.chunk_by(|a, b| a == b) {
+                if let Some(c) = run[0] {
+                    *census.count.entry(c).or_default() += run.len();
+                }
+            }
+            if y > 0 {
+                for x in 0..w.saturating_sub(1) {
+                    if let Some(c) = above[x]
+                        && last != Some(c)
+                        && above[x + 1] == Some(c)
+                        && row[x] == Some(c)
+                        && row[x + 1] == Some(c)
+                    {
+                        census.marks.insert(c);
+                        last = Some(c);
+                    }
+                }
+            }
+            census.read_inside(&row);
+            std::mem::swap(&mut above, &mut row);
+        }
+        census
+    }
+
+    /// Counts the colours of `row` [`INSET`] pixels in from its drawn part
+    /// where clear pixels lie beyond it, inside a card's border. An edge
+    /// with no clear pixels beyond it, where a strip is cut through the
+    /// card, is not read.
+    fn read_inside(&mut self, row: &[Option<u32>]) {
         let (Some(first), Some(last)) = (
             row.iter().position(Option::is_some),
             row.iter().rposition(Option::is_some),
         ) else {
-            continue;
+            return;
         };
         if last < first + 2 * INSET {
-            continue;
+            return;
         }
         let inside = [
             (first > 0).then_some(first + INSET),
             (last + 1 < row.len()).then_some(last - INSET),
         ];
         for c in inside.into_iter().flatten().filter_map(|x| row[x]) {
-            *count.entry(c).or_default() += 1;
+            *self.inside.entry(c).or_default() += 1;
         }
     }
-    // The most found; of equals, the lower colour.
-    count
-        .into_iter()
-        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
-        .map(|(c, _)| c)
+
+    /// The picture's background: the colour most often found inside a
+    /// card's border ([`Census::read_inside`]). None where no row has a
+    /// clear margin.
+    fn background(&self) -> Option<u32> {
+        most(&self.inside)
+    }
+
+    /// The colour most used.
+    fn most_used(&self) -> Option<u32> {
+        most(&self.count)
+    }
 }
 
-/// The colour most used in `pixels`, of equals the lower colour.
-fn most_used(pixels: &[Option<u32>]) -> Option<u32> {
-    let mut count: HashMap<u32, usize> = HashMap::new();
-    for c in pixels.iter().flatten() {
-        *count.entry(*c).or_default() += 1;
-    }
+/// The colour most counted in `count`, of equals the lower colour.
+fn most(count: &HashMap<u32, usize>) -> Option<u32> {
     count
-        .into_iter()
-        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
-        .map(|(c, _)| c)
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+        .map(|(c, _)| *c)
 }
 
 /// `p` laid on `under`, a colour in percents: opaque, at sixel's precision.
@@ -160,23 +204,13 @@ fn laid(p: [u8; 4], under: u32) -> u32 {
     colour([mix(0), mix(1), mix(2), 255])
 }
 
-/// The palette of `pixels`, rows of `w`, `first` in register 0, and each
-/// colour's register.
-fn palette(
-    pixels: &[Option<u32>],
-    w: usize,
-    first: Option<u32>,
-) -> (Vec<u32>, HashMap<u32, usize>) {
-    let mut count: HashMap<u32, usize> = HashMap::new();
-    for run in pixels.chunk_by(|a, b| a == b) {
-        if let Some(c) = run[0] {
-            *count.entry(c).or_default() += run.len();
-        }
-    }
-    let marks = marks(pixels, w);
-    let mut ranked: Vec<(bool, usize, u32)> = count
-        .into_iter()
-        .map(|(c, n)| (marks.contains(&c), n, c))
+/// The palette `census` gives, `first` in register 0, and each colour's
+/// register.
+fn palette(census: &Census, first: Option<u32>) -> (Vec<u32>, HashMap<u32, usize>) {
+    let mut ranked: Vec<(bool, usize, u32)> = census
+        .count
+        .iter()
+        .map(|(c, n)| (census.marks.contains(c), *n, *c))
         .collect();
     ranked.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
     // The background first, register 0: see the module's notes.
@@ -201,29 +235,13 @@ fn palette(
     (palette, register)
 }
 
-/// The pixels of `px` drawn at half opacity or more, at sixel's precision.
-fn drawn(px: &[[u8; 4]]) -> Vec<Option<u32>> {
-    // A card is mostly runs of one colour: each run is converted once.
-    let mut last: Option<([u8; 4], Option<u32>)> = None;
-    px.iter()
-        .map(|p| match last {
-            Some((seen, c)) if seen == *p => c,
-            _ => {
-                let c = (p[3] >= 128).then(|| colour(*p));
-                last = Some((*p, c));
-                c
-            }
-        })
-        .collect()
-}
-
 /// The image as one sixel picture, its pixels under half opacity left
 /// clear: see the module's notes.
 #[must_use]
 pub fn encode(img: &Rgba) -> Vec<u8> {
-    let pixels = drawn(img.data.as_chunks::<4>().0);
-    let first = background(&pixels, img.width as usize);
-    picture(img, &pixels, first)
+    let census = Census::of(img.data.as_chunks::<4>().0, img.width as usize, drawn);
+    let first = census.background();
+    picture(img, &census, first, drawn)
 }
 
 /// The image as one sixel picture with no pixel left clear, for a terminal
@@ -232,26 +250,34 @@ pub fn encode(img: &Rgba) -> Vec<u8> {
 /// on the picture's background, else on its colour most used.
 #[must_use]
 pub fn encode_filled(img: &Rgba, under: Option<(u8, u8, u8)>) -> Vec<u8> {
-    let px = img.data.as_chunks::<4>().0;
-    let drawn = drawn(px);
+    let (px, w) = (img.data.as_chunks::<4>().0, img.width as usize);
+    // The picture as drawn is read only where nothing is known under it.
+    let found = under.is_none().then(|| Census::of(px, w, drawn));
     let fill = under
         .map(|(r, g, b)| colour([r, g, b, u8::MAX]))
-        .or_else(|| background(&drawn, img.width as usize))
-        .or_else(|| most_used(&drawn));
-    match fill {
-        Some(fill) => {
-            let pixels: Vec<Option<u32>> = px.iter().map(|p| Some(laid(*p, fill))).collect();
-            picture(img, &pixels, Some(fill))
-        }
-        None => picture(img, &drawn, None),
+        .or_else(|| found.as_ref().and_then(Census::background))
+        .or_else(|| found.as_ref().and_then(Census::most_used));
+    if let Some(fill) = fill {
+        let laid = move |p| Some(laid(p, fill));
+        return picture(img, &Census::of(px, w, laid), Some(fill), laid);
     }
+    // No pixel is drawn: none is laid on anything.
+    let census = found.unwrap_or_else(|| Census::of(px, w, drawn));
+    picture(img, &census, None, drawn)
 }
 
-/// `img` as one sixel picture of `pixels`, `first` in register 0.
+/// `img` as one sixel picture of the palette `census` gives, `first` in
+/// register 0, each pixel's colour by `conv`.
 #[allow(clippy::many_single_char_names)] // w, h, r, g and b name the axes and channels.
-fn picture(img: &Rgba, pixels: &[Option<u32>], first: Option<u32>) -> Vec<u8> {
+fn picture(
+    img: &Rgba,
+    census: &Census,
+    first: Option<u32>,
+    conv: impl Fn([u8; 4]) -> Option<u32> + Copy,
+) -> Vec<u8> {
     let (w, h) = (img.width as usize, img.height as usize);
-    let (palette, register) = palette(pixels, w, first);
+    let px = img.data.as_chunks::<4>().0;
+    let (palette, register) = palette(census, first);
     let mut out = String::new();
     let _ = write!(out, "\x1bP0;1;0q\"1;1;{w};{h}");
     for (reg, c) in palette.iter().enumerate() {
@@ -264,12 +290,14 @@ fn picture(img: &Rgba, pixels: &[Option<u32>], first: Option<u32>) -> Vec<u8> {
     // gap is not sent.
     let mut sixels = vec![0u8; palette.len() * w];
     let mut span: Vec<Option<(usize, usize)>> = vec![None; palette.len()];
+    let mut row = Vec::with_capacity(w);
     for band in 0..h.div_ceil(6) {
         for (dy, y) in (band * 6..(band * 6 + 6).min(h)).enumerate() {
             // A row a run of one colour at a time: its register is looked
             // up once, and its sixels set in one sweep.
+            convert(&px[y * w..y * w + w], conv, &mut row);
             let mut x = 0;
-            for run in pixels[y * w..y * w + w].chunk_by(|a, b| a == b) {
+            for run in row.chunk_by(|a, b| a == b) {
                 let (lo, hi) = (x, x + run.len() - 1);
                 x += run.len();
                 let Some(c) = run[0] else {

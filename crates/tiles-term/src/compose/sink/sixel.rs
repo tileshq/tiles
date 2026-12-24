@@ -224,9 +224,9 @@ impl Sixel {
             .or_else(|| art.source(band.card, SETTLED, band.first, rows))?;
         let (band, cell, fill) = (*band, self.cell, self.fill);
         let work: Work = Box::new(move || {
-            let img = fit(&source()?, &band, rows, cell);
+            let img = fit(source()?, &band, rows, cell);
             let img = match under {
-                Some(c) => opaque(&img, c),
+                Some(c) => opaque(img, c),
                 None => img,
             };
             let bytes = if fill {
@@ -382,8 +382,9 @@ fn indexed(i: u8) -> (u8, u8, u8) {
 /// `img`, a card's rows drawn for its own cells, as the band's `rows` rows
 /// at the terminal's cell: its left part where the band is narrower than
 /// the card, stretched or shrunk to the cells, and as high as whole sixel
-/// rows inside them. Without a known cell, the picture's own pixels.
-fn fit(img: &Rgba, band: &Band, rows: u16, cell: Option<(u16, u16)>) -> Rgba {
+/// rows inside them. Without a known cell, the picture's own pixels. A
+/// picture that fits already is given back as it is, not copied.
+fn fit(img: Rgba, band: &Band, rows: u16, cell: Option<(u16, u16)>) -> Rgba {
     let card_cols = u32::from(band.card_cols.max(1));
     let cols = u32::from(band.cols).min(card_cols);
     let from_w = (img.width * cols).div_ceil(card_cols).min(img.width).max(1);
@@ -393,6 +394,9 @@ fn fit(img: &Rgba, band: &Band, rows: u16, cell: Option<(u16, u16)>) -> Rgba {
     let to_h = (to_h / SIXEL_ROW * SIXEL_ROW).max(SIXEL_ROW.min(to_h));
     let from_h = img.height.max(1);
     let full_h = cell.map_or(img.height, |(_, h)| u32::from(rows) * u32::from(h));
+    if (from_w, to_w, full_h, to_h) == (img.width, img.width, img.height, img.height) {
+        return img;
+    }
     let mut data = Vec::with_capacity(to_w as usize * to_h as usize * 4);
     for y in 0..to_h {
         // Rows are taken by the cell they are in, so cutting the last sixel
@@ -407,7 +411,7 @@ fn fit(img: &Rgba, band: &Band, rows: u16, cell: Option<(u16, u16)>) -> Rgba {
             }
         }
     }
-    Rgba::new(to_w, to_h, data).unwrap_or_else(|| img.clone())
+    Rgba::new(to_w, to_h, data).unwrap_or(img)
 }
 
 /// `v * num / den`, rounded down.
@@ -436,11 +440,12 @@ fn same_place(a: &Band, b: &Band) -> bool {
         == (b.card, b.row, b.col, b.rows, b.cols, b.first)
 }
 
-/// `img` laid on `under`: every pixel opaque.
-fn opaque(img: &Rgba, under: (u8, u8, u8)) -> Rgba {
+/// `img` laid on `under`: every pixel opaque. In place: a copy as large as
+/// the picture, made and dropped for each, is one more the allocator may
+/// give back to the system and fault in again for the next.
+fn opaque(mut img: Rgba, under: (u8, u8, u8)) -> Rgba {
     let (r, g, b) = under;
-    let mut data = img.data.clone();
-    for px in data.as_chunks_mut::<4>().0 {
+    for px in img.data.as_chunks_mut::<4>().0 {
         let a = u32::from(px[3]);
         let mix = |c: u8, u: u8| {
             u8::try_from((u32::from(c) * a + u32::from(u) * (255 - a) + 127) / 255).unwrap_or(255)
@@ -450,11 +455,7 @@ fn opaque(img: &Rgba, under: (u8, u8, u8)) -> Rgba {
         px[2] = mix(px[2], b);
         px[3] = 255;
     }
-    Rgba {
-        width: img.width,
-        height: img.height,
-        data,
-    }
+    img
 }
 
 impl BandSink for Sixel {
