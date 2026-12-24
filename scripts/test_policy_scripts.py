@@ -872,14 +872,17 @@ class ReleaseBinary(unittest.TestCase):
     def test_finds_a_path_passed_with_forbid(self):
         self.assertTrue(self.scan(b"/opt/build/tiles/out", ["/opt/build/tiles/"]))
 
-    def test_finds_the_unreleased_pane_command(self):
+    def test_passes_the_launched_pane_and_fails_a_binary_without_it(self):
+        # ADR-197: the pane, its tools and its openers' notice ship.
         usage = b"       tiles pane <chart.json|card id> [--trace <file>]"
-        problems = self.scan(usage)
-        self.assertTrue(any(p.startswith("unreleased command") for p in problems), problems)
-        for name in [b"pane_open", b"pane_state", b"// Copyright 2026 Zenbu Labs, Inc."]:
-            problems = self.scan(name)
-            self.assertTrue(any(p.startswith("unreleased command") for p in problems), name)
-        self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
+        whole = b"\x00".join([usage, b"pane_open", b"pane_state", b"// Copyright 2026 Zenbu Labs, Inc."])
+        self.assertEqual(release_binary.UNRELEASED, ())
+        self.assertEqual(self.scan(whole), [])
+        self.assertEqual(release_binary.missing(whole), [])
+        for name in [b"tiles pane <chart.json", b"pane_open", b"pane_state"]:
+            lacks = release_binary.missing(whole.replace(name, b"x"))
+            self.assertEqual(lacks, [f"launched command {name.decode()!r} is missing from the binary"], name)
+        self.assertEqual(len(release_binary.missing(b"tiles card <chart.json|->")), 3)
 
     def test_finds_plain_tokens_and_forms(self):
         assets = self.ROOT / "crates/tiles-engine/assets"

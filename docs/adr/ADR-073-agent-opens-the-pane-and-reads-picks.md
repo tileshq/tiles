@@ -1,6 +1,6 @@
 # ADR-073: The agent opens the pane beside itself by a card id and reads what the user picked over a private pseudo-terminal, with no label read from a row unless the user opted in
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-197](ADR-197-the-pane-launches-splits-only-terminals-seen-live-and-shows-its-keys.md), under which release builds carry both tools and WezTerm, Rex and iTerm2 get the command instead of a split
 - Date: 2026-11-29
 - Decision: In builds that have the pane, `pane_open {card}` opens a card this session drew in a split on the right of the agent's own terminal, or shows it in the pane already open, and gives any other terminal the command; `pane_state` reads what the user picked, in words, and as JSON keyed by card id where it is asked by that id, by card, column and row position, with a label read from a row only under the ADR-013 opt-in, over an owner-only pseudo-terminal with a random token
 - Extends: [ADR-063](ADR-063-interactive-pane-in-the-skia-engine.md)'s first step and [ADR-065](ADR-065-pane-ships-with-fetched-rows-and-one-interaction-state.md), which left the MCP tools and the split openers to a record of their own; [ADR-070](ADR-070-pane-polish-and-focus-on-click.md), by what a click does with the call's tone, and what the status line says a click does; [ADR-013](ADR-013-data-stays-local.md), whose rule on values it applies to picks

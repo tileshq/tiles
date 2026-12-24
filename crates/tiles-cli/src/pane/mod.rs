@@ -186,13 +186,15 @@ fn changed() -> Note {
     Note::new(CHANGED, "do that again")
 }
 /// The keys at the right of the status line, and for a narrow pane with
-/// tighter gaps and without `u`, which only a drilled card answers.
-const KEYS: [(&str, &str); 5] = [
+/// tighter gaps and without `u`, which only a drilled card answers, nor
+/// `?`, which opens the keys ([`HELP`]) whatever the status line shows.
+const KEYS: [(&str, &str); 6] = [
     (" q ", " quit  "),
     (" r ", " reset  "),
     (" s ", " sort  "),
     (" d ", " drill  "),
-    (" u ", " up"),
+    (" u ", " up  "),
+    (" ? ", " keys"),
 ];
 const KEYS_NARROW: [(&str, &str); 4] = [
     (" q ", " quit "),
@@ -200,6 +202,34 @@ const KEYS_NARROW: [(&str, &str); 4] = [
     (" s ", " sort "),
     (" d ", " drill"),
 ];
+/// What `?` shows in place of the cards (ADR-197): each key and gesture of
+/// the pane and what it does, in the order a user meets them. Every line
+/// passes through the sanitizer, as the status line does, and any key
+/// closes it.
+const HELP: [(&str, &str); 11] = [
+    ("point", "show a mark's values"),
+    (
+        "click",
+        "focus that value on every card; click it again, or empty space, to clear",
+    ),
+    ("click a legend entry", "hide that series on its card"),
+    ("s", "sort the card under the pointer"),
+    (
+        "d",
+        "drill a card drawn from an Omni date field one timeframe finer",
+    ),
+    ("u", "go back up from a drill"),
+    ("r", "reset: clear everything picked"),
+    ("wheel, arrows", "scroll a dashboard taller than the window"),
+    (
+        "Page Up, Page Down, Home, End",
+        "scroll a page, or to the top or the foot",
+    ),
+    ("q", "quit"),
+    ("?", "show these keys"),
+];
+/// The first row of the keys `?` shows, under their title.
+const HELP_ROW: u16 = 3;
 /// How long the start-up probe waits for the terminal's replies.
 const PROBE_WAIT: Duration = Duration::from_millis(500);
 /// How long a press may be on its way while the terminal draws another card:
@@ -493,6 +523,8 @@ struct App<'a> {
     lost: Vec<bool>,
     /// The hover overlay on screen.
     overlay: Option<Overlay>,
+    /// The keys `?` shows are on screen in place of the cards ([`HELP`]).
+    help: bool,
     /// The pointer's last place in device pixels, which the keys act at.
     pointer: Option<(u32, u32)>,
     /// The fixture's name, for the status line.
@@ -946,6 +978,9 @@ impl App<'_> {
     /// user picked or a hint, any note, and the keys at the right, in the
     /// theme's colours.
     fn status_bytes(&self) -> Vec<u8> {
+        if self.help {
+            return self.help_status();
+        }
         if let Some(need) = self.narrow {
             return self.narrow_bytes(need);
         }
@@ -1107,8 +1142,12 @@ impl App<'_> {
         bytes.extend(pane::END_UPDATE.as_bytes());
     }
 
-    /// Every card from nothing: the first frame and after a resize.
+    /// Every card from nothing: the first frame and after a resize; the
+    /// keys `?` shows in their place while those are open.
     fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
+        if self.help {
+            return Ok(self.help_frame());
+        }
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(pane::CLEAR.as_bytes());
         bytes.extend(self.page_bytes());
@@ -1119,6 +1158,97 @@ impl App<'_> {
         bytes.extend(self.status_bytes());
         self.end_update(&mut bytes);
         Ok(Update { bytes, cards })
+    }
+
+    /// Shows the keys ([`HELP`]) in place of every card, until a key closes
+    /// them ([`App::close_help`]).
+    fn open_help(&mut self) -> Update {
+        self.begin("help");
+        self.help = true;
+        // The screen is cleared of every picture, the overlay's too.
+        self.overlay = None;
+        self.help_frame()
+    }
+
+    /// Closes the keys and draws every card again.
+    fn close_help(&mut self) -> Result<Update, String> {
+        self.begin("help");
+        self.help = false;
+        self.draw_all("help")
+    }
+
+    /// The screen cleared of every picture, the page, the keys and the
+    /// status line that says how to close them.
+    fn help_frame(&self) -> Update {
+        let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
+        bytes.extend(pane::CLEAR.as_bytes());
+        bytes.extend(self.page_bytes());
+        bytes.extend(self.help_bytes());
+        bytes.extend(self.status_bytes());
+        self.end_update(&mut bytes);
+        Update { bytes, cards: 0 }
+    }
+
+    /// The keys' title and one line a key, each through
+    /// [`pane::status_spans`] and so the sanitizer, as many as fit above
+    /// the status line, each cut to the pane's width. The keys stand in
+    /// one column where every line fits beside it.
+    fn help_bytes(&self) -> Vec<u8> {
+        let pal = self.engine().tokens().palette(self.look.theme);
+        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let (ink, muted, cap) = (rgb(pal.ink), rgb(pal.muted), rgb(pal.grid));
+        let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
+        let status = self.size.0.saturating_sub(1);
+        let chars = |s: &str| s.chars().count();
+        let widest = HELP.iter().map(|(k, _)| chars(k)).max().unwrap_or(0);
+        let longest = HELP.iter().map(|(_, w)| chars(w)).max().unwrap_or(0);
+        // The cap's spaces, the gap and the last column, which stays empty.
+        let column = 2 * inset.len() + widest + 2 + 2 + longest < usize::from(self.size.1);
+        let mut out = String::new();
+        if status > 1 {
+            let title = [
+                pane::Span::new(&inset, muted),
+                pane::Span {
+                    bold: true,
+                    ..pane::Span::new("tiles pane keys", ink)
+                },
+            ];
+            out.push_str(&pane::status_spans(1, self.size.1, &title, &[]));
+        }
+        for ((key, what), row) in HELP.iter().zip(HELP_ROW..status) {
+            let key = format!(" {key} ");
+            let pad = if column { widest + 2 } else { chars(&key) };
+            let gap = " ".repeat(pad - chars(&key) + 2);
+            let line = [
+                pane::Span::new(&inset, muted),
+                pane::Span {
+                    bg: Some(cap),
+                    ..pane::Span::new(&key, ink)
+                },
+                pane::Span::new(&gap, muted),
+                pane::Span::new(what, ink),
+            ];
+            out.push_str(&pane::status_spans(row, self.size.1, &line, &[]));
+        }
+        out.into_bytes()
+    }
+
+    /// The status line under the keys `?` shows: how to close them.
+    fn help_status(&self) -> Vec<u8> {
+        let pal = self.engine().tokens().palette(self.look.theme);
+        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
+        let left = [
+            pane::Span::new(&inset, muted),
+            pane::Span {
+                bold: true,
+                ..pane::Span::new("tiles pane", ink)
+            },
+            pane::Span::new(" · keys", muted),
+            pane::Span::new("   any key closes this", ink),
+        ];
+        pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &[]).into_bytes()
     }
 
     /// Adds slot `i`'s [`App::card_bytes`] as image `id` to `bytes`, and
@@ -1849,6 +1979,24 @@ impl App<'_> {
         let mut moved = None;
         let mut scrolled = 0isize;
         for (i, event) in events.iter().enumerate() {
+            // While the keys are open, any key closes them and does nothing
+            // else, and the pointer does nothing; the terminal's answers and
+            // reports are read as ever.
+            if self.help
+                && !matches!(
+                    event,
+                    Event::DeviceAttributes | Event::CellSize { .. } | Event::Focus(_)
+                )
+            {
+                if let Event::Key(key) = *event {
+                    if matches!(key, Key::Interrupt | Key::EndOfInput) {
+                        return Ok(false);
+                    }
+                    let u = self.close_help()?;
+                    self.send("help", &u)?;
+                }
+                continue;
+            }
             if let Event::Mouse(m) = *event {
                 // A wheel step reports where the pointer is, too.
                 if matches!(
@@ -1908,6 +2056,7 @@ impl App<'_> {
                 Event::Key(Key::Char('r')) => self.reset()?.map(|u| ("reset", u)),
                 Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
                 Event::Key(Key::End) => self.scroll_page(isize::MAX)?.map(|u| ("scroll", u)),
+                Event::Key(Key::Char('?')) => Some(("help", self.open_help())),
                 Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput) => return Ok(false),
                 Event::CellSize { width, height } => {
                     let cell = cell_of(self.terminal, Some((width, height)), self.look.scale)
@@ -1930,6 +2079,9 @@ impl App<'_> {
 
     /// Draws what coalesced: the scroll steps, then the last pointer place.
     fn flush(&mut self, moved: Option<(u32, u32)>, scrolled: isize) -> Result<(), String> {
+        if self.help {
+            return Ok(());
+        }
         if scrolled != 0
             && let Some(u) = self.scroll(scrolled)?
         {
@@ -2118,14 +2270,16 @@ impl App<'_> {
         if let Some(now) = resized {
             self.size = now;
         }
-        match self.swap(id, saved, content, resized.is_some()) {
+        // Another card closes the keys `?` showed: the screen is drawn whole.
+        let helped = std::mem::take(&mut self.help);
+        match self.swap(id, saved, content, resized.is_some() || helped) {
             Ok(u) => {
                 self.send("show", &u)?;
                 self.tell(&wire::Say::Shown { n });
                 Ok(true)
             }
             Err(e) => {
-                if resized.is_some() {
+                if resized.is_some() || helped {
                     self.resize()?;
                 }
                 self.keep(n, id, Not::of(&e, fetches))
@@ -2621,6 +2775,7 @@ fn show(
         ids: Vec::new(),
         lost: Vec::new(),
         overlay: None,
+        help: false,
         pointer: None,
         name,
         note: note.map(Note::from),
@@ -2796,12 +2951,14 @@ mod tests {
 
     #[test]
     fn the_usage_text_names_the_pane() {
-        // A build with the pane (this one, with debug assertions) lists it
-        // with its help; a release build leaves it out (ADR-070).
+        // Every build lists the pane with its help (ADR-197), and its usage
+        // line starts with what scripts/check-release-binary.py requires of
+        // a release binary.
         let text = crate::help::overview(&[]);
         assert!(text.contains("\n  tiles pane      "), "{text}");
         let help = crate::help::command("pane", &[]).unwrap();
         assert!(help.contains(&format!("usage: {USAGE}\n")), "{help}");
+        assert!(help.contains("usage: tiles pane <chart.json"), "{help}");
     }
 
     use super::{
@@ -2925,6 +3082,7 @@ mod tests {
             ids: Vec::new(),
             lost: Vec::new(),
             overlay: None,
+            help: false,
             pointer: None,
             name: "card a1b2c3".into(),
             note: None,
@@ -3292,6 +3450,177 @@ mod tests {
     #[test]
     fn the_hint_of_a_pane_that_got_the_keyboard_is_whole_at_every_width() {
         said_whole(super::HINT_HERE, |app| app.arrived = true);
+    }
+
+    /// What `bytes` write as text, line by line: each cursor move starts a
+    /// line of its own, and every other control sequence and picture is
+    /// left out. Panics on any control sequence but a cursor move, an
+    /// erase, a colour, an update's markers and a picture's.
+    fn screen_text(bytes: &[u8]) -> String {
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        let mut out = String::new();
+        let mut rest = text.chars().peekable();
+        while let Some(c) = rest.next() {
+            match c {
+                '\x1b' if rest.peek() == Some(&'_') => {
+                    // A picture's command, to the string terminator.
+                    let mut last = ' ';
+                    for c in rest.by_ref() {
+                        if last == '\x1b' && c == '\\' {
+                            break;
+                        }
+                        last = c;
+                    }
+                }
+                '\x1b' => {
+                    assert_eq!(rest.next(), Some('['), "{text:?}");
+                    let mut params = String::new();
+                    let end = loop {
+                        let c = rest.next().unwrap();
+                        if c.is_ascii_alphabetic() {
+                            break c;
+                        }
+                        params.push(c);
+                    };
+                    let allowed = matches!(
+                        (end, params.as_str()),
+                        ('H' | 'm', _) | ('K' | 'J', "2") | ('h' | 'l', "?2026")
+                    );
+                    assert!(allowed, "CSI {params}{end} in {text:?}");
+                    if end == 'H' {
+                        out.push('\n');
+                    }
+                }
+                c => {
+                    assert!(!c.is_control(), "{c:?} in {text:?}");
+                    out.push(c);
+                }
+            }
+        }
+        out
+    }
+
+    fn take(tty: &Screen) -> Vec<u8> {
+        std::mem::take(&mut *tty.written.borrow_mut())
+    }
+
+    // ADR-197: `?` shows every key and gesture with what it does, in place
+    // of the cards, as text with no control sequence but a cursor move, an
+    // erase and a colour; the pointer does nothing then, and any key closes
+    // them and does nothing else, `q` included, and draws the cards again.
+    #[test]
+    fn the_keys_show_every_key_through_the_sanitizer_and_any_key_closes_them() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            let hover = Event::Mouse(Mouse {
+                kind: MouseKind::Move,
+                x,
+                y,
+            });
+            app.handle(&[hover]).unwrap();
+            assert!(app.overlay.is_some());
+            let keys = [
+                Key::Char('q'),
+                Key::Char('s'),
+                Key::Char('d'),
+                Key::Char('r'),
+                Key::Char('x'),
+                Key::Char('?'),
+                Key::Down,
+                Key::PageDown,
+                Key::Home,
+            ];
+            for key in keys {
+                take(&tty);
+                assert!(app.handle(&[Event::Key(Key::Char('?'))]).unwrap());
+                assert!(app.help && app.overlay.is_none(), "{key:?}");
+                let shown = take(&tty);
+                assert!(shown.starts_with(super::pane::BEGIN_UPDATE.as_bytes()));
+                let text = screen_text(&shown);
+                assert!(text.contains("\n  tiles pane keys\n"), "{text}");
+                for k in [
+                    "point",
+                    "click",
+                    "click a legend entry",
+                    "s",
+                    "d",
+                    "u",
+                    "r",
+                    "wheel, arrows",
+                    "Page Up, Page Down, Home, End",
+                    "q",
+                    "?",
+                ] {
+                    assert!(text.contains(&format!(" {k}   ")), "{k}: {text}");
+                }
+                assert!(
+                    text.ends_with("\n  tiles pane · keys   any key closes this\n"),
+                    "{text}"
+                );
+                let sent = |b: &str| b.matches("a=T").count();
+                assert_eq!(sent(&String::from_utf8_lossy(&shown)), 1, "the page alone");
+                // The pointer draws nothing, and a click picks nothing.
+                app.handle(&[hover, press(x, y)]).unwrap();
+                assert!(take(&tty).is_empty(), "{key:?}");
+                assert_eq!(focus(app), None);
+                assert!(app.handle(&[Event::Key(key)]).unwrap(), "{key:?} quit");
+                assert!(!app.help, "{key:?}");
+                let closed = String::from_utf8_lossy(&take(&tty)).into_owned();
+                assert!(sent(&closed) > 1, "{key:?}: the page and the cards again");
+                assert!(!closed.contains("any key closes"), "{key:?}");
+                match &app.content {
+                    Content::Dashboard { state, .. } => assert!(state.is_empty(), "{key:?}"),
+                    Content::Stress { .. } => unreachable!(),
+                }
+            }
+            // Control-C still quits.
+            app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
+            assert!(!app.handle(&[Event::Key(Key::Interrupt)]).unwrap());
+        });
+    }
+
+    // The keys fit any pane: each line is cut to its width, none goes below
+    // the status line, and a resize draws them again at the new size.
+    #[test]
+    fn the_keys_are_cut_to_a_small_pane_and_drawn_again_on_a_resize() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
+            let wide = screen_text(&take(&tty));
+            assert!(
+                wide.contains(" Page Up, Page Down, Home, End   scroll a page"),
+                "{wide}"
+            );
+            for (rows, cols) in [(8, 30), (3, 12), (1, 4), (24, 80)] {
+                app.size = (rows, cols);
+                app.resize().unwrap();
+                let bytes = take(&tty);
+                let text = screen_text(&bytes);
+                assert!(app.help);
+                for line in text.lines() {
+                    assert!(
+                        line.chars().count() < usize::from(cols),
+                        "{line:?} at {cols}"
+                    );
+                }
+                let moves = String::from_utf8_lossy(&bytes)
+                    .split("\x1b[")
+                    .filter_map(|s| s.split_once('H').map(|(at, _)| at.to_string()))
+                    .filter(|at| at.chars().all(|c| c.is_ascii_digit() || c == ';'))
+                    .filter_map(|at| at.split_once(';')?.0.parse::<u16>().ok())
+                    .collect::<Vec<_>>();
+                assert!(
+                    moves.iter().all(|row| *row <= rows),
+                    "{moves:?} in {rows} rows"
+                );
+                if cols >= 30 {
+                    assert!(text.contains("tiles pane keys"), "{text}");
+                }
+            }
+            assert!(app.handle(&[Event::Key(Key::Char('?'))]).unwrap());
+            assert!(!app.help);
+        });
     }
 
     fn press(x: u32, y: u32) -> Event {
@@ -3912,6 +4241,7 @@ mod tests {
             ids: Vec::new(),
             lost: Vec::new(),
             overlay: None,
+            help: false,
             pointer: None,
             name: String::new(),
             note: None,

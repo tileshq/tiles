@@ -105,6 +105,12 @@ tiles omni rows intent.json
 
 `rows` runs the query and prints only its shape: the row count and each column's type. A date dimension takes a timeframe in brackets, from the list `fields` prints next to it.
 
+## In the pane
+
+A card drawn from Omni opens in the pane like any other: ask the coding tool to open it in the pane, or run `tiles pane <card id>` with the id its reply named. The pane fetches the card's rows again with your login and keeps them in memory, as the chart tool does. On a card drawn from an Omni date field, `d` over a period asks Omni for the next finer timeframe and `u` goes back; `?` lists every key.
+
+A pane the coding tool opened looks for the login in the split's own environment, in the order above, and uses it only for the Omni URL and model limit (`TILES_OMNI_MODEL_ID`) the session uses. Without such a login it opens nothing on an Omni card, and the coding tool is told why, naming no host. What you pick there is read back by card, column and row position; a label from Omni's rows reaches the model only with `TILES_OMNI_VALUES_TO_MODEL=1` ([ADR-073](adr/ADR-073-agent-opens-the-pane-and-reads-picks.md)).
+
 ## What Tiles does and refuses
 
 | Area | What Tiles does |

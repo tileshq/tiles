@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a release `tiles` binary carries readable chart assets or source paths.
+"""Fail when a release `tiles` binary carries readable chart assets or source paths, or lacks the pane.
 
 The forms and design tokens ship sealed (ADR-022), and a release build remaps
 every source path (scripts/release-rustflags.sh). This scans the raw bytes of
@@ -17,9 +17,11 @@ the binary, which finds everything `strings` would, for:
             every asset key written as a JSON
             key ("key":), less the few the add-ons `tiles` embeds also use
             (crates/tiles-cli/src/addons.rs)
-    unreleased  what a release build leaves out until it launches: the usage
-            line of `tiles pane` (ADR-070), and the tools and openers that
-            go with it (ADR-073)
+    unreleased  what a release build leaves out until it launches; nothing
+            at present, since the pane launched (ADR-197)
+
+and it fails a binary that lacks what has launched: the usage line of
+`tiles pane` and the names of the tools that open and read it (ADR-197).
 
 The assets are the source tree's plain tokens (`assets/plain/tokens.json`,
 ADR-037) and forms, or, for a build that took a design pack
@@ -41,11 +43,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PATHS = (b"/Users/", b"/home/", b".cargo/registry", b"crates/tiles-")
-# What a release build leaves out until it launches (ADR-070): `tiles pane` by
-# its usage line, and by name the tools that open and read it and the scripts
-# of its openers (ADR-073). The usage needle must stay a prefix of that
-# command's `USAGE` constant.
-UNRELEASED = (b"tiles pane <chart.json", b"pane_open", b"pane_state", b"Zenbu Labs")
+# What a release build leaves out until it launches: nothing at present. The
+# pane was left out by its usage line, its tools' names and its openers'
+# scripts (ADR-070, ADR-073) until it launched (ADR-197).
+UNRELEASED: tuple[bytes, ...] = ()
+# What a release build must carry since it launched (ADR-197): `tiles pane` by
+# its usage line, which only its help holds, and by name the tools that open
+# and read it. The usage needle must stay a prefix of that command's `USAGE`
+# constant.
+LAUNCHED = (b"tiles pane <chart.json", b"pane_open", b"pane_state")
 # Bytes x86 code holds anyway: `jmp` (0x23 operand) then 0x66 NOP prefixes.
 CODE_SPELLED = {"#ffffff"}
 # The deepest a bracket pair beside a decimal triple may nest.
@@ -282,19 +288,36 @@ def scan(binary: bytes, root: Path, forbid: list[str], pack: Path | None = None)
     return problems
 
 
+def missing(binary: bytes) -> list[str]:
+    """What has launched and the binary lacks: a release build that left
+    out the pane, as one before ADR-197 did."""
+    return [
+        f"launched command {command.decode()!r} is missing from the binary"
+        for command in LAUNCHED
+        if command not in binary
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("binary", type=Path)
     parser.add_argument("--forbid", action="append", default=[], help="a path that must not appear")
     parser.add_argument("--pack", type=Path, help="the design pack the build took (TILES_DESIGN_PACK)")
     args = parser.parse_args()
-    problems = scan(args.binary.read_bytes(), ROOT, args.forbid, args.pack)
+    binary = args.binary.read_bytes()
+    problems = scan(binary, ROOT, args.forbid, args.pack)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
         print(f"{args.binary}: {len(problems)} leaks; see ADR-022", file=sys.stderr)
         return 1
-    print(f"{args.binary}: no source path and no readable form, token or colour.")
+    lacks = missing(binary)
+    for problem in lacks:
+        print(problem, file=sys.stderr)
+    if lacks:
+        print(f"{args.binary}: lacks the launched pane; see ADR-197", file=sys.stderr)
+        return 1
+    print(f"{args.binary}: no source path and no readable form, token or colour; the pane is in it.")
     return 0
 
 

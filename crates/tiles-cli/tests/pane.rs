@@ -45,7 +45,6 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
 const ENDS_WITHIN: Duration = Duration::from_secs(120);
 
 /// How long a pane may take to say the next thing on its line.
-#[cfg(debug_assertions)]
 const SAYS_WITHIN: Duration = Duration::from_secs(120);
 
 struct Pane {
@@ -1558,7 +1557,6 @@ fn a_refusal_that_echoes_hostile_text_is_one_clean_line() {
 
 /// A `tiles mcp` session in a terminal nothing can split, so opening a pane
 /// starts no program; every other variable of this process is left out.
-#[cfg(debug_assertions)]
 struct Session {
     child: std::process::Child,
     replies: std::process::ChildStdout,
@@ -1566,7 +1564,6 @@ struct Session {
     next: u64,
 }
 
-#[cfg(debug_assertions)]
 impl Session {
     fn start(cache: &Path, omni_values: bool) -> Self {
         Self::start_with(
@@ -1705,7 +1702,6 @@ impl Session {
     }
 }
 
-#[cfg(debug_assertions)]
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -1716,7 +1712,6 @@ impl Drop for Session {
 // ADR-073: the agent opens the pane on a card it drew and reads what the
 // user clicked there: the card, the column and the rows it sent itself, and
 // none of the labels, with or without the opt-in for Omni's values.
-#[cfg(debug_assertions)]
 #[test]
 fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
     let (x, y) = first_bar();
@@ -1799,7 +1794,6 @@ fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
 // ADR-073: the server runs no program in tmux, whatever terminal that is in,
 // and writes no file; the command it gives instead is the linked pane on that
 // card, whose picks it reads.
-#[cfg(debug_assertions)]
 #[test]
 fn in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -1878,8 +1872,8 @@ fn in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it() {
 // ADR-073, Grok b27: a terminal whose split command does not answer in time
 // may have split all the same (iTerm2 did, behind a sheet of its own). The
 // pane that starts in that split is what says so: the agent is told it is
-// open, and is not given a command for a second one.
-#[cfg(debug_assertions)]
+// open, and is not given a command for a second one. iTerm2 is not split
+// since the pane shipped (ADR-197), so kitty stands in for it.
 #[test]
 fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -1888,25 +1882,28 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
     let (bin, cache) = (dir.join("bin"), dir.join("cache"));
     std::fs::create_dir_all(&bin).unwrap();
     let asked = dir.join("asked");
-    // Rex, which splits, says what it was asked to run in the split, and
+    // kitty, which splits, says what it was asked to run in the split, and
     // never answers.
-    let rex = bin.join("rex");
+    let kitten = bin.join("kitten");
     std::fs::write(
-        &rex,
+        &kitten,
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'\nexec sleep 60\n",
             asked.display()
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&kitten, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", bin.display());
     let mut session = Session::start_with(
         &cache,
         &[
-            ("PATH", "/usr/bin:/bin"),
-            ("TERM_PROGRAM", "rex"),
-            ("REX_BLOCK", "b1"),
-            ("REX_BIN_DIR", bin.to_str().unwrap()),
+            ("PATH", &path),
+            // kitty sets no TERM_PROGRAM of its own.
+            ("TERM_PROGRAM", ""),
+            ("TERM", "xterm-kitty"),
+            ("KITTY_WINDOW_ID", "1"),
+            ("KITTY_LISTEN_ON", "unix:/tmp/kitty-unanswered"),
         ],
     );
     let chart: serde_json::Value =
@@ -1924,14 +1921,26 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
         }
         assert!(
             start.elapsed() < Duration::from_secs(30),
-            "rex was never run"
+            "kitten was never run"
         );
         std::thread::sleep(Duration::from_millis(20));
     };
     let words: Vec<&str> = words.lines().collect();
     assert_eq!(
-        words[..6],
-        ["split", "--block", "b1", "--split", "right", "--"]
+        words[..11],
+        [
+            "@",
+            "--to",
+            "unix:/tmp/kitty-unanswered",
+            "launch",
+            "--match",
+            "window_id:1",
+            "--next-to",
+            "id:1",
+            "--location=vsplit",
+            "--keep-focus",
+            "--"
+        ]
     );
     let [.., "pane", card, "--agent", agent] = words[..] else {
         panic!("{words:?}");
@@ -1953,7 +1962,7 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
     let said = session.reply();
     assert_eq!(
         said,
-        format!("The pane is open on card {id}, in a split to the right in Rex.")
+        format!("The pane is open on card {id}, in a window beside this one in kitty.")
     );
     pane.send(b"q");
     let (status, _, _) = pane.finish();
@@ -1966,7 +1975,6 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
 
 // ADR-073: the pane shows the card the session drew, whatever stands under
 // that card's id in the directory the split starts in.
-#[cfg(debug_assertions)]
 #[test]
 fn a_file_named_like_the_card_is_not_shown_in_its_place() {
     for folder in [false, true] {
@@ -2005,7 +2013,6 @@ fn a_file_named_like_the_card_is_not_shown_in_its_place() {
 
 // ADR-073: the open pane takes another card itself, in one update and with no
 // other process, and what was picked on the one before is told as that one's.
-#[cfg(debug_assertions)]
 #[test]
 fn opening_another_card_shows_it_in_the_same_pane() {
     let (x, y) = first_bar();
@@ -2083,7 +2090,6 @@ fn opening_another_card_shows_it_in_the_same_pane() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(debug_assertions)]
 impl Line {
     fn ask(&mut self, ask: &serde_json::Value) {
         writeln!(self.master, "{ask}").unwrap();
@@ -2107,7 +2113,6 @@ impl Line {
 // Review round 2: input that came with the order to show another card is
 // read as the card is put in place, and the pane waits for no more of it
 // before it answers the server again.
-#[cfg(debug_assertions)]
 #[test]
 fn input_read_as_another_card_is_put_in_place_leaves_the_pane_answering() {
     use rustix::process::{Pid, Signal, WaitOptions, kill_process, waitpid};
@@ -2169,7 +2174,6 @@ fn input_read_as_another_card_is_put_in_place_leaves_the_pane_answering() {
 }
 
 /// Every file under `dir` with its contents.
-#[cfg(debug_assertions)]
 fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     let mut out = std::collections::BTreeMap::new();
     for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -2185,7 +2189,6 @@ fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
 
 // ADR-073: a pane outlives the session that opened it and then idles: the
 // line's end draws nothing and never spins it.
-#[cfg(debug_assertions)]
 #[test]
 fn a_pane_whose_session_ends_stays_open_and_idle() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-orphans-{}", std::process::id()));
@@ -2237,14 +2240,12 @@ fn a_pane_given_a_line_that_is_gone_opens_without_one() {
 
 /// A server's end of a line, as ADR-073 gives it: a raw pseudo-terminal whose
 /// window size is the token in its address.
-#[cfg(debug_assertions)]
 struct Line {
     master: std::fs::File,
     _slave: std::os::fd::OwnedFd,
     address: String,
 }
 
-#[cfg(debug_assertions)]
 impl Line {
     fn new() -> Self {
         use rustix::fs::{Mode, OFlags};
@@ -2312,7 +2313,6 @@ impl Line {
 
 // ADR-073: what Ghostty types into a split names no line; the split's
 // environment does, and no program the pane starts gets it from there.
-#[cfg(debug_assertions)]
 #[test]
 fn a_linked_pane_takes_the_line_in_its_environment_and_hands_it_to_no_child() {
     let mut line = Line::new();
@@ -2341,7 +2341,6 @@ fn a_linked_pane_takes_the_line_in_its_environment_and_hands_it_to_no_child() {
     assert!(!has(&out, b"line to the agent is gone"));
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn a_linked_pane_without_its_own_line_is_refused_and_takes_no_other() {
     let other = Line::new();
@@ -2389,7 +2388,6 @@ fn a_linked_pane_without_its_own_line_is_refused_and_takes_no_other() {
 }
 
 // ADR-013: neither the Omni host nor a digest of it is in a result.
-#[cfg(debug_assertions)]
 #[test]
 fn no_pane_result_tells_the_sessions_omni_from_another() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-marks-{}", std::process::id()));
@@ -2432,7 +2430,6 @@ fn no_pane_result_tells_the_sessions_omni_from_another() {
 /// A pane on a card with rows of its own that was asked for one of Omni's,
 /// which never answers: the pane, its line, the Omni and the directory of its
 /// cards.
-#[cfg(debug_assertions)]
 fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
     let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -2491,7 +2488,6 @@ fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
 }
 
 // ADR-073: a card that loads takes none of the ways out from the user.
-#[cfg(debug_assertions)]
 #[test]
 fn while_another_card_loads_the_pane_ends_at_once_when_asked() {
     for way in ["q", "TERM", "HUP", "gone"] {
@@ -2527,7 +2523,6 @@ fn while_another_card_loads_the_pane_ends_at_once_when_asked() {
 
 // The card on screen answers as before, its picks are the agent's to read, and
 // a query that failed is not one another pane would do better.
-#[cfg(debug_assertions)]
 #[test]
 fn while_another_card_loads_the_one_on_screen_answers() {
     let (mut pane, mut line, omni, dir) = loading("loading-live");
@@ -2701,7 +2696,6 @@ fn a_stopped_pane_gives_the_screen_back_and_takes_it_again() {
 
 // ADR-013: a refusal of a fetched card may quote a row, so the server is told
 // only that there was one; the user reads the rest on the pane's terminal.
-#[cfg(debug_assertions)]
 #[test]
 fn a_fetched_cards_refusal_reaches_the_server_without_its_words() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-refusals-{}", std::process::id()));
@@ -2761,7 +2755,6 @@ fn a_fetched_cards_refusal_reaches_the_server_without_its_words() {
 
 // ADR-073: a pane an agent opened reaches Omni only as its session does, and
 // says which of the two is wrong, on its own terminal and to the server.
-#[cfg(debug_assertions)]
 #[test]
 fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
     const KEY: &str = "omni_planted_key_7Yq2xL9vR4";

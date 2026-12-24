@@ -18,7 +18,6 @@ pub mod cache;
 pub mod card;
 pub mod failure;
 pub mod instructions;
-#[cfg(debug_assertions)]
 pub mod pane;
 pub mod server;
 pub mod settings;
@@ -54,14 +53,8 @@ pub fn current_name<'a>(name: &'a str, listed: &[&str]) -> &'a str {
 }
 
 /// The tools that open the pane and read what the user picked on it
-/// (ADR-073), in the builds that have the pane; a release build has none
-/// until the pane launches (ADR-070).
-#[cfg(debug_assertions)]
+/// (ADR-073), in every build since the pane launched (ADR-197).
 pub const PANE_TOOLS: &[&str] = &[pane::OPEN_TOOL, pane::STATE_TOOL];
-/// The tools that open the pane and read what the user picked on it
-/// (ADR-073): none in a build without the pane (ADR-070).
-#[cfg(not(debug_assertions))]
-pub const PANE_TOOLS: &[&str] = &[];
 
 /// The intent schema version the tool accepts.
 #[must_use]

@@ -48,6 +48,14 @@ chart p95 latency per 5-minute window from out/latency.csv against our 300 ms SL
 
 Tiles reads a CSV, JSON or JSON lines file inside the project folder itself, so its rows are not typed into the conversation, and it runs no command.
 
+To explore a card, ask for it in the pane:
+
+```text
+open that chart in the pane
+```
+
+In herdr, kitty and Ghostty 1.3 or newer on macOS the pane opens in a split beside your coding tool. Point at a mark for its values, click one to focus it on every card, and press `?` for the keys. Your coding tool can ask what you picked, by card and column; it gets no value from rows Tiles fetched unless you opt in. In any other terminal the reply gives the command to run in a split of your own, and `tiles pane <card id>` opens any card by the id its reply named.
+
 ## Gallery
 
 <table>
@@ -78,6 +86,7 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 - **Wrong charts refused.** A slip in the request is corrected and named. One that cannot be drawn right is refused with a one-line fix the model can act on.
 - **Three themes** in the official build: Obsidian, light and dark. `tiles theme light` switches.
 - **Dashboards.** Several cards in one reply, laid out to fit the width of your terminal.
+- **An interactive pane.** Hover, focus a value on every card, hide a series, sort, drill an Omni date card, and scroll a tall dashboard, beside your coding tool.
 - **Your terminal as you left it.** Tiles cleans every character it prints, so text in a chart cannot scramble your terminal or take it over.
 
 ## Terminals

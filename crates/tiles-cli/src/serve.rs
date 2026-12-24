@@ -26,7 +26,6 @@ use tiles_omni::{
     env_text,
 };
 
-#[cfg(debug_assertions)]
 use crate::pane::agent::Omni as Session;
 
 pub(crate) fn env(key: &str) -> Option<String> {
@@ -315,26 +314,21 @@ pub(crate) fn session_source() -> Login<tiles_omni::Source> {
 }
 
 /// Why a pane an agent opened has no Omni login.
-#[cfg(debug_assertions)]
 const NO_PANE_LOGIN: &str = "no Omni login in this split's environment; export it where the terminal starts, or run tiles omni set-key <your Omni URL>";
 
 /// Why a pane an agent opened refuses the Omni login it found.
-#[cfg(debug_assertions)]
 const OTHER_PANE_LOGIN: &str = "the Omni login in this split's environment is for another Omni URL than the agent's session uses; export the session's login where the terminal starts";
 
 /// Why a pane an agent opened refuses an Omni login of another model limit.
-#[cfg(debug_assertions)]
 const OTHER_PANE_MODEL: &str = "the Omni model limit in this split's environment is not the agent's session's; set TILES_OMNI_MODEL_ID where the terminal starts to what the session has, or unset it if the session has none";
 
 /// Why a pane whose line to its session is gone asks Omni for nothing.
-#[cfg(debug_assertions)]
 const NO_PANE_SESSION: &str = "this pane's line to the agent's session is gone, so which Omni URL the session uses is not known; ask the agent to open the pane again, or run tiles pane <card id> on its own";
 
 /// The login a pane an agent opened uses: what its session's server would
 /// find in the split's own environment, and only for the Omni URL and model
 /// limit `session` its line says the session uses. The agent is told why
 /// there is none, so a refusal names no host and no model.
-#[cfg(debug_assertions)]
 pub(crate) fn pane_login(session: Option<&Session>) -> Result<OmniConfig, String> {
     let login = match run_omni() {
         Some(false) => return Err(WITHOUT_OMNI.to_string()),
@@ -345,7 +339,6 @@ pub(crate) fn pane_login(session: Option<&Session>) -> Result<OmniConfig, String
 }
 
 /// `login`, when it is for the Omni URL and model limit of `session`.
-#[cfg(debug_assertions)]
 fn for_session(login: OmniConfig, session: Option<&Session>) -> Result<OmniConfig, String> {
     let Some(session) = session else {
         return Err(NO_PANE_SESSION.to_string());
@@ -361,7 +354,6 @@ fn for_session(login: OmniConfig, session: Option<&Session>) -> Result<OmniConfi
 }
 
 /// What a pane's login must match of `login`.
-#[cfg(debug_assertions)]
 fn session_of(login: &OmniConfig) -> Session {
     Session {
         url: login.base.to_string(),
@@ -536,19 +528,16 @@ impl<'a> Fetcher<'a> {
 
     /// Finds the Omni login rows will be asked for with, or says why there is
     /// none.
-    #[cfg(debug_assertions)]
     pub(crate) fn omni_login(&self) -> Result<(), String> {
         self.omni.client().map(drop)
     }
 
     /// Its Omni client, for another thread to ask with or to make.
-    #[cfg(debug_assertions)]
     pub(crate) fn shared_omni(&self) -> SharedOmni {
         Arc::clone(&self.omni.client)
     }
 
     /// Whether a source here runs warehouse queries, or says there is none.
-    #[cfg(debug_assertions)]
     pub(crate) fn warehouse(&self) -> Result<(), String> {
         if self.offered.is_empty() {
             Err(NO_WAREHOUSE.into())
@@ -601,7 +590,6 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         }
     };
     let started = this_session();
-    #[cfg(debug_assertions)]
     let session = match &started {
         Ok((_, Login::Found(login))) => Some(session_of(login)),
         _ => None,
@@ -616,7 +604,6 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         Query::Warehouse(source) => fetch_warehouse(&offered, source, started),
         Query::File(source) => crate::file_rows::fetch(source),
     };
-    #[cfg(debug_assertions)]
     let pane = crate::pane::agent::Agent::new(
         &env,
         &crate::pane::agent::run,
@@ -628,10 +615,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         fetch: &fetch,
         browse: offers_omni.then_some(&omni as &dyn Browse),
         sources: offered.clone(),
-        #[cfg(debug_assertions)]
         panes: Some(&pane),
-        #[cfg(not(debug_assertions))]
-        panes: None,
         cache: session_cache(),
         look: &look,
         draw: draw(),
@@ -784,7 +768,6 @@ mod tests {
 
     // A pane asks for its login at each card: one refused, as by a locked
     // Keychain, may be given the next time.
-    #[cfg(debug_assertions)]
     #[test]
     fn a_refused_login_is_asked_for_again_and_a_found_one_is_not() {
         let asked = std::cell::Cell::new(0);
@@ -804,7 +787,6 @@ mod tests {
     }
 
     // ADR-073: a pane an agent opened asks only its session's Omni.
-    #[cfg(debug_assertions)]
     #[test]
     fn a_login_is_used_only_for_the_sessions_omni_url_and_model_limit() {
         const MODELS: [&str; 2] = [

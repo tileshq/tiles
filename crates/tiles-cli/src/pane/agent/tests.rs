@@ -1456,40 +1456,50 @@ fn without_a_split_the_result_is_the_command_and_the_pane_it_starts_is_read() {
     user.join().unwrap();
 }
 
-fn iterm2(k: &str) -> Option<String> {
-    (k == "TERM_PROGRAM").then(|| "iTerm.app".into())
+fn kitty(k: &str) -> Option<String> {
+    match k {
+        "TERM" => Some("xterm-kitty".into()),
+        "KITTY_WINDOW_ID" => Some("1".into()),
+        "KITTY_LISTEN_ON" => Some("unix:/tmp/kitty-1".into()),
+        _ => None,
+    }
 }
 
-/// iTerm2 asked to split, which answers too late for `run` whatever it did:
+/// kitty asked to split, which answers too late for `run` whatever it did:
 /// the pane it started, if `starts`, is kept for the test.
 fn unanswered(starts: bool, held: &RefCell<Option<Guest>>, cmd: &Cmd) -> Result<String, String> {
-    if cmd.program != "/usr/bin/osascript" {
-        // ps: this process, on the terminal's own tty, with no parent above.
-        return Ok("    1 ttys001  -zsh\n".into());
-    }
+    assert_eq!(cmd.program, "kitten");
     if starts {
-        let (card, address) = named(&cmd.args[2]);
+        let words: Vec<&str> = cmd
+            .args
+            .iter()
+            .skip_while(|a| *a != "--")
+            .skip(1)
+            .map(String::as_str)
+            .collect();
+        let (card, address) = named(&words.join(" "));
         let g = Guest::open(&address, &card).unwrap();
         g.say(&Say::Ready);
         *held.borrow_mut() = Some(g);
     }
-    Err("osascript did not answer".into())
+    Err("kitten did not answer".into())
 }
 
 // Grok b27: iTerm2 opened the split behind a sheet of its own and answered
 // only after `run` gave up on it. A terminal that does not answer may have
 // split all the same, so the pane that starts is what says it did, and the
-// agent is never told to have the user open a second one.
+// agent is never told to have the user open a second one. Since the pane
+// shipped iTerm2 is not split (ADR-197), so kitty stands in for it.
 #[test]
 fn a_split_that_did_not_answer_in_time_is_open_once_its_pane_starts() {
     let held = RefCell::new(None);
     let start = |cmd: &Cmd| unanswered(true, &held, cmd);
-    let said = Agent::new(&iterm2, &start, tiles(), None)
+    let said = Agent::new(&kitty, &start, tiles(), None)
         .open(ID, ROWS, &[])
         .unwrap();
     assert_eq!(
         said,
-        "The pane is open on card a1b2c3, in a split to the right in iTerm2."
+        "The pane is open on card a1b2c3, in a window beside this one in kitty."
     );
     assert!(held.borrow().is_some());
 }
@@ -1500,15 +1510,15 @@ fn a_split_that_did_not_answer_in_time_is_open_once_its_pane_starts() {
 fn a_split_that_did_not_answer_and_started_no_pane_leaves_the_command() {
     let held = RefCell::new(None);
     let start = |cmd: &Cmd| unanswered(false, &held, cmd);
-    let agent = Agent::new(&iterm2, &start, tiles(), None);
+    let agent = Agent::new(&kitty, &start, tiles(), None);
     let said = agent.open(ID, ROWS, &[]).unwrap();
     let (reason, rest) = said.split_once("\n\n").unwrap();
     assert_eq!(
         reason,
-        "Tiles asked iTerm2 for a split, and it did not answer in time, so a split may have \
-         opened with no pane started in it yet. If the user sees no pane in a split to the \
-         right, ask them to open a split beside this one and run this command there, exactly \
-         as written:"
+        "Tiles asked kitty for a split, and it did not answer in time, so a split may have \
+         opened with no pane started in it yet. If the user sees no pane in a window beside \
+         this one, ask them to open a split beside this one and run this command there, \
+         exactly as written:"
     );
     let line = rest.lines().next().unwrap();
     assert!(
