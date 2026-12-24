@@ -1151,7 +1151,8 @@ fn a_plan_for_a_shell_turned_off_only_puts_tiles_on_path() {
             ),
         ]
     );
-    assert!(off.files.is_empty() && off.wired.is_empty());
+    assert_eq!(off.files, std::slice::from_ref(&places.zshrc));
+    assert_eq!(off.wired, vec![]);
     assert_eq!(off.path.as_deref(), Some(dir));
     apply(&off.edits).unwrap();
     let zshrc = fs::read_to_string(&places.zshrc).unwrap();

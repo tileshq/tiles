@@ -2703,14 +2703,11 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
 
-#[test]
-fn after_shell_off_auto_says_a_kept_path_puts_tiles_on_path_and_gives_no_hint() {
-    let dirs = dirs("shell-off-kept-path");
-    std::fs::create_dir_all(&dirs.home).unwrap();
-    let places = crate::shell::Places::new(&dirs, &|_| None);
-    let bin = dirs.home.join(".local/bin");
+/// What `tiles setup --auto` prints after `tiles shell off`, with `shell`
+/// the login shell and the folder of `tiles` off `PATH` here.
+fn auto_with_shell_off(places: &crate::shell::Places, bin: &Path, shell: &str) -> String {
     let env = |k: &str| match k {
-        "SHELL" => Some("/bin/bash".into()),
+        "SHELL" => Some(format!("/bin/{shell}")),
         "PATH" => Some("/usr/bin:/bin".into()),
         _ => None,
     };
@@ -2718,15 +2715,6 @@ fn after_shell_off_auto_says_a_kept_path_puts_tiles_on_path_and_gives_no_hint() 
         harnesses: vec![Harness::Pi],
         ..crate::shell::Found::default()
     };
-    let plan = || {
-        crate::shell::plan(&places, &env, &bin.join("tiles"), &found).map(crate::shell::Plan::off)
-    };
-    // What tiles shell off leaves of a first setup: path.sh and the lines
-    // that read it.
-    crate::shell::apply(&plan().unwrap().edits).unwrap();
-    let kept = plan().unwrap();
-    assert!(kept.edits.is_empty(), "{kept:?}");
-    assert_eq!(kept.path.as_deref(), Some(bin.as_path()));
     let copies = Copies {
         this: bin.join("tiles"),
         current: "0.2.0".into(),
@@ -2739,7 +2727,8 @@ fn after_shell_off_auto_says_a_kept_path_puts_tiles_on_path_and_gives_no_hint() 
         &copies,
         &[],
     );
-    r.shell = Some(kept);
+    r.shell =
+        crate::shell::plan(places, &env, &bin.join("tiles"), &found).map(crate::shell::Plan::off);
     r.shell_off = true;
     let mut out = Vec::new();
     let ok = run_auto(
@@ -2752,14 +2741,49 @@ fn after_shell_off_auto_says_a_kept_path_puts_tiles_on_path_and_gives_no_hint() 
     .unwrap();
     let text = String::from_utf8(out).unwrap();
     assert!(ok, "{text}");
+    text
+}
+
+#[test]
+fn after_shell_off_auto_says_a_kept_path_puts_tiles_on_path_and_gives_no_hint() {
+    let dirs = dirs("shell-off-kept-path");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let added = format!(
+        "  Tiles on PATH  (added {} to PATH; open a new terminal tab)\n",
+        bin.display()
+    );
+    let text = auto_with_shell_off(&places, &bin, "bash");
+    assert!(text.contains(&added), "{text}");
+    // What tiles shell off leaves of that first setup: path.sh and the
+    // lines that read it. Run again in the same tab, nothing is left to add.
+    assert!(places.path_sh.is_file());
+    let text = auto_with_shell_off(&places, &bin, "bash");
+    assert!(text.contains(&added), "{text}");
+    assert!(!text.contains("not on PATH"), "{text}");
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn after_shell_off_auto_gives_the_path_hint_when_no_tiles_file_puts_tiles_there() {
+    let dirs = dirs("shell-off-changed-zshrc");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let changed = "# Added by tiles setup: changed by hand\n. ~/my-tiles.sh\n";
+    std::fs::write(&places.zshrc, changed).unwrap();
+    let bin = dirs.home.join(".local/bin");
+    let text = auto_with_shell_off(&places, &bin, "zsh");
     assert!(
         text.contains(&format!(
-            "  Tiles on PATH  (added {} to PATH; open a new terminal tab)\n",
+            "  Tiles on PATH  (not on PATH: add {} to PATH, then open a new terminal tab; for example, run: ",
             bin.display()
         )),
         "{text}"
     );
-    assert!(!text.contains("not on PATH"), "{text}");
+    assert!(!text.contains("to PATH; open a new terminal tab"), "{text}");
+    assert_eq!(std::fs::read_to_string(&places.zshrc).unwrap(), changed);
+    assert!(!places.path_sh.exists());
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
 

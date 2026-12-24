@@ -424,7 +424,8 @@ impl Edit {
 pub struct Plan {
     /// The shells it covers, wired now or after [`Plan::edits`].
     pub shells: Vec<Kind>,
-    /// The files that read Tiles' script, or will once the edits run.
+    /// The files that read Tiles' script, or will once the edits run; with
+    /// the shell off ([`Plan::off`]), those that read only its `PATH` file.
     pub files: Vec<PathBuf>,
     /// The changes still to make; none when everything is wired.
     pub edits: Vec<Edit>,
@@ -460,13 +461,13 @@ impl Plan {
     /// The plan for a shell `tiles shell off` turned off (ADR-192): only the
     /// edits that put the folder of `tiles` on `PATH`, which `tiles shell
     /// off` keeps too, so no startup file reads Tiles' script and no
-    /// script of it is written.
+    /// script of it is written. [`Plan::files`] stays: the files whose
+    /// `PATH` lines put [`Plan::path`] on `PATH`, made now or kept.
     #[must_use]
     pub fn off(mut self) -> Self {
         self.edits.retain(|e| match e {
             Edit::Write(_, text) | Edit::Append(_, text) => text.starts_with(PATH_MARK),
         });
-        self.files.clear();
         self.wired.clear();
         self.left.clear();
         self

@@ -1936,12 +1936,6 @@ pub fn run_auto(
     let shell = report.shell.as_ref().filter(|_| !tools);
     let off = report.shell_off && !tools;
     let (failed, (added, _)) = shell_edits(shell, false, true);
-    // With the shell off, the edits only put `tiles` on `PATH`.
-    let added = added.or_else(|| {
-        shell
-            .filter(|_| off && failed.is_none())
-            .and_then(|s| s.path.as_deref())
-    });
     let mut done = Done {
         on_path: report.on_path,
         shell_off: off,
