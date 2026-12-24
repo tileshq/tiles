@@ -1,8 +1,8 @@
 // Contract tests for the Pi extension against a fake Pi API and a fake tiles
 // binary: node --test adapters/pi/index.test.ts
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { register } from "node:module";
+import fs, { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { register, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -118,7 +118,7 @@ register(
     return next(specifier, context);
   }`)}`,
 );
-const { default: tiles, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, line, loadSpec, omniTopics, readCard, runTiles, specFile, standsDown, tooShort, toolResult, unnest, warehouseLookup, warehouseTargets, why } =
+const { default: tiles, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, line, loadSpec, omniTopics, readCard, runTiles, specFile, stack, standsDown, tooShort, toolResult, unnest, warehouseLookup, warehouseTargets, why } =
   await import("./index.ts");
 const { Image, Box, pi, exportCapabilities, visibleWidth, widthIn } = (await import("@earendil-works/pi-tui" as string)) as {
   Image: any;
@@ -850,6 +850,126 @@ test("a redraw after a pending call, and after a second result, holds each row o
   assert.equal(tool.renderShell, "self");
   const call = tool.renderCall(signups, panelTheme, context);
   assert.equal([...call.render(80), ...tool.renderResult(card, {}, panelTheme, context).render(80)].length, 3 + 22);
+});
+
+/** Runs `body` and gives how many times it read a file with readFileSync. */
+function readsIn(body: () => void): number {
+  const real = fs.readFileSync;
+  let reads = 0;
+  fs.readFileSync = ((...args: Parameters<typeof real>) => {
+    reads += 1;
+    return real(...args);
+  }) as typeof real;
+  syncBuiltinESMExports();
+  try {
+    body();
+  } finally {
+    fs.readFileSync = real;
+    syncBuiltinESMExports();
+  }
+  return reads;
+}
+
+/** A tool's row as Pi 1.7.0's tool-execution.js keeps it: each update reads
+ * renderShell, then calls the renderers again, each with the component it
+ * returned last as `lastComponent`; a Pi invalidate() (a resize, new cell
+ * sizes) first invalidates the components on screen. Gives the rows drawn. */
+function piRow(tool: any, args: unknown, result: any) {
+  const state = {};
+  let call: any;
+  let said: any;
+  return (width: number, invalidate = false) => {
+    if (invalidate) [call, said].forEach((c) => c?.invalidate());
+    void tool.renderShell;
+    const context = (lastComponent: unknown) => ({ state, isPartial: false, isError: false, lastComponent });
+    call = tool.renderCall(args, panelTheme, context(call));
+    said = tool.renderResult(result, { expanded: false, isPartial: false }, panelTheme, context(said));
+    return ["", ...call.render(width), ...said.render(width)];
+  };
+}
+
+test("redraws of an unchanged card build one picture and read its file once", () => {
+  const { tool, card } = carded();
+  inWindow(60, () => {
+    const made = pi.made;
+    const want = shell(tool, signups, card);
+    const row = piRow(tool, signups, card);
+    const reads = readsIn(() => {
+      for (let i = 0; i < 10; i += 1) assert.deepEqual(row(80, i % 2 === 1), want, `redraw ${i}`);
+    });
+    assert.deepEqual({ built: pi.made - made - 1, reads }, { built: 1, reads: 1 }, "the row's one picture, past the one it is checked against");
+  });
+});
+
+test("a resize draws the row's one picture again, and a changed file, card or width builds a new one", () => {
+  const { tool, card } = carded();
+  const { path } = cacheWith(png(976, 704));
+  inWindow(60, (resize) => {
+    const row = piRow(tool, signups, card);
+    const counted = (body: () => void) => {
+      const made = pi.made;
+      const reads = readsIn(body);
+      return { built: pi.made - made, reads };
+    };
+    const fresh = (result: any, width = 80) => shell(tool, signups, result, width);
+    let rows: string[] = [];
+    assert.deepEqual(counted(() => (rows = row(80))), { built: 1, reads: 1 });
+    assert.deepEqual(rows, fresh(card));
+    for (const [window, pane] of [[37, 80], [24, 80], [24, 120], [60, 120], [undefined, 64]] as const) {
+      resize(window);
+      assert.deepEqual(counted(() => (rows = row(pane, true))), { built: 0, reads: 0 }, `${String(window)} rows, pane ${pane}`);
+      assert.deepEqual(rows, fresh(card, pane), `${String(window)} rows, pane ${pane}`);
+    }
+    resize(37);
+    // Tiles saves a card as a new file renamed into place (tiles-mcp's
+    // Cache::place), so a card written again is a new file.
+    const replace = (file: Buffer) => {
+      writeFileSync(`${card.details.png}.tmp`, file);
+      renameSync(`${card.details.png}.tmp`, card.details.png);
+    };
+    replace(DASHBOARD);
+    const changed = piRow(tool, signups, card);
+    changed(80);
+    assert.deepEqual(counted(() => (rows = changed(80))), { built: 0, reads: 0 });
+    replace(STACKED);
+    assert.deepEqual(counted(() => (rows = changed(80))), { built: 1, reads: 1 }, "a changed file");
+    assert.deepEqual(rows, fresh(card));
+    const other = { ...card, details: { ...card.details, png: path } };
+    const again = (result: any) => {
+      const state = {};
+      const last = tool.renderResult(card, {}, panelTheme, { state, isPartial: false, isError: false });
+      return counted(() => (rows = tool.renderResult(result, {}, panelTheme, { state, isPartial: false, isError: false, lastComponent: last }).render(80)));
+    };
+    assert.deepEqual(again(other), { built: 1, reads: 1 }, "a new card");
+    assert.deepEqual(again({ ...card, details: { ...card.details, cols: 40 } }), { built: 1, reads: 1 }, "new columns");
+    assert.deepEqual(again({ ...card, details: { ...card.details, title: "U" } }), { built: 1, reads: 1 }, "a new title");
+    assert.deepEqual(again(card), { built: 0, reads: 0 }, "the same card");
+  });
+});
+
+test("a component Pi hands back that is not the card's own is never reused", () => {
+  const { tool, card } = carded();
+  inWindow(60, () => {
+    const context = (lastComponent: unknown) => ({ state: {}, isPartial: false, isError: false, lastComponent });
+    for (const last of [line("t"), stack([]), new Image(readFileSync(card.details.png).toString("base64"), "image/png", {}, { maxWidthCells: 61 }), { render: () => ["x"], invalidate() {} }]) {
+      const made = pi.made;
+      const component = tool.renderResult(card, {}, panelTheme, context(last));
+      assert.notEqual(component, last);
+      assert.equal(pi.made - made, 1);
+    }
+    const ours = tool.renderResult(card, {}, plainTheme, context(undefined));
+    assert.notEqual(tool.renderResult(card, {}, panelTheme, context(ours)), ours, "drawn in another theme");
+    const inPanel = tool.renderResult(card, {}, panelTheme, { ...context(undefined), state: { tilesPanel: new Box(1, 1, (t: string) => t) } });
+    assert.notEqual(tool.renderResult(card, {}, panelTheme, context(inPanel)), inPanel, "drawn inside the panel, now outside it");
+  });
+});
+
+test("a card file gone since the last draw is the result's line, not the old picture", () => {
+  const { tool, card } = carded();
+  const context = (lastComponent: unknown) => ({ state: {}, isPartial: false, isError: false, lastComponent });
+  const last = tool.renderResult(card, {}, panelTheme, context(undefined));
+  rmSync(card.details.png);
+  assert.deepEqual(tool.renderResult(card, {}, panelTheme, context(last)).render(80), ["Tiles drew it."]);
 });
 
 test("a call row that cannot be drawn leaves no panel for a refusal to vanish in", () => {
