@@ -1,0 +1,128 @@
+K1 PR 218 head and main contrast: kill -9 a full-screen stand-in in Ghostty (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM
+
+Heads: main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (not built); PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1
+merge-base 660c86197cdc0163b073abb940f8033ae0c465f4
+head sha256 ce09e7f53c2d06ae6562c2e416f6a28b68d10c7518527d060de53093a7e325ac tiles 0.0.0 wall 37.9 s
+main sha256 e8d6eb0263f809fc21f79cb0f5c45291922f33f2d02296d9eca97b472ed0d0ec tiles 0.0.0 wall 36.1 s
+lib f2e2261840be117be684fb762922d3cb40f576db lib.sh e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+rig killme d12ab4eb... modes f6542228... bar dd4820c4...
+Ghostty 1.4.0; Sparkle checks 0 download 0 launched 1
+Doctor: ghostty kitty-placeholders cell 8x17 scale 1
+
+K1 pre-job prompts_now empty; still K1-start
+Windows asked 120x39; size.txt 99 35; live trace 120 columns; rect 0,30 964x699
+
+K1-head env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b35/ws/K1-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K1-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K1-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K1-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K1-head size.txt:
+99
+35
+
+K1-main env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b35/ws/K1-main/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/main/tiles
+W=/Users/lume/b35/ws/K1-main
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K1-main/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K1-main/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K1-main size.txt:
+99
+35
+
+
+ps: K1 head Ghostty 14459; stand-in 14518 14509 ttys001 Python
+    K1 main Ghostty 14736; stand-in 14791 14787 ttys001 Python
+Clicks: 200 200 focus; mid 482 380 after Ctrl+C
+Wheel head: 482 380 8 5 30000 then 8 -5 30000
+
+K1-head card: Tiles drew "Germany leads revenue by region" as a bar card (id a2adb2, 58x21 cells).
+K1-main card: Tiles drew "Germany leads revenue by region" as a bar card (id e9f830, 58x21 cells).
+
+K1-head status-3.txt:
+137
+
+K1-head modes-3.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+K1-head trace tail:
+tiles session 18ccbfa0b0f8db88 on the kitty-placeholders route, 39 rows by 120 columns
+     94.1 a2adb2 drawn in its block at row 1
+     94.1 a2adb2 sent settled, 24148 bytes
+     95.0 a2adb2 whole: rows 1 to 21 from screen row 1
+    367.4 the harness ended on signal 9
+
+K1-head ended on signal:
+    367.4 the harness ended on signal 9
+
+K1-main status-3.txt:
+(empty)
+K1-main modes-3.txt:
+kitty key flags: 1
+mode 1000: set
+mode 1002: set
+mode 1006: set
+mode 2004: reset
+mode 25: reset
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?1u\x1b[?1000;1$y\x1b[?1002;1$y\x1b[?1006;1$y\x1b[?2004;2$y\x1b[?25;2$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+K1-main trace tail:
+tiles session 18cdd1a72e14a5b0 on the kitty-placeholders route, 39 rows by 120 columns
+     86.5 e9f830 drawn in its block at row 1
+     86.5 e9f830 sent settled, 24148 bytes
+     87.7 e9f830 whole: rows 1 to 21 from screen row 1
+
+K1-main ended on signal:
+none
+
+K1 head step 1: PASS still K1-head-1-card
+K1 head step 2: PASS still K1-head-2-killed; shell screen from before tiles run; no chart; no stand-in text; visible cursor
+K1 head step 3: PASS still K1-head-3-modes; status 137; flags 0; 1000/1002/1006/1049/2026 reset; 25 set; 2004 reset
+K1 head step 4: PASS still K1-head-4-keys; Ctrl+C ended sleep with ^C; click typed nothing; Up brought sleep 30; no [99;5u [<0; or M text
+K1 head step 5: PASS still K1-head-5-scrollback; no chart in scrollback
+trace ended on signal 9
+
+K1 main contrast (what was seen, not a PASS):
+  still K1-main-2-killed: card and stand-in lines stayed; prompt K1-main$ appeared under after the block
+  status-3.txt empty: typed echo $? was mixed with mouse reports (0;25;9M) because mouse modes stayed set after the click
+  modes-3: kitty key flags 1; 1000/1002/1006 set; 2004 reset; 25 reset; 1049 set; 2026 reset
+  still K1-main-4-keys: card still on screen; typed sleep 30 mixed with mouse reports; Ctrl+C did not print a clean [99;5u; leftover mouse text 0;25;9M
+  no ended on signal line
+  main did not show the head clean screen
+
+guard: nothing dropped
+VERDICT head: PASS
+VERDICT main contrast: recorded; card stayed, flags 1, mouse set, no ended on signal
+job wall: K1 start 2026-12-24T03:23:51Z; K1 end 2026-12-24T03:24:30Z

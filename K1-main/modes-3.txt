@@ -1,0 +1,9 @@
+kitty key flags: 1
+mode 1000: set
+mode 1002: set
+mode 1006: set
+mode 2004: reset
+mode 25: reset
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?1u\x1b[?1000;1$y\x1b[?1002;1$y\x1b[?1006;1$y\x1b[?2004;2$y\x1b[?25;2$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?62;22;52c'
