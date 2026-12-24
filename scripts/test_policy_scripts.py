@@ -884,12 +884,6 @@ class ReleaseBinary(unittest.TestCase):
             self.assertEqual(lacks, [f"launched command {name.decode()!r} is missing from the binary"], name)
         self.assertEqual(len(release_binary.missing(b"tiles card <chart.json|->")), 3)
 
-    def test_the_usage_needle_is_the_pane_commands_usage(self):
-        pane = (self.ROOT / "crates/tiles-cli/src/pane/mod.rs").read_text()
-        usage = re.search(r'pub const USAGE: &str = "([^"]*)"', pane)
-        self.assertIsNotNone(usage)
-        self.assertTrue(usage.group(1).startswith(release_binary.LAUNCHED[0].decode()), usage.group(1))
-
     def test_finds_plain_tokens_and_forms(self):
         assets = self.ROOT / "crates/tiles-engine/assets"
         tokens = assets / "plain/tokens.json"

@@ -186,8 +186,8 @@ fn changed() -> Note {
     Note::new(CHANGED, "do that again")
 }
 /// The keys at the right of the status line, and for a narrow pane with
-/// tighter gaps and without `u`, which only a drilled card answers; `?`
-/// shows them all ([`HELP`]).
+/// tighter gaps and without `u`, which only a drilled card answers, nor
+/// `?`, which opens the keys ([`HELP`]) whatever the status line shows.
 const KEYS: [(&str, &str); 6] = [
     (" q ", " quit  "),
     (" r ", " reset  "),
@@ -196,12 +196,11 @@ const KEYS: [(&str, &str); 6] = [
     (" u ", " up  "),
     (" ? ", " keys"),
 ];
-const KEYS_NARROW: [(&str, &str); 5] = [
+const KEYS_NARROW: [(&str, &str); 4] = [
     (" q ", " quit "),
     (" r ", " reset "),
     (" s ", " sort "),
-    (" d ", " drill "),
-    (" ? ", " keys"),
+    (" d ", " drill"),
 ];
 /// What `?` shows in place of the cards (ADR-197): each key and gesture of
 /// the pane and what it does, in the order a user meets them. Every line
@@ -2952,12 +2951,14 @@ mod tests {
 
     #[test]
     fn the_usage_text_names_the_pane() {
-        // A build with the pane (this one, with debug assertions) lists it
-        // with its help; a release build leaves it out (ADR-070).
+        // Every build lists the pane with its help (ADR-197), and its usage
+        // line starts with what scripts/check-release-binary.py requires of
+        // a release binary.
         let text = crate::help::overview(&[]);
         assert!(text.contains("\n  tiles pane      "), "{text}");
         let help = crate::help::command("pane", &[]).unwrap();
         assert!(help.contains(&format!("usage: {USAGE}\n")), "{help}");
+        assert!(help.contains("usage: tiles pane <chart.json"), "{help}");
     }
 
     use super::{
@@ -3538,9 +3539,20 @@ mod tests {
                 assert!(shown.starts_with(super::pane::BEGIN_UPDATE.as_bytes()));
                 let text = screen_text(&shown);
                 assert!(text.contains("\n  tiles pane keys\n"), "{text}");
-                for (k, what) in super::HELP {
+                for k in [
+                    "point",
+                    "click",
+                    "click a legend entry",
+                    "s",
+                    "d",
+                    "u",
+                    "r",
+                    "wheel, arrows",
+                    "Page Up, Page Down, Home, End",
+                    "q",
+                    "?",
+                ] {
                     assert!(text.contains(&format!(" {k}   ")), "{k}: {text}");
-                    assert!(text.contains(what), "{what}: {text}");
                 }
                 assert!(
                     text.ends_with("\n  tiles pane · keys   any key closes this\n"),

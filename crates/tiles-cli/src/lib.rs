@@ -2,8 +2,8 @@
 //! `tiles forms` lists the chart forms and their roles, `tiles omni` reads
 //! Omni topics (ADR-008), `tiles mcp` is the MCP server, `tiles card` draws
 //! one card for an add-on, `tiles pane` shows a call's cards as an
-//! interactive dashboard in a build with debug assertions, which a release
-//! build leaves off until the pane launches (ADR-065, ADR-070), `tiles run` launches a harness with Tiles loaded,
+//! interactive dashboard in every build since it launched (ADR-065,
+//! ADR-197), `tiles run` launches a harness with Tiles loaded,
 //! `tiles install` adds Tiles to a harness for good, `tiles setup` runs
 //! that install for every harness on `PATH` and wires the shell so a harness
 //! typed at a prompt starts through `tiles run`, after one question (`tiles

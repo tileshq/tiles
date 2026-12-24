@@ -54,7 +54,7 @@ To explore a card, ask for it in the pane:
 open that chart in the pane
 ```
 
-In herdr, kitty and Ghostty on macOS the pane opens in a split beside your coding tool. Point at a mark for its values, click one to focus it on every card, and press `?` for the keys. Your coding tool can ask what you picked, by card and column; it gets no value from rows Tiles fetched unless you opt in. In any other terminal the reply gives the command to run in a split of your own, and `tiles pane <card id>` opens any card by the id its reply named.
+In herdr, kitty and Ghostty 1.3 or newer on macOS the pane opens in a split beside your coding tool. Point at a mark for its values, click one to focus it on every card, and press `?` for the keys. Your coding tool can ask what you picked, by card and column; it gets no value from rows Tiles fetched unless you opt in. In any other terminal the reply gives the command to run in a split of your own, and `tiles pane <card id>` opens any card by the id its reply named.
 
 ## Gallery
 
