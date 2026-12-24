@@ -15681,6 +15681,121 @@ fn m26_a_target_draws_a_dashed_rule_at_its_value_with_its_label() {
     );
 }
 
+/// A form that refuses a target names, in its fix, every form that draws
+/// one and no other, so a model told to use another form is told all of
+/// them (ADR-165). Which forms draw one is found by sending each a target.
+#[test]
+fn m26_a_target_refusal_names_every_form_that_takes_one() {
+    let e = engine();
+    let mut takes = Vec::new();
+    let mut fixes = Vec::new();
+    for form in e.forms() {
+        let mut v = fixture(&form.name);
+        v["target"] = 1.into();
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        match e.scene(&intent, &Options::default()) {
+            Ok(_) => takes.push(form.name.clone()),
+            Err(RenderError::Intent(err)) if err.problem.ends_with("draws no target rule") => {
+                fixes.push((form.name.clone(), err.fix));
+            }
+            Err(err) => panic!("{}: {err}", form.name),
+        }
+    }
+    assert!(!fixes.is_empty(), "some form refuses a target");
+    for (form, fix) in fixes {
+        let named = fix
+            .strip_prefix("drop target, or use ")
+            .unwrap_or_else(|| panic!("{form}: {fix}"));
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" or "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        let mut want = takes.clone();
+        want.sort();
+        assert_eq!(named, want, "{form}: {fix}");
+    }
+}
+
+/// A form that refuses a step names, in its fix, every form that draws
+/// lines to step and no other, so a model told to use another form is told
+/// all of them (ADR-165). Which forms take one is found by sending each a
+/// step.
+#[test]
+fn m26_a_step_refusal_names_every_form_that_takes_one() {
+    let e = engine();
+    let mut takes = Vec::new();
+    let mut fixes = Vec::new();
+    for form in e.forms() {
+        let mut v = fixture(&form.name);
+        v["step"] = true.into();
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        match e.scene(&intent, &Options::default()) {
+            Ok(_) => takes.push(form.name.clone()),
+            Err(RenderError::Intent(err)) if err.problem.ends_with("draws no line to step") => {
+                fixes.push((form.name.clone(), err.fix));
+            }
+            Err(err) => panic!("{}: {err}", form.name),
+        }
+    }
+    assert!(!fixes.is_empty(), "some form refuses a step");
+    for (form, fix) in fixes {
+        let named = fix
+            .strip_prefix("drop step, or use ")
+            .unwrap_or_else(|| panic!("{form}: {fix}"));
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" or "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        let mut want = takes.clone();
+        want.sort();
+        assert_eq!(named, want, "{form}: {fix}");
+    }
+}
+
+/// The intent schema a model reads names, for target and for step, every
+/// form that takes one and no other, so a model is not steered off a form
+/// the engine would have drawn (ADR-165). Which forms take one is found by
+/// sending each a target, then a step.
+#[test]
+fn m26_the_schema_names_every_form_that_takes_a_target_or_a_step() {
+    let e = engine();
+    let schema = tiles_intent::schema::intent_schema(&[]);
+    let probes: [(&str, serde_json::Value, &str); 2] = [
+        ("target", 1.into(), "draws no target rule"),
+        ("step", true.into(), "draws no line to step"),
+    ];
+    for (field, value, refusal) in probes {
+        let mut takes = Vec::new();
+        for form in e.forms() {
+            let mut v = fixture(&form.name);
+            v[field] = value.clone();
+            let intent = tiles_intent::parse(&v.to_string()).unwrap();
+            match e.scene(&intent, &Options::default()) {
+                Ok(_) => takes.push(form.name.clone()),
+                Err(RenderError::Intent(err)) if err.problem.ends_with(refusal) => {}
+                Err(err) => panic!("{field} on {}: {err}", form.name),
+            }
+        }
+        takes.sort();
+        let description = schema["properties"][field]["description"].as_str().unwrap();
+        let (named, _) = description
+            .strip_prefix("Optional, for ")
+            .and_then(|d| d.split_once(':'))
+            .unwrap_or_else(|| panic!("{field}: {description}"));
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" and "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        assert_eq!(named, takes, "{field}: {description}");
+    }
+}
+
 /// The target is a value the person typed, so its text keeps the decimals
 /// it was sent with, not the precision of the values on the card: a band
 /// line computed from one row per request, whose percentiles fall between
