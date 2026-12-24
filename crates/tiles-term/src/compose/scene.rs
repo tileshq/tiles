@@ -2248,6 +2248,13 @@ impl Scene {
                 self.give_up(&g.id);
                 return false;
             }
+            // A held block's rows that go right after the person's wheel, as
+            // the view switches from it to the next block's fence, are that
+            // wheel's: the new hold takes the old one's peak. Known narrow
+            // gap: this alone decides by time, so a block that begins in the
+            // very frame another ends with no card known, within FOLLOWS of
+            // a wheel that moved nothing, loses its hold (shown as the agent
+            // has it; nothing tears).
             let held = self.still.as_ref().map_or(0, |s| s.peak);
             let peak = if follows(self.wheel, now) {
                 held.max(g.typed)
