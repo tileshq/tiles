@@ -2,10 +2,10 @@
 # or removes a file coding agents read as instructions, that runs as a hook or
 # that controls CI (CLAUDE.md, AGENTS.md, .claude/, .github/workflows/, ...;
 # the list is STEERING in scripts/steering-files.py). It lists the changed
-# files from the API and runs main's copy of the script; nothing from the pull
-# request is checked out, and the job holds no secret. This workflow file
-# itself comes from the pull request, so an outside pull request could edit or
-# remove it. It is not the required check.
+# files from the API and runs the base branch's copy of the script; nothing
+# from the pull request is checked out, and the job holds no secret. This
+# workflow file itself comes from the pull request, so an outside pull request
+# could edit or remove it. It is not the required check.
 name: Steering files
 
 on:
