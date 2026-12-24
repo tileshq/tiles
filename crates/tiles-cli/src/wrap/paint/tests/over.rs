@@ -277,3 +277,44 @@ fn inside_the_harnesss_own_update_the_readout_goes_in_it() {
     assert!(!out.starts_with(b"\x1b[?2026h") && !out.ends_with(b"\x1b[?2026l"));
     assert!(contains(&out, b"i=5242624,p=1"));
 }
+
+#[test]
+fn a_card_whose_entrance_ends_with_the_harness_silent_stands_once_handed_over() {
+    // The harness types the block whole while the entrance plays over it
+    // placed early, then writes nothing more.
+    let mut p = super::sent_ahead(3);
+    let _ = p.feed(b"\x1b[?1003h\x1b[?1006h");
+    let _ = p.feed(BLOCK);
+    assert_eq!(p.standing(), Vec::new(), "not while the entrance plays");
+    // Only ticks from here: the entrance stops on the settled card and the
+    // early placement goes, and nothing else is written for it.
+    let anim = super::FIRST_IMAGE;
+    assert_eq!(
+        p.tick(Duration::from_millis(100)),
+        [
+            kitty::show_frame(anim, 3),
+            kitty::delete_placement(anim, 2),
+            kitty::delete(anim + 2),
+            kitty::delete(anim),
+        ]
+        .concat()
+    );
+    let s = Standing {
+        row: 0,
+        col: 0,
+        first: 0,
+        rows: 3,
+        cols: 20,
+    };
+    assert_eq!(
+        p.standing(),
+        vec![("a1b2c3".to_string(), s)],
+        "the card answers the pointer without the harness drawing again"
+    );
+    let cursor = p.parser.screen().cursor_position();
+    assert_eq!(
+        p.place_over("a1b2c3", &pieces(), CELL),
+        placed(OVER_IMAGES[0], cursor),
+        "the hover readout goes over it"
+    );
+}

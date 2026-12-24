@@ -4017,6 +4017,11 @@ impl<P: Pictures> Painter<P> {
             .collect();
         for id in over {
             self.unplace_early(out, &id);
+            // Its block on screen now shows the settled card, so it
+            // answers the pointer without waiting for the harness to draw.
+            if self.visible.contains_key(&id) {
+                self.settle(out, &id);
+            }
         }
     }
 
