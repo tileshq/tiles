@@ -205,6 +205,10 @@ struct Fit {
     /// Rows the conversation above the block has moved down: the same over
     /// it, when nothing under it has moved down.
     sink: u16,
+    /// The conversation moved down so, but over a line where the block now
+    /// is that went: it shows where the agent has it, the block's rows
+    /// blank, with no row of it twice.
+    went: bool,
     /// A row from `foot` on stands where it stood: the view ends there. In
     /// a bare stream nothing under the block does, and `foot` is only the
     /// block's own end.
@@ -3118,10 +3122,12 @@ impl Keys {
         // have gone: a space the agent opened and took back as the block's
         // rows came. Rows up to `head` stay, those `sink` under it are new.
         // The snapshot's rows where the block now is show again, so they
-        // must be blank too: a line there that went shows gone.
+        // must be blank too; when a line there went, the conversation is
+        // shown moved down as the agent moved it, and the line gone.
         let mut sunk = Fit::default();
+        let went = (g.from..g.to).any(|y| before.at(y).is_some());
         for sink in 1..=if taken { g.from } else { 0 } {
-            if (g.from - sink..g.to).any(|y| before.at(y).is_some()) {
+            if (g.from - sink..g.from).any(|y| before.at(y).is_some()) {
                 break;
             }
             let stay = |y: u16| self.alike(y, before, Some(y)).0;
@@ -3135,7 +3141,7 @@ impl Keys {
                 }
             }
             if top.0 > sunk.above.max(fit.above) {
-                (sunk.head, sunk.above, sunk.sink) = (top.1, top.0, sink);
+                (sunk.head, sunk.above, sunk.sink, sunk.went) = (top.1, top.0, sink, went);
             }
         }
         // Rows equal at the top are left where they are.
@@ -3194,6 +3200,9 @@ impl Keys {
         // under it has.
         if sunk.sink > 0 && down == 0 {
             (fit.up, fit.head, fit.above, fit.sink) = (0, sunk.head, sunk.above, sunk.sink);
+            if sunk.went {
+                (fit.sink, fit.went) = (0, true);
+            }
         }
         fit
     }
@@ -3243,6 +3252,8 @@ impl Keys {
                 From::Page
             }
         };
+        // Those of a line that went are blank.
+        let free_row = |y: u16| if fit.went { From::Page } else { kept(y) };
         let mut order: Vec<From> = (0..fit.head).map(From::Live).collect();
         order.extend((fit.head..fit.head + up).map(|y| kept(y + shift)));
         // Above the first row that is the snapshot's own, the conversation
@@ -3255,7 +3266,7 @@ impl Keys {
         order.extend((fit.head..first).map(|y| kept(y + fit.up)));
         order.extend((first + fit.sink..until).map(From::Live));
         let at = u16::try_from(order.len()).unwrap_or(u16::MAX);
-        order.extend((at..at.saturating_add(free)).map(kept));
+        order.extend((at..at.saturating_add(free)).map(free_row));
         order.extend((g.to + under..foot).map(From::Live));
         order.extend((foot - down..foot).map(kept));
         order.extend((foot + fit.rise..rows).map(From::Live));

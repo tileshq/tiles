@@ -4422,7 +4422,7 @@ fn a_space_opened_before_a_card_shows_only_once_the_first_row_is_late() {
             for waits in [4, 20] {
                 let name =
                     format!("{when:?} said {said} status {status} opens {opens} waits {waits}");
-                space_before_a_card(&name, when, (said, status, opens), waits, false);
+                space_before_a_card(&name, when, (said, status, opens), waits, false, false);
             }
         }
     }
@@ -4446,7 +4446,23 @@ fn a_space_taken_back_as_the_first_row_comes_moves_nothing_shown() {
             (80, true, 4),
         ] {
             let name = format!("{when:?} said {said} status {status} opens {opens}");
-            space_before_a_card(&name, when, (said, status, opens), 20, true);
+            space_before_a_card(&name, when, (said, status, opens), 20, true, false);
+        }
+    }
+}
+
+/// The same when the line under that space goes as it is taken back, as
+/// `OpenCode`'s working status ends with the first row. Once the
+/// conversation fills the view, that line stood where the block now is:
+/// the held screen moves the conversation over the block as many rows as
+/// `OpenCode` does, so no line of it shows twice, and the line that went
+/// shows gone.
+#[test]
+fn a_space_taken_back_as_the_line_under_it_goes_moves_as_the_agent_does() {
+    for when in [When::Never, When::ByDefault] {
+        for (said, opens) in [(12, 3), (31, 3), (80, 3), (80, 4)] {
+            let name = format!("{when:?} said {said} opens {opens} gone");
+            space_before_a_card(&name, when, (said, true, opens), 20, true, true);
         }
     }
 }
@@ -4457,8 +4473,9 @@ fn space_before_a_card(
     (said, status, opens): (usize, bool, usize),
     waits: u32,
     shrinks: bool,
+    gone: bool,
 ) {
-    let l = Layout {
+    let mut l = Layout {
         said,
         status,
         ..OPENCODE
@@ -4530,18 +4547,30 @@ fn space_before_a_card(
         };
         talk.truncate(open + keep);
         let row = |r: u16| format!("  [tile:{id} {r:02}/{N:02}]");
+        // The line under the space goes with it, for the charts after too:
+        // held, the screen is the agent's as the first row came.
+        let goes = gone && l.status;
+        l.status &= !gone;
+        let mut draw = |talk: &[String]| {
+            tick += 1;
+            screen(l, talk, tick)
+        };
+        let mut held = None;
         for cut in [3, 5, 12] {
             talk.push(row(1)[..cut].into());
             let s = lab.step(&draw(&talk));
             assert!(s.held, "{name} {id} half {cut}");
-            same(&s.text, &last, &format!("{id} half {cut}"));
+            let held =
+                held.get_or_insert_with(|| if goes { blanked(&s.live) } else { last.clone() });
+            same(&s.text, held, &format!("{id} half {cut}"));
             talk.pop();
         }
+        let held = held.expect("held");
         for r in 1..N {
             talk.push(row(r));
             let s = lab.step(&draw(&talk));
             if s.held {
-                same(&s.text, &last, &format!("{id} typed {r}"));
+                same(&s.text, &held, &format!("{id} typed {r}"));
             } else {
                 // Shown ahead, whole.
                 assert_eq!(
@@ -4557,6 +4586,16 @@ fn space_before_a_card(
         lab.step(&draw(&talk));
         lab.now += Duration::from_secs(1);
     }
+}
+
+/// The agent's rows as they are shown, its block's rows blank, a half token
+/// too.
+fn blanked(live: &[String]) -> Vec<String> {
+    let row = |r: &String| {
+        let block = r.trim_start().starts_with('[');
+        if block { String::new() } else { agents(r) }
+    };
+    live.iter().map(row).collect()
 }
 
 /// Rows as keys, 0 blank.
@@ -4597,15 +4636,20 @@ fn a_line_over_a_held_block_that_goes_is_no_space_taken_back() {
 
 /// Nor is a line under the space that goes as the block's first row comes
 /// into its place, as the conversation over a scrolled space comes down:
-/// the line shows gone, not held where the block now is.
+/// the line shows gone, not held where the block now is, and the
+/// conversation as far down as the agent moved it, no row of it twice.
 #[test]
 fn a_line_under_a_space_that_goes_as_the_conversation_sinks_shows_gone() {
     let before = [1, 2, 3, 4, 9, 0, 0, 0, 0, 0, 7, 0, 8];
     let live = [60, 61, 62, 63, 1, 2, 3, 4, 9, 0, 50, 0, 8];
     let (fit, shown) = held(&before, &live, (10, 11), 1);
-    assert_eq!(fit.sink, 0, "{fit:?}");
+    assert_eq!((fit.sink, fit.went), (0, true), "{fit:?}");
     assert!(!shown.contains(&7), "{fit:?} {shown:?}");
-    assert_eq!(shown[9..], [9, 0, 0, 8], "{fit:?} {shown:?}");
+    assert_eq!(
+        shown,
+        [60, 61, 62, 63, 1, 2, 3, 4, 9, 0, 0, 0, 8],
+        "{fit:?} {shown:?}"
+    );
 }
 
 /// Rows under a held block that seem to have risen are no space taken back
