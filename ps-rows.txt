@@ -1,0 +1,4 @@
+PID PPID TTY COMM
+46293     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+after q:
+no ghostty row

@@ -1,0 +1,112 @@
+F2 PR 186: under a focus, a pointer where the focused ribbon crosses the call's named flow reports the named flow
+plain build
+TILES_DESIGN_PACK unset
+--profile pane
+Grok weekly %: not readable on this VM
+
+Heads (git ls-remote):
+  main 235b9d1729c8153155cfc14b605901c016779029 (not built)
+  PR 186 9debfaad93bfbcd7e0f40e1c6bb4fed1720a71a2
+PR head had not moved.
+Built sha 9debfaad93bfbcd7e0f40e1c6bb4fed1720a71a2
+checkout git rev-parse HEAD: 9debfaad93bfbcd7e0f40e1c6bb4fed1720a71a2
+build wall 36.9s exit 0
+binary --version: tiles 0.0.0
+binary sha256: 39863197278e42560176aa9b17955c8979ba780b43470e689779709d2dd88fa6
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256 read from the VM copy: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+f2.json sha256: 66bb76fef2b08863d9cf7ce054ef38ca8da9c0bf76e897763e0972a12337c848
+
+Ghostty 1.4.0, Homebrew Cask. Sparkle defaults read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Window size asked: --window-width=160 --window-height=40, plus --window-save-state=never
+Window size given: 159 cols x 39 rows, window 1280x699 at 0,30
+Gatekeeper Open did not appear.
+
+Doctor lines:
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px
+  scale: 1 device px a CSS px, from TILES_SCALE
+size.txt: cols=159 rows=39
+
+Trace first 5 lines:
+174.189 start terminal=ghostty pixels=yes cell=8x17 scale=1
+174.281 begin update=1 kind=first
+176.371 rss kb=22784
+176.399 cpu ms=20.0
+176.753 draw update=1 kind=first card=0
+
+Trace begin/draw/write by step:
+  first draw: begin update=1 kind=first; draw card=0; draw card=1; write bytes=62742 cards=2
+  step 2 hover crossing: begin update=2 kind=hover; draw card=overlay; write bytes=9730 cards=0
+  step 3 quarter from Email: no hover update; tooltip none
+  step 3 quarter from Paid: no hover update; tooltip none
+  step 4 bar hover: begin update=16 kind=hover; draw card=overlay; write bytes=8055 cards=0
+  step 4 click: begin update=17 kind=click; draw card=0; draw card=1; draw card=overlay; write bytes=72600 cards=2
+  step 5 hover crossing under focus: begin update=19 kind=hover; draw card=overlay; write bytes=9710 cards=0
+  step 6 quarter points under focus: no hover update; tooltip none
+  step 7 click clear: begin update=22 kind=click; draw card=0; draw card=1; draw card=overlay; write bytes=70718 cards=2
+
+prompts_now, F2 pre-job (04:31:02Z): lib dlg empty; frontmost Finder; no dialog. Still F2-start shows the desktop and a plain notification banner.
+prompts_now after open (04:31:04Z): lib dlg empty; frontmost ghostty; Ghostty pid 46293, window 1280x699, title /Users/lume/b37/F2.sh. No dialog.
+prompts_now after q (04:33:27Z): lib dlg empty; frontmost Finder; no Ghostty window.
+System prompts seen:
+  plain notification banner, top right, no buttons: Dock Tile Extension Added, Warp added 1 Dock tile extension. Logged, not clicked. It covers the top of the flow card title and the Ads label on every F2 still.
+  no Gatekeeper dialog, no keychain dialog, no password prompt.
+
+ps rows used (ps -axo pid,ppid,tty,comm):
+  46293 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  after q: no ghostty row
+
+Pointer points (screen points; cell col=x/8, row=(y-50)/17):
+  park 640 12
+  step 2 crossing X 920 235 cell col=115 row=10
+  step 3 email paid quarter from Email 800 260 cell col=100 row=12
+  step 3 email paid quarter from Paid 1024 209 cell col=128 row=9
+  step 4 email paid bar 350 262 cell col=43 row=12
+  click 350 262
+  step 5 crossing X 920 235
+  step 6 800 260 and 1024 209
+  step 7 click 350 262
+
+Cards on F2-off:
+  bar card about x 28-623, y 80-406
+  flow card about x 652-1263, y 80-406
+  accent ribbon ads lapsed from Ads down to Lapsed, text 100 ads lapsed
+  grey ribbon email paid from Email up to Paid
+  crossing centre X 920 235, where the grey ribbon passes under the accent
+
+Tooltips and status lines as read:
+  step 2 tooltip: Ads / to Lapsed / n 100 / path ads lapsed / click to focus Ads
+  step 2 status: tiles pane · f2.json · click a mark to focus it · click a legend entry to hide it
+  step 3 tooltip at 800 260: none
+  step 3 tooltip at 1024 209: none
+  step 4 bar tooltip: email paid / n 100 / click to focus email paid
+  step 4 bar status: tiles pane · f2.json · click a mark to focus it · click a legend entry to hide it
+    (the expected hint click to focus email paid was on the tooltip, not on the status line)
+  step 4 after park, status: tiles pane · f2.json · path = email paid · 2 cards focused
+  step 5 tooltip: Ads / to Lapsed / n 100 / path ads lapsed / click to focus Ads
+  step 5 status: tiles pane · f2.json · path = email paid · 2 cards focused
+  step 6 tooltip at 800 260: none
+  step 6 tooltip at 1024 209: none
+
+Step results:
+  step 1 PASS. Ghostty opened F2.sh. Still F2-off. Accent ribbon present. The two ribbons cross. Not a fixture VOID.
+  step 2 PASS. Still F2-hover-cross. Tooltip names path ads lapsed and n 100.
+  step 3 logged. Still F2-hover-ep at 800 260: no tooltip. Still F2-hover-ep-from-paid at 1024 209: no tooltip. Both points logged.
+  step 4 PASS. Still F2-focus against F2-off.
+    email paid is accent and drawn over ads lapsed at the crossing.
+    ads lapsed is grey, and 100 ads lapsed is still written in the same place.
+    Email, 200 · 50%, Paid, 200 · 50%, Lapsed, 200 · 50% stay in the same place. Ads is under the notification banner in both stills.
+    one new text, 100 email paid, on the focused ribbon.
+    flow card changed pixels vs F2-off: 46365. Changed bbox 676,127 to 1177,342.
+    F2-diff.png pushed, changed pixels white.
+  step 5 PASS. Still F2-hover-cross-focus. Tooltip is the same as step 2: path ads lapsed, n 100. Not email paid, and not none.
+  step 6 logged. Still F2-hover-ep-focus and F2-hover-ep-from-paid-focus. Tooltip none at both points, the same as step 3.
+  step 7 PASS. Still F2-clear. Flow card box against F2-off: 0 px changed.
+  step 8 PASS. Typed q. Ghostty pid 46293 gone. No leftover window.
+
+Job verdict: PASS on the named checks (steps 2, 4, 5, 7). Step 3 and step 6 found no email paid tooltip at either quarter point.
+guard: nothing dropped
+job wall: F2 start 2026-12-24T04:31:02Z; F2 end 2026-12-24T04:33:28Z
+Grok weekly % after F2: not readable on this VM

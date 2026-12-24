@@ -1,0 +1,9 @@
+step2 X 920 235 cell col=115 row=10
+step3 ep 800 260 cell col=100 row=12
+step3 ep quarter from Paid 1024 209 cell col=128 row=9
+step4 email paid bar 350 262 cell col=43 row=12
+step4 click 350 262
+step5 X 920 235
+step6 ep 800 260
+step6 ep quarter from Paid 1024 209
+step7 click 350 262
