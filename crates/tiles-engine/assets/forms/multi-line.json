@@ -1,6 +1,6 @@
 {
   "name": "multi-line",
-  "summary": "Several lines across ordered periods, one per series; the highlighted series takes the accent.",
+  "summary": "Several lines across ordered periods, one per series; the highlighted series takes the accent. Takes a target rule, a step line and a log scale.",
   "layout": "line",
   "width": { "min": 56, "max": 72, "per_point": 1.5 },
   "roles": [

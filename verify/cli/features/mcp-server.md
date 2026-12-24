@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `mcp-initialize` negotiates the protocol version and carries the instruction.
+- `mcp-initialize` negotiates the protocol version and carries the instruction, which says rows already in a CSV, JSON or JSON lines file go as `data.file` with its path and that Tiles runs no command (ADR-170).
 - `mcp-tools` lists `chart` with the generated schema (32 forms in `form.enum`) and read-only annotations; with Omni configured every tool but `theme` has `readOnlyHint: false` and `openWorldHint: true`; `theme` never reaches the network, so its `openWorldHint` is always false.
 - `mcp-chart-block` under `TILES_DRAW=block` returns the placeholder block and the values, with the PNG path unless `TILES_HARNESS` is `opencode` or `codex` (ADR-084).
 - `mcp-width` sizes each card from its form's `width` range and its rows, capped by `TILES_COLS` less 8.

@@ -1,6 +1,6 @@
 {
   "name": "area",
-  "summary": "One filled line from a zero baseline across ordered periods.",
+  "summary": "One filled line from a zero baseline across ordered periods. Takes a target rule and a step line.",
   "layout": "line",
   "width": { "min": 48, "max": 72, "per_point": 2 },
   "roles": [
