@@ -16,9 +16,12 @@
 //! hides its series, `s` sorts the card under the pointer, `d` drills into
 //! the period under it by asking Omni for the next finer timeframe, `u`
 //! goes back up and `r` clears it all; each sends only the cards whose
-//! scene changed. A resize lays everything out again. In a build with debug
-//! assertions a fixture holding `"stress": "table"` draws a grid of text
-//! that the wheel scrolls, to price a table before a table form exists.
+//! scene changed. A dashboard taller than the pane scrolls with the wheel,
+//! the arrows, the page keys, Home and End, the heading with it and the
+//! status line staying put; a resize lays everything out again. In a build
+//! with debug assertions a fixture holding `"stress": "table"` draws a grid
+//! of text that the wheel scrolls, to price a table before a table form
+//! exists.
 //!
 //! Every byte to the terminal comes from `tiles_term::pane` and
 //! `tiles_term::kitty`; input goes through `tiles_term::input`. The screen
@@ -27,9 +30,12 @@
 
 mod board;
 mod screen;
+mod scroll;
 mod state;
 #[cfg(test)]
 mod state_properties;
+#[cfg(test)]
+mod tip_sweep;
 mod trace;
 
 use std::io::Write as _;
@@ -47,6 +53,7 @@ use tiles_term::input::{Event, Key, MouseKind, Parser};
 use tiles_term::{kitty, pane};
 
 use board::Slot;
+use scroll::{Moves, Page};
 use state::{Drilled, State};
 use trace::Trace;
 
@@ -75,6 +82,9 @@ const PAGE_ID: u32 = 6_999_980;
 const Z_PAGE: i32 = -1_073_741_825;
 const Z_CARD: i32 = 1;
 const Z_OVERLAY: i32 = 2;
+/// The placement id every card's picture is placed as, so placing it
+/// again moves it.
+const PLACEMENT: u32 = 1;
 /// The status line's hint before anything is picked, and its short form
 /// for a narrow pane.
 const HINT: &str = "   click a mark to focus it · click a legend entry to hide it";
@@ -155,11 +165,13 @@ fn read_call(input: &str) -> Result<(String, String), String> {
 /// What the pane shows.
 #[allow(clippy::large_enum_variant)] // One value per pane, made once.
 enum Content {
-    /// A chart call's cards, drawn from `state` as `shown`.
+    /// A chart call's cards, drawn from `state` as `shown`, the page
+    /// standing at `page`.
     Dashboard {
         call: Call,
         shown: Vec<Intent>,
         state: State,
+        page: Page,
     },
     /// The text grid, scrolled `offset` rows down its rows.
     Stress {
@@ -184,6 +196,7 @@ fn content(json: &str, painter: &EnginePainter, fetch: &Fetch<'_>) -> Result<Con
         shown: call.intents.clone(),
         call,
         state: State::default(),
+        page: Page::default(),
     })
 }
 
@@ -253,11 +266,19 @@ struct App<'a> {
     size: (u16, u16),
     /// Whether mouse reports are in pixels (mode 1016).
     pixels: bool,
+    /// How a scroll shows a card moved, and each slot's picture's size in
+    /// pixels as sent.
+    moves: Moves,
+    sizes: Vec<(u32, u32)>,
     slots: Vec<Slot>,
     /// Each slot's image id on screen.
     ids: Vec<u32>,
-    /// The overlay on screen: its slot and hover target, and its image id.
-    overlay: Option<((usize, usize), u32)>,
+    /// Each slot whose picture the terminal may have dropped: kitty frees
+    /// every picture with no placement when it frees one (`d=I`), so a
+    /// card out of view then is sent again when it comes back.
+    lost: Vec<bool>,
+    /// The hover overlay on screen.
+    overlay: Option<Overlay>,
     /// The pointer's last place in device pixels, which the keys act at.
     pointer: Option<(u32, u32)>,
     /// The fixture's name, for the status line.
@@ -266,6 +287,34 @@ struct App<'a> {
     note: Option<String>,
     trace: Arc<Trace>,
     update: u64,
+}
+
+/// The hover overlay on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Overlay {
+    /// Its slot and hover target.
+    target: (usize, usize),
+    /// Its ring's image id; the tooltip's is this plus [`TIP_OFFSET`].
+    id: u32,
+    /// The tooltip's top in device pixels from its tile's top, which a
+    /// scroll that keeps the mark under the pointer keeps.
+    tip: i64,
+}
+
+/// Where an overlay's tooltip may go, in device pixels from its tile's
+/// top.
+#[derive(Debug, Clone, Copy)]
+enum TipAt {
+    /// Where the engine puts it, else on a spot where it shows whole, else
+    /// held to the view's edge: for a hover or a click.
+    Any,
+    /// Where it shows whole, else nowhere: after a scroll brings a new
+    /// mark under the pointer.
+    Whole,
+    /// Here, where it was, when it shows whole there, else nowhere: after
+    /// a scroll that keeps the mark under the pointer, so it moves exactly
+    /// with the page.
+    Kept(i64),
 }
 
 /// One update's bytes, and what the trace says about it.
@@ -354,7 +403,13 @@ impl App<'_> {
         self.ids = (0..self.slots.len())
             .map(|i| FIRST_ID + 2 * u32::try_from(i).unwrap_or(0))
             .collect();
+        self.sizes = vec![(0, 0); self.slots.len()];
+        self.lost = vec![false; self.slots.len()];
         self.overlay = None;
+        let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
+        if let Content::Dashboard { page, .. } = &mut self.content {
+            page.clamp(rows, view);
+        }
         if let Some(scene) = self.heading_scene() {
             self.slots[0].scene = scene;
         }
@@ -432,37 +487,100 @@ impl App<'_> {
             .map_err(|e| e.to_string())
     }
 
-    /// The bytes that place slot `i` as image `id`, cut to its own rows and
-    /// to the rows above the status line; empty when none of it shows.
-    fn card_bytes(&self, i: usize, id: u32) -> Result<Vec<u8>, String> {
+    /// How far down its page the dashboard stands; a stress grid stands
+    /// at its top.
+    fn page(&self) -> Page {
+        match &self.content {
+            Content::Dashboard { page, .. } => *page,
+            Content::Stress { .. } => Page::default(),
+        }
+    }
+
+    /// The rows of slot `i` in view above the status line.
+    fn shown(&self, i: usize) -> Option<scroll::Shown> {
         let slot = &self.slots[i];
-        let room = self.card_rows().saturating_sub(slot.at.1).min(slot.cells.1);
-        if room == 0 || slot.at.0 >= self.size.1 {
+        if slot.at.0 >= self.size.1 {
+            return None;
+        }
+        scroll::shown(
+            slot.at.1,
+            slot.cells.1,
+            self.page().offset,
+            self.card_rows(),
+        )
+    }
+
+    /// The bytes that send slot `i` as image `id` and show its rows in
+    /// view: a dashboard card's whole picture, placed in part, where a
+    /// scroll places it again ([`Moves::Place`]), else a picture of those rows alone, or
+    /// nothing when none of it shows.
+    fn card_bytes(&mut self, i: usize, id: u32) -> Result<Vec<u8>, String> {
+        let place = self.moves == Moves::Place && matches!(self.content, Content::Dashboard { .. });
+        let off_right = self.slots[i].at.0 >= self.size.1;
+        if off_right || (self.shown(i).is_none() && !place) {
             return Ok(Vec::new());
         }
         let frame = self
             .engine()
-            .frame_at(&slot.scene, self.look.scale, Moment::FINAL)
+            .frame_at(&self.slots[i].scene, self.look.scale, Moment::FINAL)
             .map_err(|e| e.to_string())?;
         let width = u32::try_from(frame.width).unwrap_or(0);
         let height = u32::try_from(frame.height).unwrap_or(0);
         let rgba = tiles_term::image::Rgba::new(width, height, frame.rgba)
-            .ok_or("the engine drew a frame of the wrong size")?
-            .rows(0, u32::from(room) * u32::from(self.cell.1));
-        let mut out = pane::move_to(slot.at.1, slot.at.0).into_bytes();
+            .ok_or("the engine drew a frame of the wrong size")?;
+        self.sizes[i] = (width, height);
+        if place {
+            let mut out = kitty::transmit_rgba_zlib(id, width, height, &zlib(&rgba.data));
+            self.lost[i] = false;
+            out.extend(self.place_bytes(i, id));
+            return Ok(out);
+        }
+        let Some((row, crop)) = self.rect(i) else {
+            return Ok(Vec::new());
+        };
+        let rgba = rgba.rows(crop.y, crop.h);
+        let mut out = pane::move_to(row, self.slots[i].at.0).into_bytes();
         out.extend(kitty::show_rgba_zlib(
             id,
             rgba.width,
             rgba.height,
             &zlib(&rgba.data),
             kitty::Placement {
-                placement: 1,
+                placement: PLACEMENT,
                 x_px: 0,
                 y_px: 0,
                 z: Z_CARD,
             },
         ));
         Ok(out)
+    }
+
+    /// The view row and the part of slot `i`'s picture, as last drawn,
+    /// that show its rows in view.
+    fn rect(&self, i: usize) -> Option<(u16, kitty::Crop)> {
+        let shown = self.shown(i)?;
+        Some((shown.row, scroll::rect(shown, self.sizes[i], self.cell.1)?))
+    }
+
+    /// The bytes that place the rows in view of slot `i`'s picture, sent
+    /// whole as image `id`, with a source rectangle: no pixels; empty when
+    /// none of it shows.
+    fn place_bytes(&self, i: usize, id: u32) -> Vec<u8> {
+        let Some((row, crop)) = self.rect(i) else {
+            return Vec::new();
+        };
+        let mut out = pane::move_to(row, self.slots[i].at.0).into_bytes();
+        out.extend(kitty::place_rect(
+            id,
+            kitty::Placement {
+                placement: PLACEMENT,
+                x_px: 0,
+                y_px: 0,
+                z: Z_CARD,
+            },
+            crop,
+        ));
+        out
     }
 
     /// The status line (ADR-070): the pane and what it shows, what the
@@ -476,11 +594,12 @@ impl App<'_> {
         let mut texts: Vec<(String, [u8; 3])> = vec![(format!(" · {}", self.name), muted)];
         match &self.content {
             Content::Dashboard { state, shown, .. } if !state.is_empty() => {
+                // The value itself shows only as pixels, in the heading's
+                // chip: no label from a card's rows is terminal text.
                 if let Some(s) = &state.focus {
-                    texts.push((format!("   {} = {}", s.column, s.value), picked));
                     let n = board::focused(shown, &s.value);
                     let cards = if n == 1 { "card" } else { "cards" };
-                    texts.push((format!("  {n} {cards} focused"), muted));
+                    texts.push((format!("   1 value focused, {n} {cards}"), picked));
                 }
                 let levels: usize = state.drills.values().map(Vec::len).sum();
                 if levels > 0 {
@@ -568,99 +687,160 @@ impl App<'_> {
         self.update
     }
 
+    /// Ends an update with the cursor at the start of the last row, where
+    /// a window that shrinks next finds it: Ghostty 1.4.0 showed nothing
+    /// after a shrink with the cursor higher up.
+    fn end_update(&self, bytes: &mut Vec<u8>) {
+        bytes.extend(pane::move_to(self.size.0.saturating_sub(1), 0).as_bytes());
+        bytes.extend(pane::END_UPDATE.as_bytes());
+    }
+
     /// Every card from nothing: the first frame and after a resize.
-    fn draw_all(&self, kind: &str) -> Result<Update, String> {
-        let update = self.update;
+    fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(pane::CLEAR.as_bytes());
         bytes.extend(self.page_bytes());
+        let mut cards = 0;
         for i in 0..self.slots.len() {
-            bytes.extend(self.card_bytes(i, self.ids[i])?);
-            self.trace
-                .line("draw", format_args!("update={update} kind={kind} card={i}"));
+            cards += usize::from(self.draw_card(i, self.ids[i], kind, &mut bytes)?);
         }
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
-        Ok(Update {
-            bytes,
-            cards: self.slots.len(),
-        })
+        self.end_update(&mut bytes);
+        Ok(Update { bytes, cards })
+    }
+
+    /// Adds slot `i`'s [`App::card_bytes`] as image `id` to `bytes`, and
+    /// traces it as drawn when there are any. Returns whether there were.
+    fn draw_card(
+        &mut self,
+        i: usize,
+        id: u32,
+        kind: &str,
+        bytes: &mut Vec<u8>,
+    ) -> Result<bool, String> {
+        let card = self.card_bytes(i, id)?;
+        if card.is_empty() {
+            return Ok(false);
+        }
+        bytes.extend(card);
+        self.trace.line(
+            "draw",
+            format_args!("update={} kind={kind} card={i}", self.update),
+        );
+        Ok(true)
     }
 
     /// Slot `i` drawn again as its other image id, the old one deleted once
-    /// the new one is placed.
-    fn replace(&mut self, i: usize, kind: &str, bytes: &mut Vec<u8>) -> Result<(), String> {
+    /// the new one is placed. With [`Moves::Place`] one with no row in view
+    /// is not sent: it is left lost, for a scroll to send. Returns whether
+    /// its picture was sent.
+    fn replace(&mut self, i: usize, kind: &str, bytes: &mut Vec<u8>) -> Result<bool, String> {
         let old = self.ids[i];
         let new = if old % 2 == FIRST_ID % 2 {
             old + 1
         } else {
             old - 1
         };
-        bytes.extend(self.card_bytes(i, new)?);
-        bytes.extend(kitty::delete(old));
+        let sent = if self.moves == Moves::Place && self.shown(i).is_none() {
+            self.lost[i] = true;
+            false
+        } else {
+            self.draw_card(i, new, kind, bytes)?
+        };
+        bytes.extend(self.delete(old));
         self.ids[i] = new;
-        self.trace.line(
-            "draw",
-            format_args!("update={} kind={kind} card={i}", self.update),
-        );
-        Ok(())
+        Ok(sent)
     }
 
     /// The slot and the hover target under device pixel `x`, `y`, read from
     /// the hit maps of the scenes on screen.
     fn target(&self, x: u32, y: u32) -> Option<(usize, usize)> {
-        board::slot_at(&self.slots, self.cell, x, y)
-            .and_then(|(s, (dx, dy))| board::hit_index(&self.slots[s].hits, dx, dy).map(|h| (s, h)))
+        scroll::hit(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
+    }
+
+    /// The slot under device pixel `x`, `y` on the page as it stands, and
+    /// the pixel inside it.
+    fn slot_at(&self, x: u32, y: u32) -> Option<(usize, (i32, i32))> {
+        scroll::slot_at(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
     }
 
     /// Places the overlay for `target` as the other overlay id, or none,
-    /// and deletes the old one once the new one is placed.
+    /// and deletes the old one once the new one is placed. After a scroll
+    /// (`scrolled`), its tooltip stays where it was on the tile while the
+    /// same mark is under the pointer, and a new mark's goes only where it
+    /// shows whole; else the hover goes: a tooltip held to the view's edge
+    /// or moved to another spot would not move with its mark.
     fn set_overlay(
         &mut self,
         target: Option<(usize, usize)>,
         kind: &str,
+        scrolled: bool,
         bytes: &mut Vec<u8>,
     ) -> Result<(), String> {
-        let old = self.overlay.take().map(|(_, id)| id);
+        let old = self.overlay.take();
         if let Some((s, h)) = target {
-            let id = if old == Some(OVERLAY_IDS[0]) {
+            let id = if old.map(|o| o.id) == Some(OVERLAY_IDS[0]) {
                 OVERLAY_IDS[1]
             } else {
                 OVERLAY_IDS[0]
             };
-            if let Some(placed) = self.overlay_bytes(s, h, id, kind)? {
+            let at = match old {
+                Some(o) if scrolled && o.target == (s, h) => TipAt::Kept(o.tip),
+                _ if scrolled => TipAt::Whole,
+                _ => TipAt::Any,
+            };
+            if let Some((placed, tip)) = self.overlay_bytes(s, h, id, kind, at)? {
                 bytes.extend(placed);
-                self.overlay = Some(((s, h), id));
+                self.overlay = Some(Overlay {
+                    target: (s, h),
+                    id,
+                    tip,
+                });
             }
         }
         if let Some(old) = old {
-            bytes.extend(kitty::delete(old));
-            bytes.extend(kitty::delete(old + TIP_OFFSET));
+            bytes.extend(self.delete(old.id));
+            bytes.extend(self.delete(old.id + TIP_OFFSET));
         }
         Ok(())
+    }
+
+    /// The bytes that free image `id`, each slot with no rows placed then
+    /// marked lost: kitty frees those pictures with it.
+    fn delete(&mut self, id: u32) -> Vec<u8> {
+        for i in 0..self.slots.len() {
+            if self.rect(i).is_none() {
+                self.lost[i] = true;
+            }
+        }
+        kitty::delete(id)
     }
 
     /// The pointer at device pixel `x`, `y`: the overlay for the mark under
     /// it, or none; `None` when that is what the screen already shows.
     fn hover(&mut self, x: u32, y: u32) -> Result<Option<Update>, String> {
         let target = self.target(x, y);
-        if target == self.overlay.map(|(t, _)| t) {
+        if target == self.overlay.map(|o| o.target) {
             return Ok(None);
         }
         self.begin("hover");
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
-        self.set_overlay(target, "hover", &mut bytes)?;
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.set_overlay(target, "hover", false, &mut bytes)?;
+        self.end_update(&mut bytes);
         Ok(Some(Update { bytes, cards: 0 }))
     }
 
+    /// The bytes that place the overlay for mark `h` of slot `s` as image
+    /// `id`, its tooltip where `at` allows, and the tooltip's top from the
+    /// tile's; `None` when nothing of it is placed.
     fn overlay_bytes(
         &self,
         s: usize,
         h: usize,
         id: u32,
         kind: &str,
-    ) -> Result<Option<Vec<u8>>, String> {
+        at: TipAt,
+    ) -> Result<Option<(Vec<u8>, i64)>, String> {
         let slot = &self.slots[s];
         let scale = self.look.scale;
         let (hint, focused) = self.hint(slot, &slot.hits[h]);
@@ -675,8 +855,41 @@ impl App<'_> {
             focused,
         };
         let overlay = self.engine().hover(&slot.scene, &slot.hits[h], scale, cue);
-        let ring = self.piece_bytes(slot, &overlay.ring, id)?;
-        let tip = self.piece_bytes(slot, &overlay.tip, id + TIP_OFFSET)?;
+        let tile = i64::from(slot.at.1) - i64::from(self.page().offset);
+        let Some(band) = scroll::band(tile, slot.cells.1, self.card_rows(), self.cell.1) else {
+            return Ok(None);
+        };
+        let (ring, tip) = (
+            self.piece_rgba(&overlay.ring)?,
+            self.piece_rgba(&overlay.tip)?,
+        );
+        let ring_top = i64::from(overlay.ring.top);
+        // The engine places the tooltip in the whole tile: in a tile the
+        // view cuts, it goes where it shows whole, a quarter cell clear of
+        // the ring.
+        let (tip_at, tip_ring, gap) = (
+            i64::from(overlay.tip.top),
+            (ring_top, ring_top + i64::from(ring.height)),
+            i64::from(self.cell.1 / 4),
+        );
+        let height = i64::from(tip.height);
+        let tip_top = match at {
+            TipAt::Kept(top) if scroll::shows_whole(top, height, band) => top,
+            TipAt::Kept(_) => return Ok(None),
+            TipAt::Whole => match scroll::tip_spot(tip_at, height, tip_ring, band, gap) {
+                Some(top) => top,
+                None => return Ok(None),
+            },
+            TipAt::Any => scroll::tip_top(tip_at, height, tip_ring, band, gap),
+        };
+        let ring = self.piece_bytes(slot, (overlay.ring.left, ring_top), &ring, band, id);
+        let tip = self.piece_bytes(
+            slot,
+            (overlay.tip.left, tip_top),
+            &tip,
+            band,
+            id + TIP_OFFSET,
+        );
         self.trace.line(
             "draw",
             format_args!("update={} kind={kind} card=overlay", self.update),
@@ -685,45 +898,68 @@ impl App<'_> {
             return Ok(None);
         };
         out.extend(tip.unwrap_or_default());
-        Ok(Some(out))
+        Ok(Some((out, tip_top)))
     }
 
-    /// One picture of an overlay placed over `slot` as image `id`, or
-    /// `None` when it starts on the status line or off the screen.
-    fn piece_bytes(
+    /// An overlay piece's picture.
+    fn piece_rgba(
         &self,
-        slot: &Slot,
         piece: &tiles_engine::pane::Piece,
-        id: u32,
-    ) -> Result<Option<Vec<u8>>, String> {
+    ) -> Result<tiles_term::image::Rgba, String> {
         let frame = self
             .engine()
             .frame_at(&piece.scene, self.look.scale, Moment::FINAL)
             .map_err(|e| e.to_string())?;
+        tiles_term::image::Rgba::new(
+            u32::try_from(frame.width).unwrap_or(0),
+            u32::try_from(frame.height).unwrap_or(0),
+            frame.rgba,
+        )
+        .ok_or_else(|| "the engine drew a frame of the wrong size".to_string())
+    }
+
+    /// The picture `rgba` of an overlay piece placed over `slot` as image
+    /// `id`, its top left at `left`, `top` device pixels from the tile's,
+    /// cut to the tile's `band` in view, as the card is; `None` when none
+    /// of it is in view.
+    fn piece_bytes(
+        &self,
+        slot: &Slot,
+        (left, top): (i32, i64),
+        rgba: &tiles_term::image::Rgba,
+        band: (i64, i64),
+        id: u32,
+    ) -> Option<Vec<u8>> {
+        let (from, to) = (top.max(band.0), (top + i64::from(rgba.height)).min(band.1));
+        if from >= to {
+            return None;
+        }
+        let rgba = rgba.rows(
+            u32::try_from(from - top).ok()?,
+            u32::try_from(to - from).ok()?,
+        );
         let (cw, ch) = (i64::from(self.cell.0), i64::from(self.cell.1));
-        let x = i64::from(slot.at.0) * cw + i64::from(piece.left);
-        let y = i64::from(slot.at.1) * ch + i64::from(piece.top);
+        let x = i64::from(slot.at.0) * cw + i64::from(left);
+        let tile = i64::from(slot.at.1) - i64::from(self.page().offset);
+        let y = tile * ch + from;
         let (col, row) = (x.div_euclid(cw), y.div_euclid(ch));
         let (Ok(col), Ok(row)) = (u16::try_from(col), u16::try_from(row)) else {
-            return Ok(None);
+            return None;
         };
-        if row >= self.card_rows() {
-            return Ok(None);
-        }
         let mut out = pane::move_to(row, col).into_bytes();
         out.extend(kitty::show_rgba_zlib(
             id,
-            u32::try_from(frame.width).unwrap_or(0),
-            u32::try_from(frame.height).unwrap_or(0),
-            &zlib(&frame.rgba),
+            rgba.width,
+            rgba.height,
+            &zlib(&rgba.data),
             kitty::Placement {
-                placement: 1,
+                placement: PLACEMENT,
                 x_px: u16::try_from(x.rem_euclid(cw)).unwrap_or(0),
                 y_px: u16::try_from(y.rem_euclid(ch)).unwrap_or(0),
                 z: Z_OVERLAY,
             },
         ));
-        Ok(Some(out))
+        Some(out)
     }
 
     /// What a click on `hit` in `slot` would do, for the tooltip's foot:
@@ -746,12 +982,12 @@ impl App<'_> {
 
     /// The card under device pixel `x`, `y`, as its intent's index.
     fn card_at(&self, x: u32, y: u32) -> Option<usize> {
-        board::slot_at(&self.slots, self.cell, x, y).and_then(|(s, _)| self.slots[s].intent)
+        self.slot_at(x, y).and_then(|(s, _)| self.slots[s].intent)
     }
 
     /// The card and the row of the mark under device pixel `x`, `y`.
     fn mark_at(&self, x: u32, y: u32) -> Option<(usize, usize)> {
-        board::slot_at(&self.slots, self.cell, x, y).and_then(|(s, (dx, dy))| {
+        self.slot_at(x, y).and_then(|(s, (dx, dy))| {
             let slot = &self.slots[s];
             let hit = board::hit_index(&slot.hits, dx, dy)?;
             Some((slot.intent?, slot.hits[hit].row?))
@@ -764,7 +1000,7 @@ impl App<'_> {
         let Content::Dashboard { call, state, .. } = &self.content else {
             return None;
         };
-        let (s, (dx, dy)) = board::slot_at(&self.slots, self.cell, x, y)?;
+        let (s, (dx, dy)) = self.slot_at(x, y)?;
         let slot = &self.slots[s];
         let entry = board::legend_index(&slot.legend, dx, dy)?;
         let card = slot.intent?;
@@ -847,17 +1083,13 @@ impl App<'_> {
             Ok(p) => p,
             Err(e) => return Ok(Some(self.say("drill", e))),
         };
-        let label = within.last().map(|w| w.1.clone()).unwrap_or_default();
-        let wait = self.say("drill", format!("{title}: asking Omni for {label}…"));
+        let (wait, note) = drill_words(&title, &request);
+        let wait = self.say("drill", wait);
         self.send("drill", &wait)?;
         let intent = match drilled(self.fetch, &self.painter, &request, &within) {
             Ok(i) => i,
             Err(e) => return Ok(Some(self.say("drill", e))),
         };
-        let frame = request.fields.get("x").map_or("", |x| {
-            x.rsplit('[').next().unwrap_or("").trim_end_matches(']')
-        });
-        let note = format!("{title}: {label} by {frame}");
         next.drills.entry(card).or_default().push(Drilled {
             request,
             within: within.pop().unwrap_or_default(),
@@ -925,7 +1157,7 @@ impl App<'_> {
         self.note = Some(note);
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         Update { bytes, cards: 0 }
     }
 
@@ -963,13 +1195,12 @@ impl App<'_> {
         }
         if let Some(scene) = self.heading_scene().filter(|h| *h != self.slots[0].scene) {
             self.slots[0].scene = scene;
-            self.replace(0, kind, &mut bytes)?;
-            cards += 1;
+            cards += usize::from(self.replace(0, kind, &mut bytes)?);
         }
         let target = self.pointer.and_then(|(x, y)| self.target(x, y));
-        self.set_overlay(target, kind, &mut bytes)?;
+        self.set_overlay(target, kind, false, &mut bytes)?;
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         Ok(Update { bytes, cards })
     }
 
@@ -1048,20 +1279,21 @@ impl App<'_> {
                 titles.join(", ")
             )
         });
-        let cards = changed.len();
+        let mut cards = 0;
         for (i, scene) in changed {
             self.slots[i].hits = tiles_engine::hit::hit_map(&scene, look.scale);
             self.slots[i].legend = self.painter.engine().legend(&scene, look.scale);
             self.slots[i].scene = scene;
-            self.replace(i, "click", bytes)?;
+            cards += usize::from(self.replace(i, "click", bytes)?);
         }
         Ok((intents, cards, refused))
     }
 
-    /// The stress grid moved `by` rows.
+    /// The stress grid, or a dashboard ([`App::scroll_page`]), moved `by`
+    /// rows.
     fn scroll(&mut self, by: isize) -> Result<Option<Update>, String> {
         let Content::Stress { rows, offset, .. } = &mut self.content else {
-            return Ok(None);
+            return self.scroll_page(by);
         };
         let n = rows.len();
         *offset = (*offset + n).saturating_add_signed(by % isize::try_from(n).unwrap_or(1)) % n;
@@ -1069,14 +1301,78 @@ impl App<'_> {
         let scene = self.stress_scene()?;
         self.slots[0].scene = scene;
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
-        self.replace(0, "scroll", &mut bytes)?;
+        let cards = usize::from(self.replace(0, "scroll", &mut bytes)?);
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
-        Ok(Some(Update { bytes, cards: 1 }))
+        self.end_update(&mut bytes);
+        Ok(Some(Update { bytes, cards }))
+    }
+
+    /// The dashboard moved `by` rows down its page, stopping at both ends:
+    /// each card whose rows in view changed shown again where it now
+    /// stands, and the overlay moved with the page while the same mark is
+    /// under the pointer, put on a new mark there, or taken away where its
+    /// tooltip could not move with it; `None` when the page did not move.
+    fn scroll_page(&mut self, by: isize) -> Result<Option<Update>, String> {
+        let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
+        let was: Vec<_> = (0..self.slots.len()).map(|i| self.shown(i)).collect();
+        let Content::Dashboard { page, .. } = &mut self.content else {
+            return Ok(None);
+        };
+        if !page.by(by, rows, view) {
+            return Ok(None);
+        }
+        self.begin("scroll");
+        let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
+        let mut cards = 0;
+        for (i, was) in was.into_iter().enumerate() {
+            let now = self.shown(i);
+            if now == was {
+                continue;
+            }
+            match (self.moves, now) {
+                (Moves::Place, Some(_)) if self.lost[i] => {
+                    cards += usize::from(self.draw_card(i, self.ids[i], "scroll", &mut bytes)?);
+                }
+                (Moves::Place, Some(_)) => bytes.extend(self.place_bytes(i, self.ids[i])),
+                (Moves::Place, None) => {
+                    bytes.extend(kitty::delete_placement(self.ids[i], PLACEMENT));
+                }
+                (Moves::Recut, Some(_)) => {
+                    cards += usize::from(self.replace(i, "scroll", &mut bytes)?);
+                }
+                (Moves::Recut, None) => bytes.extend(kitty::delete(self.ids[i])),
+            }
+        }
+        let target = self.pointer.and_then(|(x, y)| self.target(x, y));
+        self.set_overlay(target, "scroll", true, &mut bytes)?;
+        self.end_update(&mut bytes);
+        Ok(Some(Update { bytes, cards }))
+    }
+
+    /// The rows `event` scrolls what the pane shows: a stress grid a row
+    /// an arrow or a wheel step and 40 a page key, a dashboard as
+    /// [`scroll::rows_of`] has it.
+    fn step(&self, event: &Event) -> Option<isize> {
+        if let Content::Dashboard { .. } = self.content {
+            return scroll::rows_of(event, self.card_rows());
+        }
+        match *event {
+            Event::Mouse(m) if m.kind == MouseKind::ScrollDown => Some(1),
+            Event::Mouse(m) if m.kind == MouseKind::ScrollUp => Some(-1),
+            Event::Key(Key::Down) => Some(1),
+            Event::Key(Key::Up) => Some(-1),
+            Event::Key(Key::PageDown) => Some(40),
+            Event::Key(Key::PageUp) => Some(-40),
+            _ => None,
+        }
     }
 
     /// Writes an update and traces its end.
     fn send(&self, kind: &str, update: &Update) -> Result<(), String> {
+        self.trace.line(
+            "writing",
+            format_args!("update={} kind={kind}", self.update),
+        );
         let mut out = std::io::stdout().lock();
         out.write_all(&update.bytes)
             .and_then(|()| out.flush())
@@ -1090,6 +1386,9 @@ impl App<'_> {
                 update.cards
             ),
         );
+        if kind == "resize" {
+            self.trace.raw(self.update, &update.bytes);
+        }
         Ok(())
     }
 
@@ -1114,24 +1413,20 @@ impl App<'_> {
         let mut moved = None;
         let mut scrolled = 0isize;
         for event in events {
-            let step = match *event {
-                Event::Mouse(m) => match m.kind {
-                    MouseKind::Move => {
-                        moved = Some((m.x, m.y));
-                        self.pointer = Some(self.pixel(m.x, m.y));
-                        continue;
-                    }
-                    MouseKind::ScrollDown => 1,
-                    MouseKind::ScrollUp => -1,
-                    _ => 0,
-                },
-                Event::Key(Key::Down) => 1,
-                Event::Key(Key::Up) => -1,
-                Event::Key(Key::PageDown) => 40,
-                Event::Key(Key::PageUp) => -40,
-                _ => 0,
-            };
-            if step != 0 {
+            if let Event::Mouse(m) = *event {
+                // A wheel step reports where the pointer is, too.
+                if matches!(
+                    m.kind,
+                    MouseKind::Move | MouseKind::ScrollUp | MouseKind::ScrollDown
+                ) {
+                    self.pointer = Some(self.pixel(m.x, m.y));
+                }
+                if m.kind == MouseKind::Move {
+                    moved = Some((m.x, m.y));
+                    continue;
+                }
+            }
+            if let Some(step) = self.step(event) {
                 scrolled = scrolled.saturating_add(step);
                 continue;
             }
@@ -1146,6 +1441,8 @@ impl App<'_> {
                 Event::Key(Key::Char('d')) => self.drill()?.map(|u| ("drill", u)),
                 Event::Key(Key::Char('u')) => self.undrill()?.map(|u| ("drill", u)),
                 Event::Key(Key::Char('r')) => self.reset()?.map(|u| ("reset", u)),
+                Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
+                Event::Key(Key::End) => self.scroll_page(isize::MAX)?.map(|u| ("scroll", u)),
                 Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput) => return Ok(false),
                 Event::CellSize { width, height } => {
                     let cell = cell_of(self.terminal, Some((width, height)), self.look.scale)
@@ -1209,8 +1506,7 @@ fn drilled(
         .map(|i| state::inside(&i, within))
         .map_err(|e| e.to_string())?;
     if intent.table.rows.is_empty() {
-        let label = within.last().map_or("", |w| w.1.as_str());
-        return Err(format!("Omni has no rows inside {label}"));
+        return Err("Omni has no rows inside that period".into());
     }
     intent.notes.extend(fetched.notes);
     painter.mend(&mut intent);
@@ -1239,6 +1535,20 @@ fn redrill(
             intent.title
         ))
     }
+}
+
+/// What the status line says while a drill of the card titled `title`
+/// asks for `request`'s rows, and once it draws them: the timeframe, never
+/// the period, a label from the card's rows, which its subtitle shows as
+/// pixels.
+fn drill_words(title: &str, request: &tiles_intent::Request) -> (String, String) {
+    let frame = request.fields.get("x").map_or("", |x| {
+        x.rsplit('[').next().unwrap_or("").trim_end_matches(']')
+    });
+    (
+        format!("{title}: asking Omni for the period by {frame}…"),
+        format!("{title}: the period by {frame}"),
+    )
 }
 
 /// A planned drill: the request, the periods, the card's title.
@@ -1314,7 +1624,10 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
     let fetch = |query: Query<'_>, at: Instant| fetcher.fetch(query, at);
     let content = content(&json, &painter, &fetch)?;
     let note = read_note(&content, &painter);
-    let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?);
+    let raw = std::env::var_os("TILES_TRACE_RAW")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from);
+    let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?.raw_to(raw));
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
     let probed = screen.probe(PROBE_WAIT);
@@ -1349,8 +1662,11 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
         cell,
         size,
         pixels: probed.pixels,
+        moves: Moves::of(terminal),
+        sizes: Vec::new(),
         slots: Vec::new(),
         ids: Vec::new(),
+        lost: Vec::new(),
         overlay: None,
         pointer: None,
         name,
@@ -1381,22 +1697,21 @@ fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Re
         if ready.quit {
             break;
         }
+        // Drawn again even at the same size: a terminal may have dropped
+        // the pictures drawn while it resized.
         if ready.resize {
+            app.size = screen::size();
+            app.trace
+                .line("winch", format_args!("size={}x{}", app.size.0, app.size.1));
             // A terminal that answered `CSI 16 t` answers again, and a new
             // cell size arrives as input; one that did not may report the
             // window in pixels.
-            let now = screen::size();
-            let cell = if probed.cell.is_some() {
+            if probed.cell.is_some() {
                 screen::write(pane::CELL_SIZE.as_bytes())?;
-                app.cell
             } else {
-                cell_of(app.terminal, None, app.look.scale).unwrap_or(app.cell)
-            };
-            if (now, cell) != (app.size, app.cell) {
-                app.size = now;
-                app.cell = cell;
-                app.resize()?;
+                app.cell = cell_of(app.terminal, None, app.look.scale).unwrap_or(app.cell);
             }
+            app.resize()?;
         }
         if ready.input {
             let Some(bytes) = screen::read()? else { break };
@@ -1517,6 +1832,14 @@ mod tests {
                 "2026-08-01".to_string()
             )]
         );
+        // The status line names the timeframe, never the month: a label
+        // from the card's rows, which its subtitle draws as pixels.
+        let (wait, note) = super::drill_words(&title, &request);
+        assert_eq!(
+            wait,
+            "July was the busiest month: asking Omni for the period by week…"
+        );
+        assert_eq!(note, "July was the busiest month: the period by week");
         let weeks = drilled(&fetch, &painter, &request, &within).unwrap();
         assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
         let w = weeks.column("x").unwrap();
