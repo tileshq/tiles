@@ -321,7 +321,13 @@ fn number(name: &str, v: &str) -> Result<f32, String> {
 /// Reads the intent, refusing anything over the payload limit before it is
 /// all in memory.
 pub(crate) fn read_input(input: &str) -> Result<String, String> {
-    let limit = u64::try_from(MAX_PAYLOAD_BYTES).unwrap_or(u64::MAX) + 1;
+    read_input_within(input, MAX_PAYLOAD_BYTES)
+}
+
+/// [`read_input`] with its own byte limit, `most`: a saved dashboard holds
+/// a call's every card written out (ADR-198).
+pub(crate) fn read_input_within(input: &str, most: usize) -> Result<String, String> {
+    let limit = u64::try_from(most).unwrap_or(u64::MAX) + 1;
     let mut bytes = Vec::new();
     let read = if input == "-" {
         std::io::stdin().take(limit).read_to_end(&mut bytes)
@@ -332,9 +338,9 @@ pub(crate) fn read_input(input: &str) -> Result<String, String> {
             .read_to_end(&mut bytes)
     };
     read.map_err(|e| format!("cannot read {}: {e}", one_line(input)))?;
-    if bytes.len() > MAX_PAYLOAD_BYTES {
+    if bytes.len() > most {
         return Err(format!(
-            "{ARGUMENTS}: larger than the {MAX_PAYLOAD_BYTES} byte limit; send fewer rows"
+            "{ARGUMENTS}: larger than the {most} byte limit; send fewer rows"
         ));
     }
     String::from_utf8(bytes)
@@ -345,6 +351,14 @@ pub(crate) fn read_input(input: &str) -> Result<String, String> {
 /// into place, so a reader never sees half a PNG and a planted symlink at
 /// the temporary name is never followed (ADR-009).
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_atomic_mode(path, bytes, 0o666)
+}
+
+/// [`write_atomic`], the file made with `mode` before the umask: `0o600`
+/// for a file only its owner may read, such as a saved dashboard
+/// (ADR-198).
+pub(crate) fn write_atomic_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),
@@ -363,6 +377,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
+        .mode(mode)
         .open(&tmp)
         .map_err(|e| format!("cannot write {}: {e}", one_line(&tmp.display().to_string())))?;
     let result = f.write_all(bytes).and_then(|()| f.sync_all());

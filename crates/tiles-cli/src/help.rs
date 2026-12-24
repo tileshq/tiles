@@ -295,14 +295,21 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         #[cfg(debug_assertions)]
         "pane" => Help {
             summary: "show a card as an interactive dashboard (dev builds)",
-            about: "tiles pane shows a chart file or a saved card as an interactive \
-                    dashboard. Only a development build has it."
+            about: "tiles pane shows a chart file, a saved card or a dashboard file \
+                    --save wrote as an interactive dashboard. Only a development build has it."
                 .into(),
             usage: one(crate::pane::USAGE),
-            options: vec![opt(
-                "--trace <file>",
-                "write the memory and CPU time it used to <file>",
-            )],
+            options: vec![
+                opt(
+                    "--save <file>",
+                    "save the dashboard to <file>, readable by you alone, with what \
+                     you focused and hid when you quit",
+                ),
+                opt(
+                    "--trace <file>",
+                    "write the memory and CPU time it used to <file>",
+                ),
+            ],
         },
         #[cfg(feature = "compose")]
         "replay" => Help {

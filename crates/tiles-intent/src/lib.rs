@@ -17,6 +17,7 @@
 //! engine against the form's definition file ([`Intent::column`] and
 //! [`Intent::require_category_values`] are the helpers it uses).
 
+pub mod document;
 mod marks;
 mod rows;
 pub mod schema;
@@ -1356,7 +1357,7 @@ pub fn unnest(value: &mut Value) -> bool {
 }
 
 /// The keys an intent takes.
-const KEYS: [&str; 18] = [
+pub(crate) const KEYS: [&str; 18] = [
     "v",
     "form",
     "title",
