@@ -40,9 +40,8 @@ concurrency:
 
 env:
   # A made-up release: package-macos.sh and bottle-macos.sh take only a
-  # vX.Y.Z tag, and the arm64 version check looks for the version among the
-  # binary's bytes, so it is neither the workspace's 0.0.0 nor a short one
-  # those bytes hold by chance.
+  # vX.Y.Z tag, and the arm64 version check looks for the binary's release
+  # marker, so it is not the workspace's 0.0.0 a build without the tag holds.
   TAG: v0.9.183
 
 jobs:

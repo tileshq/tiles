@@ -1200,16 +1200,44 @@ class CheckReleaseVersion(unittest.TestCase):
         self.assertTrue(ran)
         self.assertIn('::error::tiles --version prints "tiles 0.0.0", not the tag v0.3.3.', result.stdout)
 
-    def test_reads_a_cross_built_binarys_bytes_without_running_it(self):
-        body = self.prints("tiles 0.3.3")
+    @staticmethod
+    def stamped(marker: bytes, *around: bytes) -> bytes:
+        """A stand-in binary that would print `tiles 0.3.3` if run, with the
+        release marker crates/tiles-cli/src/main.rs stamps (ADR-183) and other
+        bytes packed against it, as Rust lays out its constant data."""
+        return CheckReleaseVersion.prints("tiles 0.3.3") + b"\x00".join((b"\xcf\xfa\xed\xfe", *around, marker, b"\x00"))
+
+    def test_reads_a_cross_built_binarys_release_marker_without_running_it(self):
+        body = self.stamped(b"tiles-release-version=0.3.3;", b"0.4.1")
         result, ran = self.check(body, "aarch64-apple-darwin")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(ran, "an arm64 binary cannot run on an Intel runner")
-        self.assertIn("cannot run on this x86_64-apple-darwin runner; it holds the version 0.3.3", result.stdout)
+        self.assertIn("cannot run on this x86_64-apple-darwin runner; it is stamped tiles-release-version=0.3.3;", result.stdout)
+
+    def test_refuses_a_cross_built_binary_without_the_marker(self):
         result, ran = self.check(b"\xcf\xfa\xed\xfe\x00tiles 0.0.0\x00", "aarch64-apple-darwin")
         self.assertEqual(result.returncode, 1)
         self.assertFalse(ran)
-        self.assertIn("::error::The aarch64-apple-darwin binary does not hold the version 0.3.3", result.stdout)
+        self.assertIn("::error::The aarch64-apple-darwin binary holds no release marker, so it is not stamped v0.3.3.", result.stdout)
+
+    def test_a_dependency_path_holding_the_version_is_no_match(self):
+        # Cargo.lock holds glob 0.3.4, and release-rustflags.sh leaves its
+        # crate folder in panic locations: a build that never got
+        # TILES_VERSION still holds the bytes 0.3.4.
+        body = self.stamped(b"tiles-release-version=0.0.0;", b"/deps/glob-0.3.4/src/lib.rs")
+        result, ran = self.check(body, "aarch64-apple-darwin", tag="v0.3.4")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertFalse(ran)
+        self.assertIn("::error::The aarch64-apple-darwin binary is stamped tiles-release-version=0.0.0;, not v0.3.4.", result.stdout)
+
+    def test_a_longer_version_is_no_match(self):
+        # The marker ends at its semicolon, so 0.3.1 is not found in 0.3.14.
+        body = self.stamped(b"tiles-release-version=0.3.14;")
+        result, ran = self.check(body, "aarch64-apple-darwin", tag="v0.3.1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("is stamped tiles-release-version=0.3.14;, not v0.3.1.", result.stdout)
+        result, ran = self.check(body, "aarch64-apple-darwin", tag="v0.3.14")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_runs_the_arm64_binary_on_an_arm64_runner(self):
         result, ran = self.check(self.prints("tiles 0.3.3"), "aarch64-apple-darwin", host="aarch64-apple-darwin")
