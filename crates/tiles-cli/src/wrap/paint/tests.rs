@@ -5653,6 +5653,102 @@ fn a_card_whose_picture_comes_after_a_split_below_is_drawn_once_and_whole() {
 }
 
 #[test]
+fn a_split_below_an_inline_harness_keeps_one_card_on_its_block() {
+    // An inline harness on the main screen, started below a shell's lines
+    // (in the middle of the screen, or on its last row), types a reply, a
+    // block and some lines under it; then a split opens below and the
+    // terminal drops rows as Ghostty does, blank rows at the foot first,
+    // then rows off its top, moving the block and its placeholder cells up.
+    // The model pushes the same rows off its top, so the paint the resize
+    // owes draws the card again where the terminal moved it, never a second
+    // copy on the block's old rows, and a picture that comes after the
+    // split is drawn on the block instead of leaving its tokens as text.
+    // Checked after the resize, after the tick that takes in a late
+    // picture, and after the owed paint at the harness's next write.
+    let (rows, cols, split) = (20u16, 40u16, 14u16);
+    let mut faults = Vec::new();
+    for (pos, shell_lines, after_lines) in [("mid", 6, 6), ("last", 30, 3), ("last", 30, 6)] {
+        let shell = (1..=shell_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "{n}\r\n");
+            s
+        });
+        let after = (0..after_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "after {n}\r\n");
+            s
+        });
+        let harness = [b"reply\r\n".as_slice(), BLOCK, after.as_bytes(), b"> "].concat();
+        for late in [false, true] {
+            let case = format!(
+                "{pos}, {after_lines} lines after, picture {}",
+                if late { "after the split" } else { "ready" }
+            );
+            let mut term = vt100::Parser::new(rows, cols, 0);
+            term.process(format!("{shell}$ ").as_bytes());
+            let (y, x) = term.screen().cursor_position();
+            let fake = Fake {
+                pending: late,
+                ..Fake::default()
+            };
+            let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, fake).with_cursor(y, x);
+            term.process(&p.feed(&harness));
+            resize_as_ghostty(&mut term, split, cols);
+            for stage in ["after the resize", "after the tick", "after the owed paint"] {
+                let out = match stage {
+                    "after the resize" => p.resize(split, cols),
+                    "after the tick" => {
+                        if late {
+                            p.pictures.pending = false;
+                            p.pictures.fresh = vec!["a1b2c3".into()];
+                        }
+                        p.tick(Duration::from_millis(50))
+                    }
+                    _ => p.feed(b"\x1b[?25h"),
+                };
+                term.process(&out);
+                let screen = screen_rows(&term);
+                let block = screen
+                    .iter()
+                    .position(|r| r.contains("reply"))
+                    .map(|y| y + 1);
+                let Some(block) = block.and_then(|y| u16::try_from(y).ok()) else {
+                    faults.push(format!("{case}, {stage}: the reply is off the screen"));
+                    continue;
+                };
+                let shown = card_rows_shown(&term, FIRST_CARD);
+                let tokens = tokens_shown(&term);
+                let on_block: HashMap<usize, Vec<u16>> = (0..3u16)
+                    .map(|r| (usize::from(r), vec![block + r]))
+                    .collect();
+                let mut wrong = Vec::new();
+                if shown.values().any(|ys| ys.len() > 1) {
+                    wrong.push("a card row on two screen rows");
+                }
+                if card_offsets(&shown).len() > 1 {
+                    wrong.push("two copies of the card");
+                }
+                if !shown.is_empty() && card_offsets(&shown) != [i64::from(block)] {
+                    wrong.push("a card off its block");
+                }
+                if !shown.is_empty() && !tokens.is_empty() {
+                    wrong.push("token text beside a card");
+                }
+                if stage == "after the owed paint" && (shown != on_block || !tokens.is_empty()) {
+                    wrong.push("not one whole card on its block");
+                }
+                if !wrong.is_empty() {
+                    faults.push(format!(
+                        "{case}, {stage}: {}; block at {block}, card {shown:?}, \
+                         tokens on {tokens:?}",
+                        wrong.join(", ")
+                    ));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
 fn precut_a_block_at_the_foot_shows_no_title_and_places_its_card() {
     let mut p = waiting_for_room();
     p.pictures.cols = 36;
