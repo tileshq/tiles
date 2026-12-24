@@ -115,11 +115,14 @@
 //!   alternate screen forgets: an inline harness does not write its rows
 //!   again, so a card whose picture comes after the resize is still drawn
 //!   from them. On the main screen the model instead pushes rows off its
-//!   top as the terminal does: with placeholders as Ghostty does (blank
-//!   foot rows first, then rows off the top) and only at ground, so a
-//!   paint after the resize draws the card where the terminal moved its
-//!   block, not a second copy on the block's old rows; on the sixel route
-//!   every row lost up to the cursor's;
+//!   top as the terminal does: with placeholders as Ghostty and kitty do
+//!   (blank foot rows first, then rows off the top), beside the harness's
+//!   parser so a resize inside a sequence still pushes, and a paint after
+//!   the resize draws the card where the terminal moved its block, not a
+//!   second copy on the block's old rows; a grow with the cursor on the
+//!   last row pulls those rows back in Ghostty, as it does from its
+//!   scrollback ([`Painter::with_pull`]); on the sixel route every row
+//!   lost up to the cursor's;
 //! - placeholders: when the terminal changes width, Ghostty and kitty
 //!   rewrap the main screen's rows, on screen and in the scrollback, and
 //!   the model, which keeps them where they stood, forgets every card's
