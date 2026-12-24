@@ -475,7 +475,7 @@ function sent(lines: string[]): { cols: number; iterm: boolean } | null {
 }
 
 /** Whether Pi drew this row with a picture, kitty's or iTerm2's. */
-function isImageRow(row: string): boolean {
+export function isImageRow(row: string): boolean {
   return row.includes("\u001b_G") || row.includes("\u001b]1337;File=");
 }
 
