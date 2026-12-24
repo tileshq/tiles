@@ -1510,10 +1510,10 @@ impl<P: Pictures> Painter<P> {
 
     /// The harness died on a signal and left the terminal as its last bytes
     /// did: ends a sequence or string it cut short, then its synchronized
-    /// update and its alternate screen, through the painter, so the pictures
-    /// placed there go as at any leave, and deletes the pictures a move
-    /// replaced that still wait their tick to go. The main screen's cards
-    /// stay beside their text, as after any exit.
+    /// update, then its kitty keys and its alternate screen, through the
+    /// painter, so the pictures placed there go as at any leave, and deletes
+    /// the pictures a move replaced that still wait their tick to go. The
+    /// main screen's cards stay beside their text, as after any exit.
     pub fn finish(&mut self) -> Vec<u8> {
         /// Ends a picture or a title cut in two, which would swallow what
         /// follows, as the invisible screen's guard does.
@@ -1527,7 +1527,9 @@ impl<P: Pictures> Painter<P> {
             leave.extend_from_slice(b"\x1b[?2026l");
         }
         if self.parser.screen().alternate_screen() {
-            leave.extend_from_slice(b"\x1b[?1049l");
+            // kitty keeps a stack of key flags for each screen and keeps the
+            // alternate one after the leave, for the next program there.
+            leave.extend_from_slice(b"\x1b[<16u\x1b[=0;1u\x1b[?1049l");
         }
         if !leave.is_empty() {
             out.extend(self.feed(&leave));

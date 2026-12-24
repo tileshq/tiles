@@ -602,8 +602,21 @@ fn a_killed_harness_leaves_the_terminal_as_the_shell_had_it() {
         if at(b"\x1b[?1006l").is_none() {
             miss("SGR mouse reports left on".into());
         }
-        if at(b"\x1b[<16u").is_none() {
-            miss("kitty keys left on".into());
+        // kitty keeps a stack of key flags for each screen, and keeps the
+        // alternate one after the leave: it is emptied before the leave,
+        // and the main screen's after it.
+        let last = |sent: &[u8]| after.windows(sent.len()).rposition(|w| w == sent);
+        match (at(b"\x1b[<16u"), at(b"\x1b[?1049l")) {
+            (Some(pop), Some(leave)) if pop < leave => {}
+            (pop, leave) => miss(format!(
+                "the alternate screen's kitty keys popped at {pop:?}, not before the leave at {leave:?}"
+            )),
+        }
+        match (last(b"\x1b[<16u"), last(b"\x1b[?1049l")) {
+            (Some(pop), Some(leave)) if pop > leave => {}
+            (pop, leave) => miss(format!(
+                "the main screen's kitty keys popped at {pop:?}, not after the leave at {leave:?}"
+            )),
         }
         done(&lab);
     }

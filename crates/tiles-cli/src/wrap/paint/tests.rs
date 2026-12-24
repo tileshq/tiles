@@ -1157,6 +1157,33 @@ fn a_harness_that_dies_inside_its_update_has_it_ended_and_its_pictures_deleted()
     assert_eq!(p.finish(), b"", "nothing is owed twice");
 }
 
+/// A harness that dies on the alternate screen, in an update of its own,
+/// with kitty keys pushed there: kitty keeps a stack of key flags for each
+/// screen and keeps the alternate one when the screen is left, so
+/// [`Painter::finish`] empties it while that screen still shows, ends the
+/// update before, and leaves only then.
+#[test]
+fn a_harness_that_dies_on_the_alternate_screen_has_its_keys_popped_there() {
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut] {
+        let mut p = on_alternate(route);
+        let _ = p.feed(b"\x1b[>1u");
+        let _ = p.feed(BLOCK);
+        let _ = p.feed(b"\x1b[?2026hhalf");
+        let end = not_graphics(&p.finish());
+        let at = |sent: &[u8]| end.windows(sent.len()).position(|w| w == sent);
+        let (update, pop, leave) = (
+            at(b"\x1b[?2026l"),
+            at(b"\x1b[<16u\x1b[=0;1u"),
+            at(b"\x1b[?1049l"),
+        );
+        assert!(
+            matches!((update, pop, leave), (Some(u), Some(k), Some(l)) if u < k && k < l),
+            "{route:?}: update end {update:?}, pop {pop:?}, leave {leave:?} in {:?}",
+            String::from_utf8_lossy(&end)
+        );
+    }
+}
+
 /// A harness that dies on the main screen just after its card moved: the
 /// card's picture from before the move, which waited a tick to go, goes
 /// now. The card itself stays beside its text, as after any exit, and the
