@@ -3629,12 +3629,12 @@ class SteeringFiles(unittest.TestCase):
     def changed(*paths: str) -> list[dict]:
         return [{"filename": path, "status": "modified"} for path in paths]
 
-    def run_script(self, files: list[dict], association: str, count: str | None = None) -> subprocess.CompletedProcess:
+    def run_script(self, files: list[dict], association: str, count: str | None = None, head_repo: str = "someone/tiles") -> subprocess.CompletedProcess:
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         listed = root / "files.jsonl"
         listed.write_text("".join(json.dumps(entry) + "\n" for entry in files))
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "AUTHOR_ASSOCIATION": association}
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "AUTHOR_ASSOCIATION": association, "REPO": "tileshq/tiles", "HEAD_REPO": head_repo}
         env["CHANGED_FILES"] = str(len(files)) if count is None else count
         return subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(listed)], env=env, capture_output=True, text=True, timeout=60)
 
@@ -3645,6 +3645,26 @@ class SteeringFiles(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout)
                 self.assertNotIn("::error::", result.stdout)
                 self.assertIn("CLAUDE.md", result.stdout)
+
+    def test_a_branch_of_this_repository_passes_whatever_its_association(self):
+        # The event reports a private organization member as CONTRIBUTOR; only write access pushes a branch here.
+        for association in ("CONTRIBUTOR", "NONE", ""):
+            with self.subTest(association):
+                result = self.run_script(self.changed("CLAUDE.md", ".github/workflows/ci.yml"), association, head_repo="tileshq/tiles")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("::error::", result.stdout)
+                self.assertIn("A maintainer (a branch of this repository)", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs"), "CONTRIBUTOR", count="3001", head_repo="tileshq/tiles").returncode, 0)
+
+    def test_a_fork_or_a_deleted_head_repository_is_not_this_repository(self):
+        for head_repo in ("someone/tiles", "tileshq/tiles-fork", "TILESHQ/tiles-x", ""):
+            with self.subTest(head_repo):
+                self.assertEqual(self.run_script(self.changed("CLAUDE.md"), "CONTRIBUTOR", head_repo=head_repo).returncode, 1)
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "files.jsonl").write_text(json.dumps({"filename": "CLAUDE.md", "status": "added"}) + "\n")
+        unset = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE", "REPO": "", "HEAD_REPO": ""}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(unset.returncode, 1, unset.stdout)
 
     def test_anyone_else_with_a_steering_file_fails_and_is_told_why(self):
         for association in ("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE", "MANNEQUIN", ""):
@@ -3763,6 +3783,8 @@ class SteeringFiles(unittest.TestCase):
         self.assertIs(checkout["with"]["persist-credentials"], False)
         self.assertEqual(check["env"], {
             "AUTHOR_ASSOCIATION": "${{ github.event.pull_request.author_association }}",
+            "REPO": "${{ github.repository }}",
+            "HEAD_REPO": "${{ github.event.pull_request.head.repo.full_name }}",
             "CHANGED_FILES": "${{ github.event.pull_request.changed_files }}",
         })
 
@@ -3774,7 +3796,7 @@ class SteeringFiles(unittest.TestCase):
         work.mkdir()
         (root / "files.jsonl").write_text(json.dumps({"filename": "CLAUDE.md", "status": "added"}) + "\n")
         path = os.environ.get("PATH", "/usr/bin:/bin")
-        env = {"RUNNER_TEMP": str(root), "AUTHOR_ASSOCIATION": "NONE", "CHANGED_FILES": "1"}
+        env = {"RUNNER_TEMP": str(root), "AUTHOR_ASSOCIATION": "CONTRIBUTOR", "REPO": "tileshq/tiles", "HEAD_REPO": "someone/tiles", "CHANGED_FILES": "1"}
         missing = ReleaseDryRun.run_step(check, work, path, env)
         self.assertEqual(missing.returncode, 1, missing.stdout)
         self.assertIn("::error::The base branch has no scripts/steering-files.py, so nothing could be checked.", missing.stdout.splitlines())
@@ -3785,6 +3807,8 @@ class SteeringFiles(unittest.TestCase):
         self.assertIn("  - CLAUDE.md", outside.stdout.splitlines())
         maintainer = ReleaseDryRun.run_step(check, work, path, {**env, "AUTHOR_ASSOCIATION": "MEMBER"})
         self.assertEqual(maintainer.returncode, 0, maintainer.stdout)
+        branch = ReleaseDryRun.run_step(check, work, path, {**env, "HEAD_REPO": "tileshq/tiles"})
+        self.assertEqual(branch.returncode, 0, branch.stdout)
 
 
 class BenchGate(unittest.TestCase):

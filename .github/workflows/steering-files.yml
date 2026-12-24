@@ -40,6 +40,8 @@ jobs:
       - name: Only a maintainer changes a file that steers an agent, runs as a hook or controls CI
         env:
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
           if [ ! -f scripts/steering-files.py ]; then

@@ -11,14 +11,17 @@ makes it.
 Reads the pull request's changed files as JSON Lines, one object of GitHub's
 "list pull request files" API a line (`filename`, `status` and, for a rename,
 `previous_filename`), from the file named by its one argument. Reads
-AUTHOR_ASSOCIATION (github.event.pull_request.author_association) and
-CHANGED_FILES (github.event.pull_request.changed_files).
+AUTHOR_ASSOCIATION (github.event.pull_request.author_association), REPO
+(github.repository), HEAD_REPO (github.event.pull_request.head.repo.full_name)
+and CHANGED_FILES (github.event.pull_request.changed_files).
 
-A maintainer (OWNER, MEMBER or COLLABORATOR) passes whatever it changes. For
-anyone else the check fails when an added, changed, renamed (either name) or
-removed path matches STEERING, or when the list holds fewer files than
-CHANGED_FILES says the pull request changes: a list that cannot show every
-file does not pass them. Input it cannot read crashes, which fails too.
+A maintainer passes whatever it changes: its author_association is OWNER,
+MEMBER or COLLABORATOR, or its branch is in this repository, which only
+someone with write access can push to (the event's author_association does
+not show private organization membership). For anyone else the check fails
+when an added, changed, renamed (either name) or removed path matches
+STEERING, or when the list holds fewer files than CHANGED_FILES says the pull
+request changes: a list that cannot show every file does not pass them. Input it cannot read crashes, which fails too.
 
 .github/workflows/steering-files.yml runs the base branch's copy of this script,
 never the pull request's.
@@ -98,12 +101,13 @@ def shown(path: str) -> str:
     return "".join(c if c.isprintable() and c != "#" else f"\\u{ord(c):04x}" for c in path)
 
 
-def decide(association: str, files: list[dict], expected: int | None) -> tuple[bool, list[str]]:
+def decide(association: str, same_repo: bool, files: list[dict], expected: int | None) -> tuple[bool, list[str]]:
     """Return whether the pull request passes, and the lines that say why."""
     touched = sorted({path for entry in files for path in paths_of(entry) if is_steering(path)})
-    if association in MAINTAINERS:
+    if association in MAINTAINERS or same_repo:
         if touched:
-            return True, [f"A maintainer ({association}) may change files that steer an agent, run as a hook or control CI: " + ", ".join(map(shown, touched)) + "."]
+            who = association if association in MAINTAINERS else "a branch of this repository"
+            return True, [f"A maintainer ({who}) may change files that steer an agent, run as a hook or control CI: " + ", ".join(map(shown, touched)) + "."]
         return True, ["No file that steers an agent, runs as a hook or controls CI changed."]
     if touched:
         # In a workflow command, % starts an escape (%0A is a new line).
@@ -130,7 +134,9 @@ def main(argv: list[str]) -> int:
     with open(argv[1], encoding="utf-8") as listed:
         files = [json.loads(line) for line in listed if line.strip()]
     count = os.environ.get("CHANGED_FILES", "").strip()
-    passed, lines = decide(os.environ.get("AUTHOR_ASSOCIATION", ""), files, int(count) if count else None)
+    repo = os.environ.get("REPO", "")
+    same_repo = bool(repo) and os.environ.get("HEAD_REPO", "") == repo
+    passed, lines = decide(os.environ.get("AUTHOR_ASSOCIATION", ""), same_repo, files, int(count) if count else None)
     for line in lines:
         print(line)
     return 0 if passed else 1
