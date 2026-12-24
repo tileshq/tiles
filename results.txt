@@ -1,0 +1,131 @@
+S1b-120 PR 219 head: split and close a 120-column Ghostty window with nothing typed (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM (logged before first job at 2026-12-24T03:08:24Z; after S1-120 at 2026-12-24T03:18:59Z; spec stated 61.9%)
+
+Heads (git ls-remote origin refs/heads/main refs/pull/219/head before build):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip 02545095 is not built)
+  PR 219 f5f0ed333e6448b3bf52f25598d1f9e66d3f2e1a (matches spec)
+Built even if PR moved: no difference vs spec.
+  PR 219 head f5f0ed333e6448b3bf52f25598d1f9e66d3f2e1a --release --locked, wall 62.5 s, exit 0
+  main contrast fe2a8f5f1deae097549ff3de7255a0b9aca0df6a --release --locked, wall 39.6 s, exit 0
+head checkout git rev-parse HEAD: f5f0ed333e6448b3bf52f25598d1f9e66d3f2e1a
+main checkout git rev-parse HEAD: fe2a8f5f1deae097549ff3de7255a0b9aca0df6a
+head binary $G/b34/bin/head/tiles --version: tiles 0.0.0
+head sha256 3287f88e0efa0ff564c7f36a7639177fe4d594c340924c7b6f68112ed9bcbc19
+main binary $G/b34/bin/main/tiles --version: tiles 0.0.0
+main sha256 096fdbf6f95ff0afbfa452a5bd06896b2a53a1ca207ed443fcf165524498ff4e
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b34/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Rig sha256 (must match spec):
+  f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2  standin.py
+  bf92b4c20521b1bdd009a41b411ea1ea33fc6682c0f7838a71f73ceacafc0810  wide5.json
+  ecb78f767e9cd07d33a6f9245f5d2dda5adc2a29d8ebdea6ab72c2804cc7140b  wide6.json
+
+Ghostty:
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+
+Doctor (Ghostty, before jobs):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell 8x17, scale 1
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  Gatekeeper: appeared at doctor; still ghostty-gatekeeper; dialog named "Ghostty"; app path /Applications/Ghostty.app; clicked Open once at 699 380
+  still doctor-window
+  doctor.txt:
+    tiles 0.0.0 (chart schema 1)
+    terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+      answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+      cell size: 8x17 device px, from the terminal's cell-size reply
+      scale: 1 device px a CSS px, from TILES_SCALE
+
+S1b-120 pre-job check:
+  prompts_now at 03:18:59Z: lib dlg empty; windows Control Center, Menubar, Notification Center, Dock; no dialog
+  still S1b-120-start: desktop, no dialog
+  banners logged, not clicked: Dock Tile Extension Added "Ghostty"; App Background Activity python3
+  no password, Keychain, Automation, or anyrun-guest-agent-launcher prompt
+
+System prompts seen:
+  doctor: Gatekeeper Open for Ghostty, clicked once
+  Dock Tile Extension Added / Ghostty Notifications / App Background Activity python3: plain notifications, not clicked
+  S1b-120: no system dialog
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  S1b-120 Ghostty: 11760 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  S1b-120 left: 11763 11760 ttys000 /usr/bin/login ; 11764 11763 ttys000 /Users/lume/b34/bin/head/tiles
+  S1b-120 harness: 11781 11764 ttys001 Python ; 11782 11781 ttys001 /Users/lume/b34/bin/head/tiles
+  S1b-120 right after Cmd+D: 11813 11760 ttys002 /usr/bin/login ; 11814 11813 ttys002 -/bin/zsh
+
+Window sizes:
+  asked --window-width=120 --window-height=40
+  size.txt: 99 35
+  live trace: tiles session 18d9e65c956c3390 on the kitty-placeholders route, 39 rows by 120 columns
+  window rect 0,30 964x699
+  size.txt 99 is outside 120 ± 2. VOID for size.txt. Live session was 120 columns.
+
+answer.txt card line:
+  Tiles drew "Contacts and orders rose every month" as a bar-line card (id e0a5e9, 88x23 cells).
+  card 88 columns is wider than left pane after Cmd+D (trace: rewrapped past 59 columns)
+
+S1b-120 env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b34/ws/S1b-120/cache
+TILES_TRACE=/Users/lume/b34/ws/S1b-120/trace.txt
+TILES_SCALE=1
+
+S1b-120 size.txt:
+99
+35
+
+Trace lines holding deleted, drawn in its block, sent settled or rewrapped:
+    164.4 e0a5e9 drawn in its block at row 3
+    164.4 e0a5e9 sent settled, 55348 bytes
+   1845.9 e0a5e9 deleted: rewrapped past 59 columns
+
+Clicks:
+  step 3 right pane: 750 250
+  step 4 remaining pane: 220 400
+
+S1b-120 step 1: PASS (also size.txt VOID)
+  still S1b-120-card
+  Whole 88x23 bar-line card "Contacts and orders rose every month". No strips.
+
+S1b-120 step 2: PASS (also size.txt VOID)
+  still S1b-120-split
+  Cmd+D; left pane empty where the card stood; "after the block; this harness stays quiet" remains
+  no strips, no interleaved card rows
+  trace: 1845.9 e0a5e9 deleted: rewrapped past 59 columns
+
+S1b-120 step 3: PASS (also size.txt VOID)
+  still S1b-120-closed
+  click 750 250, Cmd+W, wait 3 s
+  remaining pane is the stand-in at full width
+  empty where the card stood; no strips
+  card did not come back on its own
+  trace still has only the one drawn/settled pair and the deleted line
+
+S1b-120 step 4:
+  click 220 400, typed q
+  still S1b-120-quit
+  pid 11760 already gone after q (confirm-close-surface=false)
+
+guard: nothing dropped
+
+VERDICT: PASS on the split/close checks, VOID for size.txt
+  size.txt 99 cols vs asked 120; live trace and window were 120
+  both stills empty where the card stood, no strips
+  trace has deleted: rewrapped past 59 columns
+  card did not come back on its own
+
+job wall: S1b-120 start 2026-12-24T03:18:59Z; S1b-120 end 2026-12-24T03:19:24Z
+Grok weekly % after S1b-120: not readable on this VM
