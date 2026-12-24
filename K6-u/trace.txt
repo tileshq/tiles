@@ -1,0 +1,10 @@
+tiles session 187e7cde555a2d78 on the kitty-precut route, 41 rows by 124 columns
+    136.9 fc71b1 rows 1..=22 of None asked of the cutter
+    136.9 fc71b1 rows 1 to 22 placed settled at screen row 1
+    138.1 fc71b1 whole: rows 1 to 22 from screen row 1
+    163.0 fc71b1 rows 1..=22 of None cut
+    163.0 fc71b1 in the cache
+    163.0 fc71b1 rows 1 to 22 placed settled at screen row 1
+    205.7 resized to 41 by 128; 1 cards kept until placed again
+   1059.3 the harness ended on signal 9
+   1059.0 fc71b1 rows 1 to 22 placed settled at screen row 1

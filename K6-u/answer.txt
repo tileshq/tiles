@@ -1,0 +1,43 @@
+Tiles drew "Germany leads revenue by region" as a bar card (id fc71b1, 58x22 cells).
+`tiles open fc71b1` shows it in a window of its own.
+
+Values on the card:
+  region: Germany · revenue: 2.29M
+  region: France · revenue: 1.58M
+  region: Netherlands · revenue: 1.21M
+  region: Spain · revenue: 0.94M
+  region: Italy · revenue: 0.81M
+  PNG: /Users/lume/b35/ws/K6-u-head/cache/cards/fc71b1.png
+
+Put all 22 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:fc71b1 01/22] Germany leads revenue by region
+[tile:fc71b1 02/22]
+[tile:fc71b1 03/22]
+[tile:fc71b1 04/22]
+[tile:fc71b1 05/22]
+[tile:fc71b1 06/22]
+[tile:fc71b1 07/22]
+[tile:fc71b1 08/22]
+[tile:fc71b1 09/22]
+[tile:fc71b1 10/22]
+[tile:fc71b1 11/22]
+[tile:fc71b1 12/22]
+[tile:fc71b1 13/22]
+[tile:fc71b1 14/22]
+[tile:fc71b1 15/22]
+[tile:fc71b1 16/22]
+[tile:fc71b1 17/22]
+[tile:fc71b1 18/22]
+[tile:fc71b1 19/22]
+[tile:fc71b1 20/22]
+[tile:fc71b1 21/22]
+[tile:fc71b1 22/22]
+```
+The user can open this card in a window of its own by running `tiles open fc71b1`.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Germany leads revenue by region" as a bar card.
+`tiles open fc71b1` shows it in a window of its own.

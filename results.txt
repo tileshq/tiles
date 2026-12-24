@@ -1,0 +1,207 @@
+K6 PR 218 head: pre-cut route in Warp after a killed full-screen stand-in (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM
+
+Heads (git ls-remote):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1
+ls-remote after K6: unchanged
+merge-base on the VM: 660c86197cdc0163b073abb940f8033ae0c465f4
+Built head 5bd7a145 --release --locked, wall 35.5 s, exit 0, sha256 ce09e7f53c2d06ae6562c2e416f6a28b68d10c7518527d060de53093a7e325ac, --version tiles 0.0.0
+Built main 660c8619 --release --locked, wall 39.3 s, exit 0, sha256 e8d6eb0263f809fc21f79cb0f5c45291922f33f2d02296d9eca97b472ed0d0ec, --version tiles 0.0.0
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  (the VM copy at $G/b35/lib has no .git; the commit was recorded on this VM when the pin was checked out)
+lib.sh sha256 read from the VM copy $G/b35/lib/lib.sh: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Rig: killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+     modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+     bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+iTerm2 3.7.10, Homebrew Cask (used earlier in this VM-B batch; quit before K6).
+Warp 0.2026.12.16.08.18.stable_00 (CFBundleShortVersionString 0.2026.12.16.08.18.00), Homebrew Cask warp.
+Ghostty not opened on VM-B.
+Sparkle defaults: not applicable to Warp.
+
+Doctor warp head:
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+cell size: 8x16 device px, from the window size, read as points
+scale: 1 device px a CSS px, from TILES_SCALE
+full doctor file: doctor/doctor-warp-head.txt
+
+K6 pre-job prompts_now (2026-12-24T04:02:30Z):
+prompts_now at 04:02:30Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	202	2147483630	435	392	28	40	Cursor
+Control Center	405	25	1050	0	31	30	Item-0
+Control Center	405	25	1081	0	42	30	BentoBox-0
+Control Center	405	25	1123	0	157	30	Clock
+Window Server	202	24	0	0	1280	30	Menubar
+Notification Center	470	21	0	0	1280	800	Notification Center
+Dock	402	20	0	0	1280	800	Dock
+=== dialog hits ===
+
+Still K6-start.png: desktop only, no dialog. Banner on later stills: Dock Tile Extension Added for Ghostty, then for Warp; logged, not clicked.
+
+Dialogs:
+  Gatekeeper: "Warp" is an app downloaded from the Internet. Are you sure you want to open it?
+  Homebrew Cask downloaded this file today at 8:02 PM. Apple checked it for malicious software and none was detected.
+  buttons Cancel and Open. Clicked Open once at 699 381. Still warp-gatekeeper.png.
+  Warp setup: Get started at 639 456; Next at 477 664; Next at 477 666; Skip on Create an account at 379 664; Continue not clicked.
+  Warp dialog: Continue without signing in? Without an account, you won't have access to Warp's AI features. Sign in anytime to unlock agents and other AI features. Buttons Sign in and Skip for now. Clicked Skip for now at 780 438. Sign in not clicked. Still K6-setup-4.png.
+  No Safari window. No Automation prompt. No password prompt.
+Warp banners: Dock Tile Extension Added; logged, not clicked. No AI / Warpify banner clicked.
+
+Window size: Warp default, not resized by the job.
+  K6-doctor size.txt: 124 columns, 41 rows
+  K6-k size.txt: 124 columns, 41 rows
+  K6-u size.txt: 124 columns, 41 rows
+Warp sticky command header can hide the top rows. Judged by the stills and the traces.
+
+K6-doctor env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=WarpTerminal
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b35/ws/K6-doctor-head/cache
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K6-doctor-head
+TILES_TRACE=/Users/lume/b35/ws/K6-doctor-head/trace.txt
+TILES_SCALE=1
+
+K6-k env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=WarpTerminal
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b35/ws/K6-k-head/cache
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K6-k-head
+TILES_TRACE=/Users/lume/b35/ws/K6-k-head/trace.txt
+TILES_SCALE=1
+
+K6-u env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=WarpTerminal
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b35/ws/K6-u-head/cache
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K6-u-head
+TILES_TRACE=/Users/lume/b35/ws/K6-u-head/trace.txt
+TILES_SCALE=1
+
+ps:
+  after open: 33866 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+  during the job: 33946 33866 ?? /Applications/Warp.app/Contents/MacOS/stable
+  K6-k stand-in before kill: 35114 35110 ttys001 Python (pid file 35114)
+  K6-k after kill: stand-in row gone
+  K6-u stand-in before u: 35437 35432 ttys001 Python (pid file 35437)
+  K6-u after u: stand-in row gone
+  after quit: Warp 33866 and helper 33946 gone
+
+Clicks and wheel:
+  Gatekeeper Open 699 381
+  setup Get started 639 456; Next 477 664; Next 477 666; Skip 379 664; Skip for now 780 438
+  doctor exit focus 500 680
+  K6-k date focus 500 500
+  K6-k wheel 640 400 count 8 lines 5 usleep 30000, then back count 8 lines -5
+  K6-u type focus 500 680
+  K6-u text-row click before u: 400 160
+  K6-u date focus 500 500
+  K6-u wheel 640 400 count 8 lines 5 usleep 30000, then back count 8 lines -5
+
+K6-k card: Tiles drew "Germany leads revenue by region" as a bar card (id 9eaadb, 58x22 cells).
+K6-u card: Tiles drew "Germany leads revenue by region" as a bar card (id fc71b1, 58x22 cells).
+
+K6-k status.txt:
+137
+
+K6-k alt.txt:
+kitty key flags (alternate screen): 0
+mode 1000: no answer
+mode 1002: no answer
+mode 1006: no answer
+mode 2004: no answer
+mode 25: no answer
+mode 1049: no answer
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?2026;2$y\x1b[?62c'
+
+K6-k main.txt:
+kitty key flags: 0
+mode 1000: no answer
+mode 1002: no answer
+mode 1006: no answer
+mode 2004: no answer
+mode 25: no answer
+mode 1049: no answer
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?2026;2$y\x1b[?62c'
+
+Warp answered CSI ? u (flags 0) and DECRQM for 2026. Modes 1000, 1002, 1006, 2004, 25 and 1049: no answer. Logged, not a FAIL.
+
+K6-k trace tail -n 8:
+    141.3 9eaadb rows 1 to 22 placed settled at screen row 1
+    142.3 9eaadb whole: rows 1 to 22 from screen row 1
+    165.1 9eaadb rows 1..=22 of None cut
+    165.1 9eaadb in the cache
+    165.1 9eaadb rows 1 to 22 placed settled at screen row 1
+    205.0 resized to 41 by 128; 1 cards kept until placed again
+    913.4 the harness ended on signal 9
+K6-k ended on signal:
+    913.4 the harness ended on signal 9
+
+K6-u status.txt:
+137
+
+K6-u alt.txt:
+kitty key flags (alternate screen): 0
+mode 1000: no answer
+mode 1002: no answer
+mode 1006: no answer
+mode 2004: no answer
+mode 25: no answer
+mode 1049: no answer
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?2026;2$y\x1b[?62c'
+
+K6-u main.txt:
+kitty key flags: 0
+mode 1000: no answer
+mode 1002: no answer
+mode 1006: no answer
+mode 2004: no answer
+mode 25: no answer
+mode 1049: no answer
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?2026;2$y\x1b[?62c'
+
+K6-u trace tail -n 8:
+    138.1 fc71b1 whole: rows 1 to 22 from screen row 1
+    163.0 fc71b1 rows 1..=22 of None cut
+    163.0 fc71b1 in the cache
+    163.0 fc71b1 rows 1 to 22 placed settled at screen row 1
+    205.7 resized to 41 by 128; 1 cards kept until placed again
+   1059.3 the harness ended on signal 9
+   1059.0 fc71b1 rows 1 to 22 placed settled at screen row 1
+K6-u ended on signal:
+   1059.3 the harness ended on signal 9
+The last placed-settled line has timestamp 1059.0, earlier than the signal line. Stills after the death show no card and no picture strip.
+
+K6 doctor: PASS still K6-doctor-window.png; terminal warp, route kitty-precut
+K6-k step 2 card: PASS still K6-head-1-card.png; whole bar card and after the block
+K6-k step 3 kill: PASS still K6-head-2-killed.png; no card, picture, or picture strip; shell screen from before the run
+K6-k step 3 modes: PASS still K6-head-3-modes.png; status 137; alt flags 0; main flags 0; 2026 reset; other DECRQM no answer
+K6-k step 4 live: PASS stills K6-head-4-live.png and K6-k-exit.png; date showed Wed Dec 23 20:04:32 PST 2026 and Wed Dec 23 20:04:34 PST 2026; window kept updating; wheeled scrollback showed no card
+K6-u card: PASS still K6-u-card.png
+K6-u held: PASS stills K6-head-5-held-0.png and K6-head-5-held-2s.png; no card or picture strip at once or 2 s later
+K6-u modes: PASS still K6-head-5-modes.png; status 137; alt flags 0; main flags 0
+K6-u live: PASS stills K6-head-5-dates.png and K6-head-5-live.png; date showed Wed Dec 23 20:05:09 PST 2026 and Wed Dec 23 20:05:11 PST 2026; wheeled scrollback showed no card
+both traces ended on signal 9
+
+guard: nothing dropped
+VERDICT: PASS
+job wall: K6 start 2026-12-24T04:02:30Z; K6 end 2026-12-24T04:05:36Z
