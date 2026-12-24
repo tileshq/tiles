@@ -34,6 +34,7 @@ mod timeline;
 mod waterfall;
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 use skia_safe::Rect;
 use tiles_intent::{Intent, IntentError, Lead, Tone};
@@ -1089,7 +1090,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         return Err(IntentError::new(
             "note",
             format!("form {} does not draw a note", form.name),
-            "drop note, or use column, bar, lollipop, dot-plot, line, area, multi-line or dumbbell",
+            format!("drop note, or use {}", note_forms()),
         ));
     }
     if intent.axis.is_some() && !takes_axis(form.layout) {
@@ -1103,7 +1104,10 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         return Err(IntentError::new(
             "line_unit",
             format!("form {} draws no line on a scale of its own", form.name),
-            "drop line_unit and give the measure's unit in unit, or use bar-line",
+            format!(
+                "drop line_unit and give the measure's unit in unit, or use {}",
+                line_unit_forms()
+            ),
         ));
     }
     if intent.scale.is_some() {
@@ -1131,25 +1135,25 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             format!("drop step, or use {}", step_forms()),
         ));
     }
-    if intent.today.is_some() && form.layout != Layout::Timeline {
+    if intent.today.is_some() && !takes_today(form.layout) {
         return Err(IntentError::new(
             "today",
             format!("form {} draws no today rule", form.name),
-            "drop today, or use timeline",
+            format!("drop today, or use {}", today_forms()),
         ));
     }
-    if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
+    if intent.total.is_some() && !takes_total(form.layout) {
         return Err(IntentError::new(
             "total",
             format!("form {} draws no closing total", form.name),
-            "drop total, or use waterfall or table",
+            format!("drop total, or use {}", total_forms()),
         ));
     }
-    if intent.quadrants.is_some() && form.layout != Layout::Scatter {
+    if intent.quadrants.is_some() && !takes_quadrants(form.layout) {
         return Err(IntentError::new(
             "quadrants",
             format!("form {} draws no quadrants", form.name),
-            "drop quadrants, or use scatter",
+            format!("drop quadrants, or use {}", quadrants_forms()),
         ));
     }
     // A big number has one value and no category to colour: a highlight
@@ -1299,23 +1303,22 @@ fn takes_note(layout: Layout) -> bool {
     )
 }
 
-/// Whether a layout draws a value axis up the side that a target's dashed
-/// rule can cross (ADR-165).
-fn takes_target(layout: Layout) -> bool {
-    matches!(layout, Layout::Line | Layout::Columns | Layout::BandLine)
+/// The forms that draw a note, by [`takes_note`]: "column, bar, line, area,
+/// area-labelled, multi-line, lollipop, dot-plot or dumbbell".
+fn note_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_note(f.layout))
 }
 
-/// The forms that draw a target rule, by [`takes_target`], in the order the
-/// build lists them and written as a refusal names them: "column, line, area,
-/// area-labelled, multi-line or band-line". A form added later is named with
-/// no edit here.
-fn target_forms() -> &'static str {
-    static NAMES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAMES.get_or_init(|| {
+/// The forms `takes` accepts, in the order the build lists them and written
+/// as a refusal names them: "a, b or c". Built once into `names`, so a form
+/// added later is named with no edit to the refusal.
+fn forms_that(names: &'static OnceLock<String>, takes: fn(&Form) -> bool) -> &'static str {
+    names.get_or_init(|| {
         let names: Vec<String> = crate::forms::load(crate::dev_dir().as_deref())
             .unwrap_or_default()
             .into_iter()
-            .filter(|f| takes_target(f.layout))
+            .filter(takes)
             .map(|f| f.name)
             .collect();
         match names.split_last() {
@@ -1324,6 +1327,19 @@ fn target_forms() -> &'static str {
             None => String::new(),
         }
     })
+}
+
+/// Whether a layout draws a value axis up the side that a target's dashed
+/// rule can cross (ADR-165).
+fn takes_target(layout: Layout) -> bool {
+    matches!(layout, Layout::Line | Layout::Columns | Layout::BandLine)
+}
+
+/// The forms that draw a target rule, by [`takes_target`]: "column, line,
+/// area, area-labelled, multi-line or band-line".
+fn target_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_target(f.layout))
 }
 
 /// Whether a layout draws lines that can hold each value as a step
@@ -1332,25 +1348,11 @@ fn takes_step(layout: Layout) -> bool {
     layout == Layout::Line
 }
 
-/// The forms that draw lines to step, by [`takes_step`], in the order the
-/// build lists them and written as a refusal names them: "line, area,
-/// area-labelled or multi-line". A form added later is named with no edit
-/// here.
+/// The forms that draw lines to step, by [`takes_step`]: "line, area,
+/// area-labelled or multi-line".
 fn step_forms() -> &'static str {
-    static NAMES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAMES.get_or_init(|| {
-        let names: Vec<String> = crate::forms::load(crate::dev_dir().as_deref())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|f| takes_step(f.layout))
-            .map(|f| f.name)
-            .collect();
-        match names.split_last() {
-            Some((last, [])) => last.clone(),
-            Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
-            None => String::new(),
-        }
-    })
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_step(f.layout))
 }
 
 /// Whether a form draws a line on a scale of its own, whose values an
@@ -1359,11 +1361,60 @@ fn takes_line_unit(form: &Form) -> bool {
     form.roles.iter().any(|r| r.name == "line")
 }
 
+/// The forms that draw a line on a scale of its own, by
+/// [`takes_line_unit`]: "bar-line".
+fn line_unit_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, takes_line_unit)
+}
+
+/// Whether a layout draws a dashed rule where today falls (ADR-167).
+fn takes_today(layout: Layout) -> bool {
+    layout == Layout::Timeline
+}
+
+/// The forms that draw a today rule, by [`takes_today`]: "timeline".
+fn today_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_today(f.layout))
+}
+
+/// Whether a layout draws a row that totals the others: a waterfall's
+/// closing total (ADR-135) or a table's total row under a rule.
+fn takes_total(layout: Layout) -> bool {
+    matches!(layout, Layout::Waterfall | Layout::Table)
+}
+
+/// The forms that draw a closing total, by [`takes_total`]: "waterfall or
+/// table".
+fn total_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_total(f.layout))
+}
+
+/// Whether a layout cuts its plot into named quadrants (ADR-177).
+fn takes_quadrants(layout: Layout) -> bool {
+    layout == Layout::Scatter
+}
+
+/// The forms that draw quadrants, by [`takes_quadrants`]: "scatter".
+fn quadrants_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_quadrants(f.layout))
+}
+
 /// Whether a form draws its y axis on a log scale when asked (ADR-164):
 /// a line, several lines or a scatter. An area fills from zero, which a
 /// log scale has no place for.
 fn takes_scale(form: &Form) -> bool {
     form.layout == Layout::Scatter || (form.layout == Layout::Line && !form.options.area)
+}
+
+/// The forms that draw a log scale, by [`takes_scale`]: "line, multi-line or
+/// scatter".
+fn scale_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, takes_scale)
 }
 
 /// Refuses a log scale on a form that draws none, or over a value of zero
@@ -1374,7 +1425,7 @@ fn log_rows(form: &Form, intent: &Intent) -> Result<(), IntentError> {
         return Err(IntentError::new(
             "scale",
             format!("form {} draws no log scale", form.name),
-            "drop scale, or use line, multi-line or scatter",
+            format!("drop scale, or use {}", scale_forms()),
         ));
     }
     // The level rule stands on the y scale too (ADR-177).
@@ -1602,21 +1653,21 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         ));
     }
     mend_target_step(form, intent);
-    if intent.quadrants.is_some() && form.layout != Layout::Scatter {
+    if intent.quadrants.is_some() && !takes_quadrants(form.layout) {
         intent.quadrants = None;
         intent.notes.push(format!(
             "Form {} draws no quadrants, so Tiles left quadrants out.",
             form.name
         ));
     }
-    if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
+    if intent.total.is_some() && !takes_total(form.layout) {
         intent.total = None;
         intent.notes.push(format!(
             "Form {} draws no closing total, so Tiles left total out.",
             form.name
         ));
     }
-    if intent.today.is_some() && form.layout != Layout::Timeline {
+    if intent.today.is_some() && !takes_today(form.layout) {
         intent.today = None;
         intent.notes.push(format!(
             "Form {} draws no today rule, so Tiles left today out.",
