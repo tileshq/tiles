@@ -2278,6 +2278,46 @@ fn a_move_that_fails_keeps_its_copy_ahead() {
 }
 
 #[test]
+fn with_this_one_off_path_the_copy_on_path_is_named_and_older_only_when_it_is() {
+    for (version, said) in [
+        ("0.1.9", "is the same version as this one and "),
+        ("0.2.0", "is newer than this one and "),
+        ("0.1.2", "is older than this one and "),
+        ("dev", ""),
+    ] {
+        let root = several(
+            &format!("only-{version}"),
+            &[("local", version), ("later", "0.1.2")],
+        );
+        // The running one, in usr, is not on PATH.
+        let copies = copies_in(&root, &["local", "later"]);
+        for tty in [true, false] {
+            let (text, asked, _) = drive_copies(Args::default(), &copies, tty, Some("y\n"));
+            assert!(!asked, "{text}");
+            assert!(
+                text.contains(&format!(
+                    "  Other tiles    ({}, version {version}, {said}comes first on PATH, so a terminal runs it; this one is not on PATH)\n  Other tiles    ({}, version 0.1.2, is older than this one and also on PATH)\n",
+                    root.join("local/tiles").display(),
+                    root.join("later/tiles").display(),
+                )),
+                "{text}"
+            );
+            assert!(root.join("local/tiles").exists() && root.join("later/tiles").exists());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    // On PATH, no line says this one is not.
+    let (root, _, copies) = shadowed("only-on", "0.1.9");
+    let (text, _, _) = drive_copies(Args::default(), &copies, false, None);
+    assert!(
+        text.contains("comes first on PATH, so a terminal runs it)\n"),
+        "{text}"
+    );
+    assert!(!text.contains("not on PATH"), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_copy_of_an_unknown_version_ahead_is_not_called_older() {
     let (root, _, copies) = shadowed("unknown", "dev");
     let text = drive_replies(Args::default(), &copies, Style::default(), &["n\n"]);
