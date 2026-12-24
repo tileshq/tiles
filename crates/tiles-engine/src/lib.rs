@@ -364,15 +364,19 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// An unknown form, refused with the list of forms (ADR-003).
+    /// An unknown form, refused with the form nearest it where one is
+    /// ([`forms::nearest`], ADR-176), else with the list of forms (ADR-003).
     pub fn form(&self, name: &str) -> Result<&Form, IntentError> {
         self.forms.iter().find(|f| f.name == name).ok_or_else(|| {
-            let names: Vec<&str> = self.forms.iter().map(|f| f.name.as_str()).collect();
-            IntentError::new(
-                "form",
-                format!("\"{name}\" is not a form"),
-                format!("use one of: {}", names.join(", ")),
-            )
+            let fix = match forms::nearest(name, &self.forms) {
+                Some((to, None)) => format!("use {to}, the form that name spells"),
+                Some((to, Some(why))) => format!("use {to}, the nearest form: {why}"),
+                None => {
+                    let names: Vec<&str> = self.forms.iter().map(|f| f.name.as_str()).collect();
+                    format!("use one of: {}", names.join(", "))
+                }
+            };
+            IntentError::new("form", format!("\"{name}\" is not a form"), fix)
         })
     }
 

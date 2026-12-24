@@ -531,6 +531,86 @@ impl Form {
     }
 }
 
+/// Chart kinds a model asks for by a name Tiles has no form for, each with
+/// the form nearest it and what that form draws, for the fix of an unknown
+/// form's refusal (ADR-176). A kind that later becomes a form of its own is
+/// found by its name before this list is read.
+const NEAREST: &[(&[&str], &str, &str)] = &[
+    (
+        &["pie", "doughnut", "ring"],
+        "donut",
+        "it splits a whole into two to five parts",
+    ),
+    (
+        &["heatmap", "heat-map", "matrix", "cohort"],
+        "calendar-heatmap",
+        "it shades one value by row and column",
+    ),
+    (
+        &["sankey", "flow", "alluvial"],
+        "funnel",
+        "it counts what is left at each step",
+    ),
+    (
+        &["gantt"],
+        "timeline",
+        "it draws each row from its start to its end",
+    ),
+    (
+        &["treemap", "tree-map"],
+        "bar",
+        "it lists one labelled value per row",
+    ),
+    (&["violin"], "box-plot", "it draws each group's spread"),
+    (&["bubble"], "scatter", "it plots one value against another"),
+    (
+        &["kpi", "number", "metric", "stat"],
+        "big-number",
+        "it shows one figure",
+    ),
+    (&["sparkline"], "line", "it draws one value over time"),
+];
+
+/// The form nearest an unknown form name, and what it draws: the form the
+/// name spells once case, spaces, underscores, a trailing `chart`, `graph`
+/// or `plot` and a plural `s` are set aside (a suffix written without its
+/// hyphen is also tried with it, so `boxplot` spells `box-plot`), else the
+/// form [`NEAREST`] lists for it with what it draws. `None` when neither
+/// names a form in `forms`.
+#[must_use]
+pub fn nearest<'a>(name: &str, forms: &'a [Form]) -> Option<(&'a str, Option<&'static str>)> {
+    let spelled = name
+        .trim()
+        .to_lowercase()
+        .replace(['_', ' '], "-")
+        .trim_matches('-')
+        .to_string();
+    let one = |t: &str| t.strip_suffix('s').map(str::to_string);
+    let mut tries = vec![spelled.clone()];
+    tries.extend(one(&spelled));
+    for t in tries.clone() {
+        let bare = ["chart", "graph", "plot"]
+            .iter()
+            .find_map(|s| Some((t.strip_suffix(s)?.trim_end_matches('-'), s)))
+            .filter(|(b, _)| !b.is_empty());
+        if let Some((b, s)) = bare {
+            tries.push(format!("{b}-{s}"));
+            tries.push(b.to_string());
+            tries.extend(one(b));
+        }
+    }
+    let form = |n: &str| forms.iter().find(|f| f.name == n).map(|f| f.name.as_str());
+    if let Some(f) = tries.iter().find_map(|t| form(t)) {
+        return Some((f, None));
+    }
+    tries.iter().find_map(|t| {
+        NEAREST
+            .iter()
+            .find(|(kinds, ..)| kinds.contains(&t.as_str()))
+            .and_then(|(_, to, why)| form(to).map(|f| (f, Some(*why))))
+    })
+}
+
 /// Loads the forms: from the dev directory's `forms/` in a debug build
 /// when it has one, else embedded.
 ///
@@ -572,7 +652,7 @@ pub fn load(dev_dir: Option<&std::path::Path>) -> Result<Vec<Form>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{EMBEDDED, Form, load};
+    use super::{EMBEDDED, Form, NEAREST, load, nearest};
 
     #[test]
     fn every_embedded_form_loads_and_is_named_after_its_file() {
@@ -581,6 +661,34 @@ mod tests {
         for (f, (file, _)) in forms.iter().zip(EMBEDDED) {
             assert_eq!(f.name, *file);
         }
+    }
+
+    /// Each nearest form is a form the build embeds and no listed kind is
+    /// itself a form, so a mistyped or stale entry fails here (ADR-176).
+    #[test]
+    fn every_nearest_form_is_embedded_and_no_listed_kind_is_a_form() {
+        let names: Vec<&str> = EMBEDDED.iter().map(|(n, _)| *n).collect();
+        for (kinds, to, why) in NEAREST {
+            assert!(names.contains(to), "{kinds:?}: {to} is not a form");
+            assert!(!why.is_empty(), "{to}: says what it draws");
+            for kind in *kinds {
+                assert!(!names.contains(kind), "{kind} is a form of its own");
+            }
+        }
+    }
+
+    /// A listed form missing from the forms loaded is not named: the kind
+    /// falls back to the list (ADR-176).
+    #[test]
+    fn a_nearest_form_missing_from_the_build_is_skipped() {
+        let forms = load(None).unwrap();
+        assert_eq!(
+            nearest("pie", &forms),
+            Some(("donut", Some("it splits a whole into two to five parts")))
+        );
+        let without: Vec<Form> = forms.into_iter().filter(|f| f.name != "donut").collect();
+        assert_eq!(nearest("pie", &without), None);
+        assert_eq!(nearest("bars", &without), Some(("bar", None)));
     }
 
     #[test]

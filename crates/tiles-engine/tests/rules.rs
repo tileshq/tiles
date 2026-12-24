@@ -2192,14 +2192,83 @@ fn a_hovered_dot_takes_a_circle_ring_and_its_own_colour() {
     assert!(undrawn > 2, "the line chart targets undrawn points");
 }
 
+/// A model asking for a chart kind Tiles has no form for is told the one
+/// form nearest it, not handed the whole list (ADR-176), and a form name
+/// spelled another way is told the form it spells.
+#[test]
+fn an_unknown_form_is_refused_with_the_nearest_form() {
+    let refusal = |form: &str| {
+        let mut v = fixture("column");
+        v["form"] = form.into();
+        scene_of(&v).unwrap_err().to_string()
+    };
+    // Every kind the nearest-form list holds, each with its whole line
+    // written out here, so a dropped kind, a mistyped target or a wrong
+    // "what it draws" fails.
+    let whole = "it splits a whole into two to five parts";
+    let shades = "it shades one value by row and column";
+    let steps = "it counts what is left at each step";
+    let span = "it draws each row from its start to its end";
+    let rows = "it lists one labelled value per row";
+    for (asked, nearest, draws) in [
+        ("pie", "donut", whole),
+        ("doughnut", "donut", whole),
+        ("ring", "donut", whole),
+        ("Pie chart", "donut", whole),
+        ("pie charts", "donut", whole),
+        ("heatmap", "calendar-heatmap", shades),
+        ("heat-map", "calendar-heatmap", shades),
+        ("matrix", "calendar-heatmap", shades),
+        ("cohort", "calendar-heatmap", shades),
+        ("sankey", "funnel", steps),
+        ("flow", "funnel", steps),
+        ("alluvial", "funnel", steps),
+        ("gantt", "timeline", span),
+        ("gantt charts", "timeline", span),
+        ("treemap", "bar", rows),
+        ("tree-map", "bar", rows),
+        ("violin", "box-plot", "it draws each group's spread"),
+        ("bubble", "scatter", "it plots one value against another"),
+        ("kpi", "big-number", "it shows one figure"),
+        ("number", "big-number", "it shows one figure"),
+        ("metric", "big-number", "it shows one figure"),
+        ("stat", "big-number", "it shows one figure"),
+        ("sparkline", "line", "it draws one value over time"),
+    ] {
+        assert_eq!(
+            refusal(asked),
+            format!("form: \"{asked}\" is not a form; use {nearest}, the nearest form: {draws}"),
+        );
+    }
+    for (asked, spelled) in [
+        ("Stacked_Bar", "stacked-bar"),
+        ("line chart", "line"),
+        ("bars", "bar"),
+        ("box plot", "box-plot"),
+        ("Bar charts", "bar"),
+        ("scatter plots", "scatter"),
+        ("line graphs", "line"),
+        ("scatterplot", "scatter"),
+        ("linegraph", "line"),
+        ("boxplot", "box-plot"),
+        ("dotplot", "dot-plot"),
+        ("boxplots", "box-plot"),
+    ] {
+        assert_eq!(
+            refusal(asked),
+            format!("form: \"{asked}\" is not a form; use {spelled}, the form that name spells"),
+        );
+    }
+}
+
 #[test]
 fn intent_rules_refuse_with_one_line_naming_the_fix() {
     let e = engine();
     let mut v = fixture("column");
-    v["form"] = "pie".into();
+    v["form"] = "spiral".into();
     let err = scene_of(&v).unwrap_err().to_string();
     assert!(
-        err.starts_with("form: \"pie\" is not a form; use one of: column, bar"),
+        err.starts_with("form: \"spiral\" is not a form; use one of: column, bar"),
         "{err}"
     );
     let mut v = fixture("column");
