@@ -1,0 +1,33 @@
+=== extra late-size 1 ===
+
+running 1 test
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 4.51s
+
+=== extra late-size 2 ===
+failures:
+    a_split_told_its_size_late_is_first_drawn_at_that_size
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 10.13s
+
+error: test failed, to rerun pass `-p tiles-cli --test pane`
+captured failure on extra run 2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/pane.rs (/Users/lume/b36/target-test-96a6d2e6/debug/deps/pane-45e9a3fe70cea460)
+
+running 1 test
+
+thread 'a_split_told_its_size_late_is_first_drawn_at_that_size' (40123) panicked at crates/tiles-cli/tests/pane.rs:674:5:
+no try told both sizes within 50ms: [52.782542ms, 53.300125ms, 54.923667ms, 55.947333ms, 52.537375ms]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... FAILED
+
+failures:
+
+failures:
+    a_split_told_its_size_late_is_first_drawn_at_that_size
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 10.13s
+
+error: test failed, to rerun pass `-p tiles-cli --test pane`

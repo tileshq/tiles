@@ -1,0 +1,45 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/pane.rs (/Users/lume/b36/target-test-96a6d2e6/debug/deps/pane-45e9a3fe70cea460)
+
+running 38 tests
+test a_click_that_picked_nothing_says_why_on_the_status_line ... ok
+test a_click_on_a_cards_only_series_is_refused_and_the_pane_goes_on ... ok
+test a_click_keeps_the_tooltip_on_the_mark_still_under_the_pointer ... ok
+test a_click_on_the_focused_value_on_another_card_clears_the_focus ... ok
+test a_card_id_opens_the_call_its_card_was_drawn_from ... ok
+test a_fetched_cards_refusal_reaches_the_server_without_its_words ... ok
+test a_missing_card_id_is_refused_in_one_line ... ok
+test a_linked_pane_without_its_own_line_is_refused_and_takes_no_other ... ok
+test a_hover_sends_only_the_overlay_and_a_click_sends_only_the_cards_it_focuses ... ok
+test a_legend_click_hides_its_series_and_r_brings_it_back ... ok
+test a_linked_pane_takes_the_line_in_its_environment_and_hands_it_to_no_child ... ok
+test a_pane_given_a_line_that_is_gone_opens_without_one ... ok
+test a_refusal_that_echoes_hostile_text_is_one_clean_line ... ok
+test a_file_named_like_the_card_is_not_shown_in_its_place ... ok
+test a_pane_that_waits_for_its_size_still_ends_on_a_signal ... ok
+test a_pane_whose_session_ends_stays_open_and_idle ... ok
+test a_panic_gives_the_screen_back_before_its_message ... ok
+test a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing ... ok
+test a_resize_lays_every_card_out_again_and_draws_it_from_nothing ... ok
+test a_split_whose_command_never_answers_is_open_once_its_pane_starts ... ok
+test a_stopped_pane_gives_the_screen_back_and_takes_it_again ... ok
+test a_pane_never_resized_waits_for_its_size_only_in_a_split_of_the_first_size ... ok
+test d_on_a_card_with_rows_of_its_own_says_what_a_drill_needs ... ok
+test no_pane_result_tells_the_sessions_omni_from_another ... ok
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+test in_rex_an_unfocused_pane_says_its_first_click_only_reaches_the_pane ... ok
+test in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it ... ok
+test input_read_as_another_card_is_put_in_place_leaves_the_pane_answering ... ok
+test opening_another_card_shows_it_in_the_same_pane ... ok
+test s_sorts_the_card_under_the_pointer_and_a_ranked_card_says_it_keeps_its_order ... ok
+test sigint_gives_the_screen_back ... ok
+test the_stress_grid_redraws_one_picture_per_scroll_step ... ok
+test without_a_terminal_the_pane_refuses_and_writes_nothing ... ok
+test while_another_card_loads_the_one_on_screen_answers ... ok
+test the_agent_reads_a_click_by_its_rows_and_never_by_its_label ... ok
+test a_split_without_the_sessions_omni_login_says_so_to_the_agent ... ok
+test the_status_line_says_when_the_pane_read_a_closing_total ... ok
+test while_another_card_loads_the_pane_ends_at_once_when_asked ... ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 100.98s
+

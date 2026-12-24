@@ -1,0 +1,50 @@
+=== late-size 1 ===
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 3.59s
+
+=== late-size 2 ===
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 10.53s
+
+error: test failed, to rerun pass `-p tiles-cli --test pane`
+=== late-size 3 ===
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 3.18s
+
+=== late-size 4 ===
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 8.77s
+
+=== late-size 5 ===
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 10.54s
+
+error: test failed, to rerun pass `-p tiles-cli --test pane`
+=== late-size 6 ===
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 3.17s
+
+=== late-size 7 ===
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 8.68s
+
+=== late-size 8 ===
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 6.46s
+
+=== late-size 9 ===
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 4.70s
+
+=== late-size 10 ===
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 4.71s
+

@@ -1,0 +1,124 @@
+T197 PR 197 pane tests on macOS (plain build)
+plain build
+TILES_DESIGN_PACK unset
+profile pane (release + debug-assertions)
+Grok weekly %: 71.5% from parent; not independently readable on this VM
+
+Heads (git ls-remote origin refs/heads/main refs/pull/197/head refs/pull/223/head refs/pull/200/head before build, 2026-12-24T03:46:36Z):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 197 96a6d2e6cdaa477a37e601f4e45c0a403880621f (matches spec)
+  PR 223 9edbf32e01faed944eaaf864958cc7b68cbc07da (matches spec)
+  PR 200 3d9244bbfd5ecd9498e83b4ff542fd59add2b650 (moved vs any earlier pin; X1 not run)
+Built:
+  PR 197 head 96a6d2e6 --profile pane --locked, wall 144.2 s, exit 0
+  PR 223 head 9edbf32e --release TILES_VERSION=0.3.3 --locked, wall 142.2 s, exit 0
+  U223 contrast 2578a856 --release TILES_VERSION=0.3.3 --locked, wall 141.5 s, exit 0
+96a6d2e6 checkout: 96a6d2e6cdaa477a37e601f4e45c0a403880621f
+9edbf32e checkout: 9edbf32e01faed944eaaf864958cc7b68cbc07da
+2578a856 checkout: 2578a856b900dc0b847c65bd231ac39bd6312516
+96a6d2e6 --version: tiles 0.0.0
+96a6d2e6 sha256 98d5ab82cf6bb8342c792ee1f323d65b82a7caa3fef422518a955ea9fe2092ca
+9edbf32e --version: tiles 0.3.3
+9edbf32e sha256 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520
+2578a856 --version: tiles 0.3.3
+2578a856 sha256 c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621
+0.3.3 sha256 values differ
+
+Pinned lib:
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+S3 sha256 ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+Ghostty 1.4.0 Homebrew Cask
+Sparkle: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+Gatekeeper: Ghostty accepted, Notarized Developer ID; Open approval already in place
+iTerm2: not installed yet at T197
+
+Doctor (Ghostty asked 160x40; given 964x699):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell 8x17, scale 1
+  neither text nor inside tmux
+  still doctor-window; pid 3724 closed
+
+Token check: scratch/grok-b36-token-check pushed through guard, then deleted
+
+T197 pre-job:
+  prompts_now empty; still T197-start
+  Dock Tile Extension Added banner: plain notification, not clicked
+  Device Hub leftover from the VM image was hidden before T197-start
+
+env names only:
+
+_
+__CF_USER_TEXT_ENCODING
+__CURSOR_SANDBOX_ENV_PRESERVE
+__CURSOR_SANDBOX_ENV_UNSET
+_ZO_DOCTOR
+AGENT_TRANSCRIPTS
+CARGO_HOME
+CARGO_TARGET_DIR
+CURSOR_AGENT
+CURSOR_CONVERSATION_ID
+CURSOR_REQUEST_ID
+CURSOR_RIPGREP_PATH
+CURSOR_SPAWN_CWD_HOP
+EXEC_DAEMON_PEER_TOKEN_SHA256_FILE
+EXEC_DAEMON_STARTUP_TRACEPARENT
+FORCE_COLOR
+GH_TELEMETRY
+GIT_CONFIG_COUNT
+GIT_CONFIG_KEY_0
+GIT_CONFIG_VALUE_0
+GIT_LFS_SKIP_SMUDGE
+HOME
+http_proxy
+HTTP_PROXY
+https_proxy
+HTTPS_PROXY
+JAVA_HOME
+LANG
+LC_ALL
+LOGNAME
+no_proxy
+NO_PROXY
+NODE_DISABLE_COMPILE_CACHE
+OLDPWD
+OSLogRateLimit
+PATH
+PWD
+RUSTUP_AUTO_INSTALL
+RUSTUP_HOME
+SHELL
+SHLVL
+SSH_AUTH_SOCK
+TERM
+TMPDIR
+USER
+XDG_CONFIG_HOME
+XPC_FLAGS
+XPC_SERVICE_NAME
+
+
+load before pane-1: { 7.82 6.22 3.30 }
+pane-1 wall 205.3 s (includes compile)
+pane-1: test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 106.61s
+
+late-size x10 (official):
+  1 ok, 2 FAILED, 3 ok, 4 ok, 5 FAILED, 6 ok, 7 ok, 8 ok, 9 ok, 10 ok
+  8 of 10 passed
+
+load before pane-2: { 5.36 9.37 6.02 }
+pane-2 wall 101.1 s
+pane-2: test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 100.98s
+
+FAIL panic (captured on an extra run after the official 10; official runs 2 and 5 failed the same way, tail -n 4 dropped the panic body):
+thread 'a_split_told_its_size_late_is_first_drawn_at_that_size' panicked at crates/tiles-cli/tests/pane.rs:674:5:
+no try told both sizes within 50ms: [52.782542ms, 53.300125ms, 54.923667ms, 55.947333ms, 52.537375ms]
+
+PASS criteria: both full runs 38 passed; late-size 10 of 10
+T197: FAIL
+  both full runs PASS 38/38
+  late-size FAIL 8/10
+
+guard: nothing dropped
+job wall: T197 start 2026-12-24T03:51:52Z; T197 end 2026-12-24T03:58:28Z
