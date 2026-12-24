@@ -16,7 +16,7 @@ On a Mac, Apple Silicon or Intel:
 curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 ```
 
-In a terminal, the script then runs `tiles setup`, which asks before it changes anything. Then open a new terminal tab, so `tiles` runs by name. There, `tiles check` tests how cards draw in your terminal.
+The script then sets Tiles up for every coding tool on your `PATH` and for your shell, asks nothing, and says what it set up in one line. Then open a new terminal tab, so `tiles` runs by name. There, `tiles check` tests how cards draw in your terminal.
 
 | Another way | How |
 |---|---|
@@ -84,7 +84,7 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 
 ## Coding tools
 
-`tiles setup` finds the coding tools on your `PATH` and asks before it changes anything.
+Installing or updating sets Tiles up for each coding tool on your `PATH`, asking nothing; `tiles setup` does the same for one installed later, after one question.
 
 | Coding tool | What Tiles adds |
 |---|---|
