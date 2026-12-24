@@ -52,6 +52,9 @@ fn doc_of(call: &Value) -> Document {
 /// A refusal's start, and the change to a good file that makes it.
 type Case<'a> = (&'a str, &'a dyn Fn(&mut Value));
 
+/// A card's position, and the change to its intent that makes a refusal.
+type CardCase<'a> = (usize, &'a dyn Fn(&mut Value));
+
 fn refusal(v: &Value) -> String {
     Document::read(&v.to_string()).unwrap_err().to_string()
 }
@@ -408,6 +411,7 @@ fn the_fuzz_seeds_read_as_their_names_say() {
     }
     for (name, why) in [
         ("newer-version", "newer than this Tiles reads"),
+        ("claim-unknown-key", "is not written as Tiles writes a card"),
         ("view-on-fetched-card", "whose rows are fetched"),
         ("web-address-in-note", "a web address"),
     ] {
@@ -417,4 +421,115 @@ fn the_fuzz_seeds_read_as_their_names_say() {
     assert!(Document::from_call(&seed("call-omni-and-typed"), ID).is_ok());
     let e = Document::from_call(&seed("call-file-card"), ID).unwrap_err();
     assert!(e.to_string().contains("cannot be saved"), "{e}");
+}
+
+#[test]
+fn the_reader_refuses_an_intent_the_chart_reader_would_change() {
+    let good: Value = serde_json::from_str(&doc_of(&mixed()).to_json()).unwrap();
+    let long_title =
+        "Germany places the most orders of any region this quarter by a wide margin again";
+    let cases: [CardCase; 12] = [
+        (0, &|v| v["claim"]["colour"] = json!("red")),
+        (1, &|v| v["claim"]["colour"] = json!("red")),
+        (0, &|v| v["claim"]["kind"] = json!("forecast")),
+        (1, &|v| v["claim"]["kind"] = json!("Rank")),
+        (1, &|v| v["claim"]["tone"] = json!("great")),
+        (1, &|v| {
+            v["claim"].as_object_mut().unwrap().remove("tone");
+        }),
+        (1, &|v| v["unit"] = json!("furlongs")),
+        (0, &|v| v["unit"] = json!("$")),
+        (1, &|v| v["highlight"] = json!("Germany")),
+        (1, &|v| v["highlight"] = json!(null)),
+        (1, &|v| v["highlight"] = json!(["Germany", {"a": 1}])),
+        (1, &|v| {
+            v["title"] = json!(format!("{long_title} {long_title}"));
+        }),
+    ];
+    for (n, (card, f)) in cases.into_iter().enumerate() {
+        let mut v = good.clone();
+        f(&mut v["cards"][card]["intent"]);
+        let got = refusal(&v);
+        let want = format!("cards[{card}].intent: is not written as Tiles writes a card");
+        assert!(got.starts_with(&want), "case {n}: {got}");
+        assert!(
+            !got.contains("furlongs") && !got.contains("forecast"),
+            "{got}"
+        );
+    }
+}
+
+#[test]
+fn a_call_the_chart_tool_loosens_saves_as_tiles_writes_it() {
+    let mut call = typed();
+    call["claim"] = json!({"kind": "Rank", "tone": " GOOD", "colour": "red"});
+    call["unit"] = json!("$");
+    call["highlight"] = json!("Germany");
+    let doc = doc_of(&call);
+    let intent = &doc.cards[0].intent;
+    assert_eq!(intent["claim"], json!({"kind": "rank", "tone": "good"}));
+    assert_eq!(intent["unit"], json!("usd"));
+    assert_eq!(intent["highlight"], json!(["Germany"]));
+    assert_eq!(Document::read(&doc.to_json()).unwrap(), doc);
+    let saved = parse_request(&Value::Object(doc.cards[0].to_intent()).to_string()).unwrap();
+    assert!(saved.notes.is_empty(), "{:?}", saved.notes);
+    // It draws as the call drew.
+    let drawn = |json: &str| {
+        let mut i = parse_request(json).unwrap().into_intent().unwrap();
+        i.notes.clear();
+        i
+    };
+    assert_eq!(
+        drawn(&call.to_string()),
+        drawn(&Value::Object(doc.cards[0].to_intent()).to_string())
+    );
+
+    // What only the rows, or a cut, would settle is refused on save, by card.
+    let long_title =
+        "Germany places the most orders of any region this quarter by a wide margin again";
+    for change in [
+        json!({"highlight": "[\"Germany\"]"}),
+        json!({"title": format!("{long_title} {long_title}")}),
+    ] {
+        let mut beside = typed();
+        for (k, v) in change.as_object().unwrap() {
+            beside[k] = v.clone();
+        }
+        let mut call = typed();
+        call["row"] = json!([beside]);
+        let e = Document::from_call(&call.to_string(), ID)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.starts_with("cards[1].intent: is not written as Tiles writes a card"),
+            "{e}"
+        );
+    }
+}
+
+#[test]
+fn a_refusal_never_repeats_a_key_or_value_that_may_be_a_secret() {
+    const TOKEN: &str = "ghp_0123456789abcdefABCDEF0123";
+    let good: Value = serde_json::from_str(&doc_of(&mixed()).to_json()).unwrap();
+    let cases: [&dyn Fn(&mut Value); 11] = [
+        &|v| v[TOKEN] = json!(1),
+        &|v| v["cards"][1][TOKEN] = json!(1),
+        &|v| v["cards"][1]["intent"][TOKEN] = json!(1),
+        &|v| v["cards"][0]["query"][TOKEN] = json!(1),
+        &|v| v["view"] = json!({TOKEN: 1}),
+        &|v| v["view"] = json!({"focus": {TOKEN: 1}}),
+        &|v| v["view"] = json!({"hidden": {TOKEN: ["Spain"]}}),
+        &|v| v["cards"] = json!(TOKEN),
+        &|v| v["cards"] = json!([TOKEN]),
+        &|v| v["layout"] = json!([TOKEN]),
+        &|v| v["view"] = json!(TOKEN),
+    ];
+    for (n, f) in cases.into_iter().enumerate() {
+        let mut v = good.clone();
+        f(&mut v);
+        let e = refusal(&v);
+        assert!(!e.contains("ghp_"), "case {n}: {e}");
+    }
+    let e = Document::read(&format!("{{\"kind\": \"{KIND}\", \"{TOKEN}\"")).unwrap_err();
+    assert!(!e.to_string().contains("ghp_"), "{e}");
 }

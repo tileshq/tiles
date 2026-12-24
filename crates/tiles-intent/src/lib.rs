@@ -1388,7 +1388,11 @@ pub(crate) const KEYS: [&str; 18] = [
 /// rows may show it is a category's own label), and any other lone
 /// highlight value is a list of one.
 /// Returns the keys it left out, as the note names them.
-fn loosen(value: &mut Value, notes: &mut Vec<String>, read: &mut Option<String>) -> Vec<String> {
+pub(crate) fn loosen(
+    value: &mut Value,
+    notes: &mut Vec<String>,
+    read: &mut Option<String>,
+) -> Vec<String> {
     let Value::Object(o) = value else {
         return Vec::new();
     };

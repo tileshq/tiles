@@ -15,7 +15,8 @@
 //! [`Document::read`] is strict, unlike the intent reader that loosens what
 //! a model sent: it refuses an unknown kind, version or key at any level,
 //! input over [`MAX_DOCUMENT_BYTES`] or nested deeper than [`MAX_DEPTH`], a
-//! card that is no chart, and any text that holds a web address, a machine
+//! card that is no chart or whose intent the chart reader would change or
+//! leave part of, and any text that holds a web address, a machine
 //! path or what looks like a token. [`Document::from_call`] writes only what
 //! [`Document::read`] takes back, and [`Document::to_call`] gives the chart
 //! call the pane draws.
@@ -159,10 +160,16 @@ fn named(key: &str) -> String {
     }
 }
 
-/// The first key of `o` that is not in `allowed`, refused under `at`.
+/// The first key of `o` that is not in `allowed`, refused under `at`,
+/// named only when [`leak`] finds nothing in it.
 fn only(o: &Map<String, Value>, allowed: &[&str], at: &str, what: &str) -> Result<(), IntentError> {
     match o.keys().find(|k| !allowed.contains(&k.as_str())) {
         None => Ok(()),
+        Some(k) if leak(k).is_some() => Err(refused(
+            if at.is_empty() { crate::ARGUMENTS } else { at },
+            format!("holds a key that is not a key of {what}"),
+            SHAPE_FIX,
+        )),
         Some(k) => {
             let key = if at.is_empty() {
                 named(k)
@@ -509,6 +516,17 @@ impl Card {
         // a query's rules are checked without its rows.
         let json = Value::Object(self.to_intent()).to_string();
         let request = parse_request(&json).map_err(|e| in_card(i, e))?;
+        let mut read = Value::Object(self.intent.clone());
+        crate::loosen(&mut read, &mut Vec::new(), &mut None);
+        if !request.notes.is_empty() || read != Value::Object(self.intent.clone()) {
+            return Err(refused(
+                format!("{at}.intent"),
+                "is not written as Tiles writes a card: reading it would change or leave out \
+                 part of it, such as a claim key, a unit or a highlight value",
+                "write each key as the chart tool takes it, in lower case, with highlight as a \
+                 list and the unit by its name",
+            ));
+        }
         if self.typed() {
             request.into_intent().map_err(|e| in_card(i, e))?;
         }
@@ -541,8 +559,13 @@ impl Document {
                 SHAPE_FIX,
             ));
         }
-        let value: Value = serde_json::from_str(text)
-            .map_err(|e| refused(crate::ARGUMENTS, format!("is not JSON: {e}"), SHAPE_FIX))?;
+        let value: Value = serde_json::from_str(text).map_err(|e| {
+            refused(
+                crate::ARGUMENTS,
+                format!("is not JSON (line {}, column {})", e.line(), e.column()),
+                SHAPE_FIX,
+            )
+        })?;
         let Value::Object(o) = &value else {
             return Err(refused(
                 crate::ARGUMENTS,
@@ -589,10 +612,10 @@ impl Document {
                 only(focus, &FOCUS_KEYS, "view.focus", "a focus")?;
             }
         }
-        let doc: Self = serde_json::from_value(value).map_err(|e| {
+        let doc: Self = serde_json::from_value(value).map_err(|_| {
             refused(
                 crate::ARGUMENTS,
-                format!("is not a dashboard file: {e}"),
+                "is not a dashboard file: a key is missing or holds the wrong kind of value",
                 SHAPE_FIX,
             )
         })?;
@@ -732,7 +755,11 @@ impl Document {
             }
         }
         for (id, names) in &self.view.hidden {
-            let key = format!("view.hidden.{}", named(id));
+            let key = if self.cards.iter().any(|c| &c.id == id) {
+                format!("view.hidden.{id}")
+            } else {
+                "view.hidden".to_string()
+            };
             let rows = typed_rows(&key, id)?;
             if names.is_empty() {
                 return Err(refused(&key, "hides nothing", SHAPE_FIX));
@@ -757,14 +784,16 @@ impl Document {
     /// The document for a chart call as `tiles_chart` takes it: one card,
     /// or a dashboard of `row`, `rows` and a `dashboard` heading. Its cards
     /// get the ids `c1`, `c2`, … in layout order, its view is empty, and
-    /// keys Tiles does not take are left out, as the chart tool leaves them
-    /// out.
+    /// each card is written as the chart tool reads it: keys Tiles does not
+    /// take are left out, and a claim, a unit or a lone highlight value is
+    /// written as Tiles spells it.
     ///
     /// # Errors
     ///
     /// The call is no chart call; a card reads its rows from a file, whose
     /// path a dashboard file never keeps; or the call holds something
-    /// [`Document::read`] refuses, such as a web address.
+    /// [`Document::read`] refuses, such as a web address, or a card the
+    /// chart reader would still change, such as one with a title it cuts.
     pub fn from_call(json: &str, id: &str) -> Result<Self, IntentError> {
         let mut value: Value = serde_json::from_str(json).map_err(|e| {
             refused(
@@ -958,10 +987,17 @@ impl Document {
     }
 }
 
-/// One card of a call as a document's card `id`: `v` and keys Tiles does
-/// not take left out, its `data` split into a query or typed rows.
+/// One card of a call as a document's card `id`: read as the chart tool
+/// reads it, so `v` and keys Tiles does not take are left out and a claim,
+/// a unit or a lone highlight value is written as Tiles writes it, and its
+/// `data` split into a query or typed rows. A highlight text holding a
+/// list is kept as sent, since only the rows tell what it names, so the
+/// reader refuses it and the card is not saved.
 fn card_of(i: usize, mut card: Value, id: &str) -> Result<Card, IntentError> {
     crate::unnest(&mut card);
+    let sent = card.get("highlight").cloned();
+    let mut listed = None;
+    crate::loosen(&mut card, &mut Vec::new(), &mut listed);
     let Value::Object(mut o) = card else {
         return Err(refused(
             format!("cards[{i}]"),
@@ -969,7 +1005,9 @@ fn card_of(i: usize, mut card: Value, id: &str) -> Result<Card, IntentError> {
             "save a chart call",
         ));
     };
-    o.retain(|k, _| KEYS.contains(&k.as_str()) && k != "v");
+    if let (Some(_), Some(h)) = (listed, sent) {
+        o.insert("highlight".into(), h);
+    }
     let (query, rows) = match o.remove("data") {
         Some(Value::Object(mut d)) if d.len() == 1 => match d.remove("rows") {
             Some(Value::Array(rows)) => (
