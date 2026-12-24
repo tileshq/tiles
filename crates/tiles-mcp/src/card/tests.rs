@@ -4815,6 +4815,68 @@ fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
     }
 }
 
+/// A one-series bar-line from a Mac run on 21 December 2026: 12 months of
+/// signups as columns and the conversion rate as the line, in Ghostty (an
+/// 8x17 px cell at scale 2, 4 CSS px a column) at 99 and 80 columns. Before
+/// ADR-159's amendment its 88 and 72 columns were laid out 352 and 288 px
+/// wide, so it drew a left axis, no value over any column, only some of the
+/// rates, and every second month at 99 columns and every third at 80. Laid
+/// out 8 px a column, it writes every column's value, every
+/// point's value and every month at both widths, with no left axis. The
+/// calls are kept as the model sent them, less `axis`, which a bar-line now
+/// refuses, and with `highlight` naming only December, as a highlight now
+/// names values the rows hold.
+#[test]
+fn a_one_series_bar_line_writes_every_value_and_month_at_80_and_99_columns() {
+    for (name, json) in [
+        (
+            "99 columns",
+            include_str!(
+                "../../../../fixtures/cards/bar-line-ghostty-8x17-at-2-one-series-99-columns.json"
+            ),
+        ),
+        (
+            "80 columns",
+            include_str!(
+                "../../../../fixtures/cards/bar-line-ghostty-8x17-at-2-one-series-80-columns.json"
+            ),
+        ),
+    ] {
+        let (call, look) = saved_card(json);
+        assert_eq!(
+            (look.cell_px, look.scale),
+            ((8.0, 17.0), 2.0),
+            "{name}: 4 CSS px a column"
+        );
+        let w = written(&call, &look);
+        assert_eq!(
+            w.columns,
+            [
+                "1,200", "1,350", "1,280", "1,500", "1,620", "1,700", "1,820", "1,790", "1,950",
+                "2,100", "2,240", "2,400"
+            ],
+            "{name}: every column's value"
+        );
+        assert_eq!(
+            w.line,
+            [
+                "3.1%", "3.4%", "3.0%", "3.8%", "4.1%", "4.4%", "4.6%", "4.5%", "4.9%", "5.2%",
+                "5.5%", "5.8%"
+            ],
+            "{name}: every point's value"
+        );
+        assert_eq!(w.left, 0, "{name}: no left axis");
+        assert_eq!(w.right.first().map(String::as_str), Some("0%"), "{name}");
+        assert_eq!(
+            w.under,
+            [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+            ],
+            "{name}: every month"
+        );
+    }
+}
+
 /// A card drawn from a file in another process reads "rows from a local
 /// file", and an Omni card's line is unchanged (ADR-027, ADR-170).
 #[test]
