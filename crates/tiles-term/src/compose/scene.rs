@@ -2410,7 +2410,11 @@ impl Scene {
         let covered = fit.above == 0 && keys.0.texts(fit.head..g.from) >= 3;
         // A hold begun at most FOLLOWS after the person's wheel, with none
         // of its block's rows held yet and none of the conversation above it
-        // the snapshot's, is that wheel's: the view moved under it.
+        // the snapshot's, is that wheel's: the view moved under it. Known
+        // narrow gap: a burst of the agent's that replaces every row above
+        // the fence matches nothing either, so within FOLLOWS of a wheel
+        // that moved nothing it loses its hold (shown as the agent has it;
+        // nothing tears).
         if covered && still.rows == 0 && follows(wheel, still.began) {
             (still.wheeled, w.scrolled) = (true, true);
         }
