@@ -2408,6 +2408,9 @@ impl Scene {
             return None;
         }
         let covered = fit.above == 0 && keys.0.texts(fit.head..g.from) >= 3;
+        // A hold begun at most FOLLOWS after the person's wheel, with none
+        // of its block's rows held yet and none of the conversation above it
+        // the snapshot's, is that wheel's: the view moved under it.
         if covered && still.rows == 0 && follows(wheel, still.began) {
             (still.wheeled, w.scrolled) = (true, true);
         }
