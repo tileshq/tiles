@@ -1,0 +1,5 @@
+tiles session 18c0a586aa19e178 on the kitty-placeholders route, 39 rows by 120 columns
+    104.9 ad5a54 drawn in its block at row 1
+    104.9 ad5a54 sent settled, 24148 bytes
+    106.3 ad5a54 whole: rows 1 to 21 from screen row 1
+   1243.5 the harness ended on signal 9

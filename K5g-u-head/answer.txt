@@ -1,0 +1,42 @@
+Tiles drew "Germany leads revenue by region" as a bar card (id ad5a54, 58x21 cells).
+`tiles open ad5a54` shows it in a window of its own.
+
+Values on the card:
+  region: Germany · revenue: 2.29M
+  region: France · revenue: 1.58M
+  region: Netherlands · revenue: 1.21M
+  region: Spain · revenue: 0.94M
+  region: Italy · revenue: 0.81M
+  PNG: /Users/lume/b35/ws/K5g-u-head/cache/cards/ad5a54.png
+
+Put all 21 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:ad5a54 01/21] Germany leads revenue by region
+[tile:ad5a54 02/21]
+[tile:ad5a54 03/21]
+[tile:ad5a54 04/21]
+[tile:ad5a54 05/21]
+[tile:ad5a54 06/21]
+[tile:ad5a54 07/21]
+[tile:ad5a54 08/21]
+[tile:ad5a54 09/21]
+[tile:ad5a54 10/21]
+[tile:ad5a54 11/21]
+[tile:ad5a54 12/21]
+[tile:ad5a54 13/21]
+[tile:ad5a54 14/21]
+[tile:ad5a54 15/21]
+[tile:ad5a54 16/21]
+[tile:ad5a54 17/21]
+[tile:ad5a54 18/21]
+[tile:ad5a54 19/21]
+[tile:ad5a54 20/21]
+[tile:ad5a54 21/21]
+```
+The user can open this card in a window of its own by running `tiles open ad5a54`.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Germany leads revenue by region" as a bar card.
+`tiles open ad5a54` shows it in a window of its own.

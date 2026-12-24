@@ -1,0 +1,225 @@
+K5g PR 218 head: next full-screen program after kill -9 in Ghostty (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM
+Grok weekly % before K5g: not readable on this VM
+Grok weekly % after K5g: not readable on this VM
+
+Heads (git ls-remote origin refs/heads/main refs/pull/218/head before build, 2026-12-24T03:17:36Z):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1 (matches spec)
+merge-base 5bd7a145 origin/main on the VM: 660c86197cdc0163b073abb940f8033ae0c465f4 (matches spec)
+Built:
+  PR 218 head 5bd7a1453891d56bf716d542dfdefa0211138ab1 --release --locked, wall 37.9 s, exit 0
+  main contrast 660c86197cdc0163b073abb940f8033ae0c465f4 --release --locked, wall 36.1 s, exit 0
+head checkout git rev-parse HEAD: 5bd7a1453891d56bf716d542dfdefa0211138ab1
+main checkout git rev-parse HEAD: 660c86197cdc0163b073abb940f8033ae0c465f4
+head binary --version: tiles 0.0.0
+head sha256 ce09e7f53c2d06ae6562c2e416f6a28b68d10c7518527d060de53093a7e325ac
+main binary --version: tiles 0.0.0
+main sha256 e8d6eb0263f809fc21f79cb0f5c45291922f33f2d02296d9eca97b472ed0d0ec
+sha256 values differ
+
+Pinned lib:
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b35/lib/lib.sh matches
+
+Rig sha256:
+  d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f  killme.py
+  f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9  modes.py
+  dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8  bar.json
+
+Ghostty:
+  installed with Homebrew Cask ghostty 1.4.0 (during B34; still 1.4.0)
+  Ghostty 1.4.0
+  Sparkle defaults read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+  iTerm2: not used on VM-A
+  Warp: not used on VM-A
+
+Token check:
+  guard exit 0; pushed scratch/grok-b35-token-check-a, then deleted it; both steps exit 0
+
+Doctor (Ghostty 120x39, before K5g):
+  Gatekeeper: did not appear; Open approval from B34 still in place
+  asked --window-width=120 --window-height=39; size.txt 120 39; window rect 0,30 964x699
+  first typed doctor used $G before G was exported in the window, so tee wrote to /b35/out and failed; export G=/Users/lume then reran both doctors
+  doctor-head.txt terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+    cell 8x17, scale 1
+  doctor-main.txt terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+    cell 8x17, scale 1
+  neither named text
+  still doctor-window
+  pid 11792 closed after stills
+
+K5g pre-job:
+  prompts_now at 03:20:12Z: lib dlg empty; no dialog
+  still K5g-start: desktop, Dock Tile Extension Added Ghostty banner (plain notification, not clicked)
+
+System prompts seen:
+  doctor: no Gatekeeper dialog
+  Dock Tile Extension Added banner: plain notification, not clicked
+  no password, Keychain, Automation, or anyrun prompt
+
+Window sizes:
+  K5g-k asked 120x39; size.txt 99 35; live trace 39 rows by 120 columns; rect 0,30 964x699; given 964x699
+  K5g-u asked 120x39; size.txt 99 35; live trace 39 rows by 120 columns; rect 0,30 964x699; given 964x699
+  size.txt 99 35 is tput before Ghostty finished applying --window-width; live session is 120 columns
+
+K5g-k env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b35/ws/K5g-k-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K5g-k-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K5g-k-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K5g-k-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K5g-k size.txt:
+99
+35
+
+K5g-u env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b35/ws/K5g-u-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K5g-u-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K5g-u-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K5g-u-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K5g-u size.txt:
+99
+35
+
+
+ps rows used:
+  doctor Ghostty: 11792 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  doctor tty: 11803 11792 ttys000 /usr/bin/login ; 11804 11803 ttys000 /bin/bash
+  K5g-k Ghostty: 13075 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  K5g-k tty: 13087 13075 ttys000 /usr/bin/login ; 13088 13087 ttys000 /bin/bash
+  K5g-k stand-in before kill: 13134 13130 ttys001 .../Python
+  K5g-u Ghostty: 13441 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  K5g-u tty: 13453 13441 ttys000 /usr/bin/login ; 13454 13453 ttys000 /bin/bash
+
+Clicks:
+  doctor window 200 200
+  K5g-k window 200 200; before q 300 300
+  K5g-u window 200 200
+
+K5g-k status-2.txt:
+137
+
+K5g-k alt.txt:
+kitty key flags (alternate screen): 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+K5g-k main.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+K5g-k trace tail -n 8:
+tiles session 18c7587df9f75f08 on the kitty-placeholders route, 39 rows by 120 columns
+    103.0 b2edce drawn in its block at row 1
+    103.0 b2edce sent settled, 24148 bytes
+    104.0 b2edce whole: rows 1 to 21 from screen row 1
+    438.7 the harness ended on signal 9
+
+K5g-k ended on signal:
+    438.7 the harness ended on signal 9
+
+K5g-u status-2.txt:
+137
+
+K5g-u alt.txt:
+kitty key flags (alternate screen): 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+K5g-u main.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+K5g-u trace tail -n 8:
+tiles session 18c0a586aa19e178 on the kitty-placeholders route, 39 rows by 120 columns
+    104.9 ad5a54 drawn in its block at row 1
+    104.9 ad5a54 sent settled, 24148 bytes
+    106.3 ad5a54 whole: rows 1 to 21 from screen row 1
+   1243.5 the harness ended on signal 9
+
+K5g-u ended on signal:
+   1243.5 the harness ended on signal 9
+
+K5g-k card: Tiles drew "Germany leads revenue by region" as a bar card (id b2edce, 58x21 cells).
+K5g-u card: Tiles drew "Germany leads revenue by region" as a bar card (id ad5a54, 58x21 cells).
+
+K5g step 1-2 K5g-k: PASS
+  still K5-ghostty-head-k
+  status-2.txt 137
+  alt kitty key flags (alternate screen): 0
+  main kitty key flags: 0
+  trace ended on signal 9
+  shell screen back after kill
+
+K5g step 3 less: FAIL
+  still K5-ghostty-head-less: less showed /etc/hosts; no [27u, [99;5u or similar text after Ctrl+C and Esc
+  still K5-ghostty-head-less-q: after q, less was still open at (END)
+  a later q after that still ended less and returned the shell
+  FAIL because the specified q did not end less at once on the official still
+
+K5g step 4 K5g-u: PASS
+  still K5-ghostty-head-u
+  pressed u with card up
+  status-2.txt 137
+  alt flags 0; main flags 0
+  trace ended on signal 9
+
+guard: nothing dropped
+
+VERDICT: FAIL
+  Modes, status 137, and ended on signal 9 passed on both runs
+  less showed no kitty CSI text
+  q did not end less at once on the official still
+
+job wall: K5g start 2026-12-24T03:20:12Z; K5g end 2026-12-24T03:22:22Z
