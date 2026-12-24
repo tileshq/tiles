@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pass/fail check of one pull request title and description.
+"""Pass/fail check of one pull request title and description, or of one commit message or comment.
 
     python3 check_pr.py --title "fix(cli): ..." --body body.md [--visual] [--deny words.txt]
     python3 check_pr.py --text message.txt [--deny words.txt]
@@ -31,10 +31,11 @@ HEADS = ["Problem", "Change", "Verification", "Risk"]
 # Words that name the people, agents and models behind a change rather than the change:
 # who asked, which helper or model wrote it, and a home folder outside a code span. The
 # coding tools Tiles draws in (Claude Code, Codex, OpenCode, Pi) pass by name; only a line
-# that opens by saying one made the change counts, as trailers, badges and footers do. Names of private hosts, folders and tools belong
-# in the --deny list. Text in backticks or a code block is left out, and so are the code
-# senses in ALLOWED (a file's owner, a worker thread, an author association value). A
-# chart's lanes are no agent's, so "lane" counts only beside a word that makes it one.
+# that opens by saying one made the change counts, as trailers, badges and footers do.
+# Names of private hosts, folders and tools belong in the --deny list. Text in backticks
+# or a code block is left out, and so are the code senses in ALLOWED (a file's owner, a
+# worker thread, an author association value). A chart's lanes are no agent's, so "lane"
+# counts only beside a word that makes it one.
 WHO = re.compile(r"\b(?:owner(?:['’]s|s)?|captain(?:['’]s|s)?|workers?)\b"
                  r"|\b(?:ship|scout|my|our|sibling) lanes?\b"
                  r"|\blanes?(?= (?:ids?|names?|workers?|status|notes?|pushed|opened)\b)"
