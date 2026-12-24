@@ -12,7 +12,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | C2 | Content sits inside even padding | test `crates/tiles-engine/tests/golden.rs` |
 | C3 | A hairline border draws the card's edge | test `crates/tiles-engine/tests/golden.rs` |
 | C4 | A shadow lifts the card | test `crates/tiles-engine/tests/golden.rs` |
-| C5 | Margins leave room for the shadow, and the tile snaps to whole terminal cells | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/tests/golden.rs` |
+| C5 | Margins leave room for the shadow, which fades out inside the tile wherever it would reach past them, so no picture ends on a cut shadow; the tile snaps to whole terminal cells | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/tests/golden.rs` |
 | C6 | The card has a solid background | test `crates/tiles-engine/tests/golden.rs` |
 
 ## Type
