@@ -505,16 +505,22 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         }
     };
 
-    // The flows the title names: by their own label, or by both nodes.
-    let any = c.any_highlight();
-    let named_flow: Vec<bool> = g
-        .links
-        .iter()
-        .map(|l| {
-            any && (l.label.as_deref().is_some_and(|t| c.is_highlight(t))
-                || c.is_highlight(&g.nodes[l.from].label) && c.is_highlight(&g.nodes[l.to].label))
-        })
-        .collect();
+    // The flows a set of names picks: by their own label, or by both nodes.
+    let picks = |any: bool, named: &dyn Fn(&str) -> bool| -> Vec<bool> {
+        g.links
+            .iter()
+            .map(|l| {
+                any && (l.label.as_deref().is_some_and(named)
+                    || named(&g.nodes[l.from].label) && named(&g.nodes[l.to].label))
+            })
+            .collect()
+    };
+    // The flows the highlight names take the accent; the flows the call
+    // named order the ribbons, keep the targets and the label sides and
+    // write their counts, so a value focused on the pane only recolours
+    // the card (ADR-078).
+    let named_flow = picks(c.any_highlight(), &|t| c.is_highlight(t));
+    let led_flow = picks(c.any_lead(), &|t| c.leads(t));
 
     // Across: the last stage's labels in a gutter on the right, the rest
     // in the gaps between stages; the first stage's to the right of its
@@ -570,8 +576,8 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     let named_at = |s: usize, end: fn(&Link) -> usize| {
         g.links
             .iter()
-            .zip(&named_flow)
-            .any(|(l, &named)| named && g.nodes[end(l)].stage == s)
+            .zip(&led_flow)
+            .any(|(l, &led)| led && g.nodes[end(l)].stage == s)
     };
     let mut on_right: Vec<bool> = (0..s_n).map(|s| s == 0 || s == last).collect();
     for s in 1..last {
@@ -660,7 +666,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         ));
     }
     let (named_links, grey_links): (Vec<_>, Vec<_>) =
-        bands.into_iter().partition(|&(i, _)| named_flow[i]);
+        bands.into_iter().partition(|&(i, _)| led_flow[i]);
     for (i, band) in grey_links.iter().chain(&named_links) {
         let named = named_flow[*i];
         let (e, col) = if named {
@@ -678,6 +684,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                 col,
             )
             .highlighted(named)
+            .lifted(c.lifts(named))
             .grow(Grow::Wipe),
         );
     }
@@ -702,7 +709,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         } else {
             (Emphasis::Track, c.pal.track)
         };
-        let hit = if named {
+        let hit = if led_flow[*i] {
             Some(target(band))
         } else {
             let candidates = [0.5, 0.25, 0.75, 0.0, 1.0]
@@ -897,14 +904,18 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     }
 
     // The named flow's count on its ribbon, where it fits clear of the
-    // node labels and of another named flow's count.
-    for (i, band) in &named_links {
+    // node labels and of another named flow's count. The flows the call
+    // named write theirs first, in the same places whatever is focused; a
+    // count only a focus writes takes a place left clear of them, or none.
+    let focus_only = grey_links.iter().filter(|(i, _)| named_flow[*i]);
+    for (i, band) in named_links.iter().chain(focus_only) {
         let l = &g.links[*i];
+        let named = named_flow[*i];
         let text = match &l.label {
             Some(t) => format!("{} {t}", count_nf(short, l.value).format(l.value)),
             None => count_nf(short, l.value).format(l.value),
         };
-        let (_, col) = c.named();
+        let col = if named { c.named().1 } else { c.pal.track };
         let ink = if col.contrast(c.pal.card) >= col.contrast(c.pal.ink) {
             (Emphasis::Card, c.pal.card)
         } else {
@@ -923,6 +934,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             let at = c.items.len();
             c.text(Part::Value, text, x, base, vs, Anchor::Middle, ink);
             c.items[at].grow = Grow::Fade;
+            c.items[at].lifted = c.lifts(named);
         }
     }
 
