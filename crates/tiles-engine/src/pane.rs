@@ -561,6 +561,57 @@ fn leaves_clear(clear: &[Rect], f: Rect) -> bool {
         .all(|c| f.right <= c.left || c.right <= f.left || f.bottom <= c.top || c.bottom <= f.top)
 }
 
+/// Where on a card a `w` by `h` tooltip's left and top may go, each as a
+/// `lo..=hi` range.
+struct Room {
+    left: (f32, f32),
+    top: (f32, f32),
+}
+
+impl Room {
+    /// Every place on `card` whose [`footprint`], hairline and shadow
+    /// included, stays inside the card's border, `border` wide. Along an
+    /// axis the card is too small for, a tooltip wider than the card's
+    /// inside or taller, the tile's room along it ([`Room::tile`]).
+    fn of(card: &Scene, border: f32, (w, h): (f32, f32)) -> Room {
+        let inner = if card.boxed {
+            card.card.with_inset((border, border))
+        } else {
+            card.card
+        };
+        let f = footprint(0.0, 0.0, w, h);
+        let span = |lo: f32, hi: f32, tile: f32| if lo <= hi { (lo, hi) } else { (0.0, tile) };
+        Room {
+            left: span(inner.left - f.left, inner.right - f.right, card.width - w),
+            top: span(inner.top - f.top, inner.bottom - f.bottom, card.height - h),
+        }
+    }
+
+    /// Every place on `card` that keeps the tooltip itself inside the tile,
+    /// its margin round the card included.
+    fn tile(card: &Scene, (w, h): (f32, f32)) -> Room {
+        Room {
+            left: (0.0, card.width - w),
+            top: (0.0, card.height - h),
+        }
+    }
+
+    /// Whether a tooltip may go at `left`, `top`.
+    fn holds(&self, (left, top): (f32, f32)) -> bool {
+        (self.left.0..=self.left.1).contains(&left) && (self.top.0..=self.top.1).contains(&top)
+    }
+
+    /// `left` moved into the room, or to its low end when there is none.
+    fn fit_left(&self, left: f32) -> f32 {
+        left.min(self.left.1).max(self.left.0)
+    }
+
+    /// `top` moved into the room, or to its low end when there is none.
+    fn fit_top(&self, top: f32) -> f32 {
+        top.min(self.top.1).max(self.top.0)
+    }
+}
+
 /// The place in `lo..=hi` nearest `pref`, a pixel at a time, where `free`
 /// holds.
 fn nearest(lo: f32, hi: f32, pref: f32, free: impl Fn(f32) -> bool) -> Option<f32> {
@@ -579,31 +630,30 @@ fn nearest(lo: f32, hi: f32, pref: f32, free: impl Fn(f32) -> bool) -> Option<f3
     })
 }
 
-/// The clear place for a `w` by `h` tooltip anywhere in `card` nearest
+/// The clear place for a `w` by `h` tooltip anywhere in `room` nearest
 /// `pref`, or `None` when the boxes in `clear` leave none. If any place is
-/// clear, one is whose left and top each sit at the tile's edge or just
+/// clear, one is whose left and top each sit at the room's edge or just
 /// past a box's edge (slide a clear tooltip left, then up, until it
 /// stops), so only those are tried.
 fn anywhere(
     clear: &[Rect],
-    card: &Scene,
+    room: &Room,
     (w, h): (f32, f32),
     pref: (f32, f32),
     free: impl Fn(f32, f32) -> bool,
 ) -> Option<(f32, f32)> {
-    let (max_left, max_top) = (card.width - w, card.height - h);
     let lefts = clear
         .iter()
         .flat_map(|c| [c.right + SHADOW.1, c.left - w - SHADOW.1])
-        .chain([0.0, max_left, pref.0.clamp(0.0, max_left.max(0.0))]);
+        .chain([room.left.0, room.left.1, room.fit_left(pref.0)]);
     let tops: Vec<f32> = clear
         .iter()
         .flat_map(|c| [c.bottom + 1.0, c.top - h - SHADOW.0 - SHADOW.1])
-        .chain([0.0, max_top, pref.1.clamp(0.0, max_top.max(0.0))])
+        .chain([room.top.0, room.top.1, room.fit_top(pref.1)])
         .collect();
     lefts
         .flat_map(|l| tops.iter().map(move |&t| (l, t)))
-        .filter(|&(l, t)| (0.0..=max_left).contains(&l) && (0.0..=max_top).contains(&t))
+        .filter(|&at| room.holds(at))
         .filter(|&(l, t)| free(l, t))
         .min_by(|a, b| {
             let d = |(l, t): (f32, f32)| (l - pref.0).powi(2) + (t - pref.1).powi(2);
@@ -612,29 +662,54 @@ fn anywhere(
 }
 
 /// Where a `w` by `h` tooltip for the mark `mark`, outlined by `ring`,
-/// goes on `card` (ADR-070): below the mark, from `pref_left`; else beside
-/// it, on the side with more room, inside the plot's width, from the plot's
-/// top down to the axis labels under it; else inside the mark's
-/// upper part when the mark is wide and tall enough; else the clear place
-/// in the tile nearest `pref_left` just below the mark, leaving the ring
-/// clear too where some place can; each only where it leaves the card's
-/// title and value labels clear. A ring no bigger than [`TIP_HIDES`], which
-/// the tooltip could hide whole, it then keeps clear before the labels.
-/// When none does, below the mark, or above it when the tile has no room
-/// below, or beside it when the tile has room for neither.
+/// goes on `card` (ADR-070): inside the card's border, `border` wide
+/// ([`Room::of`]), where it leaves the card's title and value labels clear
+/// there; else, where only the tile's margin round the card leaves them
+/// clear, in the tile ([`Room::tile`]); else inside the border, covering a
+/// label either way.
 fn place_tip(
     fonts: &Fonts,
-    card: &Scene,
+    (card, border): (&Scene, f32),
     (mark, ring): (Rect, Rect),
     (w, h): (f32, f32),
     pref_left: f32,
 ) -> (f32, f32) {
     let clear = keep_clear(fonts, card);
-    let free = |left: f32, top: f32| leaves_clear(&clear, footprint(left, top, w, h));
+    let free = |(left, top): (f32, f32)| leaves_clear(&clear, footprint(left, top, w, h));
+    let place = |room: &Room| place_in(card, &clear, room, (mark, ring), (w, h), pref_left);
+    let inside = place(&Room::of(card, border, (w, h)));
+    if free(inside) {
+        return inside;
+    }
+    let tile = place(&Room::tile(card, (w, h)));
+    if free(tile) { tile } else { inside }
+}
+
+/// Where in `room` on `card` a `w` by `h` tooltip for the mark `mark`,
+/// outlined by `ring`, goes: below the mark, from `pref_left`; else beside
+/// it, on the side with more room, inside the plot's width, from the plot's
+/// top down to the axis labels under it; else inside the mark's
+/// upper part when the mark is wide and tall enough; else the clear place
+/// in the room nearest `pref_left` just below the mark, leaving the ring
+/// clear too where some place can; each only where it leaves the boxes in
+/// `clear`, the card's title and value labels, clear. A ring no bigger than
+/// [`TIP_HIDES`], which the tooltip could hide whole, it then keeps clear
+/// before the labels. When none does, below the mark, or above it when the
+/// room has none below, or beside it when the room has none for either.
+fn place_in(
+    card: &Scene,
+    clear: &[Rect],
+    room: &Room,
+    (mark, ring): (Rect, Rect),
+    (w, h): (f32, f32),
+    pref_left: f32,
+) -> (f32, f32) {
+    let free = |left: f32, top: f32| leaves_clear(clear, footprint(left, top, w, h));
     let reach = RING + 1.0 + TIP_GAP;
     let below = ring.bottom + reach;
-    if below + h <= card.height
-        && let Some(left) = nearest(0.0, card.width - w, pref_left, |l| free(l, below))
+    let fits_below = (room.top.0..=room.top.1).contains(&below);
+    if fits_below
+        && let Some(left) = nearest(room.left.0, room.left.1, pref_left, |l| free(l, below))
     {
         return (left, below);
     }
@@ -648,13 +723,18 @@ fn place_tip(
     if sides[1].0 > sides[0].0 {
         sides.swap(0, 1);
     }
+    let lo = plot.top.max(room.top.0);
     for (_, left, fits) in sides {
-        if fits && let Some(top) = nearest(plot.top, card.height - h, ring.top, |t| free(left, t)) {
+        let fits = fits && (room.left.0..=room.left.1).contains(&left);
+        if fits && let Some(top) = nearest(lo, room.top.1, ring.top, |t| free(left, t)) {
             return (left, top);
         }
     }
     let inside = (mark.center_x() - w / 2.0, mark.top + TIP_GAP);
-    if mark.width() >= w + 2.0 * TIP_GAP && inside.1 + h <= mark.bottom && free(inside.0, inside.1)
+    if mark.width() >= w + 2.0 * TIP_GAP
+        && inside.1 + h <= mark.bottom
+        && room.holds(inside)
+        && free(inside.0, inside.1)
     {
         return inside;
     }
@@ -662,37 +742,37 @@ fn place_tip(
     let ringed = [ring.with_outset((RING + 1.0, RING + 1.0))];
     let small = ringed[0].width() <= TIP_HIDES && ringed[0].height() <= TIP_HIDES;
     let both: Vec<Rect> = clear.iter().chain(&ringed).copied().collect();
-    let then: &[Rect] = if small { &ringed } else { &clear };
+    let then: &[Rect] = if small { &ringed } else { clear };
     let search = |boxes: &[Rect]| {
-        anywhere(boxes, card, (w, h), (pref_left, below), |l, t| {
+        anywhere(boxes, room, (w, h), (pref_left, below), |l, t| {
             leaves_clear(boxes, footprint(l, t, w, h))
         })
     };
     if let Some(at) = search(&both).or_else(|| search(then)) {
         return at;
     }
-    let fit = |left: f32| left.min(card.width - w).max(0.0);
     let above = ring.top - reach - h;
-    if below + h <= card.height {
-        (fit(pref_left), below)
-    } else if above >= 0.0 {
-        (fit(pref_left), above)
+    if fits_below {
+        (room.fit_left(pref_left), below)
+    } else if (room.top.0..=room.top.1).contains(&above) {
+        (room.fit_left(pref_left), above)
     } else {
-        // A tile shorter than the tooltip, a compact scorecard's: beside
+        // A room shorter than the tooltip, a compact scorecard's: beside
         // the ring, on the side with more room, so it stays in sight.
         let left = if card.width - ring.right >= ring.left {
             ring.right + reach
         } else {
             ring.left - reach - w
         };
-        (fit(left), ring.top.min(card.height - h).max(0.0))
+        (room.fit_left(left), room.fit_top(ring.top))
     }
 }
 
 /// The overlay for `hit` on `card`, at device `scale`: the mark under a
 /// white wash inside a one-pixel accent ring ([`ring_items`]), and, as a picture of its own, a
 /// raised tooltip placed by [`place_tip`], starting just left of the
-/// pointer when it sits below the mark, kept inside the tile (ADR-070).
+/// pointer when it sits below the mark, kept inside the card's border
+/// (ADR-070).
 pub(crate) fn overlay(
     tokens: &Tokens,
     fonts: &Fonts,
@@ -724,7 +804,13 @@ pub(crate) fn overlay(
     let pref_left = cue
         .pointer_x
         .map_or(ring.center_x() - laid.w / 2.0, |px| px - TIP_LEAD);
-    let (left, top) = place_tip(fonts, card, (mark, ring), (laid.w, laid.h), pref_left);
+    let (left, top) = place_tip(
+        fonts,
+        (card, tokens.card.border),
+        (mark, ring),
+        (laid.w, laid.h),
+        pref_left,
+    );
     let tip_box = Rect::from_xywh(left, top, laid.w, laid.h);
     let shadow = tip_box
         .with_offset((0.0, SHADOW.0))
