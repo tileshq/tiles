@@ -22,7 +22,7 @@ A pull request that is still a draft cannot be merged. Its macOS result is not n
 
   Any other reason fails a run whose event says the pull request is not a draft: `PUBLIC` not `true`, a plan crash, a changed condition, a renamed job.
 - **Merge queue.** A `merge_group` event has no draft state, so its run needs macOS. The plan writes `skip-macos=false` for any event but `pull_request`. With the merge queue required, nothing merges without macOS passing on the queue run.
-- **Order.** This change depends on the merge queue (ADR-190, not yet on main) and on main's ruleset requiring it, and must not merge before them: without the queue, the windows below would let a ready pull request merge on a draft run's green check.
+- **Order.** This change depends on the merge queue (ADR-190) and on main's ruleset requiring it, and must not merge before them: without the queue, the windows below would let a ready pull request merge on a draft run's green check.
 - **Main.** A push to main and the daily run keep their rules: the macOS job runs unless the main gate proves the tree was tested ([ADR-055](ADR-055-main-skips-a-tree-its-pull-request-passed.md)). That proof needs every job of the pull request's newest run to have succeeded, none skipped, so a draft's run, whose macOS job skipped, never lets main skip.
 - **Concurrency is unchanged.** A newer push to the same pull request still cancels the older run. A draft's run holds no macOS job, so a push that supersedes it cancels Linux jobs alone; marking a draft ready cancels its run, if still going, and starts the full one. Nothing about a ready pull request's runs changes.
 
