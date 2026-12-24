@@ -29,7 +29,9 @@
 //! exactly as it wrote them to the terminal, the cards' pixels included, so
 //! they can be replayed with `cat <file>` into a fresh terminal of the new
 //! size: that tells a fault in the bytes from one in the terminal's state.
-//! Without `--trace` it writes no such file.
+//! Without `--trace` it writes no such file. The file holds whatever the
+//! pane showed, so it is made new as the pane starts, readable by its owner
+//! alone, and a file already there stops the pane before it draws.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -42,7 +44,7 @@ pub struct Trace {
     file: Option<Mutex<std::fs::File>>,
     start: Instant,
     /// Where the next resize update's bytes go, once.
-    raw: Mutex<Option<PathBuf>>,
+    raw: Mutex<Option<std::fs::File>>,
 }
 
 impl Trace {
@@ -71,23 +73,43 @@ impl Trace {
     }
 
     /// This trace, writing the next resize update's bytes to `path`, when
-    /// one is given and the trace writes lines.
-    #[must_use]
-    pub fn raw_to(self, path: Option<PathBuf>) -> Self {
-        let path = path.filter(|_| self.on());
-        Self {
-            raw: Mutex::new(path),
+    /// one is given and the trace writes lines. The file is created here,
+    /// new and its owner's alone, as `TILES_COMPOSE_RECORD`'s is.
+    ///
+    /// # Errors
+    ///
+    /// When the file is already there or cannot be created.
+    pub fn raw_to(self, path: Option<PathBuf>) -> Result<Self, String> {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let file = path
+            .filter(|_| self.on())
+            .map(|p| {
+                std::fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(&p)
+                    .map_err(|e| {
+                        format!(
+                            "cannot create the raw file {}: {e}",
+                            tiles_intent::one_line(&p.display().to_string())
+                        )
+                    })
+            })
+            .transpose()?;
+        Ok(Self {
+            raw: Mutex::new(file),
             ..self
-        }
+        })
     }
 
     /// Writes update `update`'s `bytes` to the raw file, the first time
     /// only, and traces it.
     pub fn raw(&self, update: u64, bytes: &[u8]) {
-        let Some(path) = self.raw.lock().ok().and_then(|mut p| p.take()) else {
+        let Some(mut file) = self.raw.lock().ok().and_then(|mut f| f.take()) else {
             return;
         };
-        if std::fs::write(&path, bytes).is_ok() {
+        if file.write_all(bytes).and_then(|()| file.flush()).is_ok() {
             self.line("raw", format_args!("update={update} bytes={}", bytes.len()));
         } else {
             self.line("raw", format_args!("update={update} failed"));
@@ -189,6 +211,7 @@ fn stat_cpu_ms(stat: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::{Trace, ps_line, stat_cpu_ms, statm_kb};
+    use std::os::unix::fs::PermissionsExt as _;
 
     #[test]
     fn ps_lines_read_as_kb_and_milliseconds() {
@@ -229,14 +252,34 @@ mod tests {
         let (path, raw) = (dir.join("trace.txt"), dir.join("update.bin"));
         let trace = Trace::open(Some(&path), std::time::Instant::now())
             .unwrap()
-            .raw_to(Some(raw.clone()));
+            .raw_to(Some(raw.clone()))
+            .unwrap();
         trace.raw(4, b"\x1b[2Jfirst");
         trace.raw(5, b"second");
         assert_eq!(std::fs::read(&raw).unwrap(), b"\x1b[2Jfirst");
+        let mode = std::fs::metadata(&raw).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "the raw file is its owner's alone");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.ends_with(" raw update=4 bytes=9\n"), "{text}");
         assert_eq!(text.lines().count(), 1, "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_raw_file_that_is_already_there_is_refused_and_kept() {
+        let dir = std::env::temp_dir().join(format!("tiles-pane-raw-there-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, raw) = (dir.join("trace.txt"), dir.join("update.bin"));
+        std::fs::write(&raw, b"kept").unwrap();
+        let opened = Trace::open(Some(&path), std::time::Instant::now())
+            .unwrap()
+            .raw_to(Some(raw.clone()));
+        let kept = std::fs::read(&raw).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let why = opened.unwrap_err();
+        assert!(why.starts_with("cannot create the raw file "), "{why}");
+        assert!(why.contains("update.bin"), "{why}");
+        assert_eq!(kept, b"kept");
     }
 
     #[test]
@@ -246,7 +289,8 @@ mod tests {
         let raw = dir.join("update.bin");
         let trace = Trace::open(None, std::time::Instant::now())
             .unwrap()
-            .raw_to(Some(raw.clone()));
+            .raw_to(Some(raw.clone()))
+            .unwrap();
         trace.raw(4, b"\x1b[2Jfirst");
         assert!(!raw.exists());
         let _ = std::fs::remove_dir_all(&dir);
