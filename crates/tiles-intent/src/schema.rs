@@ -283,11 +283,11 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
                 },
             },
         ],
-        "description": "Optional, for line, area, multi-line, column and band-line: a value drawn as a dashed rule across the plot with a short label, such as {\"value\": 300, \"label\": \"SLO\"} written \"SLO 300 ms\". On band-line the stretch of the outer band past it takes red when the claim is bad",
+        "description": "Optional, for line, area, area-labelled, multi-line, column and band-line: a value drawn as a dashed rule across the plot with a short label, such as {\"value\": 300, \"label\": \"SLO\"} written \"SLO 300 ms\". On band-line the stretch of the outer band past it takes red when the claim is bad",
     });
     schema["properties"]["step"] = json!({
         "type": "boolean",
-        "description": "Optional, for line, area and multi-line: true when each value holds until the next, such as replicas running or a price, drawn as steps rather than slopes",
+        "description": "Optional, for line, area, area-labelled and multi-line: true when each value holds until the next, such as replicas running or a price, drawn as steps rather than slopes",
     });
     let quarter = |which: &str| {
         text(

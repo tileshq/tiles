@@ -997,7 +997,8 @@ fn the_image_text_and_the_plain_text_keep_the_path_as_it_was() {
 /// the reply gives them what it would have shown: the title's claim and
 /// its key numbers. Where a chart is drawn the reply leaves its numbers to
 /// it, and a card whose values stay here keeps the model from guessing
-/// them on every route (ADR-155).
+/// them on every route (ADR-155), with no chart to reply after on the plain
+/// text route (ADR-195).
 #[test]
 fn only_the_plain_text_route_asks_the_reply_for_the_cards_numbers() {
     const NUMBERS: &str = "\nReply: 1-2 own lines stating the title's claim and its 1-2 key \
@@ -1005,6 +1006,7 @@ fn only_the_plain_text_route_asks_the_reply_for_the_cards_numbers() {
     const NONE: &str = "\nReply after the chart: 1-2 own lines, none of its numbers\n";
     const GUESSED: &str =
         "\nReply after the chart: 1 own line, none of its numbers, none guessed\n";
+    const NO_CHART_GUESSED: &str = "\nReply: 1 own line, none of its numbers, none guessed\n";
     let omni = Card {
         faces: vec![Face {
             fetched: Some("Omni".into()),
@@ -1027,10 +1029,11 @@ fn only_the_plain_text_route_asks_the_reply_for_the_cards_numbers() {
             assert_eq!(text.contains(NONE), !plain, "{who}");
             assert_eq!(text.matches("\nReply").count(), 1, "{who}");
             let text = super::text_result(&omni, draw, companion, &[], reader);
-            assert!(
-                text.contains(GUESSED),
-                "{reader:?} {draw:?} {companion}: {text}"
-            );
+            let who = format!("{reader:?} {draw:?} {companion}: {text}");
+            assert_eq!(text.contains(GUESSED), !plain, "{who}");
+            assert_eq!(text.contains(NO_CHART_GUESSED), plain, "{who}");
+            assert!(!plain || !text.contains("after the chart"), "{who}");
+            assert_eq!(text.matches("\nReply").count(), 1, "{who}");
             assert!(!text.contains("key numbers"), "{text}");
         }
     }
@@ -1049,6 +1052,7 @@ fn on_the_plain_text_route_a_dashboard_asks_for_every_cards_number() {
     const NONE: &str = "\nReply after the chart: 1-2 own lines, none of its numbers\n";
     const GUESSED: &str =
         "\nReply after the chart: 1 own line, none of its numbers, none guessed\n";
+    const NO_CHART_GUESSED: &str = "\nReply: 1 own line, none of its numbers, none guessed\n";
     let kpi = |title: &str, value: &str| Face {
         title: title.into(),
         form: "scorecard".into(),
@@ -1089,9 +1093,13 @@ fn on_the_plain_text_route_a_dashboard_asks_for_every_cards_number() {
         }
         let mut kept = card.clone();
         kept.faces[2].fetched = Some("Omni".into());
-        for (draw, companion) in [(Draw::Image, false), (Draw::Text, false)] {
+        for (draw, companion, note) in [
+            (Draw::Image, false, GUESSED),
+            (Draw::Text, true, GUESSED),
+            (Draw::Text, false, NO_CHART_GUESSED),
+        ] {
             let text = text_result(&kept, draw, companion, &[]);
-            assert!(text.contains(GUESSED), "{draw:?} {companion}: {text}");
+            assert!(text.contains(note), "{draw:?} {companion}: {text}");
             assert_eq!(text.matches("\nReply").count(), 1, "{text}");
         }
     }

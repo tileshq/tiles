@@ -111,9 +111,10 @@ fn list_values(
 /// (ADR-084). Its reply note asks for no number of the card, but on the
 /// plain text route, where the person sees no chart, it asks for the
 /// title's claim and its key numbers, or for a dashboard or row of cards
-/// each card's label with its key number (ADR-155). Its notes to the model
-/// come before its last two lines,
-/// which are for the person ([`closing`]).
+/// each card's label with its key number (ADR-155), and for a card whose
+/// values stay here names no chart to reply after (ADR-195). Its notes to
+/// the model come before its last two lines, which are for the person
+/// ([`closing`]).
 #[must_use]
 pub fn text_result(
     card: &Card,
@@ -219,6 +220,9 @@ pub fn text_result(
         }
     } else if card.faces.iter().all(shared) {
         out.push_str("\nReply after the chart: 1-2 own lines, none of its numbers\n");
+    } else if draw == Draw::Text && !companion {
+        // No chart to reply after, and no numbers to give (ADR-195).
+        out.push_str("\nReply: 1 own line, none of its numbers, none guessed\n");
     } else {
         out.push_str("\nReply after the chart: 1 own line, none of its numbers, none guessed\n");
     }

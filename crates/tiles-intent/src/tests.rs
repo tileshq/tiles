@@ -1622,6 +1622,66 @@ fn a_row_that_is_no_object_is_refused_naming_it_and_showing_one() {
     assert!(parse(GOOD).is_ok());
 }
 
+/// The fix a card that is no object is given (ADR-195).
+const SEND_CARD: &str = "send each card as an object of its own keys, such as form, title, \
+                         claim, fields and data; row is a list of such cards, rows a list of \
+                         lists of them, and a card's own rows go under its data.rows";
+
+/// A card that is no object, such as data rows sent where a card goes, is
+/// refused in plain words: no internal type name, none of its values, and a
+/// list is never read by position as the card's keys (ADR-195).
+#[test]
+fn a_card_that_is_no_object_is_refused_in_plain_words() {
+    let good: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+    let as_list = serde_json::json!([
+        "column",
+        "Signups dipped in W3",
+        null,
+        good["claim"],
+        good["fields"],
+        ["W3"],
+        null,
+        null,
+        null,
+        good["data"]
+    ]);
+    for (card, what) in [
+        (as_list.to_string(), "a list"),
+        (serde_json::json!([good]).to_string(), "a list"),
+        (r#"[["W1",90],["W2",120]]"#.to_string(), "a list"),
+        ("[]".to_string(), "a list"),
+        (r#""Signups dipped in W3""#.to_string(), "text"),
+        (
+            serde_json::Value::String(GOOD.to_string()).to_string(),
+            "text",
+        ),
+        ("412".to_string(), "a number"),
+        ("true".to_string(), "true or false"),
+        ("null".to_string(), "null"),
+    ] {
+        let e = parse_request(&card).expect_err("a card that is no object is refused");
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "arguments: is {what}, but a card is an object, so Tiles drew nothing; {SEND_CARD}"
+            ),
+            "{card}"
+        );
+        for said in [
+            "RawIntent",
+            "struct",
+            "invalid type",
+            "expected",
+            "W1",
+            "412",
+            "Signups",
+        ] {
+            assert!(!e.to_string().contains(said), "{said} in {e}");
+        }
+    }
+    assert!(parse(GOOD).is_ok());
+}
+
 /// The lists that once drew a wrong card with no refusal: a header row, a
 /// `columns` key against `fields`, and numbers under sorted keys. A refusal
 /// holds none of the call's values, whose order is unknown.

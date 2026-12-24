@@ -1,6 +1,7 @@
-//! The refusal of a row that is no object, such as `["W1", 90]` (ADR-081).
-//! A list row is never read: nothing in a call says for certain which of its
-//! values is which, and a wrong chart is the worst fault.
+//! The refusal of a row that is no object, such as `["W1", 90]` (ADR-081),
+//! and of a card that is no object (ADR-195). A list row or card is never
+//! read: nothing in a call says for certain which of its values is which, and
+//! a wrong chart is the worst fault.
 
 use std::collections::BTreeSet;
 
@@ -11,6 +12,29 @@ use crate::{IntentError, one_line};
 /// Most characters of column names a refusal lists, so that the whole of it
 /// stays under the 300 [`one_line`] keeps.
 const MAX_LISTED_CHARS: usize = 132;
+
+/// Refuses a card that is no object, such as data rows sent where a card
+/// goes, in plain words: serde's would name an internal type and repeat the
+/// value, and it reads a struct from a list by position (ADR-195).
+///
+/// # Errors
+///
+/// A card that is a list, text, a number, true or false, or null.
+pub(crate) fn card(card: &Value) -> Result<(), IntentError> {
+    if card.is_object() {
+        return Ok(());
+    }
+    Err(IntentError::new(
+        crate::ARGUMENTS,
+        format!(
+            "is {}, but a card is an object, so Tiles drew nothing",
+            what(card)
+        ),
+        "send each card as an object of its own keys, such as form, title, claim, fields and \
+         data; row is a list of such cards, rows a list of lists of them, and a card's own rows \
+         go under its data.rows",
+    ))
+}
 
 /// Refuses a card whose `data` is no object, whose `data.rows` is no list, or
 /// that holds a row that is no object. Rows beside another source are left

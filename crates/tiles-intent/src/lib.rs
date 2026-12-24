@@ -1285,6 +1285,7 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
         )
     };
     let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
+    rows::card(&value)?;
     let mut notes = Vec::new();
     let mut listed = None;
     let left_out = loosen(&mut value, &mut notes, &mut listed);
