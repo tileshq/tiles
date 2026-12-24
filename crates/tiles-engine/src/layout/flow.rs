@@ -53,7 +53,6 @@ struct Node {
     stage: usize,
     inflow: f64,
     outflow: f64,
-    rows: Vec<usize>,
 }
 
 impl Node {
@@ -121,7 +120,6 @@ fn graph(intent: &Intent) -> Result<Graph, IntentError> {
             stage: 0,
             inflow: 0.0,
             outflow: 0.0,
-            rows: Vec::new(),
         });
         nodes.len() - 1
     };
@@ -158,11 +156,6 @@ fn graph(intent: &Intent) -> Result<Graph, IntentError> {
                 ),
                 "group the smaller flows as Other",
             ));
-        }
-        for n in [a, b] {
-            if !nodes[n].rows.contains(&r) {
-                nodes[n].rows.push(r);
-            }
         }
         nodes[a].outflow += v;
         nodes[b].inflow += v;
@@ -780,21 +773,32 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         if let Some(s) = shares[n] {
             tip = format!("{tip}\nof {first}: {}", share_text(s));
         }
-        c.items.push(
-            Item::new(
-                Part::Mark,
-                Shape::Rect {
-                    rect,
-                    radius: c.t.marks.bar_radius.min(NODE_W / 2.0),
-                    corners: Corners::All,
-                },
-                e,
-                col,
-            )
-            .datum(node.rows[0], tip)
-            .highlighted(hl)
-            .grow(Grow::Fade),
-        );
+        // A node's row is one that leaves it, whose `x` is this node, so a
+        // click in the pane focuses the node itself; a node no row leaves
+        // keeps its hover text and carries no row.
+        let leaving = g
+            .links
+            .iter()
+            .filter(|l| l.from == n)
+            .flat_map(|l| l.rows.iter().copied())
+            .min();
+        let mut bar = Item::new(
+            Part::Mark,
+            Shape::Rect {
+                rect,
+                radius: c.t.marks.bar_radius.min(NODE_W / 2.0),
+                corners: Corners::All,
+            },
+            e,
+            col,
+        )
+        .highlighted(hl)
+        .grow(Grow::Fade);
+        match leaving {
+            Some(r) => bar = bar.datum(r, tip),
+            None => bar.tip = Some(tip),
+        }
+        c.items.push(bar);
     }
 
     // Labels: each node's block level with its node, a stage's blocks
