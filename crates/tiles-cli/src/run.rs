@@ -704,6 +704,7 @@ fn run_composed(
             panel: harness.side_panel(),
             ignored: setup.detected.ignored,
             cursor: None,
+            pull: wrap::pulls_back(&setup.detected),
         },
         cache: &setup.cache,
         frames: setup.motion.frames(),
@@ -870,6 +871,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
                 panel: args.harness.side_panel(),
                 ignored: detected.ignored,
                 cursor,
+                pull: wrap::pulls_back(&detected),
             };
             wrap::run(session, &plan.launch, detected.route, motion, &cache)
                 .map_err(|e| e.to_string())
