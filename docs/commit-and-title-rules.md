@@ -31,7 +31,7 @@ Write about the change, not the people or tools behind it. A title, description,
 python3 scripts/check_pr.py --text message.txt
 ```
 
-The name of each file a pull request adds or renames, and the text of each document it adds (anything under `docs/`, any `.md` file, a README or a CHANGELOG), are held to the same rules and the private word list. A record's file name reaches main as written, so `ADR-163-the-owners-palette.md` fails where `ADR-163-a-blue-to-violet-palette.md` passes. A document may name a path, so local paths are not refused there:
+The name of each file a pull request adds or renames, and the text of each document it adds (anything under `docs/`, any `.md` file, a README or a CHANGELOG), are held to the private word list. A document's name and text are held to the same rules as a description. A record's file name reaches main as written, so `ADR-163-the-owners-palette.md` fails where `ADR-163-a-blue-to-violet-palette.md` passes. Any other file name is held to the words for who asked for or wrote a change alone: "owner", "captain", a home folder and a model or tool attribution. A worker or a lane in a source file's name is a code sense, so `worker.rs` and `lane_status.rs` pass. A document may name a path, so local paths are not refused there:
 
 ```sh
 python3 scripts/check_pr.py --name docs/adr/ADR-163-a-blue-to-violet-palette.md

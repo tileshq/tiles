@@ -3445,7 +3445,7 @@ class CiWorkflow(unittest.TestCase):
                 (stubs / f"blob-{sha}").write_text(base64.encodebytes(data).decode())
             stub = stubs / "gh"
             stub.write_text('#!/bin/sh\nhere="$(dirname "$0")"\nfor a in "$@"; do case "$a" in\n'
-                            '  */git/blobs/*) cat "$here/blob-${a##*/}"; exit ;;\n'
+                            '  */git/blobs/*) [ -f "$here/blob-${a##*/}" ] || exit 1; cat "$here/blob-${a##*/}"; exit ;;\n'
                             '  */files) cat "$here/files.out"; exit ;;\nesac; done\ncat "$here/commits.out"\n')
             stub.chmod(0o755)
             path = f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}"
@@ -3493,6 +3493,9 @@ class CiWorkflow(unittest.TestCase):
             ("added", "3" * 40, "docs/readme/card.png"),
             ("renamed", "2" * 40, "docs/palette-notes.md"),
             ("added", "4" * 40, "crates/tiles-cli/src/owner_only.rs"),
+            # Source files have no blob here: the stub fails a fetch of one, so they pass only unread.
+            ("added", "5" * 40, "crates/tiles-term/src/worker.rs"),
+            ("added", "6" * 40, "crates/tiles-term/src/lane_status.rs"),
         )
         run = self.run_step(step["run"], env, files=files(*clean), blobs=blobs)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -3503,6 +3506,8 @@ class CiWorkflow(unittest.TestCase):
             ((("renamed", "1" * 40, "docs/adr/ADR-163-as-the-captain-asked.md"),), "captain"),
             ((("added", "2" * 40, "docs/palette.md"),), "owner"),
             ((("copied", "2" * 40, "CHANGELOG.md"),), "owner"),
+            ((("added", "2" * 40, "verify/cli/README.txt"),), "owner"),
+            ((("added", "4" * 40, "crates/tiles-cli/src/owner_notes.rs"),), "owner"),
         ):
             with self.subTest(rows[0][2]):
                 run = self.run_step(step["run"], env, files=files(*clean, *rows), blobs=blobs)
@@ -3514,6 +3519,10 @@ class CiWorkflow(unittest.TestCase):
                             files=files(("added", "4" * 40, "docs/build-host-7-notes.md")), blobs=blobs)
         self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("FAIL P3 no denied word  [1 hit]", run.stdout)
+        # A document whose blob cannot be fetched fails the step; it is never skipped as empty.
+        run = self.run_step(step["run"], env, files=files(*clean, ("added", "7" * 40, "docs/palette.md")), blobs=blobs)
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("added docs/palette.md", run.stdout.splitlines())
 
     @unittest.skipUnless(shutil.which("bash"), "needs bash")
     def test_a_maintainers_comment_is_held_to_the_leak_rules(self):
@@ -4352,12 +4361,21 @@ A plain revert undoes the change and leaves nothing behind.
             ("docs/adr/ADR-163-the-house-series-take-a-blue-to-violet-palette.md", []),
             ("crates/tiles-cli/src/owner_only.rs", []),
             ("crates/tiles-term/src/worker_thread.rs", []),
+            # A source file's name is held to the identity words alone; a document's to every word.
+            ("crates/tiles-term/src/worker.rs", []),
+            ("crates/tiles-term/src/lane_status.rs", []),
+            ("crates/tiles-cli/src/owner_notes.rs", ["P4"]),
+            ("crates/tiles-cli/src/claude_opus_5_notes.rs", ["P4"]),
+            ("docs/adr/ADR-999-the-owners-pick.md", ["P4"]),
+            ("docs/adr/ADR-999-the-worker-pick.md", ["P4"]),
+            ("verify/cli/README-lane-status.txt", ["P4"]),
             ("fixtures/tmp/session.tlog", []),
             ("fixtures/github/author-association-OWNER.json", []),
         ):
             with self.subTest(name):
                 self.assertEqual(failed(check_pr.named(name, ())), rules)
         self.assertEqual(failed(check_pr.named("docs/build-host-7-notes.md", ["build-host-7"])), ["P3"])
+        self.assertEqual(failed(check_pr.named("crates/tiles-cli/src/build-host-7-cache.rs", ["build-host-7"])), ["P3"])
         for text, rules in (
             ("# Palette\n\nSeries colours use palette A4; A5 is the fallback.\n", []),
             ("# Palette\n\nThe owner chose palette A4.\n", ["P4"]),
@@ -4365,6 +4383,8 @@ A plain revert undoes the change and leaves nothing behind.
             ("## Intent\n\nKeep charts on screen.\n", ["P6"]),
             ("The trace is written to /tmp/tiles-trace.log.\n", []),
             ("It is written to a new file only its owner can read.\n", []),
+            ("It is written only when asked for, to a new file only its owner can read.\n", []),
+            ("The palette goes to its owner for sign-off.\n", ["P4"]),
             ("A failed TUI worker request now answers with an error.\n", []),
             ("No documented owner is allowed.\n", []),
         ):
@@ -4383,12 +4403,29 @@ A plain revert undoes the change and leaves nothing behind.
                 (["--name", "docs/adr/ADR-163-a-blue-to-violet-palette.md"], 0),
                 (["--name", "docs/adr/ADR-163-the-owners-palette.md"], 1),
                 (["--doc", str(doc)], 1),
+                (["--name", "crates/tiles-term/src/worker.rs"], 0),
+                (["--name", "crates/tiles-cli/src/owner_notes.rs"], 1),
                 (["--doc", str(doc), "--name", "docs/x.md"], 2),
                 (["--name", "docs/x.md", "--title", "x", "--body", str(doc)], 2),
             ):
                 with self.subTest(args):
                     run = subprocess.run([sys.executable, "-I", script, *args], capture_output=True, text=True)
                     self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+            # The documents are those the rules name: anything under docs/, any .md file, a README or a CHANGELOG.
+            for path, kind in (
+                ("docs/adr/ADR-163-a-blue-to-violet-palette.md", "document"),
+                ("docs/readme/card.png", "document"),
+                ("fuzz/README.md", "document"),
+                ("verify/cli/README.txt", "document"),
+                ("CHANGELOG.md", "document"),
+                ("crates/tiles-cli/notes.md", "document"),
+                ("crates/tiles-term/src/worker.rs", "file"),
+                ("fixtures/github/pull.json", "file"),
+                ("crates/docs/lib.rs", "file"),
+            ):
+                with self.subTest(path):
+                    run = subprocess.run([sys.executable, "-I", script, "--kind", path], capture_output=True, text=True)
+                    self.assertEqual((run.returncode, run.stdout), (0, kind + "\n"), run.stderr)
 
 
 class CheckPrAppendix(unittest.TestCase):

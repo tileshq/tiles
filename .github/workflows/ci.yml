@@ -766,22 +766,20 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
           DENY: ${{ secrets.PR_DENY_WORDS }}
         run: |
-          set -eu
+          set -euo pipefail
           printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[] | select(.status == "added" or .status == "renamed" or .status == "copied") | [.status, .sha, .filename] | @tsv' > "$RUNNER_TEMP/files.tsv"
           status=0
           while IFS=$'\t' read -r change sha name; do
             echo "$change $name"
             python3 scripts/check_pr.py --name "$name" --deny "$RUNNER_TEMP/deny.txt" || status=1
-            case "$change:$name" in
-              renamed:*) ;;
-              *:docs/*|*.md|*:README*|*/README*|*:CHANGELOG*|*/CHANGELOG*)
-                gh api "repos/$GITHUB_REPOSITORY/git/blobs/$sha" --jq .content | base64 -d > "$RUNNER_TEMP/document.txt"
-                if grep -Iq . "$RUNNER_TEMP/document.txt"; then
-                  python3 scripts/check_pr.py --doc "$RUNNER_TEMP/document.txt" --deny "$RUNNER_TEMP/deny.txt" || status=1
-                fi
-                ;;
-            esac
+            kind="$(python3 scripts/check_pr.py --kind "$name")"
+            if [ "$change" != renamed ] && [ "$kind" = document ]; then
+              gh api "repos/$GITHUB_REPOSITORY/git/blobs/$sha" --jq .content | base64 -d > "$RUNNER_TEMP/document.txt"
+              if grep -Iq . "$RUNNER_TEMP/document.txt"; then
+                python3 scripts/check_pr.py --doc "$RUNNER_TEMP/document.txt" --deny "$RUNNER_TEMP/deny.txt" || status=1
+              fi
+            fi
           done < "$RUNNER_TEMP/files.tsv"
           exit "$status"
 
