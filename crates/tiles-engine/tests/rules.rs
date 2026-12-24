@@ -2372,6 +2372,7 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
     let whole = "it splits a whole into two to five parts";
     let shades = "it shades one value by row and column";
     let split = "it draws how counts split through two to four stages";
+    let meet = "it writes each value where a row and a column meet";
     let span = "it draws each row from its start to its end";
     let rows = "it lists one labelled value per row";
     for (asked, nearest, draws) in [
@@ -2382,8 +2383,7 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         ("pie charts", "donut", whole),
         ("heatmap", "calendar-heatmap", shades),
         ("heat-map", "calendar-heatmap", shades),
-        ("matrix", "calendar-heatmap", shades),
-        ("cohort", "calendar-heatmap", shades),
+        ("cohort", "matrix", meet),
         ("sankey", "flow", split),
         ("alluvial", "flow", split),
         ("gantt", "timeline", span),
@@ -10097,6 +10097,642 @@ fn m20_a_heatmap_shades_each_cell_by_value_and_writes_the_named_cells() {
     ))
     .unwrap_err();
     assert!(e.to_string().contains("more than 31 distinct rows"), "{e}");
+}
+
+#[test]
+fn m23_a_matrix_writes_every_cell_leaves_missing_cells_empty_and_rings_the_named_one() {
+    let s = scene("matrix");
+    let cells: Vec<&Item> = s.marks().collect();
+    assert_eq!(
+        cells.len(),
+        6 + 5 + 4 + 3 + 2 + 1,
+        "M23: a cell per cohort month"
+    );
+    let tracks = s
+        .part(Part::Guide)
+        .filter(|i| i.emphasis == Emphasis::Track)
+        .count();
+    assert_eq!(tracks, cells.len(), "M23: a missing cell stays empty");
+    let value = |c: &Item| tip_value(c.tip.as_deref().unwrap(), "active").unwrap();
+    let mut written = texts(&s, Part::Value);
+    let mut want: Vec<String> = cells.iter().map(|c| value(c)).collect();
+    written.sort();
+    want.sort();
+    assert_eq!(written, want, "M23: every cell writes its value");
+    let mut shaded: Vec<(f64, u8)> = cells
+        .iter()
+        .map(|c| (value(c).trim_end_matches('%').parse().unwrap(), c.color.a))
+        .collect();
+    shaded.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(
+        shaded.windows(2).all(|w| w[0].1 <= w[1].1),
+        "M23: a larger value is never lighter"
+    );
+    let named: Vec<&&Item> = cells.iter().filter(|c| c.highlighted).collect();
+    assert_eq!(named.len(), 1, "M23: one named cell");
+    let tip = named[0].tip.as_deref().unwrap();
+    assert!(
+        tip.contains("Oct") && tip.contains("Month 2") && value(named[0]) == "58%",
+        "M23: the cell the title names, {tip}"
+    );
+    let rings: Vec<&Item> = s
+        .part(Part::Guide)
+        .filter(|i| matches!(i.shape, Shape::Line { .. }))
+        .collect();
+    assert_eq!(rings.len(), 1, "M23: one ring");
+    let Shape::Line { points, .. } = &rings[0].shape else {
+        unreachable!()
+    };
+    let cell = rect(named[0]);
+    assert!(
+        points
+            .iter()
+            .all(|&(x, y)| !(cell.left..=cell.right).contains(&x)
+                || !(cell.top..=cell.bottom).contains(&y))
+            && points.iter().any(|&(x, y)| x < cell.left && y < cell.top)
+            && points
+                .iter()
+                .any(|&(x, y)| x > cell.right && y > cell.bottom),
+        "M23: the ring goes round the named cell"
+    );
+    assert_eq!(
+        rings[0].emphasis,
+        Emphasis::Ink,
+        "M23: a good finding rings in ink"
+    );
+    // Every value reads on its cell as drawn, in every theme.
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let e = engine();
+        let intent = tiles_intent::parse(&fixture("matrix").to_string()).unwrap();
+        let s = e.scene(&intent, &opts).unwrap();
+        let card = e.tokens().palette(theme).card;
+        for text in s.part(Part::Value) {
+            let Shape::Text { x, y, .. } = &text.shape else {
+                unreachable!()
+            };
+            let under = |i: &&Item| {
+                matches!(&i.shape, Shape::Rect { rect, .. }
+                    if rect.left < *x && *x < rect.right && rect.top < *y && *y < rect.bottom)
+            };
+            let drawn = s.items.iter().filter(under).fold(card, |below, i| {
+                below.mix(Rgba { a: 255, ..i.color }, f32::from(i.color.a) / 255.0)
+            });
+            let ratio = drawn.contrast(text.color);
+            assert!(
+                ratio >= 4.5,
+                "M23 {}: {:?} reads {ratio:.1}:1 on its cell",
+                theme.name(),
+                text.text()
+            );
+        }
+    }
+    assert!(
+        texts(&s, Part::Legend).is_empty(),
+        "M23: every value is written, so no key"
+    );
+    let mut v = fixture("matrix");
+    v["claim"]["tone"] = "bad".into();
+    let s = scene_of(&v).unwrap();
+    assert!(
+        s.part(Part::Guide)
+            .any(|i| matches!(i.shape, Shape::Line { .. }) && i.emphasis == Emphasis::Bad),
+        "M23, K2: a bad finding rings red"
+    );
+}
+
+#[test]
+fn m23_a_matrix_reads_a_row_then_a_column_as_the_one_cell_where_they_meet() {
+    let regions = ["North", "South", "East"];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .flat_map(|from| {
+            regions
+                .iter()
+                .map(move |to| serde_json::json!({"from": from, "to": to, "moves": 10}))
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "to", "row": "from", "y": "moves"}),
+        &rows,
+    );
+    v["title"] = "North sends the most to South".into();
+    v["highlight"] = serde_json::json!(["North", "South"]);
+    let s = scene_of(&v).unwrap();
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M23: one cell, not every pairing");
+    let tip = named[0].tip.as_deref().unwrap();
+    assert!(
+        tip.lines().any(|l| l == "from: North") && tip.lines().any(|l| l == "to: South"),
+        "M23: the cell at row North, column South, {tip}"
+    );
+    let rings = s
+        .part(Part::Guide)
+        .filter(|i| matches!(i.shape, Shape::Line { .. }))
+        .count();
+    assert_eq!(rings, 1, "M23: one ring");
+    let bold: Vec<String> = s
+        .part(Part::AxisLabel)
+        .filter(|i| i.emphasis == Emphasis::Ink)
+        .filter_map(|i| i.text().map(String::from))
+        .collect();
+    assert_eq!(
+        bold,
+        ["South", "North"],
+        "M23: only the column South and the row North are named"
+    );
+    // A column then a row whose labels sit on one axis each still names
+    // the cell where they meet.
+    let mut v = fixture("matrix");
+    v["highlight"] = serde_json::json!(["Month 2", "Oct"]);
+    let s = scene_of(&v).unwrap();
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M23: one named cell");
+    let tip = named[0].tip.as_deref().unwrap();
+    assert!(
+        tip.contains("Oct") && tip.contains("Month 2"),
+        "M23: the cell at Oct and Month 2, {tip}"
+    );
+}
+
+#[test]
+fn m23_a_matrix_names_its_cell_on_the_route_a_model_takes() {
+    let e = engine();
+    let rings = |s: &Scene| {
+        s.part(Part::Guide)
+            .filter(|i| matches!(i.shape, Shape::Line { .. }))
+            .count()
+    };
+    // Through mend, as the chart tool draws it, the fixture keeps both
+    // names and rings the one cell its title names.
+    let mut fixture_intent = tiles_intent::parse(&fixture("matrix").to_string()).unwrap();
+    e.mend(&mut fixture_intent);
+    assert_eq!(
+        fixture_intent.highlight,
+        ["Oct", "Month 2"],
+        "M23: mend keeps the names the title spells, {:?}",
+        fixture_intent.notes
+    );
+    let s = e.scene(&fixture_intent, &Options::default()).unwrap();
+    assert_eq!(
+        (s.marks().filter(|m| m.highlighted).count(), rings(&s)),
+        (1, 1),
+        "M23: one named cell, one ring, after mend"
+    );
+    // One label on both axes names its row, not the one cell on the
+    // diagonal.
+    let regions = ["North", "South", "East", "West"];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .enumerate()
+        .flat_map(|(i, from)| {
+            regions.iter().enumerate().map(
+                move |(j, to)| serde_json::json!({"from": from, "to": to, "units": 5 + 10 * i + j}),
+            )
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "to", "row": "from", "y": "units"}),
+        &rows,
+    );
+    v["title"] = "North moves the most stock".into();
+    v["highlight"] = serde_json::json!(["North"]);
+    let s = scene_of(&v).unwrap();
+    let named: Vec<String> = s
+        .marks()
+        .filter(|m| m.highlighted)
+        .map(|m| tip_value(m.tip.as_deref().unwrap(), "from").unwrap())
+        .collect();
+    assert_eq!(
+        named, ["North"; 4],
+        "M23: one label on both axes names its row"
+    );
+}
+
+#[test]
+fn m23_a_matrix_names_one_diagonal_cell_through_mend_as_without() {
+    let e = engine();
+    let regions = ["North", "South", "East", "West"];
+    let pivot = |skip: Option<(&str, &str)>| {
+        let rows: Vec<serde_json::Value> = regions
+            .iter()
+            .enumerate()
+            .flat_map(|(i, from)| {
+                regions
+                    .iter()
+                    .enumerate()
+                    .filter(move |(_, to)| skip != Some((*from, **to)))
+                    .map(move |(j, to)| {
+                        serde_json::json!({"from": from, "to": to, "units": 5 + 10 * i + j})
+                    })
+            })
+            .collect();
+        let mut v = intent(
+            "matrix",
+            &serde_json::json!({"x": "to", "row": "from", "y": "units"}),
+            &rows,
+        );
+        v["title"] = "North keeps the least stock at home".into();
+        v["highlight"] = serde_json::json!(["North", "North"]);
+        v
+    };
+    let ringed = |s: &Scene| {
+        let named: Vec<(String, String)> = s
+            .marks()
+            .filter(|m| m.highlighted)
+            .map(|m| {
+                let tip = m.tip.as_deref().unwrap();
+                (
+                    tip_value(tip, "from").unwrap(),
+                    tip_value(tip, "to").unwrap(),
+                )
+            })
+            .collect();
+        let rings = s
+            .part(Part::Guide)
+            .filter(|i| matches!(i.shape, Shape::Line { .. }))
+            .count();
+        (named, rings)
+    };
+    // A from/to pivot naming `[row, column]` on the diagonal: the chart
+    // tool's route keeps both values through mend, and both routes ring
+    // the one cell where North meets North.
+    let v = pivot(None);
+    let mut mended = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut mended);
+    assert_eq!(
+        mended.highlight,
+        ["North", "North"],
+        "M23: mend keeps a [row, column] that names one label twice, {:?}",
+        mended.notes
+    );
+    let one = (vec![("North".to_string(), "North".to_string())], 1);
+    let after = e.scene(&mended, &Options::default()).unwrap();
+    assert_eq!(ringed(&after), one, "M23: one diagonal cell after mend");
+    let before = scene_of(&v).unwrap();
+    assert_eq!(ringed(&before), one, "M23: one diagonal cell unmended");
+    // The same pivot with no North-to-North row: the highlight stays two
+    // values, and the card rings no cell.
+    let v = pivot(Some(("North", "North")));
+    let mut mended = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut mended);
+    assert_eq!(
+        mended.highlight,
+        ["North", "North"],
+        "M23: mend keeps the empty diagonal's [row, column], {:?}",
+        mended.notes
+    );
+    let s = e.scene(&mended, &Options::default()).unwrap();
+    assert_eq!(ringed(&s), (vec![], 0), "M23: an empty cell rings nothing");
+    // A `[row, column]` whose column the title does not name is not one
+    // label twice: mend drops the column, as for any form, and the card
+    // names the row its note leaves.
+    let mut v = fixture("matrix");
+    v["title"] = "The Oct cohort is the best this half".into();
+    let mut mended = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut mended);
+    assert_eq!(
+        mended.highlight,
+        ["Oct"],
+        "M23: mend keeps only a diagonal's two labels, {:?}",
+        mended.notes
+    );
+}
+
+#[test]
+fn m23_a_matrix_writes_the_named_value_where_it_does_not_fit_its_cell() {
+    // A 12 by 12 pivot at the default width: no value fits its cell, so
+    // the card writes only the named cell's, in the headline's two figures.
+    let rows: Vec<serde_json::Value> = (0..12)
+        .flat_map(|i| {
+            (0..12).map(move |j| {
+                let n = 1234.0 + f64::from(i * 12 + j) * 8.6 + 0.3;
+                serde_json::json!({"store": format!("S{i:02}"), "aisle": format!("A{j:02}"), "sales": n})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "aisle", "row": "store", "y": "sales"}),
+        &rows,
+    );
+    v["title"] = "Store S05 sells most in aisle A07".into();
+    v["highlight"] = serde_json::json!(["S05", "A07"]);
+    v["unit"] = "$".into();
+    let s = scene_of(&v).unwrap();
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    assert_eq!(values.len(), 1, "M23: the named cell carries its value");
+    let Shape::Text { x, y, .. } = &values[0].shape else {
+        unreachable!()
+    };
+    let named = s
+        .marks()
+        .find(|m| m.highlighted)
+        .expect("M23: the named cell is drawn");
+    let cell = rect(named);
+    assert!(
+        cell.left <= *x && *x <= cell.right && cell.top < *y && *y < cell.bottom,
+        "M23: the named value is centred on its cell"
+    );
+    let text = values[0].text().unwrap();
+    let figures = text.chars().filter(char::is_ascii_digit).count();
+    assert!(
+        figures <= 2 && text.starts_with('$') && text.ends_with('K'),
+        "M23: {text:?} takes the headline's two figures, with its unit"
+    );
+    assert!(
+        !texts(&s, Part::Legend).is_empty(),
+        "M23: the key says what the unwritten values are"
+    );
+}
+
+#[test]
+fn m23_a_matrix_named_value_in_two_figures_may_fill_its_cell_without_the_pads() {
+    // The headline's two figures need not keep the 2 px pads the full
+    // values keep: at some width the short value is wider than its cell
+    // less the pads, and it is still written, inside its cell.
+    let rows: Vec<serde_json::Value> = (0..12)
+        .flat_map(|i| {
+            (0..12).map(move |j| {
+                let n = 1234.0 + f64::from(i * 12 + j) * 8.6 + 0.3;
+                serde_json::json!({"store": format!("S{i:02}"), "aisle": format!("A{j:02}"), "sales": n})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "aisle", "row": "store", "y": "sales"}),
+        &rows,
+    );
+    v["title"] = "Store S05 sells most in aisle A07".into();
+    v["highlight"] = serde_json::json!(["S05", "A07"]);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let e = engine();
+    let mut padless = Vec::new();
+    let mut width = tiles_engine::MIN_WIDTH;
+    while width <= 900.0 {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let cell = rect(
+            s.marks()
+                .find(|m| m.highlighted)
+                .expect("M23: the named cell is drawn"),
+        );
+        let on_named = |i: &&Item| {
+            matches!(&i.shape, Shape::Text { x, y, .. }
+                if cell.left < *x && *x < cell.right && cell.top < *y && *y < cell.bottom)
+        };
+        for value in s.part(Part::Value).filter(on_named) {
+            let b = text_box(&e, value);
+            assert!(
+                b.left >= cell.left && b.right <= cell.right,
+                "M23: the named value stays inside its cell at {width} px"
+            );
+            if b.width() > cell.width() - 4.0 {
+                padless.push(width);
+            }
+        }
+        width += 1.0;
+    }
+    assert!(
+        !padless.is_empty(),
+        "M23: the two figures may use the cell's full width, without the pads"
+    );
+}
+
+#[test]
+fn m23_a_matrix_keeps_its_text_on_the_card_and_apart_at_every_width() {
+    let e = engine();
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents");
+    let read = |p: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join(p)).unwrap()).unwrap()
+    };
+    for v in [
+        fixture("matrix"),
+        read("worst-case/matrix-worst.json"),
+        read("worst-case/matrix-one-row.json"),
+        read("worst-case/matrix-many-columns.json"),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let mut width = tiles_engine::MIN_WIDTH;
+        while width <= 900.0 {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let boxes: Vec<skia_safe::Rect> = s
+                .items
+                .iter()
+                .filter(|i| i.text().is_some() && !matches!(i.part, Part::Title | Part::Subtitle))
+                .map(|i| text_box(&e, i))
+                .collect();
+            for b in &boxes {
+                assert!(
+                    b.left >= s.card.left && b.right <= s.card.right,
+                    "M23: text runs off a {width} px card of {:?}",
+                    v["title"]
+                );
+            }
+            for (i, a) in boxes.iter().enumerate() {
+                for b in &boxes[i + 1..] {
+                    assert!(
+                        !overlaps(a, b),
+                        "M23: two texts touch on a {width} px card of {:?}",
+                        v["title"]
+                    );
+                }
+            }
+            width += 2.0;
+        }
+    }
+}
+
+#[test]
+fn m23_a_matrix_sums_a_pivot_and_writes_only_the_named_cells_where_not_all_fit() {
+    // A pivot sums the rows that fall in one cell.
+    let pivot = [("North", "Q1", 3), ("North", "Q1", 4), ("South", "Q1", 2)];
+    let rows: Vec<serde_json::Value> = pivot
+        .iter()
+        .map(|(r, q, n)| serde_json::json!({"region": r, "quarter": q, "deals": n}))
+        .collect();
+    let fields = serde_json::json!({"x": "quarter", "row": "region", "y": "deals"});
+    let s = scene_of(&intent("matrix", &fields, &rows)).unwrap();
+    assert_eq!(texts(&s, Part::Value), ["7", "2"], "M23: a pivot's sums");
+    // Too many columns for every value: the named cells' values over a key.
+    let rows: Vec<serde_json::Value> = (0..16)
+        .flat_map(|w| {
+            ["A", "B"].map(|r| {
+                // A's W3 fits on its own: only the named cell's value is
+                // written all the same, since not every value fits.
+                let n = match (r, w) {
+                    ("B", 15) => 7,
+                    ("A", 3) => 8,
+                    _ => 10_000 + w,
+                };
+                serde_json::json!({"week": format!("W{w}"), "team": r, "n": n})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "week", "row": "team", "y": "n"}),
+        &rows,
+    );
+    v["title"] = "Team B dips in W15".into();
+    v["highlight"] = serde_json::json!(["B", "W15"]);
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["7"],
+        "M23: only the named cell's value where not all fit"
+    );
+    for text in s.part(Part::Value) {
+        let Shape::Text { x, y, .. } = &text.shape else {
+            unreachable!()
+        };
+        let under = s
+            .marks()
+            .find(|m| {
+                matches!(&m.shape, Shape::Rect { rect, .. }
+                    if rect.left < *x && *x < rect.right && rect.top < *y && *y < rect.bottom)
+            })
+            .expect("M23: a value is written on its cell");
+        assert!(
+            under.highlighted
+                && under.tip.as_deref().is_some_and(|t| t
+                    .lines()
+                    .any(|l| l.ends_with(&format!(": {}", text.text().unwrap())))),
+            "M23: {:?} is written on a cell the highlight names, as its tip reads",
+            text.text()
+        );
+    }
+    assert_eq!(
+        texts(&s, Part::Legend).len(),
+        2,
+        "M23: a key from zero to the highest where not all fit"
+    );
+    let rows: Vec<serde_json::Value> = (0..32)
+        .map(|d| serde_json::json!({"h": "09:00", "d": format!("D{d}"), "v": d}))
+        .collect();
+    let e = scene_of(&intent(
+        "matrix",
+        &serde_json::json!({"x": "h", "row": "d", "y": "v"}),
+        &rows,
+    ))
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("more than 31 distinct rows, more than form matrix draws"),
+        "{e}"
+    );
+}
+
+#[test]
+fn m23_a_matrix_too_narrow_for_its_column_names_thins_them_and_keeps_the_named_one() {
+    // Forty weeks: no column is wide enough for its name.
+    let weeks: Vec<String> = (1..=40).map(|w| format!("W{w:02}")).collect();
+    let rows: Vec<serde_json::Value> = weeks
+        .iter()
+        .enumerate()
+        .flat_map(|(i, w)| {
+            ["A", "B"].map(|r| serde_json::json!({"week": w, "team": r, "n": 1_000 + i}))
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "week", "row": "team", "y": "n"}),
+        &rows,
+    );
+    v["title"] = "Team B peaks in W17".into();
+    v["highlight"] = serde_json::json!(["B", "W17"]);
+    let s = scene_of(&v).unwrap();
+    let e = engine();
+    // Its cells are too small even for the headline's two figures: the
+    // named cell is ringed with no number, and the key reads its shade.
+    assert_eq!(
+        s.part(Part::Guide)
+            .filter(|i| matches!(i.shape, Shape::Line { .. }))
+            .count(),
+        1,
+        "M23: the named cell is ringed"
+    );
+    assert!(
+        texts(&s, Part::Value).is_empty(),
+        "M23: a named cell too small for two figures carries no number"
+    );
+    assert!(
+        !texts(&s, Part::Legend).is_empty(),
+        "M23: the key reads the named cell's shade"
+    );
+    let names: Vec<&Item> = s
+        .part(Part::AxisLabel)
+        .filter(|i| i.text().is_some_and(|t| !["A", "B"].contains(&t)))
+        .collect();
+    let drawn: Vec<String> = names
+        .iter()
+        .filter_map(|i| i.text().map(String::from))
+        .collect();
+    assert!(
+        drawn.iter().all(|t| !t.contains('…')),
+        "M23: no column name is cut, {drawn:?}"
+    );
+    assert!(
+        drawn.len() > 1 && drawn.len() < weeks.len(),
+        "M23: the column names are thinned, {drawn:?}"
+    );
+    let inked: Vec<&&Item> = names
+        .iter()
+        .filter(|i| i.emphasis == Emphasis::Ink)
+        .collect();
+    assert_eq!(
+        inked.iter().filter_map(|i| i.text()).collect::<Vec<_>>(),
+        ["W17"],
+        "M23: the named column's name is drawn, in ink"
+    );
+    // Every n-th column is named, from the first, except where one would
+    // touch the named column's name.
+    let at = |t: &str| weeks.iter().position(|w| w == t).unwrap();
+    let others: Vec<usize> = drawn
+        .iter()
+        .filter(|t| *t != "W17")
+        .map(|t| at(t))
+        .collect();
+    let step = others[1] - others[0];
+    assert!(
+        step > 1 && others[0] == 0 && others.iter().all(|i| i % step == 0),
+        "M23: evenly thinned, every {step}th, {drawn:?}"
+    );
+    let named_at = at("W17");
+    for k in (0..weeks.len()).step_by(step) {
+        assert!(
+            others.contains(&k) || k == named_at || k.abs_diff(named_at) < step,
+            "M23: {} is left out though it is clear of W17, {drawn:?}",
+            weeks[k]
+        );
+    }
+    let boxes: Vec<skia_safe::Rect> = names.iter().map(|i| text_box(&e, i)).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(!overlaps(a, b), "M23: two column names touch, {drawn:?}");
+        }
+    }
 }
 
 #[test]

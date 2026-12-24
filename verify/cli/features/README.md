@@ -46,6 +46,7 @@ Chart forms, one per file:
 - [calendar-heatmap](./calendar-heatmap.md): "Monday 9 to 11am is the worst two hours of the support week".
 - [bar-line](./bar-line.md): "Trial rate passed 10% in June as trials grew faster than visits".
 - [donut](./donut.md): "EC2 is two thirds of the December AWS bill".
+- [matrix](./matrix.md): "The Oct cohort keeps 58% at month 2, the best this half".
 - [timeline](./timeline.md): "Pane tests take 9m 40s, more than half of a 16-minute CI run".
 - [table](./table.md): "test_pane_resize fails most, and it is getting worse".
 - [band-line](./band-line.md): "p95 latency broke the 300 ms SLO for an hour after the 12:30 deploy".

@@ -61,6 +61,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
     ),
     ("bar-line", crate::seal::sealed!("forms/bar-line.json")),
     ("donut", crate::seal::sealed!("forms/donut.json")),
+    ("matrix", crate::seal::sealed!("forms/matrix.json")),
     ("timeline", crate::seal::sealed!("forms/timeline.json")),
     ("table", crate::seal::sealed!("forms/table.json")),
     ("band-line", crate::seal::sealed!("forms/band-line.json")),
@@ -330,6 +331,14 @@ pub struct Options {
     /// at each highlighted period, which the approved card leaves unwritten.
     #[serde(default)]
     pub label_highlight: bool,
+    /// The matrix variant of the heatmap: column names above the grid,
+    /// every cell's value written when every one fits its cell (else the
+    /// named cells' values over a key, in the headline's two figures where
+    /// the full value does not fit; a named cell too small for those is
+    /// ringed, and the key reads its shade), a missing cell left empty and a
+    /// ring round each named cell (ADR-166).
+    #[serde(default)]
+    pub matrix: bool,
 }
 
 /// How wide a card of the form wants to be, in terminal columns: `min`, plus
@@ -554,9 +563,14 @@ const NEAREST: &[(&[&str], &str, &str)] = &[
         "it splits a whole into two to five parts",
     ),
     (
-        &["heatmap", "heat-map", "matrix", "cohort"],
+        &["heatmap", "heat-map"],
         "calendar-heatmap",
         "it shades one value by row and column",
+    ),
+    (
+        &["cohort"],
+        "matrix",
+        "it writes each value where a row and a column meet",
     ),
     (
         &["sankey", "alluvial"],
