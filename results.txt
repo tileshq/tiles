@@ -1,0 +1,106 @@
+S2 PR 219 head: G6b dashboard, 159-column Ghostty window (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM (logged before S2 at 2026-12-24T02:39:29Z; spec stated 58.0%)
+
+Heads (git ls-remote before build, 2026-12-24T02:29:06Z):
+  main 2578a856b900dc0b847c65bd231ac39bd6312516
+  PR 190 37ce0cf0748b7cba81930bb0c8387a954510181d
+  PR 219 b19b67394c8dd607e309ff3996f2a257cb70656f (unchanged)
+Built sha b19b67394c8dd607e309ff3996f2a257cb70656f --release --locked, wall 176.8 s, exit 0
+head --version: tiles 0.0.0
+head sha256 45658587dbc71a0f757c20bc37849b9a11603cac83bcbb6fd164780a311f76c1
+main contrast sha cb731b7dd627e165abb720d408e5360719baa208 --release --locked, wall 116.0 s, exit 0
+main --version: tiles 0.0.0
+main sha256 cf5df9934dc824c406a5fcc05b5b252610ca3bc404ea773170e1a48054616caf
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b33/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+
+Rig sha256:
+  f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2  standin.py
+  dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8  bar.json
+CARD_JSON: /Users/lume/b33/src/b19b6739/fixtures/pane/dashboard.json
+dashboard sha256 4ac235afee2b1e5e6e96b60c7975af0ff01cfce657c84465423aa37d0532e024
+answer.txt: dashboard "Payments, Q2 2026" of 8 cards, id e9dc15, 151x61 cells
+
+Ghostty 1.4.0, Homebrew Cask ghostty 1.4.0
+Sparkle: SUEnableAutomaticChecks 0; SUAutomaticallyDownloadUpdates 0; SUHasLaunchedBefore 1
+Doctor: ghostty, kitty-placeholders, cell 8x17, scale 1. Gatekeeper did not appear.
+
+S2 pre-job:
+  prompts_now at 02:39:29Z: lib dlg empty; no dialog
+  still S2-start: desktop, python3 App Background Activity banner; not clicked
+
+S2 size.txt:
+99
+35
+  asked --window-width=159 --window-height=40
+  trace: tiles session 18ef2d34c49e1220 on the kitty-placeholders route, 39 rows by 159 columns
+  window rect 0,30 1276x699
+  size.txt 99 is outside 159 ± 2. VOID for size.txt. Live session was 159 columns.
+
+S2 env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b33/ws/S2/cache
+TILES_TRACE=/Users/lume/b33/ws/S2/trace.txt
+TILES_SCALE=1
+
+ps rows used:
+  S2 Ghostty: 6969 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  left: 6972 6969 ttys000 /usr/bin/login ; 6973 6972 ttys000 /Users/lume/b33/bin/head/tiles
+  harness: 6991 6973 ttys001 Python ; 6992 6991 ttys001 /Users/lume/b33/bin/head/tiles
+  right after Cmd+D: 7078 6969 ttys002 /usr/bin/login ; 7079 7078 ttys002 -/bin/zsh
+
+Clicks:
+  left pane: 200 400 (steps 3, 4, 5)
+
+Trace lines holding deleted, drawn in its block, sent settled or rewrapped:
+    110.8 e9dc15 drawn in its block at row 2
+    110.8 e9dc15 sent settled, 184521 bytes
+   8413.8 e9dc15 deleted: rewrapped past 79 columns
+  N = 79
+
+S2 step 1: still S2-head-1-card. Dashboard drawn; view shows the lower cards (bar foot, column, multi-line, stacked-bar, lollipop). No strips.
+
+S2 step 2: PASS
+  still S2-head-2-split
+  left pane shows empty rows where the dashboard stood
+  no chart fragment, bar, axis label, or region name
+  leftover text: "after the block; this harness stays quiet"
+  trace: 8413.8 e9dc15 deleted: rewrapped past 79 columns
+
+S2 step 3: PASS
+  still S2-head-2-scrolled
+  click 200 400, Shift+PageUp once
+  scrolled-back view shows empty rows; no chart fragment
+
+S2 step 4: PASS
+  Shift+PageDown: first press left the still unchanged, so the view was already at the bottom; count logged 1 (0 moves)
+  typed p; "> prompt" printed
+  still S2-head-3-prompt: no chart fragment after p
+  trace has no drawn in its block after the deleted line
+
+S2 step 5: PASS
+  Shift+PageUp once; still S2-head-3-scrolled: no chart fragment
+  Shift+PageDown back: full-screen hashes kept changing from the clock/banner; window-region hash of the last PageDown still matched S2-head-3-scrolled; loop stopped at 20
+  no strip in the scrolled still
+
+S2 step 6:
+  typed q; still S2-head-6-quit shows Ghostty with a plain shell after the stand-in exited; no chart fragment
+  closed pid 6969
+
+PASS: no chart fragment shows in any still after the split: not on screen, not in scrolled-back view, and not after p.
+
+guard: nothing dropped
+
+VERDICT: PASS
+  size.txt VOID: 99 vs asked 159 (trace 159 columns, window 1276x699)
+  head deleted the 151-column dashboard at 79 columns and left empty rows, with no strips
+
+job wall: S2 start 2026-12-24T02:39:29Z; S2 end 2026-12-24T02:41:03Z
+Grok weekly % after S2: not readable on this VM
