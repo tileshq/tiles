@@ -334,7 +334,7 @@ const OTHER_PANE_MODEL: &str = "the Omni model limit in this split's environment
 
 /// Why a pane whose line to its session is gone asks Omni for nothing.
 #[cfg(debug_assertions)]
-const NO_PANE_SESSION: &str = "this pane's line to the agent's session is gone, so which Omni URL the session uses is not known; ask the agent to open the pane again, or run tiles pane with the card id alone";
+const NO_PANE_SESSION: &str = "this pane's line to the agent's session is gone, so which Omni URL the session uses is not known; ask the agent to open the pane again, or run tiles pane <card id> on its own";
 
 /// The login a pane an agent opened uses: what its session's server would
 /// find in the split's own environment, and only for the Omni URL and model

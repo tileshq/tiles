@@ -2553,8 +2553,8 @@ fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
             "",
             ["https://acme.omniapp.co", KEY, ""],
             "this pane's line to the agent's session is gone, so which Omni URL the session uses \
-             is not known; ask the agent to open the pane again, or run tiles pane with the card \
-             id alone",
+             is not known; ask the agent to open the pane again, or run tiles pane <card id> on \
+             its own",
         ),
         (
             "without-omni",
