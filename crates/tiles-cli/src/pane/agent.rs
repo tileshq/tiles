@@ -26,6 +26,21 @@ const READY_WAIT: Duration = Duration::from_secs(3);
 /// for rows. One that does not take another card by then is replaced by a
 /// new one.
 const ANSWER_WAIT: Duration = Duration::from_secs(1);
+
+#[cfg(test)]
+thread_local! {
+    /// The [`ANSWER_WAIT`] a unit test set for its own thread, if any.
+    static TEST_ANSWER_WAIT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// [`ANSWER_WAIT`], or in a unit test the wait it set for its own thread.
+fn answer_wait() -> Duration {
+    #[cfg(test)]
+    if let Some(wait) = TEST_ANSWER_WAIT.get() {
+        return wait;
+    }
+    ANSWER_WAIT
+}
 /// How often a wait for the pane looks whether its process still runs.
 const LOOK: Duration = Duration::from_millis(100);
 /// How long a terminal's command may take.
@@ -338,7 +353,7 @@ impl Open {
             n: self.asked,
             shared: shared.to_vec(),
         });
-        while let Some(left) = ANSWER_WAIT.checked_sub(start.elapsed()) {
+        while let Some(left) = answer_wait().checked_sub(start.elapsed()) {
             let (now, answer) = self.hear(left);
             if answer.is_some() || matches!(now, Standing::Over(_)) {
                 return (now, answer);
@@ -607,7 +622,7 @@ impl<'a> Agent<'a> {
                 // A card it took too late is shown first, and then says what
                 // was picked on the one before.
                 if old.turn.as_ref().is_some_and(|t| t.taken) {
-                    old.hear_until(ANSWER_WAIT, |p| p.turn.is_none() || !p.runs());
+                    old.hear_until(answer_wait(), |p| p.turn.is_none() || !p.runs());
                 }
                 let now = if old.ready { old.read(shared).1 } else { None };
                 let (card, json) = asked.unzip();
@@ -621,7 +636,7 @@ impl<'a> Agent<'a> {
                 }
                 old.closing = old.host.ask(&Ask::Close);
             }
-            let stands = old.hear_until(ANSWER_WAIT, |p| !p.runs());
+            let stands = old.hear_until(answer_wait(), |p| !p.runs());
             over = matches!(stands, Standing::Over(_)) || !old.runs();
         }
         if over {
@@ -732,7 +747,7 @@ impl<'a> Agent<'a> {
             n: pane.asked,
             card: id.to_string(),
         });
-        pane.hear_until(ANSWER_WAIT, |p| {
+        pane.hear_until(answer_wait(), |p| {
             p.turn.as_ref().is_none_or(|t| t.taken) || !p.runs()
         });
         pane.hear_until(READY_WAIT, |p| {
