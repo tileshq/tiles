@@ -6285,6 +6285,45 @@ fn a_paint_keeps_the_harness_pending_wrap_at_the_last_column() {
     }
 }
 
+/// A painter started where the terminal's cursor stands, below lines
+/// already on the screen, draws its card on the rows the harness typed the
+/// block on, and leaves the cursor where the harness alone would have; a
+/// start past the screen is kept on its last row and column.
+#[test]
+fn a_painter_started_at_the_terminal_s_cursor_draws_and_restores_there() {
+    let shell = b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n$ ";
+    let harness = [b"reply\r\n".as_slice(), BLOCK, b"done"].concat();
+    let mut alone = vt100::Parser::new(10, 40, 0);
+    alone.process(shell);
+    let start = alone.screen().cursor_position();
+    assert_eq!(start, (5, 2));
+    alone.process(&harness);
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let fresh = Painter::new(10, 40, route, Fake::default()).with_cursor(start.0, start.1);
+        let mut p = in_cache(fresh, &["a1b2c3"]);
+        let mut term = vt100::Parser::new(10, 40, 0);
+        term.process(shell);
+        let out = p.feed(&harness);
+        assert!(out.len() > harness.len(), "{route:?}: a paint");
+        term.process(&out);
+        let rows: Vec<String> = term.screen().rows(0, 40).collect();
+        assert_eq!(
+            &rows[..5],
+            ["one", "two", "three", "four", "five"],
+            "{route:?}"
+        );
+        assert_eq!(rows[5], "$ reply", "{route:?}");
+        assert_eq!(rows[9], "done", "{route:?}");
+        assert_eq!(
+            term.screen().cursor_position(),
+            alone.screen().cursor_position(),
+            "{route:?}: the cursor is not where the harness left it"
+        );
+    }
+    let p = Painter::new(10, 40, Route::KittyPlaceholders, Fake::default()).with_cursor(99, 99);
+    assert_eq!(p.parser.screen().cursor_position(), (9, 39));
+}
+
 #[test]
 fn a_precut_clear_or_delete_paint_keeps_pending_wrap() {
     // Clearing the screen after a pre-cut card while filling row 1 to column 40.

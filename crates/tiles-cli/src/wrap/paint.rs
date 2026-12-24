@@ -1134,6 +1134,21 @@ impl<P: Pictures> Painter<P> {
         self
     }
 
+    /// Starts the screen model's cursor at `row` and `col` (from 0, kept on
+    /// the screen), where the terminal's cursor stood as the harness started:
+    /// the lines already on the screen, a shell's and Tiles' own, are above
+    /// it. The model knows nothing of them but their rows, which no card is
+    /// drawn on until the harness writes there.
+    #[must_use]
+    pub fn with_cursor(mut self, row: u16, col: u16) -> Self {
+        let (rows, cols) = self.parser.screen().size();
+        let row = row.min(rows.saturating_sub(1));
+        let col = col.min(cols.saturating_sub(1));
+        self.parser
+            .process(format!("\x1b[{};{}H", u32::from(row) + 1, u32::from(col) + 1).as_bytes());
+        self
+    }
+
     /// Keeps every card left of the harness's side `panel`
     /// ([`crate::harness::Harness::side_panel`]).
     #[must_use]
