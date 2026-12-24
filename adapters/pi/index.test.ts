@@ -972,6 +972,43 @@ test("a card file gone since the last draw is the result's line, not the old pic
   assert.deepEqual(tool.renderResult(card, {}, panelTheme, context(last)).render(80), ["Tiles drew it."]);
 });
 
+// Tiles itself renames a new file into place, but anything else may write the
+// card's own path again. The rewrite has another size, so its status differs
+// even within one tick of the file's clock.
+test("a card file rewritten in place builds a new picture on the next redraw", () => {
+  const { tool, card } = carded();
+  inWindow(60, () => {
+    const row = piRow(tool, signups, card);
+    row(80);
+    const counted = (body: () => void) => {
+      const made = pi.made;
+      const reads = readsIn(body);
+      return { built: pi.made - made, reads };
+    };
+    let rows: string[] = [];
+    assert.deepEqual(counted(() => row(80)), { built: 0, reads: 0 }, "unchanged, it is reused");
+    writeFileSync(card.details.png, Buffer.concat([png(1152, 3168), Buffer.alloc(8)]));
+    assert.deepEqual(counted(() => (rows = row(80))), { built: 1, reads: 1 }, "rewritten in place");
+    assert.deepEqual(rows, shell(tool, signups, card), "drawn from the new file");
+    assert.deepEqual(counted(() => row(80)), { built: 0, reads: 0 }, "and that picture is reused after");
+  });
+});
+
+// A Pi before 1.7.0 passes no lastComponent, so each render is the first.
+test("a Pi that passes no lastComponent gets a new picture and a file read on every render", () => {
+  const { tool, card } = carded();
+  inWindow(60, () => {
+    const made = pi.made;
+    const reads = readsIn(() => {
+      for (let i = 0; i < 5; i += 1) {
+        tool.renderCall(signups, panelTheme, { state: {}, isPartial: false, isError: false });
+        tool.renderResult(card, { expanded: false, isPartial: false }, panelTheme, { state: {}, isPartial: false, isError: false }).render(80);
+      }
+    });
+    assert.deepEqual({ built: pi.made - made, reads }, { built: 5, reads: 5 });
+  });
+});
+
 test("a call row that cannot be drawn leaves no panel for a refusal to vanish in", () => {
   const { tool } = carded();
   const context: any = { state: {}, isPartial: false, isError: true };
