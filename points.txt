@@ -1,0 +1,14 @@
+point ribbon 940 321 cell col=117 row=15
+point ribbon 1024 308 cell col=128 row=15
+official ribbon hover 1026 336 cell col=128 row=16
+passed first bar 353 169 cell col=44 row=7
+click passed first 353 169
+clear hover 400 550 cell col=50 row=29
+step5 hover retry focus 1026 336
+step6 click clear 353 169
+step7 hover Failed first try 910 336 cell col=113 row=16
+step7 click Failed first try 908 330 cell col=113 row=16
+undo accidental focus click 908 330
+step7 official hover 908 330 cell col=113 row=16
+step7 official click 908 330
+step7 clear click 908 330

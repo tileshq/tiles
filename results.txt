@@ -1,0 +1,124 @@
+F1 PR 186: a pane focus on the CI-runs flow only recolours it; labels it meets stay put
+plain build
+TILES_DESIGN_PACK unset
+--profile pane
+Grok weekly %: not readable on this VM
+Grok weekly % before first job: not readable on this VM
+
+Heads (git ls-remote before build, and again at F1 end):
+  main 235b9d1729c8153155cfc14b605901c016779029 (not built)
+  PR 186 9debfaad93bfbcd7e0f40e1c6bb4fed1720a71a2
+PR head had not moved from the sha named in the batch.
+Built sha 9debfaad93bfbcd7e0f40e1c6bb4fed1720a71a2
+checkout git rev-parse HEAD: 9debfaad93bfbcd7e0f40e1c6bb4fed1720a71a2
+build wall 36.9s exit 0
+binary --version: tiles 0.0.0
+binary sha256: 39863197278e42560176aa9b17955c8979ba780b43470e689779709d2dd88fa6
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256 read from the VM copy: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+f1.json sha256: cd628d1f5186d16bc6abe48a20e7eee52635a665d4e41824a717111d3e35a630
+
+Ghostty 1.4.0, Homebrew Cask (brew list --cask includes ghostty). App at /Applications/Ghostty.app.
+Sparkle defaults read back:
+  SUEnableAutomaticChecks 0
+  SUAutomaticallyDownloadUpdates 0
+  SUHasLaunchedBefore 1
+Window size asked: --window-width=160 --window-height=40
+Window size given: 159 cols x 39 rows (size.txt), window 1280x699 at 0,30
+Launch note: the first F1 open restored a split window (964x699, 59 cols). That window was closed by pid 39608. The job window was opened with the same size args plus --window-save-state=never so Ghostty would not restore the split. Gatekeeper Open did not appear.
+
+Doctor lines:
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+Doctor prompts_now was empty. Doctor window closed by pid 39403.
+size.txt: cols=159 rows=39
+
+Trace first 5 lines:
+26.117 start terminal=ghostty pixels=yes cell=8x17 scale=1
+26.198 begin update=1 kind=first
+29.001 rss kb=22608
+29.037 cpu ms=30.0
+30.290 draw update=1 kind=first card=0
+
+Trace begin/draw/write by step:
+  first draw: begin update=1 kind=first; draw card=0; draw card=1; write bytes=74225 cards=2
+  step 3 hover retry: begin update=26 kind=hover; draw card=overlay; write bytes=13836 cards=0
+  step 4 bar hover: begin update=27 kind=hover; draw card=overlay; write bytes=8910 cards=0
+  step 4 click: begin update=28 kind=click; draw card=0; draw card=1; draw card=overlay; write bytes=83872 cards=2
+  step 5 hover retry under focus: begin update=30 kind=hover; draw card=overlay; write bytes=13824 cards=0
+  step 6 click clear: begin update=32 kind=click; draw card=0; draw card=1; draw card=overlay; write bytes=83004 cards=2
+  step 7 hover node: begin update=49 kind=hover; draw card=overlay; write bytes=7324 cards=0
+  step 7 click: begin update=50 kind=click; draw card=1; draw card=overlay; write bytes=55080 cards=1
+
+prompts_now, F1 pre-job (04:22:19Z): lib dlg empty; frontmost Finder; windows were Control Center, Window Server menubar, Notification Center, Dock. No dialog.
+prompts_now after the first F1 open: Ghostty pid 39608, window 964x699, title ~. Split restore. Closed by pid.
+prompts_now at F1-off (04:23:46Z): lib dlg empty; frontmost ghostty; Ghostty pid 40240, window 1280x699, title /Users/lume/b37/F1.sh. No dialog.
+System prompts seen:
+  plain notification banner, top right, no buttons: Dock Tile Extension Added, Warp added 1 Dock tile extension. Logged, not clicked. Present on F1-off, F1-focus, F1-clear, F1-node, F1-node-clear.
+  no Gatekeeper dialog, no keychain dialog, no password prompt.
+
+ps rows used (ps -axo pid,ppid,tty,comm):
+  doctor: 39403 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  first F1 open: 39608 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  reopen recorded in F1-pid.txt: 40133 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  window list at F1-off names Ghostty pid 40240. A ps row for 40240 was not saved before q. After q, ps showed no Ghostty row, so the job window had already exited.
+
+Pointer points (screen points; cell col=x/8, row=(y-50)/17):
+  park 640 12
+  step 3 ribbon hover 1026 336 cell col=128 row=16
+  step 4 passed first bar 353 169 cell col=44 row=7
+  click 353 169
+  clear hover 400 550 cell col=50 row=29
+  step 5 hover 1026 336
+  step 6 click 353 169
+  step 7 Failed first try node bar 908 330 cell col=113 row=16
+  step 7 click 908 330
+  step 7 clear click 908 330
+
+Cards on F1-off:
+  bar card about x 28-623, y 80-406
+  flow card about x 652-1263, y 80-406
+  accent ribbon passed on retry about x 915-1134, y 298-345, text 212 passed on retry
+  Failed first try node bar x 905-914, y about 311-361
+
+Tooltips and status lines as read:
+  step 3 tooltip: Failed first try / to Merged green / runs 212 / path passed on retry / click to focus Failed first try
+  step 3 status: tiles pane · f1.json · click a mark to focus it · click a legend entry to hide it
+  step 4 bar tooltip: passed first / runs 930 / click to focus passed first
+  step 4 bar status: tiles pane · f1.json · click a mark to focus it · click a legend entry to hide it
+    (the expected hint click to focus passed first was on the tooltip, not on the status line)
+  step 4 after park, header chip / status: tiles pane · f1.json · path = passed first · 2 cards focused
+  step 5 tooltip: Failed first try / to Merged green / runs 212 / path passed on retry / click to focus Failed first try
+  step 5 status: tiles pane · f1.json · path = passed first · 2 cards focused
+  step 7 node tooltip: 310 / of CI runs 25% / click to focus CI runs
+  step 7 node status before click: tiles pane · f1.json · click a mark to focus it · click a legend entry to hide it
+  step 7 after click: tiles pane · f1.json · from = CI runs · 1 card focused
+
+Step results:
+  step 1 PASS. Ghostty opened F1.sh. Still F1-off. Size given 159x39.
+  step 2 PASS. F1-off shows the bar card and the flow card. Flow card has the accent ribbon passed on retry. Not refused, not cut off.
+  step 3 PASS. Still F1-hover-retry. Tooltip names path passed on retry, 212 runs.
+  step 4 PASS. Still F1-focus against F1-off.
+    passed first ribbon is accent and drawn over the other ribbons.
+    passed on retry is grey, and 212 passed on retry is still written in the same place.
+    CI runs, 1,240 · 100%, Passed first try, and 930 · 75% stay in the same place and read over the ribbon. See F1-crop-off.png and F1-crop-focus.png.
+    one new text, 930 passed first, on the focused ribbon, clear of the node labels.
+    flow card changed pixels vs F1-off: 49008. Changed bbox 676,99 to 1144,361.
+    changed regions (area, x0, y0, x1, y1): 38630 676 99 970 355; 10216 905 151 1144 361; 160 1135 346 1144 361.
+    F1-diff.png pushed, changed pixels white.
+  step 5 PASS. Still F1-hover-retry-focus. Same tooltip as step 3.
+  step 6 PASS. Still F1-clear. Flow card box against F1-off: 0 px changed.
+  step 7 FAIL. Still F1-hover-node and F1-node.
+    Resting on the Failed first try node bar showed tooltip 310 / of CI runs 25% / click to focus CI runs.
+    The click focused from = CI runs. The CI runs bar took the accent. The Failed first try bar stayed grey.
+    Node names, counts and shares stayed in place. Ribbons leaving CI runs turned grey.
+    Still F1-node-clear: flow card box against F1-off = 0 px changed.
+  step 8 PASS. Typed q. Pane exited and Ghostty was gone from ps. No leftover window.
+
+Job verdict: FAIL (step 7). Steps 1-6 and 8 PASS. The focus recolour in step 4 held.
+guard: nothing dropped
+job wall: F1 start 2026-12-24T04:22:19Z; F1 end 2026-12-24T04:30:28Z
+Grok weekly % after F1: not readable on this VM
