@@ -407,23 +407,23 @@ impl Open {
     }
 
     /// What the agent is told of the pane, whether it is over, and the picks
-    /// on card `card` as JSON where it shows or showed it.
+    /// on card `card` as JSON where it shows or showed it. What is told only
+    /// once goes on `told`, each part on a line of its own.
     fn said(
         &mut self,
         shared: &[String],
         card: Option<&str>,
+        told: &mut String,
     ) -> (String, bool, Option<serde_json::Value>) {
         let mut stands = self.hear(Duration::ZERO).0;
         if matches!(stands, Standing::On) && self.ready {
             let (now, answer) = self.read(shared);
             if let Some(report) = answer {
                 let (words, json) = self.asked(card, &report).unzip();
-                let mut told = self.tell();
-                told.push_str(&words.unwrap_or_default());
-                let mut text = ahead(&told, &report.words(&self.card));
                 if let Some(kept) = self.kept.take() {
-                    text = format!(
-                        "Card {} could not be shown, so the pane stays on card {}: {}{}\n{text}",
+                    let _ = write!(
+                        told,
+                        "\nCard {} could not be shown, so the pane stays on card {}: {}{}",
                         kept.card,
                         self.card,
                         kept.why,
@@ -437,7 +437,9 @@ impl Open {
                         }
                     );
                 }
-                return (text, false, json);
+                told.push_str(&self.tell());
+                told.push_str(&words.unwrap_or_default());
+                return (report.words(&self.card), false, json);
             }
             stands = now;
         }
@@ -445,16 +447,14 @@ impl Open {
         let untold = if gone { self.tell() } else { String::new() };
         let card = &self.card;
         match stands {
-            Standing::Over(Some(why)) => (
-                format!("The pane on card {card} closed: {why}{untold}"),
-                true,
-                None,
-            ),
-            Standing::Over(None) => (
-                format!("The user closed the pane on card {card}.{untold}"),
-                true,
-                None,
-            ),
+            Standing::Over(Some(why)) => {
+                let _ = write!(told, "\nThe pane on card {card} closed: {why}{untold}");
+                (String::new(), true, None)
+            }
+            Standing::Over(None) => {
+                let _ = write!(told, "\nThe user closed the pane on card {card}.{untold}");
+                (String::new(), true, None)
+            }
             Standing::On if self.pid.is_none() => (
                 format!(
                     "The pane on card {card} has not started; the user has not run its command yet."
@@ -484,11 +484,10 @@ impl Open {
                 false,
                 None,
             ),
-            Standing::On => (
-                format!("The pane on card {card} is gone.{untold}"),
-                true,
-                None,
-            ),
+            Standing::On => {
+                let _ = write!(told, "\nThe pane on card {card} is gone.{untold}");
+                (String::new(), true, None)
+            }
         }
     }
 
@@ -534,6 +533,42 @@ impl<'a> Agent<'a> {
             old: RefCell::new(None),
             owed: RefCell::default(),
         }
+    }
+
+    /// `first`, what is owed, and `then`, each on a line of its own, in a
+    /// result's `room` characters ([`tiles_mcp::pane::room`]). What is owed
+    /// is told once, so it is never cut: what of it does not fit after `first`
+    /// stays owed, whole lines of it, and the words end with
+    /// [`tiles_mcp::pane::CUT`] in place of `then`, which the pane says
+    /// again.
+    fn with_owed(&self, first: &str, then: &str, room: usize) -> String {
+        use tiles_mcp::pane::CUT;
+        let owed = self.owed.take();
+        let join = |owed: &str| {
+            let out = format!("{first}{owed}");
+            match out.strip_prefix('\n') {
+                Some(out) if first.is_empty() => out.to_string(),
+                _ => out,
+            }
+        };
+        let room = room.saturating_sub(first.chars().count() + CUT.chars().count());
+        if owed.chars().count() <= room {
+            let mut out = join(&owed);
+            if !out.is_empty() && !then.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(then);
+            return out;
+        }
+        let end = owed
+            .char_indices()
+            .take(room + 1)
+            .filter(|&(_, c)| c == '\n')
+            .last()
+            .map_or(0, |(i, _)| i);
+        let (fits, rest) = owed.split_at(end);
+        *self.owed.borrow_mut() = rest.to_string();
+        join(&format!("{fits}{CUT}"))
     }
 
     /// Drops a pane that ended or whose command was never run, and takes the
@@ -713,9 +748,9 @@ impl<'a> Agent<'a> {
         }
         match &pane.turn {
             Some(turn) if turn.taken => {
+                self.owed.borrow_mut().push_str(&pane.tell());
                 return Ok(Turned::Done(format!(
-                    "The pane is loading card {id}, and shows card {old} until it is drawn.{}",
-                    pane.tell()
+                    "The pane is loading card {id}, and shows card {old} until it is drawn."
                 )));
             }
             Some(_) => return busy(),
@@ -730,13 +765,13 @@ impl<'a> Agent<'a> {
                 kept.why
             ));
         }
-        let mut text = if old == id {
+        let text = if old == id {
             format!("The pane now shows card {id} again, with nothing picked.")
         } else {
             format!("The pane now shows card {id}, in place of card {old}.")
         };
         if pane.read(shared).1.is_some() {
-            text.push_str(&pane.tell());
+            self.owed.borrow_mut().push_str(&pane.tell());
         }
         Ok(Turned::Done(text))
     }
@@ -883,7 +918,7 @@ impl Panes for Agent<'_> {
                 text
             }
         };
-        Ok(text + &self.owed.take())
+        Ok(self.with_owed(&text, "", tiles_mcp::pane::room(None)))
     }
 
     fn state(
@@ -913,13 +948,13 @@ impl Panes for Agent<'_> {
         let mut slot = self.open.borrow_mut();
         let Some(pane) = slot.as_mut() else {
             let text = format!(
-                "This session has opened no pane; {} opens one.{}",
+                "This session has opened no pane; {} opens one.",
                 tiles_mcp::pane::OPEN_TOOL,
-                self.owed.take()
             );
-            return Ok((text, json));
+            let room = tiles_mcp::pane::room(json.as_ref());
+            return Ok((self.with_owed(&text, "", room), json));
         };
-        let (mut text, over, asked) = pane.said(shared, card);
+        let (mut text, over, asked) = pane.said(shared, card, &mut self.owed.borrow_mut());
         json = asked.or(json);
         if over {
             *slot = None;
@@ -927,9 +962,11 @@ impl Panes for Agent<'_> {
         // While this one has not started, or has ended, the one before it is
         // what the user sees.
         if !up && let Some(mut old) = self.old.take() {
-            let (said, gone, asked) = old.said(shared, card);
+            let (said, gone, asked) = old.said(shared, card, &mut self.owed.borrow_mut());
             json = json.or(asked);
-            text.push('\n');
+            if !text.is_empty() && !said.is_empty() {
+                text.push('\n');
+            }
             text.push_str(&said);
             match (gone, slot.is_some()) {
                 (true, _) => {}
@@ -937,17 +974,8 @@ impl Panes for Agent<'_> {
                 (false, false) => *slot = Some(old),
             }
         }
-        Ok((ahead(&self.owed.take(), &text), json))
-    }
-}
-
-/// `told`, what is told once, each part on a line of its own, ahead of
-/// `then`: what is cut where the result is too long is what the pane still
-/// shows and says again.
-fn ahead(told: &str, then: &str) -> String {
-    match told.strip_prefix('\n') {
-        Some(told) => format!("{told}\n{then}"),
-        None => format!("{told}{then}"),
+        let room = tiles_mcp::pane::room(json.as_ref());
+        Ok((self.with_owed("", &text, room), json))
     }
 }
 
