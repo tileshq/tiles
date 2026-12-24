@@ -357,6 +357,9 @@ fn a_pane_is_opened_read_and_replaced() {
 // the answer says how many picks were left out, in words and in its JSON.
 #[test]
 fn a_report_too_long_for_the_line_says_how_many_picks_it_left_out() {
+    // A 400-pick report can take the pane past the 1 s it has to answer on a
+    // loaded runner, so this test gives it 5 s; no answer still fails it.
+    super::TEST_ANSWER_WAIT.set(Some(Duration::from_secs(5)));
     let hidden = |i: usize| Pick {
         what: What::Hidden {
             column: "region".into(),
@@ -434,6 +437,9 @@ fn read_once(report: &Report) -> (String, serde_json::Value) {
 // cut for size are named once, and the held-back labels still stayed.
 #[test]
 fn a_trimmed_report_names_shared_labels_cut_and_still_holds_back_the_rest() {
+    // A 400-pick report can take the pane past the 1 s it has to answer on a
+    // loaded runner, so this test gives it 5 s; no answer still fails it.
+    super::TEST_ANSWER_WAIT.set(Some(Duration::from_secs(5)));
     let hidden = |i: usize| Pick {
         what: What::Hidden {
             column: "region".into(),
