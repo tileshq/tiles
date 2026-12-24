@@ -1,0 +1,18 @@
+tiles 0.0.0 (chart schema 1)
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       not found on PATH
+  opencode not found on PATH
+  claude   not found on PATH
+  codex    /Users/lume/b31/ws/doctor-head/bin/codex  0.163.0 (tested with 0.179.0)  Tiles not installed; tiles run codex loads it per session
+  setup: Tiles is not set up, or is out of date, for Codex; run tiles setup
+  shell: Tiles is not in zsh yet, so a coding tool typed there starts without it; run tiles setup
+cards: /Users/lume/b31/ws/doctor-head/cache/cards, 0 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none
