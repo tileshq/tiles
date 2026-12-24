@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { BLANK as BLANK_START, TOOL, cardFrom, cardsIn, isChart } from "./hooks/card.ts";
+import { BLANK as BLANK_START, MIN_COLS, TOOL, asTitle, cardFrom, cardsIn, isChart } from "./hooks/card.ts";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../fixtures/${name}.json`, import.meta.url), "utf8"));
 
@@ -220,4 +220,18 @@ test("the card of the chart tool is read under its name and an older server's (A
   for (const tool of ["mcp__tiles__theme", "mcp__other__chart", "chart", "Read", "", undefined]) {
     assert.equal(isChart(tool), false, String(tool));
   }
+});
+
+test("a card wider than a room under 30 columns stands as its title (ADR-083)", () => {
+  const card = cardFrom(TEXT.replace("40x10", "52x12"))!;
+  assert.equal(MIN_COLS, 30);
+  for (const room of [29, 24, 1]) assert.equal(asTitle(card, room), true, String(room));
+  // At 30 columns, the narrowest card Tiles lays out, the picture stays.
+  for (const room of [30, 31, 52, 200, undefined]) assert.equal(asTitle(card, room), false, String(room));
+});
+
+test("a card that fits a room under 30 columns keeps its picture", () => {
+  const small = cardFrom(TEXT.replace("40x10", "20x8"))!;
+  for (const room of [20, 24, 29]) assert.equal(asTitle(small, room), false, String(room));
+  assert.equal(asTitle(small, 19), true);
 });
