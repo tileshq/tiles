@@ -1,6 +1,6 @@
 # ADR-081: A row that is no object is refused naming `data.rows` and showing one row, and the result's last line is a note about the reply
 
-- Status: Accepted; the result's last line amended by [ADR-121](ADR-121-a-chart-result-opens-and-ends-with-lines-for-the-person.md), which keeps the reply note as the last word to the model and ends the result with two lines for the person; amended 14 Dec 2026 by [ADR-155](ADR-155-on-the-text-route-the-reply-gives-the-cards-numbers.md): on the plain text route, where the person sees no chart, the note asks for the title's claim and its key numbers, or each card's label with its key number
+- Status: Accepted; the result's last line amended by [ADR-121](ADR-121-a-chart-result-opens-and-ends-with-lines-for-the-person.md), which keeps the reply note as the last word to the model and ends the result with two lines for the person; amended 14 Dec 2026 by [ADR-155](ADR-155-on-the-text-route-the-reply-gives-the-cards-numbers.md): on the plain text route, where the person sees no chart, the note asks for the title's claim and its key numbers, or each card's label with its key number; a card that is no object is refused the same way by [ADR-195](ADR-195-a-card-that-is-no-object-is-refused-in-plain-words.md)
 - Date: 2026-11-30
 - Decision: A row that is no object is refused naming `data.rows` and showing one made-up row, the same for every call, with the call's column names listed, a list row is never read, and the result's last line is a note about the reply
 
