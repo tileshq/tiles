@@ -35,6 +35,8 @@ struct Fake {
     rows: u16,
     /// Columns the card covers; 20 when 0.
     cols: u16,
+    /// Columns [`SECOND`] covers; as the others when 0.
+    second_cols: u16,
     /// Cards [`Pictures::fresh`] reports next.
     fresh: Vec<String>,
     /// Cards [`Pictures::redrawn`] reports next.
@@ -109,7 +111,11 @@ impl Pictures for Fake {
         let rows = if self.rows == 0 { 3 } else { self.rows };
         let known = id == "a1b2c3" || id == SECOND || NEIGHBOURS.contains(&id);
         (known && !self.pending).then(|| CardInfo {
-            cols: if self.cols == 0 { 20 } else { self.cols },
+            cols: match (self.cols, self.second_cols) {
+                (_, c) if c != 0 && id == SECOND => c,
+                (0, _) => 20,
+                (c, _) => c,
+            },
             rows,
             png: Arc::new(self.png.clone().unwrap_or_else(|| PNG.to_vec())),
             size_px: (40, u32::from(rows) * 6),
@@ -5599,14 +5605,20 @@ fn the_cursor_and_colours_stay_when_the_screen_lost_rows() {
 
 #[test]
 fn placeholders_draw_the_card_again_after_a_resize_that_keeps_every_row() {
-    // Wider, then taller, on either screen: the terminal and the model keep
+    // Taller on either screen, and wider on the alternate one, which has
+    // no wrapped rows to put back together: the terminal and the model keep
     // every row where it was, so the paint at the harness's next write
-    // draws the card on its block, its rows not written again.
-    for (screen, start) in [
-        ("main", painter as fn(Route) -> Painter<Fake>),
-        ("alternate", on_alternate),
+    // draws the card on its block, its rows not written again. (A change of
+    // width on the main screen rewraps it: `reflow`.)
+    for (screen, start, sizes) in [
+        (
+            "main",
+            painter as fn(Route) -> Painter<Fake>,
+            &[(12, 40)][..],
+        ),
+        ("alternate", on_alternate, &[(10, 50), (12, 50)][..]),
     ] {
-        for (rows, cols) in [(10, 50), (12, 50)] {
+        for &(rows, cols) in sizes {
             let mut p = start(Route::KittyPlaceholders);
             let _ = p.feed(BLOCK);
             let _ = p.resize(rows, cols);
@@ -8679,3 +8691,4 @@ mod composed {
 
 mod edge;
 mod grow;
+mod reflow;
