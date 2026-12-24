@@ -3,7 +3,7 @@
 # tarballs of stub binaries, one per Mac, become one package holding a
 # universal tiles in /usr/local/bin, signed ad hoc, with the postinstall
 # and setup command; a tampered tarball is refused. The postinstall opens
-# Terminal on tiles setup as the person at the screen, and otherwise prints
+# Terminal on tiles setup --auto as the person at the screen, and otherwise prints
 # the next step and still exits 0. Run: sh scripts/test_package.sh (CI job
 # `rust`, macOS only).
 set -eu
@@ -42,6 +42,15 @@ codesign --verify --strict "$bin" || { echo "FAIL: the universal binary is not s
 codesign -dv "$bin" 2>&1 | grep -q "Signature=adhoc" || { codesign -dv "$bin"; echo "FAIL: not signed ad hoc"; exit 1; }
 [ "$("$bin" --version)" = "tiles 1.2.3" ] || { echo "FAIL: the packaged tiles does not run"; exit 1; }
 [ -x "$component/Payload/usr/local/share/tiles/tiles-setup.command" ] || { echo "FAIL: no setup command"; exit 1; }
+# The first run asks nothing: the payload's setup command, with a stub
+# that logs its arguments and any line it reads in place of
+# /usr/local/bin/tiles and an answer waiting on its input, runs tiles setup
+# --auto, which reads nothing (ADR-185).
+printf '#!/bin/sh\necho "$*" >> "%s/first-run.log"\nif read -r line; then echo "read: $line" >> "%s/first-run.log"; fi\n' "$work" "$work" > "$work/stub-tiles"
+chmod 755 "$work/stub-tiles"
+sed "s#/usr/local/bin/tiles#$work/stub-tiles#g" "$component/Payload/usr/local/share/tiles/tiles-setup.command" > "$work/first-run.command"
+echo y | sh "$work/first-run.command" > "$work/first-run.txt" 2>&1 || { cat "$work/first-run.txt"; echo "FAIL: the setup command failed"; exit 1; }
+[ "$(cat "$work/first-run.log" 2>/dev/null)" = "setup --auto" ] || { cat "$work/first-run.log" 2>/dev/null; echo "FAIL: the first run does not run tiles setup --auto once, reading nothing"; exit 1; }
 [ -f "$component/Payload/usr/local/share/tiles/LICENSE" ] || { echo "FAIL: no LICENSE"; exit 1; }
 [ -f "$component/Payload/usr/local/share/tiles/LICENSE-design" ] || { echo "FAIL: no LICENSE-design"; exit 1; }
 [ -x "$component/Scripts/postinstall" ] || { echo "FAIL: no postinstall"; exit 1; }
@@ -168,4 +177,4 @@ postinstall alice / COMMAND_LINE_INSTALL=1; no_terminal "a command-line install"
 : > "$work/launchctl-fails"
 postinstall alice /
 grep -q "could not open Terminal; open Terminal and run tiles setup" "$work/post.txt" || { cat "$work/post.txt"; echo "FAIL: no next step when Terminal fails"; exit 1; }
-echo "package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup or prints the next step"
+echo "package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup --auto, which asks nothing, or prints the next step"

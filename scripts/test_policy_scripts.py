@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
+import os
 import re
 import shlex
 import shutil
@@ -14,6 +17,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +36,7 @@ check_docs = load("check-docs")
 network = load("check-network-owners")
 release_binary = load("check-release-binary")
 check_pr = load("check_pr")
+check_words = load("check-words")
 ci_main_gate = load("ci-main-gate")
 ci_plan = load("ci-plan")
 ci_budget = load("ci-budget")
@@ -40,6 +45,7 @@ no_network = load("no-network")
 pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
 differential = load("differential")
+bench_gate = load("bench-gate")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -1085,6 +1091,528 @@ class SignMacos(unittest.TestCase):
         self.assertIn("2 of the 6 Apple signing secrets", result.stderr)
 
 
+def tool_stubs(root: Path, host: str = "x86_64-apple-darwin") -> Path:
+    """A PATH folder with stand-ins for macOS's lipo and file and for rustc.
+
+    A stand-in binary's text is `<what lipo sees>:<what file sees>`, `fat`
+    for a universal binary, so one file can make the two tools disagree."""
+    bin_dir = root / "stub-bin"
+    bin_dir.mkdir()
+    stubs = {
+        "lipo": (
+            '[ "$1" = -info ] || exit 2\n'
+            'seen="$(cut -d: -f1 "$2")"\n'
+            'if [ "$seen" = fat ]; then echo "Architectures in the fat file: $2 are: x86_64 arm64"; '
+            'else echo "Non-fat file: $2 is architecture: $seen"; fi\n'
+        ),
+        "file": (
+            '[ "$1" = -b ] || exit 2\n'
+            'seen="$(cut -d: -f2 "$2")"\n'
+            'if [ "$seen" = fat ]; then echo "Mach-O universal binary with 2 architectures: [x86_64:Mach-O 64-bit executable x86_64] [arm64]"; '
+            'else echo "Mach-O 64-bit executable $seen"; fi\n'
+        ),
+        "rustc": f'[ "$1" = -vV ] || exit 2\necho "rustc 1.99.1"\necho "host: {host}"\n',
+    }
+    for name, body in stubs.items():
+        (bin_dir / name).write_text("#!/bin/sh\n" + body)
+        (bin_dir / name).chmod(0o755)
+    return bin_dir
+
+
+class CheckBinaryArch(unittest.TestCase):
+    """scripts/check-binary-arch.sh passes only a thin binary of its target's architecture (ADR-183)."""
+
+    def check(self, seen: str, target: str):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        stubs = tool_stubs(root)
+        binary = root / "tiles"
+        binary.write_text(seen)
+        return subprocess.run(
+            ["sh", str(HERE / "check-binary-arch.sh"), str(binary), target],
+            env={"PATH": f"{stubs}:/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+        )
+
+    def test_passes_each_target_on_its_own_architecture(self):
+        for seen, target in (("arm64:arm64", "aarch64-apple-darwin"), ("x86_64:x86_64", "x86_64-apple-darwin")):
+            result = self.check(seen, target)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"is a {seen.split(':')[0]} binary, as {target} needs", result.stdout)
+
+    def test_refuses_each_binary_as_the_other_target(self):
+        # What the aarch64 leg leaves when its build takes the Intel runner's own target.
+        result = self.check("x86_64:x86_64", "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("lipo -info does not call", result.stderr)
+        self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
+        result = self.check("arm64:arm64", "x86_64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("thin x86_64 binary", result.stderr)
+
+    def test_refuses_a_universal_binary(self):
+        for target in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
+            self.assertEqual(self.check("fat:fat", target).returncode, 1, target)
+
+    def test_needs_file_to_agree_with_lipo(self):
+        result = self.check("arm64:x86_64", "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("file does not call", result.stderr)
+
+    def test_refuses_a_target_that_is_not_a_macos_release_target(self):
+        result = self.check("arm64:arm64", "aarch64-unknown-linux-gnu")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is not a macOS release target", result.stderr)
+
+
+class CheckReleaseVersion(unittest.TestCase):
+    """scripts/check-release-version.sh runs a native binary and reads a cross-built one's bytes (ADR-183)."""
+
+    def check(self, body: bytes, target: str, tag: str = "v0.3.3", host: str = "x86_64-apple-darwin"):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        stubs = tool_stubs(root, host)
+        binary = root / "tiles"
+        binary.write_bytes(body)
+        binary.chmod(0o755)
+        result = subprocess.run(
+            ["sh", str(HERE / "check-release-version.sh"), str(binary), target, tag],
+            env={"PATH": f"{stubs}:/usr/bin:/bin", "RAN": str(root / "ran")},
+            capture_output=True,
+            text=True,
+        )
+        return result, (root / "ran").exists()
+
+    @staticmethod
+    def prints(line: str) -> bytes:
+        return f'#!/bin/sh\ntouch "$RAN"\necho "{line}"\n'.encode()
+
+    def test_runs_a_binary_of_the_runners_own_target(self):
+        result, ran = self.check(self.prints("tiles 0.3.3"), "x86_64-apple-darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(ran)
+        self.assertEqual(result.stdout, "tiles 0.3.3\n")
+
+    def test_refuses_a_native_binary_that_prints_another_version(self):
+        result, ran = self.check(self.prints("tiles 0.0.0"), "x86_64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(ran)
+        self.assertIn('::error::tiles --version prints "tiles 0.0.0", not the tag v0.3.3.', result.stdout)
+
+    @staticmethod
+    def stamped(marker: bytes, *around: bytes) -> bytes:
+        """A stand-in binary that would print `tiles 0.3.3` if run, with the
+        release marker crates/tiles-cli/src/main.rs stamps (ADR-183) and other
+        bytes packed against it, as Rust lays out its constant data."""
+        return CheckReleaseVersion.prints("tiles 0.3.3") + b"\x00".join((b"\xcf\xfa\xed\xfe", *around, marker, b"\x00"))
+
+    def test_reads_a_cross_built_binarys_release_marker_without_running_it(self):
+        body = self.stamped(b"tiles-release-version=0.3.3;", b"0.4.1")
+        result, ran = self.check(body, "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(ran, "an arm64 binary cannot run on an Intel runner")
+        self.assertIn("cannot run on this x86_64-apple-darwin runner; it is stamped tiles-release-version=0.3.3;", result.stdout)
+
+    def test_refuses_a_cross_built_binary_without_the_marker(self):
+        result, ran = self.check(b"\xcf\xfa\xed\xfe\x00tiles 0.0.0\x00", "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(ran)
+        self.assertIn("::error::The aarch64-apple-darwin binary holds no release marker, so it is not stamped v0.3.3.", result.stdout)
+
+    def test_a_dependency_path_holding_the_version_is_no_match(self):
+        # Cargo.lock holds glob 0.3.4, and release-rustflags.sh leaves its
+        # crate folder in panic locations: a build that never got
+        # TILES_VERSION still holds the bytes 0.3.4.
+        body = self.stamped(b"tiles-release-version=0.0.0;", b"/deps/glob-0.3.4/src/lib.rs")
+        result, ran = self.check(body, "aarch64-apple-darwin", tag="v0.3.4")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertFalse(ran)
+        self.assertIn("::error::The aarch64-apple-darwin binary is stamped tiles-release-version=0.0.0;, not v0.3.4.", result.stdout)
+
+    def test_a_longer_version_is_no_match(self):
+        # The marker ends at its semicolon, so 0.3.1 is not found in 0.3.14.
+        body = self.stamped(b"tiles-release-version=0.3.14;")
+        result, ran = self.check(body, "aarch64-apple-darwin", tag="v0.3.1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("is stamped tiles-release-version=0.3.14;, not v0.3.1.", result.stdout)
+        result, ran = self.check(body, "aarch64-apple-darwin", tag="v0.3.14")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_runs_the_arm64_binary_on_an_arm64_runner(self):
+        result, ran = self.check(self.prints("tiles 0.3.3"), "aarch64-apple-darwin", host="aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(ran)
+
+    def test_refuses_a_tag_without_its_v(self):
+        result, ran = self.check(self.prints("tiles 0.3.3"), "x86_64-apple-darwin", tag="0.3.3")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(ran)
+        self.assertIn("is not a v tag", result.stderr)
+
+
+def github_expression(value, variables: dict[str, str], context: dict[str, str] | None = None):
+    """A workflow value as GitHub Actions resolves it, for the part of its
+    expression language the release workflows use: `vars.<name>` (an unset
+    variable is ''), the other context names given in `context` (such as
+    `github.repository`), string literals, `==` and `!=` (strings compare
+    without case), `&&` and `||` (each gives one of its operands, as GitHub's
+    do) and parentheses. A value that is not one whole `${{ }}` expression
+    comes back unchanged."""
+    context = context or {}
+    if not isinstance(value, str):
+        return value
+    whole = re.fullmatch(r"\$\{\{(.*)\}\}", value.strip())
+    if not whole:
+        return value
+    tokens = re.findall(r"'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.-]*|\S", whole[1])
+    at = 0
+
+    def take() -> str:
+        nonlocal at
+        at += 1
+        return tokens[at - 1]
+
+    def peek() -> str | None:
+        return tokens[at] if at < len(tokens) else None
+
+    def primary():
+        token = take()
+        if token == "(":
+            inner = either()
+            if take() != ")":
+                raise ValueError(f"unclosed ( in {value}")
+            return inner
+        if token.startswith("'"):
+            return token[1:-1].replace("''", "'")
+        if token.startswith("vars."):
+            return variables.get(token[len("vars."):], "")
+        if token in ("true", "false"):
+            return token == "true"
+        if token in context:
+            return context[token]
+        raise ValueError(f"not in the subset: {token} in {value}")
+
+    def compared():
+        left = primary()
+        while peek() in ("==", "!="):
+            op = take()
+            right = primary()
+            same = str(left).lower() == str(right).lower()
+            left = same if op == "==" else not same
+        return left
+
+    def both():
+        left = compared()
+        while peek() == "&&":
+            take()
+            right = compared()
+            left = right if left else left
+        return left
+
+    def either():
+        left = both()
+        while peek() == "||":
+            take()
+            right = both()
+            left = left if left else right
+        return left
+
+    result = either()
+    if at != len(tokens):
+        raise ValueError(f"not in the subset: {tokens[at]} in {value}")
+    return result
+
+
+def github_job_runs(condition: str, variables: dict[str, str], context: dict[str, str]) -> bool:
+    """Whether GitHub starts a job with this `if`, which may be bare or one
+    whole `${{ }}`: an empty string or false skips it, any other value runs it."""
+    if not re.fullmatch(r"\s*\$\{\{.*\}\}\s*", condition):
+        condition = "${{ " + condition + " }}"
+    return bool(github_expression(condition, variables, context))
+
+
+# GitHub's hosted runner labels and the architecture each runs, from GitHub's
+# list of standard runners: macos-15 is Apple silicon, macos-15-intel Intel.
+RUNNER_ARCH = {"macos-15": "arm64", "macos-15-intel": "x86_64", "ubuntu-24.04": "x86_64"}
+TARGET_ARCH = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
+
+
+class ReleaseArm64Switch(unittest.TestCase):
+    """release.yml builds and signs on Apple silicon unless RELEASE_ARM64_CROSS is "true" (ADR-183)."""
+
+    SWITCH = "RELEASE_ARM64_CROSS"
+    ARM64_JOBS = ("bottle-tag", "sign")
+
+    def runners(self, variables: dict[str, str]) -> dict[str, str]:
+        """Each macOS job's runner label, and each build leg's by its target, under these repository variables."""
+        jobs = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())["jobs"]
+        out = {}
+        for leg in jobs["build"]["strategy"]["matrix"]["include"]:
+            leg = {k: github_expression(v, variables) for k, v in leg.items()}
+            self.assertEqual(jobs["build"]["runs-on"], "${{ matrix.runner }}")
+            out[f"build {leg['target']}"] = leg["runner"]
+        for name in self.ARM64_JOBS:
+            out[name] = github_expression(jobs[name]["runs-on"], variables)
+        for name, label in out.items():
+            self.assertIn(label, RUNNER_ARCH, name)
+        return out
+
+    def test_builds_and_signs_natively_by_default(self):
+        # A release with the variable unset, or set to anything but "true",
+        # builds each target on a runner of its own architecture and signs on
+        # Apple silicon, as v0.3.3 did.
+        for variables in ({}, {self.SWITCH: "false"}, {self.SWITCH: ""}, {self.SWITCH: "yes"}):
+            runners = self.runners(variables)
+            for target, arch in TARGET_ARCH.items():
+                self.assertEqual(RUNNER_ARCH[runners[f"build {target}"]], arch, (variables, target))
+            for name in self.ARM64_JOBS:
+                self.assertEqual(RUNNER_ARCH[runners[name]], "arm64", (variables, name))
+
+    def test_the_switch_moves_every_apple_silicon_job_to_intel(self):
+        # For when GitHub has no Apple silicon runner: nothing waits for one.
+        for value in ("true", "TRUE"):
+            runners = self.runners({self.SWITCH: value})
+            self.assertEqual(set(RUNNER_ARCH[label] for label in runners.values()), {"x86_64"}, runners)
+        # The Intel build is the same either way.
+        self.assertEqual(
+            self.runners({})["build x86_64-apple-darwin"],
+            self.runners({self.SWITCH: "true"})["build x86_64-apple-darwin"],
+        )
+
+    def test_reads_expressions_as_github_does(self):
+        expression = "${{ vars.X == 'true' && 'a' || 'b' }}"
+        self.assertEqual(github_expression(expression, {"X": "true"}), "a")
+        self.assertEqual(github_expression(expression, {"X": "True"}), "a")
+        self.assertEqual(github_expression(expression, {}), "b")
+        self.assertEqual(github_expression("macos-15", {}), "macos-15")
+        with self.assertRaises(ValueError):
+            github_expression("${{ secrets.X }}", {})
+        repository = {"github.repository": "o/r"}
+        self.assertTrue(github_job_runs("github.repository == 'O/R'", {}, repository))
+        self.assertFalse(github_job_runs("${{ vars.X == 'true' && github.repository == 'o/r' }}", {}, repository))
+        self.assertTrue(github_job_runs("vars.X == 'true' && github.repository == 'o/s' || true", {}, repository))
+        with self.assertRaises(ValueError):
+            github_job_runs("github.repository == github.actor", {}, repository)
+
+
+class ReleaseDryRun(unittest.TestCase):
+    """release-dry-run.yml runs release.yml's macOS jobs step for step, with no secret and no publish (ADR-183)."""
+
+    MACOS_JOBS = ("build", "bottle-tag", "sign")
+    # Steps that need the release environment's secrets, and the one the dry run adds.
+    RELEASE_ONLY = {"Fetch design pack 1 and check it against its pinned hash (ADR-036)"}
+    DRY_ONLY = {"The architecture check refuses each binary as the other target"}
+    LEAK_CHECK = "The binary carries no source path and no readable form, token or colour"
+
+    def workflows(self):
+        folder = HERE.parent / ".github/workflows"
+        return yaml_subset((folder / "release.yml").read_text()), yaml_subset((folder / "release-dry-run.yml").read_text())
+
+    @staticmethod
+    def label(step: dict) -> str:
+        return step.get("name") or step["uses"]
+
+    @staticmethod
+    def values(node, key: str = ""):
+        """Every (key, scalar) pair of a parsed workflow, at any depth."""
+        if isinstance(node, dict):
+            for k, v in node.items():
+                yield from ReleaseDryRun.values(v, k)
+        elif isinstance(node, list):
+            for v in node:
+                yield from ReleaseDryRun.values(v, key)
+        else:
+            yield key, node
+
+    def sandbox(self) -> tuple[Path, Path, Path]:
+        """A checkout whose scripts are this repository's, a runner temp folder, and lipo, file and rustc stand-ins."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        work = root / "work"
+        work.mkdir()
+        (work / "scripts").symlink_to(HERE)
+        temp = root / "temp"
+        temp.mkdir()
+        return work, temp, tool_stubs(root)
+
+    @staticmethod
+    def run_step(step: dict, work: Path, path: str, env: dict[str, str]):
+        script = work.parent / "step.sh"
+        script.write_text(step["run"])
+        return subprocess.run(
+            ["sh", "-e", str(script)],
+            cwd=work,
+            env={"PATH": path, "HOME": str(work.parent), **env},
+            capture_output=True,
+            text=True,
+        )
+
+    def test_holds_no_secret_and_publishes_nothing(self):
+        _, dry = self.workflows()
+        for key, value in self.values(dry):
+            for expression in re.findall(r"\$\{\{(.*?)\}\}", str(value)):
+                self.assertNotIn("secrets", expression, key)
+        self.assertEqual(set(dry["on"]), {"pull_request"})
+        self.assertEqual(list(dry["jobs"]), list(self.MACOS_JOBS))
+        for scope in (dry, *dry["jobs"].values()):
+            self.assertNotIn("environment", scope)
+            self.assertEqual(set(scope["permissions"].values()), {"read"})
+
+    def test_waits_for_the_public_variable_and_skips_forks(self):
+        # ADR-101: no macOS runner before the repository is public; and a
+        # fork's pull request, whose head lives in another repository, starts none.
+        _, dry = self.workflows()
+        repository = "tileshq/tiles"
+        same = {"github.repository": repository, "github.event.pull_request.head.repo.full_name": repository}
+        fork = {**same, "github.event.pull_request.head.repo.full_name": "someone/tiles"}
+        cases = [
+            ({}, same, False),
+            ({}, fork, False),
+            ({"PUBLIC": "false"}, same, False),
+            ({"PUBLIC": "true"}, same, True),
+            ({"PUBLIC": "true"}, fork, False),
+            ({"PUBLIC": "TRUE"}, same, True),
+        ]
+        for name in ("build", "bottle-tag"):
+            condition = dry["jobs"][name]["if"]
+            for variables, context, runs in cases:
+                self.assertEqual(github_job_runs(condition, variables, context), runs, (name, variables, context))
+        self.assertEqual(sorted(dry["jobs"]["sign"]["needs"]), ["bottle-tag", "build"])
+
+    def test_runs_on_a_pull_request_that_changes_any_file_the_release_jobs_run(self):
+        release, dry = self.workflows()
+        paths = dry["on"]["pull_request"]["paths"]
+        for path in paths:
+            self.assertTrue(list(HERE.parent.glob(path)), path)
+        for name in self.MACOS_JOBS:
+            for step in release["jobs"][name]["steps"]:
+                if self.label(step) in self.RELEASE_ONLY:
+                    continue
+                for script in re.findall(r"scripts/[\w./-]+", step.get("run", "")):
+                    self.assertIn(script, paths, f"{name}: {script}")
+        for path in (".github/workflows/release.yml", ".github/workflows/release-dry-run.yml", "rust-toolchain.toml"):
+            self.assertIn(path, paths)
+
+    def test_mirrors_each_release_step(self):
+        # The dry run takes the cross path: release.yml's runners with RELEASE_ARM64_CROSS "true".
+        release, dry = self.workflows()
+        cross = {ReleaseArm64Switch.SWITCH: "true"}
+        for name in self.MACOS_JOBS:
+            ours, theirs = dry["jobs"][name], release["jobs"][name]
+            matrix = (theirs.get("strategy") or {}).get("matrix")
+            if matrix:
+                matrix = {"include": [{k: github_expression(v, cross) for k, v in leg.items()} for leg in matrix["include"]]}
+            self.assertEqual((ours.get("strategy") or {}).get("matrix"), matrix, name)
+            runs_on = theirs.get("runs-on")
+            if runs_on != "${{ matrix.runner }}":  # the matrix, compared above, names that one
+                runs_on = github_expression(runs_on, cross)
+            self.assertEqual(ours.get("runs-on"), runs_on, f"{name}.runs-on")
+            for key in ("timeout-minutes", "outputs"):
+                self.assertEqual(ours.get(key), theirs.get(key), f"{name}.{key}")
+            kept = [s for s in theirs["steps"] if self.label(s) not in self.RELEASE_ONLY]
+            mirrored = [s for s in ours["steps"] if self.label(s) not in self.DRY_ONLY]
+            self.assertEqual([self.label(s) for s in mirrored], [self.label(s) for s in kept], name)
+            for mine, step in zip(mirrored, kept):
+                label = f"{name}: {self.label(step)}"
+                run = step.get("run")
+                if self.label(step) == self.LEAK_CHECK:
+                    self.assertIn(' --pack "$TILES_DESIGN_PACK"', run)
+                    run = run.replace(' --pack "$TILES_DESIGN_PACK"', "")
+                self.assertEqual(mine.get("run"), run, label)
+                self.assertEqual(mine.get("uses"), step.get("uses"), label)
+                self.assertEqual(mine.get("with"), step.get("with"), label)
+                self.assertEqual(mine.get("id"), step.get("id"), label)
+                # The dry run's TAG is the workflow's; the pack and the secrets stay in the release.
+                theirs_env = {
+                    k: v for k, v in (step.get("env") or {}).items()
+                    if k not in ("TAG", "TILES_DESIGN_PACK") and "secrets." not in str(v)
+                }
+                self.assertEqual(mine.get("env") or {}, theirs_env, label)
+        self.assertRegex(dry["env"]["TAG"], r"^v\d+\.\d+\.\d+$")
+        self.assertNotEqual(dry["env"]["TAG"], "v0.0.0")
+
+    def test_each_release_leg_checks_the_architecture_of_the_binary_it_built(self):
+        # The stand-in cargo keeps cargo's layout: --target T writes target/T/release,
+        # no --target writes target/release, for the Intel runner's own architecture.
+        # With TAKE_HOST set it writes the runner's architecture whatever the target,
+        # as a build that took the runner's own target would.
+        release, dry = self.workflows()
+        job = release["jobs"]["build"]
+        steps = {self.label(s): s for s in job["steps"]}
+        build = steps["Build, with every source path remapped and the tag as the version"]
+        arch = steps["The binary is its target's architecture, by lipo -info and file"]
+        names = list(steps)
+        self.assertEqual(names.index(self.label(arch)), names.index(self.label(build)) + 1)
+        for leg in job["strategy"]["matrix"]["include"]:
+            for take_host in (False, True):
+                work, temp, stubs = self.sandbox()
+                (stubs / "cargo").write_text(
+                    "#!/bin/sh\n"
+                    'target=""; prev=""\n'
+                    'for arg; do [ "$prev" = --target ] && target="$arg"; prev="$arg"; done\n'
+                    'case "${TAKE_HOST:-}${target}" in aarch64-apple-darwin) seen=arm64 ;; *) seen=x86_64 ;; esac\n'
+                    'out="target/${target:+$target/}release"\n'
+                    'mkdir -p "$out" && echo "$seen:$seen" > "$out/tiles"\n'
+                )
+                (stubs / "cargo").chmod(0o755)
+                known = {
+                    "${{ matrix.target }}": leg["target"],
+                    "${{ github.ref_name }}": dry["env"]["TAG"],
+                    "${{ runner.temp }}": str(temp),
+                }
+                for step in (build, arch):
+                    env = {"RUNNER_TEMP": str(temp), "TAKE_HOST": "1" if take_host else ""}
+                    for key, value in (step.get("env") or {}).items():
+                        for expression, resolved in known.items():
+                            value = value.replace(expression, resolved)
+                        self.assertNotIn("${{", value, f"{self.label(step)}: {key}")
+                        env[key] = value
+                    result = self.run_step(step, work, f"{stubs}:/usr/bin:/bin", env)
+                    if step is build:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                case = f"{leg['target']}, take_host={take_host}"
+                if take_host and leg["target"] == "aarch64-apple-darwin":
+                    self.assertEqual(result.returncode, 1, case)
+                    self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr, case)
+                else:
+                    self.assertEqual(result.returncode, 0, f"{case}: {result.stderr}")
+                    self.assertIn(f"as {leg['target']} needs", result.stdout, case)
+
+    def test_the_dry_run_shows_the_architecture_check_refusing_each_swapped_binary(self):
+        import tarfile
+
+        _, dry = self.workflows()
+        steps = dry["jobs"]["sign"]["steps"]
+        names = [self.label(s) for s in steps]
+        swap = names.index(next(iter(self.DRY_ONLY)))
+        self.assertLess(names.index("Check each build's hash, then sign and notarise"), swap)
+        self.assertLess(swap, names.index("Build the installer package for every Mac"))
+        tag = dry["env"]["TAG"]
+        targets = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
+
+        def swap_with(aarch64_seen: str):
+            work, temp, stubs = self.sandbox()
+            (work / "dist").mkdir()
+            for target, seen in targets.items():
+                name = f"tiles-{tag}-{target}"
+                folder = work.parent / name
+                folder.mkdir()
+                (folder / "tiles").write_text(aarch64_seen if target == "aarch64-apple-darwin" else f"{seen}:{seen}")
+                with tarfile.open(work / "dist" / f"{name}.tar.gz", "w:gz") as tar:
+                    tar.add(folder, arcname=name)
+            return self.run_step(steps[swap], work, f"{stubs}:/usr/bin:/bin", {"RUNNER_TEMP": str(temp), "TAG": tag})
+
+        result = swap_with("arm64:arm64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for built, other in (("aarch64-apple-darwin", "x86_64-apple-darwin"), ("x86_64-apple-darwin", "aarch64-apple-darwin")):
+            self.assertIn(f"refused the {built} binary as {other}, as it must.", result.stdout)
+        # ADR-183: the arm64 tarball must hold an arm64 binary, and the step fails when it does not.
+        result = swap_with("x86_64:x86_64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
+
+
 class HomebrewBottleTag(unittest.TestCase):
     """scripts/homebrew-bottle-tag.sh reads the oldest supported bottle codename from Homebrew (ADR-136).
 
@@ -1979,7 +2507,9 @@ class BumpFormula(unittest.TestCase):
         # Homebrew runs only in a job with no secret and no token that can write.
         tag_job = jobs["bottle-tag"]
         self.assertEqual(tag_job.get("needs"), "preflight")
-        self.assertTrue(str(tag_job.get("runs-on")).startswith("macos-"), tag_job.get("runs-on"))
+        for variables in ({}, {"RELEASE_ARM64_CROSS": "true"}):
+            runs_on = github_expression(tag_job.get("runs-on"), variables)
+            self.assertTrue(str(runs_on).startswith("macos-"), (variables, runs_on))
         self.assertNotIn("environment", tag_job)
         self.assertEqual(tag_job.get("permissions"), {"contents": "read"})
         self.assertNotIn("secrets.", str(tag_job))
@@ -2850,10 +3380,13 @@ class CiWorkflow(unittest.TestCase):
 
     def test_macos_daily_and_release_jobs_wait_for_the_public_variable(self):
         guard = "vars.PUBLIC == 'true'"
+        # A line that names a macOS runner holds the guard, or its job runs
+        # only when the guard holds, first in its condition.
         for job, block in self.jobs().items():
             for line in block.split("\n"):
                 if "macos-15" in line:
-                    self.assertIn(guard, line, job)
+                    condition = self.field(block, "if") or ""
+                    self.assertTrue(guard in line or condition.startswith(f"${{{{ {guard} && "), job)
         for job in ("plan", "policy", "checks-passed", "budget"):
             self.assertIn(guard, self.field(self.jobs()[job], "if"), job)
         # The rest run only after the plan ran, or on a pull request or a push.
@@ -2938,26 +3471,134 @@ class CiWorkflow(unittest.TestCase):
                 self.assertTrue([run for run in lib if "--" in run and module in run[run.index("--") + 1:]], path)
         self.assertTrue(found)
         ci = yaml_subset(self.workflow("ci.yml"))
-        fixed = 0
-        for step in ci["jobs"]["rust-test"]["steps"]:
-            run = shlex.split(step.get("run", "").split("\n", 1)[0])
-            if run[:2] != ["cargo", "test"]:
-                continue
-            only = {run[i + 1] for i, token in enumerate(run[:-1]) if token == "--test"}
-            if only and not only & stems:
-                continue
-            fixed += 1
-            env = step.get("env") or {}
-            self.assertEqual(env.get("PROPTEST_CASES"), "256", step["name"])
-            self.assertRegex(env.get("PROPTEST_RNG_SEED", ""), r"^\d+$", step["name"])
-        self.assertTrue(fixed)
+        # Linux runs the tests in rust-test, macOS in rust-macos (ADR-188).
+        for name in ("rust-test", "rust-macos"):
+            self.assertIn(name, list(ci["jobs"]), f"ci.yml has no {name} job")
+            fixed = 0
+            for step in ci["jobs"][name]["steps"]:
+                run = shlex.split(step.get("run", "").split("\n", 1)[0])
+                if run[:2] != ["cargo", "test"]:
+                    continue
+                only = {run[i + 1] for i, token in enumerate(run[:-1]) if token == "--test"}
+                if only and not only & stems:
+                    continue
+                fixed += 1
+                env = step.get("env") or {}
+                self.assertEqual(env.get("PROPTEST_CASES"), "256", f"{name}: {step['name']}")
+                self.assertRegex(env.get("PROPTEST_RNG_SEED", ""), r"^\d+$", f"{name}: {step['name']}")
+            self.assertTrue(fixed, f"{name} runs no property test")
+
+    def test_the_bench_job_compares_a_pull_request_with_its_first_parent(self):
+        doc = yaml_subset(self.workflow("ci.yml"))
+        self.assertIn("pull_request", doc["on"])
+        job = doc["jobs"]["bench"]
+        condition = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", job["if"])[1]
+        self.assertNotIn("||", condition)
+        self.assertIn("github.event_name == 'pull_request'", [part.strip() for part in condition.split("&&")])
+        steps = job["steps"]
+        self.assertRegex(steps[0]["uses"], r"^actions/checkout@")
+        self.assertEqual(int(steps[0]["with"]["fetch-depth"]), 2)
+        argv = [shlex.split(step.get("run", "")) for step in steps]
+        added = [i for i, words in enumerate(argv) if words[:4] == ["git", "worktree", "add", "--detach"]]
+        self.assertEqual(len(added), 1)
+        self.assertEqual(argv[added[0]][4:], ["$RUNNER_TEMP/base", "HEAD^1"])
+        gated = [i for i, words in enumerate(argv) if words[:2] == ["python3", "scripts/bench-gate.py"]]
+        self.assertEqual(len(gated), 1)
+        self.assertGreater(gated[0], added[0])
+        flags = argv[gated[0]][2:]
+        self.assertEqual(flags[flags.index("--base") + 1], "$RUNNER_TEMP/base")
+        self.assertEqual(flags[flags.index("--head") + 1], ".")
 
     def test_the_gate_and_budget_wait_for_every_job(self):
+        # The bench job is advisory until its noise on a hosted runner is
+        # measured (ADR-181): the required check does not wait for it, the
+        # time budget does.
         jobs = self.jobs()
         gate = set(self.field(jobs["checks-passed"], "needs").strip("[]").split(", "))
-        self.assertEqual(gate, set(jobs) - {"main-gate", "checks-passed", "budget"})
+        self.assertEqual(gate, set(jobs) - {"main-gate", "checks-passed", "budget", "bench"})
         budget = set(self.field(jobs["budget"], "needs").strip("[]").split(", "))
-        self.assertEqual(budget, gate)
+        self.assertEqual(budget, gate | {"bench"})
+
+    def test_the_kani_install_and_proofs_fail_the_proofs_job(self):
+        # Kani is required (ADR-026): the required check waits for the proofs
+        # job, and no step of it may fail without failing the job, so a proof
+        # that did not run never passes.
+        doc = yaml_subset(self.workflow("ci.yml"))["jobs"]
+        self.assertIn("formal", doc["checks-passed"]["needs"])
+        steps = doc["formal"]["steps"]
+        for step in steps:
+            self.assertNotIn("continue-on-error", step, step.get("name") or step.get("uses"))
+        names = [step.get("name") for step in steps]
+        install = steps[names.index("Install Kani")]
+        prove = steps[names.index("Prove the kitty payload encoder (Kani)")]
+        self.assertLess(names.index("Install Kani"), names.index("Prove the kitty payload encoder (Kani)"))
+        self.assertNotIn("if", install)
+        self.assertNotIn("if", prove)
+        self.assertEqual(prove["run"], "sh verify/formal/kitty/check.sh")
+
+    def run_kani_install(self, fail: int, cached: bool = False) -> tuple[subprocess.CompletedProcess, list[str]]:
+        """Runs the proofs job's install step as GitHub runs it, with a fake
+        cargo whose first `fail` installs fail; returns the result and the
+        commands it ran."""
+        version = yaml_subset(self.workflow("ci.yml"))["jobs"]["formal"]["env"]["KANI_VERSION"]
+        script = yaml_subset(self.workflow("ci.yml"))["jobs"]["formal"]["steps"]
+        script = next(step for step in script if step.get("name") == "Install Kani")["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home, bin_, tree, log = root / "home", root / "bin", root / "tree", root / "calls.log"
+            for folder in (home, bin_, tree / "scripts"):
+                folder.mkdir(parents=True)
+            if cached:
+                driver = home / ".kani" / f"kani-{version}" / "bin" / "kani-driver"
+                driver.parent.mkdir(parents=True)
+                driver.write_text("")
+                driver.chmod(0o755)
+            (root / "left").write_text(str(fail))
+            (bin_ / "cargo").write_text(
+                "#!/bin/sh\n"
+                f"echo \"cargo $*\" >> '{log}'\n"
+                "if [ \"$1\" = install ]; then\n"
+                f"  left=$(cat '{root}/left')\n"
+                f"  if [ \"$left\" -gt 0 ]; then echo $((left - 1)) > '{root}/left'; exit 101; fi\n"
+                "fi\n"
+                "if [ \"$1 $2\" = 'kani setup' ]; then\n"
+                f"  mkdir -p \"$HOME/.kani/kani-$KANI_VERSION/bin\" && : > \"$HOME/.kani/kani-$KANI_VERSION/bin/kani-driver\"\n"
+                f"  chmod +x \"$HOME/.kani/kani-$KANI_VERSION/bin/kani-driver\"\n"
+                "fi\n"
+            )
+            (bin_ / "sleep").write_text(f"#!/bin/sh\necho \"sleep $*\" >> '{log}'\n")
+            for fake in ("cargo", "sleep"):
+                (bin_ / fake).chmod(0o755)
+            (tree / "scripts/fetch-kani-bundle.sh").write_text(f"echo \"fetch $*\" >> '{log}'\necho \"$1/bundle.tar.gz\"\n")
+            env = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(home), "KANI_VERSION": version, "RUNNER_TEMP": str(root / "runner")}
+            result = subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                cwd=tree, env=env, capture_output=True, text=True, timeout=30,
+            )
+            calls = log.read_text().splitlines() if log.exists() else []
+        return result, [call.replace(str(root), "ROOT") for call in calls]
+
+    def test_the_kani_install_retries_once_and_then_fails_the_job(self):
+        installs = lambda calls: [call for call in calls if call.startswith("cargo install ")]
+        result, calls = self.run_kani_install(fail=0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(installs(calls)), 1)
+        self.assertIn("cargo kani setup --use-local-bundle ROOT/runner/kani/bundle.tar.gz", calls)
+        # A failed first attempt is tried once more, after a pause.
+        result, calls = self.run_kani_install(fail=1)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(installs(calls)), 2)
+        self.assertEqual(len([call for call in calls if call.startswith("sleep ")]), 1)
+        self.assertEqual(calls[-1], "cargo kani setup --use-local-bundle ROOT/runner/kani/bundle.tar.gz")
+        # A second failure fails the step, and so the job; no third attempt.
+        result, calls = self.run_kani_install(fail=2)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(installs(calls)), 2)
+        self.assertFalse([call for call in calls if call.startswith("cargo kani setup")])
+        # A cached install runs nothing.
+        result, calls = self.run_kani_install(fail=2, cached=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, [])
 
     def test_the_gate_reads_every_job_but_the_advisory_ones(self):
         doc = yaml_subset(self.workflow("ci.yml"))["jobs"]
@@ -2976,6 +3617,239 @@ class CiWorkflow(unittest.TestCase):
         advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
         unwaited = set(doc) - set(job["needs"]) - {"main-gate", "checks-passed"}
         self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
+
+
+class BenchGate(unittest.TestCase):
+    """scripts/bench-gate.py fails a bench slower than its base beyond the bound (ADR-181)."""
+
+    @staticmethod
+    def runs(base: list[list[int]], head: list[list[int]], name: str = "paint/codex/kitty") -> dict:
+        return {side: {name: [{"ns": ns, "out": 1} for ns in rounds]} for side, rounds in (("base", base), ("head", head))}
+
+    @staticmethod
+    def fake_cargo(root: Path, benches: dict[str, dict[str, tuple[int, int]]]) -> dict:
+        """Checkouts under `root` whose fake cargo "builds" two bench binaries.
+
+        `benches` gives each side's binaries their (ns, out): each binary
+        writes its side to root/order.log and prints its one bench. Returns
+        the environment that puts the fake cargo on PATH.
+        """
+        log = root / "order.log"
+        for side, binaries in benches.items():
+            tree = root / side
+            (tree / "crates/tiles-bench").mkdir(parents=True)
+            (tree / "crates/tiles-bench/Cargo.toml").write_text("")
+            for binary, (ns, out) in binaries.items():
+                exe = tree / binary
+                row = json.dumps({"bench": f"{binary}/x", "iters": 1, "out": out, "ns": [ns, ns]})
+                exe.write_text(f"#!/bin/sh\necho {side} {binary} >> '{log}'\necho '{row}'\n")
+                exe.chmod(0o755)
+        fake = root / "bin"
+        fake.mkdir()
+        artifacts = " ".join(
+            f"""'{{"reason":"compiler-artifact","target":{{"name":"{b}"}},"executable":"'"$PWD"'/{b}"}}'"""
+            for b in bench_gate.BINARIES
+        )
+        (fake / "cargo").write_text(f"#!/bin/sh\nfor line in {artifacts}; do echo \"$line\"; done\n")
+        (fake / "cargo").chmod(0o755)
+        return {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}
+
+    def test_reads_each_bench_line_and_skips_the_rest(self):
+        text = "   Compiling x\nbench paint/a/kitty: ok, 3 bytes\n" \
+            '{"bench":"paint/a/kitty","iters":2,"out":9,"ns":[5,6]}\n{"not":"a bench"}\n{broken\n'
+        self.assertEqual(bench_gate.parse(text), {"paint/a/kitty": {"ns": [5, 6], "out": 9}})
+
+    def test_a_bench_within_the_bound_passes_and_one_beyond_it_fails(self):
+        within = bench_gate.judge(self.runs([[100, 102]], [[109, 108]]))
+        self.assertEqual(within[0]["verdict"], "ok")
+        beyond = bench_gate.judge(self.runs([[100, 102]], [[112, 113]]))
+        self.assertEqual(beyond[0]["verdict"], "slower")
+        self.assertAlmostEqual(beyond[0]["ratio"], 112.5 / 101)
+
+    def test_each_round_is_judged_against_the_base_in_the_same_round(self):
+        # The machine is twice as slow in the second round, for both sides:
+        # pooled, the head would look 1.4 times the base; paired, 1.05.
+        rows = bench_gate.judge(self.runs([[100], [200], [100]], [[105], [210], [105]]))
+        self.assertAlmostEqual(rows[0]["ratio"], 1.05)
+        self.assertEqual(rows[0]["verdict"], "ok")
+
+    def test_one_slow_round_does_not_fail_a_bench(self):
+        rows = bench_gate.judge(self.runs([[100]] * 5, [[100], [100], [150], [101], [99]]))
+        self.assertEqual(rows[0]["verdict"], "ok")
+
+    def verdict(self, base: list[list[int]], head: list[list[int]]) -> tuple[int, list[str]]:
+        """The exit status the gate reports for one bench, and its printed lines."""
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            status = bench_gate.report(bench_gate.judge(self.runs(base, head)))
+        return status, printed.getvalue().splitlines()
+
+    def test_one_noisy_round_of_five_passes(self):
+        # A shared runner slowed the head by 40% in one round of CI's five;
+        # the other four are within the bound (ADR-181: most rounds decide).
+        status, lines = self.verdict([[100]] * 5, [[102], [140], [99], [105], [101]])
+        self.assertEqual(status, 0, lines)
+        self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.020 | 1/5 over | 1 | 1 | ok |", lines)
+        # Two noisy rounds of five are still a minority.
+        status, lines = self.verdict([[100]] * 5, [[102], [140], [99], [130], [101]])
+        self.assertEqual(status, 0, lines)
+
+    def test_a_slowdown_over_the_bound_in_every_round_fails(self):
+        status, lines = self.verdict([[100]] * 5, [[120], [118], [125], [121], [119]])
+        self.assertEqual(status, 1, lines)
+        self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.200 | 5/5 over | 1 | 1 | slower |", lines)
+        self.assertIn("::error::paint/codex/kitty is slower than on the base by more than 10% in 5 of 5 rounds (ADR-181)", lines)
+
+    def test_a_bench_fails_when_most_rounds_are_over_the_bound(self):
+        # Five rounds: three over fail. Six: three over is not more than
+        # half and passes, though the median ratio is over the bound; four fail.
+        self.assertEqual(self.verdict([[100]] * 5, [[120], [101], [120], [99], [120]])[0], 1)
+        self.assertEqual(self.verdict([[100]] * 6, [[120], [120], [120], [100], [100], [100]])[0], 0)
+        self.assertEqual(self.verdict([[100]] * 6, [[120], [120], [120], [120], [100], [100]])[0], 1)
+
+    def test_with_fewer_than_five_rounds_a_bench_fails_only_when_every_round_is_over(self):
+        # Two rounds: one at 1.5, one even. The median, 1.25, is over the
+        # bound, but one round is within it, so the bench passes.
+        status, lines = self.verdict([[100], [100]], [[150], [100]])
+        self.assertEqual(status, 0, lines)
+        self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.250 | 1/2 over | 1 | 1 | ok |", lines)
+        self.assertEqual(self.verdict([[100]] * 3, [[150], [150], [100]])[0], 0)
+        self.assertEqual(self.verdict([[100]] * 3, [[150], [150], [111]])[0], 1)
+
+    def test_a_bench_only_one_side_has_is_listed_not_judged(self):
+        runs = {"base": {"stream/split/gone": [{"ns": [1], "out": 1}]}, "head": {"stream/split/new": [{"ns": [1], "out": 1}]}}
+        rows = bench_gate.judge(runs)
+        self.assertEqual([(r["bench"], r["verdict"]) for r in rows], [("stream/split/gone", "gone"), ("stream/split/new", "new")])
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(rows), 0)
+        self.assertIn("0 of 0 benches slower than the base", printed.getvalue())
+
+    def test_the_summary_names_the_regression_first_and_the_run_fails(self):
+        runs = {
+            "base": {"paint/a/kitty": [{"ns": [100], "out": 7}], "paint/b/kitty": [{"ns": [100], "out": 7}]},
+            "head": {"paint/a/kitty": [{"ns": [100], "out": 7}], "paint/b/kitty": [{"ns": [130], "out": 7}]},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            with unittest.mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), \
+                    contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(bench_gate.report(bench_gate.judge(runs)), 1)
+            self.assertIn("::error::paint/b/kitty is slower than on the base by more than 10%", printed.getvalue())
+            lines = summary.read_text().splitlines()
+            self.assertIn("1 of 2 benches slower than the base by more than 10%; the slowest at 1.300 times the base.", lines)
+            rows = [line for line in lines if line.startswith("| paint/")]
+            self.assertEqual(rows[0], "| paint/b/kitty | 0.000 ms | 0.000 ms | 1.300 | 1/1 over | 7 | 7 | slower |")
+
+    def test_builds_both_sides_and_runs_them_in_turns_the_order_swapped_each_round(self):
+        # A cargo on PATH that "builds" each side's two bench binaries: each
+        # writes its side to a log and prints one bench, the head 30% slower.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_cargo(root, {side: {b: (ns, 1) for b in bench_gate.BINARIES} for side, ns in (("base", 100), ("head", 130))})
+            saved = root / "run.json"
+            done = subprocess.run(
+                [sys.executable, str(HERE / "bench-gate.py"), "--base", str(root / "base"), "--head", str(root / "head"),
+                 "--rounds", "2", "--json", str(saved)],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            order = (root / "order.log").read_text().split()
+            sides = order[0::2]
+            self.assertEqual(sides, ["base", "base", "head", "head", "head", "head", "base", "base"])
+            rows = json.loads(saved.read_text())["rows"]
+            self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
+                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+
+    def test_a_faster_head_that_writes_fewer_bytes_passes_and_is_flagged(self):
+        # The paint bench's head is 40% faster but writes half the base's
+        # bytes, as a head that skipped half its work would; the stream
+        # bench's head writes what its base does. Time alone is judged.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_cargo(root, {
+                "base": {"bench-paint": (100, 4096), "bench-stream": (100, 512)},
+                "head": {"bench-paint": (60, 2048), "bench-stream": (100, 512)},
+            })
+            saved = root / "run.json"
+            done = subprocess.run(
+                [sys.executable, str(HERE / "bench-gate.py"), "--base", str(root / "base"), "--head", str(root / "head"),
+                 "--rounds", "2", "--json", str(saved)],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            lines = done.stdout.splitlines()
+            self.assertIn("| bench-paint/x | 0.000 ms | 0.000 ms | 0.600 | 0/2 over | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
+            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 1.000 | 0/2 over | 512 | 512 | ok |", lines)
+            rows = json.loads(saved.read_text())["rows"]
+            self.assertEqual([(r["bench"], r["base_out"], r["head_out"], r["verdict"]) for r in rows],
+                             [("bench-paint/x", [4096, 4096], [2048, 2048], "ok"), ("bench-stream/x", [512, 512], [512, 512], "ok")])
+
+    def test_bytes_that_vary_across_rounds_show_a_range_and_are_never_flagged(self):
+        # The pre-cut route's cutter thread takes jobs by scheduling, so its
+        # bytes can differ from round to round on the same code. Only a bench
+        # whose two sides each wrote one count every round can be flagged.
+        def rounds(outs: list[int]) -> list[dict]:
+            return [{"ns": [100], "out": out} for out in outs]
+
+        runs = {
+            "base": {"paint/a/precut": rounds([900, 1000, 950]), "paint/b/precut": rounds([1000] * 3),
+                     "paint/c/kitty": rounds([1000] * 3)},
+            "head": {"paint/a/precut": rounds([800] * 3), "paint/b/precut": rounds([700, 800, 750]),
+                     "paint/c/kitty": rounds([500] * 3)},
+        }
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(bench_gate.judge(runs)), 0)
+        lines = printed.getvalue().splitlines()
+        self.assertIn("| paint/a/precut | 0.000 ms | 0.000 ms | 1.000 | 0/3 over | 900-1000 varies | 800 | ok |", lines)
+        self.assertIn("| paint/b/precut | 0.000 ms | 0.000 ms | 1.000 | 0/3 over | 1000 | 700-800 varies | ok |", lines)
+        self.assertIn("| paint/c/kitty | 0.000 ms | 0.000 ms | 1.000 | 0/3 over | 1000 | 500 | ok; head wrote fewer bytes |", lines)
+
+    def test_a_head_whose_sources_predate_the_base_build_is_built_from_its_own_sources(self):
+        # In CI the checkout writes the head before the base is added and
+        # built, so every head source is older than the base's build. Cargo
+        # judges a package fresh by its sources' times against what it built,
+        # and its build hash does not depend on the checkout's folder: built
+        # into the base's target folder, the head would get the base's binaries.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side, ns in (("head", 130), ("base", 100)):
+                tree = root / side
+                crate = tree / "crates/tiles-bench"
+                (crate / "src").mkdir(parents=True)
+                (tree / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/tiles-bench"]\nresolver = "2"\n')
+                (tree / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "tiles-bench"\nversion = "0.0.0"\n')
+                bins = "".join(f'[[bin]]\nname = "{b}"\npath = "src/{b}.rs"\n' for b in bench_gate.BINARIES)
+                (crate / "Cargo.toml").write_text(
+                    f'[package]\nname = "tiles-bench"\nversion = "0.0.0"\nedition = "2021"\n\n[features]\ncompose = []\n\n{bins}'
+                )
+                (crate / "src/ns.rs").write_text(f"pub const NS: u64 = {ns};\n")
+                for b in bench_gate.BINARIES:
+                    (crate / f"src/{b}.rs").write_text(
+                        "mod ns;\nfn main() {\n"
+                        f'    println!("{{{{\\"bench\\":\\"{b}/x\\",\\"iters\\":1,\\"out\\":1,\\"ns\\":[{{0}},{{0}}]}}}}", ns::NS);\n'
+                        "}\n"
+                    )
+                if side == "head":
+                    for path in tree.rglob("*"):
+                        os.utime(path, (1_000_000_000, 1_000_000_000))
+            saved = root / "run.json"
+            done = subprocess.run(
+                [sys.executable, str(HERE / "bench-gate.py"), "--base", str(root / "base"), "--head", str(root / "head"),
+                 "--rounds", "1", "--json", str(saved)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            rows = json.loads(saved.read_text())["rows"]
+            self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
+                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+
+    def test_a_base_without_benches_passes_without_building(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run(
+                [sys.executable, str(HERE / "bench-gate.py"), "--base", tmp, "--head", str(HERE.parent)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("The base has no benches", done.stdout)
 
 
 class CheckPr(unittest.TestCase):
@@ -3815,6 +4689,158 @@ class Differential(unittest.TestCase):
             with self.subTest(broken=broken):
                 code, _ = self.run_both({"s.painter-text.frames": f}, {"s.painter-text.frames": broken})
                 self.assertEqual(code, 2)
+
+
+USAGES = """\
+pub const TOOLS: &str = "claude|codex|opencode|pi";
+const SET_KEY: &str = "tiles omni set-key <url>";
+pub const RUN: &str = "tiles run [<options>] <claude|codex|opencode|pi> [<tool arguments>]";
+fn install() -> String { format!("tiles install [--dry-run] <{TOOLS}>") }
+const OPEN: &str = "tiles open <card id>";
+const SETUP: &str = "tiles setup [--yes] [--dry-run]";
+const SCALE: &str = "tiles setup --scale <1|2|auto>";
+"""
+
+
+def words_tree(files: dict[str, str], goldens: dict[str, str] | None = None) -> Path:
+    root = Path(tempfile.mkdtemp())
+    (root / "crates/tiles-cli/src").mkdir(parents=True)
+    (root / "crates/tiles-cli/src/usage.rs").write_text(USAGES)
+    for name, text in files.items():
+        path = root / "crates" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text))
+    for name, text in (goldens or {}).items():
+        path = root / "crates/tiles-cli/tests/words" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
+class CheckWords(unittest.TestCase):
+    """scripts/check-words.py refuses words a user reads that name a command
+    they cannot type as printed, or an internal name."""
+
+    def problems(self, source: str, goldens: dict[str, str] | None = None) -> list[str]:
+        return check_words.check(words_tree({"tiles-cli/src/said.rs": source}, goldens))[0]
+
+    def test_refuses_a_command_told_without_the_argument_it_needs(self):
+        for said in [
+            "the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key",
+            "Omni refused the API key, check TILES_OMNI_API_KEY or run tiles omni set-key again",
+            "no Omni API key: set TILES_OMNI_API_KEY, or run tiles omni set-key (docs/omni.md)",
+            "Omni is not configured: run tiles omni set-key, or set TILES_OMNI_URL",
+            "trace: {shown} has no session; run tiles run with TILES_TRACE set first",
+            "set up by hand: Run tiles install --dry-run",
+            "in the session, type !tiles open",
+            "unlock the Keychain; to finish: tiles omni set-key; then tiles setup again",
+            "tell them to run `tiles open`, which prints the path",
+            "fix it by running tiles omni set-key.",
+            "run tiles open again to see it",
+        ]:
+            with self.subTest(said=said):
+                problems = self.problems(f"fn f() -> &'static str {{ \"{said}\" }}\n")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("W1 tells the user to run tiles ", problems[0])
+
+    def test_accepts_whole_commands_and_commands_that_need_nothing(self):
+        source = """\
+            const A: &str = "run tiles omni set-key <your Omni URL> (docs/omni.md)";
+            fn b(host: &str) -> String { format!("run tiles omni set-key https://{host}") }
+            fn c(name: &str) -> String { format!("run tiles install {name} again once tiles doctor shows it") }
+            const D: &str = "run tiles install --dry-run opencode to see it";
+            const E: &str = "run tiles run <coding tool> with TILES_TRACE set first";
+            const F: &str = "start each session with tiles run, such as tiles run claude";
+            const G: &str = "run tiles setup again, or run tiles doctor; !tiles open d4e5f6 shows it";
+            const H: &str = "tiles open shows a saved card again; tiles omni set-key asks for your key";
+            const I: &str = "to finish: tiles omni set-key https://acme.omniapp.co; then tiles setup again";
+            const J: &str = "run `tiles open {}`, which prints the path";
+            const K: &str = "run `tiles open d4e5f6` again, or try running `tiles omni set-key https://acme.omniapp.co`";
+            """
+        self.assertEqual(self.problems(source), [])
+
+    def test_refuses_internal_names_in_prose(self):
+        for said in [
+            "the painter could not place the card",
+            "see ADR-074 for why it asks",
+            "Harness::Claude cannot be set up here",
+            "read crates/tiles-cli/src/login.rs to see why",
+            "found by no-mistakes review",
+        ]:
+            with self.subTest(said=said):
+                problems = self.problems(f"const S: &str = \"{said}\";\n")
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("W2 names ", problems[0])
+
+    def test_reads_only_text_that_ships(self):
+        source = """\
+            //! run tiles omni set-key, says a comment
+            #[path = "painter_tests.rs"]
+            mod painter;
+            #[derive(serde::Serialize)]
+            struct Row {
+                #[serde(skip_serializing_if = "Option::is_none")]
+                record: Option<&'static str>,
+            }
+            const KEY: &str = "painter-text";
+            const RECORD: &str = "ADR-032";
+            const BYTES: &[u8] = b"run tiles omni set-key";
+            const RAW_BYTES: &[u8] = br#"run tiles omni set-key"#;
+            /* run tiles omni set-key */
+            fn lifetime<'a>(x: &'a str) -> char { let _ = x; '"' }
+            #[cfg(test)]
+            fn helper() -> &'static str { "run tiles omni set-key" }
+            #[cfg(test)]
+            mod tests;
+            const AFTER: &str = "run tiles omni set-key <url>";
+            #[cfg(test)]
+            mod tests {
+                const T: &str = "run tiles omni set-key, the painter said";
+            }
+            """
+        root = words_tree({
+            "tiles-cli/src/said.rs": source,
+            "tiles-cli/src/said/tests.rs": 'const T: &str = "run tiles omni set-key";\n',
+            "tiles-cli/src/said/x_tests.rs": 'const T: &str = "run tiles omni set-key";\n',
+            "tiles-cli/tests/run.rs": 'const T: &str = "run tiles omni set-key";\n',
+        })
+        self.assertEqual(check_words.check(root)[0], [])
+
+    def test_skips_the_bench_crate_no_user_runs(self):
+        root = words_tree({
+            "tiles-bench/src/bin/bench-paint.rs": 'fn f(n: &str) { assert!(false, "{}: the painter panicked", n); }\n',
+            "tiles-bench/src/lib.rs": 'const T: &str = "run tiles omni set-key";\n',
+        })
+        self.assertEqual(check_words.check(root)[0], [])
+        root = words_tree({"tiles-mcp/src/bin/paint.rs": 'const T: &str = "the painter panicked";\n'})
+        self.assertEqual(len(check_words.check(root)[0]), 1)
+
+    def test_code_after_a_test_item_is_still_read(self):
+        source = '#[cfg(test)]\nmod tests;\nconst X: &str = "run tiles omni set-key";\n'
+        self.assertEqual(len(self.problems(source)), 1)
+        source = '#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nconst X: &str = "the painter waits";\n'
+        self.assertEqual(len(self.problems(source)), 1)
+
+    def test_joins_a_literal_continued_over_lines(self):
+        source = 'const X: &str = "the Keychain holds no URL; run tiles omni \\\n    set-key";\n'
+        problems = self.problems(source)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("run tiles omni set-key", problems[0])
+
+    def test_reads_every_line_of_a_golden_text_but_its_comments(self):
+        golden = (
+            "# run tiles omni set-key, says the heading\n"
+            "error: the Keychain refused; run tiles omni set-key <your Omni URL>\n"
+            "install codex: run tiles install codex again; or run tiles omni set-key\n"
+        )
+        problems = self.problems("", {"omni.txt": golden})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("crates/tiles-cli/tests/words/omni.txt:3: W1"), problems[0])
+
+    def test_this_repository_passes(self):
+        problems, read = check_words.check(HERE.parent)
+        self.assertEqual(problems, [])
+        self.assertGreater(read, 1000)
 
 
 if __name__ == "__main__":

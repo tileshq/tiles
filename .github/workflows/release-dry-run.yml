@@ -1,0 +1,183 @@
+# Release dry run (ADR-183): a pull request that changes how a release is
+# built, signed or packed runs release.yml's macOS jobs step for step, on the
+# runners release.yml takes when RELEASE_ARM64_CROSS is "true" (all Intel,
+# the arm64 binary cross-compiled), with none of its secrets and nothing
+# published. Design pack 1 needs the `release` environment's deploy key,
+# which only `v*` tags may use, so the builds take the plain set, as CI does,
+# and skip the pack's leak needles. The Apple secrets live there too, so
+# sign-macos.sh passes the tarballs through unsigned: codesign and notarytool
+# do not run here. One step release.yml lacks hands each built binary to the
+# architecture check under the other target, which must refuse it. Every job
+# only reads; the binaries, installer package and bottles stay in this run's
+# artifacts. scripts/test_policy_scripts.py fails when a step here differs
+# from release.yml's.
+name: Release dry run
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/release-dry-run.yml
+      - rust-toolchain.toml
+      - scripts/bottle-macos.sh
+      - scripts/check-binary-arch.sh
+      - scripts/check-release-binary.py
+      - scripts/check-release-version.sh
+      - scripts/fetch-skia.sh
+      - scripts/homebrew-bottle-tag.sh
+      - scripts/macos-pkg/**
+      - scripts/package-macos.sh
+      - scripts/release-rustflags.sh
+      - scripts/sign-macos.sh
+      - scripts/skia-binaries.sha256
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # A made-up release: package-macos.sh and bottle-macos.sh take only a
+  # vX.Y.Z tag, and the arm64 version check looks for the binary's release
+  # marker, so it is not the workspace's 0.0.0 a build without the tag holds.
+  TAG: v0.9.183
+
+jobs:
+  build:
+    # macOS runners only once the repository is public (ADR-101), and not for
+    # a fork's pull request.
+    if: vars.PUBLIC == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain and the target's standard library
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - name: Fetch and verify the pinned Skia archive
+        env:
+          TARGET: ${{ matrix.target }}
+        run: echo "SKIA_BINARIES_URL=$(sh scripts/fetch-skia.sh "$TARGET" "$RUNNER_TEMP/skia")" >> "$GITHUB_ENV"
+      - name: Test before shipping
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$TARGET" = "$(rustc -vV | sed -n 's/^host: //p')" ]; then
+            cargo test --workspace --locked
+          else
+            cargo test --workspace --locked --target "$TARGET" --no-run
+          fi
+      - name: Build, with every source path remapped and the tag as the version
+        env:
+          TARGET: ${{ matrix.target }}
+        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --target "$TARGET"
+      - name: The binary is its target's architecture, by lipo -info and file
+        env:
+          TARGET: ${{ matrix.target }}
+        run: sh scripts/check-binary-arch.sh "target/$TARGET/release/tiles" "$TARGET"
+      - name: tiles --version prints the tag
+        env:
+          TARGET: ${{ matrix.target }}
+        run: sh scripts/check-release-version.sh "target/$TARGET/release/tiles" "$TARGET" "$TAG"
+      - name: The binary carries no source path and no readable form, token or colour
+        env:
+          TARGET: ${{ matrix.target }}
+        run: python3 scripts/check-release-binary.py "target/$TARGET/release/tiles" --forbid "$GITHUB_WORKSPACE" --forbid "$HOME"
+      - name: Package and hash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          name="tiles-$TAG-$TARGET"
+          mkdir -p "dist/$name"
+          cp "target/$TARGET/release/tiles" LICENSE LICENSE-design "dist/$name/"
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+          rm -r "dist/$name"
+          (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256" && cat "$name.tar.gz.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  bottle-tag:
+    if: vars.PUBLIC == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-15-intel
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      codename: ${{ steps.tag.outputs.codename }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the oldest supported macOS codename from Homebrew
+        id: tag
+        run: |
+          codename="$(sh scripts/homebrew-bottle-tag.sh)"
+          echo "codename=$codename" >> "$GITHUB_OUTPUT"
+
+  sign:
+    needs: [build, bottle-tag]
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unsigned-*
+          path: dist
+          merge-multiple: true
+      - name: Check each build's hash, then sign and notarise
+        run: sh scripts/sign-macos.sh dist
+      # The red half of the architecture check, on the real binaries: each in
+      # the other target's place, as a build that took the runner's own target
+      # would leave it.
+      - name: The architecture check refuses each binary as the other target
+        run: |
+          set -eu
+          for pair in aarch64-apple-darwin:x86_64-apple-darwin x86_64-apple-darwin:aarch64-apple-darwin; do
+            built="${pair%%:*}"
+            other="${pair##*:}"
+            mkdir -p "$RUNNER_TEMP/swap"
+            tar -xzf "dist/tiles-$TAG-$built.tar.gz" -C "$RUNNER_TEMP/swap"
+            binary="$RUNNER_TEMP/swap/tiles-$TAG-$built/tiles"
+            sh scripts/check-binary-arch.sh "$binary" "$built"
+            if sh scripts/check-binary-arch.sh "$binary" "$other"; then
+              echo "::error::check-binary-arch.sh took the $built binary for $other."
+              exit 1
+            fi
+            echo "check-binary-arch.sh refused the $built binary as $other, as it must."
+          done
+      - name: Build the installer package for every Mac
+        run: sh scripts/package-macos.sh dist "$TAG"
+      - name: Build the Homebrew bottles for every Mac
+        env:
+          BOTTLE_CODENAME: ${{ needs.bottle-tag.outputs.codename }}
+        run: sh scripts/bottle-macos.sh dist "$TAG" "$BOTTLE_CODENAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tiles-release
+          path: dist/
+          if-no-files-found: error

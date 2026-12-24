@@ -26,9 +26,11 @@ fn script(path: &Path, body: &str) {
 }
 
 /// The stub `claude`'s `claude_has <command> <KEY=value>`, which records a
-/// `tiles` server as `claude mcp get tiles` (Claude Code 2.1.304) prints it.
+/// `tiles` server as `claude mcp get tiles` (Claude Code 2.1.304) prints it,
+/// and writes it to `.claude.json` as `claude mcp add` does.
 const CLAUDE_HAS: &str = "claude_has() {
   printf 'tiles:\\n  Scope: User config (available in all your projects)\\n  Type: stdio\\n  Command: %s\\n  Args: mcp\\n  Environment:\\n    %s\\n' \"$1\" \"$2\" > \"$(dirname \"$0\")/../claude-has-tiles\"
+  printf '{\"mcpServers\":{\"tiles\":{\"type\":\"stdio\",\"command\":\"%s\",\"args\":[\"mcp\"],\"env\":{\"%s\":\"%s\"}}}}\\n' \"$1\" \"${2%%=*}\" \"${2#*=}\" > \"${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json\"
 }";
 
 /// A machine with the four harnesses on `PATH` and nothing set up.
@@ -65,7 +67,7 @@ case \"$1 $2\" in
     [ \"$name\" = tiles ] || exit 1
     claude_has \"$2\" \"$env\"
     echo \"Added stdio MCP server tiles to user config\" ;;
-  \"mcp remove\") if [ -e '{root}/claude-remove-fails' ]; then echo 'cannot write the config' >&2; cat '{root}/claude-remove-fails' >&2; exit 1; fi; rm '{root}/claude-has-tiles' ;;
+  \"mcp remove\") if [ -e '{root}/claude-remove-fails' ]; then echo 'cannot write the config' >&2; cat '{root}/claude-remove-fails' >&2; exit 1; fi; rm '{root}/claude-has-tiles'; printf '{{\"mcpServers\":{{}}}}\\n' > \"${{CLAUDE_CONFIG_DIR:-$HOME}}/.claude.json\" ;;
 esac",
             root = root.display()
         ),
@@ -97,9 +99,10 @@ fn tiles(root: &Path, args: &[&str], stdin: Option<&str>) -> Output {
     tiles_with(root, args, stdin, &half)
 }
 
-/// [`tiles`] with `vars` for its Omni login.
-fn tiles_with(root: &Path, args: &[&str], stdin: Option<&str>, vars: &[(&str, &OsStr)]) -> Output {
-    let mut child = Command::new(TILES)
+/// `tiles <args>` on the machine, with `vars` added.
+fn command(root: &Path, args: &[&str], vars: &[(&str, &OsStr)]) -> Command {
+    let mut command = Command::new(TILES);
+    command
         .args(args)
         .env_clear()
         .env("HOME", root.join("home"))
@@ -117,7 +120,13 @@ fn tiles_with(root: &Path, args: &[&str], stdin: Option<&str>, vars: &[(&str, &O
         .env("TILES_DISPLAYS", "off")
         .env("TERM_PROGRAM", "WarpTerminal")
         .envs(vars.iter().copied())
-        .current_dir(root)
+        .current_dir(root);
+    command
+}
+
+/// [`tiles`] with `vars` for its Omni login.
+fn tiles_with(root: &Path, args: &[&str], stdin: Option<&str>, vars: &[(&str, &OsStr)]) -> Output {
+    let mut child = command(root, args, vars)
         .stdin(if stdin.is_some() {
             Stdio::piped()
         } else {
@@ -164,6 +173,214 @@ fn installed(root: &Path) -> Vec<&'static str> {
     .into_iter()
     .filter(|f| root.join("home").join(f).exists())
     .collect()
+}
+
+/// Runs `tiles <args>` on the machine with `vars` added and, on its input, a
+/// pipe that stays open and never gets a byte: a run that read it, as a
+/// question does, would wait for ever, so one that ends read nothing.
+fn tiles_unread(root: &Path, args: &[&str], vars: &[(&str, &OsStr)]) -> Output {
+    let mut child = command(root, args, vars)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let held = child.stdin.take();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(120) {
+            let _ = child.kill();
+            panic!("tiles {args:?} waited on its input");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    drop(held);
+    child.wait_with_output().unwrap()
+}
+
+/// The variables of an `--auto` run: zsh as the login shell, and the Omni
+/// URL with no key that [`tiles`] gives every run.
+fn auto_vars() -> [(&'static str, &'static OsStr); 2] {
+    [
+        ("SHELL", OsStr::new("/bin/zsh")),
+        ("TILES_OMNI_URL", OsStr::new("https://acme.omniapp.co")),
+    ]
+}
+
+/// A machine whose `HOME` has a `.zshrc` and a `.bashrc` of the user's.
+fn with_startup_files(root: &Path) -> [(PathBuf, String); 2] {
+    [".zshrc", ".bashrc"].map(|f| {
+        let path = root.join("home").join(f);
+        let text = format!("# the user's {f}\nexport EDITOR=vi\n");
+        std::fs::write(&path, &text).unwrap();
+        (path, text)
+    })
+}
+
+/// ADR-185: `tiles setup --auto`, as install.sh, `tiles update` and the
+/// package's first run start it, asks nothing and reads nothing, sets up
+/// every harness on `PATH` and the shell, and says so in one line; a second
+/// run changes nothing and says so in one line.
+#[test]
+fn auto_sets_up_every_harness_and_shell_found_reading_nothing_and_a_second_run_says_so() {
+    let root = machine("auto");
+    let rcs = with_startup_files(&root);
+    let out = tiles_unread(&root, &["setup", "--auto"], &auto_vars());
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert_eq!(
+        said,
+        "Set up Tiles for Claude Code, Codex, OpenCode and Pi, and in zsh and bash; open a new terminal tab to use it.\n"
+    );
+    assert_eq!(installed(&root).len(), 6, "{:?}", installed(&root));
+    let calls = log(&root);
+    for add in [
+        format!("claude mcp add --scope user tiles -e TILES_DRAW=text -- {TILES} mcp"),
+        format!("codex mcp add tiles --env TILES_DRAW=text -- {TILES} mcp"),
+    ] {
+        assert!(calls.contains(&add), "{add}: {calls}");
+    }
+    for (rc, before) in &rcs {
+        let now = std::fs::read_to_string(rc).unwrap();
+        assert!(
+            now.starts_with(before.as_str()) && now.contains("# Added by tiles setup:"),
+            "{now}"
+        );
+    }
+    let script = std::fs::read_to_string(root.join("config/shell.sh")).unwrap();
+    for h in ["claude", "codex", "opencode", "pi"] {
+        assert!(script.contains(&format!("function {h} ")), "{h}: {script}");
+    }
+
+    let wired: Vec<String> = rcs
+        .iter()
+        .map(|(rc, _)| std::fs::read_to_string(rc).unwrap())
+        .collect();
+    let again = tiles_unread(&root, &["setup", "--auto"], &auto_vars());
+    let said = text(&again);
+    assert!(again.status.success(), "{said}");
+    assert_eq!(
+        said,
+        "Nothing to set up: Tiles is already set up for Claude Code, Codex, OpenCode and Pi, and in zsh and bash.\n"
+    );
+    assert_eq!(log(&root).matches("mcp add").count(), 2);
+    for ((rc, _), before) in rcs.iter().zip(&wired) {
+        assert_eq!(&std::fs::read_to_string(rc).unwrap(), before);
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// ADR-185: `tiles setup --auto --tools`, as `tiles update` with nothing to
+/// install runs it, sets up every harness found and says so in one line,
+/// reading nothing, but adds Tiles to no startup file and writes no shell
+/// script that is not there; a second run prints nothing.
+#[test]
+fn auto_tools_sets_up_the_harnesses_alone_and_then_says_nothing() {
+    let root = machine("auto-tools");
+    let rcs = with_startup_files(&root);
+    let out = tiles_unread(&root, &["setup", "--auto", "--tools"], &auto_vars());
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert_eq!(
+        said,
+        "Set up Tiles for Claude Code, Codex, OpenCode and Pi.\n"
+    );
+    assert_eq!(installed(&root).len(), 6, "{:?}", installed(&root));
+    for (rc, before) in &rcs {
+        assert_eq!(&std::fs::read_to_string(rc).unwrap(), before);
+    }
+    assert!(!root.join("config/shell.sh").exists());
+    assert!(!root.join("home/.bash_profile").exists());
+
+    let again = tiles_unread(&root, &["setup", "--auto", "--tools"], &auto_vars());
+    assert!(again.status.success(), "{}", text(&again));
+    assert_eq!(text(&again), "");
+    assert_eq!(log(&root).matches("mcp add").count(), 2);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// ADR-185: nothing is set up for a harness that is not on `PATH`: only
+/// Claude Code here, and only its function in the shell script.
+#[test]
+fn auto_sets_up_nothing_for_a_harness_that_is_not_there() {
+    let root = machine("auto-claude-only");
+    for h in ["codex", "opencode", "pi"] {
+        std::fs::remove_file(root.join("path").join(h)).unwrap();
+    }
+    std::fs::write(root.join("home/.zshrc"), "# the user's .zshrc\n").unwrap();
+    let out = tiles_unread(&root, &["setup", "--auto"], &auto_vars());
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert_eq!(
+        said,
+        "Set up Tiles for Claude Code, and in zsh; open a new terminal tab to use it.\n"
+    );
+    assert_eq!(installed(&root), Vec::<&str>::new());
+    assert!(!root.join("home/.bashrc").exists() && !root.join("home/.bash_profile").exists());
+    let script = std::fs::read_to_string(root.join("config/shell.sh")).unwrap();
+    assert!(script.contains("function claude "), "{script}");
+    for h in ["codex", "opencode", "pi"] {
+        assert!(!script.contains(&format!("function {h} ")), "{h}: {script}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// ADR-185, the owner's laptop: Claude Code set up with a `tiles` the
+/// update moved aside, and Pi not set up. `--auto` points Claude Code at
+/// this `tiles` and sets Pi and the shell up, in one line, asking nothing.
+#[test]
+fn auto_points_a_claude_code_set_up_with_another_tiles_at_this_one() {
+    let root = machine("auto-moved");
+    for h in ["codex", "opencode"] {
+        std::fs::remove_file(root.join("path").join(h)).unwrap();
+    }
+    with_startup_files(&root);
+    std::fs::write(
+        root.join("claude-has-tiles"),
+        old_server("User config (available in all your projects)"),
+    )
+    .unwrap();
+    let out = tiles_unread(&root, &["setup", "--auto"], &auto_vars());
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert_eq!(
+        said,
+        format!(
+            "Set up Tiles for Pi, and in zsh and bash; pointed Claude Code at {TILES}; open a new terminal tab to use it.\n"
+        )
+    );
+    let ran: Vec<String> = log(&root)
+        .lines()
+        .filter(|l| l.starts_with("claude mcp remove") || l.starts_with("claude mcp add"))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(
+        ran,
+        [
+            "claude mcp remove tiles --scope user".to_string(),
+            format!("claude mcp add --scope user tiles -e TILES_DRAW=text -- {TILES} mcp"),
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// ADR-185: with no harness on `PATH`, `--auto` wires the shell, as
+/// `--yes` does, and says what to install, in one line, asking nothing.
+#[test]
+fn auto_with_no_harness_on_path_says_what_to_install() {
+    let root = machine("auto-none");
+    for h in ["claude", "codex", "opencode", "pi"] {
+        std::fs::remove_file(root.join("path").join(h)).unwrap();
+    }
+    let out = tiles_unread(&root, &["setup", "--auto"], &auto_vars());
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert_eq!(
+        said,
+        "Added Tiles to zsh; no coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again.\n"
+    );
+    assert_eq!(installed(&root), Vec::<&str>::new());
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -1129,6 +1346,90 @@ fn opencode_launcher_setup_leaves_unparseable_or_custom_config_alone() {
             !config_file.with_extension("json.bak").exists(),
             "{name}: should not create .bak"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// Every file under `dir`, at any depth.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(files_under(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// `tiles setup --verbose` lists each file a step changes, as `tiles setup
+/// --help` says: what a dry run lists on a machine with the four harnesses
+/// and nothing set up, here with a half-set Omni login, is the golden text
+/// `tests/words/setup-dry-run-verbose.txt`, with the scratch folder as
+/// `<scratch>`. With that login and, off macOS, with none, every file the run with
+/// `--yes` then adds under `HOME`, by Tiles or by a harness's own `mcp add`
+/// (Claude Code's `.claude.json` and Codex's `config.toml` among them), ends a
+/// line of that list.
+/// `TILES_BLESS=1 cargo test -p tiles-cli --test setup` rewrites the text.
+#[test]
+fn a_verbose_dry_run_lists_each_file_a_step_changes() {
+    const GOLDEN: &str = "tests/words/setup-dry-run-verbose.txt";
+    let half = [("TILES_OMNI_URL", OsStr::new("https://acme.omniapp.co"))];
+    let passes = [("verbose-files", &half[..]), ("verbose-files-no-omni", &[])];
+    // With no login, setup asks the Keychain on macOS, which may hold the
+    // user's own.
+    let passes = passes
+        .into_iter()
+        .filter(|(_, vars)| !vars.is_empty() || !cfg!(target_os = "macos"));
+    for (name, vars) in passes {
+        let root = machine(name);
+        let dry = tiles_with(&root, &["setup", "--dry-run", "--verbose"], None, vars);
+        assert!(dry.status.success(), "{}", text(&dry));
+        let listed = String::from_utf8_lossy(&dry.stdout).into_owned();
+        if !vars.is_empty() {
+            let scratch = root.display().to_string();
+            let said = format!(
+                "# What tiles setup --dry-run --verbose lists on a machine with nothing set up.\n\
+                 # Written by crates/tiles-cli/tests/setup.rs; scripts/check-words.py lints each line.\n\n{}",
+                listed
+                    .replace(TILES, "<tiles>")
+                    .replace(&scratch, "<scratch>")
+                    .replace(tiles_intent::TILES_VERSION, "<version>")
+            );
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(GOLDEN);
+            if std::env::var("TILES_BLESS").is_ok_and(|v| v == "1") {
+                std::fs::write(&path, &said).unwrap();
+            } else {
+                let golden = std::fs::read_to_string(&path).unwrap_or_default();
+                assert!(
+                    golden == said,
+                    "{GOLDEN} differs from what tiles setup lists; run TILES_BLESS=1 cargo test -p tiles-cli --test setup \
+                     for a change you meant:\n--- golden\n{golden}\n--- now\n{said}"
+                );
+            }
+        }
+
+        let before = files_under(&root.join("home"));
+        let out = tiles_with(&root, &["setup", "--yes"], None, vars);
+        assert!(out.status.success(), "{}", text(&out));
+        let written: Vec<PathBuf> = files_under(&root.join("home"))
+            .into_iter()
+            .filter(|f| !before.contains(f))
+            .collect();
+        assert!(written.len() >= 4, "{written:?}");
+        for file in written {
+            assert!(
+                listed.contains(&format!(" {}\n", file.display())),
+                "{name}: {} was written but not listed:\n{listed}",
+                file.display()
+            );
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

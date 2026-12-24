@@ -785,12 +785,18 @@ start one in a new terminal tab. It lists what it will change and asks once.
 
 usage: tiles setup [--yes] [--dry-run] [--verbose]
        tiles setup --scale <1|2|3|4|auto> [--dry-run]
+       tiles setup --auto [--tools]
 
 options:
   --yes             change without asking
   --dry-run         list what would change, and change nothing
   --verbose         list each file a step changes
   --scale <n|auto>  save the display scale cards are drawn at where the terminal
-                    proves none, and set up nothing else; auto forgets it"
+                    proves none, and set up nothing else; auto forgets it
+  --auto            set up without asking, read nothing from the keyboard, and
+                    print one line of what was set up; install.sh and tiles
+                    update run it
+  --tools           with --auto, set up the coding tools alone, add no line to a
+                    startup file, and print nothing when nothing needed it"
     );
 }

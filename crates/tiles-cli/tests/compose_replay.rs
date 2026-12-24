@@ -505,13 +505,26 @@ fn session(
     let early = asked::first_questions(&mut pty);
     pty.write_all(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c\x1b[?0u\x1b[?62;4c")
         .unwrap();
-    let (mut out, mut typed) = (early, false);
+    let mut screen = vt100::Parser::new(30, 100, 0);
+    screen.process(&early);
+    let (mut out, mut typed, mut reported) = (early, false, 0);
     let mut buf = vec![0u8; 65536];
     while let Ok(n) = pty.read(&mut buf) {
         out.extend_from_slice(&buf[..n]);
+        screen.process(&buf[..n]);
+        // Where its cursor is, when the wrapper asks just before the
+        // harness starts: as a terminal answers, then device attributes.
+        let asked = out.windows(4).filter(|w| *w == b"\x1b[6n").count();
+        while reported < asked {
+            reported += 1;
+            let (y, x) = screen.screen().cursor_position();
+            pty.write_all(format!("\x1b[{};{}R\x1b[?62;4c", y + 1, x + 1).as_bytes())
+                .unwrap();
+        }
         if !typed && String::from_utf8_lossy(&out).contains("AGENT-UP") {
             typed = true;
             pty.resize(pty_process::Size::new(28, 90)).unwrap();
+            screen.screen_mut().set_size(28, 90);
             std::thread::sleep(Duration::from_millis(200));
             pty.write_all(b"hello\r").unwrap();
         }

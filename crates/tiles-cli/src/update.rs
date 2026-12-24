@@ -19,7 +19,9 @@
 //! keeps, running or elsewhere on `PATH`, is upgraded by running
 //! `brew upgrade tileshq/tap/tiles` instead, and another copy on `PATH` in a
 //! place Tiles' own install writes is moved aside, so one `tiles` is left
-//! ([`one`], ADR-178). Nothing updates without the command.
+//! ([`one`], ADR-178). Then the kept `tiles setup --auto` sets every coding
+//! tool and shell on this machine up with it, asking nothing (ADR-185).
+//! Nothing updates without the command.
 //!
 //! The notice: at most once a day, `tiles run` and `tiles doctor` send one
 //! anonymous `GET` of the releases location's latest-release metadata to
@@ -60,6 +62,10 @@ pub const ENV_STATE_DIR: &str = "TILES_STATE_DIR";
 pub const USAGE: &str = "tiles update [--check] [--allow-older] [<tag>]";
 /// The longest the daily check may take.
 pub const CHECK_DEADLINE: Duration = Duration::from_secs(2);
+/// The longest a `tiles` just installed, by the update in place, cargo or
+/// Homebrew, may take to answer `--version`: a release's first launch on a
+/// slow Mac took more than 5 s.
+pub const NEW_PATIENCE: Duration = Duration::from_secs(30);
 /// Seconds between two checks.
 pub const CHECK_EVERY: u64 = 24 * 60 * 60;
 
@@ -526,6 +532,28 @@ fn worth_installing(
     }
 }
 
+/// How [`already`]'s line ends.
+const NOTHING: &str = "; nothing to do";
+
+/// That this `tiles` already is release `v`, the latest one when `latest`,
+/// so there is nothing to do.
+fn already(v: Version, latest: bool) -> String {
+    if latest {
+        format!("tiles is already {v}, the latest release{NOTHING}")
+    } else {
+        format!("tiles is already {v}{NOTHING}")
+    }
+}
+
+/// `line`, once other copies were settled after it: an [`already`] line
+/// says no update was needed, since something was done.
+fn not_needed(line: String) -> String {
+    match line.strip_suffix(NOTHING) {
+        Some(s) => format!("{s}; no update needed"),
+        None => line,
+    }
+}
+
 /// What `--check` says of `latest` against this binary's version, for a
 /// `tiles` installed as `installed`.
 fn check_line(
@@ -569,7 +597,7 @@ enum Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    fn find(cx: &'a Context<'_>, repo: &str) -> Result<Self, String> {
+    fn find(cx: &'a Context<'_>) -> Result<Self, String> {
         if let Some(hand) = by_hand(cx.env)? {
             return Ok(Self::ByHand(hand));
         }
@@ -578,9 +606,7 @@ impl<'a> Source<'a> {
         };
         Ok(match gh_signed_in(gh) {
             Ok(true) => Self::Gh(gh),
-            Ok(false) => Self::Public(format!(
-                "gh is not signed in as an account that can read {repo}"
-            )),
+            Ok(false) => Self::Public("gh is not signed in".into()),
             Err(why) => Self::Public(why),
         })
     }
@@ -615,7 +641,10 @@ impl<'a> Source<'a> {
             }
             Self::Gh(gh) => tag.map_or_else(|| latest_by_gh(gh, repo), Ok),
             Self::Public(_) => tag.map_or_else(
-                || latest_by_page(cx, repo).map_err(|e| steps(repo, cx.target, tag, &e)),
+                || {
+                    latest_by_page(cx.curl, cx.host, repo)
+                        .map_err(|e| steps(repo, cx.target, tag, &e))
+                },
                 Ok,
             ),
         }
@@ -680,11 +709,11 @@ impl<'a> Source<'a> {
                 let base = format!("{}/{repo}/releases/download/{tag}", cx.host);
                 for file in [name, "SHA256SUMS"] {
                     let url = format!("{base}/{file}");
-                    curl(cx, &url, Some(&dir.join(file)))
+                    curl(cx.curl, cx.host, &url, Some(&dir.join(file)))
                         .map_err(|e| steps(repo, cx.target, Some(version), &e.said(&url)))?;
                 }
                 let sig = dir.join(SIG);
-                match curl(cx, &format!("{base}/{SIG}"), Some(&sig)) {
+                match curl(cx.curl, cx.host, &format!("{base}/{SIG}"), Some(&sig)) {
                     Ok(_) => {}
                     Err(Curl::Missing) => {
                         return Err(format!(
@@ -750,13 +779,13 @@ impl Curl {
     }
 }
 
-/// Fetches `url` with [`Context::curl`]: into `to`, or, with `to` `None`,
-/// only to learn where its redirects end. Returns where they end. HTTPS only,
-/// redirects included, unless [`Context::host`] is a test's `http://`;
-/// failing on an HTTP error rather than saving its page, as
-/// `scripts/install.sh` does; no file larger than a release file.
-fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> {
-    let mut cmd = Command::new(cx.curl);
+/// Fetches `url` with `curl`, [`Context::curl`]: into `to`, or, with `to`
+/// `None`, only to learn where its redirects end. Returns where they end.
+/// HTTPS only, redirects included, unless `host`, [`Context::host`], is a
+/// test's `http://`; failing on an HTTP error rather than saving its page,
+/// as `scripts/install.sh` does; no file larger than a release file.
+fn curl(curl: &Path, host: &str, url: &str, to: Option<&Path>) -> Result<String, Curl> {
+    let mut cmd = Command::new(curl);
     cmd.args(["-fsSL", "--connect-timeout", CONNECT_SECS])
         .args([
             "--speed-limit",
@@ -766,7 +795,7 @@ fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> 
             "--max-filesize",
         ])
         .arg(MAX_ARCHIVE_BYTES.to_string());
-    if cx.host.starts_with("https://") {
+    if host.starts_with("https://") {
         cmd.args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"]);
     }
     cmd.args(["-w", "%{http_code} %{url_effective}", "-o"])
@@ -774,7 +803,7 @@ fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> 
     let out = cmd.arg(url).stdin(Stdio::null()).output().map_err(|e| {
         Curl::Failed(format!(
             "cannot run {}: {e}",
-            sanitize::line(&cx.curl.display().to_string(), 200)
+            sanitize::line(&curl.display().to_string(), 200)
         ))
     })?;
     let written = String::from_utf8_lossy(&out.stdout);
@@ -810,11 +839,12 @@ fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> 
     }
 }
 
-/// The latest release of `repo` by its public page, as `scripts/install.sh`
-/// reads it: `<releases>/latest` redirects to `<releases>/tag/<tag>`.
-fn latest_by_page(cx: &Context<'_>, repo: &str) -> Result<Version, String> {
-    let url = format!("{}/{repo}/releases/latest", cx.host);
-    let landed = curl(cx, &url, None).map_err(|e| e.said(&url))?;
+/// The latest release of `repo` by its public page on `host`, read with
+/// `curl`, as `scripts/install.sh` reads it: `<releases>/latest` redirects
+/// to `<releases>/tag/<tag>`.
+fn latest_by_page(curl_at: &Path, host: &str, repo: &str) -> Result<Version, String> {
+    let url = format!("{host}/{repo}/releases/latest");
+    let landed = curl(curl_at, host, &url, None).map_err(|e| e.said(&url))?;
     let tag = landed.trim().rsplit('/').next().unwrap_or_default();
     Version::parse(tag)
         .filter(|_| tag.starts_with('v'))
@@ -906,7 +936,17 @@ fn verify_sums(
 pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let repo = repo(cx.env)?;
     let current = Version::parse(cx.current);
-    let source = Source::find(cx, &repo)?;
+    // The latest release by one read of its public page, before gh, cargo
+    // or a download: a tiles that already is it stops here. Otherwise the
+    // read stands for the public source's; gh, when signed in, reads again.
+    let public = (!args.check && args.tag.is_none() && by_hand(cx.env)?.is_none())
+        .then(|| latest_by_page(cx.curl, cx.host, &repo));
+    if let Some(Ok(latest)) = public
+        && current == Some(latest)
+    {
+        return Ok(vec![already(latest, true)]);
+    }
+    let source = Source::find(cx)?;
     let installed = installed(
         bin_dir_set(cx.env),
         cx.running.as_deref(),
@@ -921,10 +961,14 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             installed,
         )]);
     }
-    let new = source.release(args.tag, cx, &repo)?;
+    let new = match (&source, public) {
+        (Source::Public(_), Some(read)) => read.map_err(|e| steps(&repo, cx.target, None, &e))?,
+        _ => source.release(args.tag, cx, &repo)?,
+    };
     if !worth_installing(current, new, args.allow_older)? {
-        return Ok(vec![format!(
-            "tiles {new} is already release v{new}; nothing to update"
+        return Ok(vec![already(
+            new,
+            args.tag.is_none() && !matches!(source, Source::ByHand(_)),
         )]);
     }
     let cargos = cx
@@ -957,7 +1001,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let binary = unpack(&work.0, &fetched.archive, &name)?;
     strip_quarantine(&binary)?;
     let beside = Beside::write(&cx.dest, &read_capped(&binary, MAX_ARCHIVE_BYTES)?)?;
-    let says = crate::opencode::ask(beside.path(), "--version")
+    let says = crate::opencode::ask_with(beside.path(), &["--version"], NEW_PATIENCE)
         .and_then(|a| crate::opencode::version_of(&a))
         .and_then(|v| Version::parse(&v));
     if says != Some(new) {
@@ -998,12 +1042,12 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// How to put `dir` on `PATH` in a new terminal of `login`, the `$SHELL`,
-/// as `scripts/install.sh` says it: `fish_add_path` for fish; else a line
+/// How to put `dir` on `PATH` in a new terminal of `login`, the `$SHELL`:
+/// `fish_add_path` for fish; else a line
 /// for the startup file a new terminal reads: for bash the first of
 /// `~/.bash_profile`, `~/.bash_login` and `~/.profile` in `home` that
 /// exists, else `~/.bash_profile`, and `~/.zshrc` for zsh; `None` for any
-/// other shell, whose startup file install.sh does not name either.
+/// other shell, whose startup file is not known.
 pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> Option<String> {
     if login.ends_with("/fish") {
         return Some(format!("fish_add_path '{dir}'"));
@@ -1373,7 +1417,7 @@ fn with_cargo(
                 .map_or_else(|| "it was stopped".into(), |c| format!("exit {c}"))
         )));
     }
-    let said = crate::opencode::ask_with(running, &["--version"], crate::copies::PATIENCE)
+    let said = crate::opencode::ask_with(running, &["--version"], NEW_PATIENCE)
         .as_deref()
         .and_then(crate::copies::named);
     if said.as_deref().and_then(Version::parse) != Some(new) {
@@ -1405,25 +1449,32 @@ fn file_id(p: &Path) -> Option<(u64, u64)> {
     fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
 }
 
-/// The `tiles` [`one::after`] keeps once an update in place is done:
-/// `dest` when the update replaced it (it was the file `before`), else
-/// `running` when it is a `tiles` on `path` or the file `dest` is. `None`
-/// for a `running` off `path` beside another `dest`: nothing is settled,
-/// and no shell script is pointed at it.
+/// The `tiles` [`one::after`] keeps once an update is done, and whether
+/// the update changed it, from the files `dest` and `running` were
+/// `before` it: cargo's `running` itself, changed when cargo replaced it;
+/// else `dest` when the update replaced it, else `running`, unchanged,
+/// when it is a `tiles` on `path` or the file `dest` is. `None` for a
+/// `running` off `path` beside another `dest`: nothing is settled, and no
+/// shell script is pointed at it.
 fn kept_after<'a>(
+    cargo: bool,
     dest: &'a Path,
-    before: Option<(u64, u64)>,
     running: &'a Path,
+    before: [Option<(u64, u64)>; 2],
     path: &std::ffi::OsStr,
-) -> Option<&'a Path> {
-    if file_id(dest) != before {
-        return Some(dest);
+) -> Option<(&'a Path, bool)> {
+    let [dest_was, running_was] = before;
+    if cargo {
+        return Some((running, file_id(running) != running_was));
+    }
+    if file_id(dest) != dest_was {
+        return Some((dest, true));
     }
     let on_path = std::env::split_paths(path)
         .filter(|d| d.is_absolute())
         .any(|d| d.join("tiles") == running);
     (on_path || (file_id(running).is_some() && file_id(running) == file_id(dest)))
-        .then_some(running)
+        .then_some((running, false))
 }
 
 /// The other `tiles` on `PATH` that `tiles update`, run by `copies.this`,
@@ -1502,15 +1553,31 @@ fn left_in(
     one::left(&kept, path, &own, uid, &ask)
 }
 
-/// Runs `tiles update` with this machine's `PATH`, home and binary.
-pub fn main(args: &[String]) -> ExitCode {
+/// Runs `tiles update` with this machine's `PATH`, home and binary;
+/// `sources` are the data sources a coding tool's install reaches.
+pub fn main(args: &[String], sources: &[&dyn tiles_mcp::source::Source]) -> ExitCode {
     let args = match parse(args) {
         Ok(a) => a,
         Err(e) => return crate::help::Misuse::of("update", e).exit(),
     };
     let env = |k: &str| std::env::var(k).ok();
     let installed = installed_here(&env);
+    // For the tests only, in no optimised build: release pages from a
+    // loopback server.
+    let test_host = env("TILES_RELEASES_HOST").filter(|_| cfg!(debug_assertions));
+    let host = test_host.as_deref().unwrap_or(RELEASES_HOST);
+    // The latest release by one read of its public page, when a path below
+    // needs it before it runs anything; `None` when the read fails.
+    let latest = || latest_by_page(Path::new(CURL), host, &repo(&env).ok()?).ok();
     if let Some(why) = elsewhere(&args, installed) {
+        // The package's tiles that already is the latest release needs no
+        // next package.
+        if args.tag.is_none()
+            && let Some(v) = latest()
+            && Version::parse(tiles_intent::TILES_VERSION) == Some(v)
+        {
+            return print(Ok(vec![already(v, true)]));
+        }
         eprintln!("tiles: {why}");
         return ExitCode::FAILURE;
     }
@@ -1519,7 +1586,9 @@ pub fn main(args: &[String]) -> ExitCode {
     if !args.check && installed != Installed::Cargo {
         let copies = crate::copies::here();
         if let Some(brewed) = one::homebrews(installed, bin_dir_set(&env), &running, &copies) {
-            return print(one::by_brew(&args, &brewed, &running, &env));
+            return print(one::by_brew(
+                &args, &brewed, &running, &env, &latest, sources,
+            ));
         }
     }
     let target = match target() {
@@ -1553,19 +1622,19 @@ pub fn main(args: &[String]) -> ExitCode {
         release_key: release_key(),
         ssh_keygen: Path::new(SSH_KEYGEN),
         curl: Path::new(CURL),
-        host: RELEASES_HOST,
+        host,
     };
-    let before = file_id(&cx.dest);
+    let before = [file_id(&cx.dest), file_id(&running)];
     let done = update(&args, &cx).map(|mut lines| {
         if !args.check {
             let path = std::env::var_os("PATH").unwrap_or_default();
-            let kept = if installed == Installed::Cargo {
-                Some(running.as_path())
-            } else {
-                kept_after(&cx.dest, before, &running, &path)
-            };
-            if let Some(kept) = kept {
-                lines.extend(one::after(kept, &running, &env));
+            let cargo = installed == Installed::Cargo;
+            if let Some((kept, updated)) = kept_after(cargo, &cx.dest, &running, before, &path) {
+                let rest = one::after(kept, &running, updated, &env, sources);
+                if !rest.is_empty() {
+                    lines = lines.into_iter().map(not_needed).collect();
+                }
+                lines.extend(rest);
             }
         }
         lines

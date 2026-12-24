@@ -1,11 +1,14 @@
 //! The terminal wrapper behind `tiles run` where no harness hook draws the
 //! card (ADR-004): the harness runs in a pseudo-terminal, its output passes
-//! through [`paint::Painter`], and the user's keys pass straight through.
+//! through [`paint::Painter`], and the user's keys pass straight through,
+//! but for the terminal's answers to the cards' graphics commands
+//! ([`answers`]).
 //!
 //! It is a compatibility layer: it never edits what the harness wrote except
 //! to draw over placeholder blocks, and a harness that gains a hook that draws
 //! in a terminal moves off it there.
 
+pub mod answers;
 pub(crate) mod cutter;
 #[cfg(all(test, feature = "compose"))]
 mod differential;
@@ -78,6 +81,10 @@ pub struct Motion {
     /// ([`tiles_term::detect::Detected::ignored`]): the trace's session line
     /// says so.
     pub ignored: Option<&'static str>,
+    /// Where the terminal's cursor stood as the harness started, row and
+    /// column from 0 ([`Session::cursor`]): the screen model starts there.
+    /// `None`, for a terminal that did not say, starts it at the top left.
+    pub cursor: Option<(u16, u16)>,
 }
 
 /// Writes the conversation's width in a terminal `cols` wide, and the
@@ -309,6 +316,11 @@ pub struct Session {
     /// Keys typed while Tiles waited for the terminal's answers, for the
     /// harness before any typed later.
     typed: Vec<u8>,
+    /// What the terminal sent after those answers that Tiles read while it
+    /// asked where the cursor is, the answer taken out: keys the harness
+    /// gets once it has started, as it would have had them unread, with no
+    /// hand-over of kept keys ([`keys_input`]).
+    unread: Vec<u8>,
 }
 
 /// Keys kept that no harness took, the session gone (`tiles run` stopped
@@ -317,7 +329,7 @@ pub struct Session {
 impl Drop for Session {
     fn drop(&mut self) {
         drop(std::mem::replace(&mut self.raw, RawGuard(None)));
-        if !self.typed.is_empty() {
+        if !self.typed.is_empty() || !self.unread.is_empty() {
             eprintln!("{}", crate::KEYS_NOT_KEPT);
         }
     }
@@ -334,14 +346,18 @@ impl Session {
         Some(Self {
             raw: RawGuard::enter(),
             typed: Vec::new(),
+            unread: Vec::new(),
         })
     }
 
     /// The terminal's saved line settings and the kept keys, for a way on
-    /// that gives the keys to the harness.
+    /// that gives the keys to the harness. Keys left [`Session::unread`]
+    /// follow them: only the wrapper's [`run`] passes those on apart.
     fn into_parts(mut self) -> (RawGuard, Vec<u8>) {
         let raw = std::mem::replace(&mut self.raw, RawGuard(None));
-        (raw, std::mem::take(&mut self.typed))
+        let mut typed = std::mem::take(&mut self.typed);
+        typed.append(&mut self.unread);
+        (raw, typed)
     }
 
     /// Gives the terminal back with no harness to take the kept keys:
@@ -383,6 +399,81 @@ impl Session {
         self.typed.extend(typed);
         replies
     }
+
+    /// Asks the terminal where its cursor is
+    /// ([`tiles_term::detect::CURSOR_QUESTION`]), once everything Tiles
+    /// prints before the harness is on the screen, so the wrapper's screen
+    /// model starts there and not at the top left. Waits as
+    /// [`Session::query`] does, where the terminal is `named` or not, until
+    /// the device attributes reply that ends the answer. `None` when the
+    /// terminal reported no position, or a question cannot be written. What
+    /// else is read meanwhile, sent after the first answers, is left
+    /// [`Session::unread`]: it reaches the harness as it would have unread.
+    pub fn cursor(&mut self, named: bool) -> Option<(u16, u16)> {
+        let (keys, cut) = typed_ahead(rustix::stdio::stdin());
+        self.unread.extend(keys);
+        let mut out = io::stdout();
+        out.write_all(tiles_term::detect::CURSOR_QUESTION.as_bytes())
+            .and_then(|()| out.flush())
+            .ok()?;
+        let wait = if named { NAMED_WAIT } else { ANSWER_WAIT };
+        let (at, typed) = collect_cursor_by(rustix::stdio::stdin(), wait, cut, ready);
+        self.unread.extend(typed);
+        at
+    }
+}
+
+/// Reads the answer to [`tiles_term::detect::CURSOR_QUESTION`] one byte at
+/// a time, starting with `seen`, until the device attributes reply that ends
+/// it or `wait` has passed, asking `ready` whether a byte has come as
+/// [`collect_replies_by`] does. Returns the cursor's row and column from 0,
+/// if the terminal reported them, and the keys typed meanwhile, the answers
+/// taken out ([`tiles_term::detect::typed`]).
+fn collect_cursor_by(
+    input: BorrowedFd<'_>,
+    wait: Duration,
+    mut seen: Vec<u8>,
+    ready: impl Fn(BorrowedFd<'_>, &rustix::event::Timespec) -> Ready,
+) -> (Option<(u16, u16)>, Vec<u8>) {
+    use rustix::event::Timespec;
+    let end = Instant::now() + wait;
+    let mut byte = [0u8; 1];
+    let mut timed = None;
+    while let Some(left) = end
+        .checked_duration_since(Instant::now())
+        .and_then(|left| Timespec::try_from(left).ok())
+    {
+        if timed.is_none() {
+            match ready(input, &left) {
+                Ready::Byte => {}
+                Ready::Nothing => break,
+                Ready::Unwatched => match TimedReads::start(input) {
+                    Some(t) => timed = Some(t),
+                    None => break,
+                },
+            }
+        }
+        match rustix::io::read(input, &mut byte) {
+            // A tenth of a second with nothing: the time left decides.
+            Ok(0) if timed.is_some() => {}
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                seen.push(byte[0]);
+                if Replies::parse(&seen).complete {
+                    break;
+                }
+            }
+        }
+    }
+    drop(timed);
+    let report = tiles_term::detect::cursor_report(&seen);
+    if let Some((at, _)) = &report {
+        seen.drain(at.clone());
+    }
+    (
+        report.map(|(_, cursor)| cursor),
+        tiles_term::detect::typed(&seen, tiles_term::detect::Wait::First),
+    )
 }
 
 /// The controlling terminal, `/dev/tty`, in raw mode until dropped, for
@@ -856,18 +947,44 @@ fn open_trace(motion: &Motion, route: Route, size: (u16, u16)) -> Option<std::fs
     Some(file)
 }
 
+/// The painter of a run on `route` in a terminal of `rows` by `cols`, as
+/// `motion` says: its panel, session, start and motion.
+fn painter<P: paint::Pictures>(
+    (rows, cols): (u16, u16),
+    route: Route,
+    pictures: P,
+    motion: &Motion,
+) -> paint::Painter<P> {
+    let mut painter = paint::Painter::new(rows, cols, route, pictures)
+        .with_panel(motion.panel)
+        .with_session(motion.session);
+    if let Some((row, col)) = motion.cursor {
+        painter = painter.with_cursor(row, col);
+    }
+    if motion.on {
+        painter = painter.with_motion(motion.background);
+    }
+    if motion.each_tick {
+        painter = painter.with_frames_each_tick();
+    }
+    painter
+}
+
 /// Runs the harness under the wrapper and returns its exit code.
 ///
 /// # Errors
 ///
 /// When the pseudo-terminal cannot be opened or the harness cannot start.
 pub fn run(
-    session: Session,
+    mut session: Session,
     launch: &Launch,
     route: Route,
     motion: Motion,
     cache_dir: &std::path::Path,
 ) -> io::Result<i32> {
+    // Taken first: they are no kept keys, and do not make the harness's
+    // terminal raw before it starts.
+    let unread = std::mem::take(&mut session.unread);
     let (raw, typed) = session.into_parts();
     let (rows, cols) = size();
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
@@ -889,17 +1006,10 @@ pub fn run(
     let master = pty.as_fd().try_clone_to_owned()?;
     let mut to_child = std::fs::File::from(master);
     let keys = read_keys();
-    std::thread::spawn(move || {
-        // The keys typed while Tiles asked the terminal, then the rest.
-        if !typed.is_empty() && to_child.write_all(&typed).is_err() {
-            return;
-        }
-        for bytes in keys {
-            if to_child.write_all(&bytes).is_err() {
-                break;
-            }
-        }
-    });
+    // The keys typed while Tiles asked the terminal, then those it read
+    // while it asked where the cursor is, then the rest.
+    let ahead = [typed.as_slice(), unread.as_slice()].concat();
+    std::thread::spawn(move || answers::pass_keys(&ahead, &keys, &mut to_child));
     let (tx, rx) = mpsc::channel();
     let reader = pty.as_fd().try_clone_to_owned()?;
     let out_tx = tx.clone();
@@ -922,16 +1032,8 @@ pub fn run(
     });
     tick_every(paint::TICK, tx.clone());
     watch_size(pty.as_fd().try_clone_to_owned()?, (rows, cols), tx);
-    let mut painter = paint::Painter::new(rows, cols, route, pictures)
-        .with_panel(motion.panel)
-        .with_session(motion.session);
+    let mut painter = painter((rows, cols), route, pictures, &motion);
     note_size(cache_dir, motion.session, motion.panel, (rows, cols));
-    if motion.on {
-        painter = painter.with_motion(motion.background);
-    }
-    if motion.each_tick {
-        painter = painter.with_frames_each_tick();
-    }
     let mut trace = open_trace(&motion, route, (rows, cols));
     if trace.is_some() {
         painter = painter.with_trace();
@@ -961,14 +1063,88 @@ pub fn run(
             write_trace(file, &mut painter, at, started.elapsed(), bytes.len());
         }
     }
+    let status = child.wait()?;
+    let mut ended = Ended {
+        stdout: &mut stdout,
+        trace: trace.as_mut(),
+        started,
+    };
+    ended.give_back(
+        &mut painter,
+        std::os::unix::process::ExitStatusExt::signal(&status),
+    );
     drop(raw);
     if painter.broken() {
         eprintln!(
             "tiles: the screen model failed after a resize, so cards stopped drawing; the harness was not affected"
         );
     }
-    let status = child.wait()?;
-    Ok(status.code().unwrap_or(1))
+    Ok(exit_code(status))
+}
+
+/// Where the session's last bytes go once the harness has ended.
+struct Ended<'a, W: Write> {
+    stdout: &'a mut W,
+    trace: Option<&'a mut std::fs::File>,
+    started: Instant,
+}
+
+impl<W: Write> Ended<'_, W> {
+    /// The harness ended with the terminal as it left it: the painter ends
+    /// what it left open and deletes the pictures it owes
+    /// ([`paint::Painter::finish`]), and when it died on `signal` the modes
+    /// it may have left on go too ([`MODES_OFF`]).
+    fn give_back<P: paint::Pictures>(
+        &mut self,
+        painter: &mut paint::Painter<P>,
+        signal: Option<i32>,
+    ) {
+        painter.set_now(self.started.elapsed());
+        let mut bytes = painter.finish(signal.is_some());
+        if signal.is_some() {
+            bytes.extend_from_slice(MODES_OFF);
+        }
+        let at = self.started.elapsed();
+        if !bytes.is_empty() {
+            let _ = self
+                .stdout
+                .write_all(&bytes)
+                .and_then(|()| self.stdout.flush());
+        }
+        if let Some(file) = &mut self.trace {
+            if let Some(signal) = signal {
+                let _ = writeln!(
+                    file,
+                    "{:9.1} the harness ended on signal {signal}",
+                    at.as_secs_f64() * 1000.0
+                );
+            }
+            write_trace(file, painter, at, self.started.elapsed(), bytes.len());
+        }
+    }
+}
+
+/// What a harness that died on a signal may have left on, put back as a
+/// shell expects it: mouse and focus reports, bracketed paste, colour scheme
+/// reports, the cursor keys' and keypad's application modes, kitty's keys and
+/// `XTerm`'s modified keys, the cursor's shape, blink and colour, the
+/// pointer's shape, the agent's reported state, colours, a hidden cursor and
+/// autowrap. The invisible screen's guard writes the same
+/// ([`tiles_term::compose::mirror::RESTORE`]), but for what the wrapper
+/// cannot know the terminal had before, alternate scroll and the title, and
+/// the synchronized update and the alternate screen, which
+/// [`paint::Painter::finish`] ends when the harness left them open.
+const MODES_OFF: &[u8] = b"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1016l\x1b[?2004l\x1b[?2031l\x1b[?1l\x1b[?12l\x1b>\x1b[<16u\x1b[=0;1u\x1b[>4m\x1b[0 q\x1b]112\x1b\\\x1b]22;\x1b\\\x1b]7501;state=clear\x1b\\\x1b[m\x1b[?25h\x1b[?7h";
+
+/// The exit code of a harness that ended with `status`: its own, or for a
+/// signal the one a shell gives ([`job::signal_code`]).
+#[must_use]
+pub fn exit_code(status: std::process::ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt as _;
+    status
+        .code()
+        .or_else(|| status.signal().map(job::signal_code))
+        .unwrap_or(1)
 }
 
 #[cfg(feature = "compose")]
@@ -1319,6 +1495,45 @@ mod tests {
         let mut later = Vec::new();
         reader.read_to_end(&mut later).unwrap();
         assert_eq!(later, b"hello");
+    }
+
+    #[test]
+    fn the_cursor_report_is_read_and_the_keys_typed_around_it_kept() {
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"a\x1b[13;1Rb\x1b[?62;c").unwrap();
+        writer.write_all(b"later").unwrap();
+        let wait = std::time::Duration::from_secs(3);
+        let (cursor, typed) =
+            super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
+        assert_eq!(cursor, Some((12, 0)));
+        assert_eq!(typed, b"ab");
+        drop(writer);
+        let mut rest = Vec::new();
+        reader.read_to_end(&mut rest).unwrap();
+        assert_eq!(
+            rest, b"later",
+            "what came after the answer is the next reader's"
+        );
+    }
+
+    #[test]
+    fn a_terminal_that_reports_no_cursor_ends_the_wait_with_device_attributes() {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"\x1b[?62;c").unwrap();
+        let started = std::time::Instant::now();
+        let wait = std::time::Duration::from_secs(10);
+        let (cursor, typed) =
+            super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
+        assert_eq!((cursor, typed), (None, Vec::new()));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        // A terminal that answers nothing: the wait ends at its time.
+        let (reader, _writer) = std::io::pipe().unwrap();
+        let started = std::time::Instant::now();
+        let wait = std::time::Duration::from_millis(200);
+        let (cursor, typed) =
+            super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
+        assert_eq!((cursor, typed), (None, Vec::new()));
+        assert!(started.elapsed() >= wait);
     }
 
     /// One read of a terminal, as it goes.

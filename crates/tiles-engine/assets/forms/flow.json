@@ -1,0 +1,32 @@
+{
+  "name": "flow",
+  "summary": "How a count splits and joins across two to four stages, such as runs that pass, fail, then pass on retry: a ribbon per flow as thick as its count, each node written with its count and its share of the first stage.",
+  "layout": "flow",
+  "width": { "min": 60, "max": 72, "per_label_char": 0.5 },
+  "roles": [
+    {
+      "name": "x",
+      "kind": "category",
+      "required": true,
+      "doc": "the node a flow leaves; a node nothing enters starts the first stage"
+    },
+    {
+      "name": "to",
+      "kind": "category",
+      "required": true,
+      "doc": "the node it reaches, in the next stage"
+    },
+    {
+      "name": "y",
+      "kind": "number",
+      "required": true,
+      "doc": "how many went that way"
+    },
+    {
+      "name": "label",
+      "kind": "category",
+      "required": false,
+      "doc": "the flow's own name, written on it when the highlight names it"
+    }
+  ]
+}

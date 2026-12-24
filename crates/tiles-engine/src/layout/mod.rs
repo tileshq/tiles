@@ -16,6 +16,7 @@ mod columns;
 mod diverging;
 mod donut;
 mod dumbbell;
+mod flow;
 mod funnel;
 mod grouped;
 mod heatmap;
@@ -35,7 +36,7 @@ mod waterfall;
 use std::collections::BTreeSet;
 
 use skia_safe::Rect;
-use tiles_intent::{Intent, IntentError, Tone};
+use tiles_intent::{Intent, IntentError, Lead, Tone};
 
 use crate::Options;
 use crate::color::Rgba;
@@ -57,6 +58,7 @@ use columns::columns;
 use diverging::diverging;
 use donut::donut;
 use dumbbell::dumbbell;
+use flow::flow;
 use funnel::funnel;
 use grouped::grouped;
 use heatmap::{heatmap, matrix};
@@ -322,18 +324,42 @@ pub(crate) fn scene(
     validate(form, intent, pal)?;
     // With no highlight sent, a grouped-bar or bar-line card's line or one
     // series the title names takes it, so the title's subject leads rather
-    // than whichever series comes first.
+    // than whichever series comes first. While a value is focused, the
+    // series the title names still leads (ADR-078).
     let read;
-    let intent = match title_highlight(form, intent, pal) {
-        Some(h) => {
-            read = Intent {
-                highlight: vec![h],
-                ..intent.clone()
-            };
-            validate(form, &read, pal)?;
-            &read
+    let intent = match &intent.lead {
+        Some(lead) => match title_highlight(form, &without_focus(intent, lead), pal) {
+            Some(h) => {
+                read = Intent {
+                    lead: Some(Lead {
+                        highlight: vec![h],
+                        tone: lead.tone,
+                    }),
+                    ..intent.clone()
+                };
+                &read
+            }
+            None => intent,
+        },
+        None => match title_highlight(form, intent, pal) {
+            Some(h) => {
+                read = Intent {
+                    highlight: vec![h],
+                    ..intent.clone()
+                };
+                validate(form, &read, pal)?;
+                &read
+            }
+            None => intent,
+        },
+    };
+    let note = match &intent.lead {
+        Some(lead) if intent.note.is_some() => {
+            let call = without_focus(intent, lead);
+            let own = scene(tokens, fonts, form, &call, opts, align)?;
+            Some(note_items(&own))
         }
-        None => intent,
+        _ => None,
     };
     let t = tokens;
     let card_left = t.card.margin_x;
@@ -423,6 +449,7 @@ pub(crate) fn scene(
         items,
         plot: Rect::from_xywh(left, top, width, 0.0),
         y_axis: false,
+        note,
         note_unplaced: false,
         unfit: None,
         compact: align.compact,
@@ -462,6 +489,7 @@ pub(crate) fn scene(
         Layout::Timeline => timeline(&mut ctx),
         Layout::Table => table(&mut ctx),
         Layout::BandLine => bandline(&mut ctx),
+        Layout::Flow => flow(&mut ctx),
     };
     if let Some(e) = ctx.unfit.take() {
         return Err(e);
@@ -503,6 +531,26 @@ pub(crate) fn scene(
         y_axis: ctx.y_axis,
         items: ctx.items,
     })
+}
+
+/// The intent as the call sent it, with no value focused.
+fn without_focus(intent: &Intent, lead: &Lead) -> Intent {
+    let mut call = intent.clone();
+    call.highlight.clone_from(&lead.highlight);
+    call.claim.tone = lead.tone;
+    call.lead = None;
+    call
+}
+
+/// The note on `card`: a knockout for each of its lines, then the lines.
+fn note_items(card: &Scene) -> Vec<Item> {
+    let lines = card.part(Part::Knockout).count();
+    card.items
+        .iter()
+        .skip_while(|i| i.part != Part::Knockout)
+        .take(2 * lines)
+        .cloned()
+        .collect()
 }
 
 /// A dashboard heading's title size in CSS pixels, one step above the cards
@@ -788,6 +836,16 @@ fn shown_measures(intent: &Intent) -> String {
     }
 }
 
+/// A flow's line under the title: its count by stage where its columns are
+/// named `from` and `to`, which a flow already says, else its columns.
+fn flow_subtitle(y: &str, x: &str, to: &str) -> String {
+    if x.eq_ignore_ascii_case("from") && to.eq_ignore_ascii_case("to") {
+        format!("{y} by stage")
+    } else {
+        format!("{y} from {x} to {to}")
+    }
+}
+
 /// The line under the title of a card that was given none: its columns'
 /// names. Empty when one of them shows nothing, since the rest is no
 /// sentence without it.
@@ -852,6 +910,11 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("y").unwrap_or_default(),
             col("x").unwrap_or_default(),
             col("series").unwrap_or_default()
+        ),
+        Layout::Flow => flow_subtitle(
+            &col("y").unwrap_or_default(),
+            &col("x").unwrap_or_default(),
+            &col("to").unwrap_or_default(),
         ),
         Layout::Heatmap => format!(
             "{} by {} and {}",
@@ -965,23 +1028,34 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             }
         }
     }
-    let both = |a: &str, b: &str| match (intent.column(a), intent.column(b)) {
-        (Some(a), Some(b)) => intent
+    let filled = |roles: &[&str]| match roles
+        .iter()
+        .map(|r| intent.column(r))
+        .collect::<Option<Vec<_>>>()
+    {
+        Some(cols) => intent
             .table
             .rows
             .iter()
-            .any(|r| r[a].number().is_some() && r[b].number().is_some()),
-        _ => true,
+            .any(|r| cols.iter().all(|&c| r[c].number().is_some())),
+        None => true,
     };
     match form.layout {
-        Layout::Scatter if !both("x", "y") => {
+        Layout::Scatter if !filled(&["x", "y"]) => {
             return Err(IntentError::new(
                 "data.rows",
                 "no row holds both an x and a y number",
                 "fill both columns in at least one row",
             ));
         }
-        Layout::Dumbbell if !both("lo", "hi") => {
+        Layout::Scatter if !filled(&["x", "y", "size"]) => {
+            return Err(IntentError::new(
+                "data.rows",
+                "no row holds an x, a y and a size number",
+                "send at least one row with all three, or drop fields.size",
+            ));
+        }
+        Layout::Dumbbell if !filled(&["lo", "hi"]) => {
             return Err(IntentError::new(
                 "data.rows",
                 "no row holds both a lo and a hi number",
@@ -998,6 +1072,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Timeline => timeline::check(intent)?,
         Layout::Table => table::check(intent)?,
         Layout::BandLine => bandline::check(intent)?,
+        Layout::Flow => flow::check(intent)?,
         _ => {}
     }
     for key in intent.lists.keys() {
@@ -1068,6 +1143,13 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             "total",
             format!("form {} draws no closing total", form.name),
             "drop total, or use waterfall or table",
+        ));
+    }
+    if intent.quadrants.is_some() && form.layout != Layout::Scatter {
+        return Err(IntentError::new(
+            "quadrants",
+            format!("form {} draws no quadrants", form.name),
+            "drop quadrants, or use scatter",
         ));
     }
     // A big number has one value and no category to colour: a highlight
@@ -1164,6 +1246,23 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
     {
         heatmap::check(intent, row, &form.name)?;
     }
+    if form.layout == Layout::Scatter
+        && let Some(c) = intent.column("size")
+        && let Some(r) = intent
+            .table
+            .rows
+            .iter()
+            .position(|r| r[c].number().is_some_and(|v| v < 0.0))
+    {
+        return Err(IntentError::new(
+            "fields.size",
+            format!(
+                "column \"{}\" holds a size below zero in row {r}",
+                intent.table.columns[c]
+            ),
+            "send sizes of zero or more, since a size is drawn as an area, or drop fields.size",
+        ));
+    }
     if matches!(
         form.layout,
         Layout::Stacked | Layout::Shares | Layout::Funnel
@@ -1234,6 +1333,14 @@ fn log_rows(form: &Form, intent: &Intent) -> Result<(), IntentError> {
             "scale",
             format!("form {} draws no log scale", form.name),
             "drop scale, or use line, multi-line or scatter",
+        ));
+    }
+    // The level rule stands on the y scale too (ADR-177).
+    if intent.quadrants.as_ref().is_some_and(|q| q.y <= 0.0) {
+        return Err(IntentError::new(
+            "scale",
+            "a log scale has no place for zero or below, where quadrants.y cuts",
+            "drop scale to draw an even axis, or cut quadrants at a y above zero",
         ));
     }
     let Some(y) = intent.column("y") else {
@@ -1453,6 +1560,13 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         ));
     }
     mend_target_step(form, intent);
+    if intent.quadrants.is_some() && form.layout != Layout::Scatter {
+        intent.quadrants = None;
+        intent.notes.push(format!(
+            "Form {} draws no quadrants, so Tiles left quadrants out.",
+            form.name
+        ));
+    }
     if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
         intent.total = None;
         intent.notes.push(format!(
@@ -2598,6 +2712,9 @@ struct Ctx<'a> {
     items: Vec<Item>,
     plot: Rect,
     y_axis: bool,
+    /// A focused card's note as the call's own card sets it (ADR-078);
+    /// `None` when nothing is focused.
+    note: Option<Vec<Item>>,
     note_unplaced: bool,
     /// Why the layout could not fit the card at its width, when it could
     /// not: a table whose columns do not fit side by side (ADR-168).
@@ -2664,6 +2781,26 @@ impl Ctx<'_> {
 
     fn is_highlight(&self, label: &str) -> bool {
         self.intent.highlight.iter().any(|h| h == label)
+    }
+
+    /// Whether the call named `label`. Order, stacking, room and the note
+    /// follow it, and colour follows [`Self::is_highlight`], so a focus, which
+    /// only changes the second, moves nothing (ADR-078).
+    fn leads(&self, label: &str) -> bool {
+        self.intent.leads(label)
+    }
+
+    fn any_lead(&self) -> bool {
+        let lead = self.intent.lead.as_ref();
+        !lead
+            .map_or(&self.intent.highlight, |l| &l.highlight)
+            .is_empty()
+    }
+
+    /// Whether a mark the highlight names is painted above the rest: one a
+    /// focus named, which the call's own order may put under others.
+    fn lifts(&self, highlighted: bool) -> bool {
+        highlighted && self.intent.lead.is_some()
     }
 
     /// The highlighted colour: red for a bad finding, else the accent.
@@ -3055,7 +3192,8 @@ impl Ctx<'_> {
     /// closer to the box than to other text, and a row value's distance
     /// from every text, as `note` says. A note that fits nowhere on one
     /// line tries two. Each line sits on a knockout in the card's colour,
-    /// painted over the gridlines, guides and fills set so far. Returns
+    /// painted over the gridlines, guides and fills set so far. A focused
+    /// card's note keeps the place the call's own card gives it. Returns
     /// whether it found a place; the layout around it never moves for it.
     fn place_note(
         &mut self,
@@ -3066,6 +3204,10 @@ impl Ctx<'_> {
         marks: &[Rect],
         near: Option<(Rect, f32)>,
     ) -> bool {
+        if let Some(note) = self.note.take() {
+            self.keep_note(note);
+            return true;
+        }
         let (style, color) = look;
         let line_h = (style.size * NOTE_LEADING).round();
         let texts: Vec<Rect> = self.items.iter().filter_map(|i| self.text_box(i)).collect();
@@ -3142,6 +3284,28 @@ impl Ctx<'_> {
             }
         }
         false
+    }
+
+    /// Sets `note`, as the call's own card sets it, on a focused card, and
+    /// leaves out a focused value nearer to it than a note may sit to any
+    /// text.
+    fn keep_note(&mut self, note: Vec<Item>) {
+        let pad = self.t.marks.row_value_offset;
+        let lines = note.iter().filter_map(|i| self.text_box(i));
+        if let Some(at) = lines.reduce(|mut all, line| {
+            all.join(line);
+            all
+        }) {
+            let items = std::mem::take(&mut self.items);
+            self.items = items
+                .into_iter()
+                .filter(|i| {
+                    i.part != Part::Value
+                        || self.text_box(i).is_none_or(|b| distance(&at, &b) >= pad)
+                })
+                .collect();
+        }
+        self.items.extend(note);
     }
 
     /// The shapes a note may take, one line and then two, each with its
@@ -3325,15 +3489,16 @@ impl Ctx<'_> {
         read
     }
 
-    /// The months a point-based axis's title or highlighted points name, 0
-    /// for January, in order of priority: the highlighted points first, then
-    /// the months the title names, each in the axis's order.
+    /// The months a point-based axis's title or the points the call named
+    /// name, 0 for January, in order of priority: the named points first,
+    /// then the months the title names, each in the axis's order. A value
+    /// focused on the pane changes none of them (ADR-078).
     fn named_months(&self, labels: &[(String, f32)]) -> Vec<usize> {
         let titled = title_months(&self.intent.title);
         let month = |l: &str| month_name(l).or_else(|| year_month(l).map(|(_, m)| m - 1));
         labels
             .iter()
-            .filter(|(l, _)| self.is_highlight(l))
+            .filter(|(l, _)| self.leads(l))
             .filter_map(|(l, _)| month(l))
             .chain(
                 labels

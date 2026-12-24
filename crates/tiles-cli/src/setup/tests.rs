@@ -33,6 +33,8 @@ fn answered(yes: bool, dry_run: bool) -> Args {
         dry_run,
         verbose: false,
         scale: None,
+        auto: false,
+        tools: false,
     }
 }
 
@@ -97,6 +99,8 @@ fn it_takes_yes_dry_run_and_verbose_only() {
             dry_run: true,
             verbose: true,
             scale: None,
+            auto: false,
+            tools: false,
         }
     );
     assert!(args(&["-y"]).is_err(), "--yes is the one spelling");
@@ -104,6 +108,102 @@ fn it_takes_yes_dry_run_and_verbose_only() {
     assert!(e.starts_with("setup has no option \"--force"), "{e}");
     assert!(!e.contains('\u{1b}'), "{e:?}");
     assert_eq!(args(&["foo"]), Err("setup takes no arguments".to_string()));
+}
+
+/// ADR-185: `--auto` asks nothing and prints one line, so it takes no
+/// option that asks, lists or prints the step list.
+#[test]
+fn auto_takes_no_other_option() {
+    let args = |a: &[&str]| parse(&a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+    assert!(args(&["--auto"]).unwrap().auto);
+    assert!(!args(&[]).unwrap().auto);
+    for bad in [
+        &["--auto", "--yes"][..],
+        &["--dry-run", "--auto"],
+        &["--auto", "--verbose"],
+        &["--auto", "--scale", "1"],
+    ] {
+        let e = args(bad).unwrap_err();
+        assert!(e.contains("usage: tiles setup --auto"), "{bad:?}: {e}");
+    }
+    // `--tools` narrows `--auto` to the coding tools, and goes with it alone.
+    let tools = args(&["--tools", "--auto"]).unwrap();
+    assert!(tools.auto && tools.tools);
+    assert!(!args(&["--auto"]).unwrap().tools);
+    for bad in [
+        &["--tools"][..],
+        &["--tools", "--yes"],
+        &["--auto", "--tools", "--dry-run"],
+    ] {
+        let e = args(bad).unwrap_err();
+        assert!(
+            e.contains("usage: tiles setup --auto [--tools]"),
+            "{bad:?}: {e}"
+        );
+    }
+}
+
+/// ADR-185: the one line of `--auto`, for each kind of outcome.
+#[test]
+fn auto_line_says_what_was_set_up_in_one_line() {
+    use super::{Done, auto_line};
+    use crate::shell::Kind;
+    let tiles = Path::new("/opt/homebrew/bin/tiles");
+    let line = |done: Done| auto_line(&done, tiles);
+    let here = Done {
+        on_path: true,
+        ..Done::default()
+    };
+    assert_eq!(
+        line(Done {
+            set: vec![Harness::Pi, Harness::Claude],
+            shells: vec![Kind::Zsh, Kind::Bash],
+            ..here.clone()
+        }),
+        "Set up Tiles for Claude Code and Pi, and in zsh and bash; open a new terminal tab to use it."
+    );
+    assert_eq!(
+        line(Done {
+            pointed: vec![Harness::Claude],
+            ..here.clone()
+        }),
+        "Pointed Claude Code at /opt/homebrew/bin/tiles."
+    );
+    assert_eq!(
+        line(Done {
+            cleaned: vec![Harness::OpenCode],
+            shells: vec![Kind::Fish],
+            ..here.clone()
+        }),
+        "Added Tiles to fish; removed an earlier Tiles server from OpenCode; open a new terminal tab to use it."
+    );
+    assert_eq!(
+        line(Done {
+            set: vec![Harness::Codex],
+            failed: true,
+            ..here.clone()
+        }),
+        "Set up Tiles for Codex; some steps failed; each failed line says what to run."
+    );
+    assert_eq!(
+        line(Done {
+            already: vec![Harness::Codex, Harness::Claude],
+            already_shells: vec![Kind::Zsh],
+            ..here.clone()
+        }),
+        "Nothing to set up: Tiles is already set up for Claude Code and Codex, and in zsh."
+    );
+    assert_eq!(
+        line(Done {
+            already: vec![Harness::Pi],
+            ..here
+        }),
+        "Nothing to set up: Tiles is already set up for Pi."
+    );
+    assert_eq!(
+        line(Done::default()),
+        "No coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+    );
 }
 
 #[test]
@@ -1471,7 +1571,8 @@ fn yes_installs_each_harness_and_reports_a_failure_without_stopping() {
 #[test]
 fn a_failed_line_gets_the_fix_unless_it_already_ends_with_one() {
     let plan = Plan::Install(on_path("codex"), Vec::new());
-    let state = |e: &str| harness_row(Harness::Codex, &plan, Change::Failed(e)).state;
+    let r = report(Vec::new(), warp(), &Copies::default(), &[]);
+    let state = |e: &str| harness_row(&r, Harness::Codex, &plan, Change::Failed(e)).state;
     assert_eq!(
         state("codex said: run tiles setup with care"),
         "failed: codex said: run tiles setup with care; then tiles setup again"

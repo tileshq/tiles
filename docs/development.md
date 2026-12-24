@@ -21,6 +21,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | `crates/tiles-mcp` | The MCP server |
 | `crates/tiles-cli` | The `tiles` command, `tiles run` and the installers |
 | `crates/tiles-net`, `crates/tiles-omni` | The only crates that reach the network |
+| `crates/tiles-bench` | The paint and stream benches on the recorded sessions in `fixtures/compose/` |
 | `adapters/` | The Claude Code, Codex and Pi add-ons |
 | `verify/cli/` | Steps to check each form and surface by hand |
 | `verify/formal/` | The formal proofs |
@@ -35,22 +36,24 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | test | `cargo test --workspace --locked`; on a Mac also `sh scripts/test_install.sh` and `sh scripts/test_package.sh` |
 | add-ons | `node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts` and `claude plugin test adapters/claude` |
 | recorded sessions | `TILES_CUT_INLINE=1 TILES_DIFF_OUT=<dir> cargo test -p tiles-cli --features compose --lib wrap::differential::tests::recorded_sessions -- --ignored`, on main and on the branch, then `python3 scripts/differential.py <main dir> <branch dir>`. To see a difference, `TILES_CUT_INLINE=1 TILES_DIFF_SHOW='<log>|<path name>|<from ms>|<to ms>' cargo test -p tiles-cli --features compose --lib wrap::differential::tests::show -- --ignored --nocapture` prints that path's frames in the span, row by row, with their cursor and pictures, and the card rows at each quiet point |
+| bench | `python3 scripts/bench-gate.py --base <a checkout of main> --head .`; one side alone: `cargo run --release -p tiles-bench --features compose --bin bench-paint -- --bench` (or `bench-stream`) |
 | release build | `TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli`, then `python3 scripts/check-release-binary.py target/release/tiles` |
 | no network | `scripts/no-network.py`, on Linux with strace |
-| licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
+| licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 scripts/check-words.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
 | secrets | gitleaks, from `scripts/fetch-gitleaks.sh`, over the tree and every commit |
 | fuzz | the targets in [fuzz/README.md](../fuzz/README.md), 60 seconds each |
 | model tests | `cargo build -p tiles-term --features compose --example tear-models` and `cargo build -p tiles-cli --example tear-mcp`; for each host, its pinned tokens through `sh crates/tiles-term/tear/replay.sh <host> [its list]`, then `tear test --host target/debug/examples/<host> --runs 300 --seed 1`, with the tear command at the pinned commit ([ADR-147](adr/ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)) |
 | proofs | `sh verify/formal/painter/check.sh` and `sh verify/formal/kitty/check.sh` |
 | frame model | `sh verify/formal/pipe/check.sh` |
-| checks passed | the one required check; it waits for the rest and fails when any job of the run, each matrix leg on its own, did not pass or skip (`scripts/ci-checks-passed.py`, [ADR-180](adr/ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md)) |
+| checks passed | the one required check; it waits for the rest and fails when any job of the run, each matrix leg on its own, did not pass or skip (`scripts/ci-checks-passed.py`, [ADR-180](adr/ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md)), except the advisory jobs it names: time budget, and bench until its noise on a hosted runner is measured ([ADR-181](adr/ADR-181-a-pull-request-is-benched-against-its-base-on-one-runner.md)) |
 
-A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)).
+A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)). A pull request that changes a file the release's macOS jobs run also gets the release dry run, `.github/workflows/release-dry-run.yml`: the release's build, bottle-tag and sign steps with no secret and nothing published ([ADR-183](adr/ADR-183-release-builds-arm64-on-free-intel-runners.md)).
 
 ## Rules that are easy to miss
 
 - A new output path to the terminal joins the hostile-text tests over `fixtures/hostile/text.json`.
 - `TILES_BLESS=1 cargo test` rewrites the golden images. Use it only for a visual change you meant, and show the before, after and difference pictures. Never use it to make a failing comparison pass ([ADR-006](adr/ADR-006-quality.md)).
+- The same variable rewrites the golden texts in `crates/tiles-cli/tests/words/`, which hold what Tiles says of an Omni login it cannot use and the files `tiles setup --dry-run --verbose` lists. Use it only for a change of words you meant; the diff is what a user will read. `scripts/check-words.py` refuses a command a user is told to run without the argument it needs, and an internal name, in those texts and in every string the shipped code holds.
 - A new chart form is a file in `crates/tiles-engine/assets/forms/` listed in `forms::EMBEDDED`, a fixture in `tests/intents/`, its golden images, a `<form>-worst` case ([ADR-049](adr/ADR-049-worst-case-cards.md)) and a page in `verify/cli/features/`. `TILES_DEV_ASSETS=<dir>` makes a debug build read forms from disk.
 - A change to skia-safe's version or features must match a prebuilt archive for macOS arm64, macOS x86_64 and Linux x86_64 ([ADR-002](adr/ADR-002-native-engine.md)) and updates `scripts/skia-binaries.sha256` ([ADR-014](adr/ADR-014-release-integrity.md)).
 - Read a coding tool's own documentation for the installed version before you build on its extension API ([ADR-011](adr/ADR-011-surfaces-v0-1.md)). Try real sessions from a scratch folder outside any repository.

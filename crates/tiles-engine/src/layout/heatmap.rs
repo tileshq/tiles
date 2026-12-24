@@ -145,10 +145,13 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     let named = |ri: usize, xi: usize| {
         (any_row || any_col) && (!any_row || row_hl[ri]) && (!any_col || col_hl[xi])
     };
+    // The column is as wide as the call's named rows need at weight 600, so
+    // a focus moves no cell.
+    let firm = ls.with_weight(600);
     let label_w = row_names
         .iter()
-        .zip(&row_hl)
-        .map(|(l, h)| c.width_of(l, if *h { ls.with_weight(600) } else { ls }))
+        .zip(&rs)
+        .map(|(l, r)| c.width_of(l, if c.leads(r) { firm } else { ls }))
         .fold(0.0, f32::max);
     let left = c.left + PAD + label_w + c.t.marks.label_padding;
     let right = c.left + c.width - PAD;
@@ -160,7 +163,8 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     for (ri, name) in row_names.iter().enumerate() {
         let cy = top + cell_h * (f(ri) + 0.5);
         let (style, color) = if row_hl[ri] {
-            (ls.with_weight(600), ink)
+            let fits = c.width_of(name, firm) <= label_w;
+            (if fits { firm } else { ls }, ink)
         } else {
             (ls, muted)
         };
@@ -302,29 +306,45 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
     let ls = c.label_style();
     let vs = c.value_style();
     let row_names = c.fit_all(&rs, ls, LABEL_SHARE);
-    let (row_hl, col_hl): (Vec<bool>, Vec<bool>) = match c.intent.highlight.as_slice() {
-        [r, x] if rs.contains(r) && xs.contains(x) => (
-            rs.iter().map(|l| l == r).collect(),
-            xs.iter().map(|l| l == x).collect(),
-        ),
-        // A label on both axes names its row, the first axis of
-        // `[row, column]`, not the one cell where its row meets its column.
-        [h] if rs.contains(h) && xs.contains(h) => {
-            (rs.iter().map(|l| l == h).collect(), vec![false; xs.len()])
+    let pick = |highlight: &[String]| -> (Vec<bool>, Vec<bool>) {
+        match highlight {
+            [r, x] if rs.contains(r) && xs.contains(x) => (
+                rs.iter().map(|l| l == r).collect(),
+                xs.iter().map(|l| l == x).collect(),
+            ),
+            // A label on both axes names its row, the first axis of
+            // `[row, column]`, not the one cell where its row meets its column.
+            [h] if rs.contains(h) && xs.contains(h) => {
+                (rs.iter().map(|l| l == h).collect(), vec![false; xs.len()])
+            }
+            _ => (
+                rs.iter().map(|r| highlight.contains(r)).collect(),
+                xs.iter().map(|x| highlight.contains(x)).collect(),
+            ),
         }
-        _ => (
-            rs.iter().map(|r| c.is_highlight(r)).collect(),
-            xs.iter().map(|x| c.is_highlight(x)).collect(),
-        ),
     };
+    // The highlight sets colour and rings; the call's own highlight, which a
+    // focus leaves as it was, sets the room and the column names kept, so a
+    // focus moves no cell (ADR-078).
+    let (row_hl, col_hl) = pick(&c.intent.highlight);
+    let (row_lead, col_lead) = pick(
+        c.intent
+            .lead
+            .as_ref()
+            .map_or(&c.intent.highlight, |l| &l.highlight),
+    );
     let (any_row, any_col) = (row_hl.iter().any(|h| *h), col_hl.iter().any(|h| *h));
     let named = |ri: usize, xi: usize| {
         (any_row || any_col) && (!any_row || row_hl[ri]) && (!any_col || col_hl[xi])
     };
+    let (lead_row, lead_col) = (row_lead.iter().any(|h| *h), col_lead.iter().any(|h| *h));
+    let led = |ri: usize, xi: usize| {
+        (lead_row || lead_col) && (!lead_row || row_lead[ri]) && (!lead_col || col_lead[xi])
+    };
     let bold = |h: bool| if h { ls.with_weight(600) } else { ls };
     let label_w = row_names
         .iter()
-        .zip(&row_hl)
+        .zip(&row_lead)
         .map(|(l, h)| c.width_of(l, bold(*h)))
         .fold(0.0, f32::max);
     let left = c.left + PAD + label_w + c.t.marks.label_padding;
@@ -345,15 +365,17 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
     let top = c.top + PAD;
     let mut col_names = c.fit_all(&xs, ls, ((inner.0 - LABEL_INSET) / c.width).max(0.0));
     let mut shown: Vec<usize> = (0..xs.len()).collect();
-    if col_names != xs {
+    let thinned = col_names != xs;
+    if thinned {
         col_names = c.fit_all(&xs, ls, LABEL_SHARE);
         let every = c.every_nth(col_names.iter().map(String::as_str), ls, cell_w);
-        let (named_cols, rest): (Vec<usize>, Vec<usize>) = (0..xs.len()).partition(|&i| col_hl[i]);
+        let (named_cols, rest): (Vec<usize>, Vec<usize>) =
+            (0..xs.len()).partition(|&i| col_lead[i]);
         let rest = rest.into_iter().filter(|i| i % every == 0);
         let mut spans: Vec<(f32, f32)> = Vec::new();
         shown.clear();
         for xi in named_cols.into_iter().chain(rest) {
-            let half = c.width_of(&col_names[xi], bold(col_hl[xi])) / 2.0;
+            let half = c.width_of(&col_names[xi], bold(col_lead[xi])) / 2.0;
             let x = left + cell_w * (f(xi) + 0.5);
             let x = x.min(c.left + c.width - half).max(c.left + half);
             let (l, r) = (x - half, x + half);
@@ -370,7 +392,10 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
     }
     for xi in shown {
         let (style, color) = if col_hl[xi] {
-            (bold(true), ink)
+            // Among thinned names, a focused one is bold only where the
+            // call named it too, so its width is the one the names were
+            // spaced for.
+            (bold(col_lead[xi] || !thinned), ink)
         } else {
             (ls, muted)
         };
@@ -389,7 +414,8 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
     let grid_top = top + (ls.size * NOTE_LEADING).round() + c.t.marks.label_padding;
     for (ri, name) in row_names.iter().enumerate() {
         let cy = grid_top + cell_h * (f(ri) + 0.5);
-        let style = bold(row_hl[ri]);
+        // A focused row's name is bold only where bold fits the column.
+        let style = bold(row_hl[ri] && c.width_of(name, bold(true)) <= label_w);
         c.text(
             Part::AxisLabel,
             name.clone(),
@@ -463,7 +489,13 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
                     .grow(Grow::Fade),
                 );
             }
-            let style = if hl { vs.with_weight(600) } else { vs };
+            // A value the call names is heavier; a focused one keeps its
+            // weight, so its width, and its ring sets it off.
+            let style = if hl && led(ri, xi) {
+                vs.with_weight(600)
+            } else {
+                vs
+            };
             let full = nf.format(*v);
             // A named value too long for its cell takes the headline's two
             // figures, and may use its cell's full width, without the 2 px

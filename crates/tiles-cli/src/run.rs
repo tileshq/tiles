@@ -557,7 +557,7 @@ fn launch_direct(launch: &wrap::Launch) -> Result<i32, String> {
         .args(&launch.args)
         .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .status()
-        .map(|s| s.code().unwrap_or(1))
+        .map(wrap::exit_code)
         .map_err(|e| format!("cannot start {}: {e}", launch.program))
 }
 
@@ -703,6 +703,7 @@ fn run_composed(
             session: setup.session,
             panel: harness.side_panel(),
             ignored: setup.detected.ignored,
+            cursor: None,
         },
         cache: &setup.cache,
         frames: setup.motion.frames(),
@@ -842,7 +843,15 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             args.harness,
             replies.as_ref(),
         ),
-        (true, Some(session)) => {
+        (true, Some(mut session)) => {
+            // Asked once Tiles' own lines are on the screen, and only of a
+            // terminal that answered the first round: one that did not is
+            // not waited for again. Without a report the screen model starts
+            // at the top left.
+            let cursor = replies
+                .as_ref()
+                .filter(|r| r.complete)
+                .and_then(|r| session.cursor(detect::names(&env, Some(r))));
             let motion = wrap::Motion {
                 on: harness::animates(&detected),
                 each_tick: env("TILES_PRECUT_SEND").as_deref() == Some("tick"),
@@ -850,6 +859,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
                 session: setup.session,
                 panel: args.harness.side_panel(),
                 ignored: detected.ignored,
+                cursor,
             };
             wrap::run(session, &plan.launch, detected.route, motion, &cache)
                 .map_err(|e| e.to_string())

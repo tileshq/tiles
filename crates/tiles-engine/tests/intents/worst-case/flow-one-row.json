@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "form": "flow",
+  "title": "Every one of the 1,284 trials became a paid plan",
+  "claim": {
+    "kind": "share",
+    "tone": "good"
+  },
+  "fields": {
+    "x": "from",
+    "to": "to",
+    "y": "value"
+  },
+  "data": {
+    "rows": [
+      { "from": "Trials", "to": "Paid plans", "value": 1284 }
+    ]
+  }
+}

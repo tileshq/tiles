@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "form": "flow",
+  "title": "Only 1,284 of 12,345,678.9 Benachrichtigungseinstellungen sign-ups reached 🦊 Fox, the smallest of the eight routes, and all of them stayed",
+  "claim": {
+    "kind": "share",
+    "tone": "bad"
+  },
+  "fields": {
+    "x": "from",
+    "to": "to",
+    "y": "value"
+  },
+  "highlight": [
+    "🦊 Fox"
+  ],
+  "data": {
+    "rows": [
+      { "from": "Benachrichtigungseinstellungen", "to": "Aleksandra Wiśniewska-Kowalczyk", "value": 12339391.4 },
+      { "from": "Benachrichtigungseinstellungen", "to": "王秀英", "value": 2000 },
+      { "from": "Benachrichtigungseinstellungen", "to": "نور الهدى عبد الرحمن", "value": 1000 },
+      { "from": "Benachrichtigungseinstellungen", "to": "🦊 Fox", "value": 1284 },
+      { "from": "Benachrichtigungseinstellungen", "to": "👩🏽 Priya", "value": 1 },
+      { "from": "Benachrichtigungseinstellungen", "to": "👨‍👩‍👧 Family", "value": 2.5 },
+      { "from": "Benachrichtigungseinstellungen", "to": "Supercalifragilisticexpialidocious", "value": 0 },
+      { "from": "Benachrichtigungseinstellungen", "to": "Other", "value": 2000 },
+      { "from": "Aleksandra Wiśniewska-Kowalczyk", "to": "Stayed", "value": 12000000 },
+      { "from": "Aleksandra Wiśniewska-Kowalczyk", "to": "Left", "value": 339391.4 },
+      { "from": "🦊 Fox", "to": "Stayed", "value": 1284 },
+      { "from": "王秀英", "to": "Left", "value": 2000 },
+      { "from": "👩🏽 Priya", "to": "Left", "value": 1 }
+    ]
+  }
+}

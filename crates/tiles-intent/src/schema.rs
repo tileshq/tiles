@@ -15,9 +15,9 @@ use crate::source::{
     MAX_PATH_CHARS, MAX_SQL_BYTES,
 };
 use crate::{
-    ClaimKind, LIST_ROLES, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS,
-    MAX_SUBTITLE_CHARS, MAX_TARGET_LABEL_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES,
-    MEASURES_TOLD_APART, SCHEMA_VERSION, Scale, Tone, Unit,
+    ClaimKind, LIST_ROLES, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_QUARTER_CHARS,
+    MAX_ROWS, MAX_SUBTITLE_CHARS, MAX_TARGET_LABEL_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS,
+    MAX_Y_MEASURES, MEASURES_TOLD_APART, QUARTERS, SCHEMA_VERSION, Scale, Tone, Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -289,6 +289,26 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         "type": "boolean",
         "description": "Optional, for line, area and multi-line: true when each value holds until the next, such as replicas running or a price, drawn as steps rather than slopes",
     });
+    let quarter = |which: &str| {
+        text(
+            MAX_QUARTER_CHARS,
+            &format!("Optional name of the {which} quarter, such as \"slow and failing\""),
+        )
+    };
+    schema["properties"]["quadrants"] = json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["x", "y"],
+        "properties": {
+            "x": { "type": "number", "description": "The x value the upright dashed rule stands at, such as a latency target" },
+            "y": { "type": "number", "description": "The y value the level dashed rule runs at, such as an error budget" },
+            "top_left": quarter("top left"),
+            "top_right": quarter("top right"),
+            "bottom_left": quarter("bottom left"),
+            "bottom_right": quarter("bottom right"),
+        },
+        "description": "Scatter only: two dashed rules that cut the plot into four quarters at an x and a y value, each quarter optionally named in its corner. The rules are drawn even where every point sits on one side",
+    });
     schema
 }
 
@@ -327,6 +347,19 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         props[key]["description"] = format!(
             "{}. At most {max} characters; Tiles cuts a longer one",
             said(&props[key])
+        )
+        .into();
+    }
+    props["quadrants"]["type"] = json!(["object", "null"]);
+    for key in QUARTERS {
+        let name = &mut props["quadrants"]["properties"][key];
+        if let Some(o) = name.as_object_mut() {
+            o.remove("maxLength");
+            o.insert("type".into(), json!(["string", "null"]));
+        }
+        name["description"] = format!(
+            "{}. At most {MAX_QUARTER_CHARS} characters; Tiles cuts a longer one",
+            said(name)
         )
         .into();
     }
@@ -507,6 +540,7 @@ mod tests {
             "highlight": ["W3"], "unit": "percent", "line_unit": "percent", "scale": "log",
             "note": "Checkout bug", "axis": "Signups", "total": "W3", "today": 3,
             "target": { "value": 300, "label": "Goal" }, "step": true,
+            "quadrants": { "x": 1, "y": 300, "top_right": "Busy weeks" },
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
     }
@@ -711,6 +745,10 @@ mod tests {
                 .contains(&json!({ "type": "null" })),
             "today: the parser reads null as no today"
         );
+        // A null quadrants reads as none, so the schema lets it through.
+        assert_eq!(p["quadrants"]["type"], json!(["object", "null"]));
+        intent["quadrants"] = Value::Null;
+        assert_eq!(parse(&intent.to_string()).unwrap().quadrants, None);
         // What the parser refuses stays refused.
         assert_eq!(p["form"], intent_schema(&forms())["properties"]["form"]);
         assert_eq!(p["fields"], intent_schema(&forms())["properties"]["fields"]);

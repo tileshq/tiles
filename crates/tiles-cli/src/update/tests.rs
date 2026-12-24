@@ -626,6 +626,45 @@ fn a_binary_that_does_not_say_its_version_is_not_installed() {
     m.assert_clean();
 }
 
+/// A new binary's first launch can take more than 5 s on a slow Mac, so
+/// one that answers `--version` after 6 s is still installed.
+#[test]
+fn a_new_binary_slow_to_say_its_version_is_installed() {
+    let m = Machine::new("slow-new");
+    let releases = m.root.join("releases");
+    std::fs::remove_dir_all(&releases).unwrap();
+    std::fs::create_dir_all(&releases).unwrap();
+    release_running(&releases, "9.9.9", "sleep 6\necho \"tiles 9.9.9\"");
+    assert!(m.run(&Args::default()).is_ok());
+    assert!(m.installed_says().starts_with("tiles 9.9.9"));
+    m.assert_clean();
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+/// A new binary that never answers `--version` is refused once the wait
+/// is over, not waited on for ever.
+#[test]
+fn a_new_binary_that_never_says_its_version_is_refused_in_time() {
+    let m = Machine::new("silent-new");
+    let releases = m.root.join("releases");
+    std::fs::remove_dir_all(&releases).unwrap();
+    std::fs::create_dir_all(&releases).unwrap();
+    release_running(&releases, "9.9.9", "exec sleep 600");
+    let started = std::time::Instant::now();
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        "the new binary's --version does not say 9.9.9; nothing was replaced"
+    );
+    assert!(
+        started.elapsed() < super::NEW_PATIENCE + std::time::Duration::from_secs(15),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
 #[test]
 fn an_older_release_needs_allow_older_and_the_same_one_is_left() {
     let mut m = Machine::new("older");
@@ -651,8 +690,32 @@ fn an_older_release_needs_allow_older_and_the_same_one_is_left() {
     m.current = "9.9.9";
     assert_eq!(
         m.run(&Args::default()).unwrap(),
-        ["tiles 9.9.9 is already release v9.9.9; nothing to update"]
+        ["tiles is already 9.9.9, the latest release; nothing to do"]
     );
+    m.assert_clean();
+}
+
+#[test]
+fn a_tiles_already_at_the_latest_public_release_stops_before_gh_or_a_download() {
+    // One read of the public release page says v9.9.9, this tiles' own
+    // version: nothing else runs, though gh is signed in.
+    let mut m = Machine::new("current");
+    m.current = "9.9.9";
+    let releases = Releases::serve(&m.root.join("releases"), "v9.9.9");
+    m.host.clone_from(&releases.host);
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        ["tiles is already 9.9.9, the latest release; nothing to do"]
+    );
+    assert_eq!(gh_log(&m.root), "", "gh was asked");
+    assert_eq!(
+        releases.requests(),
+        [
+            "/tileshq/tiles/releases/latest",
+            "/tileshq/tiles/releases/tag/v9.9.9"
+        ]
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
     m.assert_clean();
 }
 
@@ -687,6 +750,14 @@ fn check_only_reports() {
     assert_eq!(
         m.run(&check).unwrap(),
         ["tiles 9.9.9 is the latest release of tileshq/tiles"]
+    );
+    // A gh that is signed out is named as such, with no claim that the
+    // public release needs an account to read.
+    m.gh = Some(fake_gh(&m.root, &m.root.join("releases"), "v9.9.9", 1));
+    let e = m.run(&check).unwrap_err();
+    assert_eq!(
+        e,
+        "cannot read the latest release of tileshq/tiles: GitHub answered 404; gh is not signed in"
     );
     m.gh = None;
     let e = m.run(&check).unwrap_err();
@@ -1147,6 +1218,28 @@ fn a_download_by_hand_is_checked_unquarantined_and_installed() {
             .unwrap_err()
             .contains("not a tiles-vX.Y.Z-")
     );
+}
+
+#[test]
+fn a_download_by_hand_at_this_version_does_not_claim_the_latest_release() {
+    // The archive is this tiles' own 9.9.9; the release page, which names the
+    // latest release, is never read, so the line says only that it already is.
+    let mut m = Machine::new("by-hand-same");
+    m.gh = None;
+    m.current = "9.9.9";
+    let downloads = m.root.join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let (archive, sums) = release(&downloads, "9.9.9", "9.9.9");
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    m.vars
+        .insert("TILES_SUMS".into(), sums.display().to_string());
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        ["tiles is already 9.9.9; nothing to do"]
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
 }
 
 #[test]
@@ -1842,28 +1935,65 @@ fn after_a_no_op_update_a_tiles_off_path_beside_another_dest_is_never_kept() {
     let dest = root.join("home/.local/bin/tiles");
     script(&running, "echo 'tiles 0.3.3 (intent schema 1)'");
     script(&dest, "echo 'tiles 0.3.1 (intent schema 1)'");
-    let before = super::file_id(&dest);
+    let before = [super::file_id(&dest), super::file_id(&running)];
     let off = std::env::join_paths([root.join("home/.local/bin")]).unwrap();
-    assert_eq!(kept_after(&dest, before, &running, &off), None);
-    // On PATH, the running one is kept.
+    assert_eq!(kept_after(false, &dest, &running, before, &off), None);
+    // On PATH, the running one is kept, unchanged.
     let on = std::env::join_paths([root.join("off"), root.join("home/.local/bin")]).unwrap();
     assert_eq!(
-        kept_after(&dest, before, &running, &on),
-        Some(running.as_path())
+        kept_after(false, &dest, &running, before, &on),
+        Some((running.as_path(), false))
     );
-    // The same file as dest, off PATH, is kept.
+    // The same file as dest, off PATH, is kept, unchanged.
     let link = root.join("on/tiles");
     std::fs::hard_link(&dest, &link).unwrap();
-    assert_eq!(kept_after(&dest, before, &link, &off), Some(link.as_path()));
-    // Replaced by the update, dest is kept.
+    assert_eq!(
+        kept_after(false, &dest, &link, before, &off),
+        Some((link.as_path(), false))
+    );
+    // Replaced by the update, dest is kept, changed.
     let new = root.join("home/.local/bin/tiles.new");
     script(&new, "echo 'tiles 0.3.3 (intent schema 1)'");
     std::fs::rename(&new, &dest).unwrap();
     assert_eq!(
-        kept_after(&dest, before, &running, &off),
-        Some(dest.as_path())
+        kept_after(false, &dest, &running, before, &off),
+        Some((dest.as_path(), true))
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn after_a_cargo_update_cargos_tiles_is_kept_changed_only_when_cargo_replaced_it() {
+    // cargo's tiles ran tiles update, and ~/.local/bin/tiles, where an
+    // update in place writes, is another file that stays as it was.
+    let mut m = Machine::new("cargo-kept");
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.0.0 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.0.0";
+    m.cargo = Some(fake_cargo(&m, &home, false));
+    let dest = m.dest();
+    let off = std::env::join_paths([m.root.join("elsewhere")]).unwrap();
+    let before = [super::file_id(&dest), super::file_id(&cargos)];
+    m.run(&Args::default()).unwrap();
+    assert_eq!(
+        kept_after(true, &dest, &cargos, before, &off),
+        Some((cargos.as_path(), true)),
+        "cargo built the release over its tiles, which was not set up"
+    );
+    // Nothing to install: cargo does not run, and nothing is set up.
+    m.current = "9.9.9";
+    let before = [super::file_id(&dest), super::file_id(&cargos)];
+    m.run(&Args::default()).unwrap();
+    assert_eq!(
+        kept_after(true, &dest, &cargos, before, &off),
+        Some((cargos.as_path(), false))
+    );
+    let _ = std::fs::remove_dir_all(&m.root);
 }
 
 #[test]
@@ -2033,9 +2163,40 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
     m.current = "9.9.9";
     assert_eq!(
         m.run(&Args::default()).unwrap(),
-        ["tiles 9.9.9 is already release v9.9.9; nothing to update"]
+        ["tiles is already 9.9.9, the latest release; nothing to do"]
     );
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+/// The `tiles` cargo just built can take more than 5 s to answer
+/// `--version` on its first launch; that is still a success.
+#[test]
+fn a_cargo_build_slow_to_say_its_version_is_a_success() {
+    let mut m = Machine::new("cargo-slow");
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.3.1'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.3.1";
+    let cargo = m.root.join("tools/cargo");
+    std::fs::create_dir_all(m.root.join("tools")).unwrap();
+    script(
+        &cargo,
+        &format!(
+            "printf '#!/bin/sh\\nsleep 6\\necho \"tiles %s\"\\n' \"$TILES_VERSION\" > '{new}'\nchmod 755 '{new}'\nmv '{new}' '{tiles}'",
+            new = home.join("bin/tiles.new").display(),
+            tiles = cargos.display(),
+        ),
+    );
+    m.cargo = Some(cargo);
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        [format!("tiles at {} is version 9.9.9", cargos.display())]
+    );
     let _ = std::fs::remove_dir_all(&m.root);
 }
 

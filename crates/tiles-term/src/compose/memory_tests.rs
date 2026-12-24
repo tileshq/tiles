@@ -178,6 +178,63 @@ fn plain_colour(c: vt100::Color) -> Colour {
     }
 }
 
+/// A plain `vt100` screen fed `bytes`, with the rules the memory keeps over
+/// it, as in xterm: a restore gives back the rendition saved on the screen
+/// it is on, where `vt100` keeps one save for both screens; and `?1049h`
+/// keeps the alternate screen's own saved place, through a reset too, and
+/// on that screen the cursor's, where `vt100` puts both home.
+fn plain_screen(rows: u16, cols: u16, scrollback: usize, bytes: &[u8]) -> vt100::Parser {
+    const MARKS: [&[u8]; 5] = [b"\x1b7", b"\x1b8", b"\x1b[?1049h", b"\x1b[?1049l", b"\x1bc"];
+    let mut plain = vt100::Parser::new(rows, cols, scrollback);
+    let normal = || b"\x1b[m".to_vec();
+    let mut saved = [normal(), normal()];
+    let mut alternate_save = None;
+    let mut rest = bytes;
+    while let Some((at, mark)) = (0..rest.len())
+        .find_map(|at| Some(at).zip(MARKS.iter().find(|m| rest[at..].starts_with(m))))
+    {
+        plain.process(&rest[..at]);
+        let was = usize::from(plain.screen().alternate_screen());
+        let (y, x) = plain.screen().cursor_position();
+        plain.process(mark);
+        let on = usize::from(plain.screen().alternate_screen());
+        match *mark {
+            b"\x1b7" => {
+                saved[on] = plain.screen().attributes_formatted();
+                if on == 1 {
+                    alternate_save = Some((y, x));
+                }
+            }
+            b"\x1b[?1049h" => {
+                saved[was] = plain.screen().attributes_formatted();
+                if was == 1 {
+                    alternate_save = Some((y, x));
+                }
+                if let Some((row, col)) = alternate_save {
+                    let (y, x) = if was == 1 {
+                        (y, x)
+                    } else {
+                        plain.screen().cursor_position()
+                    };
+                    let back = format!(
+                        "\x1b[{};{}H\x1b7\x1b[{};{}H",
+                        row + 1,
+                        col + 1,
+                        y + 1,
+                        x + 1
+                    );
+                    plain.process(back.as_bytes());
+                }
+            }
+            b"\x1bc" => saved[0] = normal(),
+            _ => plain.process(&saved[on]),
+        }
+        rest = &rest[at + mark.len()..];
+    }
+    plain.process(rest);
+    plain
+}
+
 /// `grid` shows what a plain `vt100` screen shows.
 fn equal(grid: &Grid, screen: &vt100::Screen, seed: u64) {
     assert_eq!((grid.rows, grid.cols), screen.size());
@@ -250,8 +307,7 @@ fn sixty_random_streams_give_the_cells_of_a_plain_screen() {
             u16::try_from(10 + rng.below(110)).unwrap(),
         );
         let bytes = stream(&mut rng, 400);
-        let mut plain = vt100::Parser::new(rows, cols, 0);
-        plain.process(&bytes);
+        let plain = plain_screen(rows, cols, 0, &bytes);
         let mut memory = Vt100Memory::new(rows, cols);
         // Cut anywhere, a sequence or a character included.
         let mut rest = bytes.as_slice();
@@ -545,8 +601,7 @@ fn the_kept_lines_are_those_a_plain_screen_keeps() {
                     .bytes(),
             );
         }
-        let mut plain = vt100::Parser::new(rows, cols, 10_000);
-        plain.process(&bytes);
+        let mut plain = plain_screen(rows, cols, 10_000, &bytes);
         let mut memory = Vt100Memory::new(rows, cols);
         memory.feed(&bytes);
         let mut kept = 0;
@@ -835,4 +890,136 @@ fn a_screen_past_the_limit_is_cut_to_it() {
     assert_eq!((g.rows, g.cols), MAX_SIZE);
     memory.resize(u16::MAX, 10);
     assert_eq!(grid(&mut memory).rows, MAX_SIZE.0);
+}
+
+#[test]
+fn each_screen_restores_its_own_saved_cursor_and_colours() {
+    // xterm keeps a saved cursor for each screen: DECSC on the alternate
+    // screen is not what DECRC, or leaving 1049, gives back on the main one.
+    // The router sends 1048 and CSI s and u here as these two.
+    let red = Colour::Idx(1);
+    for (bytes, alternate) in [
+        // Saved by 1049 on the way in, a save of the alternate's own.
+        (
+            "\x1b[31m\x1b[2;3H\x1b[?1049h\x1b[34m\x1b7\x1b[?1049lx",
+            false,
+        ),
+        // Saved on the main screen, restored there after one on the other.
+        (
+            "\x1b[31m\x1b[2;3H\x1b7\x1b[?47h\x1b[34m\x1b7\x1b[?47l\x1b8x",
+            false,
+        ),
+        // And the other way.
+        (
+            "\x1b[?47h\x1b[31m\x1b[2;3H\x1b7\x1b[?47l\x1b[34m\x1b7\x1b[?47h\x1b8x",
+            true,
+        ),
+    ] {
+        // Whole, and one byte a read: a save cut between reads still counts.
+        for step in [bytes.len(), 1] {
+            let mut memory = Vt100Memory::new(6, 20);
+            for chunk in bytes.as_bytes().chunks(step) {
+                memory.feed(chunk);
+            }
+            let g = grid(&mut memory);
+            assert_eq!(g.alternate, alternate, "{bytes:?} by {step}");
+            assert_eq!(text(row(&g, 1)), "  x", "{bytes:?} by {step}");
+            assert_eq!(row(&g, 1)[2].style.fg, red, "{bytes:?} by {step}");
+        }
+    }
+    // A screen with no save of its own restores normal rendition, as a
+    // reset does.
+    for bytes in [
+        "\x1b[31m\x1b7\x1b[?47h\x1b[34m\x1b8x",
+        "\x1b[31m\x1b7\x1bc\x1b[34m\x1b8x",
+    ] {
+        let mut memory = Vt100Memory::new(6, 20);
+        memory.feed(bytes.as_bytes());
+        let g = grid(&mut memory);
+        assert_eq!(text(row(&g, 0)), "x", "{bytes:?}");
+        assert_eq!(row(&g, 0)[0].style.fg, Colour::Default, "{bytes:?}");
+    }
+    // On one screen a restore is as before: the save's place and colours.
+    let mut memory = Vt100Memory::new(6, 20);
+    memory.feed(b"\x1b[1;31m\x1b[2;3H\x1b7\x1b[5;9H\x1b[0;32m\x1b8x");
+    let g = grid(&mut memory);
+    assert_eq!(text(row(&g, 1)), "  x");
+    assert_eq!(row(&g, 1)[2].style.fg, red);
+    assert_eq!(row(&g, 1)[2].style.attrs, BOLD);
+    assert_eq!((g.cursor.row, g.cursor.col), (1, 3));
+}
+
+/// `bytes` fed whole and one byte a read; the grid after each.
+fn fed_both_ways(rows: u16, cols: u16, bytes: &str) -> [(usize, Grid); 2] {
+    [bytes.len(), 1].map(|step| {
+        let mut memory = Vt100Memory::new(rows, cols);
+        for chunk in bytes.as_bytes().chunks(step) {
+            memory.feed(chunk);
+        }
+        (step, grid(&mut memory))
+    })
+}
+
+#[test]
+fn a_second_1049_on_the_alternate_screen_keeps_the_cursor_and_saves_it() {
+    // Measured in xterm 390: a second `?1049h` on the alternate screen
+    // clears it, leaves the cursor where it stood (CPR 5;13 before and
+    // after), and saves that place there, so a DECRC goes back to it. The
+    // main screen's save, from the first `?1049h`, is what `?1049l` gives
+    // back.
+    let into = "main\x1b[3;5H\x1b[?1049h\x1b[5;10HALT\x1b[?1049h";
+    for (step, g) in fed_both_ways(6, 20, into) {
+        assert!(g.alternate, "by {step}");
+        assert_eq!(text(row(&g, 4)), "", "by {step}");
+        assert_eq!((g.cursor.row, g.cursor.col), (4, 12), "by {step}");
+    }
+    for (step, g) in fed_both_ways(6, 20, &format!("{into}\x1b[1;1H\x1b8x")) {
+        assert_eq!(
+            text(row(&g, 4)),
+            format!("{}x", " ".repeat(12)),
+            "by {step}"
+        );
+        assert_eq!((g.cursor.row, g.cursor.col), (4, 13), "by {step}");
+    }
+    for (step, g) in fed_both_ways(6, 20, &format!("{into}\x1b[?1049l")) {
+        assert!(!g.alternate, "by {step}");
+        assert_eq!(text(row(&g, 0)), "main", "by {step}");
+        assert_eq!((g.cursor.row, g.cursor.col), (2, 4), "by {step}");
+    }
+}
+
+#[test]
+fn the_alternate_screen_restores_its_own_save_from_an_earlier_visit() {
+    // Measured in xterm 390: a DECSC on the alternate screen outlives
+    // leaving it, so a DECRC there after `?1049h` comes in again, with
+    // nothing saved since, goes back to it (CPR 3;4), not home.
+    let bytes = "\x1b[?1049h\x1b[3;4H\x1b7\x1b[?1049l\x1b[5;9H\x1b[?1049h\x1b[6;8H\x1b8x";
+    for (step, g) in fed_both_ways(6, 20, bytes) {
+        assert!(g.alternate, "by {step}");
+        assert_eq!(text(row(&g, 2)), "   x", "by {step}");
+        assert_eq!((g.cursor.row, g.cursor.col), (2, 4), "by {step}");
+    }
+    // An alternate screen that never saved restores home, in xterm as in
+    // `vt100`: the main screen's save is not its own.
+    let bytes = "\x1b[5;5H\x1b7\x1b[4;9H\x1b[?1049h\x1b[6;8H\x1b8x";
+    for (step, g) in fed_both_ways(6, 20, bytes) {
+        assert_eq!(text(row(&g, 0)), "x", "by {step}");
+        assert_eq!((g.cursor.row, g.cursor.col), (0, 1), "by {step}");
+    }
+}
+
+#[test]
+fn a_reset_keeps_the_alternate_screens_save() {
+    // Measured in xterm 390: a full reset (RIS) drops the main screen's
+    // save but not the alternate screen's, so a DECRC on the alternate
+    // screen, entered again with nothing saved since, goes back to its save
+    // (CPR 3;5 after the `x`) with the colours saved there.
+    let bytes = "\x1b[?1049h\x1b[3;4H\x1b[1;31m\x1b7\x1b[m\x1bc\x1b[?1049h\x1b[6;8H\x1b8x";
+    for (step, g) in fed_both_ways(6, 20, bytes) {
+        assert!(g.alternate, "by {step}");
+        assert_eq!(text(row(&g, 2)), "   x", "by {step}");
+        assert_eq!(row(&g, 2)[3].style.fg, Colour::Idx(1), "by {step}");
+        assert_eq!(row(&g, 2)[3].style.attrs, BOLD, "by {step}");
+        assert_eq!((g.cursor.row, g.cursor.col), (2, 4), "by {step}");
+    }
 }
