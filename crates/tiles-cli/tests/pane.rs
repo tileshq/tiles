@@ -521,7 +521,7 @@ fn a_second_click_without_moving_clears_the_focus_on_a_dumbbell_and_a_100_bar() 
                 i32::midpoint(hit.top, hit.bottom),
             );
             let click = [report(0, x, y, 'M'), report(0, x, y, 'm')].concat();
-            let focused = format!("{name} = {value}");
+            let focused = "1 value focused";
             pane.send(&report(35, x, y, 'M'));
             at = pane.wait_from(at, b"\x1b[?2026l");
             for (n, shown) in [(1, true), (2, false)] {
@@ -536,10 +536,9 @@ fn a_second_click_without_moving_clears_the_focus_on_a_dumbbell_and_a_100_bar() 
                     shown,
                     "{form}, click {n} on {value}"
                 );
-                assert_eq!(
-                    has(&says, format!("{name} = ").as_bytes()),
-                    shown,
-                    "{form}, click {n} on {value} focused another"
+                assert!(
+                    !has(&says, format!("{name} = ").as_bytes()),
+                    "{form}, click {n} on {value} named the value"
                 );
                 // The mark is still under the pointer, so its tooltip is
                 // placed again.
@@ -2080,6 +2079,21 @@ fn every_update_leaves_the_cursor_on_the_last_row() {
     let first = pane.first_frame();
     pane.send(&report(35, x, y, 'M'));
     let mut from = pane.wait_from(first, b"\x1b[?2026l");
+    // A click focuses the mark, `d` says what a drill needs (the card has
+    // rows of its own), and `r` clears the focus: each writes the status
+    // line last.
+    for (bytes, kind) in [
+        (
+            [report(0, x, y, 'M'), report(0, x, y, 'm')].concat(),
+            "click",
+        ),
+        (b"d".to_vec(), "drill"),
+        (b"r".to_vec(), "reset"),
+    ] {
+        pane.send(&bytes);
+        pane.wait_trace(&format!("kind={kind} bytes"), 1);
+        from = pane.wait_from(from, b"\x1b[?2026l");
+    }
     scrolled(&mut pane, &mut from, END, 1);
     scrolled(&mut pane, &mut from, UP, 2);
     resize_to(&pane, short);
@@ -2089,10 +2103,9 @@ fn every_update_leaves_the_cursor_on_the_last_row() {
     pane.send(b"q");
     let (status, out, trace) = pane.finish();
     assert!(status.success(), "{status:?}");
-    assert!(
-        !updates(&trace, "hover").is_empty(),
-        "a hover drew: {trace}"
-    );
+    for kind in ["hover", "click", "drill", "reset"] {
+        assert_eq!(updates(&trace, kind).len(), 1, "one {kind} drew: {trace}");
+    }
     let (begin, end) = (&b"\x1b[?2026h"[..], &b"\x1b[?2026l"[..]);
     let mut rows = SHORT;
     let mut seen = 0;
@@ -2116,7 +2129,7 @@ fn every_update_leaves_the_cursor_on_the_last_row() {
         seen += 1;
     }
     assert_eq!(rows, short, "the resize update was read");
-    assert!(seen >= 6, "first, hover, End, Up, resize, Down: {seen}");
+    assert_eq!(seen, 9, "first, hover, click, d, r, End, Up, resize, Down");
 }
 
 // A scroll step costs no pixels where the terminal places a picture again
