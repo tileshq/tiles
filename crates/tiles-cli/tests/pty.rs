@@ -654,6 +654,78 @@ fn a_killed_harness_leaves_the_terminal_as_the_shell_had_it() {
     assert!(missed.is_empty(), "{}", missed.join("\n"));
 }
 
+/// The image ids of the pictures `out` leaves shown at its end, each with
+/// the offset in `out` of the command that last placed it.
+fn left_shown(out: &[u8]) -> Vec<(u32, usize)> {
+    let text = String::from_utf8_lossy(out);
+    let mut shown: Vec<(u32, usize)> = Vec::new();
+    for (at, _) in text.match_indices("\x1b_G") {
+        let rest = &text[at + 3..];
+        let keys = &rest[..rest.find([';', '\x1b']).unwrap_or(rest.len())];
+        let key = |k: &str| {
+            keys.split(',')
+                .find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='))
+        };
+        let Some(id) = key("i").and_then(|i| i.parse::<u32>().ok()) else {
+            continue;
+        };
+        match key("a") {
+            Some("T" | "p") if key("U").is_none() => {
+                shown.retain(|(shown, _)| *shown != id);
+                shown.push((id, at));
+            }
+            Some("d") => shown.retain(|(shown, _)| *shown != id),
+            _ => {}
+        }
+    }
+    shown
+}
+
+/// On the pre-cut route the pictures a card's move replaced wait a tick
+/// (50 ms) to go, so that the new ones show first. A harness that moves
+/// its card and exits within that tick is gone before the tick comes:
+/// `tiles run` still deletes them, and leaves only the pictures of the card
+/// where the harness left it.
+#[test]
+fn a_card_moved_just_before_its_harness_exits_leaves_no_old_picture() {
+    let lab = lab("moved");
+    std::fs::write(
+        lab.bin.join("codex"),
+        format!(
+            "#!/bin/sh\n{ANSWERS_VERSION}\
+             sed 's/\"session\":null/\"session\":\"'\"$TILES_SESSION\"'\"/' \"$TILES_TEST_CARD\" \
+             > \"$TILES_TEST_CARD.new\" && mv \"$TILES_TEST_CARD.new\" \"$TILES_TEST_CARD\"\n\
+             cat \"$TILES_TEST_BLOCK\"\n\
+             sleep 1.5\n\
+             printf '\\033[?2026h\\033[H\\033[2Jmoved\\n\\n'\n\
+             cat \"$TILES_TEST_BLOCK\"\n\
+             printf '\\033[?2026l'\n\
+             exit 0\n"
+        ),
+    )
+    .unwrap();
+    let (out, status) = run_ended(&lab, "warp", &[]);
+    assert_eq!(status.code(), Some(0), "the harness's own status");
+    let moved = out
+        .windows(5)
+        .rposition(|w| w == b"moved")
+        .expect("the harness moved its card");
+    let (placed, _) = placed_and_deleted(&out[..moved]);
+    assert!(!placed.is_empty(), "the card was up before the move");
+    let shown = left_shown(&out);
+    assert!(
+        shown.iter().any(|&(_, at)| at > moved),
+        "the card placed where it moved to"
+    );
+    let old: Vec<u32> = shown
+        .iter()
+        .filter(|&&(_, at)| at < moved)
+        .map(|&(id, _)| id)
+        .collect();
+    assert!(old.is_empty(), "pictures {old:?} from before the move left");
+    done(&lab);
+}
+
 #[test]
 fn narrowing_the_pane_past_a_wide_character_keeps_the_harness_alive() {
     // vt100 0.16.2 panics when a wide character ends at the new last column;
