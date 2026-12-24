@@ -1822,7 +1822,11 @@ impl Scene {
         }
         // A card kept at a resize while the agent's screen is its old one:
         // what the agent writes there tells nothing of where the block ends.
-        let old = ahead.kept.as_ref().is_some_and(|k| k.boxed) && region::region(grid).is_err();
+        let old = ahead.kept.as_ref().is_some_and(|k| k.boxed)
+            && matches!(
+                region::region(grid),
+                Err(region::Refuse::NoFoot | region::Refuse::Loose)
+            );
         if let Some(shown) = self.keep_place(&mut ahead, (grid, old), top, now) {
             ahead.pin = None;
             let next = self.step_due(now).map_or(due, |n| n.min(due));

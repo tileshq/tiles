@@ -5000,6 +5000,32 @@ fn an_early_card_kept_with_the_box_at_the_foot_is_laid_out_at_a_row_past_redraw(
     }
 }
 
+/// A window too small for its region to be told: the agent's screen drawn
+/// for 8 rows is no old one, though no region is read from it. The block
+/// moved on it lays the card out from it, as on any screen with its box at
+/// the foot; kept until the stall, the card would show none of the agent's
+/// rows.
+#[test]
+fn an_early_card_kept_at_a_resize_to_a_small_screen_is_laid_out_from_it() {
+    let small = Layout {
+        rows: 8,
+        ..OPENCODE
+    };
+    let all = typed(small, N);
+    let (mut lab, before, _) = resized_ahead();
+    (lab.rows, lab.cursor.0) = (8, 4);
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &all[34]);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    assert_ne!(s.bands, before.bands);
+    assert_eq!(kept(&lab), (false, false));
+    assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.loose));
+    // Its rows go on showing as it types them.
+    let s = lab.at(t + REDRAW + MS, &all[37]);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    assert!(!kept(&lab).0);
+}
+
 /// When the block of the card shown ahead last grew: the stall rule gives
 /// it up [`MOST`] after that.
 fn grew(lab: &Lab) -> Duration {
