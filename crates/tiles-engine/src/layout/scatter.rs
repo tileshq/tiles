@@ -30,6 +30,15 @@ const QUARTER_GAP: f32 = 6.0;
 /// size.
 const KEY_GAP: f32 = 0.5;
 
+/// Where a named or focused point's label is written, and the box it takes.
+struct Label {
+    x: f32,
+    base: f32,
+    anchor: Anchor,
+    shown: String,
+    rect: Rect,
+}
+
 /// One point: its row, x, y, label and drawn radius.
 struct Point {
     row: usize,
@@ -193,52 +202,39 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         None => Vec::new(),
     };
     // Unnamed points first, a sized plot's largest first so smaller ones
-    // stay on top; the named points over them all.
+    // stay on top; the named points over them all. What the call named
+    // orders them, so a focus moves no point (ADR-078).
     let mut order: Vec<usize> = (0..pts.len()).collect();
     order.sort_by(|&a, &b| {
-        let named = |i: usize| c.is_highlight(&pts[i].label);
+        let named = |i: usize| c.leads(&pts[i].label);
         named(a).cmp(&named(b)).then(if sized {
             pts[b].r.total_cmp(&pts[a].r)
         } else {
             std::cmp::Ordering::Equal
         })
     });
-    let mut label_boxes: Vec<Rect> = Vec::new();
-    let mut mark_boxes: Vec<Rect> = Vec::new();
-    for i in order {
-        let p = &pts[i];
-        let hl = !p.label.is_empty() && c.is_highlight(&p.label);
-        let (e, col) = c.mark_color(hl);
-        let alpha = match (sized, hl) {
-            (true, false) => PART_OPACITY,
-            _ if c.any_highlight() && !hl => 1.0,
-            _ => 0.85,
-        };
-        let tip = c.tip_with(&[p.row], |role| match role {
-            "y" if log => both.with_unit(c.intent.unit).in_figures(),
-            "y" => both.with_unit(c.intent.unit),
-            "size" => size_format,
-            _ => both,
-        });
-        let (cx, cy, r) = (x.map(p.x), ymap(p.y), p.r);
-        let shape = Shape::Circle { cx, cy, r };
-        c.items.push(
-            Item::new(Part::Mark, shape, e, col.with_opacity(alpha))
-                .datum(p.row, tip)
-                .highlighted(hl)
-                .grow(Grow::Fade),
-        );
-        if hl {
-            mark_boxes.push(Rect::from_ltrb(cx - r, cy - r, cx + r, cy + r));
-            let vs = c.value_style();
+    let leads: Vec<bool> = pts
+        .iter()
+        .map(|p| !p.label.is_empty() && c.leads(&p.label))
+        .collect();
+    let vs = c.value_style();
+    // Where each point the call named or a focus highlights writes its
+    // label, and the box it takes. Labels sit right of the point unless that
+    // would leave the plot, or cross a quarter's name where the other side
+    // does not and stays inside the plot. Where neither side holds the whole
+    // label, it is cut to the wider side's room, so it never leaves the plot
+    // for the axis labels or the card's edge.
+    let placed: Vec<Option<Label>> = pts
+        .iter()
+        .zip(&leads)
+        .map(|(p, &lead)| {
+            if !lead && (p.label.is_empty() || !c.is_highlight(&p.label)) {
+                return None;
+            }
+            let (cx, cy, r) = (x.map(p.x), ymap(p.y), p.r);
             // Keep the label inside the plot, clear of the axis labels.
             let ly = cy.clamp(top + vs.size * 0.6, top + h - vs.size * 0.6);
             let base = ly + (MIDDLE * vs.size).round();
-            // Labels sit right of the point unless that would leave the
-            // plot, or cross a quarter's name where the other side does not
-            // and stays inside the plot. Where neither side holds the whole
-            // label, it is cut to the wider side's room, so it never leaves
-            // the plot for the axis labels or the card's edge.
             let after = (cx + r + 5.0, Anchor::Start);
             let before = (cx - r - 5.0, Anchor::End);
             let (room_after, room_before) = (right - after.0, before.0 - left);
@@ -262,24 +258,83 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
                 (before, c.fit_end(&chars, vs, room_before.max(0.0)))
             };
             let w = c.width_of(&shown, vs);
-            label_boxes.push(text_rect(w, lx, base, vs, anchor));
-            let at = c.items.len();
-            c.text(Part::Value, shown, lx, base, vs, anchor, (e, col));
-            c.items[at].grow = Grow::Fade;
-        }
-    }
-    // A quarter's name gives way to a named point, and to its label, that it
-    // would cross.
+            let rect = text_rect(w, lx, base, vs, anchor);
+            Some(Label {
+                x: lx,
+                base,
+                anchor,
+                shown,
+                rect,
+            })
+        })
+        .collect();
+    // A quarter's name gives way to a point the call named, and to its
+    // label, that it would cross, whatever is focused.
+    let named_boxes: Vec<Rect> = pts
+        .iter()
+        .zip(&placed)
+        .zip(&leads)
+        .filter(|(_, lead)| **lead)
+        .flat_map(|((p, label), _)| {
+            let (cx, cy, r) = (x.map(p.x), ymap(p.y), p.r);
+            let mark = Rect::from_ltrb(cx - r, cy - r, cx + r, cy + r);
+            std::iter::once(mark).chain(label.as_ref().map(|l| l.rect))
+        })
+        .collect();
     let crossed: Vec<usize> = names
         .iter()
-        .filter(|(_, n)| {
-            label_boxes
-                .iter()
-                .chain(&mark_boxes)
-                .any(|b| overlaps(b, n))
-        })
+        .filter(|(_, n)| named_boxes.iter().any(|b| overlaps(b, n)))
         .map(|(at, _)| *at)
         .collect();
+    for i in order {
+        let p = &pts[i];
+        let hl = !p.label.is_empty() && c.is_highlight(&p.label);
+        let (e, col) = c.mark_color(hl);
+        let alpha = match (sized, hl) {
+            (true, false) => PART_OPACITY,
+            _ if c.any_highlight() && !hl => 1.0,
+            _ => 0.85,
+        };
+        let tip = c.tip_with(&[p.row], |role| match role {
+            "y" if log => both.with_unit(c.intent.unit).in_figures(),
+            "y" => both.with_unit(c.intent.unit),
+            "size" => size_format,
+            _ => both,
+        });
+        let (cx, cy, r) = (x.map(p.x), ymap(p.y), p.r);
+        let shape = Shape::Circle { cx, cy, r };
+        c.items.push(
+            Item::new(Part::Mark, shape, e, col.with_opacity(alpha))
+                .datum(p.row, tip)
+                .highlighted(hl)
+                .lifted(c.lifts(hl))
+                .grow(Grow::Fade),
+        );
+        let Some(label) = placed[i].as_ref().filter(|_| hl) else {
+            continue;
+        };
+        // A label only a focus writes is left out where it would cross a
+        // quarter's name that stands.
+        if !leads[i]
+            && names
+                .iter()
+                .any(|(at, n)| !crossed.contains(at) && overlaps(&label.rect, n))
+        {
+            continue;
+        }
+        let at = c.items.len();
+        c.text(
+            Part::Value,
+            label.shown.clone(),
+            label.x,
+            label.base,
+            vs,
+            label.anchor,
+            (e, col),
+        );
+        c.items[at].grow = Grow::Fade;
+        c.items[at].lifted = c.lifts(hl);
+    }
     for at in crossed.into_iter().rev() {
         c.items.remove(at);
     }

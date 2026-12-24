@@ -46,9 +46,9 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     let names: Vec<String> = pts.iter().map(|p| p.label.clone()).collect();
     let labels = c.fit_all(&names, ls, LABEL_SHARE);
     let widest = labels.iter().map(|l| c.width_of(l, ls)).fold(0.0, f32::max);
-    // The first named row carries the note, after its value or wherever the
-    // bars leave room.
-    let noted = pts.iter().position(|p| c.is_highlight(&p.label));
+    // The first row the call named carries the note, after its value or
+    // wherever the bars leave room.
+    let noted = pts.iter().position(|p| c.leads(&p.label));
     let note = c.intent.note.clone().filter(|_| noted.is_some());
     let dot = c.t.marks.head_radius;
     let extra = if style == BarStyle::Bar { 0.0 } else { dot };

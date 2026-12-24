@@ -27,10 +27,10 @@ pub(super) fn dumbbell(c: &mut Ctx) -> f32 {
         })
         .collect();
     // The row the title names comes first (the exception the gallery's
-    // dumbbell leads with), then the largest gap.
+    // dumbbell leads with), then the largest gap. A focus moves no row.
     rows.sort_by(|a, b| {
-        c.is_highlight(&b.1)
-            .cmp(&c.is_highlight(&a.1))
+        c.leads(&b.1)
+            .cmp(&c.leads(&a.1))
             .then((b.3 - b.2).abs().total_cmp(&(a.3 - a.2).abs()))
     });
     let names: Vec<String> = rows.iter().map(|r| r.1.clone()).collect();
@@ -62,7 +62,8 @@ pub(super) fn dumbbell(c: &mut Ctx) -> f32 {
     let (lo, hi) = nice(from, max, DUMBBELL_TICKS);
     let tf = c.tick_format(&ticks(lo, hi, DUMBBELL_TICKS), true);
     // Each period is named once, over the dots of the first accented row
-    // that leaves room between them; with no such row, a legend.
+    // that leaves room between them; with no such row, a legend. A focus
+    // neither moves the names nor adds or drops the legend.
     let name_w = |k: usize| c.width_of(&periods[k], ls);
     let widest = shown.iter().map(|l| c.width_of(l, ls)).fold(0.0, f32::max);
     let left = c.left + PAD + widest + c.t.marks.label_padding + dot;
@@ -73,12 +74,13 @@ pub(super) fn dumbbell(c: &mut Ctx) -> f32 {
         r0: left,
         r1: right,
     };
+    let lead_bad = c.intent.lead_tone() == Tone::Bad;
     let named_row = rows.iter().position(|r| {
-        let hl = c.is_highlight(&r.1);
-        // A row whose second dot takes the accent, so each name reads with
-        // its colour: beside a bad finding's exception, the rest; else the
-        // named rows, or any row when none is named.
-        let accented = if bad { !hl } else { hl || !c.any_highlight() };
+        let hl = c.leads(&r.1);
+        // A row whose second dot takes the accent as the call drew it, so each
+        // name reads with its colour: beside a bad finding's exception, the
+        // rest; else the named rows, or any row when none is named.
+        let accented = if lead_bad { !hl } else { hl || !c.any_lead() };
         let (xa, xb) = (x.map(r.2), x.map(r.3));
         let on_card = [(xa, name_w(0)), (xb, name_w(1))]
             .iter()
@@ -195,9 +197,9 @@ pub(super) fn dumbbell(c: &mut Ctx) -> f32 {
                 c.items[at].grow = Grow::Fade;
             }
         }
-        // The note stands in for the named row's second value, beside its
-        // dot on the side away from the first.
-        if hl && note.is_some() && note_at.is_none() {
+        // The note stands in for the second value of the row the call
+        // named, beside its dot on the side away from the first.
+        if c.leads(label) && note.is_some() && note_at.is_none() {
             let (lx, anchor) = if xb <= xa {
                 (xb - DUMBBELL_NOTE_DX, Anchor::End)
             } else {

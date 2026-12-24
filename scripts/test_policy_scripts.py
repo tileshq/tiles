@@ -2995,6 +2995,87 @@ class CiWorkflow(unittest.TestCase):
         budget = set(self.field(jobs["budget"], "needs").strip("[]").split(", "))
         self.assertEqual(budget, gate | {"bench"})
 
+    def test_the_kani_install_and_proofs_fail_the_proofs_job(self):
+        # Kani is required (ADR-026): the required check waits for the proofs
+        # job, and no step of it may fail without failing the job, so a proof
+        # that did not run never passes.
+        doc = yaml_subset(self.workflow("ci.yml"))["jobs"]
+        self.assertIn("formal", doc["checks-passed"]["needs"])
+        steps = doc["formal"]["steps"]
+        for step in steps:
+            self.assertNotIn("continue-on-error", step, step.get("name") or step.get("uses"))
+        names = [step.get("name") for step in steps]
+        install = steps[names.index("Install Kani")]
+        prove = steps[names.index("Prove the kitty payload encoder (Kani)")]
+        self.assertLess(names.index("Install Kani"), names.index("Prove the kitty payload encoder (Kani)"))
+        self.assertNotIn("if", install)
+        self.assertNotIn("if", prove)
+        self.assertEqual(prove["run"], "sh verify/formal/kitty/check.sh")
+
+    def run_kani_install(self, fail: int, cached: bool = False) -> tuple[subprocess.CompletedProcess, list[str]]:
+        """Runs the proofs job's install step as GitHub runs it, with a fake
+        cargo whose first `fail` installs fail; returns the result and the
+        commands it ran."""
+        version = yaml_subset(self.workflow("ci.yml"))["jobs"]["formal"]["env"]["KANI_VERSION"]
+        script = yaml_subset(self.workflow("ci.yml"))["jobs"]["formal"]["steps"]
+        script = next(step for step in script if step.get("name") == "Install Kani")["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home, bin_, tree, log = root / "home", root / "bin", root / "tree", root / "calls.log"
+            for folder in (home, bin_, tree / "scripts"):
+                folder.mkdir(parents=True)
+            if cached:
+                driver = home / ".kani" / f"kani-{version}" / "bin" / "kani-driver"
+                driver.parent.mkdir(parents=True)
+                driver.write_text("")
+                driver.chmod(0o755)
+            (root / "left").write_text(str(fail))
+            (bin_ / "cargo").write_text(
+                "#!/bin/sh\n"
+                f"echo \"cargo $*\" >> '{log}'\n"
+                "if [ \"$1\" = install ]; then\n"
+                f"  left=$(cat '{root}/left')\n"
+                f"  if [ \"$left\" -gt 0 ]; then echo $((left - 1)) > '{root}/left'; exit 101; fi\n"
+                "fi\n"
+                "if [ \"$1 $2\" = 'kani setup' ]; then\n"
+                f"  mkdir -p \"$HOME/.kani/kani-$KANI_VERSION/bin\" && : > \"$HOME/.kani/kani-$KANI_VERSION/bin/kani-driver\"\n"
+                f"  chmod +x \"$HOME/.kani/kani-$KANI_VERSION/bin/kani-driver\"\n"
+                "fi\n"
+            )
+            (bin_ / "sleep").write_text(f"#!/bin/sh\necho \"sleep $*\" >> '{log}'\n")
+            for fake in ("cargo", "sleep"):
+                (bin_ / fake).chmod(0o755)
+            (tree / "scripts/fetch-kani-bundle.sh").write_text(f"echo \"fetch $*\" >> '{log}'\necho \"$1/bundle.tar.gz\"\n")
+            env = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(home), "KANI_VERSION": version, "RUNNER_TEMP": str(root / "runner")}
+            result = subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                cwd=tree, env=env, capture_output=True, text=True, timeout=30,
+            )
+            calls = log.read_text().splitlines() if log.exists() else []
+        return result, [call.replace(str(root), "ROOT") for call in calls]
+
+    def test_the_kani_install_retries_once_and_then_fails_the_job(self):
+        installs = lambda calls: [call for call in calls if call.startswith("cargo install ")]
+        result, calls = self.run_kani_install(fail=0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(installs(calls)), 1)
+        self.assertIn("cargo kani setup --use-local-bundle ROOT/runner/kani/bundle.tar.gz", calls)
+        # A failed first attempt is tried once more, after a pause.
+        result, calls = self.run_kani_install(fail=1)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(installs(calls)), 2)
+        self.assertEqual(len([call for call in calls if call.startswith("sleep ")]), 1)
+        self.assertEqual(calls[-1], "cargo kani setup --use-local-bundle ROOT/runner/kani/bundle.tar.gz")
+        # A second failure fails the step, and so the job; no third attempt.
+        result, calls = self.run_kani_install(fail=2)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(installs(calls)), 2)
+        self.assertFalse([call for call in calls if call.startswith("cargo kani setup")])
+        # A cached install runs nothing.
+        result, calls = self.run_kani_install(fail=2, cached=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, [])
+
     def test_the_gate_reads_every_job_but_the_advisory_ones(self):
         doc = yaml_subset(self.workflow("ci.yml"))["jobs"]
         job = doc["checks-passed"]

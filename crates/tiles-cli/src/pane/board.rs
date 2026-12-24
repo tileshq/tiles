@@ -7,7 +7,7 @@
 use tiles_engine::hit::Hit;
 use tiles_engine::pane::LegendHit;
 use tiles_engine::{Form, Scene};
-use tiles_intent::{Cell, Intent, Tone};
+use tiles_intent::{Cell, Intent, Lead, Tone};
 
 /// The roles whose column a click selects by, in the order tried: a
 /// series first, since a series is what other cards break down by, then
@@ -136,14 +136,24 @@ pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -
 /// The intents a selection draws, from the call's own `base` (ADR-070):
 /// every card keeps all its rows, and each that highlights by the
 /// selected column and holds the value focuses it in the accent; the rest
-/// stay as they are.
+/// stay as they are. A focused card keeps what the call named as its lead,
+/// which orders it and leaves its room, so a focus moves nothing (ADR-078).
 #[must_use]
 pub fn apply(base: &[Intent], selection: Option<&Selection>, forms: &[Form]) -> Vec<Intent> {
     let Some(s) = selection else {
         return base.to_vec();
     };
     base.iter()
-        .map(|intent| highlighted(intent, forms, &s.column, &s.value))
+        .map(|intent| {
+            let mut out = highlighted(intent, forms, &s.column, &s.value);
+            if out != *intent {
+                out.lead = Some(Lead {
+                    highlight: intent.highlight.clone(),
+                    tone: intent.claim.tone,
+                });
+            }
+            out
+        })
         .collect()
 }
 
