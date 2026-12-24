@@ -140,21 +140,16 @@ pub fn tip_top(
     inside: (i64, i64),
     gap: i64,
 ) -> i64 {
-    let shown = (band.0.max(inside.0), band.1.min(inside.1));
-    let near = [ring.0 - gap - height, ring.1 + gap];
-    let places = [(top, band)]
-        .into_iter()
-        .chain(near.map(|t| (t, shown)))
-        .chain([(shown.1 - height, shown)])
-        .chain(near.map(|t| (t, band)));
-    first_whole(height, places).unwrap_or((band.1 - height).max(band.0))
+    first_whole(top, height, ring, (band, inside), gap, true)
+        .unwrap_or((band.1 - height).max(band.0))
 }
 
 /// Where a tooltip goes on its tile, as [`tip_top`] places it, so it
-/// moves with the page: where it is, else above the ring or below it,
-/// inside the card's border spanning `inside` before past it; `None` when
-/// it fits whole at none of them, where [`tip_top`] holds it to the view's
-/// edge.
+/// moves with the page: where it is, else above the ring or below it
+/// inside the card's border spanning `inside`, else at the border's foot
+/// when the band reaches past it, else above or below the ring past the
+/// border; `None` when it fits whole at none of them, where [`tip_top`]
+/// holds it to the view's edge.
 #[must_use]
 pub fn tip_spot(
     top: i64,
@@ -164,20 +159,27 @@ pub fn tip_spot(
     inside: (i64, i64),
     gap: i64,
 ) -> Option<i64> {
-    let shown = (band.0.max(inside.0), band.1.min(inside.1));
-    let near = [ring.0 - gap - height, ring.1 + gap];
-    let places = [(top, band)]
-        .into_iter()
-        .chain(near.map(|t| (t, shown)))
-        .chain(near.map(|t| (t, band)));
-    first_whole(height, places)
+    first_whole(top, height, ring, (band, inside), gap, inside.1 < band.1)
 }
 
-/// The first top in `places` where a tooltip `height` pixels tall shows
-/// whole in the span paired with it.
-fn first_whole(height: i64, places: impl IntoIterator<Item = (i64, (i64, i64))>) -> Option<i64> {
-    places
+/// The first of [`tip_top`]'s places where a tooltip `height` pixels tall
+/// shows whole, the foot of the border's inside in view tried only when
+/// `foot`.
+fn first_whole(
+    top: i64,
+    height: i64,
+    ring: (i64, i64),
+    (band, inside): ((i64, i64), (i64, i64)),
+    gap: i64,
+    foot: bool,
+) -> Option<i64> {
+    let shown = (band.0.max(inside.0), band.1.min(inside.1));
+    let near = [ring.0 - gap - height, ring.1 + gap];
+    [(top, band)]
         .into_iter()
+        .chain(near.map(|t| (t, shown)))
+        .chain(foot.then_some((shown.1 - height, shown)))
+        .chain(near.map(|t| (t, band)))
         .find(|&(t, span)| shows_whole(t, height, span))
         .map(|(t, _)| t)
 }
@@ -426,9 +428,17 @@ mod tests {
         assert_eq!(super::tip_top(100, 198, (140, 590), band, inside, 8), 476);
         // Too tall for the card's inside in view: the band as before.
         assert_eq!(super::tip_top(100, 400, (140, 590), band, inside, 8), 304);
+        // After a scroll, no room by the ring inside the border: the
+        // border's foot, which is in view and so moves with the page.
         assert_eq!(
             super::tip_spot(100, 80, (250, 600), band, inside, 8),
-            Some(608)
+            Some(594)
+        );
+        // The border's foot out of view: nowhere, as a tooltip held to the
+        // view's foot would not move with the page.
+        assert_eq!(
+            super::tip_spot(100, 80, (250, 610), (288, 690), (2, 700), 8),
+            None
         );
     }
 
