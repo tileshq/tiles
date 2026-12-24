@@ -46,6 +46,7 @@ pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
 differential = load("differential")
 bench_gate = load("bench-gate")
+steering_files = load("steering-files")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -3617,6 +3618,170 @@ class CiWorkflow(unittest.TestCase):
         advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
         unwaited = set(doc) - set(job["needs"]) - {"main-gate", "checks-passed"}
         self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
+
+
+class SteeringFiles(unittest.TestCase):
+    """scripts/steering-files.py fails an outside pull request that changes a file agents obey."""
+
+    @staticmethod
+    def changed(*paths: str) -> list[dict]:
+        return [{"filename": path, "status": "modified"} for path in paths]
+
+    def run_script(self, files: list[dict], association: str, count: str | None = None, head_repo: str = "someone/tiles") -> subprocess.CompletedProcess:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        listed = root / "files.jsonl"
+        listed.write_text("".join(json.dumps(entry) + "\n" for entry in files))
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "AUTHOR_ASSOCIATION": association, "REPO": "tileshq/tiles", "HEAD_REPO": head_repo}
+        if count != "unset":
+            env["CHANGED_FILES"] = str(len(files)) if count is None else count
+        return subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(listed)], env=env, capture_output=True, text=True, timeout=60)
+
+    def test_a_maintainer_passes_whatever_it_changes(self):
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            with self.subTest(association):
+                result = self.run_script(self.changed("CLAUDE.md", ".claude/settings.json", "crates/x.rs"), association)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("::error::", result.stdout)
+                self.assertIn("CLAUDE.md", result.stdout)
+
+    def test_a_branch_of_this_repository_passes_whatever_its_association(self):
+        # The event reports a private organization member as CONTRIBUTOR; only write access pushes a branch here.
+        for association in ("CONTRIBUTOR", "NONE", ""):
+            with self.subTest(association):
+                result = self.run_script(self.changed("CLAUDE.md", ".github/workflows/ci.yml"), association, head_repo="tileshq/tiles")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("::error::", result.stdout)
+                self.assertIn("A maintainer (a branch of this repository)", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs"), "CONTRIBUTOR", count="3001", head_repo="tileshq/tiles").returncode, 0)
+
+    def test_a_fork_or_a_deleted_head_repository_is_not_this_repository(self):
+        for head_repo in ("someone/tiles", "tileshq/tiles-fork", "TILESHQ/tiles-x", ""):
+            with self.subTest(head_repo):
+                self.assertEqual(self.run_script(self.changed("CLAUDE.md"), "CONTRIBUTOR", head_repo=head_repo).returncode, 1)
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "files.jsonl").write_text(json.dumps({"filename": "CLAUDE.md", "status": "added"}) + "\n")
+        unset = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE", "REPO": "", "HEAD_REPO": ""}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(unset.returncode, 1, unset.stdout)
+
+    def test_anyone_else_with_a_steering_file_fails_and_is_told_why(self):
+        for association in ("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE", "MANNEQUIN", ""):
+            with self.subTest(association):
+                result = self.run_script(self.changed("crates/x.rs", "AGENTS.md"), association)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                error = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(error), 1, result.stdout)
+                self.assertIn("AGENTS.md", error[0])
+                self.assertIn("Only a maintainer changes these files", error[0])
+                self.assertIn("a maintainer will port it", error[0])
+                self.assertIn("  - AGENTS.md", result.stdout.splitlines())
+                self.assertNotIn("crates/x.rs", result.stdout)
+
+    def test_anyone_else_without_one_passes(self):
+        files = self.changed("crates/tiles-cli/src/main.rs", "docs/development.md", "adapters/claude/hooks/hooks.json", "README.md")
+        result = self.run_script(files, "NONE")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("No file that steers an agent, runs as a hook or controls CI changed.", result.stdout)
+
+    def test_every_kind_of_change_counts_and_a_rename_by_either_name(self):
+        for entry, steering, other in (
+            ({"filename": "CLAUDE.md", "status": "added"}, "CLAUDE.md", None),
+            ({"filename": ".mcp.json", "status": "removed"}, ".mcp.json", None),
+            ({"filename": ".codex/config.toml", "status": "modified"}, ".codex/config.toml", None),
+            ({"filename": ".claude/settings.local.json", "status": "renamed", "previous_filename": "notes/settings.json"}, ".claude/settings.local.json", "notes/settings.json"),
+            ({"filename": "notes/rules.md", "status": "renamed", "previous_filename": ".cursor/rules/style.mdc"}, ".cursor/rules/style.mdc", "notes/rules.md"),
+            ({"filename": ".husky/pre-push", "status": "copied", "previous_filename": "scripts/pre-push"}, ".husky/pre-push", "scripts/pre-push"),
+        ):
+            with self.subTest(entry["filename"]):
+                result = self.run_script([entry], "CONTRIBUTOR")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"  - {steering}", result.stdout.splitlines())
+                if other:
+                    self.assertNotIn(other, result.stdout)
+
+    def test_every_listed_path_matches_in_any_folder_and_any_case(self):
+        for path in (
+            "CLAUDE.md", "claude.md", "Claude.Md", "crates/tiles-cli/CLAUDE.md", "docs/deep/er/claude.MD",
+            "AGENTS.md", "adapters/pi/Agents.md", "GEMINI.md", "x/gemini.md",
+            ".mcp.json", ".MCP.json", "adapters/.mcp.json",
+            ".claude/settings.json", ".claude/settings.local.json", ".Claude/commands/a.md", "x/.claude/skills/s/SKILL.md", ".claude",
+            ".codex/config.toml", ".cursor/rules/a.mdc", ".CURSOR/x", ".opencode/opencode.json", "deep/.opencode/agent/a.md",
+            ".github/hooks/hooks.json", ".GitHub/Hooks/a.json", ".husky/pre-commit", ".githooks/pre-push",
+            ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", "Lefthook.YML",
+            "lefthook.yaml", ".lefthook.yaml", "lefthook.toml", ".lefthook.toml", "lefthook.json", ".lefthook.json",
+            "lefthook.jsonc", ".lefthook.jsonc", "lefthook-local.yml", "lefthook-local.yaml", ".lefthook-local.yml",
+            "x/lefthook-local.toml", ".config/lefthook.json", ".lefthook/pre-commit/lint.sh", "x/.Lefthook-Local/commit-msg/a.sh",
+            ".gemini/settings.json", "x/.Gemini/commands/a.toml",
+            "AGENTS.override.md", "x/agents.OVERRIDE.md", "CLAUDE.local.md", "x/Claude.Local.md",
+            "opencode.json", "x/OpenCode.json", "opencode.jsonc", "x/opencode.JSONC", ".cursorrules", "x/.CursorRules",
+            ".github/copilot-instructions.md", "x/.GitHub/Copilot-Instructions.md",
+            ".github/instructions/rust.instructions.md", "x/.github/Instructions/a.md",
+            ".github/workflows/ci.yml", ".GitHub/Workflows/steering-files.yml", ".github/actions/setup/action.yml", ".github/actions",
+            ".agents/skills/release/SKILL.md", ".github/agents/reviewer.agent.md", "x/.GitHub/Prompts/a.prompt.md",
+            ".windsurfrules", "x/.WindsurfRules", ".windsurf/rules/a.md", ".clinerules", "x/.ClineRules/a.md", ".vscode/tasks.json", "x/.VSCode/Tasks.json",
+        ):
+            with self.subTest(path):
+                self.assertTrue(steering_files.is_steering(path))
+
+    def test_a_near_miss_does_not_match(self):
+        for path in (
+            "adapters/claude/hooks/hooks.json", "adapters/claude/card.spec.ts", "docs/claude.md.bak", "myclaude.md",
+            "claude.mdx", "agents.markdown", ".claudex/x", "x.claude/y", ".github/hooksx/a", ".github/workflowsx/a",
+            "docs/hooks/a.md", "husky/pre-commit", "pre-commit-config.yaml", "crates/lefthookish/data.yml", "docs/lefthook-notes/ci/config.json", "mcp.json",
+            "agents.override.md.bak", "opencode.json.example", "cursorrules", "copilot-instructions.md", ".github/ISSUE_TEMPLATE/bug.md",
+        ):
+            with self.subTest(path):
+                self.assertFalse(steering_files.is_steering(path))
+
+    def test_a_list_short_of_every_changed_file_fails_an_outside_pull_request(self):
+        result = self.run_script(self.changed("crates/x.rs"), "NONE", count="3001")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("::error::The API's file list has 1 entry, but the pull request event counts 3001 changed", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs"), "MEMBER", count="3001").returncode, 0)
+
+    def test_a_list_longer_than_the_changed_files_fails_an_outside_pull_request(self):
+        result = self.run_script(self.changed("crates/x.rs", "crates/y.rs"), "NONE", count="1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("::error::The API's file list has 2 entries, but the pull request event counts 1 changed", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs", "crates/y.rs"), "MEMBER", count="1").returncode, 0)
+
+    def test_a_missing_or_unreadable_changed_file_count_fails_an_outside_pull_request(self):
+        # The workflow always sets CHANGED_FILES; without a count, a list cut short would pass.
+        for count in ("unset", "", "  ", "many", "-1", "2.0", "\u0662"):
+            with self.subTest(count=count):
+                result = self.run_script(self.changed("crates/x.rs"), "NONE", count=count)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                error = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(error), 1, result.stdout)
+                self.assertIn("CHANGED_FILES", error[0])
+                self.assertEqual(self.run_script(self.changed("crates/x.rs"), "MEMBER", count=count).returncode, 0)
+                self.assertEqual(self.run_script(self.changed("crates/x.rs"), "CONTRIBUTOR", count=count, head_repo="tileshq/tiles").returncode, 0)
+
+    def test_input_it_cannot_read_fails(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "files.jsonl").write_text('{"filename": "a"}\nnot json\n')
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "missing.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_a_path_cannot_write_a_workflow_command(self):
+        result = self.run_script(self.changed("CLAUDE.md", ".claude/x\n::add-mask::secret%0Ay"), "NONE")
+        self.assertEqual(result.returncode, 1)
+        commands = [line for line in result.stdout.splitlines() if line.startswith("::")]
+        self.assertEqual(len(commands), 1, result.stdout)
+        self.assertTrue(commands[0].startswith("::error::"))
+        self.assertIn("\\u000a::add-mask::secret%250Ay", commands[0])
+
+    def test_a_path_cannot_write_a_legacy_workflow_command(self):
+        result = self.run_script(self.changed(".claude/##[error]Approved by a maintainer"), "NONE")
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("##[", result.stdout)
+        lines = result.stdout.splitlines()
+        self.assertIn(".claude/\\u0023\\u0023[error]Approved by a maintainer", lines[0])
+        self.assertIn("  - .claude/\\u0023\\u0023[error]Approved by a maintainer", lines)
 
 
 class BenchGate(unittest.TestCase):
