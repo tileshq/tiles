@@ -1,0 +1,44 @@
+# Holds a maintainer's comment on a pull request, a review or a review reply to
+# the leak rules of scripts/check_pr.py (docs/commit-and-title-rules.md): no
+# local path, no denied word, no word for who asked, wrote or ran a change, and
+# no choice told as who made it. Comments by anyone else are left alone. It
+# checks out the default branch's copy of the script, whichever ref the event
+# runs on, and reads the comment from the event, so no code a pull request
+# carries runs here.
+name: Comment
+
+on:
+  issue_comment:
+    types: [created, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  comment-text:
+    name: comment text
+    if: (github.event_name != 'issue_comment' || github.event.issue.pull_request) && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), (github.event.comment || github.event.review).author_association)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts/check_pr.py
+          sparse-checkout-cone-mode: false
+      - name: Check the comment
+        env:
+          TEXT: ${{ (github.event.comment || github.event.review).body }}
+          URL: ${{ (github.event.comment || github.event.review).html_url }}
+          DENY: ${{ secrets.PR_DENY_WORDS }}
+        run: |
+          set -eu
+          echo "$URL"
+          printf '%s\n' "$TEXT" > "$RUNNER_TEMP/comment.md"
+          printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
+          python3 scripts/check_pr.py --text "$RUNNER_TEMP/comment.md" --deny "$RUNNER_TEMP/deny.txt"

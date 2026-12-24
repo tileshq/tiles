@@ -710,8 +710,9 @@ jobs:
       - name: The tree
         run: '"$GITLEAKS" dir --no-banner --redact --exit-code 1 .'
 
-  # A title and description a stranger can read (docs/commit-and-title-rules.md).
-  # It asks for the pull request as it stands now, so a re-run reads an edit.
+  # A title, description, commit messages, file names and documents a stranger
+  # can read (docs/commit-and-title-rules.md). It asks for the pull request as it
+  # stands now, so a re-run reads an edit.
   # The private word list is a secret, which a fork's run does not receive.
   pull-request-text:
     name: title and description
@@ -738,6 +739,49 @@ jobs:
           jq -r '.body // ""' "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/body.md"
           printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
           python3 scripts/check_pr.py --title "$(jq -r .title "$RUNNER_TEMP/pr.json")" --body "$RUNNER_TEMP/body.md" --deny "$RUNNER_TEMP/deny.txt"
+      # Each commit's message too, with the leak rules alone: a branch's commits
+      # show on the pull request, though only its title reaches main.
+      - name: Check each commit message
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/commits" --jq '.[] | .sha + " " + (.commit.message | @base64)' > "$RUNNER_TEMP/commits.txt"
+          status=0
+          while read -r sha message; do
+            printf '%s' "$message" | base64 -d > "$RUNNER_TEMP/message.txt"
+            echo "commit $sha"
+            python3 scripts/check_pr.py --text "$RUNNER_TEMP/message.txt" --deny "$RUNNER_TEMP/deny.txt" || status=1
+          done < "$RUNNER_TEMP/commits.txt"
+          exit "$status"
+      # The name of each file it adds or renames, and the text of each document it
+      # adds, with the same leak rules: both reach main as they are written. A
+      # renamed document keeps its text, and a picture has none to read.
+      - name: Check added file names and documents
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          DENY: ${{ secrets.PR_DENY_WORDS }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[] | select(.status == "added" or .status == "renamed" or .status == "copied") | [.status, .sha, .filename] | @tsv' > "$RUNNER_TEMP/files.tsv"
+          status=0
+          while IFS=$'\t' read -r change sha name; do
+            echo "$change $name"
+            python3 scripts/check_pr.py --name "$name" --deny "$RUNNER_TEMP/deny.txt" || status=1
+            kind="$(python3 scripts/check_pr.py --kind "$name")"
+            if [ "$change" != renamed ] && [ "$kind" = document ]; then
+              gh api "repos/$GITHUB_REPOSITORY/git/blobs/$sha" --jq .content | base64 -d > "$RUNNER_TEMP/document.txt"
+              if grep -Iq . "$RUNNER_TEMP/document.txt"; then
+                python3 scripts/check_pr.py --doc "$RUNNER_TEMP/document.txt" --deny "$RUNNER_TEMP/deny.txt" || status=1
+              fi
+            fi
+          done < "$RUNNER_TEMP/files.tsv"
+          exit "$status"
 
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.
