@@ -5195,12 +5195,15 @@ fn recorded_opencode_sessions_never_show_a_token_or_lose_a_letter() {
 }
 
 /// Takes `term` to `rows` by `cols` as Ghostty does with a screen that
-/// loses rows: its blank rows at the foot go first, then the rows at the
-/// top, so the cursor and the rows under it stay. A placeholder cell is
-/// text, so a card moves up with the rows around it.
+/// loses rows: its blank rows at the foot under the cursor's row go first
+/// (the cursor's row stays even when blank: Ghostty's trim of blank rows
+/// stops at the cursor's tracked pin, and kitty keeps a blank cursor row
+/// at column 0 as content), then the rows at the top, so the cursor and
+/// the rows under it stay. A placeholder cell is text, so a card moves up
+/// with the rows around it.
 fn resize_as_ghostty(term: &mut vt100::Parser, rows: u16, cols: u16) {
     let (old, _) = term.screen().size();
-    let blank = (0..old)
+    let blank = (term.screen().cursor_position().0 + 1..old)
         .rev()
         .take_while(|&y| {
             (0..term.screen().size().1)
@@ -5667,7 +5670,15 @@ fn a_split_below_an_inline_harness_keeps_one_card_on_its_block() {
     // picture, and after the owed paint at the harness's next write.
     let (rows, cols, split) = (20u16, 40u16, 14u16);
     let mut faults = Vec::new();
-    for (pos, shell_lines, after_lines) in [("mid", 6, 6), ("last", 30, 3), ("last", 30, 6)] {
+    // The last two end on a line of their own, the cursor on a blank row:
+    // the terminal keeps that row, so it is not one of the blank rows lost.
+    for (pos, shell_lines, after_lines, tail) in [
+        ("mid", 6, 6, "> "),
+        ("last", 30, 3, "> "),
+        ("last", 30, 6, "> "),
+        ("mid", 6, 6, ""),
+        ("last", 30, 6, ""),
+    ] {
         let shell = (1..=shell_lines).fold(String::new(), |mut s, n| {
             let _ = write!(s, "{n}\r\n");
             s
@@ -5676,10 +5687,16 @@ fn a_split_below_an_inline_harness_keeps_one_card_on_its_block() {
             let _ = write!(s, "after {n}\r\n");
             s
         });
-        let harness = [b"reply\r\n".as_slice(), BLOCK, after.as_bytes(), b"> "].concat();
+        let harness = [
+            b"reply\r\n".as_slice(),
+            BLOCK,
+            after.as_bytes(),
+            tail.as_bytes(),
+        ]
+        .concat();
         for late in [false, true] {
             let case = format!(
-                "{pos}, {after_lines} lines after, picture {}",
+                "{pos}, {after_lines} lines after, tail {tail:?}, picture {}",
                 if late { "after the split" } else { "ready" }
             );
             let mut term = vt100::Parser::new(rows, cols, 0);
