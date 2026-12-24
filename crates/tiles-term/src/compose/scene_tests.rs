@@ -1903,6 +1903,44 @@ fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
     }
 }
 
+/// A resize while a block is held on the main screen, the box following a
+/// conversation shorter than the view, as Claude Code's: the block took
+/// blank rows at the foot and moved nothing up, so the held conversation and
+/// the box under it stay where they stood, at the new size as at the old,
+/// with the agent's screen drawn for it.
+#[test]
+fn a_resize_in_a_hold_on_the_main_screen_keeps_a_short_conversation_where_it_stood() {
+    for (said, head, status) in [(4, 0, false), (20, 3, true), (24, 0, true)] {
+        for (k, to) in [(1, 41), (3, 41), (6, 41), (3, 36), (3, 50)] {
+            let l = Layout {
+                said,
+                head,
+                status,
+                pinned: false,
+                ..FULL
+            };
+            let at = format!("said {said}, head {head}, row {k}, 40 to {to}");
+            let mut lab = Lab::new(40, 60);
+            let (_, stood) = half(&mut lab, l, 5 + 3 * k);
+            assert!(stood.held, "{at}: {stood:#?}");
+            lab.scene.resized();
+            assert_eq!(lab.scene.notes(), ["hold: resized"], "{at}");
+            lab.rows = to;
+            let all = typed(Layout { rows: to, ..l }, N);
+            // The agent's first screen for the new size is short too.
+            assert_eq!(all[4 + 3 * k].last().map(String::as_str), Some(""), "{at}");
+            for s in &all[4 + 3 * k..all.len() - 1] {
+                let s = lab.step(s);
+                assert!(s.held, "{at}: {s:#?}");
+                for (y, (a, b)) in s.text.iter().zip(&stood.text).enumerate() {
+                    let same = a == b || turns(a) && turns(b);
+                    assert!(same, "{at}, row {y}: {a:?} stood {b:?}\n{s:#?}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_view_scrolled_up_is_the_agents_own_and_the_hold_goes_on_after() {
     let mut lab = Lab::new(40, 60);
