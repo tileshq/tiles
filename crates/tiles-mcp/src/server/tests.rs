@@ -2051,7 +2051,8 @@ fn a_server_that_is_told_nothing_describes_its_chart_tool_as_main_does() {
 }
 
 /// A card under `row` or `rows` that is no object, such as data rows sent
-/// as the call's `rows` or a card sent as a list, is refused in plain words
+/// as the call's `rows` or a card sent as a list, or a lone `intent` key
+/// holding no object in a card's place, is refused in plain words
 /// on every route: no internal type name, none of the call's values, and a
 /// list is never read by position as a card's keys (ADR-195).
 #[test]
@@ -2100,6 +2101,25 @@ fn a_card_that_is_no_object_is_refused_in_plain_words_on_every_route() {
         (with("row", json!([412])), "row[0]", "a number"),
         (with("row", json!([true])), "row[0]", "true or false"),
         (with("row", json!([null])), "row[0]", "null"),
+        // One `intent` key holding no object: the card ADR-045 would lift.
+        (json!({ "intent": [good] }), "intent", "a list"),
+        (json!({ "intent": "W1" }), "intent", "text"),
+        (json!({ "intent": null }), "intent", "null"),
+        (
+            with("row", json!([{ "intent": "W1" }])),
+            "row[0].intent",
+            "text",
+        ),
+        (
+            with("row", json!([{ "intent": [good] }])),
+            "row[0].intent",
+            "a list",
+        ),
+        (
+            with("rows", json!([[{ "intent": 90 }]])),
+            "rows[0][0].intent",
+            "a number",
+        ),
     ];
     for route in [
         (Draw::Block, false),
@@ -2134,4 +2154,34 @@ fn a_card_that_is_no_object_is_refused_in_plain_words_on_every_route() {
             }
         });
     }
+}
+
+/// An `intent` key holding no object beside `row`, `rows` or `dashboard`
+/// is not a lone `intent` key as sent, so it stays a key Tiles does not take
+/// (ADR-045), never refused as a card that is no object (ADR-195).
+#[test]
+fn an_intent_key_beside_row_rows_or_dashboard_is_a_key_tiles_does_not_take() {
+    let good: Value = serde_json::from_str(INTENT).unwrap();
+    let cases = [
+        json!({ "intent": "W1", "row": [good] }),
+        json!({ "intent": "W1", "row": null }),
+        json!({ "intent": [good], "rows": [[good]] }),
+        json!({ "intent": null, "dashboard": { "title": "Orders" } }),
+    ];
+    with_draw(false, &no_omni, false, (Draw::Text, false), |s| {
+        for args in &cases {
+            let r = call(s, args.clone());
+            assert_eq!(r["result"]["isError"], true, "{args}");
+            let text = text_of(&r);
+            assert!(
+                text.starts_with("Tiles' chart refused: arguments: not a valid chart: "),
+                "{text}"
+            );
+            assert!(
+                text.contains("Tiles left out the keys it does not take: intent"),
+                "{text}"
+            );
+            assert!(!text.contains("a card is an object"), "{text}");
+        }
+    });
 }
