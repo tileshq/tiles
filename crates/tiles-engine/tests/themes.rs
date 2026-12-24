@@ -425,7 +425,7 @@ fn a_series_under_four_and_a_half_to_one_fails_unless_listed() {
         "plain/tokens.json",
         "light",
     );
-    assert!(label_failures(&light, under).is_empty());
+    assert_eq!(label_failures(&light, under), Vec::<String>::new());
     light.categorical[1] = Rgba::parse("#3a7fb8").unwrap();
     light.categorical[2] = Rgba::parse("#2a5a73").unwrap();
     let (blue, slate) = (
@@ -449,7 +449,7 @@ const PICKED_THEMES: [(&str, &str); 3] = [
     ("tokens.json", "light"),
     ("tokens.json", "dark"),
 ];
-/// ADR-163: the CIELCh hues the owner's bans leave those series, about 212
+/// ADR-163: the `CIELCh` hues the owner's bans leave those series, about 212
 /// to 312 degrees, blue to violet: no red, orange or magenta (ADR-047), and
 /// no yellow, lime, green or mint. The floor sits at 210 so that the
 /// fallback palette's pale ice series 4 still passes.
@@ -534,7 +534,7 @@ fn a_mint_series_or_a_line_near_its_columns_leaves_the_picked_limits() {
         picked_failures(&pale_line, true),
         [format!("light: cat_3 is {r:.2}:1 over cat_1")]
     );
-    assert!(picked_failures(&pale_line, false).is_empty());
+    assert_eq!(picked_failures(&pale_line, false), Vec::<String>::new());
 }
 
 /// ADR-047: a series never draws in its theme's text or axis colour, so a
