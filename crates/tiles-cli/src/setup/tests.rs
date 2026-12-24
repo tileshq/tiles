@@ -9,7 +9,7 @@ use tiles_term::style::{Mark, Style};
 
 use super::{
     Args, CLAUDE_FIX, Change, Inputs, Plan, Registered, Report, Row, add_cards, apply,
-    claude_configured_in, harness_row, hints, parse, plan, report, run,
+    claude_configured_in, harness_row, hints, parse, plan, report, run, run_auto,
 };
 use crate::copies::{Copies, Other, Place};
 use crate::harness::Harness;
@@ -2700,6 +2700,66 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
             .unwrap()
             .contains(&crate::shell::path_block(&places.path_sh, false))
     );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn after_shell_off_auto_says_a_kept_path_puts_tiles_on_path_and_gives_no_hint() {
+    let dirs = dirs("shell-off-kept-path");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let env = |k: &str| match k {
+        "SHELL" => Some("/bin/bash".into()),
+        "PATH" => Some("/usr/bin:/bin".into()),
+        _ => None,
+    };
+    let found = crate::shell::Found {
+        harnesses: vec![Harness::Pi],
+        ..crate::shell::Found::default()
+    };
+    let plan = || {
+        crate::shell::plan(&places, &env, &bin.join("tiles"), &found).map(crate::shell::Plan::off)
+    };
+    // What tiles shell off leaves of a first setup: path.sh and the lines
+    // that read it.
+    crate::shell::apply(&plan().unwrap().edits).unwrap();
+    let kept = plan().unwrap();
+    assert!(kept.edits.is_empty(), "{kept:?}");
+    assert_eq!(kept.path.as_deref(), Some(bin.as_path()));
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(
+        vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+        warp(),
+        &copies,
+        &[],
+    );
+    r.shell = Some(kept);
+    r.shell_off = true;
+    let mut out = Vec::new();
+    let ok = run_auto(
+        &r,
+        Style::default(),
+        &mut out,
+        &|_, _| (None, Ok(None)),
+        false,
+    )
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(ok, "{text}");
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (added {} to PATH; open a new terminal tab)\n",
+            bin.display()
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("not on PATH"), "{text}");
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
 

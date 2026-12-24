@@ -1939,7 +1939,7 @@ pub fn run_auto(
     // With the shell off, the edits only put `tiles` on `PATH`.
     let added = added.or_else(|| {
         shell
-            .filter(|s| off && failed.is_none() && !s.edits.is_empty())
+            .filter(|_| off && failed.is_none())
             .and_then(|s| s.path.as_deref())
     });
     let mut done = Done {
