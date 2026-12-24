@@ -1,0 +1,94 @@
+K7g PR 218 head: inline harness killed with its card up in Ghostty (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM
+Grok weekly % before K7g: not readable on this VM
+Grok weekly % after K7g: not readable on this VM
+
+Heads (git ls-remote before build, 2026-12-24T03:17:36Z):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1 (matches spec)
+merge-base: 660c86197cdc0163b073abb940f8033ae0c465f4
+Built head 5bd7a145 --release --locked, wall 37.9 s, exit 0, sha256 ce09e7f53c2d06ae6562c2e416f6a28b68d10c7518527d060de53093a7e325ac, --version tiles 0.0.0
+Built main 660c8619 --release --locked, wall 36.1 s, exit 0, sha256 e8d6eb0263f809fc21f79cb0f5c45291922f33f2d02296d9eca97b472ed0d0ec, --version tiles 0.0.0
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Rig: killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+     modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+     bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+Ghostty 1.4.0 Homebrew Cask. Sparkle: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+Doctor: ghostty, kitty-placeholders, cell 8x17, scale 1 (head and main). Gatekeeper did not appear.
+
+K7g pre-job: prompts_now empty; still K7g-start; Dock Tile Extension Added banner not clicked
+Window: asked 120x39; size.txt:
+99
+35
+live trace 39 rows by 120 columns; rect 0,30 964x699; given 964x699
+env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b35/ws/K7g-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K7g-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K7g-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K7g-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+ps: Ghostty 13915; tty 13927 login, 13928 bash; stand-in before kill 13981 13976 ttys001 Python
+Clicks: 200 200 to focus; mid 482 380 after Ctrl+C
+Wheel: 482 380 count 8 lines 5 usleep 30000 (twice)
+
+card: Tiles drew "Germany leads revenue by region" as a bar card (id 3b3374, 58x21 cells).
+
+status-3.txt:
+137
+
+main.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+alt.txt:
+kitty key flags (alternate screen): 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+trace tail -n 8:
+tiles session 18c28a9210d8ac18 on the kitty-placeholders route, 39 rows by 120 columns
+     91.5 3b3374 drawn in its block at row 2
+     91.5 3b3374 sent settled, 24149 bytes
+     93.1 3b3374 whole: rows 1 to 21 from screen row 2
+   8094.2 the harness ended on signal 9
+
+ended on signal:
+   8094.2 the harness ended on signal 9
+
+K7g step 1: PASS still K7-ghostty-1-card; inline stand-in line and whole card
+K7g step 2: PASS still K7-ghostty-2-killed; stand-in lines and whole card stayed; prompt below after the block; earlier screen did not come back
+K7g step 3: PASS still K7-ghostty-3-modes; status 137; main flags 0; alt flags 0
+K7g step 4: PASS still K7-ghostty-4-scrolled; sleep ended (seq 80 ran); click typed nothing; seq 80 scrolled the card away with no picture over the numbers; no [99;5u
+K7g step 5: PASS still K7-ghostty-5-scrollback; card still beside its text in scrollback
+trace ended on signal 9
+
+guard: nothing dropped
+VERDICT: PASS
+job wall: K7g start 2026-12-24T03:22:47Z; K7g end logged in job log
