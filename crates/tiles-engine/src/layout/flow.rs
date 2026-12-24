@@ -811,6 +811,32 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             .iter()
             .any(|(_, b)| b.crosses(&r.with_outset((1.0, 1.0))))
     };
+    // A focused ribbon is painted under the labels it meets, which keep
+    // their places; one of these reads in whichever of the card colour and
+    // ink reads more against both that ribbon and, unless the ribbon holds
+    // it whole, the card beside it.
+    let focused: Vec<&Band> = named_links
+        .iter()
+        .chain(&grey_links)
+        .filter(|(i, _)| c.lifts(named_flow[*i]))
+        .map(|(_, b)| b)
+        .collect();
+    let (lit, card_col, ink_col) = (c.named().1, c.pal.card, c.pal.ink);
+    let on_focus = |r: &Rect, under: Rgba, color: (Emphasis, Rgba)| {
+        if !focused.iter().any(|b| b.crosses(r)) {
+            return color;
+        }
+        let held = focused.iter().any(|b| b.holds(r));
+        let reads = |text: Rgba| {
+            let on = text.contrast(lit);
+            if held { on } else { on.min(text.contrast(under)) }
+        };
+        if reads(card_col) >= reads(ink_col) {
+            (Emphasis::Card, card_col)
+        } else {
+            (Emphasis::Ink, ink_col)
+        }
+    };
     let mut boxes: Vec<Rect> = Vec::new();
     for (s, st) in stages.iter().enumerate() {
         let (x, anchor) = if on_right[s] {
@@ -896,6 +922,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                     continue;
                 }
                 boxes.push(r);
+                let color = on_focus(&r, c.pal.card, color);
                 let at = c.items.len();
                 c.text(part, text, x, y, style, anchor, color);
                 c.items[at].grow = Grow::Fade;
@@ -932,6 +959,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         });
         if let Some((x, base, r)) = spot {
             boxes.push(r);
+            let ink = on_focus(&r, col, ink);
             let at = c.items.len();
             c.text(Part::Value, text, x, base, vs, Anchor::Middle, ink);
             c.items[at].grow = Grow::Fade;

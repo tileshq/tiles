@@ -16766,6 +16766,22 @@ fn m25_a_flow_refuses_rows_it_cannot_draw_in_two_to_four_stages() {
 /// edge eases from (x0, y0) to (x1, y1) along a cubic with both handles
 /// at the middle x, and it is `h` thick all the way.
 #[allow(clippy::many_single_char_names)] // A curve's own terms: x, y, t and u.
+/// Whether `r` lies wholly within the ribbon, checked along its columns.
+fn ribbon_holds(ribbon: &Ribbon<'_>, r: &skia_safe::Rect) -> bool {
+    let ((x0, y0), (x1, y1), h, _) = *ribbon;
+    let xm = f32::midpoint(x0, x1);
+    r.left >= x0
+        && r.right <= x1
+        && (0..=400).all(|i| {
+            #[allow(clippy::cast_precision_loss)] // A step count.
+            let t = i as f32 / 400.0;
+            let u = 1.0 - t;
+            let x = u * u * u * x0 + 3.0 * u * u * t * xm + 3.0 * u * t * t * xm + t * t * t * x1;
+            let y = (u * u * u + 3.0 * u * u * t) * y0 + (3.0 * u * t * t + t * t * t) * y1;
+            x < r.left || x > r.right || (y <= r.top && r.bottom <= y + h)
+        })
+}
+
 fn ribbon_crosses(ribbon: &Ribbon<'_>, r: &skia_safe::Rect) -> bool {
     let ((x0, y0), (x1, y1), h, _) = *ribbon;
     let xm = f32::midpoint(x0, x1);
@@ -17133,7 +17149,11 @@ fn m25_a_focused_flow_is_painted_under_every_label_it_meets() {
     // (ADR-078, ADR-169 Focus). The node labels were placed clear of the
     // call's named flow only, so "CI runs" and "Passed first try" sit on
     // the focused ribbon; each must stay painted over it, in the same place
-    // as without the focus, and no hover target may move.
+    // as without the focus, and no hover target may move. Each must also
+    // still read there, in every theme: at least WCAG's 3:1 (SC 1.4.3, the
+    // least for any text) against the ribbon, and against the card too
+    // where it runs off the ribbon, not the muted ink's 1.3:1 on the accent.
+    const READS: f32 = 3.0;
     let e = engine();
     let v = fixture("flow");
     let call = tiles_intent::parse(&v.to_string()).unwrap();
@@ -17145,11 +17165,17 @@ fn m25_a_focused_flow_is_painted_under_every_label_it_meets() {
             .map(|i| (i.part, i.shape.clone()))
             .collect()
     };
-    for width in [tiles_engine::MIN_WIDTH, 360.0, 448.0, 640.0] {
+    let widths = [tiles_engine::MIN_WIDTH, 360.0, 448.0, 640.0];
+    for (&theme, width) in Theme::all()
+        .iter()
+        .flat_map(|t| widths.iter().map(move |&w| (t, w)))
+    {
         let opts = Options {
             width,
+            theme,
             ..Options::default()
         };
+        let card = e.tokens().palette(theme).card;
         let before = e.scene(&call, &opts).unwrap();
         let after = e.scene(&focus, &opts).unwrap();
         let (_, ribbons) = flow_parts(&after);
@@ -17180,6 +17206,22 @@ fn m25_a_focused_flow_is_painted_under_every_label_it_meets() {
                     "M25: {:?} is painted over the focused flow at {width} px",
                     i.text()
                 );
+                let on = i.color.contrast(r.3.color);
+                assert!(
+                    on >= READS,
+                    "M25: {:?} reads {on:.2}:1 on the focused flow at {width} px in {theme:?}",
+                    i.text()
+                );
+                let beside_card =
+                    !matches!(i.shape, Shape::Text { anchor: Anchor::Middle, .. });
+                if beside_card && !ribbon_holds(r, &b) {
+                    let off = i.color.contrast(card);
+                    assert!(
+                        off >= READS,
+                        "M25: {:?} reads {off:.2}:1 on the card beside the focused flow at {width} px in {theme:?}",
+                        i.text()
+                    );
+                }
             }
         }
         assert!(met > 0, "M25: a label meets the focused flow at {width} px");
