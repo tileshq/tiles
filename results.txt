@@ -1,0 +1,91 @@
+S1b PR 219 head: split and close with nothing typed (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM (logged before S1b at 2026-12-24T02:37:27Z; spec stated 58.0%)
+
+Heads (git ls-remote before build, 2026-12-24T02:29:06Z):
+  main 2578a856b900dc0b847c65bd231ac39bd6312516
+  PR 190 37ce0cf0748b7cba81930bb0c8387a954510181d
+  PR 219 b19b67394c8dd607e309ff3996f2a257cb70656f (unchanged)
+Built sha b19b67394c8dd607e309ff3996f2a257cb70656f --release --locked, wall 176.8 s, exit 0
+head --version: tiles 0.0.0
+head sha256 45658587dbc71a0f757c20bc37849b9a11603cac83bcbb6fd164780a311f76c1
+main contrast sha cb731b7dd627e165abb720d408e5360719baa208 --release --locked, wall 116.0 s, exit 0
+main --version: tiles 0.0.0
+main sha256 cf5df9934dc824c406a5fcc05b5b252610ca3bc404ea773170e1a48054616caf
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b33/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+
+Rig sha256:
+  f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2  standin.py
+  dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8  bar.json
+
+Ghostty 1.4.0, Homebrew Cask ghostty 1.4.0
+Sparkle: SUEnableAutomaticChecks 0; SUAutomaticallyDownloadUpdates 0; SUHasLaunchedBefore 1
+
+Doctor: ghostty, kitty-placeholders, cell 8x17, scale 1. Gatekeeper did not appear.
+
+S1b pre-job (retry):
+  prompts_now at 02:37:52Z: lib dlg empty; no dialog
+  still S1b-start: desktop, python3 App Background Activity banner; not clicked
+
+First S1b open at 02:37:27Z wrote size.txt 99 35 (tput before Ghostty applied 120). Trace of that open: 39 rows by 120 columns. Window rect 0,30 964x699. Closed by pid 5963. Stills kept under stills/S1b-early/. Retry used a fresh ws/S1b.
+
+S1b retry size.txt:
+99
+35
+  asked --window-width=120 --window-height=40
+  trace: tiles session 18ec181e214f2db8 on the kitty-placeholders route, 39 rows by 120 columns
+  window rect 0,30 964x699 (same as S1, whose size.txt was 120 39)
+  size.txt 99 is outside 120 ± 2. VOID for size.txt, with stills. Live session was 120 columns.
+
+S1b env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b33/ws/S1b/cache
+TILES_TRACE=/Users/lume/b33/ws/S1b/trace.txt
+TILES_SCALE=1
+
+ps rows used:
+  S1b retry Ghostty: 6148 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  left: 6151 6148 ttys000 /usr/bin/login ; 6152 6151 ttys000 /Users/lume/b33/bin/head/tiles
+  harness: 6169 6152 ttys001 Python ; 6170 6169 ttys001 /Users/lume/b33/bin/head/tiles
+  right after Cmd+D: 6250 6148 ttys002 /usr/bin/login ; 6251 6250 ttys002 -/bin/zsh
+
+Clicks:
+  right pane: 720 400
+  remaining pane: 220 520
+
+Trace lines holding deleted, drawn in its block, sent settled or rewrapped:
+     88.0 d1eb1b drawn in its block at row 2
+     88.0 d1eb1b sent settled, 24148 bytes
+  no deleted line; no rewrapped line
+
+S1b step 1: still S1b-card. Whole 58x21 bar card. No strips.
+
+S1b step 2: FAIL (also size.txt VOID)
+  still S1b-split
+  left pane kept the whole card; no strips; no empty rows where the card stood
+  card 58 columns; split left pane about 60 columns, so the card still fits
+  no deleted trace line
+
+S1b step 3: FAIL (also size.txt VOID)
+  still S1b-closed
+  split closed; whole card still in place; no strips
+  card did not need to come back; it never left
+  PASS required empty rows where the card stood
+
+S1b step 4: typed q; pid 6148 gone
+
+guard: nothing dropped
+
+VERDICT: FAIL
+  size.txt VOID: 99 cols vs asked 120 (trace and window were 120)
+  split and close kept the whole 58-column card; no strips; empty-row PASS not met
+
+job wall: S1b first start 2026-12-24T02:37:27Z; retry end 2026-12-24T02:38:11Z
+Grok weekly % after S1b: not readable on this VM
