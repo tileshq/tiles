@@ -1,0 +1,48 @@
+# Fails a pull request from anyone but a maintainer that adds, changes, renames
+# or removes a file coding agents read as instructions or run as a hook
+# (CLAUDE.md, AGENTS.md, .claude/, ...; the list is STEERING in
+# scripts/steering-files.py). It lists the changed files from the API and runs
+# main's copy of the script: nothing from the pull request is checked out or
+# run, and the job holds no secret. It is not the required check.
+name: Steering files
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: steering-files-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  steering-files:
+    name: steering files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.ref }}
+          sparse-checkout: scripts/steering-files.py
+          sparse-checkout-cone-mode: false
+      - name: List the changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[]' > "$RUNNER_TEMP/files.jsonl"
+      - name: Only a maintainer changes a file that steers an agent or runs as a hook
+        env:
+          AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          # Until the pull request that adds the script merges, main has none.
+          if [ ! -f scripts/steering-files.py ]; then
+            echo "::notice::The base branch has no scripts/steering-files.py yet, so this run checks nothing."
+            exit 0
+          fi
+          python3 scripts/steering-files.py "$RUNNER_TEMP/files.jsonl"

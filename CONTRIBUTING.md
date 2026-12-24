@@ -43,6 +43,8 @@ CI runs these and the rest. [docs/development.md](docs/development.md) lists eve
 4. Say what you did not check. That is expected, and leaving it out is not.
 5. Keep it small. Over 500 changed lines, say why it cannot be split.
 
+Only a maintainer changes the files coding agents read as instructions or run as hooks: `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` in any folder, `.mcp.json`, anything under `.claude/`, `.codex/`, `.cursor/` or `.opencode/`, and hook settings such as `.husky/`, `.githooks/` or `.pre-commit-config.yaml`. Agents working here act on what those files say, so the `steering files` check fails a pull request from anyone else that adds, changes, renames or removes one. Leave them out. If a change to one is wanted, say so in the description and a maintainer will port it.
+
 A change to how a chart looks updates its golden images with `TILES_BLESS=1 cargo test` and shows the before, after and difference pictures.
 
 You accept the [contributor agreement](.github/CLA.md) once, on your first pull request. A bot asks. You keep the copyright in your work and grant a licence with the right to relicense, because your code ships in three places: the public source under FSL, the official binary beside the house design pack, and the paid build.

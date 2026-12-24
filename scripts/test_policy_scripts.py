@@ -46,6 +46,7 @@ pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
 differential = load("differential")
 bench_gate = load("bench-gate")
+steering_files = load("steering-files")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -3617,6 +3618,135 @@ class CiWorkflow(unittest.TestCase):
         advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
         unwaited = set(doc) - set(job["needs"]) - {"main-gate", "checks-passed"}
         self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
+
+
+class SteeringFiles(unittest.TestCase):
+    """scripts/steering-files.py fails an outside pull request that changes a file agents obey."""
+
+    WORKFLOW = HERE.parent / ".github/workflows/steering-files.yml"
+
+    @staticmethod
+    def changed(*paths: str) -> list[dict]:
+        return [{"filename": path, "status": "modified"} for path in paths]
+
+    def run_script(self, files: list[dict], association: str, count: str | None = None) -> subprocess.CompletedProcess:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        listed = root / "files.jsonl"
+        listed.write_text("".join(json.dumps(entry) + "\n" for entry in files))
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "AUTHOR_ASSOCIATION": association, "GITHUB_STEP_SUMMARY": str(root / "summary.md")}
+        env["CHANGED_FILES"] = str(len(files)) if count is None else count
+        return subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(listed)], env=env, capture_output=True, text=True, timeout=60)
+
+    def test_a_maintainer_passes_whatever_it_changes(self):
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            with self.subTest(association):
+                result = self.run_script(self.changed("CLAUDE.md", ".claude/settings.json", "crates/x.rs"), association)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("::error::", result.stdout)
+                self.assertIn("CLAUDE.md", result.stdout)
+
+    def test_anyone_else_with_a_steering_file_fails_and_is_told_why(self):
+        for association in ("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE", "MANNEQUIN", ""):
+            with self.subTest(association):
+                result = self.run_script(self.changed("crates/x.rs", "AGENTS.md"), association)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                error = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(error), 1, result.stdout)
+                self.assertIn("AGENTS.md", error[0])
+                self.assertIn("Only a maintainer changes these files", error[0])
+                self.assertIn("a maintainer will port it", error[0])
+                self.assertIn("  - AGENTS.md", result.stdout.splitlines())
+                self.assertNotIn("crates/x.rs", result.stdout)
+
+    def test_anyone_else_without_one_passes(self):
+        files = self.changed("crates/tiles-cli/src/main.rs", "docs/development.md", "adapters/claude/hooks/hooks.json", "README.md")
+        result = self.run_script(files, "NONE")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("No file that steers an agent or runs as a hook changed.", result.stdout)
+
+    def test_every_kind_of_change_counts_and_a_rename_by_either_name(self):
+        for entry in (
+            {"filename": "CLAUDE.md", "status": "added"},
+            {"filename": ".mcp.json", "status": "removed"},
+            {"filename": ".codex/config.toml", "status": "modified"},
+            {"filename": ".claude/settings.local.json", "status": "renamed", "previous_filename": "notes/settings.json"},
+            {"filename": "notes/rules.md", "status": "renamed", "previous_filename": ".cursor/rules/style.mdc"},
+            {"filename": ".husky/pre-push", "status": "copied", "previous_filename": "scripts/pre-push"},
+        ):
+            with self.subTest(entry["filename"]):
+                result = self.run_script([entry], "CONTRIBUTOR")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                steering = [p for p in (entry["filename"], entry.get("previous_filename")) if p and steering_files.is_steering(p)]
+                self.assertEqual(len(steering), 1)
+                self.assertIn(f"  - {steering[0]}", result.stdout.splitlines())
+
+    def test_every_listed_path_matches_in_any_folder_and_any_case(self):
+        for path in (
+            "CLAUDE.md", "claude.md", "Claude.Md", "crates/tiles-cli/CLAUDE.md", "docs/deep/er/claude.MD",
+            "AGENTS.md", "adapters/pi/Agents.md", "GEMINI.md", "x/gemini.md",
+            ".mcp.json", ".MCP.json", "adapters/.mcp.json",
+            ".claude/settings.json", ".claude/settings.local.json", ".Claude/commands/a.md", "x/.claude/skills/s/SKILL.md", ".claude",
+            ".codex/config.toml", ".cursor/rules/a.mdc", ".CURSOR/x", ".opencode/opencode.json", "deep/.opencode/agent/a.md",
+            ".github/hooks/hooks.json", ".GitHub/Hooks/a.json", ".husky/pre-commit", ".githooks/pre-push",
+            ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", "Lefthook.YML",
+        ):
+            with self.subTest(path):
+                self.assertTrue(steering_files.is_steering(path))
+
+    def test_a_near_miss_does_not_match(self):
+        for path in (
+            "adapters/claude/hooks/hooks.json", "adapters/claude/card.spec.ts", "docs/claude.md.bak", "myclaude.md",
+            "claude.mdx", "agents.markdown", ".claudex/x", "x.claude/y", ".github/hooksx/a", ".github/workflows/ci.yml",
+            "docs/hooks/a.md", "husky/pre-commit", "pre-commit-config.yaml", "lefthook.yml.example", "mcp.json",
+        ):
+            with self.subTest(path):
+                self.assertFalse(steering_files.is_steering(path))
+
+    def test_a_list_short_of_every_changed_file_fails_an_outside_pull_request(self):
+        result = self.run_script(self.changed("crates/x.rs"), "NONE", count="3001")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("::error::The API listed 1 of the 3001 files", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs"), "MEMBER", count="3001").returncode, 0)
+
+    def test_input_it_cannot_read_fails(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "files.jsonl").write_text('{"filename": "a"}\nnot json\n')
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "missing.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_a_path_cannot_write_a_workflow_command(self):
+        result = self.run_script(self.changed("CLAUDE.md", ".claude/x\n::add-mask::secret%0Ay"), "NONE")
+        self.assertEqual(result.returncode, 1)
+        commands = [line for line in result.stdout.splitlines() if line.startswith("::")]
+        self.assertEqual(len(commands), 1, result.stdout)
+        self.assertTrue(commands[0].startswith("::error::"))
+        self.assertIn("\\u000a::add-mask::secret%250Ay", commands[0])
+
+    def test_the_workflow_runs_mains_script_on_a_pull_request_with_read_only_access(self):
+        text = self.WORKFLOW.read_text()
+        self.assertNotIn("pull_request_target", text)
+        self.assertNotIn("secrets.", text)
+        doc = yaml_subset(text)
+        self.assertEqual(set(doc["on"]), {"pull_request"})
+        self.assertEqual(doc["permissions"], {"contents": "read", "pull-requests": "read"})
+        self.assertEqual(list(doc["jobs"]), ["steering-files"])
+        job = doc["jobs"]["steering-files"]
+        self.assertNotIn("permissions", job)
+        checkout, listing, check = job["steps"]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@")
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.pull_request.base.ref }}")
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/steering-files.py")
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertIn("pulls/$NUMBER/files", listing["run"])
+        self.assertEqual(check["env"], {
+            "AUTHOR_ASSOCIATION": "${{ github.event.pull_request.author_association }}",
+            "CHANGED_FILES": "${{ github.event.pull_request.changed_files }}",
+        })
+        self.assertIn('python3 scripts/steering-files.py "$RUNNER_TEMP/files.jsonl"', check["run"])
 
 
 class BenchGate(unittest.TestCase):
