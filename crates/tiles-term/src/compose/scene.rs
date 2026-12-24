@@ -3265,11 +3265,20 @@ impl Keys {
 
 /// A snapshot where there is none that fits, as after a resize: the grid
 /// with the block's rows taken out, what that frees on the page's colour.
+/// On the main screen with blank rows at its foot, as Claude Code's while
+/// its conversation is shorter than the view, nothing has scrolled: the
+/// block took those rows and pushed what is under it down, so the
+/// conversation stays where it is and what is under the block moves up.
 fn without(grid: &Grid, g: &Growing, edge: usize) -> Grid {
     let out = g.to - g.from;
-    let free = (g.to..grid.rows)
-        .take_while(|y| blank(&grid.row(*y)[..edge]))
-        .count();
+    let blank_at = |y: &u16| blank(&grid.row(*y)[..edge]);
+    if !grid.alternate && (g.to..grid.rows).next_back().is_some_and(|y| blank_at(&y)) {
+        let mut order: Vec<From> = (0..g.from).map(From::Live).collect();
+        order.extend((g.to..grid.rows).map(From::Live));
+        order.extend(std::iter::repeat_n(From::Page, usize::from(out)));
+        return build(grid, grid, &order, edge);
+    }
+    let free = (g.to..grid.rows).take_while(blank_at).count();
     let (head, foot) = if free > usize::from(out) {
         (0, u16::try_from(free).unwrap_or(0))
     } else {
