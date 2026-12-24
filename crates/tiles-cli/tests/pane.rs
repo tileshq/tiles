@@ -34,6 +34,13 @@ fn size(rows: u16, cols: u16) -> pty_process::Size {
 /// on a loaded machine outrun the deadlines.
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// This test's turn to run a pane, once every other has ended.
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// How long a pane may take to end once a test has asked it to.
 const ENDS_WITHIN: Duration = Duration::from_secs(120);
 
@@ -65,10 +72,19 @@ impl Pane {
         size: (u16, u16),
         cwd: Option<&Path>,
     ) -> Self {
+        Self::start_on(turn(), name, fixture, env, size, cwd)
+    }
+
+    /// [`Pane::start_in`] on a `turn` taken already.
+    fn start_on(
+        turn: std::sync::MutexGuard<'static, ()>,
+        name: &str,
+        fixture: &Path,
+        env: &[(&str, &str)],
+        size: (u16, u16),
+        cwd: Option<&Path>,
+    ) -> Self {
         let (rows, cols) = size;
-        let turn = ONE_AT_A_TIME
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("tiles-pane-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1088,7 +1104,9 @@ fn a_click_that_picked_nothing_says_why_on_the_status_line() {
     pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
     let picked = pane.wait_from(back, b"\x1b[?2026l");
     let line = status_line(&pane.seen[back..picked]);
-    assert!(line.contains("region = Germany"), "{line}");
+    // The pick, never its value: that is only drawn, in the heading's chip.
+    assert!(line.contains("1 value focused"), "{line}");
+    assert!(!line.contains("Germany"), "{line}");
     assert!(!line.contains("keyboard now"), "{line}");
     // Empty space takes the focus off and says both.
     pane.send(&[report(0, 1, 1, 'M'), report(0, 1, 1, 'm')].concat());
@@ -1155,13 +1173,14 @@ fn in_rex_an_unfocused_pane_says_its_first_click_only_reaches_the_pane() {
     pane.send(&report(0, x, y, 'M'));
     let picked = pane.wait_from(here, b"\x1b[?2026l");
     let line = status_line(&pane.seen[here..picked]);
-    assert!(line.contains("region = Germany"), "{line}");
+    assert!(line.contains("1 value focused"), "{line}");
+    assert!(!line.contains("Germany"), "{line}");
     // Away again with a pick: the line keeps the pick and says the same.
     pane.send(b"\x1b[O");
     let away = pane.wait_from(picked, b"\x1b[?2026l");
     let line = status_line(&pane.seen[picked..away]);
     assert!(
-        line.contains("region = Germany") && line.contains("click the pane"),
+        line.contains("1 value focused") && line.contains("click the pane"),
         "{line}"
     );
     pane.send(b"q");
@@ -1890,6 +1909,9 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
         serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
     let drawn = session.call("chart", &chart);
     let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
+    // The tool waits a while for the pane to start: the turn is taken
+    // first, so the pane does not wait for other tests' panes meanwhile.
+    let turn = turn();
     session.ask("pane_open", &serde_json::json!({ "card": id }));
     let start = Instant::now();
     let words = loop {
@@ -1911,7 +1933,8 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
         panic!("{words:?}");
     };
     assert_eq!(card, id);
-    let mut pane = Pane::start(
+    let mut pane = Pane::start_on(
+        turn,
         "unanswered",
         Path::new(&id),
         &[
@@ -1919,6 +1942,8 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
             ("TILES_TEST_AGENT", agent),
             ("TILES_TEST_CWD", dir.to_str().unwrap()),
         ],
+        (ROWS, COLS),
+        None,
     );
     pane.first_frame();
     let said = session.reply();

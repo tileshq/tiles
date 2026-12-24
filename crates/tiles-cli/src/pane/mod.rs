@@ -1082,13 +1082,13 @@ impl App<'_> {
         self.begin("focus");
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         if self.away() != before.1
-            && let Some((target, _)) = self.overlay
+            && let Some(overlay) = self.overlay
         {
             // The tooltip says what a click does.
-            self.set_overlay(Some(target), "focus", &mut bytes)?;
+            self.set_overlay(Some(overlay.target), "focus", false, &mut bytes)?;
         }
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         Ok(Some(Update { bytes, cards: 0 }))
     }
 
@@ -1403,15 +1403,6 @@ impl App<'_> {
     }
 
     /// The card under device pixel `x`, `y`, as its intent's index.
-    /// The slot under device pixel `x`, `y`, and the point within it;
-    /// none where the pane is too narrow to draw its cards.
-    fn slot_at(&self, x: u32, y: u32) -> Option<(usize, (i32, i32))> {
-        if self.narrow.is_some() {
-            return None;
-        }
-        board::slot_at(&self.slots, self.cell, x, y)
-    }
-
     fn card_at(&self, x: u32, y: u32) -> Option<usize> {
         self.slot_at(x, y).and_then(|(s, _)| self.slots[s].intent)
     }
@@ -2193,31 +2184,32 @@ impl App<'_> {
                 bytes.extend(pane::CLEAR.as_bytes());
                 bytes.extend(self.page_bytes());
             }
+            let mut cards = 0;
             for i in 0..self.drawn() {
-                bytes.extend(self.card_bytes(i, self.ids[i])?);
-                self.trace.line(
-                    "draw",
-                    format_args!("update={} kind=show card={i}", self.update),
-                );
+                cards += usize::from(self.draw_card(i, self.ids[i], "show", &mut bytes)?);
             }
             // The pointer may rest on a mark of the new card: its tooltip
             // is there at once, under the id the old one does not have.
             let target = self.pointer.and_then(|(x, y)| self.target(x, y));
             if let Some((s, h)) = target {
-                let id = if old.3.map(|(_, id)| id) == Some(OVERLAY_IDS[0]) {
+                let id = if old.3.map(|o| o.id) == Some(OVERLAY_IDS[0]) {
                     OVERLAY_IDS[1]
                 } else {
                     OVERLAY_IDS[0]
                 };
-                if let Some(placed) = self.overlay_bytes(s, h, id, "show")? {
+                if let Some((placed, tip)) = self.overlay_bytes(s, h, id, "show", TipAt::Any)? {
                     bytes.extend(placed);
-                    self.overlay = Some(((s, h), id));
+                    self.overlay = Some(Overlay {
+                        target: (s, h),
+                        id,
+                        tip,
+                    });
                 }
             }
-            Ok(bytes)
+            Ok((bytes, cards))
         });
-        let mut bytes = match drawn {
-            Ok(bytes) => bytes,
+        let (mut bytes, cards) = match drawn {
+            Ok(drawn) => drawn,
             Err(e) => {
                 (
                     self.content,
@@ -2232,11 +2224,11 @@ impl App<'_> {
         let (was, _, ids, overlay, _) = old;
         // A clear deleted them already.
         for id in ids.into_iter().filter(|_| !resized) {
-            bytes.extend(kitty::delete(id));
+            bytes.extend(self.delete(id));
         }
-        if let Some((_, id)) = overlay.filter(|_| !resized) {
-            bytes.extend(kitty::delete(id));
-            bytes.extend(kitty::delete(id + TIP_OFFSET));
+        if let Some(overlay) = overlay.filter(|_| !resized) {
+            bytes.extend(self.delete(overlay.id));
+            bytes.extend(self.delete(overlay.id + TIP_OFFSET));
         }
         let last = std::mem::replace(&mut self.card, id.to_string());
         self.before = match was {
@@ -2259,12 +2251,9 @@ impl App<'_> {
         self.fence = Some(Instant::now());
         self.answers_due = self.answers_due.saturating_add(1);
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         bytes.extend(pane::FENCE.as_bytes());
-        Ok(Update {
-            bytes,
-            cards: self.drawn(),
-        })
+        Ok(Update { bytes, cards })
     }
 
     /// Takes the screen again after a stop, at `size`: what the terminal
@@ -2923,6 +2912,7 @@ mod tests {
                 shown: call.intents.clone(),
                 call,
                 state: State::default(),
+                page: super::Page::default(),
             },
             painter,
             look: Look::default(),
@@ -2930,9 +2920,12 @@ mod tests {
             cell: (16, 32),
             size,
             pixels: true,
+            moves: super::Moves::of(Terminal::Unknown),
+            sizes: Vec::new(),
             slots: Vec::new(),
             narrow: None,
             ids: Vec::new(),
+            lost: Vec::new(),
             overlay: None,
             pointer: None,
             name: "card a1b2c3".into(),
@@ -3217,10 +3210,14 @@ mod tests {
         with_app(BARS, (40, 120), &no_server(), &tty, |app| {
             let old = super::OVERLAY_IDS[0];
             app.pointer = Some((x, y));
-            app.overlay = Some(((0, 0), old));
+            app.overlay = Some(super::Overlay {
+                target: (0, 0),
+                id: old,
+                tip: 0,
+            });
             tty.written.borrow_mut().clear();
             assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
-            let (_, new) = app.overlay.expect("a tooltip on the new card");
+            let new = app.overlay.expect("a tooltip on the new card").id;
             assert_ne!(new, old);
             let out = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
             let placed = out.find(&format!("i={new},p=1")).unwrap();
@@ -3566,7 +3563,7 @@ mod tests {
                 y,
             });
             app.handle(&[hover]).unwrap();
-            let overlay = app.overlay.unwrap().1;
+            let overlay = app.overlay.unwrap().id;
             let old = app.ids.clone();
             tty.written.borrow_mut().clear();
             assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
@@ -3852,6 +3849,7 @@ mod tests {
                 shown: call.intents.clone(),
                 call,
                 state,
+                page: super::Page::default(),
             },
             painter,
             look: Look::default(),
@@ -3859,9 +3857,12 @@ mod tests {
             cell: (16, 32),
             size: (24, 80),
             pixels: false,
+            moves: super::Moves::of(Terminal::Unknown),
+            sizes: Vec::new(),
             slots: Vec::new(),
             narrow: None,
             ids: Vec::new(),
+            lost: Vec::new(),
             overlay: None,
             pointer: None,
             name: String::new(),
