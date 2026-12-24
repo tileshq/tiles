@@ -5786,13 +5786,7 @@ fn a_split_below_an_inline_harness_inside_a_sequence_pushes_no_rows() {
             let _ = write!(s, "after {n}\r\n");
             s
         });
-        let harness = [
-            b"reply\r\n".as_slice(),
-            BLOCK,
-            after.as_bytes(),
-            b"> ",
-        ]
-        .concat();
+        let harness = [b"reply\r\n".as_slice(), BLOCK, after.as_bytes(), b"> "].concat();
         for (open, rest) in [
             (b"\x1b[38;2;1".as_slice(), b"0;20;30mX".as_slice()),
             (b"\x1b[11;1H\x1b[".as_slice(), b"J".as_slice()),
@@ -5827,7 +5821,9 @@ fn a_split_below_an_inline_harness_inside_a_sequence_pushes_no_rows() {
                 "{case}: the rows above the cursor stand where they stood"
             );
             assert!(
-                model.iter().all(|r| !r.contains("0;20;30m") && !r.contains('J')),
+                model
+                    .iter()
+                    .all(|r| !r.contains("0;20;30m") && !r.contains('J')),
                 "{case}: the sequence is text: {model:?}"
             );
             if rest == b"J" {
