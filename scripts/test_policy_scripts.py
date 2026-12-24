@@ -3720,7 +3720,7 @@ class SteeringFiles(unittest.TestCase):
             ".github/copilot-instructions.md", "x/.GitHub/Copilot-Instructions.md",
             ".github/instructions/rust.instructions.md", "x/.github/Instructions/a.md",
             ".github/workflows/ci.yml", ".GitHub/Workflows/steering-files.yml", ".github/actions/setup/action.yml", ".github/actions",
-            ".agents/skills/release/SKILL.md", ".github/agents/reviewer.agent.md", "x/.GitHub/Prompts/a.prompt.md",
+            ".agents/skills/release/SKILL.md", ".pi/extensions/card.ts", "x/.PI/settings.json", ".github/agents/reviewer.agent.md", "x/.GitHub/Prompts/a.prompt.md",
             ".windsurfrules", "x/.WindsurfRules", ".windsurf/rules/a.md", ".clinerules", "x/.ClineRules/a.md", ".vscode/tasks.json", "x/.VSCode/Tasks.json",
         ):
             with self.subTest(path):
@@ -3764,8 +3764,10 @@ class SteeringFiles(unittest.TestCase):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         (root / "files.jsonl").write_text('{"filename": "a"}\nnot json\n')
-        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
+        # The count matches the one line that parses, so only the parse can fail it.
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE", "CHANGED_FILES": "1"}, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("JSONDecodeError", result.stderr)
         result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "missing.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(result.returncode, 0)
 
@@ -3784,7 +3786,6 @@ class SteeringFiles(unittest.TestCase):
         lines = result.stdout.splitlines()
         self.assertIn(".claude/\\u0023\\u0023[error]Approved by a maintainer", lines[0])
         self.assertIn("  - .claude/\\u0023\\u0023[error]Approved by a maintainer", lines)
-
 
     def test_the_workflow_runs_mains_script_on_a_pull_request_with_read_only_access(self):
         doc = yaml_subset(self.WORKFLOW.read_text())

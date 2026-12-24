@@ -36,7 +36,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[]' > "$RUNNER_TEMP/files.jsonl"
+        # A failed fetch fails the job, pipe or no pipe.
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[]' > "$RUNNER_TEMP/files.jsonl"
       - name: Only a maintainer changes a file that steers an agent, runs as a hook or controls CI
         env:
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}

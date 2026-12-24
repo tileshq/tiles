@@ -56,6 +56,7 @@ STEERING = (
     "**/.opencode/**",
     "**/.gemini/**",
     "**/.agents/**",
+    "**/.pi/**",
     "**/.windsurfrules",
     "**/.windsurf/**",
     "**/.clinerules/**",
