@@ -1470,11 +1470,24 @@ fn copy_row(o: &Other, first: bool, left: &Copies, shadowed: bool, moved: &Moved
                 format!("{what}, is later on PATH, so a terminal runs this one")
             },
         ),
-        (Place::Only, _) => Row::new(
-            Mark::Attention,
-            OTHER,
-            format!("{what}, is on PATH, and this one is not"),
-        ),
+        (Place::Only, against) => {
+            let rank = against.map(|a| match a {
+                Ordering::Greater => "newer than",
+                Ordering::Equal => "the same version as",
+                Ordering::Less => "older than",
+            });
+            let state = match (first, rank) {
+                (true, Some(rank)) => format!(
+                    "{what}, is {rank} this one and comes first on PATH, so a terminal runs it; this one is not on PATH"
+                ),
+                (true, None) => format!(
+                    "{what}, comes first on PATH, so a terminal runs it; this one is not on PATH"
+                ),
+                (false, Some(rank)) => format!("{what}, is {rank} this one and also on PATH"),
+                (false, None) => format!("{what}, is also on PATH"),
+            };
+            Row::new(Mark::Attention, OTHER, state)
+        }
     };
     if let Some(mv) = mv.filter(|_| o.stale()) {
         row.state = format!("{}; run: {mv}; then open a new terminal tab", row.state);
@@ -1560,7 +1573,9 @@ fn copy_rows(
             Moved::To(..) => lines.next().and(None),
             _ => lines.next(),
         };
-        let leads = first && o.place == Place::Ahead && !matches!(outcome, Moved::To(_, None));
+        let leads = first
+            && matches!(o.place, Place::Ahead | Place::Only)
+            && !matches!(outcome, Moved::To(_, None));
         first &= !leads;
         printer.print(
             &copy_row(o, leads, &left, shadowed, outcome).with(detail),

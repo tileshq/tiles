@@ -6,6 +6,9 @@
 //! deleted, and only when the user owns it. Without a terminal to ask,
 //! setup and doctor print the `mv` command instead. One the same or newer
 //! is named so and left, and so is a newer one behind the running `tiles`.
+//! When the running `tiles` is not on `PATH`, the first copy that is is the
+//! one a terminal runs: it is named so, with its version against this one's
+//! only when both are releases, and never offered a move.
 
 use std::cmp::Ordering;
 use std::ffi::OsStr;
@@ -349,8 +352,21 @@ impl Copies {
                         self.way_to(o)
                     ),
                     (Place::Behind, _) => format!("{what}, is later on PATH than this one"),
-                    (Place::Only, _) => {
-                        format!("{what}, is on PATH, and this one ({this}) is not")
+                    (Place::Only, None) if first => {
+                        first = false;
+                        format!(
+                            "{what}, comes first on PATH, so a terminal runs it; this one ({this}, version {current}) is not on PATH"
+                        )
+                    }
+                    (Place::Only, Some(rank)) if first => {
+                        first = false;
+                        format!(
+                            "{what}, is {rank} this one ({this}, version {current}) and comes first on PATH, so a terminal runs it; this one is not on PATH"
+                        )
+                    }
+                    (Place::Only, None) => format!("{what}, is also on PATH"),
+                    (Place::Only, Some(rank)) => {
+                        format!("{what}, is {rank} this one and also on PATH")
                     }
                 };
                 match o.by_hand() {
@@ -457,7 +473,9 @@ impl Copies {
     }
 
     /// `tiles doctor`'s lines: one per copy ahead of this one, one per
-    /// newer copy behind it, and one per other copy behind it. A stale copy
+    /// newer copy behind it, one per other copy behind it, and, when this
+    /// one is not on `PATH`, one per copy that is, the first named as the
+    /// one a terminal runs, each only as it is. A stale copy
     /// ahead and each other copy behind are named as `tiles update` settles
     /// them, unless one is of `left` ([`Copies::check`]), named with the
     /// command that takes it off `PATH` ([`Other::by_hand`]). With
@@ -468,8 +486,10 @@ impl Copies {
         self.others
             .iter()
             .zip(self.found())
-            .filter(|(o, _)| o.place != Place::Only)
             .map(|(o, line)| {
+                if o.place == Place::Only {
+                    return line;
+                }
                 let listed = left.iter().any(|l| l.path == o.path);
                 if let Some(b) = behind.filter(|_| !listed) {
                     return sanitize::line(&format!("{line}; {}", level(b)), LONGEST);
@@ -826,7 +846,15 @@ mod tests {
             &ask,
         );
         assert_eq!(found.others[0].place, Place::Only);
-        assert!(found.moves().is_empty() && found.doctor(&[], None).is_empty());
+        assert_eq!(found.moves(), Vec::<&super::Other>::new());
+        assert_eq!(
+            found.doctor(&[], None),
+            [format!(
+                "tiles: {}, version 0.1.2, is older than this one ({}, version 0.1.9) and comes first on PATH, so a terminal runs it; this one is not on PATH",
+                other.display(),
+                this.display()
+            )]
+        );
         // One tiles on PATH, though not this one, is no second copy.
         assert_eq!(found.check(&[], None), None);
         assert_eq!(
@@ -841,6 +869,61 @@ mod tests {
             )
         );
         assert_eq!(Copies::default().found(), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn with_this_one_off_path_the_one_a_terminal_runs_is_named_and_older_only_when_it_is() {
+        let root = dir("only");
+        let this = tiles(&root, "target", "tiles 0.1.9\n");
+        let later = tiles(&root, "later", "tiles 0.1.2\n");
+        // A development build compares with no release.
+        for (version, rank) in [
+            ("0.1.9", Some("the same version as")),
+            ("0.2.0", Some("newer than")),
+            ("0.1.2", Some("older than")),
+            ("0.0.0", None),
+        ] {
+            let bin = format!("first-{version}");
+            let first = tiles(&root, &bin, &format!("tiles {version}\n"));
+            let found = find(
+                &path(&root, &[&bin, "later"]),
+                &this,
+                "0.1.9",
+                me(&this),
+                &ask,
+            );
+            assert!(!found.on_path);
+            assert_eq!(found.moves(), Vec::<&super::Other>::new(), "{version}");
+            let said = match rank {
+                Some(rank) => format!(
+                    "tiles: {}, version {version}, is {rank} this one ({}, version 0.1.9) and comes first on PATH, so a terminal runs it; this one is not on PATH",
+                    first.display(),
+                    this.display()
+                ),
+                None => format!(
+                    "tiles: {}, version {version}, comes first on PATH, so a terminal runs it; this one ({}, version 0.1.9) is not on PATH",
+                    first.display(),
+                    this.display()
+                ),
+            };
+            let also = format!(
+                "tiles: {}, version 0.1.2, is older than this one and also on PATH",
+                later.display()
+            );
+            assert_eq!(found.found(), [said.clone(), also.clone()]);
+            // Doctor says the same, with no command: nothing of this one's
+            // is ahead, so there is nothing to move.
+            assert_eq!(found.doctor(&[], None), [said, also]);
+        }
+        // On PATH, no line says this one is not.
+        for bins in [["first-0.1.9", "target"], ["target", "later"]] {
+            let found = find(&path(&root, &bins), &this, "0.1.9", me(&this), &ask);
+            assert!(found.on_path);
+            let lines = found.doctor(&[], None);
+            assert_eq!(lines.len(), 1, "{bins:?}");
+            assert!(!lines[0].contains("not on PATH"), "{lines:?}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -68,8 +68,8 @@ pub struct Inputs<'a> {
     /// `tiles setup`'s hint, one line each ([`crate::setup::hints`]).
     pub setup: Vec<String>,
     /// One line per other `tiles` ahead of this one on `PATH`, with the
-    /// command that moves it aside, and per newer one behind it
-    /// ([`crate::copies::Copies::doctor`]).
+    /// command that moves it aside, per one behind it, and, when this one
+    /// is not on `PATH`, per one that is ([`crate::copies::Copies::doctor`]).
     pub copies: Vec<String>,
 }
 
