@@ -1,0 +1,173 @@
+K2 PR 218 head and main contrast: kill -9 a full-screen stand-in in iTerm2 (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM
+PART 12 was omitted from the webhook. K2 followed the K1 steps recorded on scratch/grok-b35-K1. K2 PASS and FAIL are K1's.
+
+Heads (git ls-remote):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1
+ls-remote after K2: unchanged
+merge-base on the VM: 660c86197cdc0163b073abb940f8033ae0c465f4
+Built head 5bd7a145 --release --locked, wall 35.5 s, exit 0, sha256 ce09e7f53c2d06ae6562c2e416f6a28b68d10c7518527d060de53093a7e325ac, --version tiles 0.0.0
+Built main 660c8619 --release --locked, wall 39.3 s, exit 0, sha256 e8d6eb0263f809fc21f79cb0f5c45291922f33f2d02296d9eca97b472ed0d0ec, --version tiles 0.0.0
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256 read from the VM copy: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Rig: killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+     modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+     bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+iTerm2 3.7.10, Homebrew Cask.
+Doctor: terminal iterm2, route kitty-placeholders, cell 7x17, scale 1
+Sparkle defaults: not applicable to iTerm2.
+
+K2 pre-job prompts_now:
+prompts_now at 03:57:37Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: iTerm2
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	202	2147483630	288	289	23	22	Cursor
+Control Center	405	25	1050	0	31	30	Item-0
+Control Center	405	25	1081	0	42	30	BentoBox-0
+Control Center	405	25	1123	0	157	30	Clock
+Window Server	202	24	0	0	1280	30	Menubar
+Notification Center	470	21	0	0	1280	800	Notification Center
+Dock	402	20	0	0	1280	800	Dock
+iTerm2	15808	0	40	67	880	661	bash
+iTerm2	15808	0	40	67	880	661	bash
+iTerm2	15808	0	180	67	867	683	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	350	167	867	683	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+=== dialog hits ===
+
+Banner: Dock Tile Extension Added, not clicked.
+Dialogs:
+  K2-head locale sheet: No valid UNIX locale exists for your computer's current language and country. This may cause command-line apps to misbehave. Please select one from the list below. Offered English (Australia), UTF-8. Clicked OK at 944 375. Still K2-head-new-window.png.
+  K2-main locale sheet: same text. Clicked OK at 944 375. Still K2-main-new-window.png.
+  Enable Python API: not seen. Cancel count this batch: 0.
+iTerm2 in-window banner on the main run, not clicked:
+  Looks like mouse reporting was left on when an ssh session ended unexpectedly or an app misbehaved. Turn it off?
+  buttons: Yes, More Actions..., close
+
+Window size, both runs:
+  asked position 0,67 and size 880x740 via System Events
+  given 880x661
+  size.txt: 121 columns, 36 rows
+
+K2-head env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=iTerm.app
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b35/ws/K2-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K2-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K2-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K2-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K2-head size.txt:
+121
+36
+
+K2-main env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=iTerm.app
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b35/ws/K2-main/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/main/tiles
+W=/Users/lume/b35/ws/K2-main
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K2-main/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K2-main/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K2-main size.txt:
+121
+36
+
+ps:
+  iTerm2 15808 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  iTermServer 16555 15808 ?? .../iTermServer-3.7.10
+  K2-head stand-in before kill: 31220 31214 ttys011 Python
+  K2-main stand-in before kill: 31967 31961 ttys012 Python
+  after K2: iTerm2 15808 stopped; iTermServer 16555 stopped
+Clicks and wheel:
+  K2-head focus 200 200, 200 220
+  K2-head middle click after Ctrl+C: 440 397
+  K2-head wheel 440 397 count 8 lines 5 usleep 30000, then more 12 8 30000
+  K2-main focus click 200 520 before status, which injected mouse reports because mouse reporting was still on
+  K2-main keys click 440 397
+  pointer moved off the window to 1200 760 while typing the main contrast
+
+K2-head card: Tiles drew "Germany leads revenue by region" as a bar card (id b78e44, 58x21 cells).
+K2-main card: Tiles drew "Germany leads revenue by region" as a bar card (id d09d01, 58x21 cells).
+
+K2-head status-3.txt:
+137
+
+K2-head modes-3.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?64;1;2;4;6;17;18;21;22;52c'
+
+K2-head trace tail:
+tiles session 188dfa7f962b78c0 on the kitty-placeholders route, 36 rows by 121 columns
+     81.1 b78e44 drawn in its block at row 1
+     81.1 b78e44 sent settled, 24051 bytes
+     83.7 b78e44 whole: rows 1 to 21 from screen row 1
+     83.9 wrote 10477 bytes to the terminal in 24.5 ms
+    484.6 the harness ended on signal 9
+K2-head ended on signal:
+    484.6 the harness ended on signal 9
+
+K2-main status-3.txt: not written. The window did not accept the status command.
+K2-main modes-3.txt: not written. The window did not accept the modes command.
+K2-main trace tail:
+tiles session 1888cd8f772ad488 on the kitty-placeholders route, 36 rows by 121 columns
+     84.9 d09d01 whole: rows 1 to 21 from screen row 1
+     84.9 d09d01 drawn in its block at row 1
+     84.9 d09d01 sent settled, 24052 bytes
+K2-main ended on signal:
+none
+
+K2 head step 1: PASS still K2-head-1-card
+K2 head step 2: PASS still K2-head-2-killed; shell screen from before tiles run; no chart; no stand-in text; visible cursor
+K2 head step 3: PASS still K2-head-3-modes; status 137; flags 0; 1000/1002/1006/1049/2026 reset; 25 set; 2004 reset
+K2 head step 4: PASS still K2-head-4-keys; Ctrl+C ended sleep with ^C; click typed nothing; Up brought sleep 30; no [99;5u, mouse text, or kitty key text
+K2 head step 5: PASS still K2-head-5-scrollback and K2-head-5-scrollback-more; scrollback starts at Last login; no chart
+trace ended on signal 9
+
+K2 main contrast (what was seen, not a PASS):
+  still K2-main-2-killed: card and stand-in lines stayed; prompt K2-main$ appeared under after the block
+  a click then injected mouse reports into the status line (still K2-main-status-typed.png)
+  iTerm2 showed its mouse-reporting banner; not clicked
+  later typed punctuation, digits, and slash arrived as kitty key text such as 7410u; pwd still ran
+  status-3.txt and modes-3.txt were not written
+  still K2-main-4-keys: card still on screen; sleep 30 did not start; Up recalled the failed sleep line
+  no ended on signal line
+  main did not show the head clean screen
+
+guard: nothing dropped
+VERDICT head: PASS
+VERDICT main contrast: recorded; card stayed, mouse banner, kitty key text, no ended on signal
+job wall: K2 start 2026-12-24T03:57:37Z; K2 end 2026-12-24T04:01:27Z
