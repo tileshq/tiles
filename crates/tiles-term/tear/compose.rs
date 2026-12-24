@@ -68,11 +68,6 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// a screen drawn for another size) until that hold is over.
 /// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
-/// Known bug: while the person's wheel holds the agent's view, a frame shows
-/// the agent's screen a row lower under an old top row, a line of it twice.
-/// Only while the view is wheeled, or at the wheel that ends it.
-/// Token: `tpbt1_VFBCVAEBexeRb_4wOmwFAAgkAAAAAAAABgAEAQMAABIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAOEgAAAwAArQIAAwAABAMAAgMCAgAABAYAAw4ZDAADAACtAgACAAADAwECAAAEBgADFxkMAAMAAK0CAAIAAAMDAQIAHPOHPA`
-const WHEEL_MOVES_DOWN: &str = "row-twice-at-a-wheel";
 /// Known bug: after the window has changed size, the early card given up at
 /// its stall takes the agent's box (or cursor) up out of the room the card
 /// put it in, on that frame alone; the scene means the box to stay there.
@@ -103,14 +98,6 @@ const UNSAID_RESIZE_GROWS: &str = "unsaid-resize-grows-the-block";
 /// Token: `tpbt1_VFBCVAEBM-vJUUyj2EkbAAAkAAcAAwAAAwAAAgADBAALIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAACBgAFAAMAAAMAAK0CAAwhAAACAAQAAAUDAAEDAQIDBAEAAAAHAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAcAAwIDAAADAACtAgADAAADAwABAwECAAAABwAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAAcABAADAAMGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAQAAwADBgAAAwAArQIAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAGBwABANkEAAEAAAEAAAMGAAIAAwCCAa0CAAIAAAIDAAIAvuwIEw`
 const SETTLED_AFTER_RESIZE: &str = "settle-keeps-the-old-size-box";
 
-/// Whether `shown` is the agent's `rows` a row lower down to `line`, under
-/// another row: the shape of [`WHEEL_MOVES_DOWN`].
-fn moved_down(shown: &[String], rows: &[String], line: &str) -> bool {
-    let Some(at) = rows.iter().position(|r| r == line) else {
-        return false;
-    };
-    shown.len() > at + 1 && shown[1..=at + 1] == rows[..=at]
-}
 /// Most frames the scene may ask for between two steps.
 const MOST_WAKES: usize = 2000;
 /// The block's rows typed, as the agent writes them.
@@ -751,10 +738,6 @@ impl Screen {
         for line in rows.iter().filter(|l| l.starts_with("  line ")) {
             let times = shot.rows.iter().filter(|r| *r == line).count();
             if times > 1 {
-                let wheeled = self.wheeled || self.agent.view.is_some();
-                if wheeled && moved_down(&shot.rows, rows, line) {
-                    return Err(Failure::known_bug(WHEEL_MOVES_DOWN));
-                }
                 return Err(Failure::assert(
                     "no-row-twice",
                     format!("{line:?} shows {times} times at {at} ms: {:?}", shot.rows),
@@ -1473,39 +1456,6 @@ mod tests {
         assert_eq!(
             failed(s.still(&shot(rows, Some(y), false), true, &[])),
             (false, "shell-line-stays".into())
-        );
-    }
-
-    #[test]
-    fn wheel_mask_only_while_the_view_is_wheeled() {
-        let mut s = trial(&[start(16), ScreenAction::Type { ms: 0, chars: 5 }]);
-        let rows = s.term.shown();
-        let line = rows
-            .iter()
-            .find(|r| r.starts_with("  line "))
-            .expect("a line said")
-            .clone();
-        let at = rows.iter().position(|r| *r == line).expect("in view");
-        // The agent's screen a row lower under its old top row.
-        let mut down = vec![rows[at].clone()];
-        down.extend(rows[..rows.len() - 1].iter().cloned());
-        assert!(moved_down(&down, &rows, &line));
-        assert_eq!(
-            failed(s.twice(&shot(down.clone(), None, false), &rows)),
-            (false, "no-row-twice".into())
-        );
-        s.agent.hold_view(Some(12));
-        assert_eq!(
-            failed(s.twice(&shot(down, None, false), &rows)),
-            (true, WHEEL_MOVES_DOWN.into())
-        );
-        // Wheeled, a line twice in another shape.
-        let mut twice = rows.clone();
-        let last = twice.len() - 1;
-        twice[last].clone_from(&line);
-        assert_eq!(
-            failed(s.twice(&shot(twice, None, false), &rows)),
-            (false, "no-row-twice".into())
         );
     }
 

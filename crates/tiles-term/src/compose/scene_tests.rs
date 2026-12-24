@@ -3165,6 +3165,162 @@ fn a_wheel_the_agent_hears_shows_its_moved_view_at_once() {
     }
 }
 
+/// The person's wheel takes the agent's view up from a held block to where
+/// only the fence that opens it shows: a hold begun there is the wheel's,
+/// and shows the agent's view as it has it, not that view a row lower under
+/// the snapshot's top row.
+#[test]
+fn a_wheel_up_to_a_blocks_fence_shows_the_agents_view() {
+    let mut lab = Lab::new(40, 60);
+    lab.cursor = (INPUT, true);
+    let (_, held) = half(&mut lab, OPENCODE, 5 + 3 * 12);
+    assert!(held.held);
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    let t = lab.now + 45 * MS;
+    lab.scene.wheel(t);
+    let up = screen(OPENCODE, &talk, 60);
+    let s = lab.at(t, &up);
+    assert!(s.held);
+    let own: Vec<String> = up.iter().map(|l| l.trim_end().to_owned()).collect();
+    assert_eq!(s.text, own);
+    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
+}
+
+/// The person's wheel goes to the agent at the end of its conversation,
+/// where it moves nothing, and the agent's next block begins there at once:
+/// the conversation is the snapshot's, so the hold is no wheel's. It holds
+/// the conversation still, as with no wheel, and is never taken as wheeled.
+#[test]
+fn a_wheel_that_moves_nothing_leaves_a_block_begun_after_it_held() {
+    let all = typed(OPENCODE, N);
+    let opencode = || {
+        let mut lab = Lab::new(40, 60);
+        lab.cursor = (INPUT, true);
+        lab
+    };
+    let mut first = opencode();
+    let begins = all.iter().position(|s| first.step(s).held).expect("a hold");
+    let (mut lab, mut quiet) = (opencode(), opencode());
+    for s in &all[..begins] {
+        lab.step(s);
+        quiet.step(s);
+    }
+    lab.scene.wheel(lab.now + 45 * MS);
+    for (i, s) in all[begins..begins + 12].iter().enumerate() {
+        let (shown, without) = (lab.step(s), quiet.step(s));
+        assert!(shown.held, "state {i}");
+        assert_eq!(shown.text, without.text, "state {i}");
+        assert_ne!(shown.text, shown.live, "state {i}");
+        assert!(lab.scene.notes().is_empty(), "state {i}");
+        assert!(
+            !lab.scene.still.as_ref().expect("a hold").wheeled,
+            "state {i}"
+        );
+        assert!(lab.scene.wheeled.is_none(), "state {i}");
+    }
+}
+
+/// [`a_wheel_up_to_a_blocks_fence_shows_the_agents_view`]'s frame at `t`,
+/// with the person's wheel told at `wheel` from it, if any, and the frame
+/// again [`SCROLLED`] later.
+fn up_to_a_fence(wheel: Option<i64>) -> (Lab, [Shown; 2]) {
+    let mut lab = Lab::new(40, 60);
+    lab.cursor = (INPUT, true);
+    let (_, held) = half(&mut lab, OPENCODE, 5 + 3 * 12);
+    assert!(held.held);
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    let t = lab.now + 45 * MS;
+    if let Some(ms) = wheel {
+        let d = Duration::from_millis(ms.unsigned_abs());
+        lab.scene.wheel(if ms < 0 { t - d } else { t + d });
+    }
+    let up = screen(OPENCODE, &talk, 60);
+    let first = lab.at(t, &up);
+    let then = lab.at(t + SCROLLED, &screen(OPENCODE, &talk, 61));
+    (lab, [first, then])
+}
+
+/// A held block's rows that go as the view switches to the next block's
+/// fence are the person's wheel's only within `FOLLOWS` after it: the new
+/// hold takes the old one's peak then, and else, with the wheel longer
+/// before or told for after that frame, the hold is as with no wheel.
+#[test]
+fn a_hold_takes_the_last_ones_peak_only_within_follows_after_a_wheel() {
+    let late = i64::try_from(FOLLOWS.as_millis()).unwrap_or(i64::MAX) + 1;
+    let (mut lab, none) = up_to_a_fence(None);
+    let quiet = lab.scene.notes();
+    assert!(!quiet.contains(&"hold: scrolled"), "{quiet:?}");
+    let edge = i64::try_from(FOLLOWS.as_millis()).unwrap_or(i64::MAX);
+    for ms in [0, -edge] {
+        let (mut lab, [s, _]) = up_to_a_fence(Some(ms));
+        assert!(s.held, "{ms}");
+        assert_ne!(s.text, none[0].text, "{ms}");
+        assert_eq!(lab.scene.notes(), ["hold: scrolled"], "{ms}");
+    }
+    for ms in [-late, 20] {
+        let (mut lab, shown) = up_to_a_fence(Some(ms));
+        for (s, n) in shown.iter().zip(&none) {
+            assert_eq!((s.held, &s.text), (n.held, &n.text), "{ms}");
+        }
+        assert_eq!(lab.scene.notes(), quiet, "{ms}");
+    }
+}
+
+/// A lab on `OpenCode`'s screen, settled on 80 lines of conversation, and
+/// the conversation of the agent's next frame: 40 lines more and the fence
+/// of a block, so that no row above the fence is one the conversation had.
+fn before_a_burst() -> (Lab, Vec<String>) {
+    let mut lab = Lab::new(40, 60);
+    lab.cursor = (INPUT, true);
+    lab.now = Duration::from_secs(10);
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(OPENCODE, &talk, 1));
+    lab.step(&screen(OPENCODE, &talk, 2));
+    talk.extend((1..=40).map(|i| format!("  more {i}")));
+    talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    (lab, talk)
+}
+
+/// A hold whose first frame keeps none of the conversation is the person's
+/// wheel's only when it begins at most `FOLLOWS` after the wheel. Known gap,
+/// pinned here: a burst of the agent's that replaces every row above the
+/// fence within that time of a wheel that moved nothing is taken as the
+/// wheel's, and the agent's view shows. A wheel longer before, or told for
+/// a time after the hold began, leaves it held as with none.
+#[test]
+fn a_hold_is_the_wheels_only_when_begun_within_follows_after_it() {
+    let (mut quiet, talk) = before_a_burst();
+    let t = quiet.now + 45 * MS;
+    let none = [
+        quiet.at(t, &screen(OPENCODE, &talk, 3)),
+        quiet.at(t + 45 * MS, &screen(OPENCODE, &talk, 4)),
+    ];
+    assert!(none.iter().all(|s| s.held));
+    assert!(quiet.scene.notes().is_empty());
+    for before in [20 * MS, FOLLOWS] {
+        let (mut lab, _) = before_a_burst();
+        lab.scene.wheel(t - before);
+        let s = lab.at(t, &screen(OPENCODE, &talk, 3));
+        assert!(s.held, "{before:?}");
+        assert_ne!(s.text, none[0].text, "{before:?}");
+        assert_eq!(lab.scene.notes(), ["hold: scrolled"], "{before:?}");
+        assert!(lab.scene.still.as_ref().expect("a hold").wheeled);
+    }
+    for wheel in [t - FOLLOWS - MS, t + 20 * MS] {
+        let (mut lab, _) = before_a_burst();
+        lab.scene.wheel(wheel);
+        let first = lab.at(t, &screen(OPENCODE, &talk, 3));
+        let then = lab.at(t + 45 * MS, &screen(OPENCODE, &talk, 4));
+        for (s, n) in [first, then].iter().zip(&none) {
+            assert_eq!((s.held, &s.text), (n.held, &n.text), "{wheel:?}");
+        }
+        assert!(lab.scene.notes().is_empty(), "{wheel:?}");
+        assert!(!lab.scene.still.as_ref().expect("a hold").wheeled);
+    }
+}
+
 /// Rows that go long after the person's wheel, or before it, are not its:
 /// a frame caught half drawn waits `SCROLLED` as with no wheel.
 #[test]
