@@ -3316,6 +3316,7 @@ class CiWorkflow(unittest.TestCase):
         judge = steps[-1]["env"]["ACCEPTED"]
         self.assertEqual(judge, f"${{{{ contains(github.event.pull_request.labels.*.name, 'draws-differently') || steps.{step['id']}.outputs.accepted == 'true' }}}}")
 
+
 class CiQueueLabel(unittest.TestCase):
     """scripts/ci-queue-label.py reads a label from the pull request a queue entry tests (ADR-190)."""
 

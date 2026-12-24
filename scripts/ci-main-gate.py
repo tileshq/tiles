@@ -29,7 +29,8 @@ pull request's CI has already tested:
      succeeded (none cancelled or skipped).
 
 Anything else, an API error or a missing field included, means run every
-job; an API error in the first proof does not go on to the second. The script always exits 0 and writes `skip=true` or `skip=false` to
+job; an API error in the first proof does not go on to the second. The
+script always exits 0 and writes `skip=true` or `skip=false` to
 GITHUB_OUTPUT; a crash leaves no output, which the workflow reads as run
 every job.
 
