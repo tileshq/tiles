@@ -16,7 +16,7 @@ On a Mac, Apple Silicon or Intel:
 curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 ```
 
-The script then sets Tiles up for every coding tool on your `PATH` and for your shell, asks nothing, and says what it set up in one line. Then open a new terminal tab, so `tiles` runs by name. There, `tiles check` tests how cards draw in your terminal.
+The script then sets Tiles up for every coding tool on your `PATH` and for your shell, asks nothing, and says what it set up in one line. `tiles shell off` takes the shell lines out and keeps them out across installs and updates, until `tiles shell on`. Then open a new terminal tab, so `tiles` runs by name. There, `tiles check` tests how cards draw in your terminal.
 
 | Another way | How |
 |---|---|
@@ -40,6 +40,14 @@ chart our weekly signups: W1 412, W2 431, W3 298, W4 447, W5 463, W6 489; W3 dip
 
 Ask for several charts at once and Tiles lays them out as a dashboard.
 
+Charts of your own project's numbers work the same way, and their rows can stay in a file:
+
+```text
+chart p95 latency per 5-minute window from out/latency.csv against our 300 ms SLO
+```
+
+Tiles reads a CSV, JSON or JSON lines file inside the project folder itself, so its rows are not typed into the conversation, and it runs no command.
+
 ## Gallery
 
 <table>
@@ -60,11 +68,12 @@ Ask for several charts at once and Tiles lays them out as a dashboard.
 </tr>
 </table>
 
-These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md) shows all 32 forms, and `tiles forms` says when to use each.
+These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md) shows all 32 forms and the options developer data takes, and `tiles forms` says when to use each.
 
 ## What you get
 
-- **32 chart forms.** Columns and bars, lines and areas, shares of a whole, distributions, flows, rankings, heatmaps, a table and a big number.
+- **32 chart forms.** Columns and bars, lines and areas, shares of a whole, distributions, flows, rankings, heatmaps, timelines, a table and a big number.
+- **Developer data.** Milliseconds, seconds and bytes as units, a log scale, ISO dates and times written short, a target rule such as an SLO, step lines, long series thinned to what the card can show, and rows read from a CSV or JSON file in your project.
 - **Craft built in.** The model says what the chart claims and which value to highlight. Tiles picks the sort order, colours, labels and axes.
 - **Wrong charts refused.** A slip in the request is corrected and named. One that cannot be drawn right is refused with a one-line fix the model can act on.
 - **Three themes** in the official build: Obsidian, light and dark. `tiles theme light` switches.

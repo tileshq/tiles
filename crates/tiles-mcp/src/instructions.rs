@@ -92,7 +92,10 @@ pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach) -> St
          \"Weekly signups\" gets no highlight, so one series draws every mark in the accent and \
          several series keep their category colours. Pass small, \
          already aggregated rows inline as objects under data.rows, in full units (128000, not 128 for a \
-         title's $128K). When the user asks for several metrics at once, such as KPI scorecards, \
+         title's $128K). Rows already in a CSV, JSON or JSON lines file inside the working folder \
+         go as data.file with its path instead of being typed into the call; Tiles reads the file \
+         itself and runs no command, so write a command's output to a file first. \
+         When the user asks for several metrics at once, such as KPI scorecards, \
          a dashboard or an overview, or for cards side by side, draw them all with one \
          {TOOL_NAME} call as a dashboard: the first card's keys at the top level, up to 3 more cards beside it under \
          row, further rows under rows (scorecards together in one row, a wider chart such as a \
@@ -192,6 +195,13 @@ mod tests {
             "{t}"
         );
         assert!(t.contains("rows inline as objects under data.rows"), "{t}");
+        // A file's rows are read by Tiles, never typed into the call, and
+        // Tiles runs no command for them (ADR-170).
+        assert!(
+            t.contains("go as data.file with its path instead of being typed into the call")
+                && t.contains("runs no command"),
+            "{t}"
+        );
         assert!(t.contains("several metrics at once"), "{t}");
         assert!(t.contains("further rows under rows"), "{t}");
         assert!(t.contains("12 months for a year"), "{t}");

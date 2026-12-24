@@ -1,6 +1,6 @@
 {
   "name": "area-labelled",
-  "summary": "The area variant that edges the fill with its line and writes the value at the highlighted period.",
+  "summary": "The area variant that edges the fill with its line and writes the value at the highlighted period. Takes a target rule and a step line.",
   "layout": "line",
   "width": { "min": 48, "max": 72, "per_point": 2 },
   "roles": [

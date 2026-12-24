@@ -1,6 +1,6 @@
 # Install and doctor
 
-`tiles install <harness>` adds Tiles to a harness for sessions started without `tiles run`; `tiles setup` runs those installs for every harness on `PATH` after one question (ADR-035); `tiles doctor` reports the terminal, route, harnesses with their versions, card folder, Omni setup and the update check with no secret; `tiles update` installs a newer release (ADR-032); `tiles check` prints a pass or fail line per check of how cards draw in this terminal (ADR-025); `scripts/install.sh` installs the release binary on a Mac, and `scripts/package-macos.sh` builds the one `.pkg` a release ships (ADR-035).
+`tiles install <harness>` adds Tiles to a harness for sessions started without `tiles run`; `tiles setup` runs those installs for every harness on `PATH` after one question (ADR-035), and `tiles setup --auto`, which `install.sh`, the package's first run and `tiles update` run, does the same and wires the shell asking nothing (ADR-185), except after `tiles shell off`, which keeps the shell lines out until `tiles shell on` (ADR-192); `tiles doctor` reports the terminal, route, harnesses with their versions, card folder, Omni setup and the update check with no secret; `tiles update` installs a newer release (ADR-032); `tiles check` prints a pass or fail line per check of how cards draw in this terminal (ADR-025); `scripts/install.sh` installs the release binary on a Mac, and `scripts/package-macos.sh` builds the one `.pkg` a release ships (ADR-035).
 
 ## Sub-features
 

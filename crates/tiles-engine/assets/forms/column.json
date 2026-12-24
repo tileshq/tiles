@@ -1,6 +1,6 @@
 {
   "name": "column",
-  "summary": "Vertical bars in data order, one per period or category, each carrying its value.",
+  "summary": "Vertical bars in data order, one per period or category, each carrying its value. Takes a target rule.",
   "layout": "columns",
   "width": { "min": 40, "max": 72, "per_point": 3.5 },
   "roles": [
