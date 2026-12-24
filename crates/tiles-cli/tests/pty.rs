@@ -704,14 +704,19 @@ fn a_terminal_tiles_does_not_know_never_shows_marker_text() {
 }
 
 /// Konsole opened from a shell in a herdr pane keeps the pane's `HERDR_*`
-/// but answers XTVERSION with its own name, where herdr answers
-/// libghostty: no herdr pane is between, and no marker's text reaches it.
+/// and, setting none of its own, its `TERM_PROGRAM=herdr`, but answers
+/// XTVERSION with its own name, where herdr answers libghostty: no herdr
+/// pane is between, and no marker's text reaches it.
 #[test]
 fn a_terminal_tiles_does_not_know_opened_from_a_herdr_pane_never_shows_marker_text() {
     let lab = konsole_lab("konsole-herdr");
     let (out, frames, marked) = run_in_konsole(
         &lab,
-        &[("HERDR_PANE_ID", "w1-t1-p2"), ("HERDR_SESSION", "main")],
+        &[
+            ("TERM_PROGRAM", "herdr"),
+            ("HERDR_PANE_ID", "w1-t1-p2"),
+            ("HERDR_SESSION", "main"),
+        ],
     );
     println!("{marked} of {frames} frames showed marker text");
     assert_eq!(marked, 0, "{marked} of {frames} frames showed marker text");
