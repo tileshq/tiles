@@ -1,0 +1,44 @@
+window rect 0,30 804x698
+grid x=2 y=64 w=800 rows=38 row_h=17 image=1280x800 window=0,30 804x698
+top row samples (34,33,30) (34,33,30) (34,33,30)
+view_row=0 y=64 ghost=0 page=850 other=12750 band=no
+view_row=1 y=81 ghost=0 page=850 other=12750 band=no
+view_row=2 y=98 ghost=0 page=850 other=12750 band=no
+view_row=3 y=115 ghost=0 page=850 other=12750 band=no
+view_row=4 y=132 ghost=0 page=850 other=12750 band=no
+view_row=5 y=149 ghost=0 page=850 other=12750 band=no
+view_row=6 y=166 ghost=0 page=850 other=12750 band=no
+view_row=7 y=183 ghost=0 page=850 other=12750 band=no
+view_row=8 y=200 ghost=0 page=850 other=12750 band=no
+view_row=9 y=217 ghost=0 page=850 other=12750 band=no
+view_row=10 y=234 ghost=0 page=850 other=12750 band=no
+view_row=11 y=251 ghost=0 page=850 other=12750 band=no
+view_row=12 y=268 ghost=0 page=856 other=12744 band=no
+view_row=13 y=285 ghost=0 page=9148 other=4452 band=no
+view_row=14 y=302 ghost=0 page=5708 other=7892 band=no
+view_row=15 y=319 ghost=0 page=1292 other=12308 band=no
+view_row=16 y=336 ghost=0 page=1292 other=12308 band=no
+view_row=17 y=353 ghost=0 page=1292 other=12308 band=no
+view_row=18 y=370 ghost=0 page=1292 other=12308 band=no
+view_row=19 y=387 ghost=0 page=1292 other=12308 band=no
+view_row=20 y=404 ghost=0 page=1292 other=12308 band=no
+view_row=21 y=421 ghost=0 page=1292 other=12308 band=no
+view_row=22 y=438 ghost=0 page=1292 other=12308 band=no
+view_row=23 y=455 ghost=0 page=1292 other=12308 band=no
+view_row=24 y=472 ghost=0 page=1292 other=12308 band=no
+view_row=25 y=489 ghost=0 page=1292 other=12308 band=no
+view_row=26 y=506 ghost=0 page=1292 other=12308 band=no
+view_row=27 y=523 ghost=0 page=1292 other=12308 band=no
+view_row=28 y=540 ghost=0 page=1292 other=12308 band=no
+view_row=29 y=557 ghost=0 page=1292 other=12308 band=no
+view_row=30 y=574 ghost=0 page=1292 other=12308 band=no
+view_row=31 y=591 ghost=0 page=1292 other=12308 band=no
+view_row=32 y=608 ghost=0 page=1292 other=12308 band=no
+view_row=33 y=625 ghost=0 page=1292 other=12308 band=no
+view_row=34 y=642 ghost=0 page=1292 other=12308 band=no
+view_row=35 y=659 ghost=0 page=1304 other=12296 band=no
+view_row=36 y=676 ghost=0 page=9352 other=4248 band=no
+view_row=37 y=693 ghost=0 page=9793 other=3807 band=no
+status_line shows nonbg=103/13600
+bands: no band
+verdict drawn

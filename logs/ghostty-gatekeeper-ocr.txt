@@ -1,0 +1,24 @@
+Finder
+File
+Edit
+View
+Go
+Window
+Help
+Wed 23 Dec 6:34 PM
+App Background Activity
+"python3" can run in the background. You
+can manage background activity in Login
+Items & Extensions.
+"Ghostty" is an app downloaded
+from the Internet. Are you sure
+you want to open it?
+Homebrew Cask downloaded this file
+today at 6:28 PM. Apple checked it for
+malicious software and none was
+detected.
+Cancel
+Open
+23
+etv
+Q

@@ -1,0 +1,2 @@
+  PID  PPID TTY      COMM
+ 5172     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty

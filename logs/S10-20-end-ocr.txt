@@ -1,0 +1,49 @@
+Ghostty
+File
+Edit
+View
+/Users/lume/b33/pane.sh
+Window
+Help
+9,200
+8,400
+8,500
+8,600
+8,600
+Germany
+France Netherlands
+Spain
+tiles pane • tall-dashboard.json
+Italy
+click to focus
+& Wed 23 Dec 6:35 PM
+Average 189
+Dock Tile Extension Added
+"Ghostty" added 1 Dock tile extension. You
+can manage extensions in Login Items &
+Extensions.
+Spain
+Germany
+France
+Italy
+Netherlands
+• 320
+• 210
+•: 180
+140
+50
+• 95
+100
+150
+200
+250
+300
+350
+q quit r
+reset
+sort
+drill
+Wed
+23
+etv
+Q
