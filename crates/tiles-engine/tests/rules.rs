@@ -15681,6 +15681,43 @@ fn m26_a_target_draws_a_dashed_rule_at_its_value_with_its_label() {
     );
 }
 
+/// A form that refuses a target names, in its fix, every form that draws
+/// one and no other, so a model told to use another form is told all of
+/// them (ADR-165). Which forms draw one is found by sending each a target.
+#[test]
+fn m26_a_target_refusal_names_every_form_that_takes_one() {
+    let e = engine();
+    let mut takes = Vec::new();
+    let mut fixes = Vec::new();
+    for form in e.forms() {
+        let mut v = fixture(&form.name);
+        v["target"] = 1.into();
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        match e.scene(&intent, &Options::default()) {
+            Ok(_) => takes.push(form.name.clone()),
+            Err(RenderError::Intent(err)) if err.problem.ends_with("draws no target rule") => {
+                fixes.push((form.name.clone(), err.fix));
+            }
+            Err(err) => panic!("{}: {err}", form.name),
+        }
+    }
+    assert!(!fixes.is_empty(), "some form refuses a target");
+    for (form, fix) in fixes {
+        let named = fix
+            .strip_prefix("drop target, or use ")
+            .unwrap_or_else(|| panic!("{form}: {fix}"));
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" or "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        let mut want = takes.clone();
+        want.sort();
+        assert_eq!(named, want, "{form}: {fix}");
+    }
+}
+
 /// The target is a value the person typed, so its text keeps the decimals
 /// it was sent with, not the precision of the values on the card: a band
 /// line computed from one row per request, whose percentiles fall between
