@@ -4200,6 +4200,8 @@ A plain revert undoes the change and leaves nothing behind.
             "🤖 Generated with Claude Code",
             "- Built with Codex",
             "> Written by Claude Code",
+            "> 🤖 Generated with Claude Code",
+            "- 🤖 Built with Codex",
             "Written by Codex in one pass.",
             "Claude Opus 5.6 (`claude-opus-5-6`) wrote the fix.",
             "Drafted with GPT-5.",
@@ -4239,6 +4241,8 @@ A plain revert undoes the change and leaves nothing behind.
             "AI picked nothing; the rule did.",
             "Claude Code 2.1.355 and Codex 0.180 draw the card; Pi 1.11.0 and OpenCode 2.6.6 too.",
             "`tiles run codex` starts Codex with the card relay.",
+            "`session.jsonl` written by Claude Code is read once.",
+            "- `config.toml` created by Codex is now read.",
             "The session file written by Claude Code is read once.",
         ):
             with self.subTest(line):

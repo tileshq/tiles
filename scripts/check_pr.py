@@ -38,7 +38,7 @@ WHO = re.compile(r"\b(?:owner(?:'s|s)?|captain(?:'s|s)?|workers?)\b"
                  r"|\b(?:ship|scout|my|our|sibling) lanes?\b"
                  r"|\blanes?(?= (?:ids?|names?|workers?|status|notes?|pushed|opened)\b)"
                  r"|(?<![\w~/])~/\.?[\w-]+(?:[./]+[\w-]+)*"
-                 r"|^co-authored-by:|^[ \t]*(?:[^\w\s]+[ \t]*)?(?:built|generated|made|written|drafted|authored|created) (?:with|by|using) \[?"
+                 r"|^co-authored-by:|^[ \t]*(?:[^\w\s][ \t]*)*(?:built|generated|made|written|drafted|authored|created) (?:with|by|using) \[?"
                  r"(?:claude(?: code)?|codex|opencode|pi|chatgpt|copilot|cursor|gemini|an? (?:ai|agent|model))\b"
                  r"|\bclaude[- ](?:opus|sonnet|haiku|fable)\b|\b(?:opus|sonnet|haiku|fable) \d|\bgpt-\d|\bpi agent\b",
                  re.I | re.M)
@@ -70,7 +70,7 @@ def prose(body):
 def unquoted(text):
     """`text` without code blocks, code spans and the code senses of WHO's words."""
     text = re.sub(r"^ {0,3}(```|~~~).*?^ {0,3}\1[^\n]*$", "", text, flags=re.S | re.M)
-    return ALLOWED.sub("", re.sub(r"`[^`\n]+`", "", text))
+    return ALLOWED.sub("code", re.sub(r"`[^`\n]+`", "code", text))
 
 def found(pattern, text):
     hits = {m.group(0).lower() for m in pattern.finditer(unquoted(text))}
