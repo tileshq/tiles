@@ -1820,14 +1820,7 @@ impl Scene {
                 Err(_) => {}
             }
         }
-        // A card kept at a resize while the agent's screen is its old one:
-        // what the agent writes there tells nothing of where the block ends.
-        let old = ahead.kept.as_ref().is_some_and(|k| k.boxed)
-            && matches!(
-                region::region(grid),
-                Err(region::Refuse::NoFoot | region::Refuse::Loose)
-            );
-        if let Some(shown) = self.keep_place(&mut ahead, (grid, old), top, now) {
+        if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
             ahead.pin = None;
             let next = self.step_due(now).map_or(due, |n| n.min(due));
             self.ahead = Some(ahead);
@@ -2067,7 +2060,7 @@ impl Scene {
     fn keep_place(
         &mut self,
         ahead: &mut Ahead,
-        (grid, old): (&Grid, bool),
+        grid: &Grid,
         top: i32,
         now: Duration,
     ) -> Option<Grid> {
@@ -2076,6 +2069,13 @@ impl Scene {
             self.note("early: kept at a resize");
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
+        // The agent's screen is its old one: what the agent writes there
+        // tells nothing of where the block ends.
+        let old = kept.boxed
+            && matches!(
+                region::region(grid),
+                Err(region::Refuse::NoFoot | region::Refuse::Loose)
+            );
         let drawn = !old && (top != ahead.top || ahead.grew >= bound);
         if ahead.plan.is_some() || drawn {
             ahead.kept = None;
