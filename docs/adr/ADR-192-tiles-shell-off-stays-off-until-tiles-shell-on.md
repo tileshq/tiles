@@ -1,6 +1,6 @@
 # ADR-192: `tiles shell off` stays off across installs and updates until `tiles shell on`
 
-- Status: Accepted; amends [ADR-185](ADR-185-install-and-update-set-tiles-up-without-asking.md), whose `tiles setup --auto` added the shell lines back after `tiles shell off` on every full install or update
+- Status: Accepted; amends [ADR-185](ADR-185-install-and-update-set-tiles-up-without-asking.md), whose `tiles setup --auto` added the shell lines back after `tiles shell off` on every full install or update, and [ADR-069](ADR-069-shell-starts-a-typed-harness-through-tiles-run.md)'s `tiles shell off`, whose last line named `tiles setup` and which saved nothing
 - Date: 2026-12-24
 - Decision: `tiles shell off` saves `"shell": "off"` in the settings file, `tiles setup --auto`, which `install.sh`, `tiles update` and the package's first run run, then sets the coding tools up but adds no harness line to a startup file and writes no shell script of Tiles', and `tiles shell on` forgets it and wires the shell as `tiles setup` does, asking nothing
 
