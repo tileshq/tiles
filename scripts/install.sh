@@ -12,9 +12,16 @@
 # prints one line per step, as tiles setup does (ADR-060), and ends with the
 # one command that updates Tiles next time, tiles update.
 #
-# Run again, it updates the tiles in ~/.local/bin in place, and says from
+# Run again, it reads the latest release's tag first, and when the tiles
+# a terminal runs already is that release, no older copy waits in
+# ~/.local/bin and Homebrew's tiles on PATH, if any, is that release too,
+# with no copy of Tiles' own beside it, it says so in one line and stops:
+# no brew, no download.
+# Otherwise it updates the tiles in ~/.local/bin in place, and says from
 # which version. When Homebrew has Tiles (brew install tileshq/tap/tiles),
-# it installs nothing beside it: it runs brew upgrade tileshq/tap/tiles and
+# it installs nothing beside it: unless Homebrew's tiles already is the
+# latest release, it brings Tiles' tap alone up to date and runs brew
+# upgrade tileshq/tap/tiles with Homebrew's own auto-update off, then
 # moves the older copy in ~/.local/bin aside, renamed tiles-<version>-old,
 # so one tiles is left on PATH (ADR-178); a newer copy there, while
 # Homebrew's tap is behind the release, stays. With TILES_BIN_DIR,
@@ -88,6 +95,70 @@ newer() { # <a> <b>
 next_time() {
   echo "Next time: tiles update"
 }
+# $1 when it is a tag: v, a digit, then letters, digits, dots and dashes
+# only, so it names no other path; else nothing.
+checked_tag() { # <tag>
+  case "$1" in
+    v[0-9]*) case "$1" in *[!A-Za-z0-9.-]*) ;; *) printf '%s' "$1" ;; esac ;;
+  esac
+}
+# With no tag and no archive named, the latest release's tag is read first,
+# once, from where <releases>/latest redirects (.../tag/<tag>), before brew
+# or a download runs. unread says the read failed.
+latest=
+unread=
+if [ -z "$named" ]; then
+  if command -v curl >/dev/null && latest="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest" < /dev/null)"; then
+    latest="$(checked_tag "${latest##*/}")"
+  else
+    latest=
+    unread=yes
+  fi
+fi
+want="${latest#v}"
+# Already that release, nothing changes: the tiles a terminal runs (with
+# TILES_BIN_DIR, the one there) prints its version, and the copy in $dest,
+# if there is one, prints it too, so there is no older copy to move aside
+# or update. Without TILES_BIN_DIR, Homebrew's tiles, when its bin is on
+# PATH, must print it too and the copy in $dest must be absent or be
+# Homebrew's own, or Homebrew is upgraded or kept below and is the one
+# tiles left (ADR-178). It is found without running brew: <prefix>/bin/tiles
+# linked into <prefix>/Cellar/tiles, for the prefix of the brew on PATH,
+# /opt/homebrew and /usr/local. One line, then stop: no brew and no
+# download.
+if [ -n "$want" ]; then
+  if [ -n "${TILES_BIN_DIR:-}" ]; then
+    at="$dest/tiles"
+  else
+    at="$(command -v tiles 2>/dev/null || true)"
+  fi
+  brewed_at=
+  if [ -z "${TILES_BIN_DIR:-}" ]; then
+    for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
+      p="${b%/bin/brew}"
+      [ -n "$b" ] && [ "$p" != "$b" ] || continue
+      case ":$PATH:" in *":$p/bin:"*) ;; *) continue ;; esac
+      case "$(readlink "$p/bin/tiles" 2>/dev/null || true)" in
+        ../Cellar/tiles/*|"$p"/Cellar/tiles/*) ;;
+        *) continue ;;
+      esac
+      brewed_at="$p/bin/tiles"
+      break
+    done
+  fi
+  current=
+  if [ -n "$at" ] && [ "$(version_of "$at")" = "$want" ]; then
+    if [ -n "$brewed_at" ]; then
+      [ "$(version_of "$brewed_at")" = "$want" ] && { [ ! -e "$dest/tiles" ] || [ "$dest/tiles" -ef "$brewed_at" ]; } && current=yes
+    else
+      { [ ! -e "$dest/tiles" ] || [ "$(version_of "$dest/tiles")" = "$want" ]; } && current=yes
+    fi
+  fi
+  if [ -n "$current" ]; then
+    echo "tiles at $at is already $want, the latest release; nothing to do"
+    exit 0
+  fi
+fi
 # Homebrew keeps the tiles it installed (ADR-178). When it has Tiles, its
 # bin is on PATH, and no folder, archive or tag says to install one of
 # Tiles' own, it is upgraded with brew, and Tiles' own copy in $dest, which
@@ -97,6 +168,20 @@ next_time() {
 # setup runs with the tiles a terminal runs. With Homebrew's bin off PATH a
 # terminal does not run Homebrew's tiles, so the tiles in $dest is updated
 # in place, as tiles update does.
+# brew upgrade tileshq/tap/tiles with Homebrew's own auto-update off, once
+# Tiles' tap alone is up to date: git fast-forwards that one clone to its
+# remote, and nothing else, so no other tap, no Homebrew file and no
+# formula list is fetched or changed. A tap that cannot fast-forward (a
+# commit of the user's own, no network, no git) is left as it was, and brew
+# upgrades as it always does, auto-update included.
+brew_upgrade() {
+  tap="$("$brew" --repository 2>/dev/null < /dev/null)/Library/Taps/tileshq/homebrew-tap"
+  if [ -d "$tap/.git" ] && command -v git >/dev/null && GIT_TERMINAL_PROMPT=0 git -C "$tap" pull --quiet --ff-only --no-rebase < /dev/null > /dev/null 2>&1; then
+    HOMEBREW_NO_AUTO_UPDATE=1 "$brew" upgrade tileshq/tap/tiles < /dev/null
+  else
+    "$brew" upgrade tileshq/tap/tiles < /dev/null
+  fi
+}
 brew=
 if [ -z "${TILES_ARCHIVE:-}" ] && [ -z "${TILES_BIN_DIR:-}" ] && [ -z "$tag" ]; then
   for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
@@ -112,11 +197,15 @@ fi
 if [ -n "$brew" ]; then
   brewed="$("$brew" --prefix 2>/dev/null < /dev/null)/bin/tiles"
   echo "Tiles install"
-  step "$done_mark" Homebrew "has Tiles; running brew upgrade tileshq/tap/tiles"
-  "$brew" upgrade tileshq/tap/tiles < /dev/null || {
-    echo "tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed. Fix what brew printed above and run this script again, or set TILES_BIN_DIR to install a copy of your own" >&2
-    exit 1
-  }
+  if [ -n "$want" ] && [ "$(version_of "$brewed")" = "$want" ]; then
+    step "$done_mark" Homebrew "has Tiles $want, the latest release; no brew upgrade needed"
+  else
+    step "$done_mark" Homebrew "has Tiles; running brew upgrade tileshq/tap/tiles"
+    brew_upgrade || {
+      echo "tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed. Fix what brew printed above and run this script again, or set TILES_BIN_DIR to install a copy of your own" >&2
+      exit 1
+    }
+  fi
   version="$(version_of "$brewed")"
   [ -n "$version" ] || { echo "tiles: $brewed printed no version after brew upgrade tileshq/tap/tiles" >&2; exit 1; }
   step "$done_mark" Tiles "Homebrew's $brewed, tiles $version"
@@ -185,19 +274,14 @@ else
     }
   }
   if [ -z "$tag" ]; then
-    # The latest release's page redirects to .../tag/<tag>.
-    tag="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest")" || {
+    # The latest release's tag, read above.
+    [ -z "$unread" ] || {
       echo "tiles: cannot read the latest release at $releases/latest; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
-    tag="${tag##*/}"
+    tag="$latest"
   fi
-  # A tag is v, a digit, then letters, digits, dots and dashes only, so it
-  # names no other path.
-  case "$tag" in
-    v[0-9]*) case "$tag" in *[!A-Za-z0-9.-]*) tag= ;; esac ;;
-    *) tag= ;;
-  esac
+  tag="$(checked_tag "$tag")"
   [ -n "$tag" ] || { echo "tiles: no release tag to install; name one such as v0.1.0" >&2; exit 1; }
   fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz"
   fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS"

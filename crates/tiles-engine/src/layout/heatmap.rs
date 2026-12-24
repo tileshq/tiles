@@ -129,10 +129,13 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     let named = |ri: usize, xi: usize| {
         (any_row || any_col) && (!any_row || row_hl[ri]) && (!any_col || col_hl[xi])
     };
+    // The column is as wide as the call's named rows need at weight 600, so
+    // a focus moves no cell.
+    let firm = ls.with_weight(600);
     let label_w = row_names
         .iter()
-        .zip(&row_hl)
-        .map(|(l, h)| c.width_of(l, if *h { ls.with_weight(600) } else { ls }))
+        .zip(&rs)
+        .map(|(l, r)| c.width_of(l, if c.leads(r) { firm } else { ls }))
         .fold(0.0, f32::max);
     let left = c.left + PAD + label_w + c.t.marks.label_padding;
     let right = c.left + c.width - PAD;
@@ -144,7 +147,8 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     for (ri, name) in row_names.iter().enumerate() {
         let cy = top + cell_h * (f(ri) + 0.5);
         let (style, color) = if row_hl[ri] {
-            (ls.with_weight(600), ink)
+            let fits = c.width_of(name, firm) <= label_w;
+            (if fits { firm } else { ls }, ink)
         } else {
             (ls, muted)
         };

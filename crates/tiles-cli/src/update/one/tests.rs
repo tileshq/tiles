@@ -742,7 +742,7 @@ fn a_brew_upgrade_slow_to_say_its_version_is_named() {
     )
     .unwrap();
     tiles(&prefix.join("bin/brew"), "");
-    let out = by_brew(&Args::default(), &kept, &kept, &|_| None).unwrap();
+    let out = by_brew(&Args::default(), &kept, &kept, &|_| None, &|| None).unwrap();
     assert_eq!(
         out.first(),
         Some(&format!("tiles at {} is version 0.3.4", kept.display())),

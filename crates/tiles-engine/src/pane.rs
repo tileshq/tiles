@@ -505,7 +505,7 @@ pub(crate) fn focus(tokens: &Tokens, fonts: &Fonts, card: &Scene) -> Scene {
         let group = cluster(card, item);
         if let Some(path) = ring_path(&ring_mark(&group)) {
             for run in gapped(&path, &labels) {
-                rings.push(line(run, RING, pal.accent));
+                rings.push(line(run, RING, pal.accent).lifted(true));
             }
         }
         rung.extend(group);
@@ -778,6 +778,8 @@ fn ring_items(
                 wash.part = Part::Guide;
                 wash.datum = None;
                 wash.tip = None;
+                // Under the ring and the labels drawn over it, as on any mark.
+                wash.lifted = false;
                 items.push(wash);
             }
             ring_path(&m).unwrap_or_else(|| rounded(ring, [RING_RADIUS; 4]))
@@ -1141,7 +1143,9 @@ impl LegendHit {
 
 /// The legend entries of `card` at device `scale`: each legend label's box,
 /// widened to the swatch drawn just before it. A line chart's direct labels
-/// count, since they are its legend.
+/// count, since they are its legend. Each is measured at the weight of a
+/// named one, for which the layouts leave room, so a focus, which sets its
+/// name heavier, changes no box (ADR-078).
 #[allow(clippy::cast_possible_truncation)] // Card coordinates are far below i32::MAX.
 pub(crate) fn legend(fonts: &Fonts, card: &Scene, scale: f32) -> Vec<LegendHit> {
     let mut out = Vec::new();
@@ -1162,7 +1166,7 @@ pub(crate) fn legend(fonts: &Fonts, card: &Scene, scale: f32) -> Vec<LegendHit> 
             swatch = Some(item.bounds());
             continue;
         };
-        let w = fonts.width(text, *style);
+        let w = fonts.width(text, style.with_weight(600));
         let left = match anchor {
             Anchor::Start => *x,
             Anchor::Middle => x - w / 2.0,

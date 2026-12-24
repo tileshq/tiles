@@ -3,7 +3,8 @@
 //! long and look-alike labels, a moved highlight) either draws or is refused.
 //! Nothing panics, every drawn mark sits at finite coordinates, and no drawn
 //! text holds a character that can drive a terminal or hide text, other than
-//! a zero width joiner between two emoji (ADR-050). The seeds
+//! a zero width joiner between two emoji (ADR-050). A value focused on the
+//! pane moves no hover target of any drawn card (ADR-078). The seeds
 //! take the build's themes in turn, so each theme draws a share. A small
 //! deterministic generator keeps the crate free of new dependencies and names
 //! the seed of any failure.
@@ -11,8 +12,10 @@
 use std::path::PathBuf;
 
 use serde_json::Value;
+use tiles_engine::hit::hit_map;
 use tiles_engine::{Engine, Options, Theme};
 use tiles_intent::text::first_refused;
+use tiles_intent::{Lead, Tone};
 
 struct XorShift(u64);
 
@@ -184,4 +187,57 @@ fn mutated_intents_draw_or_are_refused_and_never_panic() {
         drawn > 100,
         "only {drawn} mutations drew; the generator is too harsh"
     );
+}
+
+#[test]
+fn a_focused_value_moves_no_target_of_a_mutated_card() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let forms = tiles_engine::forms::load(None).unwrap();
+    let opts = Options::default();
+    let mut drawn = 0;
+    for (name, fixture) in fixtures() {
+        for seed in 1..=24u64 {
+            let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            let v = mutate(&mut rng, &fixture);
+            let Ok(intent) = tiles_intent::parse(&v.to_string()) else {
+                continue;
+            };
+            let Ok(scene) = engine.scene(&intent, &opts) else {
+                continue;
+            };
+            let form = forms.iter().find(|f| f.name == intent.form).unwrap();
+            let columns = form.highlight_columns(&intent);
+            if columns.is_empty() {
+                continue;
+            }
+            let before = hit_map(&scene, 2.0);
+            for _ in 0..3 {
+                let column = *rng.pick(&columns);
+                let value = rng.pick(&intent.table.rows)[column].label();
+                let mut focused = intent.clone();
+                focused.lead = Some(Lead {
+                    highlight: intent.highlight.clone(),
+                    tone: intent.claim.tone,
+                });
+                focused.highlight = vec![value.clone()];
+                focused.claim.tone = *rng.pick(&[Tone::Good, Tone::Neutral]);
+                let Ok(after) = engine.scene(&focused, &opts) else {
+                    continue;
+                };
+                let after = engine.pane_focus(&after);
+                assert_eq!(
+                    before,
+                    hit_map(&after, 2.0),
+                    "{name} seed {seed}, {value:?} focused"
+                );
+                assert_eq!(
+                    (scene.height, scene.plot),
+                    (after.height, after.plot),
+                    "{name} seed {seed}, {value:?} focused"
+                );
+                drawn += 1;
+            }
+        }
+    }
+    assert!(drawn > 300, "only {drawn} focused cards drew");
 }

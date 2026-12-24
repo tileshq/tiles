@@ -36,7 +36,7 @@ mod waterfall;
 use std::collections::BTreeSet;
 
 use skia_safe::Rect;
-use tiles_intent::{Intent, IntentError, Tone};
+use tiles_intent::{Intent, IntentError, Lead, Tone};
 
 use crate::Options;
 use crate::color::Rgba;
@@ -324,18 +324,42 @@ pub(crate) fn scene(
     validate(form, intent, pal)?;
     // With no highlight sent, a grouped-bar or bar-line card's line or one
     // series the title names takes it, so the title's subject leads rather
-    // than whichever series comes first.
+    // than whichever series comes first. While a value is focused, the
+    // series the title names still leads (ADR-078).
     let read;
-    let intent = match title_highlight(form, intent, pal) {
-        Some(h) => {
-            read = Intent {
-                highlight: vec![h],
-                ..intent.clone()
-            };
-            validate(form, &read, pal)?;
-            &read
+    let intent = match &intent.lead {
+        Some(lead) => match title_highlight(form, &without_focus(intent, lead), pal) {
+            Some(h) => {
+                read = Intent {
+                    lead: Some(Lead {
+                        highlight: vec![h],
+                        tone: lead.tone,
+                    }),
+                    ..intent.clone()
+                };
+                &read
+            }
+            None => intent,
+        },
+        None => match title_highlight(form, intent, pal) {
+            Some(h) => {
+                read = Intent {
+                    highlight: vec![h],
+                    ..intent.clone()
+                };
+                validate(form, &read, pal)?;
+                &read
+            }
+            None => intent,
+        },
+    };
+    let note = match &intent.lead {
+        Some(lead) if intent.note.is_some() => {
+            let call = without_focus(intent, lead);
+            let own = scene(tokens, fonts, form, &call, opts, align)?;
+            Some(note_items(&own))
         }
-        None => intent,
+        _ => None,
     };
     let t = tokens;
     let card_left = t.card.margin_x;
@@ -425,6 +449,7 @@ pub(crate) fn scene(
         items,
         plot: Rect::from_xywh(left, top, width, 0.0),
         y_axis: false,
+        note,
         note_unplaced: false,
         unfit: None,
         compact: align.compact,
@@ -505,6 +530,26 @@ pub(crate) fn scene(
         y_axis: ctx.y_axis,
         items: ctx.items,
     })
+}
+
+/// The intent as the call sent it, with no value focused.
+fn without_focus(intent: &Intent, lead: &Lead) -> Intent {
+    let mut call = intent.clone();
+    call.highlight.clone_from(&lead.highlight);
+    call.claim.tone = lead.tone;
+    call.lead = None;
+    call
+}
+
+/// The note on `card`: a knockout for each of its lines, then the lines.
+fn note_items(card: &Scene) -> Vec<Item> {
+    let lines = card.part(Part::Knockout).count();
+    card.items
+        .iter()
+        .skip_while(|i| i.part != Part::Knockout)
+        .take(2 * lines)
+        .cloned()
+        .collect()
 }
 
 /// A dashboard heading's title size in CSS pixels, one step above the cards
@@ -2654,6 +2699,9 @@ struct Ctx<'a> {
     items: Vec<Item>,
     plot: Rect,
     y_axis: bool,
+    /// A focused card's note as the call's own card sets it (ADR-078);
+    /// `None` when nothing is focused.
+    note: Option<Vec<Item>>,
     note_unplaced: bool,
     /// Why the layout could not fit the card at its width, when it could
     /// not: a table whose columns do not fit side by side (ADR-168).
@@ -2720,6 +2768,26 @@ impl Ctx<'_> {
 
     fn is_highlight(&self, label: &str) -> bool {
         self.intent.highlight.iter().any(|h| h == label)
+    }
+
+    /// Whether the call named `label`. Order, stacking, room and the note
+    /// follow it, and colour follows [`Self::is_highlight`], so a focus, which
+    /// only changes the second, moves nothing (ADR-078).
+    fn leads(&self, label: &str) -> bool {
+        self.intent.leads(label)
+    }
+
+    fn any_lead(&self) -> bool {
+        let lead = self.intent.lead.as_ref();
+        !lead
+            .map_or(&self.intent.highlight, |l| &l.highlight)
+            .is_empty()
+    }
+
+    /// Whether a mark the highlight names is painted above the rest: one a
+    /// focus named, which the call's own order may put under others.
+    fn lifts(&self, highlighted: bool) -> bool {
+        highlighted && self.intent.lead.is_some()
     }
 
     /// The highlighted colour: red for a bad finding, else the accent.
@@ -3111,7 +3179,8 @@ impl Ctx<'_> {
     /// closer to the box than to other text, and a row value's distance
     /// from every text, as `note` says. A note that fits nowhere on one
     /// line tries two. Each line sits on a knockout in the card's colour,
-    /// painted over the gridlines, guides and fills set so far. Returns
+    /// painted over the gridlines, guides and fills set so far. A focused
+    /// card's note keeps the place the call's own card gives it. Returns
     /// whether it found a place; the layout around it never moves for it.
     fn place_note(
         &mut self,
@@ -3122,6 +3191,10 @@ impl Ctx<'_> {
         marks: &[Rect],
         near: Option<(Rect, f32)>,
     ) -> bool {
+        if let Some(note) = self.note.take() {
+            self.keep_note(note);
+            return true;
+        }
         let (style, color) = look;
         let line_h = (style.size * NOTE_LEADING).round();
         let texts: Vec<Rect> = self.items.iter().filter_map(|i| self.text_box(i)).collect();
@@ -3198,6 +3271,28 @@ impl Ctx<'_> {
             }
         }
         false
+    }
+
+    /// Sets `note`, as the call's own card sets it, on a focused card, and
+    /// leaves out a focused value nearer to it than a note may sit to any
+    /// text.
+    fn keep_note(&mut self, note: Vec<Item>) {
+        let pad = self.t.marks.row_value_offset;
+        let lines = note.iter().filter_map(|i| self.text_box(i));
+        if let Some(at) = lines.reduce(|mut all, line| {
+            all.join(line);
+            all
+        }) {
+            let items = std::mem::take(&mut self.items);
+            self.items = items
+                .into_iter()
+                .filter(|i| {
+                    i.part != Part::Value
+                        || self.text_box(i).is_none_or(|b| distance(&at, &b) >= pad)
+                })
+                .collect();
+        }
+        self.items.extend(note);
     }
 
     /// The shapes a note may take, one line and then two, each with its
@@ -3381,15 +3476,16 @@ impl Ctx<'_> {
         read
     }
 
-    /// The months a point-based axis's title or highlighted points name, 0
-    /// for January, in order of priority: the highlighted points first, then
-    /// the months the title names, each in the axis's order.
+    /// The months a point-based axis's title or the points the call named
+    /// name, 0 for January, in order of priority: the named points first,
+    /// then the months the title names, each in the axis's order. A value
+    /// focused on the pane changes none of them (ADR-078).
     fn named_months(&self, labels: &[(String, f32)]) -> Vec<usize> {
         let titled = title_months(&self.intent.title);
         let month = |l: &str| month_name(l).or_else(|| year_month(l).map(|(_, m)| m - 1));
         labels
             .iter()
-            .filter(|(l, _)| self.is_highlight(l))
+            .filter(|(l, _)| self.leads(l))
             .filter_map(|(l, _)| month(l))
             .chain(
                 labels

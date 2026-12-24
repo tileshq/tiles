@@ -92,6 +92,11 @@ fn tiles(root: &Path, args: &[&str]) -> Output {
         .env("HOME", root.join("home"))
         .env("TILES_BIN_DIR", root.join("bin"))
         .env("TMPDIR", root.join("tmp"))
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env_remove("TILES_ARCHIVE")
         .env_remove("TILES_SUMS")
         .env_remove("TILES_RELEASES_REPO")
@@ -255,6 +260,11 @@ fn with_nothing_to_install_tiles_update_keeps_the_running_tiles_and_moves_the_ol
         )
         .env("HOME", root.join("home"))
         .env("TMPDIR", root.join("tmp"))
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env_remove("TILES_BIN_DIR")
         .env_remove("TILES_ARCHIVE")
         .env_remove("TILES_SUMS")
@@ -273,7 +283,7 @@ fn with_nothing_to_install_tiles_update_keeps_the_running_tiles_and_moves_the_ol
     );
     let aside = root.join("home/.local/bin/tiles-0.3.1-old");
     assert!(
-        said.starts_with("tiles 0.0.0 is already release v0.0.0; nothing to update\n"),
+        said.starts_with("tiles is already 0.0.0, the latest release; no update needed\n"),
         "{said}"
     );
     assert!(
@@ -343,6 +353,11 @@ fn with_nothing_to_install_a_tiles_off_path_rewires_nothing() {
         )
         .env("HOME", root.join("home"))
         .env("TMPDIR", root.join("tmp"))
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env_remove("TILES_BIN_DIR")
         .env_remove("TILES_ARCHIVE")
         .env_remove("TILES_SUMS")
@@ -362,7 +377,7 @@ fn with_nothing_to_install_a_tiles_off_path_rewires_nothing() {
     );
     assert_eq!(
         said,
-        "tiles 0.0.0 is already release v0.0.0; nothing to update\n"
+        "tiles is already 0.0.0, the latest release; nothing to do\n"
     );
     assert_eq!(std::fs::read_to_string(&shell).unwrap(), shell_text);
     assert_eq!(std::fs::read_to_string(&path_sh).unwrap(), path_text);

@@ -342,6 +342,16 @@ impl Table {
     }
 }
 
+/// What a call named, kept while a surface focuses another value on its
+/// card (ADR-078).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lead {
+    /// The call's highlight.
+    pub highlight: Vec<String>,
+    /// The call's tone.
+    pub tone: Tone,
+}
+
 /// A validated chart intent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Intent {
@@ -372,7 +382,7 @@ pub struct Intent {
     pub line_unit: Option<Unit>,
     /// How the value axis runs, when not evenly: a log scale (ADR-164).
     pub scale: Option<Scale>,
-    /// A short callout drawn beside the first highlighted mark (ADR-012).
+    /// A short callout drawn beside the first mark the call named (ADR-012).
     pub note: Option<String>,
     /// The value axis's title, such as `Minutes`, written under the axis of
     /// a form that draws one along the bottom.
@@ -398,6 +408,11 @@ pub struct Intent {
     /// What Tiles corrected or left out of the intent rather than refusing
     /// it, one sentence each, for the result text (ADR-020).
     pub notes: Vec<String>,
+    /// What the call named, while `highlight` and the claim's tone hold a
+    /// focused value instead: the card is laid out by this and coloured by
+    /// those (ADR-078). `None` when nothing is focused, as in every parsed
+    /// intent.
+    pub lead: Option<Lead>,
 }
 
 /// A value drawn as a dashed rule across the plot, with a short label
@@ -439,6 +454,20 @@ impl Intent {
     #[must_use]
     pub fn list(&self, role: &str) -> &[String] {
         self.lists.get(role).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether the call named `label`: what a card's order and room follow,
+    /// focused or not.
+    #[must_use]
+    pub fn leads(&self, label: &str) -> bool {
+        let named = self.lead.as_ref().map_or(&self.highlight, |l| &l.highlight);
+        named.iter().any(|h| h == label)
+    }
+
+    /// The call's tone, focused or not.
+    #[must_use]
+    pub fn lead_tone(&self) -> Tone {
+        self.lead.as_ref().map_or(self.claim.tone, |l| l.tone)
     }
 
     /// The column index that fills `role`, if the intent names one.
@@ -965,6 +994,7 @@ impl Request {
             quadrants: self.quadrants,
             table,
             notes: self.notes,
+            lead: None,
         })
     }
 
