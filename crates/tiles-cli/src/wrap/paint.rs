@@ -713,6 +713,13 @@ pub struct Painter<P: Pictures> {
     /// model forgets it at its next ground point
     /// ([`Painter::forget_screen`]).
     forget: bool,
+    /// Kitty placeholders: the main screen lost rows, to these rows and
+    /// columns, while the harness's last read ended inside a sequence. The
+    /// model pushes its rows ([`Painter::push_rows_as_ghostty`]) and takes
+    /// the size at its next ground point ([`Painter::forget_screen`]): a
+    /// push inside the harness's sequence ended it for the model and showed
+    /// the rest of it as text.
+    shrink: Option<(u16, u16)>,
     /// Where the painter's own image ids wrap back to.
     first_image: u32,
     /// Sixel: the model's rows may stand above the terminal's, by a count
@@ -1113,6 +1120,7 @@ impl<P: Pictures> Painter<P> {
             typing: HashMap::new(),
             resized: HashSet::new(),
             forget: false,
+            shrink: None,
             first_image: FIRST_IMAGE,
             drift: None,
             margins: None,
@@ -1406,7 +1414,8 @@ impl<P: Pictures> Painter<P> {
     /// keeps its rows, as an inline harness does not write them again; with
     /// placeholders it pushes off its top the rows Ghostty does
     /// ([`Painter::push_rows_as_ghostty`]), so the block stands where the
-    /// terminal moved its card.
+    /// terminal moved its card. Inside a sequence of the harness's, the
+    /// push and the new size wait for ground ([`Painter::shrink`]).
     ///
     /// Sixel: a resize of the main screen starts [`Painter::drift`], or
     /// during one starts its lowest row again from the cursor's, once a
@@ -1423,12 +1432,18 @@ impl<P: Pictures> Painter<P> {
             let sixel = self.route == Route::Sixel && main;
             let shorter = rows < screen.size().0;
             let lost = shorter && !main;
+            let placeholders = shorter && main && self.route == Route::KittyPlaceholders;
+            self.shrink = None;
             if sixel {
                 self.push_lost_rows(rows);
-            } else if shorter && main && self.route == Route::KittyPlaceholders {
+            } else if placeholders && !self.reader.ground() {
+                self.shrink = Some((rows, cols));
+            } else if placeholders {
                 self.push_rows_as_ghostty(rows);
             }
-            self.parser.screen_mut().set_size(rows, cols);
+            if self.shrink.is_none() {
+                self.parser.screen_mut().set_size(rows, cols);
+            }
             self.reader.after_text = false;
             if sixel {
                 let y = self.parser.screen().cursor_position().0;
@@ -1989,8 +2004,21 @@ impl<P: Pictures> Painter<P> {
     /// terminal unblanked, and the next paint blanks them. A harness that
     /// left the alternate screen before ground is back on the main screen,
     /// which keeps its rows.
+    ///
+    /// A main screen that lost rows inside a sequence ([`Painter::shrink`])
+    /// pushes them and takes its new size here first, as the resize would
+    /// have, unless the sequence left it.
     fn forget_screen(&mut self) {
-        if !self.forget || !self.reader.ground() {
+        if !self.reader.ground() {
+            return;
+        }
+        if let Some((rows, cols)) = self.shrink.take() {
+            if !self.parser.screen().alternate_screen() {
+                self.push_rows_as_ghostty(rows);
+            }
+            self.parser.screen_mut().set_size(rows, cols);
+        }
+        if !self.forget {
             return;
         }
         self.forget = false;
