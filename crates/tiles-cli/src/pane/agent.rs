@@ -3,7 +3,6 @@
 //! [`super::link`]. One pane at a time belongs to a session.
 
 use std::cell::RefCell;
-use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -155,24 +154,21 @@ struct Past {
 }
 
 impl Past {
-    /// On lines of their own, or nothing where nothing was picked.
-    fn words(&self) -> String {
+    /// One part of what is told once, its first line naming the card, or
+    /// nothing where nothing was picked.
+    fn words(&self) -> Option<String> {
         let (card, picked) = (&self.card, self.report.picked());
-        let mut out = String::new();
-        if picked {
-            out = format!("\n{}", self.report.words_before(card, self.again));
+        match (picked, self.whole) {
+            (true, true) => Some(self.report.words_before(card, self.again)),
+            (true, false) => Some(format!(
+                "{}\nWhat they picked on it since could not be read; ask them.",
+                self.report.words_before(card, self.again)
+            )),
+            (false, false) => Some(format!(
+                "What the user picked on card {card} could not be read; ask them."
+            )),
+            (false, true) => None,
         }
-        if !self.whole {
-            if picked {
-                out.push_str("\nWhat they picked on it since could not be read; ask them.");
-            } else {
-                let _ = write!(
-                    out,
-                    "\nWhat the user picked on card {card} could not be read; ask them."
-                );
-            }
-        }
-        out
     }
 }
 
@@ -209,7 +205,7 @@ struct Open {
     /// The question it last gave [`Open::past`] with.
     past_at: u64,
     /// The same of the cards before that one.
-    owed: String,
+    owed: Vec<String>,
     /// What was picked on it was told as it goes, for another to take its
     /// place.
     parted: bool,
@@ -279,7 +275,7 @@ impl Open {
                 Say::Shown { n } => {
                     if let Some(turn) = self.turn.take_if(|t| t.n == n) {
                         let past = self.past.take().filter(|p| !p.told);
-                        self.owed.extend(past.map(|p| p.words()));
+                        self.owed.extend(past.and_then(|p| p.words()));
                         let again = turn.card == self.card;
                         self.past = Some(Past {
                             card: std::mem::replace(&mut self.card, turn.card),
@@ -352,10 +348,10 @@ impl Open {
     }
 
     /// What was picked on the cards shown before this one, the first time.
-    fn tell(&mut self) -> String {
+    fn tell(&mut self) -> Vec<String> {
         if let Some(past) = self.past.as_mut().filter(|p| !p.told) {
             past.told = true;
-            self.owed.push_str(&past.words());
+            self.owed.extend(past.words());
         }
         std::mem::take(&mut self.owed)
     }
@@ -368,26 +364,32 @@ impl Open {
     /// What was picked on card `card`, where it is the one it shows, as `now`
     /// says, or the one it showed before: the words not said of it yet, and
     /// the picks as JSON.
-    fn asked(&mut self, card: Option<&str>, now: &Report) -> Option<(String, serde_json::Value)> {
+    fn asked(
+        &mut self,
+        card: Option<&str>,
+        now: &Report,
+    ) -> Option<(Option<String>, serde_json::Value)> {
         let card = card?;
         if card == self.card {
-            return Some((String::new(), now.by_card(card)));
+            return Some((None, now.by_card(card)));
         }
         let past = self.past.as_mut().filter(|p| p.card == card)?;
         past.told = true;
         let words = if past.report.picked() {
             past.words()
         } else {
-            format!("\nNothing was picked on card {card}, shown before it.")
+            Some(format!(
+                "Nothing was picked on card {card}, shown before it."
+            ))
         };
         Some((words, past.report.by_card(card)))
     }
 
     /// The same as the pane goes, and what was picked on the card it shows,
     /// as just read where `read` says so. Nothing where it never showed one.
-    fn part(&mut self, read: bool) -> String {
+    fn part(&mut self, read: bool) -> Vec<String> {
         if std::mem::replace(&mut self.parted, true) || !self.ready {
-            return String::new();
+            return Vec::new();
         }
         let mut out = self.tell();
         let last = Past {
@@ -397,7 +399,7 @@ impl Open {
             again: false,
             told: false,
         };
-        out.push_str(&last.words());
+        out.extend(last.words());
         out
     }
 
@@ -408,12 +410,12 @@ impl Open {
 
     /// What the agent is told of the pane, whether it is over, and the picks
     /// on card `card` as JSON where it shows or showed it. What is told only
-    /// once goes on `told`, each part on a line of its own.
+    /// once goes on `told`, one part each.
     fn said(
         &mut self,
         shared: &[String],
         card: Option<&str>,
-        told: &mut String,
+        told: &mut Vec<String>,
     ) -> (String, bool, Option<serde_json::Value>) {
         let mut stands = self.hear(Duration::ZERO).0;
         if matches!(stands, Standing::On) && self.ready {
@@ -421,9 +423,8 @@ impl Open {
             if let Some(report) = answer {
                 let (words, json) = self.asked(card, &report).unzip();
                 if let Some(kept) = self.kept.take() {
-                    let _ = write!(
-                        told,
-                        "\nCard {} could not be shown, so the pane stays on card {}: {}{}",
+                    told.push(format!(
+                        "Card {} could not be shown, so the pane stays on card {}: {}{}",
                         kept.card,
                         self.card,
                         kept.why,
@@ -435,24 +436,26 @@ impl Open {
                         } else {
                             String::new()
                         }
-                    );
+                    ));
                 }
-                told.push_str(&self.tell());
-                told.push_str(&words.unwrap_or_default());
+                told.extend(self.tell());
+                told.extend(words.flatten());
                 return (report.words(&self.card), false, json);
             }
             stands = now;
         }
         let gone = matches!(stands, Standing::Over(_)) || !self.runs();
-        let untold = if gone { self.tell() } else { String::new() };
+        let untold = if gone { self.tell() } else { Vec::new() };
         let card = &self.card;
         match stands {
             Standing::Over(Some(why)) => {
-                let _ = write!(told, "\nThe pane on card {card} closed: {why}{untold}");
+                told.push(format!("The pane on card {card} closed: {why}"));
+                told.extend(untold);
                 (String::new(), true, None)
             }
             Standing::Over(None) => {
-                let _ = write!(told, "\nThe user closed the pane on card {card}.{untold}");
+                told.push(format!("The user closed the pane on card {card}."));
+                told.extend(untold);
                 (String::new(), true, None)
             }
             Standing::On if self.pid.is_none() => (
@@ -485,7 +488,8 @@ impl Open {
                 None,
             ),
             Standing::On => {
-                let _ = write!(told, "\nThe pane on card {card} is gone.{untold}");
+                told.push(format!("The pane on card {card} is gone."));
+                told.extend(untold);
                 (String::new(), true, None)
             }
         }
@@ -511,8 +515,9 @@ pub struct Agent<'a> {
     /// The pane before it, until it is closed: not before the new one's line
     /// is up, so a card the user asked for never costs the one they have.
     old: RefCell<Option<Open>>,
-    /// What was picked on panes that went, until the agent is told.
-    owed: RefCell<String>,
+    /// What was picked on panes that went, until the agent is told: one
+    /// part each, a card's picks or a note, its first line naming its card.
+    owed: RefCell<Vec<String>>,
 }
 
 impl<'a> Agent<'a> {
@@ -537,38 +542,30 @@ impl<'a> Agent<'a> {
 
     /// `first`, what is owed, and `then`, each on a line of its own, in a
     /// result's `room` characters ([`tiles_mcp::pane::room`]). What is owed
-    /// is told once, so it is never cut: what of it does not fit after `first`
-    /// stays owed, whole lines of it, and the words end with
-    /// [`tiles_mcp::pane::CUT`] in place of `then`, which the pane says
-    /// again.
+    /// is told once, so it is never cut: where it does not fit, what is held
+    /// back stays owed and the words say the next read tells it. It comes
+    /// ahead of `then`, the words of the shown card, which keep their room
+    /// unless they need more than half of it; then what is owed has that
+    /// half, so each answer tells some of it.
     fn with_owed(&self, first: &str, then: &str, room: usize) -> String {
-        use tiles_mcp::pane::CUT;
         let owed = self.owed.take();
-        let join = |owed: &str| {
-            let out = format!("{first}{owed}");
-            match out.strip_prefix('\n') {
-                Some(out) if first.is_empty() => out.to_string(),
-                _ => out,
-            }
-        };
-        let room = room.saturating_sub(first.chars().count() + CUT.chars().count());
-        if owed.chars().count() <= room {
-            let mut out = join(&owed);
-            if !out.is_empty() && !then.is_empty() {
-                out.push('\n');
-            }
-            out.push_str(then);
-            return out;
+        let whole = lines(first, &owed, then);
+        if whole.chars().count() <= room {
+            return whole;
         }
-        let end = owed
-            .char_indices()
-            .take(room + 1)
-            .filter(|&(_, c)| c == '\n')
-            .last()
-            .map_or(0, |(i, _)| i);
-        let (fits, rest) = owed.split_at(end);
-        *self.owed.borrow_mut() = rest.to_string();
-        join(&format!("{fits}{CUT}"))
+        let more = format!(
+            "(The rest comes with the next {}.)",
+            tiles_mcp::pane::STATE_TOOL
+        );
+        let marks = more.chars().count() + tiles_mcp::pane::CUT.chars().count() + 1;
+        let room = room.saturating_sub(first.chars().count() + marks);
+        let budget = room.saturating_sub(then.chars().count() + 1).max(room / 2);
+        let (mut told, held) = split(owed, budget);
+        if !held.is_empty() {
+            told.push(more);
+        }
+        *self.owed.borrow_mut() = held;
+        lines(first, &told, then)
     }
 
     /// Drops a pane that ended or whose command was never run, and takes the
@@ -580,14 +577,14 @@ impl<'a> Agent<'a> {
         {
             let mut out = pane.tell();
             if let (false, Standing::Over(Some(why))) = (pane.ready, &pane.stands) {
-                let _ = write!(out, "\nThe pane on card {} closed: {why}.", pane.card);
+                out.push(format!("The pane on card {} closed: {why}.", pane.card));
             }
-            self.owed.borrow_mut().push_str(&out);
+            self.owed.borrow_mut().extend(out);
         }
         if old.as_mut().is_some_and(Open::gone)
             && let Some(mut pane) = old.take()
         {
-            self.owed.borrow_mut().push_str(&pane.part(false));
+            self.owed.borrow_mut().extend(pane.part(false));
         }
         if open.is_none() {
             *open = old.take();
@@ -616,8 +613,8 @@ impl<'a> Agent<'a> {
                 let (card, json) = asked.unzip();
                 let (words, read) = now.as_ref().and_then(|now| old.asked(card, now)).unzip();
                 let mut owed = self.owed.borrow_mut();
-                owed.push_str(&old.part(now.is_some()));
-                owed.push_str(&words.unwrap_or_default());
+                owed.extend(old.part(now.is_some()));
+                owed.extend(words.flatten());
                 drop(owed);
                 if let Some(json) = json {
                     *json = read;
@@ -628,7 +625,7 @@ impl<'a> Agent<'a> {
             over = matches!(stands, Standing::Over(_)) || !old.runs();
         }
         if over {
-            self.owed.borrow_mut().push_str(&old.part(false));
+            self.owed.borrow_mut().extend(old.part(false));
             *slot = None;
             return None;
         }
@@ -679,7 +676,7 @@ impl<'a> Agent<'a> {
         let went = |slot: &mut Option<Open>| {
             // Closed by the user, or killed, as it changed.
             if let Some(mut pane) = slot.take() {
-                self.owed.borrow_mut().push_str(&pane.part(false));
+                self.owed.borrow_mut().extend(pane.part(false));
             }
             Ok(Turned::NoPane)
         };
@@ -700,12 +697,10 @@ impl<'a> Agent<'a> {
             }
         }
         if let Some(kept) = pane.kept.take_if(|k| k.card != id) {
-            let mut owed = self.owed.borrow_mut();
-            let _ = write!(
-                owed,
-                "\nCard {} could not be shown: {}.",
+            self.owed.borrow_mut().push(format!(
+                "Card {} could not be shown: {}.",
                 kept.card, kept.why
-            );
+            ));
         }
         if let Some((_, why)) = pane.cannot.as_ref().filter(|(card, _)| card == id) {
             pane.kept = None;
@@ -748,7 +743,7 @@ impl<'a> Agent<'a> {
         }
         match &pane.turn {
             Some(turn) if turn.taken => {
-                self.owed.borrow_mut().push_str(&pane.tell());
+                self.owed.borrow_mut().extend(pane.tell());
                 return Ok(Turned::Done(format!(
                     "The pane is loading card {id}, and shows card {old} until it is drawn."
                 )));
@@ -771,7 +766,7 @@ impl<'a> Agent<'a> {
             format!("The pane now shows card {id}, in place of card {old}.")
         };
         if pane.read(shared).1.is_some() {
-            self.owed.borrow_mut().push_str(&pane.tell());
+            self.owed.borrow_mut().extend(pane.tell());
         }
         Ok(Turned::Done(text))
     }
@@ -801,7 +796,7 @@ impl<'a> Agent<'a> {
             seen: None,
             past: None,
             past_at: 0,
-            owed: String::new(),
+            owed: Vec::new(),
             parted: false,
             pid: None,
             ready: false,
@@ -977,6 +972,68 @@ impl Panes for Agent<'_> {
         let room = tiles_mcp::pane::room(json.as_ref());
         Ok((self.with_owed("", &text, room), json))
     }
+}
+
+/// `first`, `parts` and `then`, each on a line of its own where there is one.
+fn lines(first: &str, parts: &[String], then: &str) -> String {
+    std::iter::once(first)
+        .chain(parts.iter().map(String::as_str))
+        .chain(std::iter::once(then))
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `parts`, each on a line of its own, split where `budget` characters end:
+/// whole parts only, but for a first part longer than that, which is split
+/// between its lines, or where not one fits, inside one, so each answer tells
+/// some. What of a part is held back starts with its first line again, which
+/// names its card.
+fn split(parts: Vec<String>, budget: usize) -> (Vec<String>, Vec<String>) {
+    let mut told = Vec::new();
+    let mut left = budget;
+    let mut parts = parts.into_iter();
+    while let Some(part) = parts.next() {
+        let len = part.chars().count() + 1;
+        if len <= left {
+            left -= len;
+            told.push(part);
+            continue;
+        }
+        if !told.is_empty() {
+            return (told, std::iter::once(part).chain(parts).collect());
+        }
+        let (head, body) = part.split_once('\n').unwrap_or((&part, ""));
+        let body: Vec<&str> = body.lines().collect();
+        let mut said = head.to_string();
+        let mut taken = 0;
+        while let Some(line) = body.get(taken)
+            && said.chars().count() + line.chars().count() + 2 <= left
+        {
+            said.push('\n');
+            said.push_str(line);
+            taken += 1;
+        }
+        let owed = if taken > 0 {
+            told.push(said);
+            std::iter::once(head)
+                .chain(body[taken..].iter().copied())
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            let k = left.saturating_sub(1).max(1);
+            told.push(part.chars().take(k).collect());
+            let rest: String = part.chars().skip(k).collect();
+            if rest.is_empty() || k < head.chars().count() {
+                rest
+            } else {
+                format!("{head}\n{}", rest.strip_prefix('\n').unwrap_or(&rest))
+            }
+        };
+        let owed = (owed != head && !owed.is_empty()).then_some(owed);
+        return (told, owed.into_iter().chain(parts).collect());
+    }
+    (told, Vec::new())
 }
 
 #[cfg(test)]
