@@ -1,0 +1,152 @@
+F1n: a flow node bar click focuses that node (PR 226 at main)
+plain build
+TILES_DESIGN_PACK unset
+--profile pane
+TILES_SCALE=1
+Grok weekly % at start: 95.2
+Grok weekly % at F1n end: 95.2 (not re-read on this VM)
+
+Step 0
+git ls-remote origin refs/heads/main
+6e5f4733f2e26f972bc9aea8fa925a289f2b5060	refs/heads/main
+Brief pins that sha. The launch message named 6e5f4733f2e26f972bc9aea8fa925a2729aa970d; that object is not on the remote. Built the brief sha.
+git merge-base --is-ancestor f22b0e2e5 6e5f4733 exit 0
+git merge-base --is-ancestor 6d3019bc2 6e5f4733 exit 0
+gh auth status: Logged in to github.com account cursor
+Empty branch scratch/grok-b44-token-check: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+
+Built sha 6e5f4733f2e26f972bc9aea8fa925a289f2b5060
+checkout git rev-parse HEAD: 6e5f4733f2e26f972bc9aea8fa925a289f2b5060
+pane build wall 40.2s exit 0
+release build wall 34.0s exit 0
+pane --version: tiles 0.0.0
+pane sha256: f8a4821d9aedaabee5ae181470f170ec84b250eb5507ec60e3828643e3b81fe0
+release --version: tiles 0.0.0
+release sha256: 525532b78060f891fe7f9bebccc6704352e15178ce230dffd6db7c634925ffd9
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+f1.json sha256: cd628d1f5186d16bc6abe48a20e7eee52635a665d4e41824a717111d3e35a630
+brief.md sha256: 66d7cdfbb733de94c0705d61d156c8ce16671f7dc01837de13c124c9eda4b0e6
+guard.sh sha256: 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+
+Ghostty 1.4.0, already installed at /Applications/Ghostty.app
+Sparkle defaults read back:
+  SUEnableAutomaticChecks 0
+  SUAutomaticallyDownloadUpdates 0
+  SUHasLaunchedBefore 1
+
+Doctor lines:
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+Doctor window asked --window-width=160 --window-height=40, given 1280x699 at 0,30, pid 9356. Closed by pid. Gatekeeper Open did not appear.
+
+F1n window asked --window-width=160 --window-height=40, given 1280x699 at 0,30
+size.txt: cols=159 rows=39
+pid 9474. login on ttys000 pid 9476. tiles pane on ttys000 pid 9477.
+F1n-trace.txt was not written. The pane wrote F1n-pane-trace.txt via --trace.
+
+prompts_now, F1n pre-job (11:44:32Z): lib dlg empty; frontmost Finder; windows Control Center, Window Server, Notification Center, Dock. No dialog. Still F1n-start.
+prompts_now before doctor (11:44:33Z): lib dlg empty; frontmost Finder. No dialog.
+prompts_now after doctor open (11:44:36Z): lib dlg empty; frontmost ghostty; Ghostty pid 9356. No dialog. Still F1n-doctor.
+prompts_now before F1n window (11:44:44Z): lib dlg empty; frontmost Finder. No dialog.
+prompts_now after F1n open (11:44:47Z): lib dlg empty; frontmost ghostty; Ghostty pid 9474. No dialog.
+System prompts seen:
+  notification banner, top right, no buttons: Dock Tile Extension Added, Warp added 1 Dock tile extension. Logged, not clicked. Present on F1n-start, F1n-doctor, F1n-off and later stills.
+  no Gatekeeper dialog, no keychain dialog, no password prompt.
+
+ps rows used (ps -axo pid,ppid,tty,comm):
+  doctor: 9356 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  F1n: 9474 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  F1n: 9476 9474 ttys000 /usr/bin/login
+  F1n: 9477 9476 ttys000 /Users/lume/b44/bin/pane/tiles
+  leftover Warp pid 418 had 0 windows at start and was not started this job.
+
+Pointer points (screen points; cell col=x/8, row=(y-50)/17):
+  park 640 12
+  flow card box 652,71 to 1248,407
+  Failed first try node bar x 905-914 y 311-361
+  hover and click 910 336 cell col=113 row=16
+  Merged green node bar x 1135-1144 y 140-332
+  hover and click 1140 236 cell col=142 row=10
+
+Step 3 still F1n-off:
+  bar card on the left, flow card on the right.
+  CI runs on the left; Passed first try top and Failed first try middle; Merged green and Stayed red on the right.
+  accent ribbon passed on retry with 212 passed on retry.
+  not refused, not cut off. Step 3 PASS.
+
+Step 4 still F1n-node-hover:
+  tooltip: 310 / of CI runs 25% / click to focus Failed first try
+  status line: tiles pane · f1.json · click a mark to focus it · click a legend entry to hide it
+  Step 4 FAIL on the written status-line rule: the status line does not read click to focus Failed first try. The tooltip does. It does not name another node.
+
+Step 5 still F1n-node:
+  header chip / status: tiles pane · f1.json · 1 value focused, 1 card
+  Failed first try bar took the accent. CI runs 1,240 · 100%, Passed first try 930 · 75%, Failed first try 310 · 25%, Merged green 1,142 · 92%, Stayed red 98 · 8% stayed in place.
+  ribbons changed colour, which the brief allows.
+  tooltip still showed 310 / of CI runs 25% / click again to clear after park on the menu bar.
+  Step 5 PASS: the click focused Failed first try, not CI runs.
+
+Step 6 still F1n-node-clear:
+  status line back to click a mark to focus it. Ribbons restored. Focus cleared.
+  tooltip still showed click to focus Failed first try after park on the menu bar.
+  flow card box against F1n-off: 18013 px changed (tooltip and bar highlight).
+  after a later pointer move inside the window to 400,550, the same box against F1n-off: 0 px changed.
+  Step 6 FAIL on the written 0 px rule for the official still. The clear click did remove the focus.
+
+Step 7 still F1n-leaf-hover:
+  tooltip: 1,142 / of CI runs 92%
+  status line: tiles pane · f1.json · click a mark to focus it · click a legend entry to hide it
+  no click to focus on the status line or the tooltip.
+  still F1n-leaf after the click: status still unfocused; ribbons unchanged; no focus.
+  flow card box against F1n-off: 14312 px changed (tooltip and Merged green bar highlight after park).
+  after the later in-window move, the same box against F1n-off: 0 px changed.
+  Step 7 hover PASS. Step 7 after-click FAIL on the written 0 px rule for the official still. No focus happened.
+
+Park note: $G/m park to 640,12 left the hover tooltip on screen. A move to 400,550 inside the window cleared it (trace update=6 kind=hover, 75 bytes). Official stills keep the parked state.
+
+Trace lines of the steps:
+  27.529 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  27.688 begin update=1 kind=first
+  33.018 draw update=1 kind=first card=0
+  35.686 draw update=1 kind=first card=1
+  36.805 write update=1 kind=first bytes=74316 cards=2
+  18539.294 read bytes=14 reports=1
+  18539.338 begin update=2 kind=hover
+  18540.455 draw update=2 kind=hover card=overlay
+  18540.722 write update=2 kind=hover bytes=7991 cards=0
+  31617.077 read bytes=13 reports=1
+  31617.143 begin update=3 kind=click
+  31619.817 draw update=3 kind=click card=1
+  31620.227 draw update=3 kind=click card=overlay
+  31621.303 write update=3 kind=click bytes=54937 cards=1
+  41226.508 read bytes=13 reports=1
+  41226.569 begin update=4 kind=click
+  41228.765 draw update=4 kind=click card=1
+  41229.196 draw update=4 kind=click card=overlay
+  41229.884 write update=4 kind=click bytes=55709 cards=1
+  79829.830 read bytes=15 reports=1
+  79829.872 begin update=5 kind=hover
+  79830.524 draw update=5 kind=hover card=overlay
+  79830.767 write update=5 kind=hover bytes=6343 cards=0
+  86782.916 read bytes=28 reports=2
+  (no click update after the Merged green click)
+  94432.878 read bytes=14 reports=1
+  94432.923 begin update=6 kind=hover
+  94432.995 write update=6 kind=hover bytes=75 cards=0
+  106672.586 read bytes=1 reports=0
+
+Step 8: typed q. Pane exited. Ghostty gone from ps.
+
+F1n verdict: FAIL
+  The #226 click check itself held: Failed first try took the focus, not CI runs.
+  Steps 4, 6 and 7 miss the written PASS lines (status-line text; 0 px on the official parked stills).
+
+gh auth status before F1n push: logged below at push time.
+guard: nothing dropped
+wall: F1n job from 11:43:09Z build start through results write.
+gh auth status before F1n push: Logged in to github.com account cursor
+F1n wall end 2026-12-24T11:46:58Z

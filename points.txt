@@ -1,0 +1,8 @@
+flow card box px: 652,71 1248,407
+FFT node bar x=905-914 y=311-361 middle 910,336 cell col=113 row=16
+Merged green node bar x=1135-1144 y=140-332 middle 1140,236 cell col=142 row=10
+hover FFT 910 336 cell col=113 row=16
+click FFT 910 336
+click FFT again 910 336 to clear
+hover Merged green 1140 236 cell col=142 row=10
+click Merged green 1140 236
