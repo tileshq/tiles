@@ -2167,6 +2167,8 @@ impl App<'_> {
             std::mem::take(&mut self.ids),
             self.overlay.take(),
             self.narrow,
+            std::mem::take(&mut self.sizes),
+            std::mem::take(&mut self.lost),
         );
         let drawn = self.lay_out().and_then(|()| {
             for (id, was) in self.ids.iter_mut().zip(&old.2) {
@@ -2211,11 +2213,13 @@ impl App<'_> {
                     self.ids,
                     self.overlay,
                     self.narrow,
+                    self.sizes,
+                    self.lost,
                 ) = old;
                 return Err(e);
             }
         };
-        let (was, _, ids, overlay, _) = old;
+        let (was, _, ids, overlay, ..) = old;
         // A clear deleted them already.
         for id in ids.into_iter().filter(|_| !resized) {
             bytes.extend(self.delete(id));
@@ -3702,6 +3706,56 @@ mod tests {
             assert_eq!(app.narrow, narrow);
             assert_eq!(line(app), shown);
             assert_eq!(app.draw_all("test").unwrap().cards, 0);
+        });
+    }
+
+    // The same of a page of many cards and a card of one the engine lays
+    // out and cannot draw: each card's picture size and lost mark stay
+    // the page's, so a hover and a scroll after it reach every card.
+    #[test]
+    fn a_card_that_cannot_be_drawn_leaves_every_card_of_a_page_as_it_was() {
+        let json = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/pane/dashboard.json"
+        ))
+        .unwrap();
+        with_app(&json, (20, 160), &no_server(), &Screen::default(), |app| {
+            app.draw_all("test").unwrap();
+            let shown = (
+                app.ids.clone(),
+                app.slots.len(),
+                app.sizes.clone(),
+                app.lost.clone(),
+                app.narrow,
+            );
+            assert!(shown.1 > 1 && shown.4.is_none(), "{shown:?}");
+            assert!(shown.2.iter().any(|s| s.0 > 0 && s.1 > 0), "{shown:?}");
+            let (x, y) = mark(app);
+            let scale = app.look.scale;
+            // A scale a card is laid out at and the engine draws none at.
+            app.look.scale = 0.25;
+            let content = super::content(OTHER, &app.painter, app.fetch).unwrap();
+            let saved = super::Saved {
+                json: OTHER.into(),
+                name: "card d4e5f6".into(),
+                fetches: false,
+                job: None,
+            };
+            assert!(app.swap("d4e5f6", saved, content, false).is_err());
+            app.look.scale = scale;
+            assert_eq!(
+                (
+                    app.ids.clone(),
+                    app.slots.len(),
+                    app.sizes.clone(),
+                    app.lost.clone(),
+                    app.narrow
+                ),
+                shown
+            );
+            assert!(app.hover(x, y).unwrap().is_some());
+            assert!(app.hover(0, 0).unwrap().is_some());
+            assert!(app.scroll_page(1).unwrap().is_some());
         });
     }
 
