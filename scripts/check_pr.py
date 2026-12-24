@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Pass/fail check of one pull request title and description, or of one commit message or comment.
+"""Pass/fail check of one pull request title and description, or of one commit message,
+comment, added file name or added document.
 
     python3 check_pr.py --title "fix(cli): ..." --body body.md [--visual] [--deny words.txt]
     python3 check_pr.py --text message.txt [--deny words.txt]

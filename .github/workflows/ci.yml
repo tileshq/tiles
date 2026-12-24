@@ -710,9 +710,9 @@ jobs:
       - name: The tree
         run: '"$GITLEAKS" dir --no-banner --redact --exit-code 1 .'
 
-  # A title, description and commit messages a stranger can read
-  # (docs/commit-and-title-rules.md). It asks for the pull request as it stands
-  # now, so a re-run reads an edit.
+  # A title, description, commit messages, file names and documents a stranger
+  # can read (docs/commit-and-title-rules.md). It asks for the pull request as it
+  # stands now, so a re-run reads an edit.
   # The private word list is a secret, which a fork's run does not receive.
   pull-request-text:
     name: title and description
