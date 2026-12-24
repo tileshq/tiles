@@ -1,0 +1,178 @@
+K5i PR 218 head: next full-screen program after a kill, in iTerm2 (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM
+
+Heads (git ls-remote):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1
+merge-base on the VM: 660c86197cdc0163b073abb940f8033ae0c465f4
+Built head 5bd7a145 --release --locked, wall 35.5 s, exit 0, sha256 ce09e7f53c2d06ae6562c2e416f6a28b68d10c7518527d060de53093a7e325ac, --version tiles 0.0.0
+Built main 660c8619 --release --locked, wall 39.3 s, exit 0, sha256 e8d6eb0263f809fc21f79cb0f5c45291922f33f2d02296d9eca97b472ed0d0ec, --version tiles 0.0.0
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256 read from the VM copy: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Rig: killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+     modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+     bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+iTerm2 3.7.10, Homebrew Cask.
+Doctor: terminal iterm2, route kitty-placeholders, cell 7x17, scale 1
+
+K5i pre-job prompts_now:
+prompts_now at 03:54:35Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: iTerm2
+windows:
+owner	pid	layer	x	y	w	h	title
+Window Server	202	2147483630	601	397	23	22	Cursor
+Control Center	405	25	1050	0	31	30	Item-0
+Control Center	405	25	1081	0	42	30	BentoBox-0
+Control Center	405	25	1123	0	157	30	Clock
+Window Server	202	24	0	0	1280	30	Menubar
+Notification Center	470	21	0	0	1280	800	Notification Center
+Dock	402	20	0	0	1280	800	Dock
+iTerm2	15808	0	180	67	867	683	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	350	167	867	683	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+iTerm2	15808	0	0	67	880	661	bash
+=== dialog hits ===
+
+Banner: Dock Tile Extension Added, not clicked.
+Dialogs:
+  K5i-k new window locale sheet, offered English (Australia), UTF-8. Clicked OK at 944 375. Still K5i-locale.png.
+  K5i-u new window locale sheet, same text. Clicked OK at 944 375. Still K5i-u-locale.png.
+
+Window size, both runs:
+  asked 880x740 via System Events set size; given 880x661
+  size.txt: 121 columns, 36 rows
+
+K5i-k env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=iTerm.app
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b35/ws/K5i-k-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K5i-k-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K5i-k-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K5i-k-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K5i-k size.txt:
+121
+36
+
+K5i-u env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=iTerm.app
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b35/ws/K5i-u-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K5i-u-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K5i-u-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K5i-u-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K5i-u size.txt:
+121
+36
+
+ps:
+  iTerm2 15808
+  K5i-k stand-in before kill: 29317 29311 ttys009 Python
+  K5i-k less: 29664 29166 ttys008 less
+  K5i-u stand-in before u: 30081 30075 ttys010 Python
+Clicks: 300 220 focus; 300 300 before u; 300 300 before the second q
+
+K5i-k status-2.txt:
+137
+
+K5i-k alt.txt:
+kitty key flags (alternate screen): 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?64;1;2;4;6;17;18;21;22;52c'
+
+K5i-k main.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?64;1;2;4;6;17;18;21;22;52c'
+
+K5i-k trace tail:
+tiles session 18866b53f039a020 on the kitty-placeholders route, 36 rows by 121 columns
+     82.9 f995b2 drawn in its block at row 1
+     82.9 f995b2 sent settled, 24052 bytes
+     84.3 f995b2 whole: rows 1 to 21 from screen row 1
+    993.7 the harness ended on signal 9
+K5i-k ended on signal:
+    993.7 the harness ended on signal 9
+
+K5i-u status-2.txt:
+137
+
+K5i-u alt.txt:
+kitty key flags (alternate screen): 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?64;1;2;4;6;17;18;21;22;52c'
+
+K5i-u main.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?64;1;2;4;6;17;18;21;22;52c'
+
+K5i-u trace tail:
+tiles session 18816f66245c4508 on the kitty-placeholders route, 36 rows by 121 columns
+     82.0 ed0433 drawn in its block at row 1
+     82.0 ed0433 sent settled, 24052 bytes
+     83.2 ed0433 whole: rows 1 to 21 from screen row 1
+    635.5 the harness ended on signal 9
+K5i-u ended on signal:
+    635.5 the harness ended on signal 9
+
+K5i-k card: Tiles drew "Germany leads revenue by region" as a bar card (id f995b2, 58x21 cells). Still K5i-k-card.
+K5i-u card: Tiles drew "Germany leads revenue by region" as a bar card (id ed0433, 58x21 cells). Still K5i-u-card.
+
+K5i step 1-2 (k): PASS still K5-iterm2-head-k; status 137; alt flags 0; main flags 0
+K5i step 3 (less): PASS stills K5-iterm2-head-less and K5-iterm2-head-less-q; less showed /etc/hosts with no [27u, [99;5u or similar text. The first q did not reach the window (less pid 29664 still running; still K5-iterm2-head-less-q). After a click in the window, q ended less at once and the prompt returned. Still K5i-less-q-retry.
+K5i step 4 (u): PASS still K5-iterm2-head-u; status 137; alt flags 0; main flags 0
+both traces ended on signal 9
+iTerm2 answered CSI ? u and DECRQM
+
+guard: nothing dropped
+VERDICT: PASS
+job wall: K5i start 2026-12-24T03:54:35Z; K5i end 2026-12-24T03:56:49Z
