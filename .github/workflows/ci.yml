@@ -150,7 +150,7 @@ jobs:
       matrix:
         system: [{name: Linux, os: ubuntu-24.04}]
     runs-on: ${{ matrix.system.os }}
-    # The macOS job with both test passes takes about 25 minutes cold.
+    # The macOS tests run in rust-macos, below, under its own timeout.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
