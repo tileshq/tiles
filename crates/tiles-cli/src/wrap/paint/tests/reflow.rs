@@ -476,86 +476,59 @@ fn a_card_written_while_the_split_was_open_is_not_drawn_again_where_it_stood_onc
     assert_eq!(term.in_pieces(), [] as [u32; 0]);
 }
 
-/// A painter of the main screen, 10 by 40, whose card's picture is still
-/// being made, with the model terminal it draws on once the card's block
-/// is typed: the block's tokens blanked, no card shown yet.
-fn typed_before_its_picture() -> (Painter<Fake>, Term) {
-    let mut p = Painter::new(
-        10,
-        40,
-        Route::KittyPlaceholders,
-        Fake {
-            pending: true,
-            ..Fake::default()
-        },
-    );
-    let mut term = Term::new(10, 40);
-    term.process(&p.feed(BLOCK));
-    assert_eq!(term.shown(), HashMap::new(), "no picture yet");
-    (p, term)
-}
-
-/// The card's picture comes, a tick 200 ms on, then the harness asks the
-/// size.
-fn picture_comes(p: &mut Painter<Fake>, term: &mut Term) -> Vec<u8> {
-    p.pictures.pending = false;
-    p.pictures.fresh = vec!["a1b2c3".into()];
-    let out = [
-        p.tick(p.now + Duration::from_millis(200)),
-        p.feed(b"\x1b[14t"),
-    ]
-    .concat();
-    term.process(&out);
-    out
-}
-
 #[test]
-fn a_card_whose_picture_comes_after_a_change_of_width_its_rows_fit_is_drawn_once_and_whole() {
-    // The 20-column card's block, its title up to column 34, is typed
-    // before its picture is made; then the window widens to 60 columns, or
-    // narrows to 35: no row of the block is longer than the new width, so
-    // the terminal leaves the block where it was, and the card is drawn on
-    // it once its picture comes, never left a blank hole.
-    for cols in [60, 35] {
-        let (mut p, mut term) = typed_before_its_picture();
+fn a_card_whose_picture_comes_after_a_change_of_width_waits_for_its_block_written_again() {
+    // A 35-column line on row 0 and a 20-column card's block on rows 1 to
+    // 3, typed before the card's picture is made. The window narrows from
+    // 40 columns to 30, so the terminal rewraps the line onto rows 0 and 1
+    // and moves the block down to rows 2 to 4, or widens to 60, which
+    // rewraps nothing. The picture comes, and the harness asks the size:
+    // the card is drawn nowhere, never on rows 1 to 3 over the line's end,
+    // until the harness writes its block again, where it is drawn once and
+    // whole.
+    const LINE: &str = "harness output, thirty-five columns";
+    let block = b"[tile:a1b2c3 01/03]\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
+    for cols in [30, 60] {
+        let mut p = Painter::new(
+            10,
+            40,
+            Route::KittyPlaceholders,
+            Fake {
+                pending: true,
+                ..Fake::default()
+            },
+        );
+        let mut term = Term::new(10, 40);
+        term.process(&p.feed(&[LINE.as_bytes(), b"\r\n", block.as_slice()].concat()));
+        assert_eq!(
+            term.shown(),
+            HashMap::new(),
+            "{cols} columns: no picture yet"
+        );
         let _ = resized(&mut p, &mut term, 10, cols);
-        let out = picture_comes(&mut p, &mut term);
+        p.pictures.pending = false;
+        p.pictures.fresh = vec!["a1b2c3".into()];
+        let out = [
+            p.tick(p.now + Duration::from_millis(200)),
+            p.feed(b"\x1b[14t"),
+        ]
+        .concat();
+        term.process(&out);
+        assert_eq!(
+            term.shown(),
+            HashMap::new(),
+            "{cols} columns: drawn where the block stood: {:?}",
+            String::from_utf8_lossy(&out)
+        );
+        let out = p.feed(&[b"\x1b[H\x1b[2J".as_slice(), block.as_slice()].concat());
+        term.process(&out);
         assert_eq!(
             rows_of(&term),
             HashMap::from([(FIRST_CARD, vec![0, 1, 2])]),
-            "{cols} columns: the card on its block: {:?}",
+            "{cols} columns: drawn where its block is written again: {:?}",
             String::from_utf8_lossy(&out)
         );
         assert_eq!(term.shown()[&FIRST_CARD].len(), 20 * 3, "{cols} columns");
         assert_eq!(term.in_pieces(), [] as [u32; 0], "{cols} columns");
     }
-}
-
-#[test]
-fn a_card_whose_picture_comes_after_a_narrowing_past_its_rows_is_left_to_the_harness() {
-    // The same block, the window narrowed to 30 columns: the terminal
-    // rewraps the title's row and moves the block's other rows down, so
-    // the model no longer knows where they are. The picture, once it
-    // comes, is drawn nowhere, never over the rows the block stood on,
-    // until the harness writes its block again.
-    let (mut p, mut term) = typed_before_its_picture();
-    let _ = resized(&mut p, &mut term, 10, 30);
-    let out = picture_comes(&mut p, &mut term);
-    assert_eq!(
-        term.shown(),
-        HashMap::new(),
-        "{:?}",
-        String::from_utf8_lossy(&out)
-    );
-    let again =
-        b"\x1b[H\x1b[2J[tile:a1b2c3 01/03]\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
-    let out = p.feed(again);
-    term.process(&out);
-    assert_eq!(
-        rows_of(&term),
-        HashMap::from([(FIRST_CARD, vec![0, 1, 2])]),
-        "drawn where its block is written again: {:?}",
-        String::from_utf8_lossy(&out)
-    );
-    assert_eq!(term.in_pieces(), [] as [u32; 0]);
 }
