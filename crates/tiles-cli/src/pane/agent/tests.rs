@@ -677,12 +677,19 @@ fn picks_told_once_come_before_the_words_of_a_long_shown_card() {
     });
 }
 
-// Picks told once that are longer than a tool's result (8000 characters) are
-// never cut: what does not fit is told by the next read, and the words of the
-// first end with the marker a cut result ends with.
+/// The longest result text, and what ends one cut to fit (`tiles_mcp`'s pane
+/// tools).
+const LIMIT: usize = 8000;
+const CUT: &str = "\n(The rest was cut: the answer was too long.)";
+/// What ends what is told once where more of it waits for the next read.
+const MORE: &str = "\n(The rest comes with the next pane_state.)";
+
+// Picks told once that are longer than a tool's result are never cut: what
+// does not fit is told by the next read, under the card it was picked on,
+// and the words say the next read tells it. The words of the card the pane
+// shows follow each time.
 #[test]
-fn picks_told_once_longer_than_a_result_are_told_whole_over_two_reads() {
-    const CUT: &str = "\n(The rest was cut: the answer was too long.)";
+fn picks_told_once_longer_than_a_result_are_told_whole_over_reads_under_their_card() {
     let read = |agent: &Agent<'_>| {
         let start = Instant::now();
         loop {
@@ -697,22 +704,80 @@ fn picks_told_once_longer_than_a_result_are_told_whole_over_two_reads() {
         agent.open("d4e5f6", ROWS, &[]).unwrap();
         assert!(read(agent).starts_with(OLD_PICKS));
         agent.open("c0ffee", ROWS, &[]).unwrap();
-        let first = read(agent);
-        assert!(first.starts_with("On card d4e5f6"), "{first}");
-        assert!(first.ends_with(CUT), "{first}");
-        assert!(first.chars().count() <= 8000, "{}", first.chars().count());
-        let second = agent.state(None, &[]).unwrap().0;
-        assert!(!second.contains("On card d4e5f6"), "{second}");
-        let (rest, shown) = second
-            .split_once("\nThe pane is open on card c0ffee")
-            .unwrap_or_else(|| panic!("{second}"));
-        assert!(!shown.contains("d4e5f6"), "{second}");
-        let told = format!("{}\n{rest}", first.strip_suffix(CUT).unwrap());
+        let mut said = read(agent);
+        let mut told = String::new();
+        for _ in 0..10 {
+            let (owed, shown) = said
+                .split_once("\nThe pane is open on card c0ffee")
+                .unwrap_or_else(|| panic!("{said}"));
+            assert!(!shown.contains("d4e5f6"), "{said}");
+            assert!(owed.starts_with("On card d4e5f6"), "{owed}");
+            assert!(
+                owed.chars().count() <= LIMIT - CUT.chars().count(),
+                "{owed}"
+            );
+            let rest = owed.strip_suffix(MORE);
+            told.push_str(rest.unwrap_or(owed));
+            told.push('\n');
+            if rest.is_none() {
+                break;
+            }
+            said = agent.state(None, &[]).unwrap().0;
+        }
         for card in 1..=120 {
             let line = format!("\n- card {card} \"Orders by region and by the week");
             assert_eq!(told.matches(&line).count(), 1, "card {card}: {told}");
         }
+        let after = agent.state(None, &[]).unwrap().0;
+        assert!(!after.contains("d4e5f6"), "{after}");
     });
+}
+
+// What is owed and fits is told whole, with no word of a cut, also where
+// nothing comes after it.
+#[test]
+fn owed_that_fits_is_told_whole_with_nothing_after_it() {
+    let run = |_: &Cmd| Ok(String::new());
+    let agent = Agent::new(&herdr, &run, tiles(), None);
+    let first = "The pane now shows card c0ffee, in place of card a1b2c3.";
+    let note = "Card d4e5f6 could not be shown: no room.";
+    let whole = format!("{first}\n{note}");
+    agent.owed.borrow_mut().push(note.into());
+    assert_eq!(agent.with_owed(first, "", whole.chars().count()), whole);
+    assert!(agent.owed.borrow().is_empty());
+}
+
+// A pick line longer than a result's room is told in pieces, one each read,
+// each under the line naming its card and before the words of the card the
+// pane shows.
+#[test]
+fn a_line_owed_longer_than_the_room_is_told_in_pieces_under_its_card() {
+    let run = |_: &Cmd| Ok(String::new());
+    let agent = Agent::new(&herdr, &run, tiles(), None);
+    let head = "On card d4e5f6, \"Orders\" (1 card), shown before it, the user picked:";
+    let line = format!(
+        "- card 1 \"Orders\": hid 60 series of region, {}",
+        "Germany, ".repeat(60)
+    );
+    agent.owed.borrow_mut().push(format!("{head}\n{line}"));
+    let shown = "The pane is open on card c0ffee, \"\" (0 cards). The user has picked nothing.";
+    let room = 400;
+    let mut told = String::new();
+    for _ in 0..10 {
+        let said = agent.with_owed("", shown, room);
+        assert!(said.chars().count() <= room, "{said}");
+        let owed = said
+            .strip_suffix(&format!("\n{shown}"))
+            .and_then(|owed| owed.strip_prefix(&format!("{head}\n")))
+            .unwrap_or_else(|| panic!("{said}"));
+        let rest = owed.strip_suffix(MORE);
+        told.push_str(rest.unwrap_or(owed));
+        if rest.is_none() {
+            break;
+        }
+    }
+    assert_eq!(told, line);
+    assert!(agent.owed.borrow().is_empty());
 }
 
 #[test]
