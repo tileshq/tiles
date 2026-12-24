@@ -13,7 +13,7 @@
 //! neighbours with tritanopia too, no category sits near a context grey,
 //! and no series takes a text or axis colour. A value written in a series
 //! colour stands 4.5:1 as text does, and the house series after the accent
-//! keep to the hues the owner left them, the line apart from its columns by
+//! keep to a band of blue-to-violet hues, the line apart from its columns by
 //! hue and, on Obsidian and light, from the accent by lightness (ADR-163).
 // The formulas keep the published papers' one-letter names and averages.
 #![allow(
@@ -198,7 +198,7 @@ fn house_and_plain_themes() -> Vec<(&'static str, Palette)> {
 
 /// ADR-047, ADR-163: the categorical slots, counted from 1, that took a new
 /// colour, by tokens file and theme. The house themes keep only the accent
-/// in slot 1 from before the 21 December palette.
+/// in slot 1 from before ADR-163's palette.
 const REPLACED_SLOTS: [(&str, &str, &[usize]); 5] = [
     ("tokens.json", "obsidian", &[2, 3, 4, 5]),
     ("tokens.json", "light", &[2, 3, 4, 5]),
@@ -442,18 +442,18 @@ fn a_series_under_four_and_a_half_to_one_fails_unless_listed() {
     );
 }
 
-/// ADR-163: the house themes whose series after the accent take the owner's
-/// 21 December palette, dark with shades of its own.
-const PICKED_THEMES: [(&str, &str); 3] = [
+/// ADR-163: the house themes whose series after the accent take palette A4,
+/// dark with shades of its own.
+const BAND_THEMES: [(&str, &str); 3] = [
     ("tokens.json", "obsidian"),
     ("tokens.json", "light"),
     ("tokens.json", "dark"),
 ];
-/// ADR-163: the `CIELCh` hues the owner's bans leave those series, about 212
-/// to 312 degrees, blue to violet: no red, orange or magenta (ADR-047), and
-/// no yellow, lime, green or mint. The floor sits at 210 so that the
+/// ADR-163: the `CIELCh` hues those series keep to, about 212 to 312
+/// degrees, blue to violet: no red, orange or magenta (ADR-047), and no
+/// yellow, lime, green or mint. The floor sits at 210 so that the
 /// fallback palette's pale ice series 4 still passes.
-const PICKED_HUES: std::ops::RangeInclusive<f64> = 210.0..=312.0;
+const BAND_HUES: std::ops::RangeInclusive<f64> = 210.0..=312.0;
 /// ADR-163: least hue angle between a bar-line's line (`cat_3`) and the
 /// columns it crosses (`cat_2`).
 const LINE_HUE_GAP: f64 = 60.0;
@@ -461,18 +461,18 @@ const LINE_HUE_GAP: f64 = 60.0;
 /// (`cat_1`), whose hue family it shares, so lightness tells them apart.
 const LINE_OVER_ACCENT: f64 = 2.0;
 /// ADR-163: the themes whose line stands `LINE_OVER_ACCENT` over the accent:
-/// the owner's pick, which named no shades for dark.
+/// palette A4, which names no shades for dark.
 const LINE_OVER_ACCENT_THEMES: [(&str, &str); 2] =
     [("tokens.json", "obsidian"), ("tokens.json", "light")];
 
 /// Every way the series of `p` after the accent leave ADR-163's limits; the
 /// line's contrast over the accent counts only `over_accent`.
-fn picked_failures(p: &Palette, over_accent: bool) -> Vec<String> {
+fn band_failures(p: &Palette, over_accent: bool) -> Vec<String> {
     let mut failures = Vec::new();
     let cat = &p.categorical;
     for (i, c) in cat.iter().enumerate().skip(1) {
         let (_, chroma, hue) = lch(*c);
-        if chroma >= CONTEXT_CHROMA && !PICKED_HUES.contains(&hue) {
+        if chroma >= CONTEXT_CHROMA && !BAND_HUES.contains(&hue) {
             failures.push(format!("{}: cat_{} has hue {hue:.0}", p.name, i + 1));
         }
     }
@@ -489,18 +489,18 @@ fn picked_failures(p: &Palette, over_accent: bool) -> Vec<String> {
 }
 
 #[test]
-fn the_picked_series_keep_to_the_owners_hues_and_the_line_stands_apart() {
+fn the_house_series_keep_to_the_blue_to_violet_band_and_the_line_stands_apart() {
     for (file, p) in house_and_plain_themes() {
-        if PICKED_THEMES.contains(&(file, p.name.as_str())) {
+        if BAND_THEMES.contains(&(file, p.name.as_str())) {
             let over = LINE_OVER_ACCENT_THEMES.contains(&(file, p.name.as_str()));
-            let failures = picked_failures(&p, over);
+            let failures = band_failures(&p, over);
             assert!(failures.is_empty(), "{file} {}", failures.join("\n"));
         }
     }
 }
 
 #[test]
-fn a_mint_series_or_a_line_near_its_columns_leaves_the_picked_limits() {
+fn a_mint_series_or_a_line_near_its_columns_leaves_the_band_limits() {
     let mut p = themes_in("plain/tokens.json")
         .into_iter()
         .find(|p| p.name == "light")
@@ -512,16 +512,16 @@ fn a_mint_series_or_a_line_near_its_columns_leaves_the_picked_limits() {
         p.categorical[i + 1] = Rgba::parse(hex).unwrap();
     }
     assert!(
-        picked_failures(&p, true).is_empty(),
+        band_failures(&p, true).is_empty(),
         "{:?}",
-        picked_failures(&p, true)
+        band_failures(&p, true)
     );
     let mut mint = p.clone();
     mint.categorical[3] = Rgba::parse("#3f8f80").unwrap();
-    assert_eq!(picked_failures(&mint, true), ["light: cat_4 has hue 179"]);
+    assert_eq!(band_failures(&mint, true), ["light: cat_4 has hue 179"]);
     let mut blue_line = p.clone();
     blue_line.categorical[2] = Rgba::parse("#2b6a9a").unwrap();
-    let failures = picked_failures(&blue_line, true);
+    let failures = band_failures(&blue_line, true);
     assert!(
         failures.iter().any(|f| f.contains("degrees from cat_2"))
             && failures.iter().any(|f| f.contains("over cat_1")),
@@ -531,10 +531,10 @@ fn a_mint_series_or_a_line_near_its_columns_leaves_the_picked_limits() {
     pale_line.categorical[2] = Rgba::parse("#6a4fa8").unwrap();
     let r = contrast(pale_line.categorical[2], pale_line.categorical[0]);
     assert_eq!(
-        picked_failures(&pale_line, true),
+        band_failures(&pale_line, true),
         [format!("light: cat_3 is {r:.2}:1 over cat_1")]
     );
-    assert_eq!(picked_failures(&pale_line, false), Vec::<String>::new());
+    assert_eq!(band_failures(&pale_line, false), Vec::<String>::new());
 }
 
 /// ADR-047: a series never draws in its theme's text or axis colour, so a
