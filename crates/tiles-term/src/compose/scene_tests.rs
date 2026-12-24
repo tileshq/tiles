@@ -3187,6 +3187,40 @@ fn a_wheel_up_to_a_blocks_fence_shows_the_agents_view() {
     assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
 }
 
+/// The person's wheel goes to the agent at the end of its conversation,
+/// where it moves nothing, and the agent's next block begins there at once:
+/// the conversation is the snapshot's, so the hold is no wheel's. It holds
+/// the conversation still, as with no wheel, and is never taken as wheeled.
+#[test]
+fn a_wheel_that_moves_nothing_leaves_a_block_begun_after_it_held() {
+    let all = typed(OPENCODE, N);
+    let opencode = || {
+        let mut lab = Lab::new(40, 60);
+        lab.cursor = (INPUT, true);
+        lab
+    };
+    let mut first = opencode();
+    let begins = all.iter().position(|s| first.step(s).held).expect("a hold");
+    let (mut lab, mut quiet) = (opencode(), opencode());
+    for s in &all[..begins] {
+        lab.step(s);
+        quiet.step(s);
+    }
+    lab.scene.wheel(lab.now + 45 * MS);
+    for (i, s) in all[begins..begins + 12].iter().enumerate() {
+        let (shown, without) = (lab.step(s), quiet.step(s));
+        assert!(shown.held, "state {i}");
+        assert_eq!(shown.text, without.text, "state {i}");
+        assert_ne!(shown.text, shown.live, "state {i}");
+        assert!(lab.scene.notes().is_empty(), "state {i}");
+        assert!(
+            !lab.scene.still.as_ref().expect("a hold").wheeled,
+            "state {i}"
+        );
+        assert!(lab.scene.wheeled.is_none(), "state {i}");
+    }
+}
+
 /// Rows that go long after the person's wheel, or before it, are not its:
 /// a frame caught half drawn waits `SCROLLED` as with no wheel.
 #[test]

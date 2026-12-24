@@ -70,6 +70,12 @@ pub const SCROLLED: Duration = Duration::from_millis(100);
 /// went to the agent are that wheel at once ([`Scene::wheel`]): the agent
 /// moves its view in about 150 ms.
 pub const FOLLOWS: Duration = Duration::from_millis(500);
+
+/// Whether `t` is at most [`FOLLOWS`] after the person's `wheel`.
+fn follows(wheel: Option<Duration>, t: Duration) -> bool {
+    wheel.is_some_and(|w| w <= t && t <= w + FOLLOWS)
+}
+
 /// How long one card's entrance lasts at main's frames, reveal to settled
 /// card: eight moving frames 50 ms apart (ADR-030).
 pub const ENTRANCE: Duration = Duration::from_millis(400);
@@ -336,18 +342,15 @@ impl Still {
     /// The hold's block has `typed` rows in view at `now`. Fewer than it had
     /// for `SCROLLED`: the person wheels the agent's own view; a frame
     /// caught half drawn is not that. Fewer from at most `FOLLOWS` after
-    /// the person's `wheel` went to the agent: that wheel, at once. A hold
-    /// begun that soon after it is the wheel's too: the wheel brought the
-    /// block into view, and the snapshot is of the view before it. Once
+    /// the person's `wheel` went to the agent: that wheel, at once. Once
     /// wheeled, more rows in view need not be its end, as the block may
     /// grow under the view: it stays wheeled for the rest of the hold.
     fn wheel(&mut self, typed: u16, now: Duration, wheel: Option<Duration>) -> Wheel {
         self.peak = self.peak.max(typed);
         self.fewer = (typed < self.peak).then(|| self.fewer.unwrap_or(now));
-        let follows = |t: Duration| wheel.is_some_and(|w| w <= t && t <= w + FOLLOWS);
-        let wait = |t: Duration| if follows(t) { t } else { t + SCROLLED };
+        let wait = |t: Duration| if follows(wheel, t) { t } else { t + SCROLLED };
         let due = self.fewer.filter(|_| !self.resized).map(wait);
-        let scrolled = self.wheeled || follows(self.began) || due.is_some_and(|t| now >= t);
+        let scrolled = self.wheeled || due.is_some_and(|t| now >= t);
         Wheel {
             due,
             scrolled,
@@ -2245,6 +2248,12 @@ impl Scene {
                 self.give_up(&g.id);
                 return false;
             }
+            let held = self.still.as_ref().map_or(0, |s| s.peak);
+            let peak = if follows(self.wheel, now) {
+                held.max(g.typed)
+            } else {
+                g.typed
+            };
             self.still = Some(Still {
                 id: g.id.clone(),
                 typed: g.typed,
@@ -2255,7 +2264,7 @@ impl Scene {
                 furthest: g.typed,
                 rose: now,
                 stop: None,
-                peak: g.typed,
+                peak,
                 fewer: None,
                 wheeled: false,
                 resized: false,
@@ -2337,7 +2346,7 @@ impl Scene {
             _ => keys.0.new_text(g.to, &keys.1).map(|key| (key, now)),
         };
         let (most, long) = still.end(g, grid.rows);
-        let w = still.wheel(g.typed, now, wheel);
+        let mut w = still.wheel(g.typed, now, wheel);
         // The earliest of the other ways a block is given up; a wheel is
         // none, and in the agent's wheeled view what stands under the rows
         // in view is the view's: a notice, or more of the block.
@@ -2391,7 +2400,11 @@ impl Scene {
             self.before = Some(before);
             return None;
         }
-        let covered = fit.above == 0 && keys.0.texts(fit.head..g.from) >= 3 && still.rows > 0;
+        let covered = fit.above == 0 && keys.0.texts(fit.head..g.from) >= 3;
+        if covered && still.rows == 0 && follows(wheel, still.began) {
+            (still.wheeled, w.scrolled) = (true, true);
+        }
+        let covered = covered && still.rows > 0;
         if w.scrolled || covered || carried(grid, &before, &order, edge) {
             // The person wheeled the agent's view, or none of the
             // conversation is what it was: they scrolled it, or a dialog
