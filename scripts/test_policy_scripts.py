@@ -3634,7 +3634,7 @@ class SteeringFiles(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         listed = root / "files.jsonl"
         listed.write_text("".join(json.dumps(entry) + "\n" for entry in files))
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "AUTHOR_ASSOCIATION": association, "GITHUB_STEP_SUMMARY": str(root / "summary.md")}
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "AUTHOR_ASSOCIATION": association}
         env["CHANGED_FILES"] = str(len(files)) if count is None else count
         return subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(listed)], env=env, capture_output=True, text=True, timeout=60)
 

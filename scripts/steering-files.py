@@ -131,10 +131,6 @@ def main(argv: list[str]) -> int:
     passed, lines = decide(os.environ.get("AUTHOR_ASSOCIATION", ""), files, int(count) if count else None)
     for line in lines:
         print(line)
-    if "GITHUB_STEP_SUMMARY" in os.environ:
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-            for line in lines:
-                summary.write(line.removeprefix("::error::") + "\n")
     return 0 if passed else 1
 
 
