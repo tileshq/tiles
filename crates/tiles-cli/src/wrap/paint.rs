@@ -111,11 +111,15 @@
 //!   move with the text, the model then forgets every row a paint has had,
 //!   and a card is drawn again only where the harness writes its block
 //!   after the resize: a paint between the resize and `OpenCode`'s redraw
-//!   drew a second card in Ghostty where the first used to be. The main
-//!   screen keeps its old behaviour; only the alternate screen forgets: an
-//!   inline harness does not write its rows again, so a card whose picture
-//!   comes after the resize is still drawn from them (on the sixel route
-//!   the model pushes the rows lost off its top, as the terminal does);
+//!   drew a second card in Ghostty where the first used to be. Only the
+//!   alternate screen forgets: an inline harness does not write its rows
+//!   again, so a card whose picture comes after the resize is still drawn
+//!   from them. On the main screen the model instead pushes rows off its
+//!   top as the terminal does: with placeholders as Ghostty does (blank
+//!   foot rows first, then rows off the top) and only at ground, so a
+//!   paint after the resize draws the card where the terminal moved its
+//!   block, not a second copy on the block's old rows; on the sixel route
+//!   every row lost up to the cursor's;
 //! - while the harness holds a synchronized update, the paint waits for the
 //!   update's end and goes in just before it, so it never reads a frame the
 //!   harness has half drawn; otherwise it is wrapped in synchronized output;
@@ -1404,7 +1408,13 @@ impl<P: Pictures> Painter<P> {
     /// resize: a paint before `OpenCode` drew its screen again, at its size
     /// question (`CSI 14 t`), drew a second card in Ghostty where the first
     /// had been, under the first moved up with its text. The main screen
-    /// keeps its rows, as an inline harness does not write them again.
+    /// keeps its rows, as an inline harness does not write them again; with
+    /// placeholders it pushes off its top the rows Ghostty does
+    /// ([`Painter::push_rows_as_ghostty`]), so the block stands where the
+    /// terminal moved its card. Inside a sequence of the harness's it pushes
+    /// nothing, as a push there ended the sequence for the model and showed
+    /// the rest of it as text: the card may then stand off its block until
+    /// the harness draws it again.
     ///
     /// Sixel: a resize of the main screen starts [`Painter::drift`], or
     /// during one starts its lowest row again from the cursor's, once a
@@ -1419,9 +1429,16 @@ impl<P: Pictures> Painter<P> {
             let screen = self.parser.screen();
             let main = !screen.alternate_screen();
             let sixel = self.route == Route::Sixel && main;
-            let lost = rows < screen.size().0 && !main;
+            let shorter = rows < screen.size().0;
+            let lost = shorter && !main;
             if sixel {
                 self.push_lost_rows(rows);
+            } else if shorter
+                && main
+                && self.route == Route::KittyPlaceholders
+                && self.reader.ground()
+            {
+                self.push_rows_as_ghostty(rows);
             }
             self.parser.screen_mut().set_size(rows, cols);
             self.reader.after_text = false;
@@ -1475,6 +1492,35 @@ impl<P: Pictures> Painter<P> {
         let screen = self.parser.screen();
         let lost = screen.size().0.saturating_sub(rows);
         let pushed = lost.min(screen.cursor_position().0);
+        self.push_rows(pushed);
+    }
+
+    /// Kitty placeholders, before a resize of the main screen to `rows`:
+    /// the terminal (Ghostty) drops the blank rows at its foot first, then
+    /// pushes rows off its top into its scrollback, its text, placeholder
+    /// cells and cursor moving up together, while the model's screen drops
+    /// rows at its foot. The model pushes as many rows off its top first,
+    /// so the block stands where the terminal moved its card and a paint
+    /// draws the card there, not again on the block's old rows. A blank row
+    /// counts as lost only under the cursor's row, which the terminal keeps.
+    fn push_rows_as_ghostty(&mut self, rows: u16) {
+        let screen = self.parser.screen();
+        let (old, cols) = screen.size();
+        let cursor = screen.cursor_position().0;
+        let blank = (cursor.saturating_add(1)..old)
+            .rev()
+            .take_while(|&y| (0..cols).all(|x| screen.cell(y, x).is_none_or(|c| !c.has_contents())))
+            .count();
+        let pushed = old
+            .saturating_sub(rows)
+            .saturating_sub(u16::try_from(blank).unwrap_or(u16::MAX))
+            .min(cursor);
+        self.push_rows(pushed);
+    }
+
+    /// Scrolls `pushed` rows off the model's top and moves its cursor up
+    /// with them.
+    fn push_rows(&mut self, pushed: u16) {
         if pushed == 0 {
             return;
         }
