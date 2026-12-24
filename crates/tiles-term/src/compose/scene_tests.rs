@@ -4547,9 +4547,8 @@ fn space_before_a_card(
         };
         talk.truncate(open + keep);
         let row = |r: u16| format!("  [tile:{id} {r:02}/{N:02}]");
-        // The line under the space goes with it: held, the screen is the
-        // agent's as the first row came, its block's rows blank. It is gone
-        // for the charts after.
+        // The line under the space goes with it, for the charts after too:
+        // held, the screen is the agent's as the first row came.
         let goes = gone && l.status;
         l.status &= !gone;
         let mut draw = |talk: &[String]| {
@@ -4561,12 +4560,8 @@ fn space_before_a_card(
             talk.push(row(1)[..cut].into());
             let s = lab.step(&draw(&talk));
             assert!(s.held, "{name} {id} half {cut}");
-            let theirs = s.live.iter().map(|r| {
-                let block = r.trim_start().starts_with('[');
-                if block { String::new() } else { agents(r) }
-            });
             let held =
-                held.get_or_insert_with(|| if goes { theirs.collect() } else { last.clone() });
+                held.get_or_insert_with(|| if goes { blanked(&s.live) } else { last.clone() });
             same(&s.text, held, &format!("{id} half {cut}"));
             talk.pop();
         }
@@ -4591,6 +4586,16 @@ fn space_before_a_card(
         lab.step(&draw(&talk));
         lab.now += Duration::from_secs(1);
     }
+}
+
+/// The agent's rows as they are shown, its block's rows blank, a half token
+/// too.
+fn blanked(live: &[String]) -> Vec<String> {
+    let row = |r: &String| {
+        let block = r.trim_start().starts_with('[');
+        if block { String::new() } else { agents(r) }
+    };
+    live.iter().map(row).collect()
 }
 
 /// Rows as keys, 0 blank.
