@@ -1,0 +1,60 @@
+K4 PR 218 head: clean quit of the stand-in in Ghostty (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM
+
+Heads: main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (not built); PR 218 5bd7a1453891d56bf716d542dfdefa0211138ab1
+merge-base 660c86197cdc0163b073abb940f8033ae0c465f4
+head sha256 ce09e7f53c2d06ae6562c2e416f6a28b68d10c7518527d060de53093a7e325ac tiles 0.0.0 wall 37.9 s
+main sha256 e8d6eb0263f809fc21f79cb0f5c45291922f33f2d02296d9eca97b472ed0d0ec tiles 0.0.0 wall 36.1 s
+lib f2e2261840be117be684fb762922d3cb40f576db lib.sh e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+rig killme d12ab4eb... modes f6542228... bar dd4820c4...
+Ghostty 1.4.0; Sparkle checks 0 download 0 launched 1
+Doctor: ghostty kitty-placeholders cell 8x17 scale 1
+
+K4 pre-job prompts_now empty; still K4-start
+Window asked 120x39; size.txt 99 35; live trace 120 columns; rect 0,30 964x699
+K4 Ghostty pid 15762
+Clicks: 200 200 to focus
+Pressed q (keystroke)
+
+K4-head env.txt:
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+TILES_CACHE_DIR=/Users/lume/b35/ws/K4-head/cache
+R=/Users/lume/b35/rig
+T=/Users/lume/b35/bin/head/tiles
+W=/Users/lume/b35/ws/K4-head
+CARD_JSON=/Users/lume/b35/rig/bar.json
+PATH=/Users/lume/b35/ws/K4-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b35/ws/K4-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b35/home
+
+K4-head size.txt:
+99
+35
+
+
+card: Tiles drew "Germany leads revenue by region" as a bar card (id d4b871, 58x21 cells).
+
+K4-head status-2.txt:
+0
+
+K4-head trace tail:
+tiles session 18c9d1bc04997138 on the kitty-placeholders route, 39 rows by 120 columns
+     99.9 d4b871 drawn in its block at row 1
+     99.9 d4b871 sent settled, 24149 bytes
+    101.0 d4b871 whole: rows 1 to 21 from screen row 1
+
+K4-head ended on signal:
+none
+
+K4: PASS stills K4-card, K4-head-2-quit
+  shell back as after any tiles run; status 0; no ended on signal line
+
+guard: nothing dropped
+VERDICT K4: PASS
+job wall: K4 start 2026-12-24T03:25:48Z; K4 end 2026-12-24T03:25:54Z
