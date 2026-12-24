@@ -17,7 +17,7 @@
 - `pane-drill` asks Omni, on `d` over a period of a card drawn from an Omni date field, for the next finer timeframe and draws only that period's rows; `u` goes back up; a card with rows of its own says what a drill needs.
 - `pane-card` opens a card the chart tool drew, by its six-hex id; a missing id is refused in one line.
 - `pane-release` stays out of a release build until the pane launches: its `tiles --help` does not name `tiles pane` and `tiles pane` is an unknown command there (ADR-070); a debug build and a `pane`-profile build have it.
-- `pane-trace` writes the trace, and `scripts/pane-trace.py` prints the table. With `TILES_TRACE_RAW=<file>` set as well as `--trace`, the pane also writes its first resize update's bytes to that file as it sent them, the cards' pixels included, and the trace a `raw update=<n> bytes=<b>` line, so `cat <file>` in a fresh terminal of the new size replays that one update: a fault that shows there is in the bytes, one that does not is in the terminal's state.
+- `pane-trace` writes the trace, and `scripts/pane-trace.py` prints the table. With `TILES_TRACE_RAW=<file>` set as well as `--trace`, the pane also writes its first resize update's bytes to that file as it sent them, the cards' pixels included, and the trace a `raw update=<n> bytes=<b>` line, so `cat <file>` in a fresh terminal of the new size replays that one update: a fault that shows there is in the bytes, one that does not is in the terminal's state. The pane makes that file as it starts, new and readable by its owner alone, since it holds whatever the pane showed; a file already there stops the pane before it draws.
 
 ## How a user gets there
 
