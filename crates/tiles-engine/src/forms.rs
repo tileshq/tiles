@@ -559,9 +559,9 @@ const NEAREST: &[(&[&str], &str, &str)] = &[
         "it shades one value by row and column",
     ),
     (
-        &["sankey", "flow", "alluvial"],
-        "funnel",
-        "it counts what is left at each step",
+        &["sankey", "alluvial"],
+        "flow",
+        "it draws how counts split through two to four stages",
     ),
     (
         &["gantt"],

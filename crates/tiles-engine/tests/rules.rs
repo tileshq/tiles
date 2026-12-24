@@ -2208,7 +2208,7 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
     // "what it draws" fails.
     let whole = "it splits a whole into two to five parts";
     let shades = "it shades one value by row and column";
-    let steps = "it counts what is left at each step";
+    let split = "it draws how counts split through two to four stages";
     let span = "it draws each row from its start to its end";
     let rows = "it lists one labelled value per row";
     for (asked, nearest, draws) in [
@@ -2221,9 +2221,8 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         ("heat-map", "calendar-heatmap", shades),
         ("matrix", "calendar-heatmap", shades),
         ("cohort", "calendar-heatmap", shades),
-        ("sankey", "funnel", steps),
-        ("flow", "funnel", steps),
-        ("alluvial", "funnel", steps),
+        ("sankey", "flow", split),
+        ("alluvial", "flow", split),
         ("gantt", "timeline", span),
         ("gantt charts", "timeline", span),
         ("treemap", "bar", rows),
