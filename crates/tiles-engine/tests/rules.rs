@@ -5765,6 +5765,565 @@ fn m10_a_dumbbell_leads_with_the_row_its_title_names() {
     assert_eq!(rows[1], "EMEA North", "M10: then the largest gap, {rows:?}");
 }
 
+/// `v` with `value` focused on the pane, as a click focuses it: the only
+/// highlight, in the accent, the call's own kept as what leads (ADR-078).
+fn focused(v: &serde_json::Value, value: &str) -> tiles_intent::Intent {
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    intent.lead = Some(tiles_intent::Lead {
+        highlight: std::mem::replace(&mut intent.highlight, vec![value.to_string()]),
+        tone: intent.claim.tone,
+    });
+    intent.claim.tone = tiles_intent::Tone::Good;
+    intent
+}
+
+#[test]
+fn m10_a_focus_leaves_the_row_the_call_names_first() {
+    let e = engine();
+    let opts = Options::default();
+    let dumbbell = gallery("dumbbell");
+    let before = scene_of(&dumbbell).unwrap();
+    let rows = texts(&before, Part::AxisLabel);
+    let x = dumbbell["fields"]["x"].as_str().unwrap();
+    for row in dumbbell["data"]["rows"].as_array().unwrap() {
+        let name = row[x].as_str().unwrap();
+        let after = e.scene(&focused(&dumbbell, name), &opts).unwrap();
+        assert_eq!(rows, texts(&after, Part::AxisLabel), "{name} focused");
+        assert_eq!(
+            hit_map(&before, 2.0),
+            hit_map(&after, 2.0),
+            "{name} focused"
+        );
+        // The focused row alone takes the accent, where it stands.
+        let accent: Vec<bool> = after.marks().map(|m| m.highlighted).collect();
+        assert_eq!(accent.iter().filter(|h| **h).count(), 2, "{name}'s dots");
+        assert!(after.marks().all(|m| m.emphasis != Emphasis::Bad));
+    }
+    // No row named: the focus adds no exception of its own.
+    let mut plain = dumbbell.clone();
+    plain["highlight"] = serde_json::json!([]);
+    plain.as_object_mut().unwrap().remove("note");
+    let before = scene_of(&plain).unwrap();
+    let last = texts(&before, Part::AxisLabel);
+    for row in plain["data"]["rows"].as_array().unwrap() {
+        let name = row[x].as_str().unwrap();
+        let after = e.scene(&focused(&plain, name), &opts).unwrap();
+        assert_eq!(last, texts(&after, Part::AxisLabel), "{name} focused");
+    }
+}
+
+/// The lines of `s`'s note, with where and how each is set.
+fn note_shapes(s: &Scene) -> Vec<Shape> {
+    let lines = s.part(Part::Knockout).count();
+    s.items
+        .iter()
+        .skip_while(|i| i.part != Part::Knockout)
+        .skip(lines)
+        .take(lines)
+        .map(|i| i.shape.clone())
+        .collect()
+}
+
+#[test]
+fn m9_a_focus_leaves_the_note_by_the_mark_the_call_names() {
+    let e = engine();
+    let opts = Options::default();
+    for v in [gallery("dumbbell"), gallery("column-highlight")] {
+        let before = note_shapes(&scene_of(&v).unwrap());
+        assert_eq!(before.len(), 1, "M9 {}: the note is drawn", v["form"]);
+        let x = v["fields"]["x"].as_str().unwrap();
+        for row in v["data"]["rows"].as_array().unwrap() {
+            let name = row[x].as_str().unwrap();
+            let after = e.scene(&focused(&v, name), &opts).unwrap();
+            assert_eq!(
+                before,
+                note_shapes(&after),
+                "M9 {}: {name} focused",
+                v["form"]
+            );
+            let line = after
+                .items
+                .iter()
+                .find(|i| i.text() == v["note"].as_str())
+                .unwrap();
+            let want = if v["form"] == "dumbbell" {
+                Emphasis::Ink
+            } else {
+                Emphasis::Muted
+            };
+            assert_eq!(line.emphasis, want, "M9 {}: {name} focused", v["form"]);
+        }
+    }
+}
+
+#[test]
+fn m9_a_focused_columns_value_is_left_out_where_it_would_meet_the_note() {
+    let e = engine();
+    let opts = Options::default();
+    let mut v = gallery("column-highlight");
+    // The note hangs over October's column, where October's value would go.
+    v["data"]["rows"][9]["refunds"] = 3000.into();
+    let before = note_shapes(&scene_of(&v).unwrap());
+    let write = |month: &str, value: &str| {
+        let after = e.scene(&focused(&v, month), &opts).unwrap();
+        assert_eq!(before, note_shapes(&after), "M9: {month} focused");
+        let patch = after.part(Part::Knockout).next().unwrap().bounds();
+        for t in after.items.iter().filter(|i| i.text().is_some()) {
+            assert!(
+                t.text() == v["note"].as_str() || !overlaps(&patch, &text_box(&e, t)),
+                "M9: {:?} over the note, {month} focused",
+                t.text()
+            );
+        }
+        texts(&after, Part::Value).contains(&value.to_string())
+    };
+    assert!(!write("Oct", "3,000"), "M9: no room beside the note");
+    assert!(write("Jan", "1,820"), "M7: a value clear of it is written");
+    assert!(write("Nov", "3,420"), "M7: the call's own is written");
+}
+
+#[test]
+fn m9_a_focused_point_by_the_note_is_drawn_whole() {
+    let e = engine();
+    let mut v = fixture("multi-line");
+    v["note"] = "Up 3".into();
+    let x = v["fields"]["x"].as_str().unwrap();
+    let periods: std::collections::BTreeSet<&str> = v["data"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r[x].as_str().unwrap())
+        .collect();
+    for period in periods {
+        let after = e.scene(&focused(&v, period), &Options::default()).unwrap();
+        let dots: Vec<&Item> = after
+            .marks()
+            .filter(|m| m.highlighted && matches!(m.shape, Shape::Circle { .. }))
+            .collect();
+        assert!(!dots.is_empty(), "{period}");
+        // The note's knockout is painted under them.
+        assert!(dots.iter().all(|d| d.lifted), "{period}");
+    }
+}
+
+#[test]
+fn m12_a_focused_series_leaves_the_shares_in_the_calls_order() {
+    let e = engine();
+    let v = fixture("stacked-100-bar");
+    let before = scene_of(&v).unwrap();
+    let series = v["fields"]["series"].as_str().unwrap();
+    let mut tried = std::collections::BTreeSet::new();
+    for row in v["data"]["rows"].as_array().unwrap() {
+        let name = row[series].as_str().unwrap();
+        if !tried.insert(name) {
+            continue;
+        }
+        let Ok(after) = e.scene(&focused(&v, name), &Options::default()) else {
+            continue;
+        };
+        assert_eq!(
+            texts(&before, Part::AxisLabel),
+            texts(&after, Part::AxisLabel),
+            "{name} focused"
+        );
+        assert_eq!(
+            hit_map(&before, 2.0),
+            hit_map(&after, 2.0),
+            "{name} focused"
+        );
+    }
+    assert!(tried.len() > 1);
+}
+
+#[test]
+fn m8_a_focused_line_takes_the_large_points_and_every_target_stays() {
+    let e = engine();
+    for form in ["slope", "bump"] {
+        let v = fixture(form);
+        let before = scene_of(&v).unwrap();
+        let x = v["fields"]["series"].as_str().unwrap();
+        let named = v["highlight"][0].as_str().unwrap();
+        let other = v["data"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r[x].as_str().unwrap())
+            .find(|s| *s != named)
+            .unwrap();
+        let after = e.scene(&focused(&v, other), &Options::default()).unwrap();
+        assert_eq!(hit_map(&before, 2.0), hit_map(&after, 2.0), "{form}");
+        let radii = |named: bool| -> Vec<f32> {
+            after
+                .marks()
+                .filter(|m| m.highlighted == named)
+                .filter_map(|m| match m.shape {
+                    Shape::Circle { r, .. } => Some(r),
+                    _ => None,
+                })
+                .collect()
+        };
+        let least = radii(true).into_iter().fold(f32::MAX, f32::min);
+        let most = radii(false).into_iter().fold(0.0, f32::max);
+        assert!(least > most, "M8 {form}: {least} over {most}");
+        // The hover wash and ring follow the dot drawn, wherever it is hit.
+        for hit in hit_map(&after, 2.0) {
+            let over = e.hover(&after, &hit, 2.0, tiles_engine::pane::Cue::default());
+            assert!(
+                over.ring.scene.items.iter().any(
+                    |i| matches!(i.shape, Shape::Circle { .. }) && i.color == Rgba::white(0.12)
+                ),
+                "{form}: a wash on {:?}",
+                hit.tip
+            );
+        }
+    }
+}
+
+/// An engine with the plain theme's tokens but for `marks`, as a design pack
+/// may set them.
+fn with_marks(name: &str, marks: &[(&str, f64)]) -> Option<Engine> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/plain");
+    let text = std::fs::read_to_string(dir.join("tokens.json")).ok()?;
+    let mut tokens: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for (key, value) in marks {
+        tokens["marks"][*key] = (*value).into();
+    }
+    let out = std::env::temp_dir().join(format!("tiles-marks-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("tokens.json"), tokens.to_string()).unwrap();
+    let e = Engine::with_assets(Some(&out)).unwrap();
+    std::fs::remove_dir_all(&out).unwrap();
+    Some(e)
+}
+
+#[test]
+fn a_focus_keeps_the_size_of_a_target_larger_than_the_least() {
+    // Points far larger than the least target: each target is its own size.
+    let large = [("point_radius", 6.0), ("point_radius_highlight", 9.0)];
+    let Some(e) = with_marks("large", &large) else {
+        return;
+    };
+    let opts = Options::default();
+    for (form, column) in [
+        ("slope", "series"),
+        ("bump", "series"),
+        ("multi-line", "series"),
+        ("multi-line", "x"),
+        ("area", "x"),
+    ] {
+        let mut v = fixture(form);
+        v.as_object_mut().unwrap().remove("note");
+        let c = v["fields"][column].as_str().unwrap().to_string();
+        let rows = v["data"]["rows"].as_array().unwrap().clone();
+        for named in [
+            rows[0][&c].as_str().unwrap(),
+            v["highlight"][0]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+                .as_str(),
+        ] {
+            let mut call = v.clone();
+            call["highlight"] = serde_json::json!([named]);
+            let Ok(intent) = tiles_intent::parse(&call.to_string()) else {
+                continue;
+            };
+            let Ok(before) = e.scene(&intent, &opts) else {
+                continue;
+            };
+            let hits = hit_map(&before, 2.0);
+            assert!(
+                hits.iter().any(|h| h.right - h.left > 20),
+                "{form}: targets past the least of 8 px"
+            );
+            for row in &rows {
+                let value = row[&c].as_str().unwrap();
+                let after = e.scene(&focused(&call, value), &opts).unwrap();
+                assert_eq!(hits, hit_map(&after, 2.0), "{form}, {named} then {value}");
+            }
+        }
+    }
+}
+
+/// Where the straight lines through `a` and through `b`, each drawn between
+/// its series' first two points, cross.
+fn crossing(a: &[(f32, f32)], b: &[(f32, f32)]) -> (f32, f32) {
+    let ((x0, a0), (x1, a1), b0, b1) = (a[0], a[1], b[0].1, b[1].1);
+    let t = (a0 - b0) / ((a0 - b0) - (a1 - b1));
+    assert!((0.0..1.0).contains(&t), "the lines cross");
+    (x0 + (x1 - x0) * t, a0 + (a1 - a0) * t)
+}
+
+#[test]
+fn a_focused_line_is_painted_over_the_lines_that_cross_it() {
+    let e = engine();
+    for form in ["multi-line", "slope", "bump"] {
+        // Three lines, the call's own named last; the first is focused.
+        let rows: Vec<serde_json::Value> =
+            [("First", 10, 40), ("Second", 40, 10), ("Third", 90, 95)]
+                .into_iter()
+                .flat_map(|(name, a, b)| {
+                    [("Jan", a), ("Feb", b)]
+                        .map(|(m, v)| serde_json::json!({ "month": m, "team": name, "won": v }))
+                })
+                .collect();
+        for highlight in [vec!["Second"], vec![]] {
+            let v = serde_json::json!({
+                "v": 1, "form": form, "title": "First passed Second",
+                "claim": { "kind": "compare", "tone": "good" },
+                "fields": { "x": "month", "y": "won", "series": "team" },
+                "highlight": highlight, "data": { "rows": rows },
+            });
+            let after = e.scene(&focused(&v, "First"), &Options::default()).unwrap();
+            let after = e.pane_focus(&after);
+            let lines: Vec<&Vec<(f32, f32)>> = after
+                .marks()
+                .filter_map(|m| match &m.shape {
+                    Shape::Line { points, .. } => Some(points),
+                    _ => None,
+                })
+                .collect();
+            let at = after
+                .marks()
+                .filter(|m| m.highlighted)
+                .find_map(|m| match &m.shape {
+                    Shape::Line { points, .. } => Some(points),
+                    _ => None,
+                })
+                .expect("the focused line");
+            let other = lines
+                .iter()
+                .find(|p| **p != at && (p[0].1 - at[0].1) * (p[1].1 - at[1].1) < 0.0)
+                .expect("the line across it");
+            let cross = crossing(at, other);
+            let frame = e.frame_at(&after, 2.0, Moment::FINAL).unwrap();
+            let seen = pixel_at(&frame, (0, 0), cross, 2.0);
+            let accent = e.tokens().palette(after.theme).accent;
+            let near = |a: u8, b: u8| a.abs_diff(b) < 12;
+            assert!(
+                near(seen.r, accent.r) && near(seen.g, accent.g) && near(seen.b, accent.b),
+                "{form}, {highlight:?} named: {seen:?} where the lines cross, accent {accent:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_focus_ring_is_painted_over_a_neighbouring_focused_dot() {
+    // Translucent points, so a dot painted over the ring would show through
+    // as a blend and not as the accent.
+    let Some(e) = with_marks("thin", &[("point_opacity", 0.5)]) else {
+        return;
+    };
+    let accent = e.tokens().palette(Options::default().theme).accent;
+    let ring = e.tokens().marks.point_radius_highlight + 2.5;
+    // Two lines whose points at the focused month stand one ring apart, so
+    // the ring of the first passes over the dot of the second.
+    let scene = |gap: f64| {
+        let rows: Vec<serde_json::Value> =
+            [("First", 50.0), ("Second", 50.0 + gap), ("Third", 0.0)]
+                .into_iter()
+                .flat_map(|(name, v)| {
+                    [("Jan", v), ("Feb", v), ("Mar", v)]
+                        .map(|(m, v)| serde_json::json!({ "month": m, "team": name, "won": v }))
+                })
+                .collect();
+        let v = serde_json::json!({
+            "v": 1, "form": "multi-line", "title": "Two teams keep level",
+            "claim": { "kind": "compare", "tone": "good" },
+            "fields": { "x": "month", "y": "won", "series": "team" },
+            "data": { "rows": rows },
+        });
+        let after = e.scene(&focused(&v, "Feb"), &Options::default()).unwrap();
+        e.pane_focus(&after)
+    };
+    let dots = |s: &Scene| -> Vec<(f32, f32)> {
+        let mut out: Vec<(f32, f32)> = Vec::new();
+        for m in s.marks().filter(|m| m.highlighted) {
+            if let Shape::Circle { cx, cy, .. } = m.shape
+                && !out.contains(&(cx, cy))
+            {
+                out.push((cx, cy));
+            }
+        }
+        out
+    };
+    let s = (1..4000)
+        .map(|k| scene(f64::from(k) / 400.0))
+        .find(|s| {
+            let d = dots(s);
+            ((d[0].1 - d[1].1).abs() - ring).abs() < 0.1
+        })
+        .expect("a pair of points one ring apart");
+    let second = dots(&s)[1];
+    let frame = e.frame_at(&s, 4.0, Moment::FINAL).unwrap();
+    let seen = pixel_at(&frame, (0, 0), second, 4.0);
+    let near = |a: u8, b: u8| a.abs_diff(b) < 6;
+    assert!(
+        near(seen.r, accent.r) && near(seen.g, accent.g) && near(seen.b, accent.b),
+        "{seen:?} on the ring where the accent is {accent:?}"
+    );
+}
+
+#[test]
+fn a_focused_periods_dot_is_painted_over_a_later_lines_dot() {
+    let e = engine();
+    let rows: Vec<serde_json::Value> = [("First", 10, 60), ("Second", 10, 20), ("Third", 90, 95)]
+        .into_iter()
+        .flat_map(|(name, a, b)| {
+            [("Jan", a), ("Feb", b)]
+                .map(|(m, v)| serde_json::json!({ "month": m, "team": name, "won": v }))
+        })
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "multi-line", "title": "Both began level",
+        "claim": { "kind": "compare", "tone": "good" },
+        "fields": { "x": "month", "y": "won", "series": "team" },
+        "data": { "rows": rows },
+    });
+    let after = e.scene(&focused(&v, "Jan"), &Options::default()).unwrap();
+    // Every mark that is not lifted is painted under the focused dots: the
+    // second line among them, which comes after the first's dot in the list.
+    let first_dot = after
+        .items
+        .iter()
+        .position(|i| i.part == Part::Mark && i.lifted)
+        .expect("a lifted dot");
+    let later_line = after
+        .items
+        .iter()
+        .rposition(|i| i.part == Part::Mark && matches!(i.shape, Shape::Line { .. }))
+        .unwrap();
+    assert!(first_dot < later_line, "the order alone would hide it");
+    assert!(!after.items[later_line].lifted);
+    assert!(after.marks().filter(|m| m.highlighted).all(|m| m.lifted));
+}
+
+#[test]
+fn the_hover_wash_stays_under_the_ring_on_a_focused_dot() {
+    let e = engine();
+    for form in ["slope", "bump"] {
+        let v = fixture(form);
+        let name = v["highlight"][0].as_str().unwrap();
+        let mut plain = v.clone();
+        plain["highlight"] = serde_json::json!([]);
+        let after = e
+            .scene(&focused(&plain, name), &Options::default())
+            .unwrap();
+        let mut washed = 0;
+        for hit in hit_map(&after, 2.0) {
+            let over = e.hover(&after, &hit, 2.0, tiles_engine::pane::Cue::default());
+            for i in &over.ring.scene.items {
+                if i.color == Rgba::white(0.12) {
+                    assert!(!i.lifted, "{form}: the wash under the ring, {:?}", hit.tip);
+                    washed += 1;
+                }
+            }
+        }
+        assert!(washed > 2, "{form}");
+    }
+}
+
+#[test]
+fn a_focused_point_is_painted_over_its_neighbours_and_keeps_its_click() {
+    let e = engine();
+    let v = serde_json::json!({
+        "v": 1, "form": "scatter", "title": "Spend and return move together",
+        "claim": { "kind": "relation", "tone": "good" },
+        "fields": { "x": "spend", "y": "return", "label": "shop" },
+        "data": { "rows": [
+            { "shop": "Under", "spend": 50, "return": 50 },
+            { "shop": "Over", "spend": 50, "return": 50 },
+            { "shop": "Low", "spend": 10, "return": 10 },
+            { "shop": "High", "spend": 90, "return": 90 },
+        ] },
+    });
+    let before = scene_of(&v).unwrap();
+    let hits = hit_map(&before, 2.0);
+    let after = e.scene(&focused(&v, "Under"), &Options::default()).unwrap();
+    let after = e.pane_focus(&after);
+    assert_eq!(hits, hit_map(&after, 2.0));
+    let point = hits.iter().find(|h| h.row == Some(0)).unwrap();
+    let (x, y) = (
+        i32::midpoint(point.left, point.right),
+        i32::midpoint(point.top, point.bottom),
+    );
+    assert_eq!(hit_at(&hits, x, y).unwrap().row, Some(0));
+    // "Over" is later in the list and grey; the focused point under it is
+    // what the pixel shows.
+    let accent = e.tokens().palette(after.theme).accent;
+    let frame = e.frame_at(&after, 2.0, Moment::FINAL).unwrap();
+    #[allow(clippy::cast_precision_loss)] // Pixel offsets.
+    let seen = pixel_at(&frame, (0, 0), (x as f32 / 2.0, y as f32 / 2.0), 2.0);
+    let near = |a: u8, b: u8| a.abs_diff(b) < 40;
+    assert!(
+        near(seen.r, accent.r) && near(seen.g, accent.g) && near(seen.b, accent.b),
+        "{seen:?} where the accent is {accent:?}"
+    );
+}
+
+/// ADR-078 and M29: a focus leaves a scatter's quarter names as the call drew
+/// them, given way to the point it named and kept over a point only the
+/// focus names, whose label is left out where it would cross one.
+#[test]
+fn a_focus_leaves_the_quarter_names_the_call_drew() {
+    let e = engine();
+    let names = |s: &Scene| -> Vec<(String, skia_safe::Rect)> {
+        s.part(Part::AxisLabel)
+            .filter(|i| text_box(&e, i).bottom <= s.plot.bottom)
+            .map(|i| (i.text().unwrap().to_string(), text_box(&e, i)))
+            .collect()
+    };
+    // The named point covers "failing" in the top left; another point moves
+    // along under the level rule, across a long name at the bottom right,
+    // and lower down, clear of it.
+    let (mut left_out, mut written) = (0, 0);
+    for (x, y) in (400..=640).step_by(40).flat_map(|x| [(x, 0.85), (x, 0.3)]) {
+        let mut v = fixture("scatter-bubble");
+        v["quadrants"]["bottom_right"] = "slow but healthy every hour".into();
+        v["data"]["rows"][0]["p95 ms"] = 0.into();
+        v["data"]["rows"][0]["error rate"] = 3.75.into();
+        v["data"]["rows"][0]["requests a minute"] = 5000.into();
+        v["data"]["rows"][1]["p95 ms"] = x.into();
+        v["data"]["rows"][1]["error rate"] = y.into();
+        for width in (280..=900).step_by(40).map(|w: u16| f32::from(w)) {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let call = tiles_intent::parse(&v.to_string()).unwrap();
+            let before = e.scene(&call, &opts).unwrap();
+            let after = e.scene(&focused(&v, "emails"), &opts).unwrap();
+            let at = format!("emails at {x} ms and {y}%, {width} px");
+            let drawn = names(&before);
+            assert!(
+                !drawn.iter().any(|(n, _)| n == "failing"),
+                "{at}: the named point's name gives way: {drawn:?}"
+            );
+            assert_eq!(drawn, names(&after), "{at}: a quarter's name");
+            for label in after.part(Part::Value) {
+                let b = text_box(&e, label);
+                for (n, box_) in &drawn {
+                    assert!(
+                        !overlaps(&b, box_),
+                        "{at}: {:?} is written over {n:?}",
+                        label.text()
+                    );
+                }
+            }
+            if after.part(Part::Value).any(|i| i.text() == Some("emails")) {
+                written += 1;
+            } else {
+                left_out += 1;
+            }
+        }
+    }
+    assert!(
+        left_out > 0 && written > 0,
+        "the focused label is left out {left_out} times and written {written}"
+    );
+}
+
 /// The box of the mark a note is about: the named point where a period is
 /// named, else the named columns, bars, stems and dots, else the end of the
 /// named line.
@@ -13837,6 +14396,46 @@ fn m27_a_timeline_of_dates_reads_on_a_time_axis_in_days() {
         (rule - day(3.0)).abs() < 0.01,
         "M27: today stands at 25 Dec"
     );
+}
+
+/// A column card beside charts that show something else gains an axis
+/// (`Align::own`) but keeps the room its values take: with every column
+/// still carrying its value, the tallest value stands as far under the
+/// heading as on the same card without the axis.
+#[cfg(feature = "compose")]
+#[test]
+fn an_own_axis_column_card_keeps_room_for_its_values() {
+    let intent = tiles_intent::parse(&{
+        let mut v = fixture("column");
+        v.as_object_mut().unwrap().remove("highlight");
+        v["title"] = "The finding names no mark".into();
+        v.to_string()
+    })
+    .unwrap();
+    let e = engine();
+    let gap = |own: bool| {
+        let align = tiles_engine::Align {
+            own,
+            ..tiles_engine::Align::default()
+        };
+        let s = e
+            .scene_aligned(&intent, &Options::default(), align)
+            .unwrap();
+        let heading = s
+            .items
+            .iter()
+            .filter(|i| matches!(i.part, Part::Title | Part::Subtitle))
+            .map(|i| i.bounds().bottom)
+            .fold(f32::MIN, f32::max);
+        let values: Vec<&Item> = s.part(Part::Value).collect();
+        assert_eq!(values.len(), 6, "own {own}: every column carries its value");
+        let tallest = values
+            .iter()
+            .map(|i| i.bounds().top)
+            .fold(f32::MAX, f32::min);
+        tallest - heading
+    };
+    assert_eq!(gap(true), gap(false));
 }
 
 /// A filled band's two edges, each left to right: the outline runs along

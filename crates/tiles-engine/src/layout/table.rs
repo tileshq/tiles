@@ -275,9 +275,16 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
     let total = total_row(intent);
     // The rows the title names lead (M10), then the rest by the measure,
     // largest first; a row with no value goes last, and ties keep the
-    // order sent.
+    // order sent. The order follows the rows the call named and the
+    // colour the highlight, so a focus moves no row (ADR-078).
     let mut order: Vec<usize> = (0..intent.table.rows.len())
         .filter(|r| Some(*r) != total)
+        .collect();
+    let leads: Vec<bool> = intent
+        .table
+        .rows
+        .iter()
+        .map(|row| c.leads(&row[xc].label()))
         .collect();
     let marked: Vec<bool> = intent
         .table
@@ -291,7 +298,7 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
             intent.table.rows[a][yc].number(),
             intent.table.rows[b][yc].number(),
         );
-        named(b).cmp(&named(a)).then_with(|| match (va, vb) {
+        leads[b].cmp(&leads[a]).then_with(|| match (va, vb) {
             (Some(va), Some(vb)) => vb.total_cmp(&va),
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
