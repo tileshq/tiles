@@ -6278,6 +6278,35 @@ fn rows_scrolled_on_the_alternate_screen_leave_the_pushed_rows_to_pull_back() {
 }
 
 #[test]
+fn rows_pushed_by_a_resize_that_rewraps_are_not_pulled_back() {
+    // A shrink that also narrows the screen pushes rows the terminal then
+    // rewraps in its scrollback, to a number of rows not known: a later
+    // grow at the new width pulls none of them back, the old width's rows
+    // never written again across the narrower screen, and takes blank rows
+    // at the foot.
+    let mut p = Painter::new(10, 40, Route::KittyPlaceholders, Fake::default())
+        .with_pull(true)
+        .with_trace();
+    let lines: Vec<String> = (0..10)
+        .map(|n| format!("line {n} {}", "x".repeat(25)))
+        .collect();
+    let _ = p.feed(lines.join("\r\n").as_bytes());
+    let _ = p.resize(7, 20);
+    let _ = p.take_trace();
+    let _ = p.resize(10, 20);
+    let trace = p.take_trace();
+    assert!(
+        trace.iter().all(|l| !l.contains("pulled back")),
+        "{trace:?}"
+    );
+    let shown = screen_rows(&p.parser);
+    for (y, row) in shown.iter().enumerate().take(7) {
+        assert_eq!(row.trim_end(), &lines[y + 3][..20], "{shown:?}");
+    }
+    assert!(shown[7..].iter().all(|r| r.trim().is_empty()), "{shown:?}");
+}
+
+#[test]
 fn a_grow_inside_a_sequence_of_the_harnesss_leaves_the_sequence_whole() {
     // The split closes while the harness's read ends inside a colour: the
     // rows pulled back go to the model's screen beside its parser, so the

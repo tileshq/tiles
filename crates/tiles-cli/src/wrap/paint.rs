@@ -1556,15 +1556,18 @@ impl<P: Pictures> Painter<P> {
             self.rewrapped |= self.route == Route::KittyPlaceholders && cols != old_cols;
             let placeholders = main && self.route == Route::KittyPlaceholders;
             let at_foot = screen.cursor_position().0 + 1 >= old;
-            if !placeholders || cols != old_cols {
-                // A wider or narrower screen rewraps the terminal's
-                // scrollback too.
+            if !placeholders {
                 self.above.clear();
             }
             if sixel {
                 self.push_lost_rows(rows);
             } else if shorter && placeholders {
                 self.push_rows_as_ghostty(rows);
+            }
+            if cols != old_cols {
+                // A wider or narrower screen rewraps the terminal's
+                // scrollback too.
+                self.above.clear();
             }
             self.parser.screen_mut().set_size(rows, cols);
             if placeholders && rows > old && at_foot {
