@@ -561,6 +561,18 @@ fn leaves_clear(clear: &[Rect], f: Rect) -> bool {
         .all(|c| f.right <= c.left || c.right <= f.left || f.bottom <= c.top || c.bottom <= f.top)
 }
 
+/// The inside of `card`'s border, `border` wide, in CSS pixels from the
+/// tile's top left: the card itself when it draws no box. A tooltip's
+/// picture stays in it (ADR-070).
+#[must_use]
+pub fn inside(card: &Scene, border: f32) -> Rect {
+    if card.boxed {
+        card.card.with_inset((border, border))
+    } else {
+        card.card
+    }
+}
+
 /// Where on a card a `w` by `h` tooltip's left and top may go, each as a
 /// `lo..=hi` range.
 struct Room {
@@ -574,11 +586,7 @@ impl Room {
     /// axis the card is too small for, a tooltip wider than the card's
     /// inside or taller, the tile's room along it ([`Room::tile`]).
     fn of(card: &Scene, border: f32, (w, h): (f32, f32)) -> Room {
-        let inner = if card.boxed {
-            card.card.with_inset((border, border))
-        } else {
-            card.card
-        };
+        let inner = inside(card, border);
         let f = footprint(0.0, 0.0, w, h);
         let span = |lo: f32, hi: f32, tile: f32| if lo <= hi { (lo, hi) } else { (0.0, tile) };
         Room {
