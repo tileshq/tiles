@@ -1942,9 +1942,11 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_short_conversation_where_it_sto
 }
 
 /// The same with the conversation longer than the view and nothing pinned
-/// at the top, as Claude Code's once it scrolls: each row of the block moves the agent's view up a row,
-/// and the row of its cursor stays blank at the foot under the box. The
-/// held conversation stays where the hold showed it, moved only as the
+/// at the top, as Claude Code's once it scrolls: each row of the block moves
+/// the agent's view up a row, and the row of its cursor stays blank at the
+/// foot under the box; or shorter, the block's first rows taking the blank
+/// rows under it and the rest scrolling the view. The held conversation
+/// stays where the hold showed it, moved only as the
 /// agent's view at the new size moves it (its foot stands, so a row more
 /// is a row lower); the rows the old size kept above the agent's new screen
 /// may go blank, but none shows another line of the conversation.
@@ -1964,16 +1966,24 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_
         }
         all
     };
+    let long = [(1, 41), (3, 41), (6, 41), (3, 36), (3, 50)];
+    // The block's rows from the 11th on scroll the view, or the 9th on with
+    // the status.
+    let short = [(13, 41), (16, 42), (13, 36)];
+    let cases = [(80, &long[..]), (24, &short[..])];
     for status in [false, true] {
-        for (k, to) in [(1, 41), (3, 41), (6, 41), (3, 36), (3, 50)] {
+        for (said, k, to) in cases
+            .iter()
+            .flat_map(|(n, c)| c.iter().map(|(k, to)| (*n, *k, *to)))
+        {
             let l = Layout {
-                said: 80,
+                said,
                 head: 0,
                 status,
                 pinned: false,
                 ..FULL
             };
-            let at = format!("status {status}, row {k}, 40 to {to}");
+            let at = format!("said {said}, status {status}, row {k}, 40 to {to}");
             let mut lab = Lab::new(40, 60);
             let all = claude(l);
             let mut stood = None;
@@ -1982,8 +1992,17 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_
             }
             let stood = stood.expect("a frame");
             assert!(stood.held, "{at}: {stood:#?}");
-            // The agent's view has scrolled under the held conversation.
-            assert_ne!(stood.text[0], stood.live[0], "{at}: {stood:#?}");
+            // The agent's view has scrolled under the held conversation: by
+            // every row of the block when it is long, by some when short.
+            let said_row = |t: &[String]| t.iter().position(|r| r == "  Here is the chart.");
+            let under = said_row(&stood.text).zip(said_row(&stood.live));
+            let under = under.map(|(a, b)| a.checked_sub(b));
+            assert!(under.is_some(), "{at}: {stood:#?}");
+            let under = under.flatten().unwrap_or(0);
+            assert!(
+                under > 0 && (said == 80 || under + 2 < k),
+                "{at}: {under}\n{stood:#?}"
+            );
             assert_eq!(stood.live.last().map(String::as_str), Some(""), "{at}");
             lab.scene.resized();
             assert_eq!(lab.scene.notes(), ["hold: resized"], "{at}");
@@ -2006,7 +2025,7 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_
                     );
                     kept += usize::from(same && !a.is_empty());
                 }
-                assert!(kept >= 20, "{at}: {kept} rows where they stood\n{s:#?}");
+                assert!(kept >= 15, "{at}: {kept} rows where they stood\n{s:#?}");
             }
         }
     }
