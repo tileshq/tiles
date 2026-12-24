@@ -163,7 +163,8 @@ pub fn save_theme(env: &dyn Fn(&str) -> Option<String>, theme: Theme) -> Result<
 }
 
 /// Saves `value` under `key` in the settings file, as [`save_theme`] does,
-/// keeping the other keys; `Null` removes the key.
+/// keeping the other keys; `Null` removes the key. A save in another
+/// process waits for this one, so neither drops the other's key.
 ///
 /// # Errors
 ///
@@ -176,12 +177,6 @@ pub fn save(
     let path = path(env).ok_or_else(|| {
         Failure::from(format!("no HOME to keep settings under; set {ENV_CONFIG_DIR}").as_str())
     })?;
-    let mut settings = read(&path).unwrap_or_default();
-    if value.is_null() {
-        settings.remove(key);
-    } else {
-        settings.insert(key.into(), value);
-    }
     if let Some(dir) = path.parent() {
         fs::DirBuilder::new()
             .recursive(true)
@@ -192,6 +187,17 @@ pub fn save(
                     format!("cannot create {p}: {e}")
                 })
             })?;
+    }
+    // Held from the read to the rename, so a save in another process, such
+    // as `tiles theme` racing `tiles shell off`, never writes back a file
+    // read before this one landed and drops its key. The kernel ends the
+    // lock when the file closes, or with the process.
+    let _held = lock(&path)?;
+    let mut settings = read(&path).unwrap_or_default();
+    if value.is_null() {
+        settings.remove(key);
+    } else {
+        settings.insert(key.into(), value);
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     let _ = fs::remove_file(&tmp);
@@ -211,6 +217,28 @@ pub fn save(
         })
     })?;
     Ok(path)
+}
+
+/// The lock file beside the settings file at `path`, opened owner-only and
+/// locked for this process alone until it is dropped; it is never written,
+/// and stays for the next save.
+fn lock(path: &Path) -> Result<fs::File, Failure> {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(".lock");
+    let at = path.with_file_name(name);
+    // Opened to write, which a disk on the network may ask of a lock.
+    fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&at)
+        .and_then(|f| f.lock().map(|()| f))
+        .map_err(|e| {
+            Failure::at_path("the settings lock file", &at, |p| {
+                format!("cannot lock {p}: {e}")
+            })
+        })
 }
 
 #[cfg(test)]
@@ -355,6 +383,75 @@ mod tests {
             std::fs::write(dir.join("config.json"), other).unwrap();
             assert!(!shell_off(&env), "{other}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Saves each worker makes in the race below.
+    const ROUNDS: u64 = 400;
+
+    /// One side of the race below, in a process of its own, as `tiles
+    /// theme` and `tiles shell off` are: it saves `TILES_RACE_KEY` as 0, 1,
+    /// 2 and on in `TILES_RACE_DIR`, and before each save reads back the one
+    /// it made last, which only a save that wrote back an older file can
+    /// have changed. Run alone, it does nothing.
+    #[test]
+    #[ignore = "a worker the race test starts"]
+    fn race_worker() {
+        let (Ok(d), Ok(key)) = (
+            std::env::var("TILES_RACE_DIR"),
+            std::env::var("TILES_RACE_KEY"),
+        ) else {
+            return;
+        };
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        let mut lost = Vec::new();
+        for i in 0..ROUNDS {
+            if i > 0 && all(&env)[&key] != i - 1 {
+                lost.push(i - 1);
+            }
+            save(&env, &key, i.into()).unwrap();
+        }
+        assert!(lost.is_empty(), "{key}: lost the saves of {lost:?}");
+    }
+
+    /// Two processes saving different keys at once, each many times: no save
+    /// drops the other's key.
+    #[test]
+    fn saves_racing_in_two_processes_keep_each_others_keys() {
+        let dir = temp("race");
+        std::fs::create_dir_all(&dir).unwrap();
+        let workers: Vec<_> = ["theme", "shell"]
+            .map(|key| {
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "settings::tests::race_worker", "--ignored"])
+                    .env("TILES_RACE_DIR", &dir)
+                    .env("TILES_RACE_KEY", key)
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap()
+            })
+            .into_iter()
+            .map(|w| w.wait_with_output().unwrap())
+            .collect();
+        for out in &workers {
+            assert!(
+                out.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+                "the worker ran"
+            );
+        }
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        assert_eq!(
+            all(&env),
+            serde_json::json!({"theme": ROUNDS - 1, "shell": ROUNDS - 1})
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -195,6 +195,45 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// ADR-192: when `tiles shell off` cannot save that the shell is off, it
+/// still removes the wiring but never says that installs and updates leave
+/// it so: one error line says the next one adds the lines back, and it
+/// exits 1. A folder where the settings file goes makes the save fail
+/// whoever runs the test, root included.
+#[test]
+fn shell_off_that_cannot_save_the_setting_never_says_installs_leave_it_off() {
+    let root = machine("off-unsaved");
+    let zshrc = root.join("home/.zshrc");
+    let before = "export EDITOR=vim\n";
+    std::fs::write(&zshrc, before).unwrap();
+    let out = tiles(&root, &["setup"], Some("y\n"));
+    assert!(out.status.success(), "{}", text(&out));
+    std::fs::create_dir_all(root.join("config/config.json/held")).unwrap();
+
+    for removed in [true, false] {
+        let out = tiles(&root, &["shell", "off"], None);
+        let (said, err) = (
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        assert_eq!(out.status.code(), Some(1), "{said}{err}");
+        assert!(!said.contains("Installs and updates leave"), "{said}");
+        assert!(!said.contains("Open a new terminal tab"), "{said}");
+        assert_eq!(err.lines().count(), 1, "{err}");
+        assert!(
+            err.ends_with("; the next install or update adds the shell lines back\n"),
+            "{err}"
+        );
+        if removed {
+            assert!(said.contains("deleted "), "{said}");
+        } else {
+            assert_eq!(said, "", "nothing was wired the second time");
+        }
+        assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), before);
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_one_shot_use_from_the_shell_reaches_the_harness_untouched() {
     let root = machine("aside");
