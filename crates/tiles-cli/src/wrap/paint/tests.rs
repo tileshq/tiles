@@ -6066,6 +6066,15 @@ fn a_split_closed_below_an_inline_harness_keeps_one_card_on_its_block() {
         ("last", 30, 3, "> ", ""),
         ("last", 30, 6, "> ", ""),
         ("last", 30, 6, "> ", "\r\nmore\r\n> "),
+        ("last", 30, 6, "> ", "\x1b[?1049h\x1b[2J\x1b[?1049l"),
+        ("last", 30, 6, "> ", "\x1b[?1049h\x1b[3S\x1b[?1049l"),
+        (
+            "last",
+            30,
+            6,
+            "> ",
+            "\x1b[?1049h\x1b[14;1Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyz\x1b[?1049l",
+        ),
     ] {
         let shell = (1..=shell_lines).fold(String::new(), |mut s, n| {
             let _ = write!(s, "{n}\r\n");
@@ -6219,6 +6228,45 @@ fn rows_whose_scroll_is_not_known_are_not_pulled_back() {
             trace.iter().all(|l| !l.contains("pulled back")),
             "{n}: {trace:?}"
         );
+    }
+}
+
+#[test]
+fn rows_scrolled_on_the_alternate_screen_leave_the_pushed_rows_to_pull_back() {
+    // The alternate screen has no scrollback of its own: text that wraps on
+    // its last row, `CSI S` and `CSI 2 J` there leave the main screen's
+    // scrollback as it was, so the rows the shrink pushed come back.
+    for (n, alt) in [
+        b"\x1b[7;1Hxxxxxxxxxxxxxxxxxxxxxyz".as_slice(),
+        b"\x1b[2S".as_slice(),
+        b"\x1b[2J".as_slice(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut p = Painter::new(10, 20, Route::KittyPlaceholders, Fake::default())
+            .with_pull(true)
+            .with_trace();
+        let _ = p.feed(
+            &(0..10)
+                .map(|n| format!("line {n}"))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+                .into_bytes(),
+        );
+        let _ = p.resize(7, 20);
+        let _ = p.feed(&[b"\x1b[?1049h".as_slice(), alt, b"\x1b[?1049l"].concat());
+        let _ = p.take_trace();
+        let _ = p.resize(10, 20);
+        let trace = p.take_trace();
+        assert!(
+            trace.iter().any(|l| l.contains("3 rows pulled back")),
+            "{n}: {trace:?}"
+        );
+        let shown = screen_rows(&p.parser);
+        for (y, row) in shown.iter().enumerate() {
+            assert_eq!(row.trim_end(), format!("line {y}"), "{n}: {shown:?}");
+        }
     }
 }
 

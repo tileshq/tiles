@@ -548,9 +548,11 @@ enum Scroll {
     Margins(Option<u16>, Option<u16>),
     /// `ESC c`.
     Reset,
-    /// `CSI 2 J` or `CSI 3 J`: the whole screen or the scrollback erased,
-    /// which a terminal may move to its scrollback or clear there.
+    /// `CSI 2 J`: the whole screen erased, which a terminal may move to its
+    /// scrollback.
     Erased,
+    /// `CSI 3 J`: the scrollback erased.
+    ScrollbackErased,
 }
 
 /// Pre-cut: where the screen's lines stood when a picture went up: the
@@ -822,11 +824,12 @@ pub struct Painter<P: Pictures> {
     /// main screen's top, pushed by a resize or scrolled up by a line feed
     /// on the last row, newest last, as the terminal keeps them in its
     /// scrollback: each as the bytes that write it again from its first
-    /// column, the newest [`ABOVE_KEPT`] ([`Painter::keep_above`]). Text
-    /// that may have scrolled lines no sequence counts, a scroll by
-    /// sequence, an erase of the whole screen or the scrollback, a reset,
-    /// the alternate screen's resize or one that rewraps empties it: the
-    /// rows the terminal keeps are no longer known.
+    /// column, the newest [`ABOVE_KEPT`] ([`Painter::keep_above`]). On the
+    /// main screen, text that may have scrolled lines no sequence counts, a
+    /// scroll by sequence or an erase of the whole screen, and anywhere an
+    /// erase of the scrollback, a reset, the alternate screen's resize or
+    /// one that rewraps empties it: the rows the terminal keeps are no
+    /// longer known.
     above: Vec<Vec<u8>>,
 }
 
@@ -2071,7 +2074,9 @@ impl<P: Pictures> Painter<P> {
             && self.parser.screen().cursor_position().0 >= bottom
         {
             self.moved(Moved::Unknown);
-            self.above.clear();
+            if !self.parser.screen().alternate_screen() {
+                self.above.clear();
+            }
         }
     }
 
@@ -2115,8 +2120,11 @@ impl<P: Pictures> Painter<P> {
             b'J' => std::str::from_utf8(csi)
                 .ok()
                 .and_then(|n| n.split(';').next()?.parse::<u32>().ok())
-                .filter(|n| matches!(n, 2 | 3))
-                .map(|_| Scroll::Erased),
+                .and_then(|n| match n {
+                    2 => Some(Scroll::Erased),
+                    3 => Some(Scroll::ScrollbackErased),
+                    _ => None,
+                }),
             b'r' => {
                 let mut n = std::str::from_utf8(csi).unwrap_or("").split(';');
                 let mut at = || {
@@ -2140,6 +2148,7 @@ impl<P: Pictures> Painter<P> {
         let y = screen.cursor_position().0;
         let (top, bottom) = self.margins.unwrap_or((0, rows.saturating_sub(1)));
         let whole = top == 0 && bottom + 1 >= rows;
+        let main = !screen.alternate_screen();
         let inside = (top..=bottom).contains(&y);
         let lines = |top: u16, up: i32| Moved::Lines { top, bottom, up };
         match scroll {
@@ -2149,7 +2158,9 @@ impl<P: Pictures> Painter<P> {
             }
             Scroll::Up(n) if whole => {
                 // Whether the terminal keeps these rows is not known.
-                self.above.clear();
+                if main {
+                    self.above.clear();
+                }
                 self.scroll_lines += i64::from(n);
             }
             Scroll::Feed if y == bottom => self.moved(lines(top, 1)),
@@ -2166,7 +2177,9 @@ impl<P: Pictures> Painter<P> {
                 });
                 self.margins = (t < b && !(t == 0 && b + 1 >= rows)).then_some((t, b));
             }
-            Scroll::Erased => self.above.clear(),
+            Scroll::Erased if main => self.above.clear(),
+            Scroll::Erased => {}
+            Scroll::ScrollbackErased => self.above.clear(),
             Scroll::Reset => {
                 self.above.clear();
                 self.margins = None;
