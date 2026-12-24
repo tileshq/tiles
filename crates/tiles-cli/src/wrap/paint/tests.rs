@@ -4430,7 +4430,10 @@ fn precut_an_entrance_whose_card_does_not_show_in_10_s_is_dropped() {
     expected.sort_unstable();
     assert_eq!(gone, expected, "its frames, then the data kept");
     assert!(p.unfreed.is_empty() && p.reels.is_empty());
-    assert!(p.tick(Duration::from_millis(10_100)).is_empty(), "freed once");
+    assert!(
+        p.tick(Duration::from_millis(10_100)).is_empty(),
+        "freed once"
+    );
 }
 
 /// A block typed after its entrance sent ahead was dropped
@@ -4475,7 +4478,10 @@ fn an_entrance_whose_card_does_not_show_in_10_s_is_dropped() {
     assert_eq!(deleted(&paint), vec![anim, 999]);
     assert!(p.unfreed.is_empty() && p.entrances.is_empty());
     let paint = added(BLOCK, &p.feed(BLOCK));
-    assert!(!contains(&paint, &kitty::show_frame(anim, 2)), "no entrance");
+    assert!(
+        !contains(&paint, &kitty::show_frame(anim, 2)),
+        "no entrance"
+    );
     for row in kitty::placeholder_rows(FIRST_CARD, 20, 3) {
         assert!(contains(&paint, row.as_bytes()), "{paint:?}");
     }
