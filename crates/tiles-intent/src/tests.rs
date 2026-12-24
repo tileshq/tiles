@@ -1682,6 +1682,50 @@ fn a_card_that_is_no_object_is_refused_in_plain_words() {
     assert!(parse(GOOD).is_ok());
 }
 
+/// A card sent as one `intent` key holding no object is the card ADR-045
+/// would lift, so it is refused as a card that is no object, named by
+/// `intent`, and never with serde's missing-field words (ADR-195).
+#[test]
+fn a_lone_intent_key_holding_no_object_is_refused_as_a_card_that_is_no_object() {
+    let good: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+    for (inner, what) in [
+        (serde_json::json!([good]), "a list"),
+        (serde_json::json!([["W1", 90], ["W2", 120]]), "a list"),
+        (serde_json::json!("W1"), "text"),
+        (serde_json::Value::String(GOOD.to_string()), "text"),
+        (serde_json::json!(412), "a number"),
+        (serde_json::json!(false), "true or false"),
+        (serde_json::Value::Null, "null"),
+    ] {
+        let card = serde_json::json!({ "intent": inner }).to_string();
+        let e = parse_request(&card).expect_err("no card is under intent");
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "intent: is {what}, but a card is an object, so Tiles drew nothing; {SEND_CARD}"
+            ),
+            "{card}"
+        );
+        for said in [
+            "missing field",
+            "RawIntent",
+            "struct",
+            "invalid type",
+            "expected",
+            "W1",
+            "412",
+            "Signups",
+        ] {
+            assert!(!e.to_string().contains(said), "{said} in {e}");
+        }
+    }
+    // Beside another key, intent is a key Tiles does not take, as before.
+    let e = err(r#"{"intent":"W1","form":"column"}"#);
+    assert_eq!(e.key, "arguments");
+    assert!(!e.problem.contains("a card is an object"), "{e}");
+    assert!(parse(GOOD).is_ok());
+}
+
 /// The lists that once drew a wrong card with no refusal: a header row, a
 /// `columns` key against `fields`, and numbers under sorted keys. A refusal
 /// holds none of the call's values, whose order is unknown.

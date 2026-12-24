@@ -15,20 +15,27 @@ const MAX_LISTED_CHARS: usize = 132;
 
 /// Refuses a card that is no object, such as data rows sent where a card
 /// goes, in plain words: serde's would name an internal type and repeat the
-/// value, and it reads a struct from a list by position (ADR-195).
+/// value, and it reads a struct from a list by position (ADR-195). A card
+/// sent as one `intent` key holding no object is refused the same way, named
+/// by `intent`: that is where [`crate::unnest`] looks for the card (ADR-045).
 ///
 /// # Errors
 ///
-/// A card that is a list, text, a number, true or false, or null.
+/// A card, or what a lone `intent` key holds, that is a list, text, a
+/// number, true or false, or null.
 pub(crate) fn card(card: &Value) -> Result<(), IntentError> {
-    if card.is_object() {
-        return Ok(());
-    }
+    let (key, found) = match card {
+        Value::Object(o) => match o.get("intent") {
+            Some(inner) if o.len() == 1 && !inner.is_object() => ("intent", inner),
+            _ => return Ok(()),
+        },
+        card => (crate::ARGUMENTS, card),
+    };
     Err(IntentError::new(
-        crate::ARGUMENTS,
+        key,
         format!(
             "is {}, but a card is an object, so Tiles drew nothing",
-            what(card)
+            what(found)
         ),
         "send each card as an object of its own keys, such as form, title, claim, fields and \
          data; row is a list of such cards, rows a list of lists of them, and a card's own rows \
