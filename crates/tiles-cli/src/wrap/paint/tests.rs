@@ -4410,6 +4410,39 @@ fn an_entrance_dropped_while_another_waits_keeps_its_data_until_none_does() {
     assert!(p.tick(Duration::from_millis(150)).is_empty(), "freed once");
 }
 
+/// Placeholders: a narrowing that rewraps a card's copies past the new
+/// width ([`super::Painter::rewrap`]) while another card's entrance is
+/// sent and not shown yet deletes the card's picture with its data kept
+/// (`d=i`), as kitty frees at a `d=I` every image with no placement, the
+/// waiting entrance with them; the data goes at the first tick none waits.
+#[test]
+fn a_rewrap_while_an_entrance_waits_keeps_its_data_until_none_does() {
+    let mut p = painter(Route::KittyPlaceholders).with_motion(None);
+    p.entrances.insert(
+        "bbbbbb".into(),
+        super::Entrance {
+            image: FIRST_IMAGE,
+            size_px: (40, 30),
+            last: 4,
+            frame_ms: 50,
+            shown: 1,
+            state: super::Play::Ready,
+            queued: Duration::ZERO,
+        },
+    );
+    let card = p.cards.id("aaaaaa");
+    p.uploaded.insert("aaaaaa".into());
+    p.wide.insert(card, ("aaaaaa".into(), 41));
+    let out = p.rewrap(30);
+    assert!(contains(&out, &kitty::unplace(card)), "{out:?}");
+    assert!(!contains(&out, b"d=I"), "the entrance waits: {out:?}");
+    let mut out = Vec::new();
+    p.settle(&mut out, "bbbbbb");
+    let paint = p.tick(Duration::from_millis(50));
+    assert!(contains(&paint, &kitty::delete(card)), "{paint:?}");
+    assert!(p.tick(Duration::from_millis(100)).is_empty(), "freed once");
+}
+
 /// A card whose entrance is sent ahead and whose block is not typed:
 /// while its frames wait, a delete keeps the image's data (`d=i`), and
 /// [`super::AHEAD_WAIT`], 10 s, after they were queued at 50 ms the

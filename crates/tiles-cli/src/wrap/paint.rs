@@ -2555,9 +2555,11 @@ impl<P: Pictures> Painter<P> {
     /// split opened beside a dashboard). A row of the harness's text
     /// beside the card that goes past the new width pushes the card's rows
     /// under it apart the same way. So each picture with a copy, or text
-    /// on its rows, wider than `cols` is deleted, and the strips stand empty, as they do
-    /// once the terminal puts the rows back together at a widening, as
-    /// when the split closes. The card's entrance is dropped. A later paint
+    /// on its rows, wider than `cols` is deleted ([`Painter::delete_image`]:
+    /// its data kept while an entrance sent ahead waits), and the strips
+    /// stand empty, as they do once the terminal puts the rows back
+    /// together at a widening, as when the split closes. The card's
+    /// entrance is dropped. A later paint
     /// of its block written again, the only place it is drawn again
     /// ([`Painter::forget_screen`]), sends it again, settled, under a new
     /// image id, so the strips stay empty. A card no copy of which is
@@ -2585,7 +2587,7 @@ impl<P: Pictures> Painter<P> {
             let Some((id, _)) = self.wide.remove(&image) else {
                 continue;
             };
-            out.extend(kitty::delete(image));
+            self.delete_image(&mut out, image);
             if self.uploaded.contains(&id) && self.cards.id(&id) == image {
                 self.settle(&mut out, &id);
                 self.cards.forget(&id);
