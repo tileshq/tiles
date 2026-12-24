@@ -2914,8 +2914,12 @@ impl<P: Pictures> Painter<P> {
     /// row is drawn on the last of them, over the title's end, so the title
     /// shows on one row, cut at the edge, and the card stands whole over
     /// its block (the Mac pass of 24 Dec, Ghostty 1.4.0, where the title
-    /// showed on two rows and the card from its second).
-    fn under_title(&self, y: u16, t: &Token) -> u16 {
+    /// showed on two rows and the card from its second). The wrapped rows
+    /// count as the title's only when the row under the last of them holds
+    /// the block's second row, its token in the same column: a harness that
+    /// writes on past the first row's end wraps it too, its own text on the
+    /// rows under it, and the card's first row stays on its token's row.
+    fn under_title(&self, y: u16, t: &Token, found: &[(u16, Token)]) -> u16 {
         let screen = self.parser.screen();
         if t.row != 1 || self.route != Route::KittyPlaceholders || screen.alternate_screen() {
             return y;
@@ -2924,7 +2928,10 @@ impl<P: Pictures> Painter<P> {
         while at + 1 < screen.size().0 && screen.row_wrapped(at) {
             at += 1;
         }
-        at
+        let second = found
+            .iter()
+            .any(|(row, n)| *row == at + 1 && n.id == t.id && n.row == 2 && n.col == t.col);
+        if second { at } else { y }
     }
 
     fn scan(screen: &vt100::Screen, rows: u16, cols: u16) -> Scan {
@@ -3000,7 +3007,7 @@ impl<P: Pictures> Painter<P> {
         let mut copies: Copies = HashMap::new();
         let mut totals: HashMap<String, u16> = HashMap::new();
         for (y, t) in &found {
-            let y = self.under_title(*y, t);
+            let y = self.under_title(*y, t, &found);
             let top = i32::from(y) - i32::from(t.row) + 1;
             copies
                 .entry((t.id.clone(), top, t.col))

@@ -13,7 +13,7 @@ The Mac pass of 24 December 2026 (Ghostty 1.4.0) ran a quiet harness that prints
 ## Decision
 
 - The left-part rule stands: a card wider than the pane shows its left part, cut at the pane's edge (ADR-020).
-- On the main screen, a first block row that the screen model shows wrapped onto the rows under it is drawn on the last of them (`Painter::under_title`). The card's first row covers the title's end, so the title shows on one row, cut at the edge, and the card stands whole over its block, each of its other rows on its token's row.
+- On the main screen, a first block row that the screen model shows wrapped onto the rows under it is drawn on the last of them (`Painter::under_title`). The card's first row covers the title's end, so the title shows on one row, cut at the edge, and the card stands whole over its block, each of its other rows on its token's row. The wrapped rows count as the title's only when the row under the last of them holds the block's second row, its token in the same column. A harness that writes on past the first row's end wraps that row too, with its own text on the rows under it; there the card's first row stays on its token's row, and the harness's text shows.
 - The painter notes each image a copy of which it drew narrower than its card and up to the screen's right edge (`Painter::edge_cut`). At any change of width, a widening too, those pictures are deleted with the deletes ADR-189 makes at a narrowing (`Painter::rewrap`). The model forgets the card's rows as ADR-189 says, so the card is drawn again only where the harness writes its block again, under a new image id.
 - A card cut at a side panel or at text beside its block is not noted: it does not reach the screen's edge.
 - The alternate screen, the pre-cut route and the sixel route are unchanged.
@@ -23,3 +23,4 @@ The Mac pass of 24 December 2026 (Ghostty 1.4.0) ran a quiet harness that prints
 - In the pane, the title's end past the pane's edge is hidden under the card's first row; after the split closes the title row reads as cut there.
 - After the split closes, the cut card's place stays blank until the harness writes its block again, as ADR-189's trade-off already has it for a card a narrowing cut.
 - Tests: `wrap::paint::tests::reflow` writes a block again into a 49-column pane of a 100-column window with an 82x23 card, and into a 59-column pane of a 120-column one with an 88x23 card, and fails when the title shows on two rows, when the card is not whole over its block as wide as the pane, and when the cut card stays, or is drawn again, once the window widens back.
+- Tests: `wrap::paint::tests::properties` holds a session whose harness writes a line on from the end of a block's first row, and fails when the card's first row covers that line.
