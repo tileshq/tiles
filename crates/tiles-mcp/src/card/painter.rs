@@ -75,6 +75,8 @@ impl EnginePainter {
                 tiles_engine::scene::Part::Mark | tiles_engine::scene::Part::Hit
             )
         };
+        // A flow's last-stage node bar has a tip but no row (ADR-169), and no
+        // other value states its count and share, so a flow lists it too.
         let listed = |i: &tiles_engine::scene::Item| i.datum.is_some() || scene.form == "flow";
         for item in scene.items.iter().filter(hover) {
             if let Some(tip) = &item.tip
