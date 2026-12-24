@@ -989,8 +989,9 @@ impl Scene {
             if revealed {
                 // A block is revealed while the next is typed: the snapshot
                 // is this grid without that one.
+                let still = self.unscrolled();
                 self.still = None;
-                self.before = Some(without(grid, &g, edge));
+                self.before = Some(without(grid, &g, edge, still));
                 self.keys = None;
             }
             if let Some(shown) = self.hold(grid, &g, edge, now) {
@@ -2245,6 +2246,15 @@ impl Scene {
         Some((build(shown, shown, &moved, edge), rows))
     }
 
+    /// Whether the hold has seen the conversation stand where the agent has
+    /// it: its last held grid laid rows of the block out, and nothing over
+    /// them had moved up. Without such a grid nothing tells.
+    fn unscrolled(&self) -> bool {
+        self.still
+            .as_ref()
+            .is_some_and(|s| s.rows > 0 && s.fit.up == 0)
+    }
+
     /// The block shows as far as it is typed, and is not held again.
     fn give_up(&mut self, id: &str) {
         if id.is_empty() {
@@ -2305,7 +2315,7 @@ impl Scene {
             });
         }
         if self.before.is_none() {
-            self.before = Some(without(grid, g, edge));
+            self.before = Some(without(grid, g, edge, self.unscrolled()));
             self.keys = None;
         }
         true
@@ -3265,14 +3275,17 @@ impl Keys {
 
 /// A snapshot where there is none that fits, as after a resize: the grid
 /// with the block's rows taken out, what that frees on the page's colour.
-/// On the main screen with blank rows at its foot, as Claude Code's while
-/// its conversation is shorter than the view, nothing has scrolled: the
-/// block took those rows and pushed what is under it down, so the
-/// conversation stays where it is and what is under the block moves up.
-fn without(grid: &Grid, g: &Growing, edge: usize) -> Grid {
+/// With `still`, the hold saw that nothing has scrolled: on the main screen
+/// with a blank row at its foot, as Claude Code's under a conversation
+/// shorter than the view, the block pushed what is under it down, so the
+/// conversation stays where it is and what is under the block moves up. A
+/// blank foot alone tells nothing: Claude Code keeps its cursor's row blank
+/// there once its conversation scrolls too.
+fn without(grid: &Grid, g: &Growing, edge: usize, still: bool) -> Grid {
     let out = g.to - g.from;
     let blank_at = |y: &u16| blank(&grid.row(*y)[..edge]);
-    if !grid.alternate && (g.to..grid.rows).next_back().is_some_and(|y| blank_at(&y)) {
+    let bare = (g.to..grid.rows).next_back().is_some_and(|y| blank_at(&y));
+    if still && !grid.alternate && bare {
         let mut order: Vec<From> = (0..g.from).map(From::Live).collect();
         order.extend((g.to..grid.rows).map(From::Live));
         order.extend(std::iter::repeat_n(From::Page, usize::from(out)));

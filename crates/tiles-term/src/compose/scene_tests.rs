@@ -1941,6 +1941,77 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_short_conversation_where_it_sto
     }
 }
 
+/// The same with the conversation longer than the view and nothing pinned
+/// at the top, as Claude Code's once it scrolls: each row of the block moves the agent's view up a row,
+/// and the row of its cursor stays blank at the foot under the box. The
+/// held conversation stays where the hold showed it, moved only as the
+/// agent's view at the new size moves it (its foot stands, so a row more
+/// is a row lower); the rows the old size kept above the agent's new screen
+/// may go blank, but none shows another line of the conversation.
+#[test]
+fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_stood() {
+    // Claude Code's screen: the row of its cursor blank under the box.
+    let claude = |l: Layout| -> Vec<Vec<String>> {
+        let mut all = typed(
+            Layout {
+                rows: l.rows - 1,
+                ..l
+            },
+            N,
+        );
+        for s in &mut all {
+            s.push(String::new());
+        }
+        all
+    };
+    for status in [false, true] {
+        for (k, to) in [(1, 41), (3, 41), (6, 41), (3, 36), (3, 50)] {
+            let l = Layout {
+                said: 80,
+                head: 0,
+                status,
+                pinned: false,
+                ..FULL
+            };
+            let at = format!("status {status}, row {k}, 40 to {to}");
+            let mut lab = Lab::new(40, 60);
+            let all = claude(l);
+            let mut stood = None;
+            for s in &all[..5 + 3 * k] {
+                stood = Some(lab.step(s));
+            }
+            let stood = stood.expect("a frame");
+            assert!(stood.held, "{at}: {stood:#?}");
+            // The agent's view has scrolled under the held conversation.
+            assert_ne!(stood.text[0], stood.live[0], "{at}: {stood:#?}");
+            assert_eq!(stood.live.last().map(String::as_str), Some(""), "{at}");
+            lab.scene.resized();
+            assert_eq!(lab.scene.notes(), ["hold: resized"], "{at}");
+            lab.rows = to;
+            let all = claude(Layout { rows: to, ..l });
+            for s in &all[4 + 3 * k..all.len() - 1] {
+                let s = lab.step(s);
+                assert!(s.held, "{at}: {s:#?}");
+                let mut kept = 0;
+                for (y, a) in s.text.iter().enumerate() {
+                    // The same row of the conversation's at the old size.
+                    let was = (y + 40).checked_sub(usize::from(to));
+                    let Some(b) = was.and_then(|b| stood.text.get(b)) else {
+                        continue;
+                    };
+                    let same = a == b || turns(a) && turns(b);
+                    assert!(
+                        same || a.is_empty(),
+                        "{at}, row {y}: {a:?} stood {b:?}\n{s:#?}"
+                    );
+                    kept += usize::from(same && !a.is_empty());
+                }
+                assert!(kept >= 20, "{at}: {kept} rows where they stood\n{s:#?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_view_scrolled_up_is_the_agents_own_and_the_hold_goes_on_after() {
     let mut lab = Lab::new(40, 60);

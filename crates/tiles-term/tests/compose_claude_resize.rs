@@ -1,8 +1,8 @@
-//! Claude Code on its main screen, its conversation shorter than the view,
-//! from a recorded session: the window changes size while a block is typed
-//! and held. Every held frame after the resize shows the conversation over
-//! the block where the held frames before it had it, whether the agent
-//! draws its screen again or not.
+//! Claude Code on its main screen, from recorded sessions, its conversation
+//! shorter than the view and longer: the window changes size while a block
+//! is typed and held. Every held frame after the resize shows the
+//! conversation over the block where the held frames before it had it,
+//! whether the agent draws its screen again or not.
 #![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
@@ -18,13 +18,42 @@ use tiles_term::compose::types::{Art, CardId, Frame, Rec, chars};
 use tiles_term::compose::{log, sink};
 use tiles_term::kitty;
 
+/// A held block of a recorded session.
+struct Session {
+    log: &'static str,
+    id: &'static str,
+    /// The block's rows.
+    rows: u16,
+    /// When some of its rows had come: the resize comes 10 ms after.
+    typed: Duration,
+    /// Its rows scroll the agent's view: the rows of the conversation the
+    /// hold kept over the agent's screen go with the old size, and may show
+    /// the page's colour after it, but no other line.
+    scrolled: bool,
+}
+
 /// Claude Code in kitty, 56 rows by 120: its conversation ends 20 rows
 /// down when block f52ce5 of 41 rows begins, and the block takes the blank
-/// rows under it.
-const LOG: &str = "first-row/claude-inline.txt";
-const ID: &str = "f52ce5";
-/// When the block's rows 2 to 5 came: the resize comes 10 ms after.
-const ROWS_2_TO_5: Duration = Duration::from_micros(6_145_191);
+/// rows under it. Its rows 2 to 5 came at 6.145 s.
+const SHORT: Session = Session {
+    log: "first-row/claude-inline.txt",
+    id: "f52ce5",
+    rows: 41,
+    typed: Duration::from_micros(6_145_191),
+    scrolled: false,
+};
+
+/// Claude Code 2.1.333 in kitty 0.51.1, 56 rows by 120: its conversation
+/// fills the view when block 34fef9 of 43 rows begins, each row of it moves
+/// the view up a row, and the row of its cursor is blank at the foot. Its
+/// rows 4 and 5 came at 23.104 s.
+const LONG: Session = Session {
+    log: "kitty/claude-wheel-051.txt",
+    id: "34fef9",
+    rows: 43,
+    typed: Duration::from_micros(23_104_440),
+    scrolled: true,
+};
 
 fn fixture(name: &str) -> String {
     format!(
@@ -124,16 +153,17 @@ fn redraw(screen: &vt100::Screen) -> Vec<u8> {
 }
 
 /// Held frames after the resize whose conversation over the block is not
-/// where the last held frame before it had it, from the log with the window
-/// gone to `rows` 10 ms after the block's fifth row, and the agent drawing
+/// where the last held frame before it had it, from `s`'s log with the
+/// window gone to `rows` 10 ms after its rows came, and the agent drawing
 /// its screen again `redraw_after` the resize.
-fn faults(rows: u16, redraw_after: Option<Duration>) -> Vec<String> {
-    let read = std::fs::read(fixture(LOG)).unwrap();
+fn faults(s: &Session, rows: u16, redraw_after: Option<Duration>) -> Vec<String> {
+    let read = std::fs::read(fixture(s.log)).unwrap();
     let bytes = log::from_text(&read).unwrap();
     let mut recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
         .collect();
-    let resized = ROWS_2_TO_5 + Duration::from_millis(10);
+    let resized = s.typed + Duration::from_millis(10);
+    let whole = format!("{}/{}]", s.rows, s.rows);
     let at = recs.iter().position(|r| r.0 > resized).unwrap();
     recs.insert(at, (resized, Rec::Resize { rows, cols: 120 }));
     let size = (56, 120);
@@ -182,7 +212,7 @@ fn faults(rows: u16, redraw_after: Option<Duration>) -> Vec<String> {
                 pipe.frame(&mut deck, due);
                 let f = pipe.shown().unwrap();
                 let live = agent_text(agent.screen());
-                last |= live.iter().any(|r| r.contains(ID) && r.contains("41/41]"));
+                last |= live.iter().any(|r| r.contains(s.id) && r.contains(&whole));
                 if !f.held || last {
                     continue;
                 }
@@ -190,15 +220,20 @@ fn faults(rows: u16, redraw_after: Option<Duration>) -> Vec<String> {
                 let shown = frame_text(f);
                 if due < resized {
                     // Over the block's first row, its fence's.
-                    let over = agent_top(&live, ID).map_or(0, |t| t.saturating_sub(1));
+                    let over = agent_top(&live, s.id).map_or(0, |t| t.saturating_sub(1));
                     stood = shown[..over].to_vec();
                     continue;
                 }
                 after += 1;
                 let over = stood.len();
-                if over == 0 || shown[..over] != stood[..] {
+                let went = |(a, b): (&String, &String)| a == b || s.scrolled && a.is_empty();
+                let kept = shown.get(..over).is_some_and(|shown| {
+                    shown.iter().zip(&stood).all(went) && shown.iter().any(|a| !a.is_empty())
+                });
+                if over == 0 || !kept {
                     out.push(format!(
-                        "{rows} rows, redraw {redraw_after:?}, {} ms: {:#?} where it stood {stood:#?}",
+                        "{} {rows} rows, redraw {redraw_after:?}, {} ms: {:#?} where it stood {stood:#?}",
+                        s.id,
                         due.as_millis(),
                         &shown[..over.min(shown.len())],
                     ));
@@ -219,18 +254,32 @@ fn faults(rows: u16, redraw_after: Option<Duration>) -> Vec<String> {
     }
     assert!(
         held >= 10 && after >= 5,
-        "{rows}: {held} held, {after} after the resize"
+        "{} {rows}: {held} held, {after} after the resize",
+        s.id
     );
     out
 }
 
-#[test]
-fn a_resize_while_claude_codes_block_is_held_keeps_the_conversation_where_it_is() {
+/// Every held frame after resizes to `sizes`, with the agent's screen drawn
+/// again for the new size and not.
+fn resized(s: &Session, sizes: [u16; 2]) {
     let mut out = Vec::new();
-    for rows in [57, 50] {
+    for rows in sizes {
         for redraw in [None, Some(Duration::from_millis(60))] {
-            out.extend(faults(rows, redraw));
+            out.extend(faults(s, rows, redraw));
         }
     }
     assert!(out.is_empty(), "{} frames: {}", out.len(), out.join("\n"));
+}
+
+#[test]
+fn a_resize_while_claude_codes_block_is_held_keeps_the_conversation_where_it_is() {
+    resized(&SHORT, [57, 50]);
+}
+
+/// Taller only: a shorter window cuts the agent's scrolled screen at its
+/// foot here, where its own would keep the foot and lose the top.
+#[test]
+fn a_resize_while_claude_codes_block_scrolls_its_view_keeps_the_conversation_where_it_is() {
+    resized(&LONG, [57, 62]);
 }
