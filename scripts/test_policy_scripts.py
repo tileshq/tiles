@@ -1402,7 +1402,7 @@ class ReleaseDryRun(unittest.TestCase):
 
     MACOS_JOBS = ("build", "bottle-tag", "sign")
     # Steps that need the release environment's secrets, and the one the dry run adds.
-    RELEASE_ONLY = {"Fetch design pack 1 and check it against its pinned hash (ADR-036)"}
+    RELEASE_ONLY = {"Fetch design pack 3 and check it against its pinned hash (ADR-036)"}
     DRY_ONLY = {"The architecture check refuses each binary as the other target"}
     LEAK_CHECK = "The binary carries no source path and no readable form, token or colour"
 

@@ -1,6 +1,6 @@
 # What to check, per feature
 
-Each page says what the feature does, how a user reaches it, the steps with their exact commands and results, and what can mislead you. Build first as [the guide](../README.md) says: with design pack 1 for every page but [the plain theme](./plain-theme.md), which needs a build without it. Run the commands from the repository root. If you cannot run a step, say which one and why; another step does not stand in for it.
+Each page says what the feature does, how a user reaches it, the steps with their exact commands and results, and what can mislead you. Build first as [the guide](../README.md) says: with design pack 3 for every page but [the plain theme](./plain-theme.md), which needs a build without it. Run the commands from the repository root. If you cannot run a step, say which one and why; another step does not stand in for it.
 
 ## Features
 
