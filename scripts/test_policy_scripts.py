@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import importlib.util
@@ -3427,11 +3428,42 @@ class CiWorkflow(unittest.TestCase):
             token = {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"} if "run" in step else None
             self.assertEqual(step.get("env"), token)
 
-    def test_commit_messages_and_maintainers_comments_are_held_to_the_leak_rules(self):
-        block = self.jobs()["pull-request-text"]
-        self.assertRegex(block, r"pulls/\$NUMBER/commits")
-        self.assertIn('check_pr.py --text "$RUNNER_TEMP/message.txt" --deny', block)
-        self.assertIn("if: success() || failure()", block)
+    def run_step(self, run: str, env: dict[str, str], gh: str | None = None) -> subprocess.CompletedProcess:
+        """A workflow step's script under bash from the repository root, with RUNNER_TEMP and a stub `gh`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            temp, stubs = Path(tmp) / "runner", Path(tmp) / "bin"
+            temp.mkdir()
+            stubs.mkdir()
+            (temp / "deny.txt").write_text("")
+            (stubs / "commits.out").write_text(gh or "")
+            stub = stubs / "gh"
+            stub.write_text('#!/bin/sh\ncat "$(dirname "$0")/commits.out"\n')
+            stub.chmod(0o755)
+            path = f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}"
+            return subprocess.run(["bash", "-c", run], cwd=HERE.parent, capture_output=True, text=True,
+                                  env={**os.environ, "PATH": path, "RUNNER_TEMP": str(temp), **env})
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("base64"), "needs bash and base64")
+    def test_every_commit_message_of_a_pull_request_is_held_to_the_leak_rules(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["pull-request-text"]
+        step = next(step for step in job["steps"] if step.get("name") == "Check each commit message")
+        self.assertEqual(step["if"], "success() || failure()")
+
+        def commits(*messages: tuple[str, str]) -> str:
+            return "".join(f"{sha} {base64.b64encode(text.encode()).decode()}\n" for sha, text in messages)
+
+        env = {"GITHUB_REPOSITORY": "example/repo", "NUMBER": "7"}
+        bad, good = ("a" * 40, "docs(docs): as the owner asked\n\nIt names the folder.\n"), ("b" * 40, "docs(docs): name the cache folder\n")
+        run = self.run_step(step["run"], env, commits(bad, good))
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn(f"commit {bad[0]}", run.stdout.splitlines())
+        self.assertIn(f"commit {good[0]}", run.stdout.splitlines())
+        self.assertIn("FAIL P4 no word for who asked, wrote or ran it  [owner]", run.stdout)
+        run = self.run_step(step["run"], env, commits(good, ("c" * 40, "fix(cli): keep charts on screen after a resize\n")))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which("bash"), "needs bash")
+    def test_a_maintainers_comment_is_held_to_the_leak_rules(self):
         doc = yaml_subset(self.workflow("comment.yml"))
         self.assertEqual(doc["permissions"], {"contents": "read"})
         self.assertEqual(set(doc["on"]), {"issue_comment", "pull_request_review_comment", "pull_request_review"})
@@ -3441,7 +3473,17 @@ class CiWorkflow(unittest.TestCase):
         checkout = job["steps"][0]
         self.assertEqual(checkout["with"]["ref"], "${{ github.event.repository.default_branch }}")
         self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/check_pr.py")
-        self.assertIn('check_pr.py --text "$RUNNER_TEMP/comment.md"', job["steps"][1]["run"])
+        step = next(step for step in job["steps"] if step.get("name") == "Check the comment")
+        url = "https://github.com/example/repo/pull/7#issuecomment-1"
+        for text, deny, code in (
+            ("The cache folder is named after the version.", "", 0),
+            ("Ready to merge, as the owner asked.", "", 1),
+            ("For Northwind.", "northwind", 1),
+        ):
+            with self.subTest(text):
+                run = self.run_step(step["run"], {"TEXT": text, "URL": url, "DENY": deny})
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+                self.assertEqual(run.stdout.splitlines()[0], url)
 
     def test_every_action_is_pinned_to_a_commit(self):
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
@@ -4148,16 +4190,11 @@ A plain revert undoes the change and leaves nothing behind.
         for line in (
             "The owner picked palette A4.",
             "This was the owner's call.",
-            "Firstmate sent the fix back for a second round.",
-            "Tested on fm-vps under load.",
-            "The traces are in ~/fm-home/data.",
+            "The traces are in ~/work/notes.",
             "The captain asked for a smaller card.",
-            "Saiem saw it on a 1x display.",
             "A worker found it while measuring cards.",
             "The scout lane found it first.",
-            "Taken from the lane brief.",
-            "As the brief says, nothing else changed.",
-            "Nothing is downloaded or installed on the host.",
+            "Each lane name is in the log.",
             "Co-authored-by: Someone <someone@example.com>",
             "Built with Claude Code",
             "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
@@ -4171,8 +4208,8 @@ A plain revert undoes the change and leaves nothing behind.
         # The title too, and text a reader of the page does not see.
         self.assertEqual(self.failed("fix(cli): keep the owner's charts on screen"), ["P4"])
         self.assertEqual(self.failed(body=self.BODY + "\n<!-- for the captain -->\n"), ["P4"])
-        rule, _, why = [r for r in check_pr.check(self.TITLE, self.BODY + "\nThe owner and firstmate.\n") if not r[1]][0]
-        self.assertEqual((rule.split(" ")[0], why), ("P4", "firstmate, owner"))
+        rule, _, why = [r for r in check_pr.check(self.TITLE, self.BODY + "\nThe owner and the captain.\n") if not r[1]][0]
+        self.assertEqual((rule.split(" ")[0], why), ("P4", "captain, owner"))
 
     def test_refuses_a_choice_told_as_who_made_it(self):
         for line in ("I picked A4 on 21 Dec.", "We decided to keep the old wait.", "I asked for a test first.",
@@ -4189,12 +4226,14 @@ A plain revert undoes the change and leaves nothing behind.
             "`TILES_RELEASES_REPO=<owner>/<repo>` reads another repository.",
             "The table's owner column ends in an ellipsis.",
             "A pull request by an owner, member or collaborator passes.",
+            "A pull request whose author association is OWNER skips the full-ci label.",
+            "author_association OWNER passes.",
             "The cutter runs on a worker thread.",
             "Each part is cut on a worker thread. The worker holds at most 16 parts.",
             "Four lanes run at once until the freeze, each beside its lane label.",
-            "A brief pause, then the card.",
+            "Tiles installs to `~/.local/bin/tiles`.",
             "The `owner` key and `captain` in code are fine.",
-            "```\nowner: fm-vps\n```",
+            "```\nowner: build-host-7\n```",
             "AI picked nothing; the rule did.",
             "Claude Code 2.1.355 and Codex 0.180 draw the card; Pi 1.11.0 and OpenCode 2.6.6 too.",
             "`tiles run codex` starts Codex with the card relay.",
@@ -4208,13 +4247,18 @@ A plain revert undoes the change and leaves nothing behind.
 
         self.assertEqual(failed("fix(cli): keep charts on screen after a resize\n\nA resize redraws the chart.\n"), [])
         for text, rule in (
-            ("fix: ci-2\n\nThe test cannot be built on fm-vps.\n", "P4"),
+            ("fix: ci-2\n\nThe captain asked for it.\n", "P4"),
             ("fix: ci-2\n\nI picked the shorter wait.\n", "P5"),
             ("fix: ci-2\n\nSee /tmp/nm-drive/out.log.\n", "P1"),
             ("fix: ci-2\n\nFor Northwind.\n", "P3"),
         ):
             with self.subTest(text):
                 self.assertEqual(failed(text, ["northwind"]), [rule])
+        # Private hosts and folders are named in the --deny list, not in the rule.
+        deny = ["build-host-7", "~/work/notes"]
+        self.assertEqual(failed("fix: ci-2\n\nTested on build-host-7.\n", deny), ["P3"])
+        self.assertEqual(failed("fix: ci-2\n\nNotes are in ~/work/notes.\n", deny), ["P3", "P4"])
+        self.assertEqual(failed("fix: ci-2\n\nNotes are in ~/work/notes.\n"), ["P4"])
         with tempfile.TemporaryDirectory() as tmp:
             message = Path(tmp) / "message.txt"
             script = str(HERE / "check_pr.py")

@@ -12,7 +12,8 @@ Exit status 0 when every line passes. The rules are in docs/commit-and-title-rul
 
 The review pipeline ends a description with its own block between appendix markers,
 and the author may not edit inside it. Style rules skip that block; the LEAK rules
-(local paths, internal words, denied words) judge the whole text, the block included.
+(local paths, internal words, denied words, words for who asked for, wrote or ran a
+change, and a choice told as who made it) judge the whole text, the block included.
 Only one block is skipped: it must end the description and match its own sha256, so
 markers that are malformed, repeated, unmatched, followed by text or edited are judged
 as plain text.
@@ -26,24 +27,25 @@ INTERNAL = r"\b(painter|second screen|ground tracking|oracle|mutant)\b|ADR-\d|[A
 PATHS = r"(/Users/|/Volumes/|/private/|/var/folders/|/tmp/|/home/)[\w.<]"
 PROCESS = (r"\b(this text|earlier (text|head|push)|at this head|round \d|rebased? (on|onto)|stacked on|on top of https)")
 HEADS = ["Problem", "Change", "Verification", "Risk"]
-# Words that name the people, machines, agents and models behind a change rather than the
-# change: who asked, which helper or model wrote it, where it ran. The coding tools Tiles
-# draws in (Claude Code, Codex, OpenCode, Pi) pass by name; only a line that says one made
-# the change counts. Text in backticks or a code block is
-# left out, and so are the code senses in ALLOWED (a file's owner, a worker thread). A
+# Words that name the people, agents and models behind a change rather than the change:
+# who asked, which helper or model wrote it, and a home folder outside a code span. The
+# coding tools Tiles draws in (Claude Code, Codex, OpenCode, Pi) pass by name; only a line
+# that says one made the change counts. Names of private hosts, folders and tools belong
+# in the --deny list. Text in backticks or a code block is left out, and so are the code
+# senses in ALLOWED (a file's owner, a worker thread, an author association value). A
 # chart's lanes are no agent's, so "lane" counts only beside a word that makes it one.
-WHO = re.compile(r"\b(?:owner(?:'s|s)?|(?:first|second|crew)mates?|captain(?:'s|s)?|saiem|workers?)\b"
-                 r"|\b(?:fm-vps|fm-home|tiles-vps)\b|~/fm-home|/home/fm\b|\bnothing is downloaded or installed\b"
+WHO = re.compile(r"\b(?:owner(?:'s|s)?|captain(?:'s|s)?|workers?)\b"
                  r"|\b(?:ship|scout|my|our|sibling) lanes?\b"
-                 r"|\blanes?(?= (?:ids?|names?|briefs?|workers?|status|notes?|pushed|opened)\b)"
-                 r"|\bbrief text\b|\b(?:lane|task|launch)[- ]?briefs?\b"
+                 r"|\blanes?(?= (?:ids?|names?|workers?|status|notes?|pushed|opened)\b)"
+                 r"|(?<![\w~/])~/\.?[\w-]+(?:[./]+[\w-]+)*"
                  r"|^co-authored-by:|\b(?:built|generated|made|written|drafted|authored|created) (?:with|by|using) \[?"
                  r"(?:claude(?: code)?|codex|opencode|pi|chatgpt|copilot|cursor|gemini|an? (?:ai|agent|model))\b"
-                 r"|\bclaude[- ](?:opus|sonnet|haiku|fable)\b|\b(?:opus|sonnet|haiku|fable) \d|\bgpt-\d|\bpi agent\b"
-                 r"|\b(?:the|this|my|our) brief(?:'s)?(?= (?:says|said|asks|asked|names|gives|wants|requires|forbids)\b|[.,;:)]|$)",
+                 r"|\bclaude[- ](?:opus|sonnet|haiku|fable)\b|\b(?:opus|sonnet|haiku|fable) \d|\bgpt-\d|\bpi agent\b",
                  re.I | re.M)
+ASSOCIATION = "OWNER|MEMBER|COLLABORATOR|CONTRIBUTOR|FIRST_TIME_CONTRIBUTOR|NONE"
 ALLOWED = re.compile(r"\bfile owners?\b|\bowner[- ]only\b|\bnetwork[- ]owners?\b|\bcodeowners\b|<owner>|\bowner/repo\b"
-                     r"|\bowners? (?:column|field)s?\b|\bowners?, members?\b|\b(?:web|service) workers?\b|\bworker threads?\b", re.I)
+                     r"|\bowners? (?:column|field)s?\b|\bowners?, members?\b|\b(?:web|service) workers?\b|\bworker threads?\b"
+                     rf"|(?-i:\b(?:{ASSOCIATION})\b)|\bauthor[_ ]association(?: is| of|:|=)? ?(?:{ASSOCIATION})\b", re.I)
 # A choice is written as the fact it produced, not as who made it.
 CHOSE = re.compile(r"(?:\bI|\b[Ww]e)(?:'ve|'d| have| had)?(?: (?:then|also|first|later|already|just|finally))?"
                    r" (?:picked|chose|chosen|decided|asked|agreed|opted|went with|settled on|preferred|wanted)\b"
