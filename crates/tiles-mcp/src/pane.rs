@@ -19,6 +19,8 @@ pub const STATE_TOOL: &str = "pane_state";
 
 /// Longest result text, but for the JSON that ends a read of one card.
 const MAX_RESULT_CHARS: usize = 8000;
+/// What ends words cut to fit.
+const CUT: &str = "\n(The rest was cut: the answer was too long.)";
 
 /// Both tools' `tools/list` entries. Opening starts a program in the user's
 /// terminal, so it is never marked read-only; a server that holds a login
@@ -136,20 +138,28 @@ fn answer(words: &str, json: Option<&Value>) -> String {
         "\nAs JSON: {}",
         tiles_term::sanitize::lines(&json.to_string())
     );
-    let room = MAX_RESULT_CHARS.saturating_sub(json.chars().count());
-    let mut out: String = tiles_term::sanitize::lines(words)
-        .chars()
-        .take(room)
-        .collect();
+    let mut out = fit(words, MAX_RESULT_CHARS.saturating_sub(json.chars().count()));
     out.push_str(&json);
     out
 }
 
 fn clean(text: &str) -> String {
-    tiles_term::sanitize::lines(text)
+    fit(text, MAX_RESULT_CHARS)
+}
+
+/// `text` cleaned in at most `room` characters; where it is longer, cut, and
+/// [`CUT`] says so.
+fn fit(text: &str, room: usize) -> String {
+    let text = tiles_term::sanitize::lines(text);
+    if text.chars().count() <= room {
+        return text;
+    }
+    let mut out: String = text
         .chars()
-        .take(MAX_RESULT_CHARS)
-        .collect()
+        .take(room.saturating_sub(CUT.chars().count()))
+        .collect();
+    out.push_str(CUT);
+    out
 }
 
 /// Opens card `id` when this session drew it and its call is still in the

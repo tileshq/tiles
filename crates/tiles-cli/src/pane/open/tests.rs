@@ -362,6 +362,8 @@ fn wezterm_splits_its_own_pane_and_gives_the_focus_back() {
     );
 }
 
+// kitty's `launch --help`: `--match` matches tabs, whose field for a window
+// in them is `window_id`; `--next-to` matches windows, whose field is `id`.
 #[test]
 fn kitty_launches_over_its_socket_and_never_over_the_terminal() {
     let (place, how, ran) = opened(
@@ -379,7 +381,7 @@ fn kitty_launches_over_its_socket_and_never_over_the_terminal() {
     assert_eq!(
         spelled(&ran[0]),
         "kitten | @ | --to | unix:/tmp/kitty-9 | launch | --match | window_id:2 | --next-to | \
-         window_id:2 | --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7"
+         id:2 | --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7"
     );
     assert_eq!(ran.len(), 1);
     for off in [
@@ -422,7 +424,7 @@ fn a_kitty_without_next_to_is_asked_again_without_it_and_nothing_else_is() {
         ran.iter().map(spelled).collect::<Vec<_>>(),
         [
             "kitten | @ | --to | unix:/tmp/kitty-9 | launch | --match | window_id:2 | --next-to | \
-             window_id:2 | --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7",
+             id:2 | --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7",
             "kitten | @ | --to | unix:/tmp/kitty-9 | launch | --match | window_id:2 | \
              --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7",
         ]

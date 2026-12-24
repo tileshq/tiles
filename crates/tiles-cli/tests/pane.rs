@@ -724,10 +724,12 @@ fn waited_ms(trace: &str) -> f64 {
 }
 
 // ADR-073: Rex starts a split at 24 rows of 80 columns and tells its real
-// size about 400 ms later, in two steps 42 ms apart. The pane draws once the
-// size has stayed for 60 ms, so a try whose steps came further apart (a
-// loaded runner that slept late) told two sizes, and the pane rightly drew
-// the first: such a try proves nothing and is made again.
+// size about 400 ms later, in two steps 42 ms apart (size.rs's tests keep that
+// timing). Here the steps are 20 ms apart: two resizes on a Mac take some
+// 12 ms more than the sleep between them. The pane draws once the size has
+// stayed for 60 ms, so a try whose steps still came 50 ms or more apart told
+// two sizes, and the pane rightly drew the first: such a try proves nothing
+// and is made again.
 #[cfg(debug_assertions)]
 #[test]
 fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
@@ -755,7 +757,7 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
         );
         let told = Instant::now();
         pane.pty.resize(size(50, 100)).unwrap();
-        std::thread::sleep(Duration::from_millis(42));
+        std::thread::sleep(Duration::from_millis(20));
         pane.pty.resize(size(ROWS, 120)).unwrap();
         let gap = told.elapsed();
         pane.first_frame();
@@ -2567,7 +2569,7 @@ fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
     // A Mac's login Keychain may hold a login of its own.
     if !cfg!(target_os = "macos") {
         let why = "no Omni login in this split's environment; export it where the terminal \
-                   starts, or use tiles omni set-key";
+                   starts, or run tiles omni set-key <your Omni URL>";
         cases.extend(["uncounted-cli-login", "no-login"].map(|n| (n, said, [""; 3], why)));
     }
     for (name, said, [url, key, model], why) in cases {
