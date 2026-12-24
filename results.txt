@@ -1,0 +1,100 @@
+G6b PR 197 pane beside the agent in Ghostty (plain build)
+plain build
+TILES_DESIGN_PACK unset
+profile pane
+Grok weekly %: 71.5% from parent; not independently readable on this VM
+
+Heads: main 02545095 (not built); PR 197 96a6d2e6cdaa477a37e601f4e45c0a403880621f; PR 223 9edbf32e; PR 200 moved to 3d9244bb (X1 not run)
+96a6d2e6 --profile pane wall 144.2 s exit 0; --version tiles 0.0.0
+sha256 98d5ab82cf6bb8342c792ee1f323d65b82a7caa3fef422518a955ea9fe2092ca
+lib f2e2261840be117be684fb762922d3cb40f576db lib.sh e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+S3 sha256 ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+Ghostty 1.4.0 Homebrew Cask; Sparkle 0/0/1
+Doctor: ghostty kitty-placeholders cell 8x17 scale 1
+Window asked 160x40; size.txt cols=120 rows=39; rect 0,30 964x699; given 964x699
+  160x40 clamped by the 1280x800 display, same as b35's 120x39 ceiling
+
+G6b pre-job: prompts_now empty; still G6b-start (desktop widgets, not a dialog)
+Dock Tile Extension Added banner: plain notification, not clicked
+
+ps rows:
+  Ghostty 10560 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  login 10576 10560 ttys000 /usr/bin/login
+  wrapper 10577 10576 ttys000 /Users/lume/b36/bin/96a6d2e6/tiles
+  S3 10609 10577 ttys001 .../Python
+  mcp 10610 10609 ttys001 /Users/lume/b36/bin/96a6d2e6/tiles
+  pane login 10750 10560 ttys003 /usr/bin/login
+  pane 10751 10750 ttys003 /Users/lume/b36/bin/96a6d2e6/tiles
+
+Clicks:
+  pane header focus 700 95
+  Germany bar 265 402 (first try 260 386 missed: status "no mark there")
+  agent side 200 400
+
+no Automation prompt
+
+pane_open answer (0.269 s):
+The pane is open on card 1e4c3d, in a split to the right in Ghostty.
+
+state-1.txt:
+The pane is open on card 1e4c3d, "Payments, Q2 2026" (8 cards). The user has picked nothing.
+As JSON: {"1e4c3d":{"cards":8,"drill":[],"focus":null,"hidden":[],"sort":[],"title":"Payments, Q2 2026"}}
+
+state-2.txt:
+The pane is open on card 1e4c3d, "Payments, Q2 2026" (8 cards). The user picked:
+- card 4 "Germany leads revenue by region": focused a mark by region, row 1 of its data.rows, from 1
+As JSON: {"1e4c3d":{"cards":8,"drill":[],"focus":{"card":4,"column":"region","labels":[],"rows":[1],"title":"Germany leads revenue by region"},"hidden":[],"sort":[],"title":"Payments, Q2 2026"}}
+
+typed.txt: ossq
+
+s3-log pane_open and pane_state lines:
+tool=chart
+elapsed_s=0.091
+tool=pane_open
+elapsed_s=0.269
+answer=The pane is open on card 1e4c3d, in a split to the right in Ghostty.
+tool=pane_state
+elapsed_s=0.001
+answer=The pane is open on card 1e4c3d, "Payments, Q2 2026" (8 cards). The user has picked nothing.
+raw={"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"The pane is open on card 1e4c3d, \"Payments, Q2 2026\" (8 cards). The user has picked nothing.\nAs JSON: {\"1e4c3d\":{\"cards\":8,\"drill\":[],\"focus\":null,\"hidden\":[],\"sort\":[],\"title\":\"Payments, Q2 2026\"}}","type":"text"}],"isError":false}}
+tool=pane_state
+elapsed_s=0.001
+answer=The pane is open on card 1e4c3d, "Payments, Q2 2026" (8 cards). The user picked:
+- card 4 "Germany leads revenue by region": focused a mark by region, row 1 of its data.rows, from 1
+raw={"id":4,"jsonrpc":"2.0","result":{"content":[{"text":"The pane is open on card 1e4c3d, \"Payments, Q2 2026\" (8 cards). The user picked:\n- card 4 \"Germany leads revenue by region\": focused a mark by region, row 1 of its data.rows, from 1\nAs JSON: {\"1e4c3d\":{\"cards\":8,\"drill\":[],\"focus\":{\"card\":4,\"column\":\"region\",\"labels\":[],\"rows\":[1],\"title\":\"Germany leads revenue by region\"},\"hidden\":[],\"sort\":[],\"title\":\"Payments, Q2 2026\"}}","type":"text"}],"isError":false}}
+
+
+trace tail -n 40:
+tiles session 18dd44bab14420f8 on the kitty-placeholders route, 39 rows by 120 columns
+    122.4 1e4c3d drawn in its block at row 2
+    122.4 1e4c3d sent settled, 190815 bytes
+    137.6 1e4c3d whole: rows 45 to 82 from screen row 0
+    138.2 rows 37 to 37 written back from column 0 over 112 columns
+    138.9 rows 36 to 36 written back from column 0 over 112 columns
+    138.9 row 37 written back from column 0 over 3 columns
+  13702.7 rows 34 to 35 written back from column 0 over 112 columns
+  13702.7 row 36 written back from column 0 over 3 columns
+  23753.1 1e4c3d drawn in its block at row 0
+ 200867.0 rows 0 to 28 written back from column 0 over 59 columns
+ 200867.0 row 29 written back from column 0 over 3 columns
+
+
+G6b step 1: PASS still G6b-card; S3 printed after the block; wrapper on Ghostty tty; S3 on inner tty
+G6b step 2-3: PASS still G6b-pane; split to the right in the same window; answer as expected; 0.269 s; no Automation prompt
+G6b step 4: PASS still G6b-state-1; first s reached S3; typed.txt os at that point; pane_state keyed by 1e4c3d; picked nothing
+G6b step 5: PASS stills G6b-zoom, G6b-pick, G6b-unzoom, G6b-state-2
+  Germany bar was not on screen in the split; zoomed; clicked 265 402
+  pick: bar accent; header chip region Germany x; status region = Germany 4 cards focused
+  unzoom: Germany focus still shown
+  second pane_state: card 4, region, Germany, focused a mark by region
+G6b step 6: PASS stills G6b-narrow-1..4, G6b-narrow-back, G6b-narrow-left-1..6
+  pane cards stayed whole on the right at every still
+  Cmd+Ctrl+Right grew the pane (59 to 64); later Left steps did not shrink it below ~52
+  notes not counted against PR 197:
+    agent-side card garbled by Ghostty reflow after the split
+    pane last KPI row cut at the status line
+G6b step 7: typed q; typed.txt ossq; closed pane 10751 then Ghostty 10560
+
+guard: nothing dropped
+VERDICT: PASS
+job wall: G6b start 2026-12-24T04:20:40Z; G6b end 2026-12-24T04:24:44Z
