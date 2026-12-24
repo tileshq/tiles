@@ -4366,6 +4366,8 @@ A plain revert undoes the change and leaves nothing behind.
             ("crates/tiles-term/src/lane_status.rs", []),
             ("crates/tiles-cli/src/owner_notes.rs", ["P4"]),
             ("crates/tiles-cli/src/claude_opus_5_notes.rs", ["P4"]),
+            ("scripts/we_decided_on_a4.py", ["P5"]),
+            ("crates/x/src/begin_user_intent.rs", ["P6"]),
             ("docs/adr/ADR-999-the-owners-pick.md", ["P4"]),
             ("docs/adr/ADR-999-the-worker-pick.md", ["P4"]),
             ("verify/cli/README-lane-status.txt", ["P4"]),

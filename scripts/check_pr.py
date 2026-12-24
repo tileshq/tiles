@@ -12,8 +12,8 @@
            customers, working notes). Keep that file outside the repository.
 --text     check one commit message or comment, whole, with the leak rules alone.
 --name     check the name of a file the pull request adds or renames, with "-", "_",
-           "/" and "." read as spaces: a document's name with P3 to P6, any other
-           name with P3 and the identity words of P4 alone.
+           "/" and "." read as spaces: P3 to P6, and for a name that is not a
+           document's, P4 with the identity words alone.
 --doc      check the text of a document the pull request adds: P3 to P6. A document
            may name a path, so P1 is left out of both.
 --kind     print "document" when the path names a document, whose text --doc checks,
@@ -46,7 +46,7 @@ HEADS = ["Problem", "Change", "Verification", "Risk"]
 # or a code block is left out, and so are the code senses in ALLOWED (a file's owner, a
 # worker thread, an author association value). A chart's lanes are no agent's, so "lane"
 # counts only beside a word that makes it one.
-# A file name's words may be a code sense too, so a name that is no document is held to
+# A file name's words may be a code sense too, so P4 holds a name that is no document's to
 # IDENTITY alone: worker and lane name modules as often as they name agents.
 IDENTITY = (r"\b(?:owner(?:['’]s|s)?|captain(?:['’]s|s)?)\b"
             r"|(?<![\w~/])~/\.?[\w-]+(?:[./]+[\w-]+)*"
@@ -120,11 +120,11 @@ def is_document(path):
 
 def named(path, deny):
     """The leak rules the name of a file the pull request adds or renames is held to: P3 to
-    P6 for a document, P3 and the identity words of P4 for any other file."""
+    P6, with P4 reading the identity words alone in a name that is not a document's."""
     words = re.sub(r"[-_/.]+", " ", path)
     hits = [d for d in deny if re.search(d, path, re.I) or re.search(d, words, re.I)]
-    who, kept = (WHO, ("P4", "P5", "P6")) if is_document(path) else (NAMED, ("P4",))
-    return [("P3 no denied word", not hits, str(len(hits)) + " hit")] + [x for x in leaks(words, (), who) if x[0][:2] in kept]
+    who = WHO if is_document(path) else NAMED
+    return [("P3 no denied word", not hits, str(len(hits)) + " hit")] + [x for x in leaks(words, (), who) if x[0][:2] in ("P4", "P5", "P6")]
 
 def document(text, deny):
     """The leak rules the text of a document the pull request adds is held to: P3 to P6."""
