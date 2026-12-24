@@ -899,6 +899,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                 let at = c.items.len();
                 c.text(part, text, x, y, style, anchor, color);
                 c.items[at].grow = Grow::Fade;
+                c.items[at].lifted = c.intent.lead.is_some();
             }
         }
     }
@@ -934,7 +935,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             let at = c.items.len();
             c.text(Part::Value, text, x, base, vs, Anchor::Middle, ink);
             c.items[at].grow = Grow::Fade;
-            c.items[at].lifted = c.lifts(named);
+            c.items[at].lifted = c.intent.lead.is_some();
         }
     }
 

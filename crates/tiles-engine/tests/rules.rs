@@ -17127,6 +17127,79 @@ fn m25_no_part_of_a_label_line_covers_the_named_flow() {
     }
 }
 
+#[test]
+fn m25_a_focused_flow_is_painted_under_every_label_it_meets() {
+    // Focusing "passed first" on the pane paints that ribbon over the rest
+    // (ADR-078, ADR-169 Focus). The node labels were placed clear of the
+    // call's named flow only, so "CI runs" and "Passed first try" sit on
+    // the focused ribbon; each must stay painted over it, in the same place
+    // as without the focus, and no hover target may move.
+    let e = engine();
+    let v = fixture("flow");
+    let call = tiles_intent::parse(&v.to_string()).unwrap();
+    let focus = focused(&v, "passed first");
+    let texts_of = |s: &Scene| -> Vec<(Part, Shape)> {
+        s.items
+            .iter()
+            .filter(|i| matches!(i.part, Part::AxisLabel | Part::Value))
+            .map(|i| (i.part, i.shape.clone()))
+            .collect()
+    };
+    for width in [tiles_engine::MIN_WIDTH, 360.0, 448.0, 640.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let before = e.scene(&call, &opts).unwrap();
+        let after = e.scene(&focus, &opts).unwrap();
+        let (_, ribbons) = flow_parts(&after);
+        let lifted: Vec<&Ribbon<'_>> = ribbons.iter().filter(|r| r.3.lifted).collect();
+        assert_eq!(
+            lifted.len(),
+            1,
+            "M25: the focused flow is lifted at {width} px"
+        );
+        let index = |item: &Item| {
+            after
+                .items
+                .iter()
+                .position(|i| std::ptr::eq(i, item))
+                .unwrap()
+        };
+        let mut met = 0;
+        for i in after
+            .items
+            .iter()
+            .filter(|i| matches!(i.part, Part::AxisLabel | Part::Value))
+        {
+            let b = text_box(&e, i);
+            for r in lifted.iter().filter(|r| ribbon_crosses(r, &b)) {
+                met += 1;
+                assert!(
+                    i.lifted && index(i) > index(r.3),
+                    "M25: {:?} is painted over the focused flow at {width} px",
+                    i.text()
+                );
+            }
+        }
+        assert!(met > 0, "M25: a label meets the focused flow at {width} px");
+        let (was, now) = (texts_of(&before), texts_of(&after));
+        let kept: Vec<_> = now.iter().filter(|t| was.contains(t)).cloned().collect();
+        assert_eq!(kept, was, "M25: a focus moves no text at {width} px");
+        for (_, shape) in now.iter().filter(|t| !was.contains(t)) {
+            assert!(
+                matches!(shape, Shape::Text { text, anchor: Anchor::Middle, .. } if text.ends_with(" passed first")),
+                "M25: a focus writes only its own flow's count at {width} px, not {shape:?}"
+            );
+        }
+        assert_eq!(
+            hit_map(&before, 2.0),
+            hit_map(&after, 2.0),
+            "M25: a focus moves no hover target at {width} px"
+        );
+    }
+}
+
 /// Checks, at a device scale, that no device pixel of a grey flow's hover
 /// target lies on a named ribbon's drawn outline, so a pointer on the named
 /// flow never reports a grey row.
