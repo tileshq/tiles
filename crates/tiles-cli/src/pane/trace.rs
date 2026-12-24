@@ -24,11 +24,12 @@
 //! - `raw update=<n> bytes=<b>`: the update's bytes went to the file
 //!   `TILES_TRACE_RAW` names (see below), or `raw update=<n> failed`.
 //!
-//! With `TILES_TRACE_RAW=<file>` in its environment, with or without
-//! `--trace`, the pane also writes the bytes of its first resize update to
-//! that file, exactly as it wrote them to the terminal, so they can be
-//! replayed with `cat <file>` into a fresh terminal of the new size: that
-//! tells a fault in the bytes from one in the terminal's state.
+//! With `TILES_TRACE_RAW=<file>` in its environment and `--trace` given,
+//! the pane also writes the bytes of its first resize update to that file,
+//! exactly as it wrote them to the terminal, the cards' pixels included, so
+//! they can be replayed with `cat <file>` into a fresh terminal of the new
+//! size: that tells a fault in the bytes from one in the terminal's state.
+//! Without `--trace` it writes no such file.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -70,9 +71,10 @@ impl Trace {
     }
 
     /// This trace, writing the next resize update's bytes to `path`, when
-    /// one is given.
+    /// one is given and the trace writes lines.
     #[must_use]
     pub fn raw_to(self, path: Option<PathBuf>) -> Self {
+        let path = path.filter(|_| self.on());
         Self {
             raw: Mutex::new(path),
             ..self
@@ -234,6 +236,19 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.ends_with(" raw update=4 bytes=9\n"), "{text}");
         assert_eq!(text.lines().count(), 1, "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_trace_with_no_file_writes_no_raw_file() {
+        let dir = std::env::temp_dir().join(format!("tiles-pane-raw-off-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let raw = dir.join("update.bin");
+        let trace = Trace::open(None, std::time::Instant::now())
+            .unwrap()
+            .raw_to(Some(raw.clone()));
+        trace.raw(4, b"\x1b[2Jfirst");
+        assert!(!raw.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

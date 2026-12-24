@@ -689,21 +689,37 @@ impl App<'_> {
 
     /// Every card from nothing: the first frame and after a resize.
     fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
-        let update = self.update;
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(pane::CLEAR.as_bytes());
         bytes.extend(self.page_bytes());
+        let mut cards = 0;
         for i in 0..self.slots.len() {
-            bytes.extend(self.card_bytes(i, self.ids[i])?);
-            self.trace
-                .line("draw", format_args!("update={update} kind={kind} card={i}"));
+            cards += usize::from(self.draw_card(i, self.ids[i], kind, &mut bytes)?);
         }
         bytes.extend(self.status_bytes());
         bytes.extend(pane::END_UPDATE.as_bytes());
-        Ok(Update {
-            bytes,
-            cards: self.slots.len(),
-        })
+        Ok(Update { bytes, cards })
+    }
+
+    /// Adds slot `i`'s [`App::card_bytes`] as image `id` to `bytes`, and
+    /// traces it as drawn when there are any. Returns whether there were.
+    fn draw_card(
+        &mut self,
+        i: usize,
+        id: u32,
+        kind: &str,
+        bytes: &mut Vec<u8>,
+    ) -> Result<bool, String> {
+        let card = self.card_bytes(i, id)?;
+        if card.is_empty() {
+            return Ok(false);
+        }
+        bytes.extend(card);
+        self.trace.line(
+            "draw",
+            format_args!("update={} kind={kind} card={i}", self.update),
+        );
+        Ok(true)
     }
 
     /// Slot `i` drawn again as its other image id, the old one deleted once
@@ -717,22 +733,14 @@ impl App<'_> {
         } else {
             old - 1
         };
-        let card = if self.moves == Moves::Place && self.shown(i).is_none() {
+        let sent = if self.moves == Moves::Place && self.shown(i).is_none() {
             self.lost[i] = true;
-            Vec::new()
+            false
         } else {
-            self.card_bytes(i, new)?
+            self.draw_card(i, new, kind, bytes)?
         };
-        let sent = !card.is_empty();
-        bytes.extend(card);
         bytes.extend(self.delete(old));
         self.ids[i] = new;
-        if sent {
-            self.trace.line(
-                "draw",
-                format_args!("update={} kind={kind} card={i}", self.update),
-            );
-        }
         Ok(sent)
     }
 
@@ -1315,8 +1323,7 @@ impl App<'_> {
             }
             match (self.moves, now) {
                 (Moves::Place, Some(_)) if self.lost[i] => {
-                    bytes.extend(self.card_bytes(i, self.ids[i])?);
-                    cards += 1;
+                    cards += usize::from(self.draw_card(i, self.ids[i], "scroll", &mut bytes)?);
                 }
                 (Moves::Place, Some(_)) => bytes.extend(self.place_bytes(i, self.ids[i])),
                 (Moves::Place, None) => {

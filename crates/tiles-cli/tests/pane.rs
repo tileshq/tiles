@@ -1325,7 +1325,7 @@ fn a_card_out_of_view_when_a_picture_is_freed_is_sent_again_when_scrolled_back()
     from = click_end;
     let home = scrolled(&mut pane, &mut from, HOME, 2);
     pane.send(b"q");
-    let (status, _, _) = pane.finish();
+    let (status, _, trace) = pane.finish();
     assert!(status.success(), "{status:?}");
     let mut sent_again = 0;
     for i in 0..board.laid.cards.len() {
@@ -1348,6 +1348,21 @@ fn a_card_out_of_view_when_a_picture_is_freed_is_sent_again_when_scrolled_back()
         sent_again += 1;
     }
     assert!(sent_again > 0, "the heading at least was out of view");
+    let scroll = updates(&trace, "scroll");
+    let n = scroll[1]
+        .split(' ')
+        .find_map(|w| w.strip_prefix("update="))
+        .unwrap();
+    let drawn = trace
+        .lines()
+        .filter(|l| l.contains(&format!(" draw update={n} kind=scroll card=")))
+        .filter(|l| !l.ends_with("card=overlay"))
+        .count();
+    assert_eq!(drawn, sent_again, "{trace}");
+    assert!(
+        scroll[1].ends_with(&format!("cards={sent_again}")),
+        "{trace}"
+    );
 }
 
 // A click at the foot draws again the cards it focuses, the heading with
@@ -1816,6 +1831,52 @@ fn a_resize_keeps_the_scroll_in_range() {
     let (status, _, trace) = pane.finish();
     assert!(status.success(), "{status:?}");
     assert_eq!(updates(&trace, "scroll").len(), 1, "{trace}");
+}
+
+// On a terminal that sends each card's rows in view again, a resize at the
+// foot of a tall page sends only the cards with a row in view, and the
+// trace counts and names as drawn exactly those.
+#[test]
+fn a_resize_at_the_foot_traces_only_the_cards_it_sends() {
+    let (board, rows) = tall();
+    let most = rows - VIEW;
+    let in_view = (0..board.laid.cards.len())
+        .filter(|&i| placed(&board, i, most).is_some())
+        .count();
+    assert!(in_view < board.laid.cards.len(), "some cards out of view");
+    let mut pane = Pane::start_in(
+        "tall-resize-trace",
+        &fixture("tall-dashboard.json"),
+        &[],
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    winch(&pane);
+    pane.wait_trace("kind=resize bytes", 1);
+    let begin = pane.wait_from(from, b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J");
+    let end = pane.wait_from(begin, b"\x1b[?2026l");
+    let update = pane.seen[begin..end].to_vec();
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    let card = b"\x1b_Ga=T,f=32,o=z,";
+    let pictures = update
+        .windows(card.len())
+        .filter(|w| *w == &card[..])
+        .count();
+    assert_eq!(pictures, in_view, "one picture a card in view");
+    let resize = updates(&trace, "resize");
+    let n = resize[0]
+        .split(' ')
+        .find_map(|w| w.strip_prefix("update="))
+        .unwrap();
+    let drawn = trace
+        .matches(&format!(" draw update={n} kind=resize card="))
+        .count();
+    assert_eq!(drawn, in_view, "{trace}");
+    assert!(resize[0].ends_with(&format!("cards={in_view}")), "{trace}");
 }
 
 // A window shrunk at the foot of the page keeps the foot there: the last
