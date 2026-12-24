@@ -64,6 +64,55 @@ for (const tool of TOOLS) {
   })
 }
 
+// ADR-083: a card that would stand under 30 columns, the narrowest card
+// Tiles lays out, is its title instead, cut where the pane is narrower.
+const TITLE = { type: 'Text', text: /Signups/ } as const
+
+test('under 30 columns a card wider than the pane is its title', async ($, on) => {
+  engineLine(on)
+  for (const columns of [29, 24, 3]) {
+    const ui = await $.ui.mount({ ...GROUP, viewport: { columns, rows: 45 } })
+    expect(await ui.find({ type: 'Image' })).toBeUndefined()
+    expect((await ui.find(TITLE))?.text).toBe('Signups')
+    expect((await ui.find(TITLE))?.props.wrap).toBe('truncate-end')
+    expect((await ui.find({ type: 'Text', text: /Called tiles/ }))?.text).toBe('Called tiles')
+    await ui.unmount()
+  }
+})
+
+test('at 30 columns and wider, or in a pane not measured, the card stays a picture', async ($, on) => {
+  engineLine(on)
+  for (const viewport of [{ columns: 30, rows: 45 }, { columns: 120, rows: 45 }, undefined]) {
+    const ui = await $.ui.mount({ ...GROUP, viewport })
+    expect((await ui.find({ type: 'Image' }))?.props.source).toEqual({ file: PNG, format: 'png' })
+    expect(await ui.find(TITLE)).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test("in a result row the 30 columns are counted right of the row's indent", async ($, on) => {
+  engineRow(on)
+  const title = await $.ui.mount({ ...ROW, viewport: { columns: 34, rows: 45 } })
+  expect(await title.find({ type: 'Image' })).toBeUndefined()
+  expect((await title.find(TITLE))?.text).toBe('Signups')
+  expect(await title.find({ type: 'Text', text: /raw result/ })).toBeUndefined()
+  await title.unmount()
+  const picture = await $.ui.mount({ ...ROW, viewport: { columns: 35, rows: 45 } })
+  expect((await picture.find({ type: 'Image' }))?.props.source).toEqual({ file: PNG, format: 'png' })
+  await picture.unmount()
+})
+
+test('under 30 columns a card that fits keeps its picture, beside one that does not', async ($, on) => {
+  engineLine(on)
+  const png = '/tmp/cache/cards/d4e5f6.png'
+  const small = { ...CALL, output: `Tiles drew "Churn" as a line card (id d4e5f6, 20x8 cells).\n  PNG: ${png}` }
+  const ui = await $.ui.mount({ ...GROUP, viewport: { columns: 24, rows: 45 }, props: { ...GROUP.props, calls: [CALL, small] } })
+  expect((await ui.findAll({ type: 'Image' })).map(image => image.props.source.file)).toEqual([png])
+  expect((await ui.find(TITLE))?.text).toBe('Signups')
+  expect(await ui.find({ type: 'Text', text: /Churn/ })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('an expanded group is left to its rows', async ($, on) => {
   engineLine(on)
   const ui = await $.ui.mount({ ...GROUP, props: { ...GROUP.props, isExpanded: true } })

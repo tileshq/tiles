@@ -112,6 +112,23 @@ export function cardFrom(output: unknown): CardRef | null {
   };
 }
 
+/** The columns left of a standalone tool row's result block: the `  ⎿  `
+ * Claude Code draws it under. A folded group's lines start at the
+ * conversation's left edge, and so do the cards the mod draws there. */
+export const RESULT_INDENT = 5;
+
+/** The narrowest card Tiles lays out, in columns: the floor of tiles-mcp's
+ * CARD_COLS, as in the Pi extension. */
+export const MIN_COLS = 30;
+
+/** Whether `card` stands as its title in `room` columns (ADR-083): it is
+ * wider than the room, and the room is under MIN_COLS, where its picture
+ * would be cut to a sliver or, shrunk, could not be read. A card that fits,
+ * or a room not measured, keeps its picture. */
+export function asTitle(card: CardRef, room: number | undefined): boolean {
+  return room !== undefined && room < MIN_COLS && card.cols > room;
+}
+
 /** The chart tool as Claude Code names it (ADR-116). */
 export const TOOL = "mcp__tiles__chart";
 /** The same tool under an older Tiles server's name, whose cards still show. */

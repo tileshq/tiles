@@ -19,10 +19,22 @@
 // desktop app, VS Code, the phone), and only the terminal has `Image`, so both
 // hooks match `terminal` alone: anywhere else a hook would replace the result
 // with an empty row.
+//
+// A card wider than the room `e.viewport.columns` leaves, less the indent of
+// the row it stands in, when that room is under 30 columns, the narrowest card
+// Tiles lays out, is its title instead, cut with an ellipsis, as Pi's is
+// (ADR-083); a resize that makes room draws the picture again. Pi puts a dim
+// line saying why under the title only where all of it fits, and its 31
+// columns never fit a room under 30, so none is drawn here.
 
 import type { Register } from 'claude-code'
 
-import { cardFrom, cardsIn, isChart } from './card'
+import { RESULT_INDENT, asTitle, cardFrom, cardsIn, isChart } from './card'
+
+/** The columns right of `indent` in a viewport `columns` wide, at least
+ * 1; undefined where the surface has not measured. */
+const room = (columns: number | undefined, indent: number) =>
+  columns === undefined ? undefined : Math.max(1, columns - indent)
 
 export const register: Register = on => {
   on('ui.render', { component: 'ToolResult', surface: 'terminal' }, async ($, e, next) => {
@@ -33,7 +45,10 @@ export const register: Register = on => {
     if (card === null) {
       return next(e)
     }
-    const { Box, Image } = $.ui.resolve(e)
+    const { Box, Image, Text } = $.ui.resolve(e)
+    if (asTitle(card, room(e.viewport?.columns, RESULT_INDENT))) {
+      return <Text wrap="truncate-end">{card.alt}</Text>
+    }
     return (
       <Box flexDirection="column">
         <Image
@@ -53,11 +68,14 @@ export const register: Register = on => {
       return next(e)
     }
     const line = await next(e)
-    const { Box, Image } = $.ui.resolve(e)
+    const { Box, Image, Text } = $.ui.resolve(e)
+    const columns = room(e.viewport?.columns, 0)
     return (
       <Box flexDirection="column">
         {line}
-        {cards.map((card, i) => (
+        {cards.map((card, i) => asTitle(card, columns) ? (
+          <Text key={`${card.id}-${i}`} wrap="truncate-end">{card.alt}</Text>
+        ) : (
           <Image
             key={`${card.id}-${i}`}
             source={{ file: card.png, format: 'png' }}
