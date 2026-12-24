@@ -604,9 +604,9 @@ fn shows_marker(screen: &vt100::Screen) -> bool {
 /// Runs `tiles run codex` in a 56x120 pseudo-terminal, the recording's,
 /// whose environment
 /// names no terminal Tiles knows, as Konsole's does, answering the first
-/// round as Konsole does and every later question as it would; with the
-/// frames read and how many showed marker text.
-fn run_in_konsole(lab: &Lab) -> (Vec<u8>, usize, usize) {
+/// round as Konsole does and every later question as it would, with `extra`
+/// set after; with the frames read and how many showed marker text.
+fn run_in_konsole(lab: &Lab, extra: &[(&str, &str)]) -> (Vec<u8>, usize, usize) {
     use std::io::Write as _;
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(56, 120)).unwrap();
@@ -630,6 +630,9 @@ fn run_in_konsole(lab: &Lab) -> (Vec<u8>, usize, usize) {
         .env("KONSOLE_VERSION", "230805");
     for name in NAMES {
         command = command.env_remove(name);
+    }
+    for (name, value) in extra {
+        command = command.env(name, value);
     }
     let mut child = command.spawn(pts).unwrap();
     let mut screen = vt100::Parser::new(56, 120, 0);
@@ -689,7 +692,27 @@ fn run_in_konsole(lab: &Lab) -> (Vec<u8>, usize, usize) {
 #[test]
 fn a_terminal_tiles_does_not_know_never_shows_marker_text() {
     let lab = konsole_lab("konsole");
-    let (out, frames, marked) = run_in_konsole(&lab);
+    let (out, frames, marked) = run_in_konsole(&lab, &[]);
+    println!("{marked} of {frames} frames showed marker text");
+    assert_eq!(marked, 0, "{marked} of {frames} frames showed marker text");
+    assert!(
+        !has(&out, b"[tile:"),
+        "a marker's text reached the terminal"
+    );
+    assert!(has(&out, b"done"), "the harness ran to its end");
+    done(&lab);
+}
+
+/// Konsole opened from a shell in a herdr pane keeps the pane's `HERDR_*`
+/// but answers XTVERSION with its own name, where herdr answers
+/// libghostty: no herdr pane is between, and no marker's text reaches it.
+#[test]
+fn a_terminal_tiles_does_not_know_opened_from_a_herdr_pane_never_shows_marker_text() {
+    let lab = konsole_lab("konsole-herdr");
+    let (out, frames, marked) = run_in_konsole(
+        &lab,
+        &[("HERDR_PANE_ID", "w1-t1-p2"), ("HERDR_SESSION", "main")],
+    );
     println!("{marked} of {frames} frames showed marker text");
     assert_eq!(marked, 0, "{marked} of {frames} frames showed marker text");
     assert!(

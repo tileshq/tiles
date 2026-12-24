@@ -918,7 +918,8 @@ pub struct Detected {
     /// Why, in one line.
     pub reason: String,
     /// Variables that named a multiplexer and were not counted, and why
-    /// ([`STRAY_HERDR`]); the trace's session line says so too.
+    /// ([`STRAY_HERDR`], [`STRAY_HERDR_UNKNOWN`]); the trace's session line
+    /// says so too.
     pub ignored: Option<&'static str>,
 }
 
@@ -959,6 +960,11 @@ impl fmt::Display for Detected {
 /// herdr answers it as libghostty, so the herdr pane is not this terminal.
 pub const STRAY_HERDR: &str =
     "HERDR_* ignored: Ghostty answered XTVERSION itself, where herdr answers libghostty";
+
+/// Why `HERDR_*` was not counted: a terminal Tiles does not know answered
+/// XTVERSION with its own name, where herdr answers libghostty, so the herdr
+/// pane is not between.
+pub const STRAY_HERDR_UNKNOWN: &str = "HERDR_* ignored: a terminal Tiles does not know answered XTVERSION itself, where herdr answers libghostty";
 
 /// The environment override for the terminal.
 pub const ENV_TERMINAL: &str = "TILES_TERMINAL";
@@ -1115,6 +1121,22 @@ pub fn detect(
     } else {
         (Terminal::Unknown, "nothing identified it".to_string())
     };
+    // A terminal Tiles does not know that names itself in XTVERSION, as no
+    // herdr pane does, is not behind one either: its HERDR_* are the
+    // launching shell's too.
+    if multiplexer == Some(Multiplexer::Herdr)
+        && terminal == Terminal::Unknown
+        && !env("TERM_PROGRAM").is_some_and(|p| p.eq_ignore_ascii_case("herdr"))
+        && replies.is_some_and(|r| {
+            r.xtversion
+                .as_deref()
+                .is_some_and(|v| !v.to_ascii_lowercase().contains("libghostty"))
+                && terminal_from_replies(r).is_none()
+        })
+    {
+        multiplexer = None;
+        ignored = Some(STRAY_HERDR_UNKNOWN);
+    }
     let mut route = terminal.native_route();
     if terminal == Terminal::Unknown
         && let Some(r) = replies
@@ -1315,6 +1337,53 @@ mod tests {
         let kitty = Replies::parse(b"\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62c");
         let d = detect(&env(&HERDR_PANE), Some(&kitty)).unwrap();
         assert_eq!(d.multiplexer, Some(Multiplexer::Herdr));
+    }
+
+    #[test]
+    fn a_terminal_tiles_does_not_know_opened_from_a_herdr_pane_is_alone() {
+        // Konsole started from a shell in a herdr pane keeps its HERDR_*
+        // and answers XTVERSION with its own name, as herdr never does.
+        let mut pairs = vec![("TERM", "xterm-256color")];
+        pairs.extend(HERDR_PANE);
+        let konsole =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c");
+        let d = detect(&env(&pairs), Some(&konsole)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.ignored),
+            (Terminal::Unknown, None, Some(super::STRAY_HERDR_UNKNOWN))
+        );
+        assert!(
+            d.reason.contains(super::STRAY_HERDR_UNKNOWN),
+            "{}",
+            d.reason
+        );
+        assert_eq!(d.on_main_path().route, Route::Text);
+        let only_pane = [("TERM", "xterm-256color"), ("HERDR_PANE_ID", "w1-t1-p2")];
+        let d = detect(&env(&only_pane), Some(&konsole)).unwrap();
+        assert_eq!((d.multiplexer, d.on_main_path().route), (None, Route::Text));
+        // herdr's own libghostty answer, no answer, or herdr's TERM_PROGRAM
+        // keep herdr and its pre-cut route.
+        let herdr = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c");
+        let mut named = pairs.clone();
+        named.push(("TERM_PROGRAM", "herdr"));
+        for (pairs, r) in [
+            (&only_pane[..], Some(&herdr)),
+            (&pairs[..], Some(&herdr)),
+            (&pairs[..], None),
+            (&named[..], Some(&konsole)),
+        ] {
+            let d = detect(&env(pairs), r).unwrap().on_main_path();
+            assert_eq!(
+                (d.terminal, d.multiplexer, d.route, d.ignored),
+                (
+                    Terminal::Unknown,
+                    Some(Multiplexer::Herdr),
+                    Route::KittyPrecut,
+                    None
+                ),
+                "{pairs:?} {r:?}"
+            );
+        }
     }
 
     #[test]
