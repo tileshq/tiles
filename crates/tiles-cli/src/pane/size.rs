@@ -19,6 +19,19 @@ pub const WAIT: Duration = Duration::from_millis(600);
 /// drawn once.
 pub const QUIET: Duration = Duration::from_millis(60);
 
+/// [`QUIET`]; in a build with debug assertions, `TILES_TEST_QUIET`
+/// milliseconds when set, so a test on a loaded runner can widen it.
+fn quiet() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("TILES_TEST_QUIET")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    QUIET
+}
+
 /// How the wait ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settled {
@@ -55,8 +68,9 @@ pub fn settle(
         });
     }
     waiting()?;
+    let quiet = quiet();
     while let Some(left) = WAIT.checked_sub(start.elapsed()) {
-        let ready = wait(if moved { left.min(QUIET) } else { left });
+        let ready = wait(if moved { left.min(quiet) } else { left });
         if ready.quit {
             return Ok(Settled {
                 size: None,
@@ -208,6 +222,18 @@ mod tests {
         let settled = settle(false, (40, 90), now, wait, || Ok(())).unwrap();
         assert_eq!(settled.size, Some(REAL));
         assert_eq!(*waited.borrow(), [QUIET]);
+    }
+
+    // ADR-073: the size must stay 60 ms once it changed.
+    #[test]
+    fn a_changed_size_is_waited_on_for_60_ms() {
+        let waited = RefCell::new(Vec::new());
+        let wait = |within: Duration| {
+            waited.borrow_mut().push(within);
+            Ready::default()
+        };
+        settle(false, (40, 90), || REAL, wait, || Ok(())).unwrap();
+        assert_eq!(*waited.borrow(), [Duration::from_millis(60)]);
     }
 
     #[test]
