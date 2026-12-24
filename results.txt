@@ -1,0 +1,106 @@
+S1m main contrast: S1 steps 1-6 on the main build (plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM (logged before S1m at 2026-12-24T02:38:36Z; spec stated 58.0%)
+
+Heads (git ls-remote before build, 2026-12-24T02:29:06Z):
+  main 2578a856b900dc0b847c65bd231ac39bd6312516
+  PR 190 37ce0cf0748b7cba81930bb0c8387a954510181d
+  PR 219 b19b67394c8dd607e309ff3996f2a257cb70656f (unchanged)
+Built main contrast cb731b7dd627e165abb720d408e5360719baa208 --release --locked, wall 116.0 s, exit 0
+main checkout git rev-parse HEAD: cb731b7dd627e165abb720d408e5360719baa208
+main --version: tiles 0.0.0
+main sha256 cf5df9934dc824c406a5fcc05b5b252610ca3bc404ea773170e1a48054616caf
+head sha b19b67394c8dd607e309ff3996f2a257cb70656f --release --locked, wall 176.8 s, exit 0
+head --version: tiles 0.0.0
+head sha256 45658587dbc71a0f757c20bc37849b9a11603cac83bcbb6fd164780a311f76c1
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b33/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+
+Rig sha256:
+  f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2  standin.py
+  dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8  bar.json
+
+Ghostty 1.4.0, Homebrew Cask ghostty 1.4.0
+Sparkle: SUEnableAutomaticChecks 0; SUAutomaticallyDownloadUpdates 0; SUHasLaunchedBefore 1
+Doctor: ghostty, kitty-placeholders, cell 8x17, scale 1. Gatekeeper did not appear.
+
+S1m pre-job:
+  prompts_now at 02:38:36Z: lib dlg empty; no dialog
+  still S1m-start: desktop, python3 App Background Activity banner; not clicked
+
+S1m size.txt:
+99
+35
+  asked --window-width=120 --window-height=40
+  trace: tiles session 18ed922855d49550 on the kitty-placeholders route, 39 rows by 120 columns
+  window rect 0,30 964x699
+  size.txt 99 is outside 120 ± 2. VOID for size.txt. Live session was 120 columns.
+
+S1m env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b33/ws/S1m/cache
+TILES_TRACE=/Users/lume/b33/ws/S1m/trace.txt
+TILES_SCALE=1
+
+ps rows used:
+  S1m Ghostty: 6526 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  left: 6529 6526 ttys000 /usr/bin/login ; 6530 6529 ttys000 /Users/lume/b33/bin/main/tiles
+  harness: 6547 6530 ttys001 Python ; 6548 6547 ttys001 /Users/lume/b33/bin/main/tiles
+  right after Cmd+D: 6623 6526 ttys002 /usr/bin/login ; 6624 6623 ttys002 -/bin/zsh
+
+Clicks:
+  step 3 left pane: 220 520
+  step 5 right pane: 720 400
+  step 6 remaining pane: 220 520
+
+Trace lines holding deleted, drawn in its block, sent settled or rewrapped:
+    109.1 109740 drawn in its block at row 2
+    109.1 109740 sent settled, 24148 bytes
+  14394.6 109740 drawn in its block at row 2
+  no deleted line; no rewrapped line
+
+S1m step 1: still S1-main-1-card. Whole 58x21 bar card. As expected on main: card draws.
+
+S1m step 2: differs
+  still S1-main-2-split
+  main shows NO strips at step 2. The whole card stays in the left pane.
+  card is 58 columns; left pane after a 120-column split is about 60 columns, so the card still fits
+  no deleted trace line (that part matches expected on main)
+  Say plainly: main shows no strips at step 2. Head's PASS at step 2 then shows nothing.
+
+S1m step 3: differs
+  still S1-main-3-prompt
+  typed p; "> prompt" printed under the card
+  the whole card stays; it is not drawn over the prompt text
+  trace: 14394.6 109740 drawn in its block at row 2 (main painted the same card again)
+  expected on main: step 3 may draw a card over the text. That overlay did not happen.
+
+S1m step 4: differs
+  still S1-main-4-again
+  one whole card under "the block again:"
+  first card is not in view (scrolled); no strips
+  expected on main was not a PASS line; logged as differs from a strip-fault path because no strips were present
+
+S1m step 5: differs
+  still S1-main-5-closed
+  split closed; first card's place looks blank; the step-4 card shows whole; no strips
+  expected on main: step 5 shows the first card whole again, because Ghostty unwraps it
+  the first card did not come back whole; differs
+
+S1m step 6: typed q; still S1-main-6-quit is the desktop; pid 6526 gone
+
+guard: nothing dropped
+
+VERDICT: contrast, not PASS
+  main showed no strips at step 2
+  head's PASS at step 2 then shows nothing
+  size.txt VOID: 99 vs asked 120 (trace and window were 120)
+
+job wall: S1m start 2026-12-24T02:38:36Z; S1m end 2026-12-24T02:39:01Z
+Grok weekly % after S1m: not readable on this VM
