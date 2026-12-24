@@ -918,8 +918,32 @@ pub struct Detected {
     /// Why, in one line.
     pub reason: String,
     /// Variables that named a multiplexer and were not counted, and why
-    /// ([`STRAY_HERDR`]); the trace's session line says so too.
+    /// ([`STRAY_HERDR`], [`STRAY_HERDR_UNKNOWN`]); the trace's session line
+    /// says so too.
     pub ignored: Option<&'static str>,
+}
+
+impl Detected {
+    /// The route main's path takes, where the painter writes the harness's
+    /// bytes to the terminal and draws over its blocks: a terminal Tiles
+    /// does not know, with no multiplexer between and no route forced,
+    /// takes the text route whatever it answered, so its model is never
+    /// given a block whose marker text it could show (ADR-196). The
+    /// invisible screen keeps what [`detect`] chose from its answers
+    /// (ADR-103).
+    #[must_use]
+    pub fn on_main_path(mut self) -> Detected {
+        if self.terminal == Terminal::Unknown
+            && self.multiplexer.is_none()
+            && self.route.draws_images()
+            && !self.reason.starts_with(ENV_ROUTE)
+        {
+            self.route = Route::Text;
+            self.reason
+                .push_str("; main's path draws no picture in a terminal Tiles does not know");
+        }
+        self
+    }
 }
 
 impl fmt::Display for Detected {
@@ -936,6 +960,11 @@ impl fmt::Display for Detected {
 /// herdr answers it as libghostty, so the herdr pane is not this terminal.
 pub const STRAY_HERDR: &str =
     "HERDR_* ignored: Ghostty answered XTVERSION itself, where herdr answers libghostty";
+
+/// Why `HERDR_*` was not counted: a terminal Tiles does not know gave no
+/// libghostty XTVERSION answer, which herdr always gives, so no herdr pane
+/// is between.
+pub const STRAY_HERDR_UNKNOWN: &str = "HERDR_* ignored: a terminal Tiles does not know gave no libghostty XTVERSION answer, which herdr always gives";
 
 /// The environment override for the terminal.
 pub const ENV_TERMINAL: &str = "TILES_TERMINAL";
@@ -1092,6 +1121,20 @@ pub fn detect(
     } else {
         (Terminal::Unknown, "nothing identified it".to_string())
     };
+    // herdr always answers XTVERSION as libghostty, so a terminal Tiles does
+    // not know that answered otherwise, or not at all, has no herdr pane
+    // between: its HERDR_* and TERM_PROGRAM are the launching shell's.
+    if multiplexer == Some(Multiplexer::Herdr)
+        && terminal == Terminal::Unknown
+        && replies.is_some_and(|r| {
+            !r.xtversion
+                .as_deref()
+                .is_some_and(|v| v.to_ascii_lowercase().contains("libghostty"))
+        })
+    {
+        multiplexer = None;
+        ignored = Some(STRAY_HERDR_UNKNOWN);
+    }
     let mut route = terminal.native_route();
     if terminal == Terminal::Unknown
         && let Some(r) = replies
@@ -1295,6 +1338,69 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_tiles_does_not_know_opened_from_a_herdr_pane_is_alone() {
+        // Konsole started from a shell in a herdr pane keeps its HERDR_*
+        // and answers XTVERSION with its own name, as herdr never does.
+        let mut pairs = vec![("TERM", "xterm-256color")];
+        pairs.extend(HERDR_PANE);
+        let konsole =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c");
+        let d = detect(&env(&pairs), Some(&konsole)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.ignored),
+            (Terminal::Unknown, None, Some(super::STRAY_HERDR_UNKNOWN))
+        );
+        assert!(
+            d.reason.contains(super::STRAY_HERDR_UNKNOWN),
+            "{}",
+            d.reason
+        );
+        assert_eq!(d.on_main_path().route, Route::Text);
+        let only_pane = [("TERM", "xterm-256color"), ("HERDR_PANE_ID", "w1-t1-p2")];
+        // Konsole sets no TERM_PROGRAM, so it keeps the pane's herdr one; an
+        // answer with no XTVERSION is no herdr answer either.
+        let mut named = pairs.clone();
+        named.push(("TERM_PROGRAM", "herdr"));
+        let unnamed = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22c");
+        for (pairs, r) in [
+            (&only_pane[..], &konsole),
+            (&named[..], &konsole),
+            (&named[..], &unnamed),
+            (&only_pane[..], &unnamed),
+        ] {
+            let d = detect(&env(pairs), Some(r)).unwrap();
+            assert_eq!(
+                (d.terminal, d.multiplexer, d.ignored),
+                (Terminal::Unknown, None, Some(super::STRAY_HERDR_UNKNOWN)),
+                "{pairs:?} {r:?}"
+            );
+            assert_eq!(d.on_main_path().route, Route::Text, "{pairs:?} {r:?}");
+        }
+        // herdr's own libghostty answer, or no answer read, keeps herdr and
+        // its pre-cut route.
+        let herdr = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c");
+        for (pairs, r) in [
+            (&only_pane[..], Some(&herdr)),
+            (&pairs[..], Some(&herdr)),
+            (&named[..], Some(&herdr)),
+            (&pairs[..], None),
+            (&named[..], None),
+        ] {
+            let d = detect(&env(pairs), r).unwrap().on_main_path();
+            assert_eq!(
+                (d.terminal, d.multiplexer, d.route, d.ignored),
+                (
+                    Terminal::Unknown,
+                    Some(Multiplexer::Herdr),
+                    Route::KittyPrecut,
+                    None
+                ),
+                "{pairs:?} {r:?}"
+            );
+        }
+    }
+
+    #[test]
     fn the_innermost_multiplexer_wins() {
         let tmux_in_herdr = [
             ("TERM_PROGRAM", "tmux"),
@@ -1389,6 +1495,65 @@ mod tests {
         );
         let r = Replies::parse(b"\x1b[?62;4c");
         assert_eq!(detect(&env(&[]), Some(&r)).unwrap().route, Route::Sixel);
+    }
+
+    #[test]
+    fn main_s_path_draws_a_terminal_tiles_does_not_know_as_text_whatever_it_answered() {
+        let konsole = Replies::parse(
+            b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c",
+        );
+        let sixel = Replies::parse(b"\x1b[?62;4c");
+        let main = |pairs: &[(&str, &str)], r: Option<&Replies>| {
+            detect(&env(pairs), r).unwrap().on_main_path()
+        };
+        for (r, answered) in [(&konsole, Route::KittyPrecut), (&sixel, Route::Sixel)] {
+            let unknown = [("TERM", "xterm-256color"), ("KONSOLE_VERSION", "230805")];
+            assert_eq!(detect(&env(&unknown), Some(r)).unwrap().route, answered);
+            let d = main(&unknown, Some(r));
+            assert_eq!((d.terminal, d.route), (Terminal::Unknown, Route::Text));
+            assert!(
+                d.reason
+                    .ends_with("; main's path draws no picture in a terminal Tiles does not know"),
+                "{}",
+                d.reason
+            );
+            // Named as unknown, it is still one Tiles does not know.
+            let named = main(&[("TILES_TERMINAL", "unknown")], Some(r));
+            assert_eq!(named.route, Route::Text);
+            // A route the person forced is theirs to try.
+            let forced = main(&[("TILES_ROUTE", answered.name())], Some(r));
+            assert_eq!(forced.route, answered);
+        }
+        // herdr passes kitty graphics through, whatever terminal it runs in;
+        // Konsole's own answer says no herdr is between.
+        let libghostty =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62c");
+        let herdr = main(&[("TERM_PROGRAM", "herdr")], Some(&libghostty));
+        assert_eq!(
+            (herdr.multiplexer, herdr.route),
+            (Some(Multiplexer::Herdr), Route::KittyPrecut)
+        );
+        let stray = main(&[("TERM_PROGRAM", "herdr")], Some(&konsole));
+        assert_eq!((stray.multiplexer, stray.route), (None, Route::Text));
+        // A terminal Tiles knows keeps its route, by its variable or its name.
+        for (pairs, bytes, route) in [
+            (
+                &[("TERM_PROGRAM", "WarpTerminal")][..],
+                &b"\x1b_Gi=31;OK\x1b\\\x1b[?62c"[..],
+                Route::KittyPrecut,
+            ),
+            (
+                &[],
+                b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62;4c",
+                Route::KittyPlaceholders,
+            ),
+            (&[("TERM", "foot")], b"\x1b[?62;4c", Route::Sixel),
+        ] {
+            let r = Replies::parse(bytes);
+            let before = detect(&env(pairs), Some(&r)).unwrap();
+            assert_eq!(before.route, route, "{pairs:?}");
+            assert_eq!(before.clone().on_main_path(), before, "{pairs:?}");
+        }
     }
 
     fn terminal(pairs: &[(&str, &str)]) -> Terminal {
