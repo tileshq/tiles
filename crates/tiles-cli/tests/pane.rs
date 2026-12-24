@@ -1940,6 +1940,79 @@ fn a_shrink_at_the_foot_keeps_the_last_row_above_the_status_line() {
     );
 }
 
+// Every update leaves the cursor at the start of the pane's last row, so a
+// window that shrinks next finds it there: Ghostty 1.4.0 showed nothing
+// after a shrink that came with the cursor higher up, where the last
+// placement at the page's foot had left it.
+#[test]
+fn every_update_leaves_the_cursor_on_the_last_row() {
+    let (board, _) = tall();
+    let short = SHORT / 2;
+    let (x, y) = board
+        .laid
+        .cards
+        .iter()
+        .find_map(|c| {
+            let hit = tiles_engine::hit::hit_map(&c.scene, board.look.scale)
+                .into_iter()
+                .next()?;
+            let at = on_pane(
+                c,
+                i32::midpoint(hit.left, hit.right),
+                i32::midpoint(hit.top, hit.bottom),
+            );
+            (at.1 < u32::from(VIEW) * u32::from(CELL.1)).then_some(at)
+        })
+        .expect("a mark in the first view");
+    let mut pane = Pane::start_in(
+        "tall-park",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let first = pane.first_frame();
+    pane.send(&report(35, x, y, 'M'));
+    let mut from = pane.wait_from(first, b"\x1b[?2026l");
+    scrolled(&mut pane, &mut from, END, 1);
+    scrolled(&mut pane, &mut from, UP, 2);
+    resize_to(&pane, short);
+    pane.wait_trace("kind=resize bytes", 1);
+    from = pane.wait_from(from, b"\x1b[?2026l");
+    scrolled(&mut pane, &mut from, DOWN, 3);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        !updates(&trace, "hover").is_empty(),
+        "a hover drew: {trace}"
+    );
+    let (begin, end) = (&b"\x1b[?2026h"[..], &b"\x1b[?2026l"[..]);
+    let mut rows = SHORT;
+    let mut seen = 0;
+    let mut at = 0;
+    while let Some(start) = out[at..].windows(begin.len()).position(|w| w == begin) {
+        let start = at + start;
+        let Some(stop) = out[start..].windows(end.len()).position(|w| w == end) else {
+            break;
+        };
+        let update = &out[start..start + stop + end.len()];
+        at = start + stop + end.len();
+        if seen > 0 && has(update, b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J") {
+            rows = short;
+        }
+        let park = format!("\x1b[{rows};1H\x1b[?2026l");
+        assert!(
+            update.ends_with(park.as_bytes()),
+            "update {seen} ends with the cursor on row {rows}: {:?}",
+            String::from_utf8_lossy(&update[update.len().saturating_sub(120)..])
+        );
+        seen += 1;
+    }
+    assert_eq!(rows, short, "the resize update was read");
+    assert!(seen >= 6, "first, hover, End, Up, resize, Down: {seen}");
+}
+
 // A scroll step costs no pixels where the terminal places a picture again
 // by its source rectangle: it moves placements and sends no picture. Where
 // the pane cannot count on that, each moved card's rows in view go again.

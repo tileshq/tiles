@@ -687,6 +687,14 @@ impl App<'_> {
         self.update
     }
 
+    /// Ends an update with the cursor at the start of the last row, where
+    /// a window that shrinks next finds it: Ghostty 1.4.0 showed nothing
+    /// after a shrink with the cursor higher up.
+    fn end_update(&self, bytes: &mut Vec<u8>) {
+        bytes.extend(pane::move_to(self.size.0.saturating_sub(1), 0).as_bytes());
+        bytes.extend(pane::END_UPDATE.as_bytes());
+    }
+
     /// Every card from nothing: the first frame and after a resize.
     fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
@@ -697,7 +705,7 @@ impl App<'_> {
             cards += usize::from(self.draw_card(i, self.ids[i], kind, &mut bytes)?);
         }
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         Ok(Update { bytes, cards })
     }
 
@@ -818,7 +826,7 @@ impl App<'_> {
         self.begin("hover");
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         self.set_overlay(target, "hover", false, &mut bytes)?;
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         Ok(Some(Update { bytes, cards: 0 }))
     }
 
@@ -1149,7 +1157,7 @@ impl App<'_> {
         self.note = Some(note);
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         Update { bytes, cards: 0 }
     }
 
@@ -1192,7 +1200,7 @@ impl App<'_> {
         let target = self.pointer.and_then(|(x, y)| self.target(x, y));
         self.set_overlay(target, kind, false, &mut bytes)?;
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         Ok(Update { bytes, cards })
     }
 
@@ -1295,7 +1303,7 @@ impl App<'_> {
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         let cards = usize::from(self.replace(0, "scroll", &mut bytes)?);
         bytes.extend(self.status_bytes());
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         Ok(Some(Update { bytes, cards }))
     }
 
@@ -1337,7 +1345,7 @@ impl App<'_> {
         }
         let target = self.pointer.and_then(|(x, y)| self.target(x, y));
         self.set_overlay(target, "scroll", true, &mut bytes)?;
-        bytes.extend(pane::END_UPDATE.as_bytes());
+        self.end_update(&mut bytes);
         Ok(Some(Update { bytes, cards }))
     }
 
