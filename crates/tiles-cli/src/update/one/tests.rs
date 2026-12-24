@@ -1,13 +1,14 @@
 //! [`super`] against fake filesystems: Homebrew's layout in a temporary
 //! prefix, `tiles` copies that are shell scripts naming a version, and
-//! never the real Homebrew, `PATH` or home.
+//! never the real Homebrew or home; the real `PATH` is only read, by
+//! [`by_brew`] with no home, which moves and rewires nothing.
 
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use super::{Settled, brew_for, homebrews, left, own_places, settle};
+use super::{Settled, brew_for, by_brew, homebrews, left, own_places, settle};
 use crate::copies::{Copies, find};
-use crate::update::Installed;
+use crate::update::{Args, Installed};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("tiles-one-{name}-{}", std::process::id()));
@@ -724,6 +725,28 @@ fn with_the_kept_tiles_off_path_no_copy_of_tiles_own_on_path_is_moved() {
             kept.display()
         ))),
         "{settled:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Homebrew's tiles just upgraded can take more than 5 s to answer
+/// `--version` on its first launch; the update still names its version.
+#[test]
+fn a_brew_upgrade_slow_to_say_its_version_is_named() {
+    let root = scratch("brew-slow");
+    let prefix = root.join("opt/homebrew");
+    let kept = brewed(&prefix, "0.3.4");
+    std::fs::write(
+        prefix.join("Cellar/tiles/0.3.4/bin/tiles"),
+        "#!/bin/sh\nsleep 6\necho 'tiles 0.3.4 (intent schema 1)'\n",
+    )
+    .unwrap();
+    tiles(&prefix.join("bin/brew"), "");
+    let out = by_brew(&Args::default(), &kept, &kept, &|_| None, &|| None).unwrap();
+    assert_eq!(
+        out.first(),
+        Some(&format!("tiles at {} is version 0.3.4", kept.display())),
+        "{out:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

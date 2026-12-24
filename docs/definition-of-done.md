@@ -11,11 +11,11 @@ The reasons are in [ADR-007](adr/ADR-007-stack-and-delivery.md) for engineering,
 1. **The PR explains itself.** Its description says what was wrong, what changed, what was run and what could not be checked.
    Checked by: ci `pull-request-text` · script `scripts/check_pr.py` · file `.github/pull_request_template.md` · maintainer review
 2. **CI is green.** Every gate passes on Linux and, once the repository is public, macOS ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)), with no skipped, deleted or weakened tests. Every review finding is fixed or answered before merge.
-   Checked by: ci `checks-passed` · ci `rust-lint` · ci `rust-test` · ci `policy`
+   Checked by: ci `checks-passed` · ci `rust-lint` · ci `rust-test` · ci `rust-macos` · ci `policy`
 3. **The code is formatted** by rustfmt with the repository's settings.
    Checked by: ci `rust-lint` · file `rustfmt.toml`
 4. **Clippy passes with warnings as errors**, with the `all` and `pedantic` groups on for every crate, and the lints past them that find faults ([ADR-152](adr/ADR-152-lints-past-pedantic-and-pane-state-checked-in-debug-builds.md)). A lint is allowed only at the narrowest item, with a comment saying why.
-   Checked by: ci `rust-lint` · lint `clippy::all` · lint `clippy::pedantic`
+   Checked by: ci `rust-lint` · ci `rust-macos` · lint `clippy::all` · lint `clippy::pedantic`
 5. **No unsafe code and no undocumented public item** in our crates. skia-safe holds the unsafe boundary (ADR-002).
    Checked by: lint `unsafe_code` · lint `missing_docs` · ci `rust-lint`
 6. **Every dependency has a permissive licence.** The allow-list in `deny.toml` refuses GPL, AGPL and LGPL, and any licence it does not name. Copyleft is refused because the official binary carries a proprietary design pack and the paid build links closed crates ([ADR-038](adr/ADR-038-open-core-split.md)), and a copyleft dependency's terms would reach both.
@@ -64,9 +64,14 @@ The reasons are in [ADR-007](adr/ADR-007-stack-and-delivery.md) for engineering,
 23. **A release binary carries no readable form, token or colour and no source path.** The forms and tokens ship sealed, and a release build remaps every source path (ADR-022).
     Checked by: script `scripts/check-release-binary.py` · script `scripts/release-rustflags.sh` · ci `release-binary`
 
+## Words
+
+24. **The words a user reads are true and can be followed.** A command a message tells the user to run names the argument it needs, and no message names an internal word, record number, code symbol or source path. What Tiles says of an Omni login it cannot use, and the files `tiles setup --dry-run --verbose` lists, are held whole in golden texts, so a change to them is a diff a reviewer reads; every file setup then writes is one it listed.
+    Checked by: script `scripts/check-words.py` · test `scripts/test_policy_scripts.py` · test `crates/tiles-cli/src/setup/words_tests.rs` · test `crates/tiles-cli/tests/setup.rs` · file `crates/tiles-cli/tests/words/omni-login.txt` · file `crates/tiles-cli/tests/words/setup-dry-run-verbose.txt` · ci `policy` · maintainer review
+
 ## Keeping this file honest
 
-24. **Every point and every playbook rule names a check that exists, and every doc link resolves.** The policy scripts have tests that show each one fails on the case it exists to catch.
+25. **Every point and every playbook rule names a check that exists, and every doc link resolves.** The policy scripts have tests that show each one fails on the case it exists to catch.
     Checked by: script `scripts/check-docs.py` · test `scripts/test_policy_scripts.py` · ci `policy`
-25. **No plans, research notes or scratch files are committed**; the merged PR is the record.
+26. **No plans, research notes or scratch files are committed**; the merged PR is the record.
     Checked by: file `.gitignore` · maintainer review

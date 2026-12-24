@@ -7,7 +7,7 @@
 use tiles_engine::hit::Hit;
 use tiles_engine::pane::LegendHit;
 use tiles_engine::{Form, Scene};
-use tiles_intent::{Cell, Intent, Tone};
+use tiles_intent::{Cell, Intent, Lead, Tone};
 
 /// The roles whose column a click selects by, in the order tried: a
 /// series first, since a series is what other cards break down by, then
@@ -116,10 +116,10 @@ pub fn pick(shown: &[Intent], card: usize, row: usize, forms: &[Form]) -> Option
 /// of weeks still holds, or a stacked bar's x, highlights nothing: the
 /// engine would refuse the card.
 ///
-/// The call's note says something of the mark it stands beside, the first
-/// its highlight names, so it stays only where that names `value` alone.
 /// The tone is neutral, which draws a highlight in the accent and says
-/// neither good nor bad of a value the user picked.
+/// neither good nor bad of a value the user picked. The call's note stays
+/// beside the mark the call named, through the lead [`apply`] keeps
+/// (ADR-078).
 #[must_use]
 pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -> Intent {
     let mut out = intent.clone();
@@ -132,9 +132,6 @@ pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -
                 .any(|r| r.get(c).is_some_and(|v| v.label() == value))
     });
     if takes {
-        if out.highlight.is_empty() || out.highlight.iter().any(|h| h != value) {
-            out.note = None;
-        }
         out.highlight = vec![value.to_string()];
         out.claim.tone = Tone::Neutral;
     }
@@ -144,14 +141,24 @@ pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -
 /// The intents a selection draws, from the call's own `base` (ADR-070):
 /// every card keeps all its rows, and each that highlights by the
 /// selected column and holds the value focuses it in the accent; the rest
-/// stay as they are.
+/// stay as they are. A focused card keeps what the call named as its lead,
+/// which orders it and leaves its room, so a focus moves nothing (ADR-078).
 #[must_use]
 pub fn apply(base: &[Intent], selection: Option<&Selection>, forms: &[Form]) -> Vec<Intent> {
     let Some(s) = selection else {
         return base.to_vec();
     };
     base.iter()
-        .map(|intent| highlighted(intent, forms, &s.column, &s.value))
+        .map(|intent| {
+            let mut out = highlighted(intent, forms, &s.column, &s.value);
+            if out != *intent {
+                out.lead = Some(Lead {
+                    highlight: intent.highlight.clone(),
+                    tone: intent.claim.tone,
+                });
+            }
+            out
+        })
         .collect()
 }
 
@@ -487,110 +494,38 @@ mod tests {
             .unwrap()
     }
 
-    /// Whether the card drawn from `intent` holds the note.
-    fn says_outage(intent: &Intent) -> bool {
-        drawn(intent).items.iter().any(
-            |i| matches!(&i.shape, tiles_engine::scene::Shape::Text { text, .. } if text.contains("Outage")),
-        )
-    }
-
-    /// Every way a focus meets the note of `form`, a card of weeks: it stays
-    /// on the mark the call put it on, and is nowhere while another is
-    /// focused.
-    fn a_note_stays_with_its_mark(form: &str) {
+    // A focus makes the value picked the card's one highlight, named twice
+    // or not; a value the card does not colour by changes nothing.
+    #[test]
+    fn a_focus_highlights_only_the_value_picked() {
         use super::highlighted;
         let forms = forms();
-        let card = noted(form, &["W3"], "bad");
-        let before = card.clone();
-        assert!(says_outage(&card), "{form}: as the call drew it");
-        for other in ["W1", "W2", "W4", "W5"] {
-            let focus = highlighted(&card, &forms, "week", other);
-            assert_eq!(focus.highlight, [other], "{form}");
-            assert!(!says_outage(&focus), "{form}: the note beside {other}");
-        }
-        // The very mark the call named.
-        assert!(says_outage(&highlighted(&card, &forms, "week", "W3")));
-        // A value the card holds in no highlighted column changes nothing.
-        assert_eq!(highlighted(&card, &forms, "orders", "2"), card);
-        assert_eq!(highlighted(&card, &forms, "week", "W9"), card);
-        // Of several named, which one carries the note is the form's choice,
-        // so one of them alone takes none.
-        let both = noted(form, &["W3", "W5"], "bad");
-        for one in ["W3", "W5"] {
-            let focus = highlighted(&both, &forms, "week", one);
-            assert!(!says_outage(&focus), "{form}: {one} of two");
-        }
-        // Named twice is named once.
-        let twice = noted(form, &["W3", "W3"], "bad");
-        let focus = highlighted(&twice, &forms, "week", "W3");
-        assert_eq!(focus.highlight, ["W3"], "{form}");
-        assert!(says_outage(&focus), "{form}");
-        // The call's own card is what it was, and is drawn again as it was.
-        assert_eq!(card, before, "{form}");
-        assert_eq!(apply(std::slice::from_ref(&card), None, &forms), [before]);
-    }
-
-    #[test]
-    fn a_columns_note_stays_with_its_mark() {
-        a_note_stays_with_its_mark("column");
-    }
-
-    #[test]
-    fn a_ranked_rows_note_stays_with_its_mark() {
-        for form in ["bar", "lollipop", "dot-plot"] {
-            a_note_stays_with_its_mark(form);
-        }
-    }
-
-    #[test]
-    fn a_lines_note_stays_with_its_point_or_series() {
-        use super::highlighted;
-        for form in ["line", "area", "area-labelled"] {
-            a_note_stays_with_its_mark(form);
-        }
-        let forms = forms();
-        for (named, own, others) in [
-            (
-                "Germany",
-                "region",
-                [("region", "France"), ("month", "Feb"), ("month", "Mar")],
-            ),
-            (
-                "Feb",
-                "month",
-                [
-                    ("region", "France"),
-                    ("region", "Germany"),
-                    ("month", "Mar"),
-                ],
-            ),
+        for form in [
+            "column",
+            "bar",
+            "lollipop",
+            "dot-plot",
+            "line",
+            "area",
+            "area-labelled",
+            "dumbbell",
         ] {
-            let card = noted_lines(named);
-            assert!(says_outage(&highlighted(&card, &forms, own, named)));
-            for (column, value) in others {
-                let focus = highlighted(&card, &forms, column, value);
-                assert_eq!(focus.highlight, [value]);
-                assert!(!says_outage(&focus), "{named}'s note beside {value}");
+            let card = noted(form, &["W3", "W5"], "bad");
+            for value in ["W1", "W3", "W5"] {
+                let focus = highlighted(&card, &forms, "week", value);
+                assert_eq!(focus.highlight, [value], "{form}");
             }
+            assert_eq!(highlighted(&card, &forms, "orders", "2"), card, "{form}");
+            assert_eq!(highlighted(&card, &forms, "week", "W9"), card, "{form}");
+            let twice = noted(form, &["W3", "W3"], "bad");
+            let focus = highlighted(&twice, &forms, "week", "W3");
+            assert_eq!(focus.highlight, ["W3"], "{form}");
         }
-        // A card whose named series is hidden names nothing, and its note
-        // does not go to the series clicked next.
-        let mut state = super::super::state::State::default();
-        let call = [noted_lines("Germany")];
-        state.toggle(&call, 0, "Germany").unwrap();
-        state.focus = Some(Selection {
-            card: 0,
-            column: "region".into(),
-            value: "France".into(),
-        });
-        let shown = state.apply(&call, &forms);
-        assert_eq!(shown[0].highlight, ["France"]);
-        assert!(!says_outage(&shown[0]), "a hidden series' note");
-    }
-
-    #[test]
-    fn a_dumbbells_note_stays_with_its_row() {
-        a_note_stays_with_its_mark("dumbbell");
+        let lines = noted_lines("Germany");
+        for (column, value) in [("region", "France"), ("month", "Feb")] {
+            let focus = highlighted(&lines, &forms, column, value);
+            assert_eq!(focus.highlight, [value]);
+        }
     }
 
     // Focusing a value is the user's pick, so it takes no side: never the

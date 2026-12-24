@@ -10,6 +10,7 @@ The opt-in variant of `area` that edges the fill with its line and writes the va
 - `area-labelled-frames` writes the 10-frame entrance ending on the settled card.
 - `area-labelled-zero` covers zero baseline.
 - `area-labelled-highlighted` covers the variant's own mark: the highlighted point with its value written above it.
+- `area-labelled-step` draws the values as steps.
 
 ## How a user gets there
 
@@ -29,6 +30,7 @@ Preconditions:
 - **Dark card.** Run the same with name `area-labelled-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `area-labelled-obsidian` and `--theme obsidian`. The transcript names `area-labelled form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
 - **Entrance.** Run the light command with name `area-labelled-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
+- **Step line.** Run `verify/cli/scripts/drive.sh <run> area-labelled-step render crates/tiles-engine/tests/intents/step-line.json -o '$OUT/card.png' --theme light`. Exit 0. The line holds 4 from 12:00, steps up to 6 at 12:25 and 9 at 12:30, down to 7, 5 and 4, every stretch level or upright, and holds 4 to the plot's right end, with the area filled under the steps. Only 12:30 has a point, with `9` over it. With `"step": true` on a column intent, exit 1 and `tiles: step: form column draws no line to step; drop step, or use line, area or multi-line`.
 
 ## Gotchas
 

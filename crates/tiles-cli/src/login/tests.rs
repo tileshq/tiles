@@ -1121,7 +1121,10 @@ fn a_login_in_claude_codes_settings_is_said_to_be_there() {
             &cli(ConfigError::BadUrl("must start with https://")),
             &both[1..],
         ),
-        (&cli(ConfigError::BadModelId), &both[..]),
+        (
+            &cli(ConfigError::BadModelId(tiles_omni::ENV_MODEL_ID)),
+            &both[..],
+        ),
     ] {
         let said = said(login, names);
         assert!(!said.contains("Claude Code's settings"), "{said}");

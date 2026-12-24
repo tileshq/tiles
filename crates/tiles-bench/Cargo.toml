@@ -1,0 +1,48 @@
+[package]
+name = "tiles-bench"
+description = "Benchmarks of the paint and stream paths on the repository's recorded sessions, which CI compares between a pull request and its base."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Both benches read the recorded sessions with the invisible screen's log
+# reader, and `bench-stream` runs its pipe. Off by default, so a workspace build
+# never turns `tiles-term/compose` on for the other crates.
+compose = ["tiles-term/compose", "dep:vt100", "dep:unicode-width"]
+
+[dependencies]
+tiles-term.workspace = true
+
+# The wrapper's screen model, at the version tiles-cli locks: `bench-paint`
+# compiles the painter from `crates/tiles-cli/src/wrap/`.
+vt100 = { version = "0.16.2", optional = true }
+# The painter measures a cell's width with it, at the version tiles-cli locks.
+unicode-width = { version = "0.2.2", optional = true }
+
+# Binaries rather than `[[bench]]` targets: `cargo check --all-targets`
+# compiles a bench target with `--cfg test`, which would pull the painter's
+# own test module into a crate it was not written for. Not built as tests
+# either, for the same reason; tests/replay.rs runs each once. CI's bench job
+# runs them through scripts/bench-gate.py (ADR-181):
+# `cargo build --release -p tiles-bench --features compose --bins`.
+[[bin]]
+name = "bench-paint"
+test = false
+bench = false
+required-features = ["compose"]
+
+[[bin]]
+name = "bench-stream"
+test = false
+bench = false
+required-features = ["compose"]
+
+[[test]]
+name = "replay"
+required-features = ["compose"]
+
+[lints]
+workspace = true

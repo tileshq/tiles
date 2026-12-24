@@ -339,14 +339,122 @@ fn line_drawing_is_translated() {
 }
 
 #[test]
+fn a_soft_reset_resets_attributes_modes_and_the_save_and_keeps_the_screen() {
+    // DECSTR (VT220; xterm keeps autowrap at its default, on): normal
+    // rendition, cursor shown, origin mode off, full margins, ASCII sets,
+    // and the saved cursor at home in normal rendition. The screen and the
+    // cursor's place stay.
+    let after = |bytes: &str| {
+        // Whole, and one byte a read; both must agree.
+        let [byte, whole] = [1, bytes.len()].map(|step| {
+            let mut r = Router::new(facts());
+            let mut m = Model(vt100::Parser::new(6, 20, 0));
+            for chunk in bytes.as_bytes().chunks(step) {
+                r.feed(chunk, &mut m);
+            }
+            assert!(r.dropped.is_empty(), "{bytes:?}: {:?}", r.dropped);
+            m.0
+        });
+        assert_eq!(
+            byte.screen().contents_formatted(),
+            whole.screen().contents_formatted(),
+            "{bytes:?}"
+        );
+        whole
+    };
+    let red = vt100::Color::Idx(1);
+    let set = "\x1b[1;31mkept\x1b[?25l\x1b[2;5r\x1b[?6h\x1b(0\x1b[3;3H";
+    let m = after(&format!("{set}\x1b[!px"));
+    let s = m.screen();
+    assert_eq!(s.contents(), "kept\n\n\n  x", "in place, as ASCII");
+    let kept = s.cell(0, 0).unwrap();
+    assert!(kept.bold() && kept.fgcolor() == red, "the screen stays");
+    let x = s.cell(3, 2).unwrap();
+    assert!(!x.bold() && x.fgcolor() == vt100::Color::Default);
+    assert!(!s.hide_cursor());
+    // Origin mode off: a move is from the screen's corner.
+    let m = after(&format!("{set}\x1b[!p\x1b[1;1Hx"));
+    assert_eq!(m.screen().contents(), "xept");
+    // The whole screen scrolls.
+    let m = after(&format!("{set}\x1b[!p\x1b[6;1H\n\n"));
+    assert_eq!(m.screen().contents(), "");
+    // The save is at home, in normal rendition.
+    let m = after("\x1b[4;6H\x1b[31m\x1b7\x1b[!p\x1b[32m\x1b8x");
+    let s = m.screen();
+    assert_eq!(s.contents(), "x");
+    assert_eq!(s.cell(0, 0).unwrap().fgcolor(), vt100::Color::Default);
+    // Autowrap back on, and the router's own line drawing and save cleared.
+    let m = after("\x1b[?7l\x1b[!p\x1b[1;19Habcd");
+    let rows: Vec<String> = m.screen().rows(0, 20).take(2).collect();
+    assert_eq!(rows, [format!("{}ab", " ".repeat(18)), "cd".to_string()]);
+    let m = after("\x1b)0\x0e\x1b7\x1b[!p\x1b8q\x0eq");
+    assert_eq!(m.screen().contents(), "qq");
+    // On the screen it is on: the cursor stays on the alternate one.
+    let m = after("\x1b[?1049h\x1b[2;4r\x1b[5;7H\x1b[!px");
+    let s = m.screen();
+    assert!(s.alternate_screen());
+    assert_eq!(s.cursor_position(), (4, 7));
+}
+
+#[test]
+fn a_soft_reset_puts_the_keys_and_cursor_back_on_the_terminal() {
+    // xterm's DECSTR (charproc.c, ReallyReset) clears DECCKM and DECKPAM,
+    // the DECSCUSR shape and ?12 blink, and modifyOtherKeys; mouse, paste,
+    // focus, kitty flags, cursor colour, pointer and titles it leaves. So
+    // the terminal sends keys as a fresh one does: Up as CSI A and keypad
+    // Enter as CR, not SS3 A and SS3 M.
+    let keys = |t: &Terminal| {
+        let up = if t.modes.contains(&1) {
+            "\x1bOA"
+        } else {
+            "\x1b[A"
+        };
+        let enter = if t.keypad { "\x1bOM" } else { "\r" };
+        format!("{up}{enter}")
+    };
+    for (set, reset) in [
+        ("\x1b[?1h", "\x1b[?1l"),
+        ("\x1b=", "\x1b>"),
+        ("\x1b[?12h", "\x1b[?12l\x1b[0 q"),
+        ("\x1b[5 q", "\x1b[0 q"),
+        ("\x1b[>4;2m", "\x1b[>4m"),
+        (
+            "\x1b[?1;12h\x1b=\x1b[>4;1m\x1b[3 q",
+            "\x1b[?1l\x1b[?12l\x1b>\x1b[>4m\x1b[0 q",
+        ),
+        ("", ""),
+        ("\x1b[?1h\x1b[?1l\x1b=\x1b>", ""),
+    ] {
+        let mut lab = Lab::new();
+        let mut t = Terminal::default();
+        lab.feed(set);
+        t.write(&lab.s.terminal);
+        assert_eq!(t.on().is_empty(), reset.is_empty(), "{set:?}");
+        let before = lab.s.terminal.len();
+        lab.feed("\x1b[!p\x1b[?1$p\x1b[?12$p");
+        let sent = lab.s.terminal.split_off(before);
+        assert_eq!(String::from_utf8_lossy(&sent), reset, "{set:?}");
+        t.write(&sent);
+        assert_eq!(keys(&t), "\x1b[A\r", "{set:?}");
+        assert_eq!(t.on(), Vec::<String>::new(), "{set:?}");
+        assert_eq!(lab.agent(), "\x1b[?1;2$y\x1b[?12;2$y", "{set:?}");
+        assert!(lab.r.ledger.is_empty(), "{set:?}: nothing left to undo");
+    }
+    // What xterm's DECSTR leaves stays set.
+    let mut lab = Lab::new();
+    lab.feed("\x1b[?1000;2004h\x1b[>1u\x1b[!p\x1b[?1000$p\x1b[?2004$p");
+    assert!(!lab.terminal().contains('l'), "{:?}", lab.terminal());
+    assert_eq!(lab.agent(), "\x1b[?1000;1$y\x1b[?2004;1$y");
+}
+
+#[test]
 fn what_the_model_cannot_hold_is_counted_by_name() {
     let mut lab = Lab::new();
-    lab.feed("\x1b[4h\x1b[4l\x1b[?7h\x1b[!p\x1b[?2048h\x1b[?69h\x1b#8\x1b]7;file:///x\x07");
+    lab.feed("\x1b[4h\x1b[4l\x1b[?7h\x1b[?2048h\x1b[?69h\x1b#8\x1b]7;file:///x\x07");
     let names: Vec<&str> = lab.r.dropped.keys().map(String::as_str).collect();
     assert_eq!(
         names,
         [
-            "CSI !p",
             "CSI ? 2048 h",
             "CSI ? 69 h",
             "ESC # 8",
@@ -388,9 +496,48 @@ fn drawing_is_built_from_parsed_numbers() {
     );
     assert_eq!(
         lab.drawn(),
-        "\x1b[65535;2H\x1b[0;5H\x1b[4G\x1b[2C\x1b[3B\x1b7\x1b8\x1b[2;9r"
+        "\x1b[65535;2H\x1b[65535;2H\x1b[0;5H\x1b[4G\x1b[2C\x1b[3B\x1b7\x1b8\x1b[2;9r"
     );
-    assert_eq!(lab.counted(), 1, "a number past 32 bits is malformed");
+    assert_eq!(lab.counted(), 0, "a number past 32 bits is 65535");
+}
+
+#[test]
+fn a_number_past_32_bits_is_65535_as_in_xterm() {
+    for (ask, reply) in [
+        ("\x1b[?99999999999$p", "\x1b[?65535;0$y"),
+        ("\x1b[?4294967296$p", "\x1b[?65535;0$y"),
+        ("\x1b[?99999999999999999999$p", "\x1b[?65535;0$y"),
+    ] {
+        let mut lab = Lab::new();
+        lab.feed(ask);
+        assert_eq!(lab.agent(), reply, "{ask:?}");
+        assert_eq!(lab.counted(), 0, "{ask:?}");
+    }
+}
+
+#[test]
+fn a_long_number_beside_a_stray_byte_is_dropped_as_a_short_one_is() {
+    for ask in [
+        "\x1b[2;5>H",
+        "\x1b[2;99999999999>H",
+        "\x1b[?5!$p",
+        "\x1b[?99999999999!$p",
+    ] {
+        let mut lab = Lab::new();
+        lab.feed(ask);
+        assert_eq!(lab.drawn(), "", "{ask:?}");
+        assert_eq!(lab.agent(), "", "{ask:?}");
+        assert_eq!(lab.counted(), 1, "{ask:?}");
+    }
+}
+
+#[test]
+fn a_subparameter_past_32_bits_is_65535_too() {
+    let (mut long, mut max) = (Lab::new(), Lab::new());
+    long.feed("\x1b[38:2::1:99999999999:3m\x1b[4:99999999999m");
+    max.feed("\x1b[38:2::1:65535:3m\x1b[4:65535m");
+    assert_eq!(long.drawn(), max.drawn());
+    assert_eq!(long.counted(), max.counted());
 }
 
 #[test]
@@ -1132,12 +1279,78 @@ impl Host for Model {
             size,
             // Clamped as `Vt100Memory::place` does.
             cursor: (y, x.min(size.1 - 1)),
+            alternate: self.0.screen().alternate_screen(),
             ..Now::default()
         }
     }
     fn answer(&mut self, _: &[u8]) {}
     fn terminal(&mut self, _: &[u8]) {}
     fn update(&mut self, _: bool) {}
+}
+
+/// The memory terminal's parser after `bytes`, read whole and one byte a
+/// read; both must agree.
+fn modelled(bytes: &str) -> vt100::Parser {
+    let mut screens = [1, bytes.len().max(1)].map(|step| {
+        let mut r = Router::new(facts());
+        let mut m = Model(vt100::Parser::new(6, 20, 0));
+        for chunk in bytes.as_bytes().chunks(step) {
+            r.feed(chunk, &mut m);
+        }
+        assert!(r.dropped.is_empty(), "{bytes:?}: {:?}", r.dropped);
+        m.0
+    });
+    let [byte, whole] = &screens;
+    assert_eq!(
+        byte.screen().contents_formatted(),
+        whole.screen().contents_formatted(),
+        "{bytes:?}"
+    );
+    std::mem::replace(&mut screens[0], vt100::Parser::new(1, 1, 0))
+}
+
+#[test]
+fn mode_1047_switches_screens_and_leaves_the_cursor_where_it_is() {
+    // xterm: 1047 h uses the alternate screen; 1047 l uses the normal one,
+    // clearing the alternate first. Neither saves nor restores the cursor:
+    // that is 1048's, and 1049 is the two together.
+    let m = modelled("main\x1b[3;5H\x1b[?1047h");
+    assert!(m.screen().alternate_screen());
+    assert_eq!(m.screen().cursor_position(), (2, 4), "the cursor stays");
+    let m = modelled("main\x1b[3;5H\x1b[?1047h\x1b[5;9Halt\x1b[?1047l");
+    assert!(!m.screen().alternate_screen());
+    assert_eq!(m.screen().contents(), "main");
+    assert_eq!(m.screen().cursor_position(), (4, 11), "and on the way back");
+    // With other modes in the same sequence, on either side of it.
+    let m = modelled("\x1b[3;5H\x1b[?25;1047h\x1b[5;9H\x1b[?1047;25l");
+    assert!(!m.screen().alternate_screen() && m.screen().hide_cursor());
+    assert_eq!(m.screen().cursor_position(), (4, 8));
+    // A mode before 1047 in its sequence is drawn, and drawn first, so the
+    // switch reads the screen that mode leaves.
+    let m = modelled("\x1b[?25l\x1b[?25;1047h");
+    assert!(m.screen().alternate_screen() && !m.screen().hide_cursor());
+    let m = modelled("\x1b[3;5H\x1b[?47h\x1b[4;6H\x1b[?1049;1047l");
+    assert!(!m.screen().alternate_screen());
+    assert_eq!(m.screen().cursor_position(), (0, 0), "1049's restore");
+    // The alternate screen is cleared on the way out, and not on the way in.
+    for (bytes, alt) in [
+        ("\x1b[?1047halt\x1b[?1047l\x1b[?1047h", ""),
+        ("\x1b[?1047halt\x1b[?1047l\x1b[?47h", ""),
+        ("\x1b[?47halt\x1b[?47l\x1b[?1047h", "alt"),
+    ] {
+        let m = modelled(bytes);
+        assert!(m.screen().alternate_screen());
+        assert_eq!(m.screen().contents(), alt, "{bytes:?}");
+    }
+    // A switch to the screen already shown changes nothing.
+    for bytes in [
+        "main\x1b[3;5H\x1b[?1047l",
+        "\x1b[?1047hmain\x1b[3;5H\x1b[?1047h",
+    ] {
+        let m = modelled(bytes);
+        assert_eq!(m.screen().contents(), "main", "{bytes:?}");
+        assert_eq!(m.screen().cursor_position(), (2, 4), "{bytes:?}");
+    }
 }
 
 #[test]

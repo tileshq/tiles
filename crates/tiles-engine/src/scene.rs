@@ -280,6 +280,11 @@ pub struct Item {
     pub grow: Grow,
     /// The hover text for a data mark.
     pub tip: Option<String>,
+    /// Painted above every item that is not, without moving in the list,
+    /// whose order decides which of two marks at one place is clicked.
+    pub lifted: bool,
+    /// The box hover and click find it by, where that is not the box drawn.
+    pub reach: Option<Rect>,
 }
 
 impl Item {
@@ -295,6 +300,8 @@ impl Item {
             highlighted: false,
             grow: Grow::Still,
             tip: None,
+            lifted: false,
+            reach: None,
         }
     }
 
@@ -310,6 +317,24 @@ impl Item {
     #[must_use]
     pub fn highlighted(mut self, on: bool) -> Self {
         self.highlighted = on;
+        self
+    }
+
+    /// The same item, painted above the rest.
+    #[must_use]
+    pub fn lifted(mut self, on: bool) -> Self {
+        self.lifted = on;
+        self
+    }
+
+    /// The same dot, found by hover and click as if its radius were `r`.
+    #[must_use]
+    pub fn reaching(mut self, r: f32) -> Self {
+        if let Shape::Circle { cx, cy, r: drawn } = self.shape
+            && drawn.to_bits() != r.to_bits()
+        {
+            self.reach = Some(Rect::from_ltrb(cx - r, cy - r, cx + r, cy + r));
+        }
         self
     }
 
@@ -423,7 +448,10 @@ pub struct Scene {
     pub plot: Rect,
     /// Whether the chart draws a y axis with tick labels.
     pub y_axis: bool,
-    /// Everything on the card, in paint order.
+    /// Everything on the card. Of two items a hover or click finds equally,
+    /// the list's order decides which it takes. The items that are not
+    /// lifted are painted first and the lifted ones over them, each in the
+    /// list's order ([`Item::lifted`]).
     pub items: Vec<Item>,
 }
 

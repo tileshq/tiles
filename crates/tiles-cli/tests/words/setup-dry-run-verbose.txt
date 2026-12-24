@@ -1,0 +1,27 @@
+# What tiles setup --dry-run --verbose lists on a machine with nothing set up.
+# Written by crates/tiles-cli/tests/setup.rs; scripts/check-words.py lints each line.
+
+Tiles <version> setup
+  Tiles on PATH  (installed)
+      <tiles>, version <version>
+  Terminal       (warp: nothing to set up)
+      tiles doctor shows how cards draw here
+  Claude Code    (would configure)
+      <scratch>/path/claude
+      run claude mcp add --scope user tiles -e TILES_DRAW=text -- <tiles> mcp, which changes <scratch>/home/.claude.json
+  Codex          (would configure)
+      <scratch>/path/codex
+      run codex mcp add tiles --env TILES_DRAW=text -- <tiles> mcp, which changes <scratch>/home/.codex/config.toml
+      set default_tools_approval_mode = "prompt" under [mcp_servers.tiles] in <scratch>/home/.codex/config.toml
+      write <scratch>/home/.codex/skills/tiles-theme/SKILL.md
+  OpenCode       (would configure)
+      <scratch>/path/opencode
+      write <scratch>/home/.config/opencode/tiles-instructions.md
+      write <scratch>/home/.config/opencode/config.json
+  Pi             (would configure)
+      <scratch>/path/pi
+      write <scratch>/home/.pi/agent/extensions/tiles/index.ts
+      write <scratch>/home/.pi/agent/extensions/tiles/tool.json
+  Omni           (TILES_OMNI_URL names acme.omniapp.co but TILES_OMNI_API_KEY is not set; to finish: set TILES_OMNI_API_KEY beside TILES_OMNI_URL, or remove TILES_OMNI_URL and run tiles omni set-key https://acme.omniapp.co; then tiles setup again)
+      omni: TILES_OMNI_URL names acme.omniapp.co but TILES_OMNI_API_KEY is not set
+Dry run: nothing changed.

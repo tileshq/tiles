@@ -192,6 +192,14 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             c.t.marks.line_width,
         )
     };
+    // The values are placed clear of the line as the call drew it: a focus
+    // that names the line, or takes the accent off it, draws it firm or thin
+    // and moves no value (ADR-078).
+    let room_width = if c.intent.fields.get("line").is_some_and(|l| c.leads(l)) {
+        c.t.marks.line_width_named
+    } else {
+        c.t.marks.line_width
+    };
     let mut entries: Vec<(String, (Emphasis, Rgba), Swatch)> = series
         .iter()
         .cloned()
@@ -205,7 +213,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
     let dot_r = c.t.marks.point_radius_highlight;
-    let line_half = line_width / 2.0;
+    let line_half = room_width / 2.0;
     let h = c.t.marks.plot_height;
     let count = (h / c.t.marks.tick_spacing).ceil();
     let n = series.len().max(1);
@@ -383,7 +391,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             c.left + PAD,
             wide_x.tick_x,
             wide_lift,
-            line_width,
+            room_width,
         );
         if placed.len() == wide_rects.len() {
             return Ok(placed);
@@ -432,7 +440,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 left_clear,
                 narrow_x.tick_x,
                 MAX_COL_LIFT_LINES * vs.size,
-                line_width,
+                room_width,
             );
             (
                 narrow_x,
@@ -999,7 +1007,7 @@ fn clear_of_line_and_dots(
 }
 
 /// Analytic Liang-Barsky segment-versus-rectangle intersection test.
-fn segment_hits_rect(a: (f32, f32), b: (f32, f32), r: Rect) -> bool {
+pub(super) fn segment_hits_rect(a: (f32, f32), b: (f32, f32), r: Rect) -> bool {
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
     let mut t0 = 0.0_f32;
@@ -1154,7 +1162,7 @@ fn placed(
             // over or under, to the first place clear by every other rule.
             let mut d = 0.0;
             while at.is_empty()
-                && c.is_highlight(&xs[xi])
+                && c.leads(&xs[xi])
                 && (over - d - 0.85 * vs.size >= room.top
                     || below + d + 0.15 * vs.size <= room.bottom)
             {
@@ -1185,13 +1193,13 @@ fn placed(
         }
     };
 
-    // Pass 1: named points and the last point, chosen together so as many as
-    // can be are written. When several maximal choices tie, keep the one that
+    // Pass 1: the points the call named and the last point, chosen together
+    // so as many as can be are written; a focus moves none (ADR-078). When several maximal choices tie, keep the one that
     // lets the remaining passes write the most line values overall.
     let mut keep_idx: Vec<usize> = pts
         .iter()
         .enumerate()
-        .filter(|(_, (xi, _, _))| c.is_highlight(&xs[*xi]))
+        .filter(|(_, (xi, _, _))| c.leads(&xs[*xi]))
         .map(|(i, _)| i)
         .collect();
     if let Some(last_i) = pts.len().checked_sub(1)

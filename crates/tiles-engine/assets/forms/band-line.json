@@ -1,0 +1,44 @@
+{
+  "name": "band-line",
+  "summary": "How a spread moves over time: a middle line in a darker inner band inside a lighter outer band across ordered periods, such as a median latency with its middle half and its 5th to 95th percentile. Send each period's line in y with its bounds in lo and hi (inner_lo and inner_hi for the inner band), or one row per value in y alone, and Tiles computes each period's median, middle half and 5th to 95th percentile. With a target, the stretch of the outer band past it is marked, in red for a bad finding.",
+  "layout": "bandline",
+  "width": { "min": 48, "max": 72, "per_point": 1 },
+  "roles": [
+    {
+      "name": "x",
+      "kind": "category",
+      "required": true,
+      "doc": "the ordered period, such as a 15-minute window; one row per period with lo and hi, or any number with y alone"
+    },
+    {
+      "name": "y",
+      "kind": "number",
+      "required": true,
+      "doc": "the middle line, such as the median, with lo and hi; or, without them, one value, such as one request's latency, for Tiles to summarise"
+    },
+    {
+      "name": "lo",
+      "kind": "number",
+      "required": false,
+      "doc": "the low end of the outer band, such as the 5th percentile; needs hi"
+    },
+    {
+      "name": "hi",
+      "kind": "number",
+      "required": false,
+      "doc": "the high end of the outer band, such as the 95th percentile; needs lo"
+    },
+    {
+      "name": "inner_lo",
+      "kind": "number",
+      "required": false,
+      "doc": "the low end of the darker inner band, such as the 25th percentile; needs inner_hi, lo and hi"
+    },
+    {
+      "name": "inner_hi",
+      "kind": "number",
+      "required": false,
+      "doc": "the high end of the inner band, such as the 75th percentile; needs inner_lo, lo and hi"
+    }
+  ]
+}

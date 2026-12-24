@@ -61,7 +61,7 @@ pub(super) fn shares(c: &mut Ctx) -> f32 {
             _ => 0.0,
         }
     };
-    if let Some(named) = series_hl.iter().position(|h| *h) {
+    if let Some(named) = series.iter().position(|s| c.leads(s)) {
         let mut order: Vec<usize> = (0..xs.len()).collect();
         order.sort_by(|a, b| share(&grid[*b], named).total_cmp(&share(&grid[*a], named)));
         xs = order.iter().map(|&i| xs[i].clone()).collect();

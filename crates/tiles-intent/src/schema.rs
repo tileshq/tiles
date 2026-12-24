@@ -15,9 +15,9 @@ use crate::source::{
     MAX_PATH_CHARS, MAX_SQL_BYTES,
 };
 use crate::{
-    ClaimKind, LIST_ROLES, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS,
-    MAX_SUBTITLE_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART,
-    SCHEMA_VERSION, Scale, Tone, Unit,
+    ClaimKind, LIST_ROLES, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_QUARTER_CHARS,
+    MAX_ROWS, MAX_SUBTITLE_CHARS, MAX_TARGET_LABEL_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS,
+    MAX_Y_MEASURES, MEASURES_TOLD_APART, QUARTERS, SCHEMA_VERSION, Scale, Tone, Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -270,6 +270,45 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         ],
         "description": "Timeline only: where today falls, on the same scale as start and end: a number, or an ISO date or time such as \"2026-12-22\" when they are dates. Tiles draws a dashed rule there, named today",
     });
+    schema["properties"]["target"] = json!({
+        "oneOf": [
+            { "type": "number" },
+            {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["value"],
+                "properties": {
+                    "value": { "type": "number" },
+                    "label": { "type": "string", "maxLength": MAX_TARGET_LABEL_CHARS },
+                },
+            },
+        ],
+        "description": "Optional, for line, area, multi-line, column and band-line: a value drawn as a dashed rule across the plot with a short label, such as {\"value\": 300, \"label\": \"SLO\"} written \"SLO 300 ms\". On band-line the stretch of the outer band past it takes red when the claim is bad",
+    });
+    schema["properties"]["step"] = json!({
+        "type": "boolean",
+        "description": "Optional, for line, area and multi-line: true when each value holds until the next, such as replicas running or a price, drawn as steps rather than slopes",
+    });
+    let quarter = |which: &str| {
+        text(
+            MAX_QUARTER_CHARS,
+            &format!("Optional name of the {which} quarter, such as \"slow and failing\""),
+        )
+    };
+    schema["properties"]["quadrants"] = json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["x", "y"],
+        "properties": {
+            "x": { "type": "number", "description": "The x value the upright dashed rule stands at, such as a latency target" },
+            "y": { "type": "number", "description": "The y value the level dashed rule runs at, such as an error budget" },
+            "top_left": quarter("top left"),
+            "top_right": quarter("top right"),
+            "bottom_left": quarter("bottom left"),
+            "bottom_right": quarter("bottom right"),
+        },
+        "description": "Scatter only: two dashed rules that cut the plot into four quarters at an x and a y value, each quarter optionally named in its corner. The rules are drawn even where every point sits on one side",
+    });
     schema
 }
 
@@ -311,11 +350,43 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         )
         .into();
     }
+    props["quadrants"]["type"] = json!(["object", "null"]);
+    for key in QUARTERS {
+        let name = &mut props["quadrants"]["properties"][key];
+        if let Some(o) = name.as_object_mut() {
+            o.remove("maxLength");
+            o.insert("type".into(), json!(["string", "null"]));
+        }
+        name["description"] = format!(
+            "{}. At most {MAX_QUARTER_CHARS} characters; Tiles cuts a longer one",
+            said(name)
+        )
+        .into();
+    }
     for key in ["total", "today"] {
         if let Some(branches) = props[key]["oneOf"].as_array_mut() {
             branches.push(json!({ "type": "null" }));
         }
     }
+    if let Some(branches) = props["target"]["oneOf"].as_array_mut() {
+        if let Some(label) = branches
+            .get_mut(1)
+            .and_then(|b| b["properties"]["label"].as_object_mut())
+        {
+            label.remove("maxLength");
+            label.insert("type".into(), json!(["string", "null"]));
+        }
+        branches.push(json!({ "type": ["string", "null"] }));
+    }
+    props["target"]["description"] = format!(
+        "{}. A label past {MAX_TARGET_LABEL_CHARS} characters is cut; text holding a number is read as it",
+        said(&props["target"])
+    )
+    .into();
+    props["step"] = json!({
+        "type": ["boolean", "string", "null"],
+        "description": format!("{}. Tiles reads the text true or false as it", said(&props["step"])),
+    });
     let names = |list: Vec<&str>| list.join(", ");
     let kinds = names(ClaimKind::ALL.iter().map(|k| k.name()).collect());
     let tones = names(Tone::ALL.iter().map(|t| t.name()).collect());
@@ -468,6 +539,8 @@ mod tests {
             "fields": { "x": "week", "y": "signups" },
             "highlight": ["W3"], "unit": "percent", "line_unit": "percent", "scale": "log",
             "note": "Checkout bug", "axis": "Signups", "total": "W3", "today": 3,
+            "target": { "value": 300, "label": "Goal" }, "step": true,
+            "quadrants": { "x": 1, "y": 300, "top_right": "Busy weeks" },
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
     }
@@ -672,6 +745,10 @@ mod tests {
                 .contains(&json!({ "type": "null" })),
             "today: the parser reads null as no today"
         );
+        // A null quadrants reads as none, so the schema lets it through.
+        assert_eq!(p["quadrants"]["type"], json!(["object", "null"]));
+        intent["quadrants"] = Value::Null;
+        assert_eq!(parse(&intent.to_string()).unwrap().quadrants, None);
         // What the parser refuses stays refused.
         assert_eq!(p["form"], intent_schema(&forms())["properties"]["form"]);
         assert_eq!(p["fields"], intent_schema(&forms())["properties"]["fields"]);

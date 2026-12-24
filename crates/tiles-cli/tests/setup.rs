@@ -26,9 +26,11 @@ fn script(path: &Path, body: &str) {
 }
 
 /// The stub `claude`'s `claude_has <command> <KEY=value>`, which records a
-/// `tiles` server as `claude mcp get tiles` (Claude Code 2.1.304) prints it.
+/// `tiles` server as `claude mcp get tiles` (Claude Code 2.1.304) prints it,
+/// and writes it to `.claude.json` as `claude mcp add` does.
 const CLAUDE_HAS: &str = "claude_has() {
   printf 'tiles:\\n  Scope: User config (available in all your projects)\\n  Type: stdio\\n  Command: %s\\n  Args: mcp\\n  Environment:\\n    %s\\n' \"$1\" \"$2\" > \"$(dirname \"$0\")/../claude-has-tiles\"
+  printf '{\"mcpServers\":{\"tiles\":{\"type\":\"stdio\",\"command\":\"%s\",\"args\":[\"mcp\"],\"env\":{\"%s\":\"%s\"}}}}\\n' \"$1\" \"${2%%=*}\" \"${2#*=}\" > \"${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json\"
 }";
 
 /// A machine with the four harnesses on `PATH` and nothing set up.
@@ -65,7 +67,7 @@ case \"$1 $2\" in
     [ \"$name\" = tiles ] || exit 1
     claude_has \"$2\" \"$env\"
     echo \"Added stdio MCP server tiles to user config\" ;;
-  \"mcp remove\") if [ -e '{root}/claude-remove-fails' ]; then echo 'cannot write the config' >&2; cat '{root}/claude-remove-fails' >&2; exit 1; fi; rm '{root}/claude-has-tiles' ;;
+  \"mcp remove\") if [ -e '{root}/claude-remove-fails' ]; then echo 'cannot write the config' >&2; cat '{root}/claude-remove-fails' >&2; exit 1; fi; rm '{root}/claude-has-tiles'; printf '{{\"mcpServers\":{{}}}}\\n' > \"${{CLAUDE_CONFIG_DIR:-$HOME}}/.claude.json\" ;;
 esac",
             root = root.display()
         ),
@@ -1146,6 +1148,90 @@ fn opencode_launcher_setup_leaves_unparseable_or_custom_config_alone() {
             !config_file.with_extension("json.bak").exists(),
             "{name}: should not create .bak"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// Every file under `dir`, at any depth.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(files_under(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// `tiles setup --verbose` lists each file a step changes, as `tiles setup
+/// --help` says: what a dry run lists on a machine with the four harnesses
+/// and nothing set up, here with a half-set Omni login, is the golden text
+/// `tests/words/setup-dry-run-verbose.txt`, with the scratch folder as
+/// `<scratch>`. With that login and, off macOS, with none, every file the run with
+/// `--yes` then adds under `HOME`, by Tiles or by a harness's own `mcp add`
+/// (Claude Code's `.claude.json` and Codex's `config.toml` among them), ends a
+/// line of that list.
+/// `TILES_BLESS=1 cargo test -p tiles-cli --test setup` rewrites the text.
+#[test]
+fn a_verbose_dry_run_lists_each_file_a_step_changes() {
+    const GOLDEN: &str = "tests/words/setup-dry-run-verbose.txt";
+    let half = [("TILES_OMNI_URL", OsStr::new("https://acme.omniapp.co"))];
+    let passes = [("verbose-files", &half[..]), ("verbose-files-no-omni", &[])];
+    // With no login, setup asks the Keychain on macOS, which may hold the
+    // user's own.
+    let passes = passes
+        .into_iter()
+        .filter(|(_, vars)| !vars.is_empty() || !cfg!(target_os = "macos"));
+    for (name, vars) in passes {
+        let root = machine(name);
+        let dry = tiles_with(&root, &["setup", "--dry-run", "--verbose"], None, vars);
+        assert!(dry.status.success(), "{}", text(&dry));
+        let listed = String::from_utf8_lossy(&dry.stdout).into_owned();
+        if !vars.is_empty() {
+            let scratch = root.display().to_string();
+            let said = format!(
+                "# What tiles setup --dry-run --verbose lists on a machine with nothing set up.\n\
+                 # Written by crates/tiles-cli/tests/setup.rs; scripts/check-words.py lints each line.\n\n{}",
+                listed
+                    .replace(TILES, "<tiles>")
+                    .replace(&scratch, "<scratch>")
+                    .replace(tiles_intent::TILES_VERSION, "<version>")
+            );
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(GOLDEN);
+            if std::env::var("TILES_BLESS").is_ok_and(|v| v == "1") {
+                std::fs::write(&path, &said).unwrap();
+            } else {
+                let golden = std::fs::read_to_string(&path).unwrap_or_default();
+                assert!(
+                    golden == said,
+                    "{GOLDEN} differs from what tiles setup lists; run TILES_BLESS=1 cargo test -p tiles-cli --test setup \
+                     for a change you meant:\n--- golden\n{golden}\n--- now\n{said}"
+                );
+            }
+        }
+
+        let before = files_under(&root.join("home"));
+        let out = tiles_with(&root, &["setup", "--yes"], None, vars);
+        assert!(out.status.success(), "{}", text(&out));
+        let written: Vec<PathBuf> = files_under(&root.join("home"))
+            .into_iter()
+            .filter(|f| !before.contains(f))
+            .collect();
+        assert!(written.len() >= 4, "{written:?}");
+        for file in written {
+            assert!(
+                listed.contains(&format!(" {}\n", file.display())),
+                "{name}: {} was written but not listed:\n{listed}",
+                file.display()
+            );
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

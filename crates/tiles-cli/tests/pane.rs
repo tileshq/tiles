@@ -510,6 +510,112 @@ fn a_click_on_the_focused_value_on_another_card_clears_the_focus() {
     assert!(clicks[1].ends_with("cards=5"), "{}", clicks[1]);
 }
 
+/// A dumbbell and a 100% bar, whose rows each follow a highlight, under the
+/// fixture's scorecards. Every first dot of the dumbbell stands at one value
+/// and the bar's rows part at opposite ends, so a row that moved would put
+/// another value under the pointer: a click on empty space clears a focus
+/// too, and would hide the fault.
+fn ordered_by_highlight() -> String {
+    let text = std::fs::read_to_string(fixture("dashboard.json")).unwrap();
+    let mut call: serde_json::Value = serde_json::from_str(&text).unwrap();
+    call["rows"] = serde_json::json!([[
+        {
+            "v": 1, "form": "dumbbell", "title": "Refunds got slower",
+            "claim": { "kind": "compare", "tone": "bad" },
+            "fields": { "x": "queue", "lo": "before", "hi": "after" }, "highlight": ["Refunds"],
+            "data": { "rows": [
+                { "queue": "Billing", "before": 20, "after": 2 },
+                { "queue": "Refunds", "before": 20, "after": 35 },
+                { "queue": "Access", "before": 20, "after": 36 },
+                { "queue": "Orders", "before": 20, "after": 8 },
+            ] },
+        },
+        {
+            "v": 1, "form": "stacked-100-bar", "title": "Chat takes over",
+            "claim": { "kind": "share", "tone": "good" },
+            "fields": { "x": "team", "y": "tickets", "series": "channel" },
+            "data": { "rows": [
+                { "team": "North", "channel": "Chat", "tickets": 9 },
+                { "team": "North", "channel": "Mail", "tickets": 1 },
+                { "team": "South", "channel": "Chat", "tickets": 1 },
+                { "team": "South", "channel": "Mail", "tickets": 9 },
+                { "team": "West", "channel": "Chat", "tickets": 4 },
+                { "team": "West", "channel": "Mail", "tickets": 6 },
+            ] },
+        },
+    ]]);
+    call.to_string()
+}
+
+// ADR-078: a focus moves no row, so a second click at the same pixel hits the
+// focused mark and clears it, on every mark of a card whose call orders its
+// rows by what it names.
+#[test]
+fn a_second_click_without_moving_clears_the_focus_on_a_dumbbell_and_a_100_bar() {
+    let json = ordered_by_highlight();
+    let board = Dashboard::of(&json);
+    let dir = std::env::temp_dir().join(format!("tiles-pane-ordered-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = dir.join("call.json");
+    std::fs::write(&call, &json).unwrap();
+    let mut pane = Pane::start("second-click", &call, &[]);
+    let mut at = pane.first_frame();
+    let mut clicks = 0;
+    for (form, role) in [("dumbbell", "x"), ("stacked-100-bar", "series")] {
+        let (intent, card) = board.card(form);
+        let name = &intent.fields[role];
+        let column = intent.column(role).unwrap();
+        for hit in tiles_engine::hit::hit_map(&card.scene, board.look.scale) {
+            let value = intent.table.rows[hit.row.unwrap()][column].label();
+            let (x, y) = on_pane(
+                card,
+                i32::midpoint(hit.left, hit.right),
+                i32::midpoint(hit.top, hit.bottom),
+            );
+            let click = [report(0, x, y, 'M'), report(0, x, y, 'm')].concat();
+            let focused = format!("{name} = {value}");
+            pane.send(&report(35, x, y, 'M'));
+            at = pane.wait_from(at, b"\x1b[?2026l");
+            for (n, shown) in [(1, true), (2, false)] {
+                pane.send(&click);
+                clicks += 1;
+                pane.wait_trace("kind=click bytes", clicks);
+                let end = pane.wait_from(at, b"\x1b[?2026l");
+                let says = pane.seen[at..end].to_vec();
+                at = end;
+                assert_eq!(
+                    has(&says, focused.as_bytes()),
+                    shown,
+                    "{form}, click {n} on {value}"
+                );
+                assert_eq!(
+                    has(&says, format!("{name} = ").as_bytes()),
+                    shown,
+                    "{form}, click {n} on {value} focused another"
+                );
+                // The mark is still under the pointer, so its tooltip is
+                // placed again.
+                assert_eq!(
+                    pane.trace().matches("kind=click card=overlay").count(),
+                    clicks,
+                    "{form}, click {n} on {value} left the mark"
+                );
+            }
+        }
+    }
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
+    assert_eq!(clicks, 2 * (4 * 2 + 3 * 2), "{trace}");
+    for click in updates(&trace, "click") {
+        assert!(
+            click.ends_with("cards=2"),
+            "its card and the heading: {click}"
+        );
+    }
+}
+
 #[test]
 fn sigint_gives_the_screen_back() {
     let mut pane = Pane::start("sigint", &fixture("dashboard.json"), &[]);

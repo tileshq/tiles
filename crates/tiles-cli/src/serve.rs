@@ -192,11 +192,11 @@ pub(crate) fn file_values() -> bool {
 pub(crate) const IN_CLI_ENV: &str = "in the Omni CLI environment (OMNI_BASE_URL and OMNI_API_TOKEN, together), for sessions tiles run starts and Codex with Tiles installed only";
 
 /// Why a session that may not use the Omni CLI's login has none.
-const NO_LOGIN: &str = "Omni is not configured: run tiles omni set-key, or, except under Codex, set TILES_OMNI_URL and TILES_OMNI_API_KEY; the Omni CLI's OMNI_BASE_URL and OMNI_API_TOKEN work only in sessions tiles run starts and in Codex set up by tiles install codex with both set (docs/omni.md)";
+const NO_LOGIN: &str = "Omni is not configured: run tiles omni set-key <your Omni URL>, or, except under Codex, set TILES_OMNI_URL and TILES_OMNI_API_KEY; the Omni CLI's OMNI_BASE_URL and OMNI_API_TOKEN work only in sessions tiles run starts and in Codex set up by tiles install codex with both set (docs/omni.md)";
 
 /// Why a session set up with Omni, by `tiles run` or the Codex install, whose
 /// server got no login has none.
-const LOGIN_ABSENT: &str = "Omni is not configured: this session was set up to use Omni but no login reached its server; run tiles omni set-key, or, under Codex, which passes on no login but OMNI_BASE_URL and OMNI_API_TOKEN, start it with both set and TILES_OMNI_URL and TILES_OMNI_API_KEY unset; then start the session again (docs/omni.md)";
+const LOGIN_ABSENT: &str = "Omni is not configured: this session was set up to use Omni but no login reached its server; run tiles omni set-key <your Omni URL>, or, under Codex, which passes on no login but OMNI_BASE_URL and OMNI_API_TOKEN, start it with both set and TILES_OMNI_URL and TILES_OMNI_API_KEY unset; then start the session again (docs/omni.md)";
 
 /// Why a session `tiles run` started without Omni refuses it.
 const WITHOUT_OMNI: &str = "tiles run started this session without Omni, so Omni stays off in it; set Omni up where tiles run sees it (docs/omni.md) and start the session again";
@@ -292,11 +292,11 @@ pub(crate) fn session_refusal(e: &ConfigError, absent: &str) -> String {
     match e {
         ConfigError::Missing(_) | ConfigError::KeychainWrite { .. } => absent.to_string(),
         ConfigError::NoKeyFor(_) => {
-            "the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key"
+            "the Keychain holds an Omni URL but no API key for its host; run tiles omni set-key <your Omni URL>"
                 .to_string()
         }
         ConfigError::NoUrlForKey => {
-            "the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key".to_string()
+            "the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key <your Omni URL>".to_string()
         }
         ConfigError::Keychain {
             code: Some(code), ..
@@ -304,13 +304,13 @@ pub(crate) fn session_refusal(e: &ConfigError, absent: &str) -> String {
             "the Keychain refused to read Tiles' Omni login (status {code}); unlock the login Keychain, or allow tiles in Keychain Access"
         ),
         ConfigError::Keychain { code: None, .. } => {
-            "an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key"
+            "an item of Tiles' Omni login in the Keychain is not text; run tiles omni set-key <your Omni URL>"
                 .to_string()
         }
         ConfigError::MixedSources(_)
         | ConfigError::BadUrl(_)
         | ConfigError::BadKey(_)
-        | ConfigError::BadModelId => e.to_string(),
+        | ConfigError::BadModelId(_) => e.to_string(),
     }
 }
 
@@ -903,7 +903,7 @@ mod tests {
             "{said}"
         );
         assert_eq!(
-            refusal(ConfigError::BadModelId),
+            refusal(ConfigError::BadModelId(tiles_omni::ENV_MODEL_ID)),
             "TILES_OMNI_MODEL_ID is not a model UUID"
         );
     }
@@ -930,7 +930,7 @@ mod tests {
                     "the Omni API key is empty; start the session again once this is fixed",
                 ),
                 (
-                    ConfigError::BadModelId,
+                    ConfigError::BadModelId(tiles_omni::ENV_MODEL_ID),
                     "TILES_OMNI_MODEL_ID is not a model UUID; start the session again once this is fixed",
                 ),
             ] {

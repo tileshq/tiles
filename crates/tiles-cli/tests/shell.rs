@@ -643,20 +643,57 @@ fn login_shells() -> Vec<&'static str> {
     out
 }
 
+/// The line a new tab prints once its startup files are read, before the
+/// line a test runs there.
+const STARTED: &str = "tiles test: startup files read";
+
 /// Runs `line` in a new login shell, as a new terminal tab starts `shell`:
-/// a fresh `PATH` and the startup files in `HOME`.
+/// a fresh `PATH` and the startup files in `HOME`. Its stdout holds only
+/// what `line` printed. What the startup files print before that must be
+/// what the same shell prints with a `HOME` that holds no Tiles files (an
+/// empty `.zshrc` only, so zsh starts no new-user setup): what the machine
+/// prints by itself, such as the sudo hint Ubuntu's `/etc/bash.bashrc`
+/// gives a user in the sudo group, passes, and a line of Tiles' own fails.
 fn new_tab(root: &Path, shell: &str, line: &str) -> Output {
-    Command::new(shell)
-        .args(["-l", "-i", "-c", line])
-        .env_clear()
-        .env("HOME", root.join("home"))
-        .env("SHELL", shell)
-        .env("PATH", "/usr/bin:/bin")
-        .env("TERM", "dumb")
-        .current_dir(root)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
+    let run = |home: &Path, line: &str| {
+        Command::new(shell)
+            .args([
+                "-l",
+                "-i",
+                "-c",
+                &format!("printf '%s\\n' '{STARTED}'; {line}"),
+            ])
+            .env_clear()
+            .env("HOME", home)
+            .env("SHELL", shell)
+            .env("PATH", "/usr/bin:/bin")
+            .env("TERM", "dumb")
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let mark = format!("{STARTED}\n");
+    let at = |out: &Output| {
+        out.stdout
+            .windows(mark.len())
+            .position(|w| w == mark.as_bytes())
+            .unwrap_or_else(|| panic!("{shell} never ran {line:?}: {}", text(out)))
+    };
+    let bare = root.join("bare-home");
+    std::fs::create_dir_all(&bare).unwrap();
+    std::fs::write(bare.join(".zshrc"), "").unwrap();
+    let host = run(&bare, ":");
+    let _ = std::fs::remove_dir_all(&bare);
+    let mut tab = run(&root.join("home"), line);
+    let (tab_at, host_at) = (at(&tab), at(&host));
+    assert_eq!(
+        String::from_utf8_lossy(&tab.stdout[..tab_at]),
+        String::from_utf8_lossy(&host.stdout[..host_at]),
+        "{shell}: the startup files printed this before {line:?}, beyond what the machine's own print"
+    );
+    tab.stdout.drain(..tab_at + mark.len());
+    tab
 }
 
 /// `tiles shell off` after setup put the folder of `installed` on `PATH`:

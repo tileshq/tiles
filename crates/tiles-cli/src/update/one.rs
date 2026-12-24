@@ -3,7 +3,10 @@
 //! Homebrew keeps the `tiles` it installed, so when Homebrew has Tiles,
 //! running or later on `PATH`, `tiles update` runs `brew upgrade
 //! tileshq/tap/tiles` in this terminal instead of writing a copy beside
-//! it. Otherwise it updates the `tiles` in its own folder in place. Then
+//! it: unless Homebrew's `tiles` already is the latest release, and then
+//! with Homebrew's own auto-update off once Tiles' tap alone is up to
+//! date ([`brew_upgrade`]). Otherwise it updates the `tiles` in its own
+//! folder in place. Then
 //! each other `tiles` on `PATH` at a place Tiles' own install writes,
 //! `$TILES_BIN_DIR/tiles` or `~/.local/bin/tiles`, that is the user's file
 //! and answers `--version` as a `tiles`, is renamed `tiles-<version>-old`
@@ -19,7 +22,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitStatus, Stdio};
 
 use tiles_term::sanitize;
 
@@ -417,9 +420,58 @@ pub(super) fn after(
     out
 }
 
-/// `tiles update` for a `tiles` Homebrew keeps, `brewed`: `brew upgrade
-/// tileshq/tap/tiles` in this terminal, then [`after`]. A named release
-/// is refused: Homebrew installs the latest one only.
+/// Whether Tiles' tap in the Homebrew of `brew` was brought up to date:
+/// `git pull --ff-only` in that one clone, `<repository>/Library/Taps/
+/// tileshq/homebrew-tap`, fetches its own remote and fast-forwards, and
+/// touches no other tap, no Homebrew file and no formula list. A clone
+/// with a commit of the user's own, no network or no `git` leaves the tap
+/// as it was and answers `false`.
+fn tap_updated(brew: &Path) -> bool {
+    let Some(repository) = Command::new(brew)
+        .arg("--repository")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|r| r.starts_with('/'))
+    else {
+        return false;
+    };
+    let tap = Path::new(&repository).join("Library/Taps/tileshq/homebrew-tap");
+    tap.join(".git").is_dir()
+        && Command::new("git")
+            .arg("-C")
+            .arg(&tap)
+            .args(["pull", "--quiet", "--ff-only", "--no-rebase"])
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+}
+
+/// `brew upgrade tileshq/tap/tiles` in this terminal, with Homebrew's own
+/// auto-update, which fetches every tap and Homebrew itself, off
+/// (`HOMEBREW_NO_AUTO_UPDATE=1`) once [`tap_updated`] brought Tiles' tap
+/// up to date; else as brew always runs it, auto-update included.
+fn brew_upgrade(brew: &Path) -> std::io::Result<ExitStatus> {
+    let mut upgrade = Command::new(brew);
+    upgrade.args(["upgrade", "tileshq/tap/tiles"]);
+    if tap_updated(brew) {
+        upgrade.env("HOMEBREW_NO_AUTO_UPDATE", "1");
+    }
+    upgrade.status()
+}
+
+/// `tiles update` for a `tiles` Homebrew keeps, `brewed`: when it already
+/// is `latest()`, the latest release, no `brew` runs and [`after`] alone
+/// settles the copies, one line saying there is nothing to do when it
+/// changed nothing; else [`brew_upgrade`] in this terminal, then
+/// [`after`]. A named release is refused: Homebrew installs the latest one
+/// only.
 ///
 /// # Errors
 ///
@@ -429,12 +481,33 @@ pub(super) fn by_brew(
     brewed: &Path,
     running: &Path,
     env: &dyn Fn(&str) -> Option<String>,
+    latest: &dyn Fn() -> Option<Version>,
 ) -> Result<Vec<String>, String> {
     if let Some(tag) = args.tag {
         return Err(format!(
             "Homebrew keeps this machine's tiles, {}, and installs only the latest release, so tiles update cannot install v{tag}; set TILES_BIN_DIR to a folder of your own to install it there",
             shown(brewed)
         ));
+    }
+    let ask = |patience| {
+        crate::opencode::ask_with(brewed, &["--version"], patience)
+            .as_deref()
+            .and_then(copies::named)
+    };
+    if let Some(v) = latest()
+        && ask(copies::PATIENCE).as_deref().and_then(Version::parse) == Some(v)
+    {
+        let rest = after(brewed, running, env);
+        let first = format!(
+            "tiles at {} is already {v}, the latest release",
+            shown(brewed)
+        );
+        if rest.is_empty() {
+            return Ok(vec![format!("{first}; nothing to do")]);
+        }
+        let mut out = vec![format!("{first}; no brew upgrade needed")];
+        out.extend(rest);
+        return Ok(out);
     }
     let brew = brew_for(brewed).ok_or_else(|| {
         format!(
@@ -446,10 +519,7 @@ pub(super) fn by_brew(
         "Homebrew keeps this machine's tiles, {}; running {BREW_UPGRADE}",
         shown(brewed)
     );
-    let status = Command::new(&brew)
-        .args(["upgrade", "tileshq/tap/tiles"])
-        .status()
-        .map_err(|e| format!("cannot run {}: {e}", shown(&brew)))?;
+    let status = brew_upgrade(&brew).map_err(|e| format!("cannot run {}: {e}", shown(&brew)))?;
     if !status.success() {
         return Err(format!(
             "{BREW_UPGRADE} failed ({}); nothing else was changed. Fix what brew printed above and run tiles update again, or set TILES_BIN_DIR to update a copy of your own",
@@ -458,13 +528,10 @@ pub(super) fn by_brew(
                 .map_or_else(|| "it was stopped".into(), |c| format!("exit {c}"))
         ));
     }
-    let version = crate::opencode::ask_with(brewed, &["--version"], copies::PATIENCE)
-        .as_deref()
-        .and_then(copies::named)
-        .map_or_else(
-            || "a version it does not say".into(),
-            |v| format!("version {v}"),
-        );
+    let version = ask(super::NEW_PATIENCE).map_or_else(
+        || "a version it does not say".into(),
+        |v| format!("version {v}"),
+    );
     let mut out = vec![format!("tiles at {} is {version}", shown(brewed))];
     out.extend(after(brewed, running, env));
     Ok(out)

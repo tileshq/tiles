@@ -48,6 +48,7 @@ Chart forms, one per file:
 - [donut](./donut.md): "EC2 is two thirds of the December AWS bill".
 - [timeline](./timeline.md): "Pane tests take 9m 40s, more than half of a 16-minute CI run".
 - [table](./table.md): "test_pane_resize fails most, and it is getting worse".
+- [band-line](./band-line.md): "p95 latency broke the 300 ms SLO for an hour after the 12:30 deploy".
 
 Across forms:
 

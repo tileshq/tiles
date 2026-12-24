@@ -144,7 +144,7 @@ impl fmt::Display for OmniError {
             } => {
                 let hint = match status {
                     401 => {
-                        "; Omni refused the API key, check TILES_OMNI_API_KEY, OMNI_API_TOKEN or run tiles omni set-key again"
+                        "; Omni refused the API key, check TILES_OMNI_API_KEY, OMNI_API_TOKEN or run tiles omni set-key <your Omni URL> again"
                     }
                     403 => "; the key lacks permission for this model or topic",
                     404 => "; the model or topic does not exist or the key cannot see it",

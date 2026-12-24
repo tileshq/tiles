@@ -280,6 +280,49 @@ fn developer_data_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// The target rule and the step line (ADR-165): a step drawing under an
+/// area with its peak named, a target over columns two of which miss it,
+/// and a target crossed by the named one of three lines, in every theme.
+#[test]
+fn target_and_step_fixtures_match_their_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    for name in ["step-line", "column-target", "multi-line-target"] {
+        let intent =
+            tiles_intent::parse(&intent_json(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for &theme in Theme::all() {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            let scene = engine
+                .scene(&intent, &opts)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let png = engine.png(&scene, 1.0).expect("the card should draw");
+            assert_golden(&format!("{name}-{}", theme.name()), &png);
+        }
+    }
+}
+
+/// A scatter sized by a third measure and cut into named quarters, the
+/// bubble-quadrant card of ADR-177.
+#[test]
+fn scatter_bubble_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("scatter-bubble"))
+        .expect("scatter-bubble fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("scatter-bubble should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("scatter-bubble-{}", theme.name()), &png);
+    }
+}
+
 /// A dashboard's heading in every theme: its note beside its title, under
 /// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
@@ -677,6 +720,11 @@ const WORST_REFUSED: &[(&str, &str)] = &[
         "donut-six-parts",
         "data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the \
          rest as Other",
+    ),
+    (
+        "band-line-one-row",
+        "data.rows: band-line needs at least two periods in x; add rows for a second period, \
+         or use range-bands for one period",
     ),
     (
         "bump-one-row",

@@ -111,8 +111,18 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     let log = c.intent.scale == Some(Scale::Log);
     let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
     let nf = if log { nf.in_figures() } else { nf };
-    let min = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // A target's rule stays on the plot (ADR-165).
+    let target = c.intent.target.as_ref().map(|t| t.value);
+    let min = values
+        .iter()
+        .copied()
+        .chain(target)
+        .fold(f64::INFINITY, f64::min);
+    let max = values
+        .iter()
+        .copied()
+        .chain(target)
+        .fold(f64::NEG_INFINITY, f64::max);
     #[cfg(feature = "compose")]
     let (min, max) = c
         .reach
@@ -146,7 +156,9 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     } else {
         0.0
     };
-    let right = c.left + c.width - PAD - name_room;
+    let target_text = c.target_text(&nf);
+    let right = c.left + c.width - PAD - name_room.max(c.target_room(&nf));
+    let step = c.intent.step;
 
     let (colors, series_hl) = if scol.is_some() {
         series_colors(c, &series, false)
@@ -174,23 +186,38 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     }
     let xpos = points(xs.len(), left, right, 0.5);
     let base = y.map(lo.max(0.0).min(hi));
-    // The periods each line is drawn through, thinned to the plot's pixels.
+    // The periods each line is drawn through, thinned to the plot's pixels
+    // round the ones the call named, so a focus thins no other way.
     let drawn: Vec<Vec<usize>> = (0..series.len())
-        .map(|si| thinned(&grid[si], &xpos, |xi| c.is_highlight(&xs[xi])))
+        .map(|si| thinned(&grid[si], &xpos, |xi| c.leads(&xs[xi])))
         .collect();
-    // Paint highlighted series last, so they sit on top.
+    // Paint the series the call named last, so they sit on top; a focused
+    // one is lifted there without its targets changing places.
     let mut order: Vec<usize> = (0..series.len()).collect();
-    order.sort_by_key(|&i| series_hl[i]);
+    order.sort_by_key(|&i| scol.is_some() && c.leads(&series[i]));
     let many = xs.len() > 40;
     // A spotlight on one of several lines draws it firm and the rest thin,
     // pointless, as the gallery's highlighted line does.
     let spotlight = scol.is_some() && series_hl.iter().any(|h| *h);
+    let held = |kept: &[usize]| {
+        kept.last()
+            .is_some_and(|&xi| xi + 1 == xs.len())
+            .then_some(right)
+    };
     for &si in &order {
         let pts: Vec<(f32, f32)> = drawn[si]
             .iter()
             .filter_map(|&xi| grid[si][xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
             .collect();
+        // A step line holds each value until the next, and the last
+        // period's to the plot's end (ADR-165).
+        let pts = if step {
+            stairs(&pts, held(&drawn[si]))
+        } else {
+            pts
+        };
         let (e, col) = colors[si];
+        let lift = c.lifts(series_hl[si]);
         if area {
             let shape = Shape::Area {
                 points: pts.clone(),
@@ -204,6 +231,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                     col.with_opacity(c.t.marks.area_opacity),
                 )
                 .highlighted(series_hl[si])
+                .lifted(lift)
                 .grow(Grow::Wipe),
             );
         }
@@ -223,6 +251,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             let shape = Shape::Line { points: pts, width };
             let mut item = Item::new(Part::Mark, shape, e, col.with_opacity(alpha))
                 .highlighted(series_hl[si])
+                .lifted(lift)
                 .grow(Grow::Wipe);
             // The line draws its series: its first row, without hover text,
             // since each point carries the hover.
@@ -238,8 +267,19 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             };
             let point_hl = c.is_highlight(&xs[xi]) || series_hl[si];
             let named_point = c.is_highlight(&xs[xi]);
+            // A point the call named keeps its larger target while another
+            // value is focused, and a focused one gains no target.
+            let lead_point = c.leads(&xs[xi]);
             let tip = c.tip(rows, &nf);
-            if (many || spotlight) && !named_point {
+            let kept = (lead_point && !named_point).then(|| {
+                let shape = Shape::Circle {
+                    cx: xpos[xi],
+                    cy: ymap(*v),
+                    r: c.t.marks.point_radius_highlight,
+                };
+                Item::new(Part::Hit, shape, e, col).datum(rows[0], tip.clone())
+            });
+            if (many || spotlight || step) && !named_point {
                 let shape = Shape::Circle {
                     cx: xpos[xi],
                     cy: ymap(*v),
@@ -250,6 +290,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                         .datum(rows[0], tip)
                         .highlighted(point_hl),
                 );
+                c.items.extend(kept);
                 continue;
             }
             // Every period gets its point; a named one gets a larger point
@@ -258,24 +299,28 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             if named_point {
                 dots.push((c.t.marks.point_radius_highlight, c.named()));
             }
-            for (r, (pe, pc)) in dots {
+            for (k, (r, (pe, pc))) in dots.into_iter().enumerate() {
                 let shape = Shape::Circle {
                     cx: xpos[xi],
                     cy: ymap(*v),
                     r,
                 };
-                c.items.push(
-                    Item::new(
-                        Part::Mark,
-                        shape,
-                        pe,
-                        pc.with_opacity(c.t.marks.point_opacity),
-                    )
-                    .datum(rows[0], tip.clone())
-                    .highlighted(point_hl)
-                    .grow(Grow::Wipe),
-                );
+                let mut item = Item::new(
+                    Part::Mark,
+                    shape,
+                    pe,
+                    pc.with_opacity(c.t.marks.point_opacity),
+                )
+                .datum(rows[0], tip.clone())
+                .highlighted(point_hl)
+                .lifted(c.lifts(point_hl))
+                .grow(Grow::Wipe);
+                if k > 0 && !lead_point {
+                    item.tip = None;
+                }
+                c.items.push(item);
             }
+            c.items.extend(kept);
             if named_point && labelled {
                 let r = c.t.marks.point_radius_highlight;
                 let (pe, pc) = c.named();
@@ -302,9 +347,24 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             ends.push((si, ymap(*v)));
         }
     }
-    if direct {
+    // The target's text sits at its rule among the lines' names, pushed
+    // apart with them (ADR-165).
+    let rule = target.map(ymap);
+    if let Some(ty) = rule {
+        ends.push((usize::MAX, ty));
+    }
+    if direct || rule.is_some() {
+        if !direct {
+            ends.retain(|e| e.0 == usize::MAX);
+        }
         spread(&mut ends, ls.size + 2.0, (top, top + h));
         for &(si, yy) in &ends {
+            if si == usize::MAX {
+                if let (Some(text), Some(ty)) = (target_text.clone(), rule) {
+                    c.target_rule(text, ty, (left, right), yy + (MIDDLE * ls.size).round());
+                }
+                continue;
+            }
             let named = series_hl[si];
             let (style, color) = if named {
                 (ls.with_weight(600), colors[si])
@@ -327,13 +387,15 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         }
     }
     if let Some(note) = c.intent.note.clone() {
-        // Beside the named period's point, else the named series' last point.
-        let at_point = xs.iter().position(|x| c.is_highlight(x)).and_then(|xi| {
+        // Beside the point of the period the call named, else the last point
+        // of the series it named.
+        let at_point = xs.iter().position(|x| c.leads(x)).and_then(|xi| {
             (0..series.len())
                 .rev()
                 .find_map(|si| grid[si][xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
         });
-        let at_series = series_hl.iter().position(|h| *h).and_then(|si| {
+        let named = |s: &String| scol.is_some() && c.leads(s);
+        let at_series = series.iter().position(named).and_then(|si| {
             grid[si]
                 .iter()
                 .enumerate()
@@ -351,9 +413,11 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                 .iter()
                 .zip(&drawn)
                 .map(|(cells, kept)| {
-                    kept.iter()
+                    let pts: Vec<(f32, f32)> = kept
+                        .iter()
                         .filter_map(|&xi| cells[xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
-                        .collect()
+                        .collect();
+                    if step { stairs(&pts, held(kept)) } else { pts }
                 })
                 .collect();
             let mut marks: Vec<Rect> = c
@@ -402,4 +466,22 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         below += c.log_title((left, right), bottom + below, true);
     }
     bottom + below + PAD - c.top
+}
+
+/// A line's points as steps: each value held level until the next
+/// period's, where the line rises or falls straight, and the last held to
+/// `end` when the series reaches the last period (ADR-165).
+fn stairs(pts: &[(f32, f32)], end: Option<f32>) -> Vec<(f32, f32)> {
+    let mut out = Vec::with_capacity(pts.len() * 2);
+    for pair in pts.windows(2) {
+        out.push(pair[0]);
+        out.push((pair[1].0, pair[0].1));
+    }
+    if let Some(&(x, y)) = pts.last() {
+        out.push((x, y));
+        if let Some(end) = end.filter(|end| *end > x) {
+            out.push((end, y));
+        }
+    }
+    out
 }

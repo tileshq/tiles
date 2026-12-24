@@ -112,7 +112,10 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
         );
     }
     let mut order: Vec<usize> = (0..series.len()).collect();
-    order.sort_by_key(|&i| hl[i]);
+    // Stacked as the call named them, so a focus changes no target.
+    let leads: Vec<bool> = series.iter().map(|s| c.leads(s)).collect();
+    let lead_any = leads.iter().any(|l| *l);
+    order.sort_by_key(|&i| leads[i]);
     let x_name = c.column_name("x");
     let s_name = c.column_name("series");
     let y_name = c.column_name("y");
@@ -120,11 +123,15 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
         let (e, col) = colors[si];
         // A spotlight draws the named line firm and the rest thin with
         // small points, as a named multi-line does (playbook M4, M8).
-        let (width, point) = match (spotlight, hl[si]) {
+        let look = |any: bool, named: bool| match (any, named) {
             (true, true) => (c.t.marks.line_width_named, c.t.marks.point_radius_highlight),
             (true, false) => (c.t.marks.line_width_rest, c.t.marks.point_radius),
             _ => (c.t.marks.line_width, c.t.marks.point_radius_highlight),
         };
+        let (width, point) = look(spotlight, hl[si]);
+        // A focus changes the points drawn and not their targets.
+        let (_, target) = look(lead_any, leads[si]);
+        let lift = c.lifts(hl[si]);
         // A gap in a series breaks its line rather than bridging it.
         let mut runs: Vec<Vec<(f32, f32)>> = Vec::new();
         let mut run = Vec::new();
@@ -144,6 +151,7 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
         for run in runs.into_iter().filter(|r| r.len() > 1) {
             let mut item = Item::new(Part::Mark, Shape::Line { points: run, width }, e, col)
                 .highlighted(hl[si])
+                .lifted(lift)
                 .grow(Grow::Wipe);
             item.datum = first_row;
             c.items.push(item);
@@ -176,6 +184,8 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
                 Item::new(Part::Mark, shape, e, col)
                     .datum(rows[0], tip)
                     .highlighted(hl[si])
+                    .reaching(target)
+                    .lifted(lift)
                     .grow(Grow::Wipe),
             );
         }

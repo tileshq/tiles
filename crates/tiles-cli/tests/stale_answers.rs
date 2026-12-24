@@ -187,13 +187,27 @@ fn session(name: &str, script: &str, term: Term, writes: &[(When, Duration, &[u8
     let mut reader = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
     let read = {
         let screen = Arc::clone(&screen);
+        let mut answers = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
         std::thread::spawn(move || {
+            // Answers where its cursor is, when the wrapper asks just
+            // before the harness starts, as a terminal does: then device
+            // attributes.
+            let (mut shown, mut reported) = (vt100::Parser::new(38, 111, 0), 0);
             let mut buf = vec![0u8; 65536];
             while let Ok(n) = reader.read(&mut buf) {
                 if n == 0 {
                     break;
                 }
-                screen.lock().unwrap().extend_from_slice(&buf[..n]);
+                let mut screen = screen.lock().unwrap();
+                screen.extend_from_slice(&buf[..n]);
+                shown.process(&buf[..n]);
+                let asked = screen.windows(4).filter(|w| *w == b"\x1b[6n").count();
+                while reported < asked {
+                    reported += 1;
+                    let (y, x) = shown.screen().cursor_position();
+                    let answer = format!("\x1b[{};{}R\x1b[?62;c", y + 1, x + 1);
+                    let _ = answers.write_all(answer.as_bytes());
+                }
             }
         })
     };

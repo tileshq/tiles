@@ -24,16 +24,26 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let pts = c.categories("y");
     let values: Vec<f64> = pts.iter().map(|p| p.value).collect();
     let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
+    // A target's rule stays on the plot (ADR-165).
+    let target = c.intent.target.as_ref().map(|t| t.value);
     let (lo, hi) = nice(
-        values.iter().copied().fold(0.0, f64::min),
-        values.iter().copied().fold(0.0, f64::max),
+        values.iter().copied().chain(target).fold(0.0, f64::min),
+        values.iter().copied().chain(target).fold(0.0, f64::max),
         10.0,
     );
     #[cfg(feature = "compose")]
     let (lo, hi) = c.reach.map_or((lo, hi), |(low, high)| {
         nice(
-            values.iter().copied().fold(low.min(0.0), f64::min),
-            values.iter().copied().fold(high.max(0.0), f64::max),
+            values
+                .iter()
+                .copied()
+                .chain(target)
+                .fold(low.min(0.0), f64::min),
+            values
+                .iter()
+                .copied()
+                .chain(target)
+                .fold(high.max(0.0), f64::max),
             10.0,
         )
     });
@@ -44,6 +54,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         .iter()
         .map(|p| !axis || c.is_highlight(&p.label))
         .collect();
+    let room: Vec<bool> = pts.iter().map(|p| !axis || c.leads(&p.label)).collect();
     // Beside charts that show something else, its own axis as well.
     #[cfg(feature = "compose")]
     let axis = axis || c.own;
@@ -52,10 +63,11 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     } else {
         c.left + PAD
     };
+    let target_text = c.target_text(&nf);
     let band = Band::new(
         pts.len(),
         left,
-        c.left + c.width - PAD,
+        c.left + c.width - PAD - c.target_room(&nf),
         c.t.marks.band_padding_inner,
         c.t.marks.band_padding_outer,
     );
@@ -69,11 +81,13 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         r1: 0.0,
     };
     // Room above the plot for the tallest labelled bar's value, and for the
-    // top tick label when there is an axis.
+    // top tick label when there is an axis. Only the call's named values take
+    // room, so a focus moves no column; a focused one's value stands in the
+    // gap under the header.
     let mut label_top = values
         .iter()
-        .zip(&labelled)
-        .filter(|(_, l)| **l)
+        .zip(&room)
+        .filter(|(_, r)| **r)
         .map(|(v, _)| probe.map(v.max(0.0)) - off - vs.size * 0.5)
         .fold(0.0, f32::min);
     if axis {
@@ -106,7 +120,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
             (Rect::from_ltrb(x0, zero, x0 + w, yv), Corners::Bottom)
         };
         tops.push(rect);
-        let first = hl && named.is_none();
+        let first = c.leads(&p.label) && named.is_none();
         if first {
             named = Some((rect, rect));
         }
@@ -144,6 +158,16 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         }
     }
     let bottom = y.map(lo);
+    if let (Some(text), Some(t)) = (target_text, target) {
+        let ty = y.map(t);
+        let ls = c.label_style();
+        c.target_rule(
+            text,
+            ty,
+            (band.start, right),
+            ty + (MIDDLE * ls.size).round(),
+        );
+    }
     c.plot = Rect::from_ltrb(band.start, top, right, bottom);
     if let (Some(note), Some(bar)) = (c.intent.note.clone(), named) {
         column_note(c, &note, bar, &tops, c.plot);
