@@ -3692,7 +3692,8 @@ class SteeringFiles(unittest.TestCase):
             ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", "Lefthook.YML",
             "lefthook.yaml", ".lefthook.yaml", "lefthook.toml", ".lefthook.toml", "lefthook.json", ".lefthook.json",
             "lefthook.jsonc", ".lefthook.jsonc", "lefthook-local.yml", "lefthook-local.yaml", ".lefthook-local.yml",
-            "x/lefthook-local.toml", ".config/lefthook.json", ".gemini/settings.json", "x/.Gemini/commands/a.toml",
+            "x/lefthook-local.toml", ".config/lefthook.json", ".lefthook/pre-commit/lint.sh", "x/.Lefthook-Local/commit-msg/a.sh",
+            ".gemini/settings.json", "x/.Gemini/commands/a.toml",
             "AGENTS.override.md", "x/agents.OVERRIDE.md", "CLAUDE.local.md", "x/Claude.Local.md",
             "opencode.json", "x/OpenCode.json", "opencode.jsonc", "x/opencode.JSONC", ".cursorrules", "x/.CursorRules",
             ".github/copilot-instructions.md", "x/.GitHub/Copilot-Instructions.md",
@@ -3706,7 +3707,7 @@ class SteeringFiles(unittest.TestCase):
         for path in (
             "adapters/claude/hooks/hooks.json", "adapters/claude/card.spec.ts", "docs/claude.md.bak", "myclaude.md",
             "claude.mdx", "agents.markdown", ".claudex/x", "x.claude/y", ".github/hooksx/a", ".github/workflowsx/a",
-            "docs/hooks/a.md", "husky/pre-commit", "pre-commit-config.yaml", "lefthook.yml.example", "mcp.json",
+            "docs/hooks/a.md", "husky/pre-commit", "pre-commit-config.yaml", "crates/lefthookish/data.yml", "docs/lefthook-notes/ci/config.json", "mcp.json",
             "agents.override.md.bak", "opencode.json.example", "cursorrules", "copilot-instructions.md", ".github/ISSUE_TEMPLATE/bug.md",
         ):
             with self.subTest(path):

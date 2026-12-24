@@ -26,15 +26,15 @@ the pull request's.
 
 from __future__ import annotations
 
-import fnmatch
 import json
 import os
+import re
 import sys
 
 MAINTAINERS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
 # Files that steer a coding agent, run as a hook or control CI, matched
-# case-blind; a leading **/ also matches at the top, and a trailing /** matches any depth.
+# case-blind; **/ is any folders or none, /** the folder or anything in it, and * stays in one name.
 STEERING = (
     "**/claude.md",
     "**/claude.local.md",
@@ -58,29 +58,24 @@ STEERING = (
     "**/.husky/**",
     "**/.githooks/**",
     "**/.pre-commit-config.yaml",
-    "**/lefthook*.yml",
-    "**/lefthook*.yaml",
-    "**/lefthook*.toml",
-    "**/lefthook*.json",
-    "**/lefthook*.jsonc",
-    "**/.lefthook*.yml",
-    "**/.lefthook*.yaml",
-    "**/.lefthook*.toml",
-    "**/.lefthook*.json",
-    "**/.lefthook*.jsonc",
+    "**/lefthook.*",
+    "**/lefthook-local.*",
+    "**/.lefthook.*",
+    "**/.lefthook-local.*",
+    "**/.lefthook/**",
+    "**/.lefthook-local/**",
 )
 
 
 def matches(folded: str, pattern: str) -> bool:
-    # fnmatch's * also matches "/", so */x.md is x.md in any folder. A folder
-    # pattern also matches the folder's own name: a link put in its place.
-    glob = pattern.replace("**", "*")
-    return fnmatch.fnmatchcase(folded, glob) or (pattern.endswith("/**") and fnmatch.fnmatchcase(folded, glob[:-2]))
+    # A folder pattern also matches the folder's own name: a link put in its place.
+    regex = re.escape(pattern).replace(r"\*\*/", "(?:.*/)?").replace(r"/\*\*", "(?:/.*)?").replace(r"\*", "[^/]*")
+    return re.fullmatch(regex, folded, re.DOTALL) is not None
 
 
 def is_steering(path: str) -> bool:
     folded = path.casefold()
-    return any(matches(folded, pattern) or (pattern.startswith("**/") and matches(folded, pattern[3:])) for pattern in STEERING)
+    return any(matches(folded, pattern) for pattern in STEERING)
 
 
 def paths_of(entry: dict) -> list[str]:
