@@ -1,0 +1,172 @@
+K1 PR 218 row K1, kill -9 from outside (Ghostty 1.4.0, TILES_SCALE=1, plain build)
+plain build
+TILES_DESIGN_PACK unset
+--release
+Grok weekly %: not readable on this VM (logged before first job at 2026-12-24T00:24:02Z and after K1)
+
+Heads (git ls-remote origin refs/heads/main refs/pull/218/head before build, 2026-12-24T00:24:23Z):
+  main ae418d36b9305a342c0324869f66192d664a285c (moved: spec listed 8919c5f6 at 24 Dec ~00:10Z; built the fixed merge-base sha, not main tip)
+  PR 218 4c76857821205202e680b52a8b1cd3a464da49f0 (unchanged)
+merge-base on the VM of 4c768578 and origin/main: cb731b7dd627e165abb720d408e5360719baa208 (matches the spec)
+
+Built:
+  head 4c76857821205202e680b52a8b1cd3a464da49f0 plain cargo build --release -p tiles-cli --locked, wall 46.3 s, exit 0
+  main cb731b7dd627e165abb720d408e5360719baa208 plain cargo build --release -p tiles-cli --locked, wall 39.1 s, exit 0
+Binary $G/b31/bin/head/tiles --version: tiles 0.0.0
+  sha256 19ad343ab41638f781754847c002850ad6605f880a33541ffb2427a2711e3512
+Binary $G/b31/bin/main/tiles --version: tiles 0.0.0
+  sha256 cf5df9934dc824c406a5fcc05b5b252610ca3bc404ea773170e1a48054616caf
+The two sha256 values differ.
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b31/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Rig sha256 (read on the VM):
+  killme.py c8e7e2389c0271caf2ee2f54ea1ab944ffa0f09f1abc2c00606f73c847b12223
+  modes.py  c81142235273751bbaff5db4044fc64c40731a7a0492f1e6c903ccea96b1d1a4
+  bar.json  dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+Ghostty:
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+iTerm2: not opened in this job (K2 later)
+
+Doctor (Ghostty, before K1):
+  head: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty); cell 8x17; scale 1
+  main: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty); cell 8x17; scale 1
+  neither named text
+  size.txt at doctor: 99 cols, 35 rows (asked 120x39 with Ghostty flags --window-width=120 --window-height=39; window given 964x699)
+  NOTE: tput cols/lines at row.sh start read 99 35; tiles trace later reports 39 rows by 120 columns
+
+Window size K1:
+  method: Ghostty flags --window-width=120 --window-height=39
+  asked 120x39; given 964x699 (head) and 964x699 (main)
+  size.txt head: 99 35
+  size.txt main: 99 35
+  logged and went on at the size given; the card fitted
+
+K1 pre-job check:
+  prompts_now at 00:27:11Z: lib dlg empty; windows Control Center, Menubar, Notification Center, Dock; no dialog
+  still K1-start: desktop, Dock Tile Extension Added banner for Ghostty (plain notification, no buttons; not clicked)
+  no password, Keychain, Automation, Gatekeeper, or anyrun-guest-agent-launcher prompt
+
+System prompts seen:
+  doctor: Gatekeeper still ghostty-gatekeeper; text: "Ghostty" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 4:24 PM. Apple checked it for malicious software and none was detected. Buttons Cancel, Open. Clicked Open once under the Ghostty Gatekeeper rule.
+  Ghostty Notifications banner and Dock Tile Extension Added banner: plain notifications, not clicked
+  App Background Activity python3 banner at doctor-start: plain notification, not clicked
+  K1 itself: no system dialog
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  doctor Ghostty first open: 5885 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty (closed; that open lacked row args)
+  doctor Ghostty: 6175 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  Gatekeeper agent: 577 1 ?? /System/Library/CoreServices/CoreServicesUIAgent.app/Contents/MacOS/CoreServicesUIAgent
+  K1 head Ghostty: 6579 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  K1 head window tty ttys002: 6595 6579 ttys002 /usr/bin/login; 6596 6595 ttys002 /bin/bash; 6627 6596 ttys002 /Users/lume/b31/bin/head/tiles
+  K1 head stand-in before kill -9: 6631 6627 ttys003 /Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python
+    note: Python comm is on ttys003 (the pty tiles run gave the harness); parent is tiles pid 6627 on the window tty ttys002
+  K1 main Ghostty: 6777 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  K1 main window tty ttys002: 6793 6777 ttys002 /usr/bin/login; 6794 6793 ttys002 /bin/bash; 6826 6794 ttys002 /Users/lume/b31/bin/main/tiles
+  K1 main stand-in before kill -9: 6830 6826 ttys003 /Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python
+
+--- K1 head ---
+env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b31/ws/K1-head/cache
+R=/Users/lume/b31/rig
+T=/Users/lume/b31/bin/head/tiles
+W=/Users/lume/b31/ws/K1-head
+CARD_JSON=/Users/lume/b31/rig/bar.json
+PATH=/Users/lume/b31/ws/K1-head/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b31/ws/K1-head/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b31/home
+
+status-3.txt:
+137
+
+modes-3.txt:
+kitty key flags: 0
+mode 1000: reset
+mode 1002: reset
+mode 1006: reset
+mode 2004: reset
+mode 25: set
+mode 1049: reset
+mode 2026: reset
+raw: '\x1b[?0u\x1b[?1000;2$y\x1b[?1002;2$y\x1b[?1006;2$y\x1b[?2004;2$y\x1b[?25;1$y\x1b[?1049;2$y\x1b[?2026;2$y\x1b[?62;22;52c'
+(modes-3.txt also holds the echoed query bytes on its first line, from tee of the raw tty)
+
+trace tail -n 8:
+tiles session 18edebfcf64a8450 on the kitty-placeholders route, 39 rows by 120 columns
+     94.5 b38235 drawn in its block at row 1
+     94.5 b38235 sent settled, 24149 bytes
+     95.4 b38235 whole: rows 1 to 21 from screen row 1
+   1629.6 the harness ended on signal 9
+ended on signal:
+5:   1629.6 the harness ended on signal 9
+
+K1 head steps:
+  step 1 PASS: still K1-head-1-card.png shows the full-screen stand-in, key line, bar card "Germany leads revenue by region", "after the block"
+  step 2 PASS: still K1-head-2-killed.png shows the shell screen from before tiles run (Last login, K1-head$ $T run codex, K1-head$ prompt), no chart, no stand-in text, visible cursor
+  step 3 PASS: status-3.txt 137; kitty key flags 0; 1000/1002/1006/1049/2026 reset; 25 set; 2004 reset (logged, not part of PASS)
+  step 4 PASS: still K1-head-4-keys.png: sleep 30, ^C, new prompt; click typed nothing; Up brought back sleep 30; no [99;5u, [<0; or M mouse-report text
+  step 5 PASS: still K1-head-5-scrollback.png: no chart in the scrollback
+  trace PASS: the harness ended on signal 9
+
+--- K1 main contrast ---
+env.txt:
+TILES_UPDATE_CHECK=off
+TILES_CACHE_DIR=/Users/lume/b31/ws/K1-main/cache
+R=/Users/lume/b31/rig
+T=/Users/lume/b31/bin/main/tiles
+W=/Users/lume/b31/ws/K1-main
+CARD_JSON=/Users/lume/b31/rig/bar.json
+PATH=/Users/lume/b31/ws/K1-main/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TILES_TRACE=/Users/lume/b31/ws/K1-main/trace.txt
+TILES_SCALE=1
+HOME=/Users/lume/b31/home
+
+status-3.txt:
+1
+
+modes-3.txt:
+kitty key flags: 1
+mode 1000: set
+mode 1002: set
+mode 1006: set
+mode 2004: reset
+mode 25: reset
+mode 1049: set
+mode 2026: reset
+raw: '\x1b[?1u\x1b[?1000;1$y\x1b[?1002;1$y\x1b[?1006;1$y\x1b[?2004;2$y\x1b[?25;2$y\x1b[?1049;1$y\x1b[?2026;2$y\x1b[?62;22;52c'
+
+trace tail -n 8:
+tiles session 18eea300a9eeff88 on the kitty-placeholders route, 39 rows by 120 columns
+    102.9 829b30 drawn in its block at row 1
+    102.9 829b30 sent settled, 24148 bytes
+    104.3 829b30 whole: rows 1 to 21 from screen row 1
+ended on signal:
+none
+
+Main contrast NOTE (expected, not a PASS line):
+  still K1-main-1-card.png: same stand-in and card as head
+  still K1-main-2-killed.png: alternate screen with the card stays after kill -9; prompt K1-main$ appears under "after the block"
+  echo $? printed 1
+  kitty flags 1; mouse modes 1000/1002/1006 set; 1049 set; cursor 25 reset (hidden)
+  still K1-main-4-keys.png: Ctrl+C did not interrupt; printed ^[[99;5u; click printed mouse-report text ^[[<0;61;19M and ^[[<0;61;19m; Up printed ^[[A
+  trace has no ended on signal line
+  contrast held: main did not show the head's clean screen
+
+VERDICT: PASS
+  K1 head steps 1-5 PASS
+  main contrast showed the leftover alternate screen, status 1, kitty flags 1, mouse modes set
+
+guard: nothing dropped
+job wall: start 2026-12-24T00:27:11Z; end 2026-12-24T00:27:42Z; about 31 s driver, 47 s including pre-job
