@@ -3,7 +3,7 @@
 # for the release workflow's `sign` job, after scripts/sign-macos.sh. Each
 # tarball is first checked against its hash; their two binaries become one
 # universal `tiles` (lipo) in /usr/local/bin, with a postinstall that opens
-# Terminal on `tiles setup` (scripts/macos-pkg/). Writes
+# Terminal on `tiles setup --auto` (scripts/macos-pkg/). Writes
 # tiles-<tag>-macos.pkg and its .sha256 beside the tarballs.
 #
 #   sh scripts/package-macos.sh <dir holding the two tiles-<tag>-*.tar.gz> <tag>

@@ -1935,28 +1935,65 @@ fn after_a_no_op_update_a_tiles_off_path_beside_another_dest_is_never_kept() {
     let dest = root.join("home/.local/bin/tiles");
     script(&running, "echo 'tiles 0.3.3 (intent schema 1)'");
     script(&dest, "echo 'tiles 0.3.1 (intent schema 1)'");
-    let before = super::file_id(&dest);
+    let before = [super::file_id(&dest), super::file_id(&running)];
     let off = std::env::join_paths([root.join("home/.local/bin")]).unwrap();
-    assert_eq!(kept_after(&dest, before, &running, &off), None);
-    // On PATH, the running one is kept.
+    assert_eq!(kept_after(false, &dest, &running, before, &off), None);
+    // On PATH, the running one is kept, unchanged.
     let on = std::env::join_paths([root.join("off"), root.join("home/.local/bin")]).unwrap();
     assert_eq!(
-        kept_after(&dest, before, &running, &on),
-        Some(running.as_path())
+        kept_after(false, &dest, &running, before, &on),
+        Some((running.as_path(), false))
     );
-    // The same file as dest, off PATH, is kept.
+    // The same file as dest, off PATH, is kept, unchanged.
     let link = root.join("on/tiles");
     std::fs::hard_link(&dest, &link).unwrap();
-    assert_eq!(kept_after(&dest, before, &link, &off), Some(link.as_path()));
-    // Replaced by the update, dest is kept.
+    assert_eq!(
+        kept_after(false, &dest, &link, before, &off),
+        Some((link.as_path(), false))
+    );
+    // Replaced by the update, dest is kept, changed.
     let new = root.join("home/.local/bin/tiles.new");
     script(&new, "echo 'tiles 0.3.3 (intent schema 1)'");
     std::fs::rename(&new, &dest).unwrap();
     assert_eq!(
-        kept_after(&dest, before, &running, &off),
-        Some(dest.as_path())
+        kept_after(false, &dest, &running, before, &off),
+        Some((dest.as_path(), true))
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn after_a_cargo_update_cargos_tiles_is_kept_changed_only_when_cargo_replaced_it() {
+    // cargo's tiles ran tiles update, and ~/.local/bin/tiles, where an
+    // update in place writes, is another file that stays as it was.
+    let mut m = Machine::new("cargo-kept");
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.0.0 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.0.0";
+    m.cargo = Some(fake_cargo(&m, &home, false));
+    let dest = m.dest();
+    let off = std::env::join_paths([m.root.join("elsewhere")]).unwrap();
+    let before = [super::file_id(&dest), super::file_id(&cargos)];
+    m.run(&Args::default()).unwrap();
+    assert_eq!(
+        kept_after(true, &dest, &cargos, before, &off),
+        Some((cargos.as_path(), true)),
+        "cargo built the release over its tiles, which was not set up"
+    );
+    // Nothing to install: cargo does not run, and nothing is set up.
+    m.current = "9.9.9";
+    let before = [super::file_id(&dest), super::file_id(&cargos)];
+    m.run(&Args::default()).unwrap();
+    assert_eq!(
+        kept_after(true, &dest, &cargos, before, &off),
+        Some((cargos.as_path(), false))
+    );
+    let _ = std::fs::remove_dir_all(&m.root);
 }
 
 #[test]

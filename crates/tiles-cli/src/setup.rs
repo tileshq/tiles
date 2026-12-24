@@ -27,6 +27,14 @@
 //! `tiles setup --scale <1|2|3|4|auto> [--dry-run]` saves the display scale
 //! cards are drawn at where neither the terminal nor the Mac's displays
 //! prove one, or forgets it, and sets up nothing else (ADR-179).
+//!
+//! `tiles setup --auto` sets up what `--yes` sets up, asks nothing, reads
+//! nothing from standard input, and prints one line of what it set up in
+//! place of the step list ([`run_auto`]); `scripts/install.sh`, `tiles
+//! update` and the package's first run run it (ADR-185). With `--tools` it
+//! sets up the coding tools alone and adds no line to a startup file, and
+//! says nothing when nothing needed it: `tiles update` runs it when it has
+//! nothing to install and [`unset`] finds a coding tool to set up.
 
 use std::cmp::Ordering;
 use std::fs;
@@ -55,12 +63,15 @@ use crate::proved::title;
 pub const USAGE: &str = "tiles setup [--yes] [--dry-run] [--verbose]";
 /// Usage of `tiles setup --scale`.
 pub const SCALE_USAGE: &str = "tiles setup --scale <1|2|3|4|auto> [--dry-run]";
+/// Usage of `tiles setup --auto`.
+pub const AUTO_USAGE: &str = "tiles setup --auto [--tools]";
 
 /// The longest `claude mcp get tiles` may take; it starts the server it
 /// finds to check it.
 const CLAUDE_PATIENCE: Duration = Duration::from_secs(20);
 
 /// A parsed `tiles setup`.
+#[allow(clippy::struct_excessive_bools)] // One flag each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Args {
     /// `--yes`: change without asking.
@@ -71,6 +82,12 @@ pub struct Args {
     pub verbose: bool,
     /// `--scale`: save the display scale, and set up nothing else.
     pub scale: Option<Scale>,
+    /// `--auto`: set up without asking or reading standard input, and
+    /// print one summary line.
+    pub auto: bool,
+    /// `--tools`, with `--auto`: set up the coding tools alone, adding no
+    /// line to a startup file, and print nothing when nothing needed it.
+    pub tools: bool,
 }
 
 /// What `tiles setup --scale` saves (ADR-179): the display scale cards are
@@ -96,6 +113,8 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--yes" => out.yes = true,
             "--dry-run" => out.dry_run = true,
             "--verbose" => out.verbose = true,
+            "--auto" => out.auto = true,
+            "--tools" => out.tools = true,
             "--scale" => {
                 let v = it
                     .next()
@@ -122,6 +141,14 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         return Err(format!(
             "--scale saves the scale and sets up nothing else; usage: {SCALE_USAGE}"
         ));
+    }
+    if out.auto && (out.yes || out.dry_run || out.verbose || out.scale.is_some()) {
+        return Err(format!(
+            "--auto sets up without asking and prints one line, so it takes no other option but --tools; usage: {AUTO_USAGE}"
+        ));
+    }
+    if out.tools && !out.auto {
+        return Err(format!("--tools goes with --auto; usage: {AUTO_USAGE}"));
     }
     Ok(out)
 }
@@ -606,6 +633,23 @@ pub(crate) fn claude_json(home: &Path, config_dir: Option<String>) -> PathBuf {
 fn claude_configured_in(home: &Path, config_dir: Option<String>) -> Result<Option<Registered>, ()> {
     let text = fs::read_to_string(claude_json(home, config_dir)).map_err(|_| ())?;
     Registered::configured(&text)
+}
+
+/// Whether Claude Code started in `dir` has a `tiles` server outside its
+/// user config, which `claude mcp get tiles` reports there and `tiles
+/// setup` leaves: in `text`, its `.claude.json`, under
+/// `projects[dir].mcpServers` (local scope), or in `dir`'s `.mcp.json`
+/// (project scope).
+fn claude_has_tiles_here(text: Option<&str>, dir: &Path) -> bool {
+    let tiles = |config: &serde_json::Value| config.get("mcpServers")?.get("tiles").map(drop);
+    let local = text
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+        .and_then(|c| tiles(c.get("projects")?.get(dir.to_str()?)?));
+    let project = fs::read_to_string(dir.join(".mcp.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|c| tiles(&c));
+    local.is_some() || project.is_some()
 }
 
 /// [`claude_configured_in`] with this process's `CLAUDE_CONFIG_DIR`.
@@ -1749,6 +1793,195 @@ fn closing(
     }
 }
 
+/// What `tiles setup --auto` did, for its one line ([`auto_line`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Done {
+    /// The harnesses it set up, in [`SAID`] order.
+    pub set: Vec<Harness>,
+    /// The harnesses whose `tiles` server it pointed at this `tiles`.
+    pub pointed: Vec<Harness>,
+    /// The harnesses it cleaned an earlier install out of.
+    pub cleaned: Vec<Harness>,
+    /// The shells it added Tiles to.
+    pub shells: Vec<crate::shell::Kind>,
+    /// The harnesses that were set up already.
+    pub already: Vec<Harness>,
+    /// The shells that were set up already.
+    pub already_shells: Vec<crate::shell::Kind>,
+    /// Whether a harness Tiles supports is on `PATH`.
+    pub on_path: bool,
+    /// Whether a step failed.
+    pub failed: bool,
+}
+
+/// The one line `tiles setup --auto` prints: what it set up, and in which
+/// shells, what it pointed at `tiles` and what it cleaned, each part after
+/// a semicolon; that no harness is on `PATH`, and what to install; that a
+/// step failed; or that nothing needed it, naming what is set up.
+#[must_use]
+pub fn auto_line(done: &Done, tiles: &Path) -> String {
+    use crate::shell::Kind;
+    let names = |hs: &[Harness]| -> String {
+        let names: Vec<&str> = in_said_order(hs.iter().copied())
+            .into_iter()
+            .map(title)
+            .collect();
+        listed(&names)
+    };
+    let shells = |ks: &[Kind]| -> String {
+        let names: Vec<&str> = ks.iter().map(|k| k.name()).collect();
+        listed(&names)
+    };
+    let mut did = Vec::new();
+    match (done.set.is_empty(), done.shells.is_empty()) {
+        (false, false) => did.push(format!(
+            "set up Tiles for {}, and in {}",
+            names(&done.set),
+            shells(&done.shells)
+        )),
+        (false, true) => did.push(format!("set up Tiles for {}", names(&done.set))),
+        (true, false) => did.push(format!("added Tiles to {}", shells(&done.shells))),
+        (true, true) => {}
+    }
+    if !done.pointed.is_empty() {
+        did.push(format!(
+            "pointed {} at {}",
+            names(&done.pointed),
+            sanitize::line(&tiles.display().to_string(), 300)
+        ));
+    }
+    if !done.cleaned.is_empty() {
+        did.push(format!(
+            "removed an earlier Tiles server from {}",
+            names(&done.cleaned)
+        ));
+    }
+    let tab = !done.shells.is_empty();
+    if done.failed {
+        did.push("some steps failed; each failed line says what to run".into());
+    } else if !done.on_path {
+        did.push(
+            "no coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again"
+                .into(),
+        );
+    } else if did.is_empty() {
+        let tools = names(&done.already);
+        let shells = shells(&done.already_shells);
+        return match (tools.is_empty(), shells.is_empty()) {
+            (true, true) => "Nothing to set up.".into(),
+            (false, true) => format!("Nothing to set up: Tiles is already set up for {tools}."),
+            (true, false) => format!("Nothing to set up: Tiles is already set up in {shells}."),
+            (false, false) => {
+                format!("Nothing to set up: Tiles is already set up for {tools}, and in {shells}.")
+            }
+        };
+    } else if tab {
+        did.push("open a new terminal tab to use it".into());
+    }
+    let line = did.join("; ");
+    let mut chars = line.chars();
+    chars.next().map_or_else(String::new, |c| {
+        format!("{}{}.", c.to_uppercase(), chars.as_str())
+    })
+}
+
+/// `tiles setup --auto` (ADR-185): sets up every harness and shell `--yes`
+/// would, with no question and nothing read from standard input, and prints
+/// [`auto_line`] in place of the step list. Before it, lines only where the
+/// person has something to do: a step that failed, a harness or startup
+/// file left as it is, another `tiles` ahead of this one on `PATH`, or this
+/// `tiles` not on `PATH` with no shell wiring to put it there. Moves no copy
+/// aside. With `tools`, `--tools`, the harnesses alone: no startup file is
+/// changed or named, Tiles' own shell scripts are rewritten only where they
+/// already are, so a new terminal starts a harness set up now through Tiles
+/// wherever a startup file still reads them, and nothing is printed when
+/// nothing needed it. Returns whether every step succeeded.
+pub fn run_auto(
+    report: &Report,
+    style: Style,
+    out: &mut dyn Write,
+    apply: &Apply<'_>,
+    tools: bool,
+) -> std::io::Result<bool> {
+    let printer = Printer {
+        style,
+        verbose: false,
+        width: label_width(report),
+    };
+    let shell = report.shell.as_ref().filter(|_| !tools);
+    let (failed, (added, _)) = shell_edits(shell, false, true);
+    let mut done = Done {
+        on_path: report.on_path,
+        ..Done::default()
+    };
+    if !report.copies.on_path && added.is_none() {
+        printer.print(
+            &binary_row(&report.copies, false, (None, None), report.shell.as_ref()),
+            out,
+        )?;
+    }
+    if report.copies.others.iter().any(|o| o.place == Place::Ahead) {
+        copy_rows(&report.copies, &[], printer, out)?;
+    }
+    for (h, plan) in &report.plans {
+        match plan {
+            Plan::Install(_, steps) | Plan::Replace(_, _, steps) | Plan::Clean(_, _, steps) => {
+                match apply(*h, steps).1 {
+                    Ok(_) => match plan {
+                        Plan::Install(..) => done.set.push(*h),
+                        Plan::Replace(..) => done.pointed.push(*h),
+                        _ => done.cleaned.push(*h),
+                    },
+                    Err(e) => {
+                        done.failed = true;
+                        printer.print(&harness_row(report, *h, plan, Change::Failed(&e)), out)?;
+                    }
+                }
+            }
+            Plan::Refused(..) | Plan::Other(..) => {
+                printer.print(&harness_row(report, *h, plan, Change::Done(None)), out)?;
+            }
+            Plan::Current(_) | Plan::ByRun(..) => done.already.push(*h),
+            Plan::Missing => {}
+        }
+    }
+    if let Some(plan) = report.shell.as_ref().filter(|_| tools) {
+        // Only Tiles' own scripts that are there already.
+        let rewrites: Vec<crate::shell::Edit> = plan
+            .edits
+            .iter()
+            .filter(|e| matches!(e, crate::shell::Edit::Write(p, _) if p.is_file()))
+            .cloned()
+            .collect();
+        if let Err(e) = crate::shell::apply(&rewrites) {
+            done.failed = true;
+            printer.print(&shell_row(plan, Change::Failed(&e)), out)?;
+        }
+    }
+    if let Some(shell) = shell {
+        if let Some(e) = &failed {
+            done.failed = true;
+            printer.print(&shell_row(shell, Change::Failed(e)), out)?;
+        } else if !shell.edits.is_empty() {
+            done.shells = shell.to_wire();
+        } else if !shell.files.is_empty() {
+            done.already_shells.clone_from(&shell.shells);
+        }
+        if failed.is_none() && !shell.left.is_empty() {
+            printer.print(&shell_row(shell, Change::Done(None)), out)?;
+        }
+    }
+    let quiet = tools
+        && !done.failed
+        && done.set.is_empty()
+        && done.pointed.is_empty()
+        && done.cleaned.is_empty();
+    if !quiet {
+        writeln!(out, "{}", auto_line(&done, &report.copies.this))?;
+    }
+    Ok(!done.failed)
+}
+
 /// The state of a copy setup is about to ask to move aside.
 fn moving(m: &Other) -> String {
     let name = m
@@ -1904,6 +2137,60 @@ pub(crate) fn doctor_hints(
     hints(&plans)
 }
 
+/// The harnesses on `PATH` that `tiles setup --auto --tools` would set up
+/// here, in [`SAID`] order: each Tiles is not set up for, or is out of date
+/// for (ADR-185). Told from their files alone, as `tiles doctor` tells
+/// them, so no coding tool starts: Claude Code's registration comes from
+/// its `.claude.json`, where none yet counts as not set up and a file of
+/// another shape leaves Claude Code out, and an `OpenCode` is asked its
+/// `--help` only when its files say it is not set up, since a launcher gets
+/// nothing installed. A Claude Code set up with another `tiles` is not
+/// counted, nor is one with a `tiles` server in its local config for this
+/// folder or in this folder's `.mcp.json`, which setup leaves as it is
+/// ([`claude_has_tiles_here`]). `tiles update` with nothing to install asks this before it
+/// runs any setup, and runs none when it is empty.
+#[must_use]
+pub(crate) fn unset(dirs: &Dirs, sources: &[&dyn Source]) -> Vec<Harness> {
+    let Ok(forms) = crate::engine_forms() else {
+        return Vec::new();
+    };
+    let file = claude_json(&dirs.home, crate::serve::env("CLAUDE_CONFIG_DIR"));
+    let text = fs::read_to_string(&file).ok();
+    let claude = match &text {
+        Some(t) => Registered::configured(t),
+        None if file.exists() => Err(()),
+        None => Ok(None),
+    };
+    let here =
+        std::env::current_dir().is_ok_and(|dir| claude_has_tiles_here(text.as_deref(), &dir));
+    let harnesses: Vec<Harness> = SAID
+        .into_iter()
+        .filter(|h| *h != Harness::Claude || (claude.is_ok() && !here))
+        .collect();
+    let registered = claude.ok().flatten();
+    let reach = crate::serve::reach(sources, false);
+    let plans = this_machine(
+        dirs,
+        (&reach, &login::here()),
+        &forms,
+        &harnesses,
+        &|_| registered.clone(),
+        &|_| None,
+    );
+    plans
+        .into_iter()
+        .filter_map(|(h, plan)| match plan {
+            Plan::Install(path, _)
+                if h != Harness::OpenCode
+                    || crate::opencode::read_cli(&path) != Some(Cli::Launcher) =>
+            {
+                Some(h)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// Runs `tiles setup` on this machine.
 pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode {
     use std::process::ExitCode;
@@ -1987,7 +2274,12 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     let tty = std::io::stdin().is_terminal() && stdout.is_terminal();
     let style = Style::new(stdout.is_terminal(), std::env::var_os("NO_COLOR").is_some());
     let mut out = stdout.lock();
-    match run(args, &report, tty, style, &mut out, &mut answer, &apply) {
+    let ran = if args.auto {
+        run_auto(&report, style, &mut out, &apply, args.tools)
+    } else {
+        run(args, &report, tty, style, &mut out, &mut answer, &apply)
+    };
+    match ran {
         Ok(true) => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,
     }
