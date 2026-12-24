@@ -418,9 +418,9 @@ impl Open {
             let (now, answer) = self.read(shared);
             if let Some(report) = answer {
                 let (words, json) = self.asked(card, &report).unzip();
-                let mut text = report.words(&self.card);
-                text.push_str(&self.tell());
-                text.push_str(&words.unwrap_or_default());
+                let mut told = self.tell();
+                told.push_str(&words.unwrap_or_default());
+                let mut text = ahead(&told, &report.words(&self.card));
                 if let Some(kept) = self.kept.take() {
                     text = format!(
                         "Card {} could not be shown, so the pane stays on card {}: {}{}\n{text}",
@@ -937,8 +937,17 @@ impl Panes for Agent<'_> {
                 (false, false) => *slot = Some(old),
             }
         }
-        text.push_str(&self.owed.take());
-        Ok((text, json))
+        Ok((ahead(&self.owed.take(), &text), json))
+    }
+}
+
+/// `told`, what is told once, each part on a line of its own, ahead of
+/// `then`: what is cut where the result is too long is what the pane still
+/// shows and says again.
+fn ahead(told: &str, then: &str) -> String {
+    match told.strip_prefix('\n') {
+        Some(told) => format!("{told}\n{then}"),
+        None => format!("{told}{then}"),
     }
 }
 

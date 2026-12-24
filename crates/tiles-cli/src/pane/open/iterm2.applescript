@@ -41,21 +41,23 @@ on run argv
   repeat with i from 2 to count of argv
     set end of ttys to item i of argv
   end repeat
-  tell application "iTerm"
-    repeat with w in windows
-      repeat with tb in tabs of w
-        repeat with s in sessions of tb
-          set sessionTty to ""
-          try
-            set sessionTty to tty of s
-          end try
-          if ttys contains sessionTty then
-            my splitBeside(s, startCommand)
-            return "ok"
-          end if
+  if application "iTerm" is running then
+    tell application "iTerm"
+      repeat with w in windows
+        repeat with tb in tabs of w
+          repeat with s in sessions of tb
+            set sessionTty to ""
+            try
+              set sessionTty to tty of s
+            end try
+            if ttys contains sessionTty then
+              my splitBeside(s, startCommand)
+              return "ok"
+            end if
+          end repeat
         end repeat
       end repeat
-    end repeat
-  end tell
+    end tell
+  end if
   return "gone"
 end run

@@ -69,6 +69,8 @@ enum Takes {
     Shows,
     /// Reads that it should, and shows it only after a while.
     Slowly,
+    /// The same, and the user picks much on it at once.
+    Fills,
     /// The same, and refuses the next.
     Once,
     /// The same, and shows the next at once.
@@ -168,6 +170,7 @@ fn pane_that(
                     Ask::Show { n, card: next } => match takes {
                         Takes::Shows
                         | Takes::Slowly
+                        | Takes::Fills
                         | Takes::Once
                         | Takes::First
                         | Takes::Drills
@@ -192,7 +195,14 @@ fn pane_that(
                                 _ => {}
                             }
                             // Of a card nothing was picked on, as the pane.
-                            let was = std::mem::take(&mut report);
+                            let was = std::mem::replace(
+                                &mut report,
+                                if takes == Takes::Fills {
+                                    long()
+                                } else {
+                                    Report::default()
+                                },
+                            );
                             let card = std::mem::replace(&mut card, next);
                             before = (!was.picks.is_empty()).then_some((card, was));
                             guest.say(&Say::Shown { n });
@@ -261,6 +271,27 @@ fn focus() -> Report {
             labels: Vec::new(),
             labels_cut: false,
         }],
+        ..Report::default()
+    }
+}
+
+/// Picks whose words alone are longer than a tool's result may be.
+fn long() -> Report {
+    let hidden = |i: usize| Pick {
+        what: What::Hidden {
+            column: "region".into(),
+            series: 1,
+        },
+        card: i + 1,
+        title: format!("Orders by region and by the week they were placed in, card {i}"),
+        rows: Vec::new(),
+        labels: Vec::new(),
+        labels_cut: false,
+    };
+    Report {
+        title: "Orders".into(),
+        cards: 120,
+        picks: (0..120).map(hidden).collect(),
         ..Report::default()
     }
 }
@@ -546,8 +577,8 @@ fn the_card_the_pane_showed_before_another_is_read_by_its_id_with_its_json() {
         assert_eq!(
             said,
             format!(
-                "The pane is open on card d4e5f6, \"\" (0 cards). The user has picked \
-                 nothing.\n{OLD_PICKS}"
+                "{OLD_PICKS}\nThe pane is open on card d4e5f6, \"\" (0 cards). The user has \
+                 picked nothing."
             )
         );
         assert_eq!(json.unwrap().to_string(), OLD_JSON);
@@ -606,10 +637,43 @@ fn a_card_that_takes_long_is_said_to_load_while_the_old_one_stays() {
             );
         };
         assert!(
-            said.starts_with("The pane is open on card d4e5f6") && said.ends_with(OLD_PICKS),
+            said.starts_with(OLD_PICKS)
+                && said.ends_with(
+                    "The pane is open on card d4e5f6, \"\" (0 cards). The user has \
+                                   picked nothing."
+                ),
             "{said}"
         );
         assert_eq!(panes.borrow().len(), 1);
+    });
+}
+
+// The picks on the card before are told once, and the words of the card the
+// pane shows are said again on every read: where a read is too long for a
+// tool's result, which ends where it is cut, the picks on the card before
+// come first, so the cut is never in them.
+#[test]
+fn picks_told_once_come_before_the_words_of_a_long_shown_card() {
+    in_herdr(&[Takes::Fills], std::process::id(), |agent, _| {
+        agent.open(ID, ROWS, &[]).unwrap();
+        agent.open("d4e5f6", ROWS, &[]).unwrap();
+        let start = Instant::now();
+        let said = loop {
+            let said = agent.state(None, &[]).unwrap().0;
+            if !said.contains("loading") || start.elapsed() > Duration::from_secs(5) {
+                break said;
+            }
+        };
+        let shown = said
+            .find("The pane is open on card d4e5f6")
+            .unwrap_or_else(|| panic!("{said}"));
+        assert!(said[shown..].chars().count() > 8000, "{said}");
+        assert_eq!(said.find(OLD_PICKS), Some(0), "{said}");
+        let said = agent.state(None, &[]).unwrap().0;
+        assert!(
+            !said.contains("a1b2c3") && said.contains("card 120"),
+            "told once: {said}"
+        );
     });
 }
 
@@ -622,7 +686,7 @@ fn picks_not_yet_told_stay_to_be_told_where_the_next_card_does_not_come() {
         let refused = agent.open("c0ffee", ROWS, &[]).unwrap_err();
         assert!(refused.contains("stays on card d4e5f6"), "{refused}");
         let said = agent.state(None, &[]).unwrap().0;
-        assert!(said.ends_with(OLD_PICKS), "{said}");
+        assert!(said.starts_with(OLD_PICKS), "{said}");
         assert_eq!(panes.borrow().len(), 1);
     });
 }
@@ -784,7 +848,11 @@ fn a_card_refused_while_another_loads_leaves_the_one_that_came_and_the_picks_to_
         assert!(refused.contains("stays on card d4e5f6"), "{refused}");
         let said = agent.state(None, &[]).unwrap().0;
         assert!(
-            said.starts_with("The pane is open on card d4e5f6") && said.ends_with(OLD_PICKS),
+            said.starts_with(OLD_PICKS)
+                && said.ends_with(
+                    "The pane is open on card d4e5f6, \"\" (0 cards). The user has \
+                                   picked nothing."
+                ),
             "{said}"
         );
     });
@@ -1046,7 +1114,8 @@ fn where_nothing_splits_the_old_pane_stays_until_the_command_is_run() {
                     }
                 }
                 assert!(
-                    told.starts_with("The pane is open on card d4e5f6"),
+                    told.starts_with(OLD_PICKS)
+                        && told.contains("\nThe pane is open on card d4e5f6"),
                     "{told}"
                 );
                 assert_eq!(first.join().unwrap().last(), Some(&Ask::Close));
@@ -1083,8 +1152,8 @@ fn the_old_panes_card_read_as_it_closes_comes_with_its_json() {
         assert_eq!(
             said,
             format!(
-                "The pane is open on card d4e5f6, \"\" (0 cards). The user has picked \
-                 nothing.\n{OLD_PICKS}"
+                "{OLD_PICKS}\nThe pane is open on card d4e5f6, \"\" (0 cards). The user has \
+                 picked nothing."
             )
         );
         assert_eq!(json.unwrap().to_string(), OLD_JSON);
@@ -1113,8 +1182,8 @@ fn the_pane_on_screen_gives_the_json_of_a_card_both_panes_show() {
         assert_eq!(
             said,
             format!(
-                "The pane is open on card a1b2c3, \"\" (0 cards). The user has picked \
-                 nothing.\n{OLD_PICKS}"
+                "{OLD_PICKS}\nThe pane is open on card a1b2c3, \"\" (0 cards). The user has \
+                 picked nothing."
             )
         );
         assert_eq!(

@@ -322,7 +322,7 @@ pub(crate) fn session_source() -> Login<tiles_omni::Source> {
 
 /// Why a pane an agent opened has no Omni login.
 #[cfg(debug_assertions)]
-const NO_PANE_LOGIN: &str = "no Omni login in this split's environment; export it where the terminal starts, or use tiles omni set-key";
+const NO_PANE_LOGIN: &str = "no Omni login in this split's environment; export it where the terminal starts, or run tiles omni set-key <your Omni URL>";
 
 /// Why a pane an agent opened refuses the Omni login it found.
 #[cfg(debug_assertions)]

@@ -468,14 +468,17 @@ fn kitty(
             "kitty's remote control is off; allow_remote_control socket-only and listen_on \
              unix:/tmp/kitty in kitty.conf turn it on after a restart",
         )?;
-    let window = format!("window_id:{}", need("KITTY_WINDOW_ID")?);
+    let own = need("KITTY_WINDOW_ID")?;
+    let window = format!("window_id:{own}");
     let base = ["@", "--to", &socket, "launch", "--match", &window];
     let launch = |args: &[&str]| {
         Cmd::new("kitten", args)
             .then(&["--location=vsplit", "--keep-focus", "--"].map(String::from))
             .then(words)
     };
-    match run(&launch(&[&base[..], &["--next-to", &window]].concat())) {
+    match run(&launch(
+        &[&base[..], &["--next-to", &format!("id:{own}")]].concat(),
+    )) {
         Err(why) if why.contains("Unknown option: --next-to") => asked(run(&launch(&base))),
         done => asked(done),
     }

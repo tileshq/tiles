@@ -1443,7 +1443,7 @@ impl App<'_> {
     /// A left click at `x`, `y`: on a legend entry, hide or show its series;
     /// on a mark, focus its value on every card, or clear the focus when it
     /// is focused already or the click hit no mark, which the status line
-    /// says.
+    /// says. A pane too narrow to draw its cards takes no click.
     fn click(&mut self, x: u32, y: u32) -> Result<Option<Update>, String> {
         let Content::Dashboard {
             call, shown, state, ..
@@ -1451,6 +1451,9 @@ impl App<'_> {
         else {
             return Ok(None);
         };
+        if self.narrow.is_some() {
+            return Ok(None);
+        }
         let mut next = state.clone();
         if let Some((card, name)) = self.legend_at(x, y) {
             return match next.toggle(&call.intents, card, &name) {
@@ -2244,8 +2247,13 @@ impl App<'_> {
         };
         self.name = saved.name;
         self.opening = None;
-        // A key left out as the card before went is said to be.
-        self.note = self.note.take().filter(|n| n.long == CHANGED);
+        // A key left out as the card before went is said to be, then what
+        // the new cards say.
+        let changed = self.note.take().filter(|n| n.long == CHANGED);
+        self.note = match (changed, read_note(&self.content, &self.painter)) {
+            (Some(changed), Some(said)) => Some(Note::from(format!("{} {said}", changed.long))),
+            (changed, said) => changed.or(said.map(Note::from)),
+        };
         self.quotes_rows
             .set(self.quotes_rows.get() || saved.fetches);
         self.fence = Some(Instant::now());
@@ -2878,6 +2886,12 @@ mod tests {
                 fetches: false,
                 job: None,
             }),
+            "b111ed" => Ok(Saved {
+                json: BILL.into(),
+                name: "card b111ed".into(),
+                fetches: false,
+                job: None,
+            }),
             "0419a1" => Ok(Saved {
                 json: BY_MONTH.into(),
                 name: "card 0419a1".into(),
@@ -2964,8 +2978,38 @@ mod tests {
         "claim":{"kind":"rank","tone":"neutral"},"fields":{"x":"week","y":"orders"},
         "data":{"rows":[{"week":"W1","orders":3},{"week":"W2","orders":5}]}}"#;
 
+    /// A waterfall whose last row is the sum of the rows before it, and no
+    /// `total` (ADR-135).
+    const BILL: &str = r#"{"v":1,"form":"waterfall","title":"The bill rose to $153,000",
+        "claim":{"kind":"change","tone":"bad"},"fields":{"x":"service","y":"usd"},"unit":"usd",
+        "data":{"rows":[{"service":"Last month","usd":120000},{"service":"Compute","usd":41000},
+        {"service":"Storage","usd":9000},{"service":"Reserved instances","usd":-12000},
+        {"service":"Egress","usd":-5000},{"service":"This month","usd":153000}]}}"#;
+    /// The sentence ADR-135 gives for a closing total read from the rows.
+    const READ_TOTAL: &str = "Tiles drew the last row as the closing total, since the rows \
+        before it add up to it; if it is one more step, send the chart again with total false.";
+
     fn no_server() -> super::Link {
         RefCell::new(None)
+    }
+
+    // A card shown in an open pane says what it read from its rows, as the
+    // same card does in a new pane, after a key that was left out as it came.
+    #[test]
+    fn a_card_shown_in_an_open_pane_says_what_it_read_from_its_rows() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            assert!(app.show(1, "b111ed", &mut Parser::new()).unwrap());
+            assert_eq!(app.note.as_ref().map(|n| n.long.as_str()), Some(READ_TOTAL));
+            assert!(app.show(2, "d4e5f6", &mut Parser::new()).unwrap());
+            assert_eq!(app.note, None);
+            app.note = Some(super::changed());
+            assert!(app.show(3, "b111ed", &mut Parser::new()).unwrap());
+            assert_eq!(
+                app.note.as_ref().map(|n| n.long.clone()),
+                Some(format!("{} {READ_TOTAL}", super::CHANGED))
+            );
+        });
     }
 
     // What a click does is said whole or not at all, at every width: cut, or
@@ -3272,6 +3316,26 @@ mod tests {
             Content::Dashboard { state, .. } => state.focus.as_ref().map(|f| f.value.clone()),
             Content::Stress { .. } => None,
         }
+    }
+
+    // ADR-073: a pane too narrow for its cards takes no click on one, so a
+    // click that gives it the keyboard leaves the focus the user made.
+    #[test]
+    fn a_click_on_a_pane_too_narrow_for_its_card_keeps_the_focus() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            app.size.1 = 20;
+            app.lay_out().unwrap();
+            assert!(app.narrow.is_some());
+            app.handle(&[press(x, y), press(16, 32)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            app.size.1 = 120;
+            app.lay_out().unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+        });
     }
 
     // ADR-073: no pick goes to a card it was not made on.

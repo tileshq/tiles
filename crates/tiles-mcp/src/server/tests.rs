@@ -2228,6 +2228,11 @@ fn the_pane_opens_only_a_card_by_its_id() {
 
 // The tool's description: given a card id, "the answer ends with that card's
 // picks as JSON". A read too long for one result loses words, never JSON.
+/// What ends a pane tool's words cut to fit, so the model knows some are
+/// missing.
+#[cfg(debug_assertions)]
+const CUT_SAID: &str = "\n(The rest was cut: the answer was too long.)";
+
 #[cfg(debug_assertions)]
 #[test]
 fn a_long_read_of_one_card_is_cut_in_its_words_and_ends_with_its_json_whole() {
@@ -2249,20 +2254,37 @@ fn a_long_read_of_one_card_is_cut_in_its_words_and_ends_with_its_json_whole() {
         let text = text_of(&r);
         let (said, tail) = text.rsplit_once("\nAs JSON: ").unwrap();
         assert_eq!(serde_json::from_str::<Value>(tail).unwrap(), json);
+        let kept = said
+            .strip_suffix(CUT_SAID)
+            .unwrap_or_else(|| panic!("{said}"));
         assert!(
-            words.starts_with(said) && said.len() < words.len(),
+            words.starts_with(kept) && kept.len() < words.len(),
             "{said}"
         );
         assert_eq!(text.chars().count(), 8000);
     });
     let panes = FakePanes {
-        read: Some((words, None)),
+        read: Some((words.clone(), None)),
         ..FakePanes::default()
     };
     with_panes("long-words", false, &[], &panes, |s| {
         let text = text_of(&pane_call(s, "pane_state", json!({})));
         assert!(!text.contains("As JSON"));
+        let kept = text
+            .strip_suffix(CUT_SAID)
+            .unwrap_or_else(|| panic!("{text}"));
+        assert!(words.starts_with(kept), "{text}");
         assert_eq!(text.chars().count(), 8000);
+    });
+    // Words that fit are whole, and say nothing of a cut.
+    let short = "The pane is open on card d4e5f6. The user has picked nothing.";
+    let panes = FakePanes {
+        read: Some((short.into(), Some(json))),
+        ..FakePanes::default()
+    };
+    with_panes("short", false, &[], &panes, |s| {
+        let text = text_of(&pane_call(s, "pane_state", json!({ "card": "a1b2c3" })));
+        assert_eq!(text.rsplit_once("\nAs JSON: ").unwrap().0, short);
     });
 }
 
