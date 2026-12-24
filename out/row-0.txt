@@ -1,0 +1,74 @@
+=== row 0 setup 2026-12-24T04:26:24Z ===
+CMD: tiles setup --auto
+Set up Tiles for Claude Code, Codex, OpenCode and Pi, and in zsh and bash; open a new terminal tab to use it.
+EXIT: 0
+--- prompts_now ---
+prompts_now at 04:26:26Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+CMD: codex mcp get tiles
+tiles
+  enabled: true
+  transport: stdio
+  command: /opt/homebrew/bin/tiles
+  args: mcp
+  cwd: -
+  env: TILES_DRAW=*****
+  remove: codex mcp remove tiles
+EXIT: 0
+--- prompts_now ---
+prompts_now at 04:26:26Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+CMD: tiles doctor
+tiles 0.3.3 (chart schema 1)
+terminal: unknown, route text (nothing identified it)
+  answers: not asked (stdin and stdout are not terminals)
+  cell size: 8x16 device px, from no cell reported: the default 8x16 CSS px at the scale
+  scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+  pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       /Users/lume/b36/u223/npm/bin/pi  1.11.0 (tested with 1.10.0)  Tiles extension installed
+  opencode /Users/lume/b36/u223/npm/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
+  claude   /Users/lume/b36/u223/npm/bin/claude  2.1.358 (tested with 2.1.354)  Tiles installed
+  codex    /Users/lume/b36/u223/npm/bin/codex  0.180.0 (tested with 0.179.0)  Tiles installed
+  shell: Tiles is in zsh and bash (/Users/lume/b36/u223/home/.zshrc, /Users/lume/b36/u223/home/.bashrc, /Users/lume/b36/u223/home/.bash_profile): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
+cards: /Users/lume/b36/u223/home/Library/Caches/tiles/cards, 0 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: on (TILES_UPDATE_CHECK unset; off, 0, false or no turns it off), last run 0 min ago, latest release of tileshq/tiles seen v0.3.3
+network: only the daily update check (api.github.com)
+EXIT: 0
+--- prompts_now ---
+prompts_now at 04:26:28Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock

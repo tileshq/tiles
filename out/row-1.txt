@@ -1,0 +1,26 @@
+=== row 1 2026-12-24T04:26:32Z ===
+CMD: shasum ~/.zshrc ~/.bashrc
+d3bf28b1247ca2610af02d97ca49402344b12ca5  /Users/lume/b36/u223/home/.zshrc
+d3bf28b1247ca2610af02d97ca49402344b12ca5  /Users/lume/b36/u223/home/.bashrc
+EXIT: 0
+CMD: time tiles update
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.175 user 0.024 sys 0.015
+EXIT: 0
+CMD: shasum ~/.zshrc ~/.bashrc
+d3bf28b1247ca2610af02d97ca49402344b12ca5  /Users/lume/b36/u223/home/.zshrc
+d3bf28b1247ca2610af02d97ca49402344b12ca5  /Users/lume/b36/u223/home/.bashrc
+EXIT: 0
+--- prompts_now ---
+prompts_now at 04:26:33Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock

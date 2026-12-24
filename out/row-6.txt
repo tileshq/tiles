@@ -1,0 +1,23 @@
+=== row 6 2026-12-24T04:27:33Z ===
+PATH=/Users/lume/b36/u223/row6bin:/usr/bin:/bin:/usr/sbin:/sbin
+CMD: command -v codex claude opencode pi
+codex EXIT 1
+claude EXIT 1
+opencode EXIT 1
+pi EXIT 1
+CMD: tiles update
+tiles at /Users/lume/b36/u223/row6bin/tiles is already 0.3.3, the latest release; nothing to do
+EXIT: 0
+--- prompts_now ---
+prompts_now at 04:27:34Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock

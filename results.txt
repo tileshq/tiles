@@ -1,0 +1,130 @@
+U223 PR 223 tiles update with nothing to install (plain build)
+plain build
+TILES_DESIGN_PACK unset
+profile release, TILES_VERSION=0.3.3
+Grok weekly %: 71.5% from parent; not independently readable on this VM
+
+Heads (git ls-remote origin refs/heads/main refs/pull/197/head refs/pull/223/head refs/pull/200/head before build, 2026-12-24T03:46:36Z):
+  main 02545095031859d31bc06014a8bdb2b0e4d0fb5a (tip not built)
+  PR 197 96a6d2e6cdaa477a37e601f4e45c0a403880621f (matches spec)
+  PR 223 9edbf32e01faed944eaaf864958cc7b68cbc07da (matches spec)
+  PR 200 3d9244bbfd5ecd9498e83b4ff542fd59add2b650 (moved; X1 not run)
+Built:
+  PR 223 head 9edbf32e --release TILES_VERSION=0.3.3 --locked, wall 142.2 s, exit 0
+  U223 contrast 2578a856 --release TILES_VERSION=0.3.3 --locked, wall 141.5 s, exit 0
+9edbf32e checkout: 9edbf32e01faed944eaaf864958cc7b68cbc07da
+2578a856 checkout: 2578a856b900dc0b847c65bd231ac39bd6312516
+9edbf32e --version: tiles 0.3.3
+9edbf32e sha256 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520
+2578a856 --version: tiles 0.3.3
+2578a856 sha256 c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621
+0.3.3 sha256 values differ
+
+Pinned lib:
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+S3 sha256 ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+Ghostty 1.4.0 Homebrew Cask
+Sparkle: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1
+iTerm2: not installed yet at U223
+U223 opened no app window
+
+Tools (scratch npm prefix, real HOME during install):
+  node v24.22.1 npm 11.19.1
+  codex-cli 0.180.0
+  claude 2.1.358 (Claude Code)
+  opencode 1.19.6
+  pi 1.11.0
+npm warn: install scripts for claude-code, opencode-ai, protobufjs were not run; --version still printed for each tool
+
+Homebrew tiles:
+  brew install tileshq/tap/tiles poured v0.3.3 bottle
+  /opt/homebrew/bin/tiles -> ../Cellar/tiles/0.3.3/bin/tiles
+  bottle --version: tiles 0.3.3 (chart schema 1)
+  bottle sha256 3f563d1b46a5e6e702eaf423bcde2d8ba30291eca835dd8a8d492ad411ba4323
+  after swap, Cellar sha256 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520 (head)
+
+PATH check (bash 3.2 has no command -v -a; logged type -a / which -a / command -v):
+  tiles only /opt/homebrew/bin/tiles
+  codex /Users/lume/b36/u223/npm/bin/codex
+  claude /Users/lume/b36/u223/npm/bin/claude
+  opencode /Users/lume/b36/u223/npm/bin/opencode
+  pi /Users/lume/b36/u223/npm/bin/pi
+
+U223 pre-job:
+  prompts_now empty; still U223-start
+  Dock Tile Extension Added banner: plain notification, no buttons, not clicked
+
+Row 0:
+  tiles setup --auto: Set up Tiles for Claude Code, Codex, OpenCode and Pi, and in zsh and bash; open a new terminal tab to use it.
+  codex mcp get tiles: command /opt/homebrew/bin/tiles, args mcp
+  tiles doctor harness rows: pi 1.11.0 Tiles extension installed; opencode 1.19.6 Tiles installed; claude 2.1.358 Tiles installed; codex 0.180.0 Tiles installed; shell in zsh and bash
+  prompts_now empty after each
+  still U223-after-row0
+
+Row 1 PASS:
+  shasum ~/.zshrc and ~/.bashrc before and after: d3bf28b1247ca2610af02d97ca49402344b12ca5 (match)
+  tiles update: tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+  no Set up Tiles line
+  no Keychain dialog
+  first update real 1.175 s
+  timing 10 rounds, head and main in turns:
+    head real: 1.47 1.47 1.47 1.48 1.48 1.13 1.48 1.11 1.52 1.10
+    main real: 1.45 1.55 1.50 1.43 1.44 1.49 1.44 1.56 1.60 1.45
+    head median 1.470 s
+    main median 1.470 s
+    difference head-main 0.000 s (limit 0.1 s)
+  every timing run printed only the nothing-to-do line
+  prompts_now empty after every round
+  stills U223-after-row1, U223-after-row1-timing
+  head restored sha256 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520
+
+Row 2 PASS:
+  last update line: Set up Tiles for Codex.
+  first line: tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; no brew upgrade needed
+  codex mcp get tiles: command /opt/homebrew/bin/tiles (not a /Cellar/ path), args mcp
+  ~/.zshrc sha d3bf28b1247ca2610af02d97ca49402344b12ca5 matches row 1
+  no sign-in, no browser
+  still U223-after-row2
+
+Row 3 PASS:
+  tiles shell off removed Tiles lines
+  grep -c Added by tiles setup ~/.zshrc: 0 after shell off, 0 after update
+  first tiles update after shell off: nothing to do; no Set up line
+  second tiles update: nothing to do; no Set up line
+  still U223-after-row3
+  StatusIndicator windows appeared briefly in the window list during row 3; still shows no dialog
+
+Row 4 PASS:
+  last update line: Set up Tiles for Codex.
+  grep -c Added by tiles setup ~/.zshrc: 0
+  still U223-after-row4
+
+Row 5 NOT APPLICABLE:
+  opencode --version 1.19.6
+  opencode --help does not name a background-service launcher or --standalone
+  help first lines are the ASCII banner and Commands (completion, acp, mcp, tui, attach, run, ...)
+
+Row 6 PASS:
+  PATH=/Users/lume/b36/u223/row6bin:/usr/bin:/bin:/usr/sbin:/sbin
+  command -v found no codex, claude, opencode, or pi
+  tiles update: tiles at /Users/lume/b36/u223/row6bin/tiles is already 0.3.3, the latest release; nothing to do
+  no Set up line
+  no "no coding tool Tiles supports was on PATH" line
+  still U223-after-row6
+
+Keychain: no SecurityAgent dialog during any U223 row
+
+End of U223 (real HOME):
+  brew uninstall tileshq/tap/tiles exit 0
+  brew untap tileshq/tap exit 0
+  rm -rf /Users/lume/b36/u223/npm
+  command -v tiles from a plain shell: tiles not on PATH
+  ls /opt/homebrew/Cellar | grep -c tiles: 0
+  prompts_now empty; still U223-end
+
+U223: PASS (rows 1-4 and 6 PASS; row 5 NOT APPLICABLE)
+
+guard: nothing dropped
+job wall: U223 start 2026-12-24T04:25:15Z; U223 end 2026-12-24T04:27:43Z

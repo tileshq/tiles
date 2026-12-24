@@ -1,0 +1,382 @@
+=== row 1 timing 10 rounds 2026-12-24T04:26:38Z ===
+--- round 1 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.47
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:26:40Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 1 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.45
+user 0.01
+sys 0.00
+main EXIT: 0
+prompts_now at 04:26:41Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 2 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.47
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:26:43Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 2 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.55
+user 0.01
+sys 0.00
+main EXIT: 0
+prompts_now at 04:26:45Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 3 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.47
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:26:46Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 3 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.50
+user 0.01
+sys 0.00
+main EXIT: 0
+prompts_now at 04:26:48Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 4 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.48
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:26:50Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 4 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.43
+user 0.01
+sys 0.00
+main EXIT: 0
+prompts_now at 04:26:51Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 5 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.48
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:26:53Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 5 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.44
+user 0.01
+sys 0.00
+main EXIT: 0
+prompts_now at 04:26:54Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 6 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.13
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:26:56Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 6 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.49
+user 0.01
+sys 0.00
+main EXIT: 0
+prompts_now at 04:26:57Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 7 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.48
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:26:59Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 7 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.44
+user 0.01
+sys 0.00
+main EXIT: 0
+prompts_now at 04:27:01Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 8 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.11
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:27:02Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 8 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.56
+user 0.01
+sys 0.01
+main EXIT: 0
+prompts_now at 04:27:04Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 9 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.52
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:27:05Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 9 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.60
+user 0.01
+sys 0.00
+main EXIT: 0
+prompts_now at 04:27:07Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 10 head ---
+head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.10
+user 0.02
+sys 0.01
+head EXIT: 0
+prompts_now at 04:27:08Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+--- round 10 main ---
+main sha c5ef475267e04f289b076111b263867380a63ecedeca59091e9dd7dcd9ba3621  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.45
+user 0.01
+sys 0.00
+main EXIT: 0
+prompts_now at 04:27:10Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+restored head sha 284bc9eb1266c592d3386cb979c87c7dfeaf10d27157ef9ccfe9fe9c8d5db520  /opt/homebrew/Cellar/tiles/0.3.3/bin/tiles

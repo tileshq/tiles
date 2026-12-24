@@ -1,0 +1,60 @@
+=== row 2 2026-12-24T04:27:21Z ===
+CMD: codex mcp remove tiles
+Removed global MCP server 'tiles'.
+EXIT: 0
+--- prompts_now ---
+prompts_now at 04:27:21Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+CMD: tiles update
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; no brew upgrade needed
+Set up Tiles for Codex.
+EXIT: 0
+--- prompts_now ---
+prompts_now at 04:27:23Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+CMD: codex mcp get tiles
+tiles
+  enabled: true
+  transport: stdio
+  command: /opt/homebrew/bin/tiles
+  args: mcp
+  cwd: -
+  env: TILES_DRAW=*****
+  remove: codex mcp remove tiles
+EXIT: 0
+--- prompts_now ---
+prompts_now at 04:27:23Z
+note: pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+lib dlg:
+frontmost: Finder
+windows:
+owner	pid	layer	x	y	w	h	title
+Control Center	484	25	1049	0	32	30	Item-0
+Control Center	484	25	1081	0	42	30	BentoBox-0
+Control Center	484	25	1123	0	157	30	Clock
+Window Server	200	24	0	0	1280	30	Menubar
+Notification Center	462	21	0	0	1280	800	Notification Center
+Dock	482	20	0	0	1280	800	Dock
+CMD: shasum ~/.zshrc
+d3bf28b1247ca2610af02d97ca49402344b12ca5  /Users/lume/b36/u223/home/.zshrc
+EXIT: 0

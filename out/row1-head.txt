@@ -1,0 +1,40 @@
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.47
+user 0.02
+sys 0.01
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.47
+user 0.02
+sys 0.01
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.47
+user 0.02
+sys 0.01
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.48
+user 0.02
+sys 0.01
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.48
+user 0.02
+sys 0.01
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.13
+user 0.02
+sys 0.01
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.48
+user 0.02
+sys 0.01
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.11
+user 0.02
+sys 0.01
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.52
+user 0.02
+sys 0.01
+tiles at /opt/homebrew/bin/tiles is already 0.3.3, the latest release; nothing to do
+real 1.10
+user 0.02
+sys 0.01

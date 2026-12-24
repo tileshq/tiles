@@ -1,0 +1,68 @@
+=== PATH tools ===
+-- type -a --
+tiles is /opt/homebrew/bin/tiles
+codex is /Users/lume/b36/u223/npm/bin/codex
+claude is /Users/lume/b36/u223/npm/bin/claude
+opencode is /Users/lume/b36/u223/npm/bin/opencode
+pi is /Users/lume/b36/u223/npm/bin/pi
+-- which -a --
+/opt/homebrew/bin/tiles
+/Users/lume/b36/u223/npm/bin/codex
+/Users/lume/b36/u223/npm/bin/claude
+/Users/lume/b36/u223/npm/bin/opencode
+/Users/lume/b36/u223/npm/bin/pi
+-- command -v --
+/opt/homebrew/bin/tiles
+/Users/lume/b36/u223/npm/bin/codex
+/Users/lume/b36/u223/npm/bin/claude
+/Users/lume/b36/u223/npm/bin/opencode
+/Users/lume/b36/u223/npm/bin/pi
+=== env names ===
+
+_
+__CF_USER_TEXT_ENCODING
+__CURSOR_SANDBOX_ENV_PRESERVE
+__CURSOR_SANDBOX_ENV_UNSET
+_ZO_DOCTOR
+AGENT_TRANSCRIPTS
+CARGO_HOME
+CARGO_TARGET_DIR
+CURSOR_AGENT
+CURSOR_CONVERSATION_ID
+CURSOR_REQUEST_ID
+CURSOR_RIPGREP_PATH
+CURSOR_SPAWN_CWD_HOP
+EXEC_DAEMON_PEER_TOKEN_SHA256_FILE
+EXEC_DAEMON_STARTUP_TRACEPARENT
+FORCE_COLOR
+GH_TELEMETRY
+GIT_CONFIG_COUNT
+GIT_CONFIG_KEY_0
+GIT_CONFIG_VALUE_0
+GIT_LFS_SKIP_SMUDGE
+HOME
+http_proxy
+HTTP_PROXY
+https_proxy
+HTTPS_PROXY
+JAVA_HOME
+LANG
+LC_ALL
+LOGNAME
+no_proxy
+NO_PROXY
+NODE_DISABLE_COMPILE_CACHE
+OLDPWD
+OSLogRateLimit
+PATH
+PWD
+RUSTUP_AUTO_INSTALL
+RUSTUP_HOME
+SHELL
+SHLVL
+SSH_AUTH_SOCK
+TERM
+TMPDIR
+USER
+XPC_FLAGS
+XPC_SERVICE_NAME
