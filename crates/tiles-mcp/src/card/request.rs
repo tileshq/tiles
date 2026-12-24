@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use tiles_intent::{Intent, IntentError, Request};
+use tiles_intent::{Intent, IntentError, Request, parse_beside, parse_request};
 
 use super::{
     Asked, Fetch, Fetched, Heading, MAX_CARDS, MAX_ROWS, MAX_TILES, Painter, Query, Refusal, within,
@@ -70,14 +70,19 @@ fn card_request(key: String, v: &serde_json::Value) -> Result<(String, Request),
             ));
         }
     }
-    let request = read(&key, &v, unnested)?;
+    let request = read(&key, &v, unnested, parse_request)?;
     Ok((key, request))
 }
 
-/// One card's request, its refusals named by `key`, noted when its keys
-/// came nested under `intent`.
-fn read(key: &str, v: &serde_json::Value, unnested: bool) -> Result<Request, IntentError> {
-    let mut request = tiles_intent::parse_request(&v.to_string()).map_err(|e| within(key, e))?;
+/// One card's request read by `parse`, its refusals named by `key`, noted
+/// when its keys came nested under `intent`.
+fn read(
+    key: &str,
+    v: &serde_json::Value,
+    unnested: bool,
+    parse: fn(&str) -> Result<Request, IntentError>,
+) -> Result<Request, IntentError> {
+    let mut request = parse(&v.to_string()).map_err(|e| within(key, e))?;
     if unnested {
         request.notes.insert(0, tiles_intent::UNNESTED.into());
     }
@@ -154,6 +159,7 @@ fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<Strin
 /// beside it under `row`, further rows under `rows`, and an optional
 /// `dashboard` heading. An empty or null `row` or `rows` is none. A call
 /// nested under one `intent` key is lifted before any other check.
+#[allow(clippy::too_many_lines)] // One call read top to bottom, each limit with its own refusal.
 pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
     use serde_json::Value;
     let one = |request| Asked {
@@ -162,7 +168,7 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
         notes: Vec::new(),
     };
     let Ok(mut value) = serde_json::from_str::<Value>(json) else {
-        return Ok(one(tiles_intent::parse_request(json)?));
+        return Ok(one(parse_request(json)?));
     };
     let unnested = tiles_intent::unnest(&mut value);
     let mut object = match value {
@@ -173,7 +179,7 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
         {
             o
         }
-        value => return Ok(one(read("", &value, unnested)?)),
+        value => return Ok(one(read("", &value, unnested, parse_request)?)),
     };
     let list = |key: &str, v: Option<Value>, what: &str| match v {
         None | Some(Value::Null) => Ok(Vec::new()),
@@ -207,7 +213,10 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
             "send at most 3 rows under rows",
         ));
     }
-    let mut first = vec![(String::new(), read("", &Value::Object(object), unnested)?)];
+    let mut first = vec![(
+        String::new(),
+        read("", &Value::Object(object), unnested, parse_beside)?,
+    )];
     for (i, v) in row.iter().enumerate() {
         first.push(card_request(format!("row[{i}]"), v)?);
     }

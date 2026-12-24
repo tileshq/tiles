@@ -1265,6 +1265,24 @@ pub fn parse(json: &str) -> Result<Intent, IntentError> {
 ///
 /// An [`IntentError`] naming the first key that breaks a rule.
 pub fn parse_request(json: &str) -> Result<Request, IntentError> {
+    read_request(json, true)
+}
+
+/// Parses and validates a call's own card whose other keys the caller took
+/// out, such as the MCP server's `row`, `rows` and `dashboard`. An `intent`
+/// key left alone in it was sent beside them, so it is a key Tiles does not
+/// take (ADR-045), not a card that is no object.
+///
+/// # Errors
+///
+/// An [`IntentError`] naming the first key that breaks a rule.
+pub fn parse_beside(json: &str) -> Result<Request, IntentError> {
+    read_request(json, false)
+}
+
+/// [`parse_request`] and [`parse_beside`]: `as_sent` says whether `json` is
+/// the card as the model sent it.
+fn read_request(json: &str, as_sent: bool) -> Result<Request, IntentError> {
     if json.len() > MAX_PAYLOAD_BYTES {
         return Err(IntentError::new(
             ARGUMENTS,
@@ -1285,7 +1303,7 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
         )
     };
     let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
-    rows::card(&value)?;
+    rows::card(&value, as_sent)?;
     let mut notes = Vec::new();
     let mut listed = None;
     let left_out = loosen(&mut value, &mut notes, &mut listed);

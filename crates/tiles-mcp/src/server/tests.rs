@@ -2155,3 +2155,33 @@ fn a_card_that_is_no_object_is_refused_in_plain_words_on_every_route() {
         });
     }
 }
+
+/// An `intent` key holding no object beside `row`, `rows` or `dashboard`
+/// is not a lone `intent` key as sent, so it stays a key Tiles does not take
+/// (ADR-045), never refused as a card that is no object (ADR-195).
+#[test]
+fn an_intent_key_beside_row_rows_or_dashboard_is_a_key_tiles_does_not_take() {
+    let good: Value = serde_json::from_str(INTENT).unwrap();
+    let cases = [
+        json!({ "intent": "W1", "row": [good] }),
+        json!({ "intent": "W1", "row": null }),
+        json!({ "intent": [good], "rows": [[good]] }),
+        json!({ "intent": null, "dashboard": { "title": "Orders" } }),
+    ];
+    with_draw(false, &no_omni, false, (Draw::Text, false), |s| {
+        for args in &cases {
+            let r = call(s, args.clone());
+            assert_eq!(r["result"]["isError"], true, "{args}");
+            let text = text_of(&r);
+            assert!(
+                text.starts_with("Tiles' chart refused: arguments: not a valid chart: "),
+                "{text}"
+            );
+            assert!(
+                text.contains("Tiles left out the keys it does not take: intent"),
+                "{text}"
+            );
+            assert!(!text.contains("a card is an object"), "{text}");
+        }
+    });
+}
