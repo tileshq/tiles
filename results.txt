@@ -9,9 +9,11 @@ Grok weekly % end: 94.6% (not independently readable; last launch value)
 MID-RUN CHANGE (FM stills-only, 2026-12-24 11:36 Lisbon):
   no screencapture -v, no screen recording, no .mov
   no recording was started; no .mov was written
+  find $G/b42 and /tmp: no .mov
   video-only frame counts: NOT RUN (no recording per FM stills-only instruction)
   analyze.py: NOT RUN (needs a recording; not run on stills)
   ffprobe test clip: NOT RUN (no recording)
+  $O/*.csv, $O/*-summary.json, $O/*-worst.png: NOT RUN (no recording per FM stills-only instruction)
 
 Step 0:
   git ls-remote origin refs/pull/236/head
@@ -54,13 +56,18 @@ ffprobe present; test clip NOT RUN
 Window:
   asked 1000x740 (900 does not fit 1280x800)
   given 1000x699 at 0,30
+  {position, size} before H: 0, 30, 1000, 699
+  {position, size} before M: 0, 30, 1000, 699
   doctor size.txt: cols 89, rows 41
 
 Doctor (plain build, head):
+  tiles 0.0.0 (chart schema 1)
   terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
   answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
-  cell size: 8x16 device px
-  scale: 1
+  cell size: 8x16 device px, from the window size, read as points
+  scale: 1 device px a CSS px, from TILES_SCALE
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+  motion: on, from default (TILES_MOTION=on|reduce|off)
   still P236-doctor
 
 Pre-job:
@@ -68,6 +75,13 @@ Pre-job:
   first P236-start screencapture failed (could not create image from display); retaken after hide
   prompts_now empty; still P236-start
   Dock Tile Extension Added banner: plain notification, not clicked
+  prompts_now at 11:44:16Z frontmost DeviceHub; windows: menubar, Dock, Device Hub iPhone 27.2
+  prompts_now at 11:44:38Z frontmost Finder; no dialog
+  prompts_now at 11:44:54Z frontmost stable; Warp 3826 at 0,30 1280x699
+  prompts_now at 11:45:03Z, 11:45:28Z, 11:45:48Z, 11:45:59Z: Warp only, no system dialog
+  prompts_now at 11:46:18Z before H: Warp 3826 at 0,30 1000x699
+  prompts_now at 11:53:03Z before M: Warp 3826 at 0,30 1000x699
+  prompts_now at 11:59:59Z after quit: Finder, no Warp
 
 Prompts:
   Gatekeeper: “Warp” is an app downloaded from the Internet. Are you sure you want to open it?
@@ -81,45 +95,63 @@ Prompts:
 Run H (head), stills-only:
   start 2026-12-24T11:46:20Z wall 377.1 s status exit 0
   size.txt 89 / 41
+  env.txt: TILES_SCALE=1 TILES_UPDATE_CHECK=off TERM_PROGRAM=WarpTerminal TERM_PROGRAM_VERSION=v0.2026.12.16.08.18.stable_00 MARGINS_CASES empty
+  status.txt: exit 0
   card 23 89 41
   moves 180 draws 180
-  MARGINS_REPEATS default 20
+  MARGINS_REPEATS default 20 (full run kept; case 9 stills taken for repeats 1-5)
   stills: P236-H-1-card, P236-H-c1-1 .. c8-1, P236-H-9-1 .. 9-5, P236-H-2-end
-  H c1-1 was late (watcher waited 5 s for 1-card before watching moves); later cases taken ~0.1 s after the move
-  1-card: card whole, case 1 line feeds 3/20
-  c2-1: card whole, no stale row over reply text or the case box
-  c3-1: card whole
-  c4-1: card whole
-  c5-1: card whole
-  c6-1: card whole
-  c7-1: card whole
-  c8-1: card whole
-  case 9 stills 1-5: card whole in all 5
-  2-end: margins check done
-  trace: kitty-precut; case 9 placements at screen row 4 continue through the last repeats
+  1-card at 1798112786.415 (5.26 s after first draw): card whole; footer case 1 3/20
+  c1-1 at 1798112786.497 (late; watcher waited for 1-card): card whole; footer 3/20
+  c2-1 at 1798112824.042 (0.190 s after move 2 1): card whole; no stale row over reply text or the case box
+  c3-1 at 1798112865.688 (0.168 s after move 3 1): card whole
+  c4-1 at 1798112907.348 (0.171 s after move 4 1): card whole
+  c5-1 at 1798112949.086 (0.214 s after move 5 1): card whole
+  c6-1 at 1798112990.711 (0.165 s after move 6 1): card whole
+  c7-1 at 1798113032.423 (0.188 s after move 7 1): card whole
+  c8-1 at 1798113074.117 (0.152 s after move 8 1): card whole
+  case 9 stills, 0.5 s after each move 9:
+    9-1 at 1798113116.473 (0.623 s after move): card whole; footer 1/20
+    9-2 at 1798113118.565 (0.696 s after move): card whole; footer 2/20
+    9-3 at 1798113120.485 (0.607 s after move): card whole; footer 3/20
+    9-4 at 1798113122.582 (0.686 s after move): card whole; footer 4/20
+    9-5 at 1798113124.664 (0.753 s after move): card whole; footer 5/20
+  2-end at 1798113157.299: margins check done; case 9 20/20
+  trace: kitty-precut; 502 placed settled; case 9 placements at screen row 4 continue through the last repeats; 1 copy lost at the final ESC c
   frame counts: NOT RUN (no recording per FM stills-only instruction)
   stills-only case 9: PASS (card whole in all 5)
+  cases 1-8 sampled stills: no stale row seen in the captured still
+  brief frame-count PASS/FAIL: NOT RUN (no recording per FM stills-only instruction)
 
 Run M (main contrast), stills-only:
   start 2026-12-24T11:53:06Z wall 378.1 s status exit 0
   size.txt 89 / 41
+  env.txt: TILES_SCALE=1 TILES_UPDATE_CHECK=off TERM_PROGRAM=WarpTerminal TERM_PROGRAM_VERSION=v0.2026.12.16.08.18.stable_00 MARGINS_CASES empty
+  status.txt: exit 0
   card 23 89 41
   moves 180 draws 180
   stills: P236-M-1-card, P236-M-c1-1 .. c8-1, P236-M-9-1 .. 9-5, P236-M-2-end
-  1-card landed during case 1 repeat 3; card present
-  c1-1: stale card rows over the redrawn card (as expected on main)
-  c2-1: sampled still shows the card settled; tick not caught
-  c3-1: sampled still shows the card whole
-  c4-1: sampled still shows the card whole
-  c5-1: leftover bar-bottom row under the card over reply text (as expected on main)
-  c6-1: stale card rows over the redrawn card (as expected on main)
-  c7-1: sampled still shows the card whole
-  c8-1: sampled still shows the card whole
-  case 9 stills 1-5: no card in any of the 5 (as expected on main)
-  2-end: margins check done
-  trace: last placed settled at 333840.6; no later placement; copy lost at the end
+  c1-1 at 1798113188.816 (0.150 s after move 1 1): stale card rows over the redrawn card (as expected on main)
+  1-card at 1798113192.831 (5.17 s after first draw; during case 1 repeat 3): card present
+  c2-1 at 1798113230.593 (0.245 s after move 2 1): sampled still shows the card settled; tick not caught
+  c3-1 at 1798113272.255 (0.213 s after move 3 1): sampled still shows the card whole
+  c4-1 at 1798113313.934 (0.175 s after move 4 1): sampled still shows the card whole
+  c5-1 at 1798113355.562 (0.115 s after move 5 1): leftover bar-bottom row under the card over reply text (as expected on main)
+  c6-1 at 1798113397.244 (0.110 s after move 6 1): stale card rows over the redrawn card (as expected on main)
+  c7-1 at 1798113439.103 (0.248 s after move 7 1): sampled still shows the card whole
+  c8-1 at 1798113480.847 (0.326 s after move 8 1): sampled still shows the card whole
+  case 9 stills, 0.5 s after each move 9:
+    9-1 at 1798113523.095 (0.727 s after move): no card; reply line 23-32 fill the card space; footer 1/20
+    9-2 at 1798113525.010 (0.622 s after move): no card; footer 2/20
+    9-3 at 1798113527.074 (0.669 s after move): no card; footer 3/20
+    9-4 at 1798113529.157 (0.736 s after move): no card; footer 4/20
+    9-5 at 1798113531.071 (0.638 s after move): no card; footer 5/20
+  2-end at 1798113564.018: margins check done; case 9 20/20; no card
+  trace: 482 placed settled; last placed settled at 333840.6; no later placement; 1 copy lost at the end
   frame counts: NOT RUN (no recording per FM stills-only instruction)
   main case 9: as expected (card did not come back)
+  main cases 1, 5, 6: as expected on main in the sampled still
+  main cases 2, 3, 4, 7, 8: sampled still did not catch the tick; frame counts NOT RUN
 
 Head stills verdict:
   cases 1-8 sampled stills: no stale row seen in the captured still
@@ -131,9 +163,28 @@ ps rows used:
   Warp child: 4014 3826 ?? /Applications/Warp.app/Contents/MacOS/stable
   quit 4014 then 3826
 
-W236: not started yet; optional after this push
+W236 (optional, after P236 first push):
+  brew install --cask wezterm: exit 0, no prompt
+  WezTerm 20240203-110809-5046fc22
+  Gatekeeper: “WezTerm” is an app downloaded from the Internet. Are you sure you want to open it?
+  Homebrew Cask downloaded this file today at 4:01 AM. Apple checked it for malicious software and none was detected.
+  clicked Open at 699 381
+  first window wrote size.txt 80 / 24 (under 40 rows) then closed; doctor-wezterm.txt empty
+  reopen: no window
+  wezterm-gui stderr: Failed to create window: failed to create NSOpenGLPixelFormat
+  W236: NOT RUN (WezTerm cannot open a window on this VM)
+  no W236 recording
+
+gh auth status before P236 push: Logged in to github.com account cursor
+gh auth exit 0
 
 guard dropped:
 dropped: rig/guard.sh (P7)
 guard: rig/guard.sh dropped by P7; standin.py and analyze.py kept
-job wall: P236 start 2026-12-24T11:37:44Z; P236 runs end 2026-12-24T11:59:59Z
+job wall: P236 start 2026-12-24T11:37:44Z; P236 runs end 2026-12-24T11:59:59Z; W236 skip 2026-12-24T12:02:30Z
+cleanup:
+  deleted target-4f118e9c, target-e9059431, bin, rec
+  git worktree remove 4f118e9c and e9059431
+  du -sh $G/b42: 1.7G
+  Warp and WezTerm closed; no .mov
+B42 P236 DONE 94.6%
