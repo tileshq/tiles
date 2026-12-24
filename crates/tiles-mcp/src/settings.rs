@@ -10,7 +10,7 @@
 //! tokens' default theme.
 
 use std::fs;
-use std::io::{Read as _, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
@@ -221,24 +221,62 @@ pub fn save(
 
 /// The lock file beside the settings file at `path`, opened owner-only and
 /// locked for this process alone until it is dropped; it is never written,
-/// and stays for the next save.
+/// and stays for the next save. A symlink planted at its name is removed,
+/// never followed. On a disk that cannot lock it is returned unlocked, so
+/// the save goes on as it did before the lock.
 fn lock(path: &Path) -> Result<fs::File, Failure> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".lock");
     let at = path.with_file_name(name);
+    let fail = |e: io::Error| {
+        Failure::at_path("the settings lock file", &at, |p| {
+            format!("cannot lock {p}: {e}")
+        })
+    };
+    if fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+        fs::remove_file(&at).map_err(fail)?;
+    }
     // Opened to write, which a disk on the network may ask of a lock.
-    fs::OpenOptions::new()
+    let file = fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .mode(0o600)
         .open(&at)
-        .and_then(|f| f.lock().map(|()| f))
-        .map_err(|e| {
-            Failure::at_path("the settings lock file", &at, |p| {
-                format!("cannot lock {p}: {e}")
-            })
-        })
+        .map_err(fail)?;
+    match take(&file) {
+        Ok(()) => Ok(file),
+        Err(e) if cannot_lock(&e) => Ok(file),
+        Err(e) => Err(fail(e)),
+    }
+}
+
+/// Whether `e` says the disk keeps no locks at all, as an NFS mount without
+/// lock support or some SMB and AFP mounts do, rather than that this lock
+/// failed.
+fn cannot_lock(e: &io::Error) -> bool {
+    // ENOLCK, and ENOTSUP and EOPNOTSUPP where std leaves them uncategorised.
+    let codes: &[i32] = if cfg!(target_os = "macos") {
+        &[77, 45, 102]
+    } else if cfg!(target_os = "linux") {
+        &[37, 95]
+    } else {
+        &[]
+    };
+    e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| codes.contains(&c))
+}
+
+#[cfg(test)]
+thread_local! {
+    static LOCK_FAILS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+fn take(file: &fs::File) -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(code) = LOCK_FAILS.get() {
+        return Err(io::Error::from_raw_os_error(code));
+    }
+    file.lock()
 }
 
 #[cfg(test)]
@@ -248,8 +286,8 @@ mod tests {
     use tiles_engine::Theme;
 
     use super::{
-        Source, all, path, save, save_scale, save_shell_off, save_theme, saved_scale, saved_theme,
-        shell_off, theme,
+        LOCK_FAILS, Source, all, path, save, save_scale, save_shell_off, save_theme, saved_scale,
+        saved_theme, shell_off, theme,
     };
 
     fn temp(name: &str) -> std::path::PathBuf {
@@ -467,6 +505,53 @@ mod tests {
         save_theme(&env, Theme::from_name("light").unwrap()).unwrap();
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
         assert_eq!(saved_theme(&env), Some(Theme::from_name("light").unwrap()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_planted_lock_symlink_is_replaced_not_followed() {
+        let dir = temp("locklink");
+        std::fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim");
+        std::fs::write(&victim, "keep").unwrap();
+        std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&victim, dir.join("config.json.lock")).unwrap();
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        save_theme(&env, Theme::from_name("light").unwrap()).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        let mode = std::fs::metadata(&victim).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o644);
+        let lock = std::fs::symlink_metadata(dir.join("config.json.lock")).unwrap();
+        assert!(lock.file_type().is_file());
+        assert_eq!(lock.permissions().mode() & 0o777, 0o600);
+        assert_eq!(saved_theme(&env), Some(Theme::from_name("light").unwrap()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ENOLCK from `errno.h`: 37 on Linux, 77 on macOS; EACCES is 13 on both.
+    #[test]
+    fn a_disk_without_locks_still_saves_and_another_lock_error_fails() {
+        let dir = temp("nolock");
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        save_shell_off(&env, true).unwrap();
+        let enolck = if cfg!(target_os = "macos") { 77 } else { 37 };
+        LOCK_FAILS.set(Some(enolck));
+        let saved = save_theme(&env, Theme::from_name("light").unwrap());
+        LOCK_FAILS.set(Some(13));
+        let refused = save_scale(&env, Some(2));
+        LOCK_FAILS.set(None);
+        let file = saved.unwrap();
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(saved_theme(&env), Some(Theme::from_name("light").unwrap()));
+        assert!(shell_off(&env));
+        let e = refused.unwrap_err().to_person();
+        assert!(e.contains("cannot lock"), "{e}");
+        assert_eq!(saved_scale(&env), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
