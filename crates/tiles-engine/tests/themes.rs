@@ -198,7 +198,7 @@ fn house_and_plain_themes() -> Vec<(&'static str, Palette)> {
 
 /// ADR-047, ADR-163: the categorical slots, counted from 1, that took a new
 /// colour, by tokens file and theme. The house themes keep only the accent
-/// in slot 1 from before the 1 January palette.
+/// in slot 1 from before the 21 December palette.
 const REPLACED_SLOTS: [(&str, &str, &[usize]); 5] = [
     ("tokens.json", "obsidian", &[2, 3, 4, 5]),
     ("tokens.json", "light", &[2, 3, 4, 5]),
@@ -443,7 +443,7 @@ fn a_series_under_four_and_a_half_to_one_fails_unless_listed() {
 }
 
 /// ADR-163: the house themes whose series after the accent take the owner's
-/// 1 January palette, dark with shades of its own.
+/// 21 December palette, dark with shades of its own.
 const PICKED_THEMES: [(&str, &str); 3] = [
     ("tokens.json", "obsidian"),
     ("tokens.json", "light"),
