@@ -1,0 +1,70 @@
+T197 PR 197 pane tests on macOS
+plain build
+TILES_DESIGN_PACK unset
+--profile pane for the binary; cargo test used the default test profile
+Grok weekly % at start: 88.3
+Grok weekly % before T197: 88.3 (not re-read on this VM)
+
+ls-remote before building:
+  1f31a97747144c4d93b9366a8d03339a7db69d24 refs/heads/main
+  f36fdce8bdf4d2abf2375c5619cc32c3ba13b259 refs/pull/197/head
+PR 197 head matches the fixed sha f36fdce8bdf4d2abf2375c5619cc32c3ba13b259
+main moved from the 07:07Z note; built the fixed sha anyway
+gh: PR 197 head sha f36fdce8bdf4d2abf2375c5619cc32c3ba13b259
+Empty branch check: pushed, then deleted. Both steps succeeded.
+gh auth status: Logged in to github.com account cursor
+
+checkout git rev-parse HEAD: f36fdce8bdf4d2abf2375c5619cc32c3ba13b259
+build wall 98.0s exit 0
+binary --version: tiles 0.0.0
+binary sha256: 2aff988591bf2699ebb1b35e18ee923e7db23fba25023f574ce4ae78d25be7e6
+fixtures/pane/dashboard.json: present
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+T197 pre-job prompts_now at 07:13:48Z
+  lib dlg: empty
+  frontmost: DeviceHub
+  windows: Device Hub pid 1824, 296x620, title iPhone 27.2
+  still T197-start: Device Hub window, Connecting display, An error occurred, Connection timed out, Details. Plain banner: Dock Tile Extension Added, Warp added 1 Dock tile extension. Banner logged, not clicked. Device Hub is not a PART 5 dialog. Window closed by its close button. Process 1824 left running with no window.
+  still T197-start-cleared: no Device Hub window. Same plain banner. Device Hub menu bar still frontmost. No dialog.
+
+T197 HOME=$G/b39/t197/home XDG_CONFIG_HOME=$G/b39/t197/xdg
+RUSTUP_HOME and CARGO_HOME left at the real ones. RUSTUP_AUTO_INSTALL=0
+CARGO_TARGET_DIR=$G/b39/target-test-head
+env names logged in T197/env-names.txt
+
+load before pane-1: { 3.38 4.58 2.59 }
+pane-1 wall 323.0s exit 0 (includes test compile 1m 50s)
+pane-1: test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 195.02s
+
+load before x10: { 5.44 9.09 5.71 }
+late-size x10, each --exact a_split_told_its_size_late_is_first_drawn_at_that_size --nocapture
+  late-1 wall 3.9s finished in 3.66s ok
+  late-2 wall 3.2s finished in 3.07s ok
+  late-3 wall 3.0s finished in 2.89s ok
+  late-4 wall 3.0s finished in 2.89s ok
+  late-5 wall 3.0s finished in 2.88s ok
+  late-6 wall 3.0s finished in 2.92s ok
+  late-7 wall 3.0s finished in 2.93s ok
+  late-8 wall 3.0s finished in 2.91s ok
+  late-9 wall 3.0s finished in 2.88s ok
+  late-10 wall 2.9s finished in 2.87s ok
+grep ms late-*.txt: no ms line on any of the 10 runs (the test prints a gap only on the panic path)
+late-size: 10 of 10 passed
+
+load before pane-2: { 3.79 8.35 5.55 }
+pane-2 wall 181.6s exit 0
+pane-2: test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 181.50s
+
+No hang. No failing test. No rerun of a single test.
+
+T197 PASS
+plain build
+
+guard: nothing dropped
+wall: T197 tests 2026-12-24T07:14:33Z to 07:23:30Z
+gh auth status before the T197 push: logged below
+Grok weekly % after T197: 88.3 (not re-read on this VM)
+gh auth status before the T197 push:   ✓ Logged in to github.com account cursor (/Users/lume/.config/gh/hosts.yml)

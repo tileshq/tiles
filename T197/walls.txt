@@ -1,0 +1,13 @@
+pane-1 wall 323.0s exit 0
+late-1 wall 3.9s exit 0
+late-2 wall 3.2s exit 0
+late-3 wall 3.0s exit 0
+late-4 wall 3.0s exit 0
+late-5 wall 3.0s exit 0
+late-6 wall 3.0s exit 0
+late-7 wall 3.0s exit 0
+late-8 wall 3.0s exit 0
+late-9 wall 3.0s exit 0
+late-10 wall 2.9s exit 0
+late-size passes: 10 of 10
+pane-2 wall 181.6s exit 0

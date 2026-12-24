@@ -1,0 +1,66 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/pane.rs (/Users/lume/b39/target-test-head/debug/deps/pane-45e9a3fe70cea460)
+
+running 58 tests
+test a_card_out_of_view_when_a_picture_is_freed_is_sent_again_when_scrolled_back ... ok
+test a_click_after_scrolling_hits_the_mark_under_the_pointer ... ok
+test a_click_on_a_cards_only_series_is_refused_and_the_pane_goes_on ... ok
+test a_click_keeps_the_tooltip_on_the_mark_still_under_the_pointer ... ok
+test a_click_on_the_focused_value_on_another_card_clears_the_focus ... ok
+test a_card_id_opens_the_call_its_card_was_drawn_from ... ok
+test a_click_sends_no_picture_for_a_card_out_of_view ... ok
+test a_click_that_picked_nothing_says_why_on_the_status_line ... ok
+test a_hover_at_the_view_foot_stays_above_the_status_line ... ok
+test a_linked_pane_without_its_own_line_is_refused_and_takes_no_other ... ok
+test a_missing_card_id_is_refused_in_one_line ... ok
+test a_hover_sends_only_the_overlay_and_a_click_sends_only_the_cards_it_focuses ... ok
+test a_legend_click_hides_its_series_and_r_brings_it_back ... ok
+test a_fetched_cards_refusal_reaches_the_server_without_its_words ... ok
+test a_linked_pane_takes_the_line_in_its_environment_and_hands_it_to_no_child ... ok
+test a_file_named_like_the_card_is_not_shown_in_its_place ... ok
+test a_pane_given_a_line_that_is_gone_opens_without_one ... ok
+test a_refusal_that_echoes_hostile_text_is_one_clean_line ... ok
+test a_pane_that_waits_for_its_size_still_ends_on_a_signal ... ok
+test a_pane_whose_session_ends_stays_open_and_idle ... ok
+test a_panic_gives_the_screen_back_before_its_message ... ok
+test a_raw_file_holds_the_first_resize_update_as_written ... ok
+test a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing ... ok
+test a_resize_at_the_foot_traces_only_the_cards_it_sends ... ok
+test a_resize_keeps_the_scroll_in_range ... ok
+test a_resize_lays_every_card_out_again_and_draws_it_from_nothing ... ok
+test a_resize_signal_draws_the_pane_again_even_at_the_same_size ... ok
+test a_pane_never_resized_waits_for_its_size_only_in_a_split_of_the_first_size ... ok
+test a_scroll_under_a_still_pointer_moves_the_tooltip_or_clears_it ... ok
+test a_second_click_without_moving_clears_the_focus_on_a_dumbbell_and_a_100_bar ... ok
+test a_shrink_at_the_foot_keeps_the_last_row_above_the_status_line ... ok
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+test a_scroll_step_sends_no_new_picture_data ... ok
+test a_split_whose_command_never_answers_is_open_once_its_pane_starts ... ok
+test a_stopped_pane_gives_the_screen_back_and_takes_it_again ... ok
+test a_stress_grid_scroll_sends_only_the_rows_in_view_where_pictures_are_placed_again ... ok
+test a_tall_dashboard_scrolls_by_wheel_and_page_keys ... ok
+test a_tooltip_above_its_mark_never_flips_below_it_on_a_down ... ok
+test a_tooltip_held_at_the_foot_goes_up_with_its_mark_on_a_down ... ok
+test d_on_a_card_with_rows_of_its_own_says_what_a_drill_needs ... ok
+test every_update_leaves_the_cursor_on_the_last_row ... ok
+test no_pane_result_tells_the_sessions_omni_from_another ... ok
+test in_rex_an_unfocused_pane_says_its_first_click_only_reaches_the_pane ... ok
+test in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it ... ok
+test input_read_as_another_card_is_put_in_place_leaves_the_pane_answering ... ok
+test no_fetched_label_reaches_terminal_text ... ok
+test a_split_without_the_sessions_omni_login_says_so_to_the_agent has been running for over 60 seconds
+test opening_another_card_shows_it_in_the_same_pane ... ok
+test s_sorts_the_card_under_the_pointer_and_a_ranked_card_says_it_keeps_its_order ... ok
+test scrolling_stops_at_both_ends ... ok
+test sigint_gives_the_screen_back ... ok
+test the_hover_overlay_moves_with_the_scroll ... ok
+test the_stress_grid_redraws_one_picture_per_scroll_step ... ok
+test without_a_terminal_the_pane_refuses_and_writes_nothing ... ok
+test a_split_without_the_sessions_omni_login_says_so_to_the_agent ... ok
+test while_another_card_loads_the_one_on_screen_answers ... ok
+test the_agent_reads_a_click_by_its_rows_and_never_by_its_label ... ok
+test the_status_line_says_when_the_pane_read_a_closing_total ... ok
+test while_another_card_loads_the_pane_ends_at_once_when_asked ... ok
+
+test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 181.50s
+

@@ -1,0 +1,50 @@
+----- late-1 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 3.66s
+
+----- late-2 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 3.07s
+
+----- late-3 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 2.89s
+
+----- late-4 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 2.89s
+
+----- late-5 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 2.88s
+
+----- late-6 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 2.92s
+
+----- late-7 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 2.93s
+
+----- late-8 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 2.91s
+
+----- late-9 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 2.88s
+
+----- late-10 last 4 -----
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 2.87s
+

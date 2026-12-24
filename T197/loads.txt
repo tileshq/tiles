@@ -1,0 +1,6 @@
+=== load before pane-1 ===
+{ 3.38 4.58 2.59 }
+=== load before x10 ===
+{ 5.44 9.09 5.71 }
+=== load before pane-2 ===
+{ 3.79 8.35 5.55 }

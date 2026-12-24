@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running tests/pane.rs (/Users/lume/b39/target-test-head/debug/deps/pane-45e9a3fe70cea460)
+
+running 1 test
+test a_split_told_its_size_late_is_first_drawn_at_that_size ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 3.07s
+
