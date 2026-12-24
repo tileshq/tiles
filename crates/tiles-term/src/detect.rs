@@ -459,6 +459,52 @@ impl Replies {
     }
 }
 
+/// The question `tiles run` asks just before the wrapper starts the
+/// harness: where the cursor is (`CSI 6 n`), with device attributes after
+/// it, whose reply ends the answer whether or not the terminal reported its
+/// cursor. It is not one of [`QUERIES`]: the cursor stands where it is only
+/// once Tiles' own lines are on the screen.
+pub const CURSOR_QUESTION: &str = "\x1b[6n\x1b[c";
+
+/// The last cursor position report (`CSI row ; col R`) in `bytes`: where it
+/// is, and the row and column from 0, each at most `u16::MAX - 1`. A report
+/// of row or column 0, or of no number, is none.
+#[must_use]
+pub fn cursor_report(bytes: &[u8]) -> Option<(std::ops::Range<usize>, (u16, u16))> {
+    let number = |digits: &[u8]| -> Option<u16> {
+        if digits.is_empty() || digits.len() > 5 || !digits.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let n = std::str::from_utf8(digits).ok()?.parse::<u32>().ok()?;
+        u16::try_from(n).ok().filter(|n| *n > 0).map(|n| n - 1)
+    };
+    let mut found = None;
+    let mut at = 0;
+    while let Some(start) = bytes[at..]
+        .windows(2)
+        .position(|w| w == b"\x1b[")
+        .map(|n| at + n)
+    {
+        let params = start + 2;
+        let end = bytes[params..]
+            .iter()
+            .position(|b| !(b.is_ascii_digit() || *b == b';'))
+            .map(|n| params + n);
+        if let Some(end) = end
+            && bytes[end] == b'R'
+            && let Some((row, col)) = bytes[params..end]
+                .iter()
+                .position(|b| *b == b';')
+                .map(|n| bytes[params..end].split_at(n))
+            && let (Some(row), Some(col)) = (number(row), number(&col[1..]))
+        {
+            found = Some((start..end + 1, (row, col)));
+        }
+        at = start + 2;
+    }
+    found
+}
+
 /// One of the terminal's answers to Tiles' questions, at the start of what
 /// was read ([`answer`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2170,5 +2216,42 @@ mod tests {
         let replies = Replies::parse(b"\x1bP>|WezTerm 20240203\x1b\\");
         assert!(super::names(&env(&[]), Some(&replies)));
         assert!(!super::names(&env(&[]), Some(&Replies::default())));
+    }
+
+    #[test]
+    fn the_cursor_report_is_read_from_0_and_the_last_one_counts() {
+        let at = |bytes: &[u8]| super::cursor_report(bytes).map(|(_, p)| p);
+        assert_eq!(at(b"\x1b[13;1R"), Some((12, 0)));
+        assert_eq!(at(b"\x1b[1;1R\x1b[?62;c"), Some((0, 0)));
+        // Keys typed before it, and an earlier report: the last one counts.
+        assert_eq!(
+            super::cursor_report(b"ab\x1b[2;5R\x1b[40;120R\x1b[?62;c"),
+            Some((8..17, (39, 119)))
+        );
+        // Largest that fits.
+        assert_eq!(at(b"\x1b[65535;65535R"), Some((65534, 65534)));
+        // No report: none, a zero, too large, a part, or another sequence.
+        for none in [
+            &b""[..],
+            b"\x1b[?62;c",
+            b"\x1b[0;1R",
+            b"\x1b[1;0R",
+            b"\x1b[65536;1R",
+            b"\x1b[999999999999;1R",
+            b"\x1b[;1R",
+            b"\x1b[1;R",
+            b"\x1b[12R",
+            b"\x1b[1;2;3R",
+            b"\x1b[12;4",
+            b"\x1b[12;4H",
+            b"\x1b[6;36;18t",
+            b"\x1b",
+            b"\x1b[",
+            b"12;4R",
+        ] {
+            assert_eq!(at(none), None, "{:?}", String::from_utf8_lossy(none));
+        }
+        // A report after a broken one still reads.
+        assert_eq!(at(b"\x1b[12;\x1b[3;4R"), Some((2, 3)));
     }
 }

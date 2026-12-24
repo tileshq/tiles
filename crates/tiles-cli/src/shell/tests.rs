@@ -791,26 +791,53 @@ function __tiles_start {{
 
 /// Where `command -v tiles` finds `tiles` in a new login shell of each zsh
 /// and bash here, as a new terminal tab starts it, with `root` as `HOME`.
+/// The shell prints a line of its own once its startup files are read, and
+/// what follows it is what `command -v` found. What comes before it must be
+/// what the same shell prints with a `HOME` that holds no Tiles files (an
+/// empty `.zshrc` only, so zsh starts no new-user setup): what the machine
+/// prints by itself, such as the sudo hint Ubuntu's `/etc/bash.bashrc`
+/// gives a user in the sudo group, passes, and a line of Tiles' own fails.
 fn new_tab_finds(root: &Path) -> Vec<(&'static str, String)> {
-    ["/bin/zsh", "/bin/bash"]
+    const STARTED: &str = "tiles test: startup files read";
+    let bare = PathBuf::from(format!("{}-bare", root.display()));
+    fs::create_dir_all(&bare).unwrap();
+    fs::write(bare.join(".zshrc"), "").unwrap();
+    let out = ["/bin/zsh", "/bin/bash"]
         .into_iter()
         .filter(|s| Path::new(s).exists())
         .map(|shell| {
-            let out = std::process::Command::new(shell)
-                .args(["-l", "-i", "-c", "command -v tiles"])
-                .env_clear()
-                .env("HOME", root)
-                .env("PATH", "/usr/bin:/bin")
-                .env("TERM", "dumb")
-                .stdin(std::process::Stdio::null())
-                .output()
-                .unwrap();
-            (
-                shell,
-                String::from_utf8_lossy(&out.stdout).trim().to_string(),
-            )
+            let run = |home: &Path, line: &str| {
+                let out = std::process::Command::new(shell)
+                    .args([
+                        "-l",
+                        "-i",
+                        "-c",
+                        &format!("printf '%s\\n' '{STARTED}'; {line}"),
+                    ])
+                    .env_clear()
+                    .env("HOME", home)
+                    .env("PATH", "/usr/bin:/bin")
+                    .env("TERM", "dumb")
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .unwrap();
+                let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+                let Some((before, after)) = stdout.split_once(&format!("{STARTED}\n")) else {
+                    panic!("{shell} never ran {line}: {stdout:?}");
+                };
+                (before.to_string(), after.to_string())
+            };
+            let (host, _) = run(&bare, ":");
+            let (before, found) = run(root, "command -v tiles");
+            assert_eq!(
+                before, host,
+                "{shell}: the startup files printed this, beyond what the machine's own print"
+            );
+            (shell, found.trim().to_string())
         })
-        .collect()
+        .collect();
+    let _ = fs::remove_dir_all(&bare);
+    out
 }
 
 #[test]

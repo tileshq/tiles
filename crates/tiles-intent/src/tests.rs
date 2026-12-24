@@ -2254,6 +2254,85 @@ fn highlight_values_past_the_limit_are_noted() {
     }
 }
 
+#[test]
+fn quadrants_read_two_values_and_up_to_four_names() {
+    // ADR-177: the x and y the rules stand at, and each quarter named.
+    let i = parse(&with(
+        "quadrants",
+        r#"{"x": 300, "y": 1.5, "top_right": "slow and failing", "bottom_left": "fast"}"#,
+    ))
+    .unwrap();
+    assert_eq!(
+        i.quadrants,
+        Some(super::Quadrants {
+            x: 300.0,
+            y: 1.5,
+            names: [
+                String::new(),
+                "slow and failing".into(),
+                "fast".into(),
+                String::new()
+            ],
+        })
+    );
+    assert!(i.notes.is_empty(), "{:?}", i.notes);
+    assert_eq!(parse(&with("quadrants", "null")).unwrap().quadrants, None);
+    assert_eq!(parse(GOOD).unwrap().quadrants, None);
+    // A name past the limit is cut, with a note.
+    let long = "slower than the target and failing more than the budget";
+    let i = parse(&with(
+        "quadrants",
+        &serde_json::json!({"x": 1, "y": 2, "top_left": long}).to_string(),
+    ))
+    .unwrap();
+    let name = &i.quadrants.unwrap().names[0];
+    assert!(name.chars().count() <= super::MAX_QUARTER_CHARS && name.ends_with('…'));
+    assert_eq!(i.notes, ["Tiles cut quadrants.top_left to 32 characters."]);
+}
+
+#[test]
+fn quadrants_refuse_what_they_cannot_draw() {
+    let cases = [
+        (
+            r"[300, 1]",
+            "quadrants: is not an object; send {\"x\": <number>, \"y\": <number>} with any of \
+             top_left, top_right, bottom_left and bottom_right naming a quarter, or drop \
+             quadrants",
+        ),
+        (
+            r#"{"y": 1}"#,
+            "quadrants.x: is missing; give the x value the rule that cuts the plot stands at",
+        ),
+        (
+            r#"{"x": "300ms", "y": 1}"#,
+            "quadrants.x: is not a number; send the value as a plain number, with no \
+             separators, symbols or units",
+        ),
+        (
+            r#"{"x": 1, "y": 1e300}"#,
+            "quadrants.y: is larger than 1e15; give a value within the data's range",
+        ),
+        (
+            r#"{"x": 1, "y": 1, "middle": "a"}"#,
+            "quadrants.middle: is not a key of quadrants; use x, y, top_left, top_right, \
+             bottom_left and bottom_right",
+        ),
+        (
+            r#"{"x": 1, "y": 1, "top_left": 3}"#,
+            "quadrants.top_left: is not text; name the quarter in a few words, or leave the \
+             key out",
+        ),
+        (
+            r#"{"x": 1, "y": 1, "top_left": "a\u0007b"}"#,
+            "quadrants.top_left: contains the control character U+0007; send plain text \
+             without control, escape, bidi or invisible characters",
+        ),
+    ];
+    for (sent, want) in cases {
+        assert_eq!(err(&with("quadrants", sent)).to_string(), want, "{sent}");
+    }
+}
+
 /// A table intent whose `fields.trend` is `trend`, over rows holding the
 /// columns `w1` to `w3`.
 fn trend_intent(trend: &serde_json::Value) -> String {

@@ -1471,7 +1471,8 @@ fn yes_installs_each_harness_and_reports_a_failure_without_stopping() {
 #[test]
 fn a_failed_line_gets_the_fix_unless_it_already_ends_with_one() {
     let plan = Plan::Install(on_path("codex"), Vec::new());
-    let state = |e: &str| harness_row(Harness::Codex, &plan, Change::Failed(e)).state;
+    let r = report(Vec::new(), warp(), &Copies::default(), &[]);
+    let state = |e: &str| harness_row(&r, Harness::Codex, &plan, Change::Failed(e)).state;
     assert_eq!(
         state("codex said: run tiles setup with care"),
         "failed: codex said: run tiles setup with care; then tiles setup again"

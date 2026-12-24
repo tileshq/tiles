@@ -573,7 +573,7 @@ enum Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    fn find(cx: &'a Context<'_>, repo: &str) -> Result<Self, String> {
+    fn find(cx: &'a Context<'_>) -> Result<Self, String> {
         if let Some(hand) = by_hand(cx.env)? {
             return Ok(Self::ByHand(hand));
         }
@@ -582,9 +582,7 @@ impl<'a> Source<'a> {
         };
         Ok(match gh_signed_in(gh) {
             Ok(true) => Self::Gh(gh),
-            Ok(false) => Self::Public(format!(
-                "gh is not signed in as an account that can read {repo}"
-            )),
+            Ok(false) => Self::Public("gh is not signed in".into()),
             Err(why) => Self::Public(why),
         })
     }
@@ -910,7 +908,7 @@ fn verify_sums(
 pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let repo = repo(cx.env)?;
     let current = Version::parse(cx.current);
-    let source = Source::find(cx, &repo)?;
+    let source = Source::find(cx)?;
     let installed = installed(
         bin_dir_set(cx.env),
         cx.running.as_deref(),

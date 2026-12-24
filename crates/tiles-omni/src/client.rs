@@ -284,11 +284,13 @@ impl OmniClient {
                 if record.deleted_at.is_some() {
                     continue;
                 }
-                if !is_uuid(&record.id) {
-                    let path = format!("records[{i}].id");
-                    return Err(schema(Endpoint::ListModels, &path, "not a UUID".to_owned()));
-                }
-                let id = ModelId::parse(&record.id)?;
+                let id = match ModelId::parse(&record.id) {
+                    Some(id) if is_uuid(&record.id) => id,
+                    _ => {
+                        let path = format!("records[{i}].id");
+                        return Err(schema(Endpoint::ListModels, &path, "not a UUID".to_owned()));
+                    }
+                };
                 models.push(Model {
                     id,
                     name: record.name,

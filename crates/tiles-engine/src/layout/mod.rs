@@ -982,23 +982,34 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             }
         }
     }
-    let both = |a: &str, b: &str| match (intent.column(a), intent.column(b)) {
-        (Some(a), Some(b)) => intent
+    let filled = |roles: &[&str]| match roles
+        .iter()
+        .map(|r| intent.column(r))
+        .collect::<Option<Vec<_>>>()
+    {
+        Some(cols) => intent
             .table
             .rows
             .iter()
-            .any(|r| r[a].number().is_some() && r[b].number().is_some()),
-        _ => true,
+            .any(|r| cols.iter().all(|&c| r[c].number().is_some())),
+        None => true,
     };
     match form.layout {
-        Layout::Scatter if !both("x", "y") => {
+        Layout::Scatter if !filled(&["x", "y"]) => {
             return Err(IntentError::new(
                 "data.rows",
                 "no row holds both an x and a y number",
                 "fill both columns in at least one row",
             ));
         }
-        Layout::Dumbbell if !both("lo", "hi") => {
+        Layout::Scatter if !filled(&["x", "y", "size"]) => {
+            return Err(IntentError::new(
+                "data.rows",
+                "no row holds an x, a y and a size number",
+                "send at least one row with all three, or drop fields.size",
+            ));
+        }
+        Layout::Dumbbell if !filled(&["lo", "hi"]) => {
             return Err(IntentError::new(
                 "data.rows",
                 "no row holds both a lo and a hi number",
@@ -1086,6 +1097,13 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             "total",
             format!("form {} draws no closing total", form.name),
             "drop total, or use waterfall or table",
+        ));
+    }
+    if intent.quadrants.is_some() && form.layout != Layout::Scatter {
+        return Err(IntentError::new(
+            "quadrants",
+            format!("form {} draws no quadrants", form.name),
+            "drop quadrants, or use scatter",
         ));
     }
     // A big number has one value and no category to colour: a highlight
@@ -1182,6 +1200,23 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
     {
         heatmap::check(intent, row)?;
     }
+    if form.layout == Layout::Scatter
+        && let Some(c) = intent.column("size")
+        && let Some(r) = intent
+            .table
+            .rows
+            .iter()
+            .position(|r| r[c].number().is_some_and(|v| v < 0.0))
+    {
+        return Err(IntentError::new(
+            "fields.size",
+            format!(
+                "column \"{}\" holds a size below zero in row {r}",
+                intent.table.columns[c]
+            ),
+            "send sizes of zero or more, since a size is drawn as an area, or drop fields.size",
+        ));
+    }
     if matches!(
         form.layout,
         Layout::Stacked | Layout::Shares | Layout::Funnel
@@ -1252,6 +1287,14 @@ fn log_rows(form: &Form, intent: &Intent) -> Result<(), IntentError> {
             "scale",
             format!("form {} draws no log scale", form.name),
             "drop scale, or use line, multi-line or scatter",
+        ));
+    }
+    // The level rule stands on the y scale too (ADR-177).
+    if intent.quadrants.as_ref().is_some_and(|q| q.y <= 0.0) {
+        return Err(IntentError::new(
+            "scale",
+            "a log scale has no place for zero or below, where quadrants.y cuts",
+            "drop scale to draw an even axis, or cut quadrants at a y above zero",
         ));
     }
     let Some(y) = intent.column("y") else {
@@ -1471,6 +1514,13 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         ));
     }
     mend_target_step(form, intent);
+    if intent.quadrants.is_some() && form.layout != Layout::Scatter {
+        intent.quadrants = None;
+        intent.notes.push(format!(
+            "Form {} draws no quadrants, so Tiles left quadrants out.",
+            form.name
+        ));
+    }
     if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
         intent.total = None;
         intent.notes.push(format!(

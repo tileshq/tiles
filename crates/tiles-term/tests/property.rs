@@ -236,7 +236,7 @@ fn every_whole_token_is_found_once_and_nothing_else_is() {
 fn random_replies_never_panic_the_reply_parser() {
     for seed in 1..=3_000u64 {
         let mut rng = XorShift(seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1);
-        let pieces: [&[u8]; 9] = [
+        let pieces: [&[u8]; 10] = [
             b"\x1b_Gi=31;OK\x1b\\",
             b"\x1bP>|WarpTerminal\x1b\\",
             b"\x1b[6;32;16t",
@@ -246,6 +246,7 @@ fn random_replies_never_panic_the_reply_parser() {
             b"\xff\xfe",
             b"\x1bP>|\x1b]52;c;x\x07\x1b\\",
             b"9999999999999999999;",
+            b"\x1b[12;40R",
         ];
         let bytes: Vec<u8> = (0..rng.below(12))
             .flat_map(|_| {
@@ -256,6 +257,9 @@ fn random_replies_never_panic_the_reply_parser() {
         let replies = detect::Replies::parse(&bytes);
         if let Some(name) = &replies.xtversion {
             assert!(plain(name), "seed {seed}: {name:?}");
+        }
+        if let Some((at, _)) = detect::cursor_report(&bytes) {
+            assert!(bytes[at].ends_with(b"R"), "seed {seed}");
         }
     }
 }

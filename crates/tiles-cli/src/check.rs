@@ -647,7 +647,9 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
     else {
         return Some(line(
             false,
-            &format!("trace: {shown} has no session; run tiles run with TILES_TRACE set first"),
+            &format!(
+                "trace: {shown} has no session; run tiles run <coding tool> with TILES_TRACE set first"
+            ),
         ));
     };
     let session = &text[start + TRACE_SESSION.len()..];

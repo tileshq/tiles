@@ -267,8 +267,85 @@ impl Kept {
     }
 }
 
+/// The rendition each screen's saved cursor holds, as SGR, main screen
+/// first. `vt100` keeps one for both screens, so a save made on one came
+/// back on the other with that one's colours; xterm keeps a save for each
+/// screen, and a screen with none of its own restores normal rendition.
+///
+/// And where the alternate screen's own save stands, if it made one.
+/// `vt100` puts that save, and the cursor, home on every `?1049h`; xterm
+/// keeps the save from one visit to the next, and through a reset, and a
+/// second `?1049h` on the alternate screen leaves the cursor in place and
+/// saves it there.
+struct Saved([Vec<u8>; 2], Option<(u16, u16)>);
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self([b"\x1b[m".to_vec(), b"\x1b[m".to_vec()], None)
+    }
+}
+
+impl Saved {
+    /// Follows `piece`, just drawn, that may save or restore the cursor;
+    /// `was_at` is where the cursor stood before it.
+    fn follow(
+        &mut self,
+        parser: &mut vt100::Parser<Unheld>,
+        piece: &[u8],
+        was_alternate: bool,
+        was_at: (u16, u16),
+    ) {
+        let on = usize::from(parser.screen().alternate_screen());
+        match piece {
+            b"\x1b7" => {
+                self.0[on] = parser.screen().attributes_formatted();
+                if on == 1 {
+                    self.1 = Some(was_at);
+                }
+            }
+            // Saved on the screen it leaves.
+            b"\x1b[?1049h" => {
+                self.0[usize::from(was_alternate)] = parser.screen().attributes_formatted();
+                if was_alternate {
+                    self.1 = Some(was_at);
+                }
+                if let Some((row, col)) = self.1 {
+                    // `vt100` has just cleared the screen's region and origin
+                    // mode, so each move is to the screen's own row.
+                    let (y, x) = if was_alternate {
+                        was_at
+                    } else {
+                        parser.screen().cursor_position()
+                    };
+                    parser.process(
+                        format!(
+                            "\x1b[{};{}H\x1b7\x1b[{};{}H",
+                            row + 1,
+                            col + 1,
+                            y + 1,
+                            x + 1
+                        )
+                        .as_bytes(),
+                    );
+                }
+            }
+            b"\x1b8" | b"\x1b[?1049l" => parser.process(&self.0[on]),
+            // A reset drops the main screen's save; xterm keeps the
+            // alternate screen's.
+            b"\x1bc" => self.0[0] = b"\x1b[m".to_vec(),
+            _ => {}
+        }
+    }
+}
+
 /// Draws `bytes` and keeps each line that leaves the main screen.
-fn draw(parser: &mut vt100::Parser<Unheld>, kept: &mut Kept, stand: &mut Stand, bytes: &[u8]) {
+fn draw(
+    parser: &mut vt100::Parser<Unheld>,
+    kept: &mut Kept,
+    stand: &mut Stand,
+    saved: &mut Saved,
+    bytes: &[u8],
+) {
     let mut rest = bytes;
     let mut row = Vec::new();
     while !rest.is_empty() {
@@ -276,6 +353,7 @@ fn draw(parser: &mut vt100::Parser<Unheld>, kept: &mut Kept, stand: &mut Stand, 
         rest = after;
         let screen = parser.screen_mut();
         let was_alternate = screen.alternate_screen();
+        let was_at = screen.cursor_position();
         // vt100 does not say how many lines left. A view one line up moves
         // up by one with each.
         screen.set_scrollback(1);
@@ -283,6 +361,7 @@ fn draw(parser: &mut vt100::Parser<Unheld>, kept: &mut Kept, stand: &mut Stand, 
         if piece[0] == 0x1b {
             stand.apart();
             parser.process(piece);
+            saved.follow(parser, piece, was_alternate, was_at);
         } else {
             let screen = parser.screen();
             let room = screen.size().1.saturating_sub(screen.cursor_position().1);
@@ -364,26 +443,47 @@ pub struct Vt100Memory {
     parser: vt100::Parser<Unheld>,
     kept: Kept,
     stand: Stand,
+    saved: Saved,
     /// The size the agent was told.
     size: (u16, u16),
     seq: u64,
     rebuilds: u32,
-    /// The start of a character whose end has not come. `vte` drops the
-    /// letter after a character cut between two reads, so it never sees one.
+    /// The start of a character or a sequence whose end has not come. `vte`
+    /// drops the letter after a character cut between two reads, so it never
+    /// sees one; and a cursor save or restore is followed only when whole.
     cut: Vec<u8>,
     /// Attributes it cannot hold, with how often each was asked for.
     pub lost: BTreeMap<&'static str, u64>,
 }
 
-/// How many bytes at the end of `bytes` start a character without ending it.
+/// Most bytes of a sequence held for its end.
+const OPEN_MAX: usize = 32;
+
+/// How many bytes at the end of `bytes` start a character, or a short escape
+/// sequence, without ending it.
 fn cut_len(bytes: &[u8]) -> usize {
     let from = bytes.len().saturating_sub(3);
-    (from..bytes.len())
+    let character = (from..bytes.len())
         .find(|&at| {
             std::str::from_utf8(&bytes[at..])
                 .is_err_and(|e| e.valid_up_to() == 0 && e.error_len().is_none())
         })
-        .map_or(0, |at| bytes.len() - at)
+        .map_or(0, |at| bytes.len() - at);
+    let Some(at) = bytes.iter().rposition(|b| *b == 0x1b) else {
+        return character;
+    };
+    let ended = match &bytes[at..] {
+        [_] => false,
+        [_, b'[', rest @ ..] => rest.iter().any(|b| (0x40..=0x7e).contains(b)),
+        [_, rest @ ..] => rest.iter().any(|b| (0x30..=0x7e).contains(b)),
+        [] => true,
+    };
+    let open = bytes.len() - at;
+    if ended || open > OPEN_MAX {
+        character
+    } else {
+        open
+    }
 }
 
 /// The screen `vt100` is given for a terminal of `size`.
@@ -409,6 +509,7 @@ impl Vt100Memory {
             parser: fresh(size),
             kept: Kept::default(),
             stand: Stand::default(),
+            saved: Saved::default(),
             size,
             seq: 1,
             rebuilds: 0,
@@ -454,6 +555,7 @@ impl Vt100Memory {
         self.rebuilds = self.rebuilds.saturating_add(1);
         self.seq += 1;
         self.parser = fresh(self.size);
+        self.saved = Saved::default();
         self.cut.clear();
         self.stand.apart();
         if alternate {
@@ -637,8 +739,13 @@ impl Memory for Vt100Memory {
         }
         let (whole, cut) = bytes.split_at(bytes.len() - cut_len(bytes));
         self.cut = cut.to_vec();
-        let (parser, kept, stand) = (&mut self.parser, &mut self.kept, &mut self.stand);
-        if contained(|| draw(parser, kept, stand, whole)).is_none() {
+        let (parser, kept, stand, saved) = (
+            &mut self.parser,
+            &mut self.kept,
+            &mut self.stand,
+            &mut self.saved,
+        );
+        if contained(|| draw(parser, kept, stand, saved, whole)).is_none() {
             self.rebuild();
         }
         for (name, n) in std::mem::take(&mut self.parser.callbacks_mut().lost) {

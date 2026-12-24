@@ -1,6 +1,6 @@
 {
   "name": "scatter",
-  "summary": "Two measures per item as points; highlighted items are labelled.",
+  "summary": "Two measures per item as points, optionally sized by a third and cut into named quarters; highlighted items are labelled.",
   "layout": "scatter",
   "width": { "min": 56, "max": 72, "per_point": 0.5 },
   "roles": [
@@ -21,6 +21,12 @@
       "kind": "category",
       "required": false,
       "doc": "the item's name, used for highlight and labels"
+    },
+    {
+      "name": "size",
+      "kind": "number",
+      "required": false,
+      "doc": "a third measure of zero or more, drawn as each point's area"
     }
   ]
 }

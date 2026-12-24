@@ -65,6 +65,7 @@ pub const TABLE: &[(&str, Action, &str)] = &[
     ("line drawing", Action::Draw, "\x1b(0q"),
     ("insert mode", Action::Drop, "\x1b[4h"),
     ("autowrap off", Action::Draw, "\x1b[?7lx"),
+    ("soft reset", Action::Draw, "\x1b[!p"),
     ("synchronized update", Action::Frame, "\x1b[?2026h"),
     ("mouse 9", Action::Mirror, "\x1b[?9h"),
     ("mouse 1000", Action::Mirror, "\x1b[?1000h"),
@@ -336,6 +337,7 @@ pub struct Router {
 }
 
 /// CSI parameters: each `;` part's `:` subparts; `None` when malformed.
+/// A number past 65,535 is 65,535, however long, as in xterm.
 fn params(body: &[u8]) -> Option<Vec<Vec<u16>>> {
     if body.is_empty() {
         return Some(Vec::new());
@@ -347,11 +349,16 @@ fn params(body: &[u8]) -> Option<Vec<Vec<u16>>> {
                     if n.is_empty() {
                         return Some(0);
                     }
-                    std::str::from_utf8(n)
-                        .ok()?
-                        .parse::<u32>()
-                        .ok()
-                        .map(|n| u16::try_from(n).unwrap_or(u16::MAX))
+                    match std::str::from_utf8(n).ok()?.parse::<u32>() {
+                        Ok(n) => Some(u16::try_from(n).unwrap_or(u16::MAX)),
+                        Err(e)
+                            if *e.kind() == std::num::IntErrorKind::PosOverflow
+                                && n.iter().all(u8::is_ascii_digit) =>
+                        {
+                            Some(u16::MAX)
+                        }
+                        Err(_) => None,
+                    }
                 })
                 .collect()
         })
@@ -688,6 +695,33 @@ impl Router {
         Decision::draw(*b"\x1b8")
     }
 
+    /// DECSTR, as the VT220 has it and xterm does: normal rendition, the
+    /// cursor shown, origin mode off, the whole screen as the scroll region,
+    /// ASCII in G0 and G1, autowrap on (xterm's default, where the VT220
+    /// turns it off), and the saved cursor at home in normal rendition. The
+    /// screen and the cursor's place stay. Of what is mirrored, xterm's
+    /// DECSTR also resets cursor keys, the keypad, `modifyOtherKeys` and the
+    /// cursor's shape and blink, so where the agent set them they go back on
+    /// the terminal too.
+    fn soft_reset(&mut self, host: &mut dyn Host) -> Decision {
+        let (y, x) = host.now().cursor;
+        self.pen.sets = [false; 2];
+        self.pen.shift = false;
+        self.pen.saved = ([false; 2], false);
+        self.nowrap = false;
+        // Setting the scroll region moves the cursor home, where the save is
+        // made; then it goes back.
+        Decision {
+            draw: format!(
+                "\x1b[m\x1b[?25h\x1b[?6l\x1b[r\x1b7\x1b[{};{}H",
+                y + 1,
+                x + 1
+            )
+            .into_bytes(),
+            ..Decision::mirror(self.ledger.soft_reset())
+        }
+    }
+
     fn csi(&mut self, body: &[u8], end: u8, host: &mut dyn Host) -> Decision {
         let private = body
             .first()
@@ -721,6 +755,7 @@ impl Router {
             (0, 0, b'a') => Decision::draw(built(0, &p, b'C')),
             (0, 0, b'e') => Decision::draw(built(0, &p, b'B')),
             (0, 0, b'b') => self.repeat(first, host),
+            (0, b'!', b'p') if p.is_empty() => self.soft_reset(host),
             (0, 0, b's') if body.is_empty() => self.save(),
             (0, 0, b'u') if body.is_empty() => self.restore(),
             (0, 0, b'h' | b'l') if p.len() == 1 && matches!(first, 4 | 20) => {

@@ -184,6 +184,41 @@ fn watch_let_go(
     })
 }
 
+/// Reads what the terminal `reader` shows into `screen`, noting in `done`
+/// when the session's last line came, and answers on `answers` where its
+/// cursor is each time the wrapper asks, just before the harness starts, as
+/// a terminal does: then device attributes.
+fn read_answering(
+    mut reader: std::fs::File,
+    mut answers: std::fs::File,
+    screen: Arc<Mutex<Vec<u8>>>,
+    done: Arc<Mutex<Option<Instant>>>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let (mut shown, mut reported) = (vt100::Parser::new(38, 111, 0), 0);
+        let mut buf = vec![0u8; 65536];
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            let mut screen = screen.lock().unwrap();
+            screen.extend_from_slice(&buf[..n]);
+            shown.process(&buf[..n]);
+            let asked = screen.windows(4).filter(|w| *w == b"\x1b[6n").count();
+            while reported < asked {
+                reported += 1;
+                let (y, x) = shown.screen().cursor_position();
+                let answer = format!("\x1b[{};{}R\x1b[?62;c", y + 1, x + 1);
+                let _ = answers.write_all(answer.as_bytes());
+            }
+            let mut done = done.lock().unwrap();
+            if done.is_none() && has(&screen, DONE) {
+                *done = Some(Instant::now());
+            }
+        }
+    })
+}
+
 /// [`session_of`] with each of `env` set in the session too.
 fn session_in(
     name: &str,
@@ -235,24 +270,13 @@ fn session_in(
     let mut child = command.spawn(pts).unwrap();
     let screen = Arc::new(Mutex::new(Vec::new()));
     let done = Arc::new(Mutex::new(None));
-    let mut reader = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
-    let read = {
-        let (screen, done) = (Arc::clone(&screen), Arc::clone(&done));
-        std::thread::spawn(move || {
-            let mut buf = vec![0u8; 65536];
-            while let Ok(n) = reader.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                let mut screen = screen.lock().unwrap();
-                screen.extend_from_slice(&buf[..n]);
-                let mut done = done.lock().unwrap();
-                if done.is_none() && has(&screen, DONE) {
-                    *done = Some(Instant::now());
-                }
-            }
-        })
-    };
+    let reader = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
+    let read = read_answering(
+        reader,
+        std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap()),
+        Arc::clone(&screen),
+        Arc::clone(&done),
+    );
     let questions = questions_of(args, terminal, env);
     let deadline = Instant::now() + Duration::from_secs(20);
     while !has(&screen.lock().unwrap(), questions) {
