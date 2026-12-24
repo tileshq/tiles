@@ -989,7 +989,7 @@ impl Scene {
             if revealed {
                 // A block is revealed while the next is typed: the snapshot
                 // is this grid without that one.
-                let up = self.scrolled().filter(|up| *up == 0);
+                let up = self.scrolled(&g).filter(|up| *up == 0);
                 self.still = None;
                 self.before = Some(without(grid, &g, edge, up));
                 self.keys = None;
@@ -2246,11 +2246,18 @@ impl Scene {
         Some((build(shown, shown, &moved, edge), rows))
     }
 
-    /// How many rows the hold has seen the conversation over the block move
-    /// up, as the agent's view scrolled under it: in its last held grid,
-    /// which laid rows of the block out. `None` without such a grid.
-    fn scrolled(&self) -> Option<u16> {
-        self.still.as_ref().filter(|s| s.rows > 0).map(|s| s.fit.up)
+    /// How many rows the conversation over `g` has moved up as the agent's
+    /// view scrolled under the hold: as many as in its last held grid, which
+    /// laid rows of the block out, and once the view scrolled there, each
+    /// row of the block's that came since too. `None` without such a grid.
+    fn scrolled(&self, g: &Growing) -> Option<u16> {
+        let s = self.still.as_ref().filter(|s| s.rows > 0)?;
+        let since = (g.to - g.from).saturating_sub(s.rows);
+        Some(if s.fit.up == 0 {
+            0
+        } else {
+            s.fit.up.saturating_add(since)
+        })
     }
 
     /// The block shows as far as it is typed, and is not held again.
@@ -2313,7 +2320,7 @@ impl Scene {
             });
         }
         if self.before.is_none() {
-            self.before = Some(without(grid, g, edge, self.scrolled()));
+            self.before = Some(without(grid, g, edge, self.scrolled(g)));
             self.keys = None;
         }
         true

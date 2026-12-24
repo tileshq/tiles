@@ -1946,10 +1946,11 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_short_conversation_where_it_sto
 /// the agent's view up a row, and the row of its cursor stays blank at the
 /// foot under the box; or shorter, the block's first rows taking the blank
 /// rows under it and the rest scrolling the view. The held conversation
-/// stays where the hold showed it, moved only as the
-/// agent's view at the new size moves it (its foot stands, so a row more
-/// is a row lower); the rows the old size kept above the agent's new screen
-/// may go blank, but none shows another line of the conversation.
+/// stays where the hold showed it, moved only as the agent's view at the
+/// new size moves it (its foot stands, so a row more is a row lower), with
+/// none or two of the block's rows come between the last held grid and the
+/// first after the resize; the rows the old size kept above the agent's new
+/// screen may go blank, but none shows another line of the conversation.
 #[test]
 fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_stood() {
     // Claude Code's screen: the row of its cursor blank under the box.
@@ -1972,9 +1973,10 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_
     let short = [(13, 41), (16, 42), (13, 36)];
     let cases = [(80, &long[..]), (24, &short[..])];
     for status in [false, true] {
-        for (said, k, to) in cases
+        for ((said, k, to), more) in cases
             .iter()
             .flat_map(|(n, c)| c.iter().map(|(k, to)| (*n, *k, *to)))
+            .flat_map(|c| [(c, 0), (c, 2)])
         {
             let l = Layout {
                 said,
@@ -1983,7 +1985,7 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_
                 pinned: false,
                 ..FULL
             };
-            let at = format!("said {said}, status {status}, row {k}, 40 to {to}");
+            let at = format!("said {said}, status {status}, row {k}+{more}, 40 to {to}");
             let mut lab = Lab::new(40, 60);
             let all = claude(l);
             let mut stood = None;
@@ -2008,7 +2010,7 @@ fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_
             assert_eq!(lab.scene.notes(), ["hold: resized"], "{at}");
             lab.rows = to;
             let all = claude(Layout { rows: to, ..l });
-            for s in &all[4 + 3 * k..all.len() - 1] {
+            for s in &all[4 + 3 * (k + more)..all.len() - 1] {
                 let s = lab.step(s);
                 assert!(s.held, "{at}: {s:#?}");
                 let mut kept = 0;
