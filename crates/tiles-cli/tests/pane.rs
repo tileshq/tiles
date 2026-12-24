@@ -832,7 +832,11 @@ fn a_raw_file_holds_the_first_resize_update_as_written() {
         &[("TILES_TRACE_RAW", raw.to_str().unwrap())],
     );
     let from = pane.first_frame();
-    assert!(!raw.exists(), "the first frame is not a resize");
+    assert_eq!(
+        std::fs::read(&raw).unwrap_or_default(),
+        b"",
+        "the first frame is not a resize"
+    );
     resize_to(&pane, ROWS - 20);
     pane.wait_trace("raw update=", 1);
     let end = pane.wait_from(from, b"\x1b[?2026l");
@@ -840,10 +844,13 @@ fn a_raw_file_holds_the_first_resize_update_as_written() {
     pane.wait_trace("kind=resize bytes", 2);
     let trace = pane.trace();
     let bytes = std::fs::read(&raw).unwrap();
+    let mode =
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&raw).unwrap().permissions());
     pane.send(b"q");
     let (status, out, _) = pane.finish();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(status.success(), "{status:?}");
+    assert_eq!(mode & 0o777, 0o600, "the raw file is its owner's alone");
     let update = trace
         .lines()
         .find(|l| l.contains(" write ") && l.contains("kind=resize"))
@@ -862,6 +869,28 @@ fn a_raw_file_holds_the_first_resize_update_as_written() {
             .count(),
         1
     );
+}
+
+// A raw file already there is someone's: the pane says so and stops
+// before it draws, and leaves the file as it was.
+#[test]
+fn a_raw_file_that_is_already_there_is_refused_and_kept() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-raw-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let raw = dir.join("resize.bin");
+    std::fs::write(&raw, b"kept").unwrap();
+    let mut pane = Pane::start(
+        "raw-there",
+        &fixture("dashboard.json"),
+        &[("TILES_TRACE_RAW", raw.to_str().unwrap())],
+    );
+    pane.wait_for(b"cannot create the raw file");
+    let (status, out, _) = pane.finish();
+    let kept = std::fs::read(&raw).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!status.success(), "{status:?}");
+    assert!(!has(&out, b"\x1b[?1049h"), "nothing is drawn");
+    assert_eq!(kept, b"kept");
 }
 
 #[test]

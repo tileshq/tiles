@@ -2560,7 +2560,7 @@ fn show(
     let raw = std::env::var_os("TILES_TRACE_RAW")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);
-    let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?.raw_to(raw));
+    let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?.raw_to(raw)?);
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
     let probed = screen.probe(PROBE_WAIT);
