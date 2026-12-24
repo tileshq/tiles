@@ -1,0 +1,133 @@
+K6u: a harness killed inside a synchronized update, Warp pre-cut (PR 225 at main)
+plain build
+TILES_DESIGN_PACK unset
+--release
+TILES_SCALE=1
+Grok weekly % at start: 95.2
+Grok weekly % before K6u: 95.2 (under 98, K6u ran)
+Grok weekly % at K6u end: 95.2 (not re-read on this VM)
+
+Step 0
+git ls-remote origin refs/heads/main
+6e5f4733f2e26f972bc9aea8fa925a289f2b5060	refs/heads/main
+Built sha 6e5f4733f2e26f972bc9aea8fa925a289f2b5060
+checkout git rev-parse HEAD: 6e5f4733f2e26f972bc9aea8fa925a289f2b5060
+git merge-base --is-ancestor f22b0e2e5 6e5f4733 exit 0
+git merge-base --is-ancestor 6d3019bc2 6e5f4733 exit 0
+pane build wall 40.2s exit 0
+release build wall 34.0s exit 0
+pane --version: tiles 0.0.0
+pane sha256: f8a4821d9aedaabee5ae181470f170ec84b250eb5507ec60e3828643e3b81fe0
+release --version: tiles 0.0.0
+release sha256: 525532b78060f891fe7f9bebccc6704352e15178ce230dffd6db7c634925ffd9
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+killme.py sha256: d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+modes.py sha256: f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+bar.json sha256: dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+guard.sh sha256: 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+
+Warp 0.2026.12.16.08.18.00, already installed at /Applications/Warp.app. No brew install.
+Sparkle defaults: not applicable to Warp.
+Gatekeeper Open did not appear. Warp setup screens did not appear. No Safari window.
+
+Doctor lines:
+  terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+  cell size: 8x16 device px, from the window size, read as points
+  scale: 1 device px a CSS px, from TILES_SCALE
+Doctor size.txt: 124 columns, 41 rows
+Doctor env.txt: TILES_SCALE=1, TERM_PROGRAM=WarpTerminal, no TILES_DESIGN_PACK
+
+Window size: Warp default, not resized. Window 1280x699 at 0,30.
+Warp pid started this job: 10797. Helper 10799. Closed by pid 10797 at the end.
+Leftover Warp pid 418 had 0 windows at start and was not started this job; left running.
+
+prompts_now, K6u pre-job (11:47:08Z): lib dlg empty; frontmost Finder. Still K6u-start. No dialog.
+prompts_now after Warp open (11:47:16Z): lib dlg empty; frontmost stable; Warp pid 10797 window 1280x699 title ~. No dialog. Still K6u-warp-open.
+prompts_now before K6u-1 (11:47:40Z): lib dlg empty; frontmost stable. No dialog.
+prompts_now before K6u-2 (11:48:32Z): lib dlg UserNotificationCenter; window UserNotificationCenter pid 11562 at 510,123 260x208. Dialog mid-run.
+prompts_now before K6u-3 (11:49:35Z): lib dlg UserNotificationCenter; same pid 11562. Dialog mid-run.
+prompts_now at K6u end (11:50:54Z): lib dlg empty; frontmost Finder. Warp job window gone.
+
+System prompts seen:
+  notification banner, top right, no buttons: Dock Tile Extension Added, Warp added 1 Dock tile extension. Logged, not clicked.
+  11:48Z still K6u-2-tab: "“anyrun-guest-agent-launcher” would like to access data from other apps." Buttons Don't Allow and Allow. Allowed Don't Allow was not clicked before the next still. No Allow click.
+  11:48Z still K6u-2-nocard and 11:49Z still K6u-3-tab: "“anyrun-guest-agent-launcher” would like to access files on a network volume." Buttons Don't Allow and Allow. This text is not on the allowed list. No click.
+  11:50Z still K6u-dialog-now: dialog gone, no click recorded.
+  no Gatekeeper dialog, no keychain dialog, no password prompt, no Automation Allow.
+Warp banners: Dock Tile Extension Added only. No AI, agent, Warpify or tips banner clicked.
+Warp sticky command header can hide the top rows. Judged by the stills and the traces.
+
+ps rows used (ps -axo pid,ppid,tty,comm):
+  before open: 418 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+  before open: 473 418 ?? /Applications/Warp.app/Contents/MacOS/stable
+  after open: 10797 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+  after open: 10799 10797 ?? /Applications/Warp.app/Contents/MacOS/stable
+  dialog: 11562 1 ?? /System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter
+  K6u-1 stand-in pid file: 11389
+
+Points:
+  click into Warp text row before u: 520 220
+  wheel up: 520 300 count 20 lines 3 usleep 20000
+
+K6u-1 PASS
+  card up after 1s. answer: Tiles drew "Germany leads revenue by region" as a bar card (id 32e876, 58x22 cells).
+  size.txt: 124 columns, 41 rows
+  still 1-card: full-screen stand-in, bar card, after the block. No [tile: text.
+  still 2-held-0: no card, picture or picture strip. Status 137 already printed.
+  still 3-held-2s: no card or strip. modes lines printed.
+  still 4-modes: same, no card.
+  still before-wheel and 5-live: date showed Thu Dec 24 03:47:45 PST 2026 and Thu Dec 24 03:47:46 PST 2026. Window kept updating. Wheel moved the screen. Scrollback showed no card.
+  status.txt: 137
+  alt.txt:
+    kitty key flags (alternate screen): 0
+    mode 1000: no answer
+    mode 1002: no answer
+    mode 1006: no answer
+    mode 2004: no answer
+    mode 25: no answer
+    mode 1049: no answer
+    mode 2026: reset
+  main.txt:
+    kitty key flags: 0
+    mode 1000: no answer
+    mode 1002: no answer
+    mode 1006: no answer
+    mode 2004: no answer
+    mode 25: no answer
+    mode 1049: no answer
+    mode 2026: reset
+  Warp answered CSI ? u (flags 0) and DECRQM for 2026. Modes 1000, 1002, 1006, 2004, 25 and 1049: no answer. Logged.
+  trace tail -n 8:
+    130.1 32e876 whole: rows 1 to 22 from screen row 1
+    130.1 32e876 rows 1..=22 of None asked of the cutter
+    130.1 32e876 rows 1 to 22 placed settled at screen row 1
+    158.8 32e876 rows 1..=22 of None cut
+    158.8 32e876 in the cache
+    158.8 32e876 rows 1 to 22 placed settled at screen row 1
+    205.1 resized to 41 by 128; 1 cards kept until placed again
+    1081.3 the harness ended on signal 9
+  grep placed / ended on signal:
+    130.1 32e876 rows 1 to 22 placed settled at screen row 1
+    158.8 32e876 rows 1 to 22 placed settled at screen row 1
+    205.1 resized to 41 by 128; 1 cards kept until placed again
+    1081.3 the harness ended on signal 9
+  no line containing placed comes after the signal line.
+
+K6u-2 VOID
+  prompts_now showed UserNotificationCenter before the tab. Still K6u-2-tab shows the anyrun other-apps dialog. The typed bash command did not land. No ws/K6u-2. Still K6u-2-nocard. Dialog mid-run. No card within 60 s.
+
+K6u-3 VOID
+  prompts_now showed UserNotificationCenter before the tab. Still K6u-3-tab shows the anyrun network-volume dialog. The typed bash command did not land. No ws/K6u-3. Still K6u-3-nocard. Dialog mid-run. No card within 60 s.
+
+K6u verdict: VOID
+  K6u-1 PASS. K6u-2 VOID. K6u-3 VOID. PASS needs all 3 runs.
+  Retry was not written in the brief.
+
+gh auth status before K6u push: logged below at push time.
+guard: nothing dropped
+wall: K6u from 11:47:08Z pre-job through results write.
+gh auth status before K6u push: Logged in to github.com account cursor
+K6u wall end 2026-12-24T11:51:08Z
