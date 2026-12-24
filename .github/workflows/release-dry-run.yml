@@ -2,7 +2,7 @@
 # built, signed or packed runs release.yml's macOS jobs step for step, on the
 # runners release.yml takes when RELEASE_ARM64_CROSS is "true" (all Intel,
 # the arm64 binary cross-compiled), with none of its secrets and nothing
-# published. Design pack 1 needs the `release` environment's deploy key,
+# published. Design pack 3 needs the `release` environment's deploy key,
 # which only `v*` tags may use, so the builds take the plain set, as CI does,
 # and skip the pack's leak needles. The Apple secrets live there too, so
 # sign-macos.sh passes the tarballs through unsigned: codesign and notarytool

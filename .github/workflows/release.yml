@@ -4,7 +4,7 @@
 # repository variable RELEASE_ARM64_CROSS is "true", for a time GitHub has no
 # Apple silicon runner, every job that would run on one runs on Intel instead,
 # and the arm64 binary is cross-compiled there. It builds from this
-# repository's source and design pack 1, which the build job fetches from the
+# repository's source and design pack 3, which the build job fetches from the
 # private design repository at the commit DESIGN_COMMIT names with a read-only
 # deploy key and checks against scripts/design-pack.sha256. It stamps the tag
 # in as the version `tiles --version` prints and checks it (ADR-025; a
@@ -40,9 +40,9 @@ permissions:
 env:
   RELEASES_REPO: ${{ github.repository }}
   DESIGN_REPO: tileshq/tiles-design
-  # The design repository's commit whose packs/tiles-design-1.pack this
+  # The design repository's commit whose packs/tiles-design-3.pack this
   # release seals in; scripts/design-pack.sha256 pins the pack's hash.
-  DESIGN_COMMIT: c4225257b4ee10681729c920da584f082e1afca3
+  DESIGN_COMMIT: 7c3a426e055f5ee6ee6ba9259597e14ae9a316d5
   TAP_REPO: tileshq/homebrew-tap
 
 jobs:
@@ -66,7 +66,7 @@ jobs:
             exit 1
           fi
           if [ "$HAS_DESIGN_KEY" != true ]; then
-            echo "::error::The TILES_DESIGN_DEPLOY_KEY secret is missing, so design pack 1 cannot be fetched from $DESIGN_REPO. Add the private half of that repository's read-only deploy key to the release environment (ADR-059)."
+            echo "::error::The TILES_DESIGN_DEPLOY_KEY secret is missing, so design pack 3 cannot be fetched from $DESIGN_REPO. Add the private half of that repository's read-only deploy key to the release environment (ADR-059)."
             exit 1
           fi
           if [ "$HAS_TAP_KEY" != true ]; then
@@ -117,7 +117,7 @@ jobs:
       # The design pack only, over SSH with the read-only deploy key, from the
       # pinned commit; GitHub's host key is pinned, not learned. Before any
       # cargo command, so no dependency code has run while the key exists.
-      - name: Fetch design pack 1 and check it against its pinned hash (ADR-036)
+      - name: Fetch design pack 3 and check it against its pinned hash (ADR-036)
         env:
           DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}
         run: |
@@ -130,9 +130,9 @@ jobs:
           git init --quiet "$RUNNER_TEMP/design"
           git -C "$RUNNER_TEMP/design" fetch --quiet --depth 1 "git@github.com:$DESIGN_REPO.git" "$DESIGN_COMMIT"
           mkdir -p "$RUNNER_TEMP/pack"
-          git -C "$RUNNER_TEMP/design" show "FETCH_HEAD:packs/tiles-design-1.pack" > "$RUNNER_TEMP/pack/tiles-design-1.pack"
-          (cd "$RUNNER_TEMP/pack" && grep ' tiles-design-1.pack$' "$GITHUB_WORKSPACE/scripts/design-pack.sha256" | shasum -a 256 -c -) || {
-            echo "::error::packs/tiles-design-1.pack at $DESIGN_REPO@$DESIGN_COMMIT does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
+          git -C "$RUNNER_TEMP/design" show "FETCH_HEAD:packs/tiles-design-3.pack" > "$RUNNER_TEMP/pack/tiles-design-3.pack"
+          (cd "$RUNNER_TEMP/pack" && grep ' tiles-design-3.pack$' "$GITHUB_WORKSPACE/scripts/design-pack.sha256" | shasum -a 256 -c -) || {
+            echo "::error::packs/tiles-design-3.pack at $DESIGN_REPO@$DESIGN_COMMIT does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
             exit 1
           }
       # Without TILES_DESIGN_PACK, so this tests the plain set, as CI does. An
@@ -151,7 +151,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           TARGET: ${{ matrix.target }}
-          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-1.pack
+          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack
         run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --target "$TARGET"
       - name: The binary is its target's architecture, by lipo -info and file
         env:
@@ -165,7 +165,7 @@ jobs:
       - name: The binary carries no source path and no readable form, token or colour
         env:
           TARGET: ${{ matrix.target }}
-          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-1.pack
+          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack
         run: python3 scripts/check-release-binary.py "target/$TARGET/release/tiles" --forbid "$GITHUB_WORKSPACE" --forbid "$HOME" --pack "$TILES_DESIGN_PACK"
       - name: Package and hash
         env:

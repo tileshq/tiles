@@ -1,6 +1,6 @@
 # ADR-042: The house categorical greys stand at least 3:1 on their card, and no theme lists a colour the contrast check lets pass
 
-- Status: Accepted; supersedes [ADR-036](ADR-036-design-pack-seam-and-deterministic-seal.md)'s three house greys under 3:1 and [ADR-037](ADR-037-plain-theme-for-builds-from-source.md)'s `under_three_to_one` list in the tokens; dark `cat_2`, which it kept equal to `muted`, is lifted off it by [ADR-047](ADR-047-context-greys-and-no-red-category.md)
+- Status: Accepted; supersedes [ADR-036](ADR-036-design-pack-seam-and-deterministic-seal.md)'s three house greys under 3:1 and [ADR-037](ADR-037-plain-theme-for-builds-from-source.md)'s `under_three_to_one` list in the tokens; dark `cat_2`, which it kept equal to `muted`, is lifted off it by [ADR-047](ADR-047-context-greys-and-no-red-category.md); the house greys in slots 2 to 5 give way to palette A4 in [ADR-163](ADR-163-house-series-use-a-blue-to-violet-palette.md)
 - Date: 2026-10-20
 - Decision: The house light `cat_2`, `cat_3` and `cat_5` and dark `cat_3` and `cat_5` greys lift to stand at least 3:1 on their card in K6's order; no theme lists a colour under 3:1, and tokens that name `under_three_to_one` no longer open
 
