@@ -1692,6 +1692,61 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
 
 
+class ReleaseNotes(unittest.TestCase):
+    """release.yml's notes render on the release page as written: GitHub's Markdown strikes text
+    between two ~ and drops <name> as an HTML tag, so both may appear only inside a code span."""
+
+    COMMAND = "TILES_ARCHIVE=~/Downloads/<tarball> TILES_SUMS=~/Downloads/SHA256SUMS sh ~/Downloads/install.sh"
+
+    def notes(self, workflow: str) -> str:
+        """The --notes text release.yml's publish step passes for v0.4.0, from its own script and a stand-in gh."""
+        steps = yaml_subset(workflow)["jobs"]["publish"]["steps"]
+        script = next(s for s in steps if s.get("name") == "Create the release and upload")["run"]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        gh = root / "bin" / "gh"
+        gh.write_text(
+            "#!/bin/sh\n"
+            "while [ $# -gt 0 ]; do\n"
+            f'  [ "$1" = --notes ] && printf "%s" "$2" > "{root / "notes"}"\n'
+            "  shift\n"
+            "done\n"
+        )
+        gh.chmod(0o755)
+        env = {"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root), "TAG": "v0.4.0", "RELEASES_REPO": "tileshq/tiles"}
+        run = subprocess.run(["bash", "-ec", script], cwd=root, env=env, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return (root / "notes").read_text()
+
+    @staticmethod
+    def hazards(notes: str) -> list[str]:
+        """Characters GitHub's Markdown would not show as typed: an unpaired backtick, or ~ or < outside a code span."""
+        parts = notes.split("`")
+        found = [] if len(parts) % 2 else ["unpaired `"]
+        outside = "".join(parts[::2])
+        return found + [c for c in "~<" if c in outside]
+
+    def test_the_by_hand_command_is_one_code_span(self):
+        notes = self.notes((HERE.parent / ".github/workflows/release.yml").read_text())
+        self.assertTrue(notes.startswith("Tiles v0.4.0 for macOS. "), notes)
+        self.assertIn(f"then run `{self.COMMAND}`. ", notes)
+        self.assertEqual(notes.count("`"), 2, notes)
+        self.assertEqual(self.hazards(notes), [], notes)
+
+    def test_refuses_a_bare_or_unescaped_command(self):
+        workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
+        span = f"\\`{self.COMMAND}\\`"
+        self.assertIn(span, workflow)
+        # Bare, the two ~ strike the text between them and <tarball> is dropped.
+        bare = self.notes(workflow.replace(span, self.COMMAND, 1))
+        self.assertEqual(self.hazards(bare), ["~", "<"])
+        # Unescaped, the shell runs the command in place of quoting it.
+        unescaped = self.notes(workflow.replace(span, f"`{self.COMMAND}`", 1))
+        self.assertNotIn(self.COMMAND, unescaped)
+        self.assertNotIn("`", unescaped)
+
+
 class HomebrewBottleTag(unittest.TestCase):
     """scripts/homebrew-bottle-tag.sh reads the oldest supported bottle codename from Homebrew (ADR-136).
 
