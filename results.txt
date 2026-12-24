@@ -1,0 +1,114 @@
+R PR 190 replays R1-R5 (Ghostty 1.4.0, no pane, TILES_* unset, plain build host bytes)
+plain build
+TILES_DESIGN_PACK unset
+--profile pane (build used only to make the replay files; job R ran no Tiles binary)
+Grok weekly %: not readable on this VM (logged before first job and after R)
+
+Heads (git ls-remote before build):
+  main ae418d36b9305a342c0324869f66192d664a285c
+  PR 190 65032ee783aec5d40570443befade450ae26a6b1
+Built sha 65032ee783aec5d40570443befade450ae26a6b1 --profile pane --locked, wall 71.7 s, exit 0
+Binary tiles-65032ee7-pane --version: tiles 0.0.0
+sha256 35e409521c5210da3ceb7e6c9b271523675fc680d223aec93508661df20f8735
+
+Pinned lib:
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  pinned lib.sh has no prompts_now; ran lib dlg plus a full window list
+
+mkreplay.py sha256 e47bc5b0fc048e69935c323ee4d7cb9abb7ffe6c8e8e853b97d2b38d1a351d2f
+
+Replay files:
+c0429e522fdec31f819d5e56c89a00ea015cb2283915d5840418cef32e40cad5  s10-pre-cursor-last-row.bin
+bc174c87c99ff42f69549918e6b5e84b3870bd9d094a1d51abf4fde892f867fb  s10-pre-no-placements.bin
+718fbf786c102c544975af76922b236258da0cfd5ccf5970bfdc823c9e076f5e  s10-pre.bin
+4b4b28d1d54938709e39f9976c0002d2eb19f0e8b3f64f154072807b2d517333  s10-resize.bin
+e046adbeae928fef99b2640bb9055da97c8a7198886027f24942a875cd39e69e  s10b-pre.bin
+e4ea71530f0754f7fb4390f3c58ea6fa06697cc25c7a3d693d47594bfc20f8bb  s10b-resize.bin
+  234305 s10-pre-cursor-last-row.bin
+  234314 s10-pre-no-placements.bin
+  234298 s10-pre.bin
+  233602 s10-resize.bin
+  235418 s10b-pre.bin
+  233532 s10b-resize.bin
+ 1405469 total
+replay files: host bytes, 6/6 sha256 equal
+Every R line below is host bytes.
+
+Ghostty 1.4.0, Homebrew Cask
+Sparkle: SUEnableAutomaticChecks 0; SUAutomaticallyDownloadUpdates 0; SUHasLaunchedBefore 1
+Gatekeeper Open was done at doctor before S10; R saw no Gatekeeper dialog
+Ghostty Gatekeeper approval is still in place after R
+
+Doctor lines (from the earlier doctor step):
+  terminal: ghostty, route kitty-placeholders; cell 8x17; scale 1
+
+System prompts during R: none. Pre-job dlg empty for R1-R5. Dock Tile banner remained; not clicked.
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  R1 Ghostty: 9323 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  R2 Ghostty: 9524 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  R3 Ghostty: 9939 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  R4 Ghostty: 10347 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  R5 Ghostty: 10758 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+
+Window sizes:
+  R1 asked --window-width=100 --window-height=20; size-now 20 100; size.txt 100 20; rect 0,352 804x376
+  R2-R5 asked --window-width=100 --window-height=40; size-now 39 100; size.txt 100 39; rect 0,30 804x699
+  shrink asked 804x376 given 804x376:
+    R2 returned 1798072994.376
+    R3 returned 1798073012.609
+    R4 returned 1798073030.978
+    R5 returned 1798073049.376
+
+Grid: 20-row windows use 19 view rows of 17 px above the status line. Ghostty bg (40,44,52).
+
+R1 host bytes, fresh 20 rows
+  times: start 1798072981.790; resize-done 1798072981.804
+  R1-t1 at 1.079 s after resize-done: drawn; stacked bars and lollipop from the top row; no band; still R1-t1
+  R1-t3 at 3.099 s after resize-done: drawn; no band; still R1-t3
+  R1 drawn: the bytes alone draw in a fresh 20-row window
+
+R2 host bytes, S10 without the pane
+  times: start 1798072990.173; pre-done 1798072990.181; resize-cat 1798073000.191; resize-done 1798073000.200
+  R2-pre at 2.071 s after start: drawn; End view, stacked bars and lollipop, lollipop foot above the status line; matches S10-end
+  shrink returned 1798072994.376
+  R2-shrunk at about 6 s after start: blank view, only status line
+  R2-t1 at 1.077 s after resize-done: blank view, only status line; still R2-t1
+  R2-t3 at 3.079 s after resize-done: blank view, only status line; still R2-t3
+  band checker R2-t1/t3: view rows 3-18 bands; rows 0-2 not whole bands (lock icon pixels, 298-629 other of 13600); top samples (40,44,52)
+  verdict logged as blank for the pane view (status line only)
+
+R3 host bytes, S10b without the pane
+  times: start 1798073008.401; resize-done 1798073018.431
+  R3-pre at 2.072 s after start: drawn; line chart, stacked bars, lollipop; matches S10b-start
+  R3-shrunk: drawn; stacked bars and lollipop still show after the shrink, before the second cat
+  R3-t1 at 1.091 s after resize-done: drawn; line chart from the top row; no band
+  R3-t3 at 3.080 s after resize-done: drawn; no band
+
+R4 host bytes, cursor moved to row 39 before the shrink
+  times: start 1798073026.790; resize-done 1798073036.816
+  R4-pre at 2.073 s after start: drawn; End view; cursor on the status line after CSI 39;1H
+  R4-shrunk: blank view, only status line
+  R4-t1 at 1.073 s after resize-done: drawn; stacked bars and lollipop from the top row; no band
+  R4-t3 at 3.076 s after resize-done: drawn; no band
+  R4 drawn where R2 is blank: the cursor's row at the shrink matters
+
+R5 host bytes, every placement deleted before the shrink
+  times: start 1798073045.188; resize-done 1798073055.226
+  R5-pre at 2.071 s after start: view mostly Ghostty background; status line shows; card pictures gone
+  R5-shrunk: blank view, only status line
+  R5-t1 at 1.078 s after resize-done: blank view, only status line
+  R5-t3 at 3.076 s after resize-done: blank view, only status line
+  band checker R5-t1/t3: rows 3-18 bands; rows 0-2 not whole bands (lock icon)
+  R5 blank where R2 is blank: deleting placements before the shrink did not restore the draw
+
+How main reads R1-R5:
+  R1 drawn and R2 blank = Ghostty's state after a shrink at End, not Tiles' bytes
+  R2 blank and R4 drawn = the cursor's row
+  R2 blank and R5 blank = deleting placements before the shrink did not restore the draw
+  R2 blank = the blank does not need the pane's timing; bytes and one settled shrink are enough
+  R1 drawn = the bytes themselves are good
+
+guard: nothing dropped
+job wall: start 2026-12-24T00:42:59Z; end 2026-12-24T00:44:20Z; about 81 s

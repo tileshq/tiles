@@ -1,0 +1,23 @@
+Ghostty
+File
+Edit
+View
+/Users/lume/b32/replay.sh
+Window
+Help
+Wed 23 Dec 4:44 PM
+Dock Tile Extension Added
+"Ghostty" added 1 Dock tile extension. You
+can manage extensions in Login Items &
+Extensions.
+tiles
+pane
+tall-dashboard.json
+click to focus
+quit
+reset
+sort
+drill
+23
+etv
+Q

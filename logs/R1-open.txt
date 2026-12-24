@@ -1,0 +1,9 @@
+ps before Ghostty open:
+  PID  PPID TTY      COMM
+ps after Ghostty open:
+  PID  PPID TTY      COMM
+ 9323     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+new ghostty row:
+  PID  PPID TTY      COMM
+ 9323     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+9323

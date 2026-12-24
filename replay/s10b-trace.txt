@@ -1,0 +1,70 @@
+14.867 start terminal=ghostty pixels=yes cell=8x17 scale=1
+14.957 begin update=1 kind=first
+16.761 rss kb=21136
+16.790 cpu ms=10.0
+18.479 draw update=1 kind=first card=0
+19.292 draw update=1 kind=first card=1
+19.884 draw update=1 kind=first card=2
+20.731 draw update=1 kind=first card=3
+21.717 draw update=1 kind=first card=4
+22.774 draw update=1 kind=first card=5
+24.474 draw update=1 kind=first card=6
+25.519 draw update=1 kind=first card=7
+26.548 draw update=1 kind=first card=8
+26.595 writing update=1 kind=first
+43.310 write update=1 kind=first bytes=233875 cards=9
+43.370 read bytes=9 reports=0
+105.816 read bytes=3 reports=0
+105.857 begin update=2 kind=scroll
+105.879 writing update=2 kind=scroll
+105.908 write update=2 kind=scroll bytes=405 cards=0
+1029.373 rss kb=25920
+1029.409 cpu ms=30.0
+1106.863 read bytes=3 reports=0
+1106.907 begin update=3 kind=scroll
+1106.932 writing update=3 kind=scroll
+1106.959 write update=3 kind=scroll bytes=224 cards=0
+2041.562 rss kb=25920
+2041.605 cpu ms=30.0
+2147.436 read bytes=3 reports=0
+2147.483 begin update=4 kind=scroll
+2147.508 writing update=4 kind=scroll
+2147.534 write update=4 kind=scroll bytes=224 cards=0
+3050.459 rss kb=25920
+3050.506 cpu ms=30.0
+3172.053 read bytes=3 reports=0
+3172.111 begin update=5 kind=scroll
+3172.142 writing update=5 kind=scroll
+3172.180 write update=5 kind=scroll bytes=224 cards=0
+4060.947 rss kb=25920
+4060.977 cpu ms=30.0
+4205.521 read bytes=3 reports=0
+4205.591 begin update=6 kind=scroll
+4205.653 writing update=6 kind=scroll
+4205.701 write update=6 kind=scroll bytes=224 cards=0
+5072.575 rss kb=25920
+5072.621 cpu ms=30.0
+5208.857 read bytes=3 reports=0
+5208.915 begin update=7 kind=scroll
+5208.943 writing update=7 kind=scroll
+5208.971 write update=7 kind=scroll bytes=224 cards=0
+6083.495 rss kb=25904
+6083.538 cpu ms=30.0
+6238.854 winch size=20x100
+6238.919 begin update=8 kind=resize
+6242.142 draw update=8 kind=resize card=0
+6242.943 draw update=8 kind=resize card=1
+6243.575 draw update=8 kind=resize card=2
+6244.497 draw update=8 kind=resize card=3
+6245.373 draw update=8 kind=resize card=4
+6246.179 draw update=8 kind=resize card=5
+6247.780 draw update=8 kind=resize card=6
+6248.853 draw update=8 kind=resize card=7
+6250.162 draw update=8 kind=resize card=8
+6250.208 writing update=8 kind=resize
+6296.094 write update=8 kind=resize bytes=233532 cards=9
+6296.466 raw update=8 bytes=233532
+6296.517 read bytes=9 reports=0
+7096.087 rss kb=26304
+7096.126 cpu ms=40.0
+7399.839 read bytes=1 reports=0
