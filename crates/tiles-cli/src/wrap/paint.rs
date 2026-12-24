@@ -136,7 +136,12 @@
 //!   the strips stand empty, and the card's place stays blank, after a
 //!   widening back too, as when the split closes, until the harness
 //!   writes its block again, which sends it again, settled, under a new
-//!   image id. The alternate screen keeps its cards;
+//!   image id. A block written into a pane narrower than its card draws
+//!   the card's left part as wide as the pane, its first row on the last
+//!   row its wrapped title goes on to, so the title shows on one row, cut
+//!   at the edge; at the next change of width, as when the split closes,
+//!   that cut card's picture goes too (ADR-193). The alternate screen
+//!   keeps its cards;
 //! - a harness that erases its whole screen (`CSI 2J`), as Claude Code does
 //!   at a resize, takes the pictures on it away with its text (the kitty
 //!   graphics protocol has the clear take every image off): each early card
@@ -717,6 +722,12 @@ pub struct Painter<P: Pictures> {
     /// the terminal rewraps when it narrows past it, the card's rows going
     /// apart ([`Painter::rewrap`]).
     wide: HashMap<u32, (String, u16)>,
+    /// Placeholders: the image ids of [`Painter::wide`] a copy of which was
+    /// drawn cut at the screen's right edge, narrower than its card, as in
+    /// a pane a split opened beside it. At any change of width the
+    /// terminal moves those cells, and the card is not the one a wider
+    /// screen draws, so its picture goes ([`Painter::rewrap`]).
+    edge_cut: HashSet<u32>,
     /// Placeholders: the terminal changed width, so Ghostty and kitty
     /// rewrapped the main screen's rows, which the model keeps where they
     /// stood. It forgets every card's rows there at its next ground point
@@ -1209,6 +1220,7 @@ impl<P: Pictures> Painter<P> {
             placed: HashMap::new(),
             uploaded: HashSet::new(),
             wide: HashMap::new(),
+            edge_cut: HashSet::new(),
             rewrapped: false,
             cards: kitty::CardImages::default(),
             painted: HashMap::new(),
@@ -2616,7 +2628,10 @@ impl<P: Pictures> Painter<P> {
     /// ([`Painter::forget_screen`]), sends it again, settled, under a new
     /// image id, so the strips stay empty. A card no copy of which is
     /// wider than `cols` keeps its picture: its cells stand where the
-    /// terminal moved them.
+    /// terminal moved them, unless a copy was drawn cut at the screen's
+    /// edge ([`Painter::edge_cut`]): at any change of width, a widening too,
+    /// as when the split closes, that picture goes, so no card cut to a
+    /// pane's width stays once the pane is gone.
     ///
     /// The alternate screen keeps its cards: a full-screen harness writes
     /// its screen again at a resize and has no scrollback, and the card is
@@ -2631,7 +2646,9 @@ impl<P: Pictures> Painter<P> {
         let mut cut: Vec<u32> = self
             .wide
             .iter()
-            .filter(|(_, (_, reach))| *reach > cols)
+            .filter(|(image, (_, reach))| {
+                *reach > cols || (self.rewrapped && self.edge_cut.contains(*image))
+            })
             .map(|(image, _)| *image)
             .collect();
         cut.sort_unstable();
@@ -2639,6 +2656,7 @@ impl<P: Pictures> Painter<P> {
             let Some((id, _)) = self.wide.remove(&image) else {
                 continue;
             };
+            self.edge_cut.remove(&image);
             self.delete_image(&mut out, image);
             if self.uploaded.contains(&id) && self.cards.id(&id) == image {
                 self.settle(&mut out, &id);
@@ -2888,6 +2906,27 @@ impl<P: Pictures> Painter<P> {
             .collect()
     }
 
+    /// Placeholders, on the main screen: the screen row a copy's first
+    /// block row is drawn on, its token standing on row `y`. A first row
+    /// longer than the screen, its title past the edge, as a block written
+    /// again into a pane narrower than its card, goes on over the rows
+    /// under it, and the block's other rows follow those. The card's first
+    /// row is drawn on the last of them, over the title's end, so the title
+    /// shows on one row, cut at the edge, and the card stands whole over
+    /// its block (the Mac pass of 24 Dec, Ghostty 1.4.0, where the title
+    /// showed on two rows and the card from its second).
+    fn under_title(&self, y: u16, t: &Token) -> u16 {
+        let screen = self.parser.screen();
+        if t.row != 1 || self.route != Route::KittyPlaceholders || screen.alternate_screen() {
+            return y;
+        }
+        let mut at = y;
+        while at + 1 < screen.size().0 && screen.row_wrapped(at) {
+            at += 1;
+        }
+        at
+    }
+
     fn scan(screen: &vt100::Screen, rows: u16, cols: u16) -> Scan {
         let mut scan = Scan {
             cells: Vec::new(),
@@ -2961,11 +3000,12 @@ impl<P: Pictures> Painter<P> {
         let mut copies: Copies = HashMap::new();
         let mut totals: HashMap<String, u16> = HashMap::new();
         for (y, t) in &found {
-            let top = i32::from(*y) - i32::from(t.row) + 1;
+            let y = self.under_title(*y, t);
+            let top = i32::from(y) - i32::from(t.row) + 1;
             copies
                 .entry((t.id.clone(), top, t.col))
                 .or_default()
-                .push((t.row, *y));
+                .push((t.row, y));
             totals.insert(t.id.clone(), t.rows);
         }
         let mut best: HashMap<String, Copy> = HashMap::new();
@@ -3011,8 +3051,7 @@ impl<P: Pictures> Painter<P> {
         } else if (self.route == Route::KittyPlaceholders && !self.motion)
             || self.route == Route::Sixel
         {
-            let growing = self.growing_typed(&copies, &totals, &cells, rows);
-            best.extend(growing);
+            best.extend(self.growing_typed(&copies, &totals, &cells, rows));
         }
         self.above_last_row(&mut best, rows.min(self.reach().saturating_add(1)));
         // A block whose card this session may not draw (another session's,
@@ -4409,6 +4448,9 @@ impl<P: Pictures> Painter<P> {
             let image = self.cards.id(id);
             let (_, widest) = self.wide.entry(image).or_insert((id.to_string(), 0));
             *widest = (*widest).max(reach);
+            if width < card.cols && copy.col.saturating_add(width) >= screen.size().1 {
+                self.edge_cut.insert(image);
+            }
         }
         // Remembered so an unchanged card is not repainted; placeholder
         // images are deleted only when a narrowing cuts them
