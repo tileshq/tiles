@@ -2,9 +2,11 @@
 """Fail an outside pull request that touches a file a coding agent obeys.
 
 Coding agents working in this repository read their instructions, settings
-and hooks from files in it (CLAUDE.md, AGENTS.md, .claude/, ...), and a hook
-runs on a contributor's machine. A change to one of them steers every agent
-and maintainer that checks the branch out, so only a maintainer makes it.
+and hooks from files in it (CLAUDE.md, AGENTS.md, .claude/, ...), a hook
+runs on a contributor's machine, and .github/workflows/ and .github/actions/
+say what CI runs, this check included. A change to one of them steers every
+agent, maintainer or CI run that checks the branch out, so only a maintainer
+makes it.
 
 Reads the pull request's changed files as JSON Lines, one object of GitHub's
 "list pull request files" API a line (`filename`, `status` and, for a rename,
@@ -31,23 +33,41 @@ import sys
 
 MAINTAINERS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
-# Files that steer a coding agent or run as a hook, matched case-blind; a
-# leading **/ also matches at the top, and a trailing /** matches any depth.
+# Files that steer a coding agent, run as a hook or control CI, matched
+# case-blind; a leading **/ also matches at the top, and a trailing /** matches any depth.
 STEERING = (
     "**/claude.md",
+    "**/claude.local.md",
     "**/agents.md",
+    "**/agents.override.md",
     "**/gemini.md",
     "**/.mcp.json",
+    "**/opencode.json",
+    "**/opencode.jsonc",
+    "**/.cursorrules",
     "**/.claude/**",
     "**/.codex/**",
     "**/.cursor/**",
     "**/.opencode/**",
+    "**/.gemini/**",
+    "**/.github/copilot-instructions.md",
+    "**/.github/instructions/**",
     ".github/hooks/**",
+    ".github/workflows/**",
+    ".github/actions/**",
     "**/.husky/**",
     "**/.githooks/**",
     "**/.pre-commit-config.yaml",
-    "**/lefthook.yml",
-    "**/.lefthook.yml",
+    "**/lefthook*.yml",
+    "**/lefthook*.yaml",
+    "**/lefthook*.toml",
+    "**/lefthook*.json",
+    "**/lefthook*.jsonc",
+    "**/.lefthook*.yml",
+    "**/.lefthook*.yaml",
+    "**/.lefthook*.toml",
+    "**/.lefthook*.json",
+    "**/.lefthook*.jsonc",
 )
 
 
@@ -81,14 +101,14 @@ def decide(association: str, files: list[dict], expected: int | None) -> tuple[b
     touched = sorted({path for entry in files for path in paths_of(entry) if is_steering(path)})
     if association in MAINTAINERS:
         if touched:
-            return True, [f"A maintainer ({association}) may change files that steer an agent or run as a hook: " + ", ".join(map(shown, touched)) + "."]
-        return True, ["No file that steers an agent or runs as a hook changed."]
+            return True, [f"A maintainer ({association}) may change files that steer an agent, run as a hook or control CI: " + ", ".join(map(shown, touched)) + "."]
+        return True, ["No file that steers an agent, runs as a hook or controls CI changed."]
     if touched:
         # In a workflow command, % starts an escape (%0A is a new line).
         names = ", ".join(shown(path).replace("%", "%25") for path in touched)
         return False, [
-            f"::error::This pull request changes files that coding agents read as instructions or run as hooks: {names}. "
-            "Only a maintainer changes these files, because agents working in this repository read them and act on them. "
+            f"::error::This pull request changes files that coding agents read as instructions, that run as hooks or that control CI: {names}. "
+            "Only a maintainer changes these files, because agents, hooks and CI working in this repository act on them. "
             "Take them out of the pull request; if the change is wanted, say so and a maintainer will port it (CONTRIBUTING.md).",
             "The files:",
             *(f"  - {shown(path)}" for path in touched),
@@ -96,9 +116,9 @@ def decide(association: str, files: list[dict], expected: int | None) -> tuple[b
     if expected is not None and len(files) < expected:
         return False, [
             f"::error::The API listed {len(files)} of the {expected} files this pull request changes, "
-            "so the files it did not list cannot be checked for agent instructions or hooks. Split the pull request."
+            "so the files it did not list cannot be checked for agent instructions, hooks or CI files. Split the pull request."
         ]
-    return True, ["No file that steers an agent or runs as a hook changed."]
+    return True, ["No file that steers an agent, runs as a hook or controls CI changed."]
 
 
 def main(argv: list[str]) -> int:
