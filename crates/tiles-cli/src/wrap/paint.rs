@@ -160,7 +160,7 @@
 //!   deletes for pictures already placed once the stream is at ground.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::panic::{self, AssertUnwindSafe};
@@ -834,6 +834,10 @@ pub struct Painter<P: Pictures> {
     /// one that rewraps empties it: the rows the terminal keeps are no
     /// longer known.
     above: Vec<Vec<u8>>,
+    /// Image ids deleted while a picture sent ahead waited for its
+    /// placement, so with their data kept: each one's data goes at the
+    /// first tick nothing waits ([`Painter::delete_image`]).
+    unfreed: BTreeSet<u32>,
 }
 
 /// The most rows the model keeps of those that went off its top
@@ -1226,6 +1230,7 @@ impl<P: Pictures> Painter<P> {
             freed_images: Vec::new(),
             pulls: false,
             above: Vec::new(),
+            unfreed: BTreeSet::new(),
         }
     }
 
@@ -1439,6 +1444,7 @@ impl<P: Pictures> Painter<P> {
             }
             // Owed deletes before anything that may place a card again.
             out.append(&mut self.pending);
+            self.free_unfreed(&mut out, false);
             if self.precut || due {
                 self.tick_precut(&mut out);
                 return out;
@@ -1767,6 +1773,9 @@ impl<P: Pictures> Painter<P> {
                 self.pending.extend_from_slice(&kitty::delete(*image));
             }
         }
+        let mut freed = Vec::new();
+        self.free_unfreed(&mut freed, true);
+        self.pending.append(&mut freed);
         self.placed.clear();
         self.pass(chunk)
     }
@@ -1835,10 +1844,13 @@ impl<P: Pictures> Painter<P> {
         for (id, typed) in self.untyped() {
             self.cut_to_typed(&mut removed, &id, typed);
         }
-        self.pending.append(&mut removed);
         for Doomed { image, .. } in std::mem::take(&mut self.doomed) {
-            self.pending.extend_from_slice(&kitty::delete(image));
+            removed.extend_from_slice(&kitty::delete(image));
         }
+        // Nothing is placed after the harness's end: the data kept for a
+        // picture sent ahead goes too.
+        self.free_unfreed(&mut removed, true);
+        self.pending.append(&mut removed);
         out.extend(self.pass(&[]));
         out
     }
@@ -2569,17 +2581,63 @@ impl<P: Pictures> Painter<P> {
     /// deleted in an earlier write gave back ([`Painter::delete_row`]),
     /// else the next of the session's run.
     fn take_image_id(&mut self) -> u32 {
-        if let Some(id) = self.free_images.pop() {
-            return id;
-        }
-        let id = self.next_image;
-        let last = if self.first_image == SESSION_IMAGES {
-            LAST_SESSION_IMAGE
-        } else {
-            LAST_IMAGE
-        };
-        self.next_image = if id >= last { self.first_image } else { id + 2 };
+        let id = self.free_images.pop().unwrap_or_else(|| {
+            let id = self.next_image;
+            let last = if self.first_image == SESSION_IMAGES {
+                LAST_SESSION_IMAGE
+            } else {
+                LAST_IMAGE
+            };
+            self.next_image = if id >= last { self.first_image } else { id + 2 };
+            id
+        });
+        // Sent again, its data is the new picture's, which a free of the
+        // old data owed would take.
+        self.unfreed.remove(&id);
         id
+    }
+
+    /// Whether a picture the painter sent ahead is in the terminal with no
+    /// placement yet: a pre-cut entrance frame never placed, or an entrance
+    /// image not shown yet.
+    fn sent_ahead(&self) -> bool {
+        let frames = self.reels.values().any(|r| {
+            r.images[..r.sent.min(r.images.len())]
+                .iter()
+                .zip(&r.used)
+                .any(|(frame, used)| !used && !frame.is_empty())
+        });
+        frames
+            || !self.sending.is_empty()
+            || self.entrances.values().any(|e| e.state == Play::Ready)
+    }
+
+    /// Deletes image `image` and every placement of it. Its data goes too
+    /// (`d=I`), unless a picture sent ahead waits for its placement: kitty
+    /// 0.32.2 frees at such a delete every image that has no placement, so
+    /// the entrance's frames sent ahead went and the block stood empty
+    /// from the next frame's turn. Then the data is kept (`d=i`) until the
+    /// first tick nothing waits ([`Painter::free_unfreed`]).
+    fn delete_image(&mut self, out: &mut Vec<u8>, image: u32) {
+        if self.sent_ahead() {
+            out.extend_from_slice(&kitty::unplace(image));
+            self.unfreed.insert(image);
+        } else {
+            out.extend_from_slice(&kitty::delete(image));
+            self.unfreed.remove(&image);
+        }
+    }
+
+    /// Frees the data of each image deleted while a picture sent ahead
+    /// waited ([`Painter::delete_image`]), once none waits or, with
+    /// `all`, now, as nothing is placed again.
+    fn free_unfreed(&mut self, out: &mut Vec<u8>, all: bool) {
+        if self.unfreed.is_empty() || (!all && self.sent_ahead()) {
+            return;
+        }
+        for image in std::mem::take(&mut self.unfreed) {
+            out.extend_from_slice(&kitty::delete(image));
+        }
     }
 
     /// Pre-cut: the stacking order for the next picture placed, above every
@@ -2647,7 +2705,7 @@ impl<P: Pictures> Painter<P> {
     /// its id spent, since Warp repaints every placement of an id sent
     /// again there.
     fn delete_row(&mut self, out: &mut Vec<u8>, image: u32, free: bool) {
-        out.extend_from_slice(&kitty::delete(image));
+        self.delete_image(out, image);
         if free {
             self.freed_images.push(image);
         }
@@ -3754,7 +3812,7 @@ impl<P: Pictures> Painter<P> {
                 .copied()
         }) {
             self.entrances.remove(id);
-            out.extend(kitty::delete(e.image));
+            self.delete_image(out, e.image);
             self.note(|| format!("{id} shown settled; entrance dropped, {dropped} frames unsent"));
         }
     }
@@ -3935,9 +3993,11 @@ impl<P: Pictures> Painter<P> {
             h: crop_h,
         };
         if let Some(bytes) = backing {
+            // Its data is the new backing's now.
+            self.unfreed.remove(&mask);
             out.extend(bytes);
         } else if color.is_none() && before.is_some() {
-            out.extend(kitty::delete(mask));
+            self.delete_image(out, mask);
         }
         cup(out, first, col);
         if color.is_some() {
@@ -3960,10 +4020,10 @@ impl<P: Pictures> Painter<P> {
         if let Some(early) = self.early.remove(id) {
             self.note(|| format!("{id} early placement removed"));
             out.extend(kitty::delete_placement(early.image, EARLY_PLACEMENT));
-            out.extend(kitty::delete(early.mask));
+            self.delete_image(out, early.mask);
             if early.image != self.cards.id(id) {
-                out.extend(kitty::delete(early.image));
                 self.entrances.remove(id);
+                self.delete_image(out, early.image);
             }
         }
     }
@@ -4295,6 +4355,8 @@ impl<P: Pictures> Painter<P> {
             self.deferred = false;
             out.extend(self.paint_now(&[]));
         }
+        // An entrance that ended in the paint deleted its last frames.
+        self.free_unfreed(out, false);
     }
 
     /// Pre-cut: a card placed whole ([`Painter::whole_picture`]) whose rows

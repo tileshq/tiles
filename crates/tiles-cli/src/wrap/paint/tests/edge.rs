@@ -1,13 +1,19 @@
 //! Pre-cut: a card moved or cut on screen, read by a model terminal that
 //! keeps each picture by its image id, stacking order and cells, and knows
-//! which card rows each shows. Two judges, at every point a terminal may
+//! which card rows each shows. Three judges, at every point a terminal may
 //! draw (at ground, outside a synchronized update):
 //!
 //! - no picture of the card shows on a screen row outside its block's place,
 //!   over the harness's text (the stale edge a replaced picture left);
 //! - in a terminal that draws a picture only once it has decoded it, as Warp
 //!   does, no row of the card's body that showed a picture loses it while
-//!   the card is still there (ADR-044's blank).
+//!   the card is still there (ADR-044's blank);
+//! - once the card has shown, its block on screen is never left with no
+//!   picture of it, between one placement and the next.
+//!
+//! A delete that frees an image's data (`d=I`) frees too, as kitty 0.32.2
+//! does, every image that has no placement, such as an entrance's frames
+//! sent ahead.
 //!
 //! The terminal moves a picture with the lines of its text, as the kitty
 //! graphics protocol asks of a scroll: a full-screen scroll takes every
@@ -198,7 +204,12 @@ impl Term {
                 let one = get("d") == Some("i") && placement != 0;
                 self.placed.retain(|p| p.image != image || one);
                 if get("d") == Some("I") {
-                    self.images.remove(&image);
+                    // As kitty 0.32.2 does: the delete frees, with the image
+                    // named, every image that has no placement, so an
+                    // entrance's frames sent ahead go too.
+                    let placed = &self.placed;
+                    self.images
+                        .retain(|id, _| *id != image && placed.iter().any(|p| p.image == *id));
                 }
             }
             _ => {}
@@ -456,6 +467,11 @@ struct Found {
     /// Points at which a row of the card's body that showed a picture lost
     /// it while its block was still there.
     blank_points: usize,
+    /// Points at which, once the card had shown, no picture of it showed
+    /// on any row of its block on screen, and the longest such stretch in
+    /// ms.
+    empty_points: usize,
+    empty_ms: u64,
     /// The longest a placement stayed up after a later one went up over
     /// its rows, in ms.
     buried_ms: u64,
@@ -488,6 +504,10 @@ fn run(
     // terminal's moves of lines by then.
     let mut before: HashMap<i32, u16> = HashMap::new();
     let mut seen = 0;
+    // Whether the card has shown in its block, and since when its block
+    // on screen has shown no picture of it.
+    let mut shown_once = false;
+    let mut empty_since: Option<u64> = None;
     let end = steps.last().map_or(0, |(t, _)| *t) + 200;
     let mut feeds = steps.iter().peekable();
     let mut t = 0;
@@ -540,6 +560,17 @@ fn run(
                         .any(|y| y >= 0 && body(y) && !shown.contains_key(&y));
                     if lost {
                         found.blank_points += 1;
+                    }
+                    let rows = i32::from(term.cells.screen().size().0);
+                    let on_screen = (0..rows).any(inside);
+                    let any = drawn.iter().any(|(y, _)| inside(*y));
+                    shown_once |= any;
+                    if shown_once && on_screen && !any {
+                        found.empty_points += 1;
+                        let since = *empty_since.get_or_insert(term.ms);
+                        found.empty_ms = found.empty_ms.max(term.ms - since);
+                    } else {
+                        empty_since = None;
                     }
                     seen = term.moves.len();
                     before = shown.into_iter().filter(|(y, _)| body(*y)).collect();
@@ -631,8 +662,29 @@ fn precut_a_card_moved_during_its_entrance_leaves_no_picture_over_the_text() {
             found.stale_rows
         );
         assert_eq!(
-            found.blank_points, 0,
+            (found.empty_points, found.blank_points),
+            (0, 0),
             "decoding in {decode_ms} ms: {found:?}"
+        );
+    }
+}
+
+/// A 10-row card typed whole at screen row 4 and left there while its
+/// entrance plays: each frame goes up over the last, which goes a tick
+/// later. Deleting it with `d=I`, as the painter did, freed in kitty every
+/// frame still sent ahead, so each placement after found no image and the
+/// block stood empty until the crisp card.
+#[test]
+fn precut_an_entrance_never_leaves_its_block_empty_between_frames() {
+    let steps = vec![(100, screen(24, 10, 4)), (800, screen(24, 10, 4))];
+    for decode_ms in [0, 40] {
+        let found = run(wheel_painter(6), 24, 60, 10, decode_ms, &steps);
+        assert!(found.points > 0);
+        assert_eq!(
+            (found.empty_points, found.blank_points),
+            (0, 0),
+            "decoding in {decode_ms} ms, the block stood empty up to {} ms: {found:?}",
+            found.empty_ms
         );
     }
 }
@@ -666,7 +718,8 @@ fn precut_a_card_typed_and_streamed_under_leaves_no_picture_over_the_text() {
             found.stale_rows
         );
         assert_eq!(
-            found.blank_points, 0,
+            (found.empty_points, found.blank_points),
+            (0, 0),
             "decoding in {decode_ms} ms: {found:?}"
         );
     }

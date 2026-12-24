@@ -4358,9 +4358,18 @@ fn precut_a_card_moved_mid_entrance_keeps_its_frame_and_never_restarts() {
     assert!((1..500).any(again), "{:?}", String::from_utf8_lossy(&paint));
     assert!(!contains(&paint, &kitty::delete(frame_image(3))));
     // The next tick goes on from frame 4, sent ahead and never placed, and
-    // frame 3 goes.
+    // frame 3 goes, its data kept while frame 4 still waits: kitty frees
+    // with any image's data that of every image with no placement.
     let paint = p.tick(Duration::from_millis(200));
     assert!(places(&paint, frame_image(4), 3));
+    assert!(contains(&paint, &kitty::unplace(frame_image(3))));
+    assert!(
+        deleted(&paint).is_empty(),
+        "no data freed while a frame waits"
+    );
+    // Its data goes once the entrance is over and frame 2, skipped and
+    // never placed, is deleted: no frame waits.
+    let paint = p.tick(Duration::from_millis(250));
     assert!(contains(&paint, &kitty::delete(frame_image(3))));
     // Once over, a resize places the crisp card, not the entrance again.
     let _ = p.tick(Duration::from_millis(400));
@@ -4369,6 +4378,35 @@ fn precut_a_card_moved_mid_entrance_keeps_its_frame_and_never_restarts() {
     assert!(contains(&paint, b"a=T"));
     assert!(!contains(&paint, b"a=p,"));
     assert_eq!(p.strips["a1b2c3"][0].frame, None);
+}
+
+/// kitty frees at a delete of any image's data (`d=I`) every image with no
+/// placement: a card's entrance dropped while another card's waits, sent
+/// and not shown yet, goes with its data kept (`d=i`), and its data goes at
+/// the first tick none waits.
+#[test]
+fn an_entrance_dropped_while_another_waits_keeps_its_data_until_none_does() {
+    let mut p = painter(Route::KittyPlaceholders).with_motion(None);
+    let ready = |image| super::Entrance {
+        image,
+        size_px: (40, 30),
+        last: 4,
+        frame_ms: 50,
+        shown: 1,
+        state: super::Play::Ready,
+    };
+    p.entrances.insert("aaaaaa".into(), ready(FIRST_IMAGE));
+    p.entrances.insert("bbbbbb".into(), ready(FIRST_IMAGE + 2));
+    let mut out = Vec::new();
+    p.settle(&mut out, "aaaaaa");
+    assert_eq!(out, kitty::unplace(FIRST_IMAGE), "the other still waits");
+    assert!(!contains(&p.tick(Duration::from_millis(50)), b"d=I"));
+    let mut out = Vec::new();
+    p.settle(&mut out, "bbbbbb");
+    assert_eq!(out, kitty::delete(FIRST_IMAGE + 2), "none waits now");
+    let paint = p.tick(Duration::from_millis(100));
+    assert!(contains(&paint, &kitty::delete(FIRST_IMAGE)), "{paint:?}");
+    assert!(p.tick(Duration::from_millis(150)).is_empty(), "freed once");
 }
 
 /// The entrance frames trace lines say were placed, in order.
