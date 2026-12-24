@@ -308,6 +308,85 @@ fn auto_tools_sets_up_the_harnesses_alone_and_then_says_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Each shell startup file in the machine's home, with what it holds, and
+/// whether Tiles' own shell script is there.
+fn shell_files(root: &Path) -> (Vec<(String, String)>, bool) {
+    let mut rcs: Vec<(String, String)> = std::fs::read_dir(root.join("home"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            let f = p.file_name().unwrap().to_string_lossy();
+            f.starts_with(".bash") || f.starts_with(".zsh") || f == ".profile"
+        })
+        .map(|p| {
+            let text = std::fs::read_to_string(&p).unwrap();
+            (p.display().to_string(), text)
+        })
+        .collect();
+    rcs.sort();
+    (rcs, root.join("config/shell.sh").exists())
+}
+
+/// ADR-192: after `tiles shell off`, `tiles setup --auto`, as every
+/// install and update runs it, still sets the coding tools up but adds no
+/// shell line and writes no shell script, and its line says the shell stays
+/// off; `tiles shell on` wires the shell again, and `--auto` then keeps it.
+/// A `tiles setup` typed by hand that wires the shell turns it back on too.
+#[test]
+fn auto_after_shell_off_leaves_the_shell_off_until_shell_on() {
+    let root = machine("auto-shell-off");
+    let rcs = with_startup_files(&root);
+    let vars = auto_vars();
+    let run = |args: &[&str]| {
+        let out = tiles_unread(&root, args, &vars);
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+        text(&out)
+    };
+    run(&["setup", "--auto"]);
+    let wired = shell_files(&root);
+    assert!(wired.1);
+    run(&["shell", "off"]);
+    let off = shell_files(&root);
+    assert!(!off.1);
+    for (rc, before) in &rcs {
+        assert_eq!(&std::fs::read_to_string(rc).unwrap(), before);
+    }
+    // A coding tool to set up still is: Codex, its config gone.
+    std::fs::remove_dir_all(root.join("home/.codex")).unwrap();
+    let stays = " The shell stays off, as tiles shell off left it; tiles shell on wires it.\n";
+    assert_eq!(
+        run(&["setup", "--auto"]),
+        format!("Set up Tiles for Codex.{stays}")
+    );
+    assert_eq!(shell_files(&root), off, "the shell stays off");
+    assert_eq!(
+        run(&["setup", "--auto"]),
+        format!(
+            "Nothing to set up: Tiles is already set up for Claude Code, Codex, OpenCode and Pi.{stays}"
+        )
+    );
+    assert_eq!(shell_files(&root), off, "the shell stays off");
+
+    let on = run(&["shell", "on"]);
+    assert!(
+        on.ends_with(
+            "Open a new terminal tab: claude, codex, opencode and pi, typed there, start with Tiles.\n"
+        ),
+        "{on}"
+    );
+    assert_eq!(shell_files(&root), wired, "shell on wires it as setup did");
+    let again = "Nothing to set up: Tiles is already set up for Claude Code, Codex, OpenCode and Pi, and in zsh and bash.\n";
+    assert_eq!(run(&["setup", "--auto"]), again);
+    assert_eq!(shell_files(&root), wired);
+
+    run(&["shell", "off"]);
+    let yes = tiles_with(&root, &["setup", "--yes"], None, &vars);
+    assert!(yes.status.success(), "{}", text(&yes));
+    assert_eq!(shell_files(&root), wired, "setup --yes wires it");
+    assert_eq!(run(&["setup", "--auto"]), again, "and it is on again");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// ADR-185: nothing is set up for a harness that is not on `PATH`: only
 /// Claude Code here, and only its function in the shell script.
 #[test]

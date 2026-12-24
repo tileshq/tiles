@@ -9,7 +9,7 @@ use tiles_term::style::{Mark, Style};
 
 use super::{
     Args, CLAUDE_FIX, Change, Inputs, Plan, Registered, Report, Row, add_cards, apply,
-    claude_configured_in, harness_row, hints, parse, plan, report, run,
+    claude_configured_in, harness_row, hints, parse, plan, report, run, run_auto,
 };
 use crate::copies::{Copies, Other, Place};
 use crate::harness::Harness;
@@ -196,13 +196,31 @@ fn auto_line_says_what_was_set_up_in_one_line() {
     assert_eq!(
         line(Done {
             already: vec![Harness::Pi],
-            ..here
+            ..here.clone()
         }),
         "Nothing to set up: Tiles is already set up for Pi."
     );
     assert_eq!(
         line(Done::default()),
         "No coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+    );
+    // ADR-192: after tiles shell off, the line says the shell stays off.
+    let off = " The shell stays off, as tiles shell off left it; tiles shell on wires it.";
+    assert_eq!(
+        line(Done {
+            set: vec![Harness::Codex],
+            shell_off: true,
+            ..here.clone()
+        }),
+        format!("Set up Tiles for Codex.{off}")
+    );
+    assert_eq!(
+        line(Done {
+            already: vec![Harness::Pi],
+            shell_off: true,
+            ..here
+        }),
+        format!("Nothing to set up: Tiles is already set up for Pi.{off}")
     );
 }
 
@@ -2682,6 +2700,90 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
             .unwrap()
             .contains(&crate::shell::path_block(&places.path_sh, false))
     );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+/// What `tiles setup --auto` prints after `tiles shell off`, with `shell`
+/// the login shell and the folder of `tiles` off `PATH` here.
+fn auto_with_shell_off(places: &crate::shell::Places, bin: &Path, shell: &str) -> String {
+    let env = |k: &str| match k {
+        "SHELL" => Some(format!("/bin/{shell}")),
+        "PATH" => Some("/usr/bin:/bin".into()),
+        _ => None,
+    };
+    let found = crate::shell::Found {
+        harnesses: vec![Harness::Pi],
+        ..crate::shell::Found::default()
+    };
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(
+        vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+        warp(),
+        &copies,
+        &[],
+    );
+    r.shell =
+        crate::shell::plan(places, &env, &bin.join("tiles"), &found).map(crate::shell::Plan::off);
+    r.shell_off = true;
+    let mut out = Vec::new();
+    let ok = run_auto(
+        &r,
+        Style::default(),
+        &mut out,
+        &|_, _| (None, Ok(None)),
+        false,
+    )
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(ok, "{text}");
+    text
+}
+
+#[test]
+fn after_shell_off_auto_says_a_kept_path_puts_tiles_on_path_and_gives_no_hint() {
+    let dirs = dirs("shell-off-kept-path");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let added = format!(
+        "  Tiles on PATH  (added {} to PATH; open a new terminal tab)\n",
+        bin.display()
+    );
+    let text = auto_with_shell_off(&places, &bin, "bash");
+    assert!(text.contains(&added), "{text}");
+    // What tiles shell off leaves of that first setup: path.sh and the
+    // lines that read it. Run again in the same tab, nothing is left to add.
+    assert!(places.path_sh.is_file());
+    let text = auto_with_shell_off(&places, &bin, "bash");
+    assert!(text.contains(&added), "{text}");
+    assert!(!text.contains("not on PATH"), "{text}");
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn after_shell_off_auto_gives_the_path_hint_when_no_tiles_file_puts_tiles_there() {
+    let dirs = dirs("shell-off-changed-zshrc");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let changed = "# Added by tiles setup: changed by hand\n. ~/my-tiles.sh\n";
+    std::fs::write(&places.zshrc, changed).unwrap();
+    let bin = dirs.home.join(".local/bin");
+    let text = auto_with_shell_off(&places, &bin, "zsh");
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (not on PATH: add {} to PATH, then open a new terminal tab; for example, run: ",
+            bin.display()
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("to PATH; open a new terminal tab"), "{text}");
+    assert_eq!(std::fs::read_to_string(&places.zshrc).unwrap(), changed);
+    assert!(!places.path_sh.exists());
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
 

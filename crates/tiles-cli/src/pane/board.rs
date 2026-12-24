@@ -602,4 +602,58 @@ mod tests {
         }
         assert_eq!(tried, 9);
     }
+
+    // A click on a flow's node bar focuses that node, the one its hover
+    // hint names, never the node a flow into it comes from. A node no
+    // flow leaves, the last stage's, has no row the pane can select it
+    // by, so it keeps its hover text and offers no click.
+    #[test]
+    fn a_flow_node_bar_focuses_its_own_node_or_nothing() {
+        let engine = tiles_engine::Engine::new().unwrap();
+        let forms = forms();
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents");
+        for name in ["flow", "worst-case/flow-worst", "worst-case/flow-one-row"] {
+            let text = std::fs::read_to_string(root.join(format!("{name}.json"))).unwrap();
+            let flow = intent(&text);
+            let (x, to) = (flow.column("x").unwrap(), flow.column("to").unwrap());
+            let label = |r: &Vec<tiles_intent::Cell>, c: usize| r[c].label();
+            let mut nodes: Vec<String> = flow
+                .table
+                .rows
+                .iter()
+                .flat_map(|r| [label(r, x), label(r, to)])
+                .collect();
+            nodes.sort();
+            nodes.dedup();
+            let leaves = |n: &str| flow.table.rows.iter().any(|r| label(r, x) == n);
+            for width in [280.0, 448.0, 640.0, 900.0] {
+                let opts = tiles_engine::Options {
+                    width,
+                    ..tiles_engine::Options::default()
+                };
+                let scene = engine.scene(&flow, &opts).unwrap();
+                let hits = tiles_engine::hit::hit_map(&scene, 2.0);
+                for node in &nodes {
+                    let at = format!("{name} at {width}, node {node}");
+                    let bar: Vec<&Hit> = hits
+                        .iter()
+                        .filter(|h| h.tip.starts_with(&format!("{node}: ")))
+                        .collect();
+                    assert_eq!(bar.len(), 1, "{at}: one node bar");
+                    let row = bar[0].row;
+                    if !leaves(node) {
+                        assert_eq!(row, None, "{at}: a last-stage node offers no click");
+                        continue;
+                    }
+                    let picked = row.and_then(|r| pick(std::slice::from_ref(&flow), 0, r, &forms));
+                    assert_eq!(
+                        picked.map(|s| (s.column, s.value)),
+                        Some((flow.fields["x"].clone(), node.clone())),
+                        "{at}: hover and click name the node itself"
+                    );
+                }
+            }
+        }
+    }
 }

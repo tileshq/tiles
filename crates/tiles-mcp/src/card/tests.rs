@@ -2279,6 +2279,36 @@ fn a_spotlit_multi_line_card_lists_its_values() {
     assert_eq!(card.faces[0].values.len(), intent.table.rows.len());
 }
 
+/// A last-stage flow node offers no click in the pane, yet its count and
+/// share stay among the card's values, where nothing else states them.
+#[test]
+fn a_flow_lists_every_node_among_its_values() {
+    let json = include_str!("../../../tiles-engine/tests/intents/flow.json");
+    let card = make(
+        json,
+        &EnginePainter::new().unwrap(),
+        &no_omni,
+        &cache(),
+        &Look::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        card.faces[0].values,
+        [
+            "from: Failed first try · to: Merged green · runs: 212 · path: passed on retry",
+            "from: CI runs · to: Passed first try · runs: 930 · path: passed first",
+            "from: Passed first try · to: Merged green · runs: 930 · path: merged",
+            "from: CI runs · to: Failed first try · runs: 310 · path: failed first",
+            "from: Failed first try · to: Stayed red · runs: 98 · path: stayed red",
+            "CI runs: 1,240 · of CI runs: 100%",
+            "Passed first try: 930 · of CI runs: 75%",
+            "Failed first try: 310 · of CI runs: 25%",
+            "Merged green: 1,142 · of CI runs: 92%",
+            "Stayed red: 98 · of CI runs: 8%",
+        ]
+    );
+}
+
 #[test]
 fn card_width_follows_the_content_within_the_terminal() {
     let look = |cols| Look {

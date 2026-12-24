@@ -1,8 +1,9 @@
 //! Tiles' local settings file (ADR-021): the theme the user picked with
 //! `tiles theme <name>` or the `theme` tool, the display scale saved with
-//! `tiles setup --scale` (ADR-179), and a data source's own settings under
-//! its key (`warehouse`, ADR-033), kept in one small JSON file on this
-//! machine. Nothing in it leaves the machine.
+//! `tiles setup --scale` (ADR-179), that `tiles shell off` turned the shell
+//! wiring off (ADR-192), and a data source's own settings under its key
+//! (`warehouse`, ADR-033), kept in one small JSON file on this machine.
+//! Nothing in it leaves the machine.
 //!
 //! A card's theme is, first to last: the card's own `--theme` (`tiles
 //! render`), `TILES_THEME` for a session, this file, then the design
@@ -102,6 +103,36 @@ pub fn save_scale(
 /// The settings file's key for [`saved_scale`].
 const SCALE_KEY: &str = "scale";
 
+/// Whether `tiles shell off` turned the shell wiring off and no `tiles shell
+/// on` turned it back on since (ADR-192): `tiles setup --auto`, which every
+/// install and update runs, then adds no harness line to a startup file.
+/// `false` when the file says nothing of it or cannot be read.
+#[must_use]
+pub fn shell_off(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    path(env)
+        .and_then(|p| read(&p))
+        .is_some_and(|s| s.get(SHELL_KEY).and_then(serde_json::Value::as_str) == Some(SHELL_OFF))
+}
+
+/// Saves that the shell wiring is off, as [`shell_off`] reads it, or with
+/// `off` false removes that, keeping the other keys.
+///
+/// # Errors
+///
+/// When there is no home to keep the file under, or it cannot be written.
+pub fn save_shell_off(env: &dyn Fn(&str) -> Option<String>, off: bool) -> Result<PathBuf, Failure> {
+    let value = if off {
+        SHELL_OFF.into()
+    } else {
+        serde_json::Value::Null
+    };
+    save(env, SHELL_KEY, value)
+}
+
+/// The settings file's key for [`shell_off`], and its value.
+const SHELL_KEY: &str = "shell";
+const SHELL_OFF: &str = "off";
+
 /// The theme in force for a card that names none, and where it came from.
 #[must_use]
 pub fn theme(env: &dyn Fn(&str) -> Option<String>) -> (Theme, Source) {
@@ -188,7 +219,10 @@ mod tests {
 
     use tiles_engine::Theme;
 
-    use super::{Source, all, path, save, save_scale, save_theme, saved_scale, saved_theme, theme};
+    use super::{
+        Source, all, path, save, save_scale, save_shell_off, save_theme, saved_scale, saved_theme,
+        shell_off, theme,
+    };
 
     fn temp(name: &str) -> std::path::PathBuf {
         let dir =
@@ -298,6 +332,28 @@ mod tests {
         for bad in [r#"{"scale": 1.5}"#, r#"{"scale": 9}"#, r#"{"scale": "1"}"#] {
             std::fs::write(dir.join("config.json"), bad).unwrap();
             assert_eq!(saved_scale(&env), None, "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_shell_stays_off_until_turned_on_and_keeps_the_other_keys() {
+        let dir = temp("shell");
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        assert!(!shell_off(&env), "no file: on");
+        save_theme(&env, Theme::from_name("light").unwrap()).unwrap();
+        save_shell_off(&env, true).unwrap();
+        assert!(shell_off(&env));
+        assert_eq!(all(&env)["theme"], "light");
+        assert_eq!(all(&env)["shell"], "off");
+        save_shell_off(&env, false).unwrap();
+        assert!(!shell_off(&env));
+        assert!(all(&env).get("shell").is_none());
+        assert_eq!(all(&env)["theme"], "light");
+        for other in [r#"{"shell": "on"}"#, r#"{"shell": false}"#, "not json"] {
+            std::fs::write(dir.join("config.json"), other).unwrap();
+            assert!(!shell_off(&env), "{other}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

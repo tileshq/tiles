@@ -61,7 +61,7 @@ use dumbbell::dumbbell;
 use flow::flow;
 use funnel::funnel;
 use grouped::grouped;
-use heatmap::heatmap;
+use heatmap::{heatmap, matrix};
 use histogram::histogram;
 use kpi::kpi;
 use line::line;
@@ -482,6 +482,7 @@ pub(crate) fn scene(
         Layout::Diverging => diverging(&mut ctx),
         Layout::Bump => bump(&mut ctx),
         Layout::Multiples => multiples(&mut ctx),
+        Layout::Heatmap if form.options.matrix => matrix(&mut ctx),
         Layout::Heatmap => heatmap(&mut ctx),
         Layout::BarLine => barline(&mut ctx),
         Layout::Donut => donut(&mut ctx),
@@ -1243,7 +1244,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         .column("row")
         .filter(|_| form.layout == Layout::Heatmap)
     {
-        heatmap::check(intent, row)?;
+        heatmap::check(intent, row, &form.name)?;
     }
     if form.layout == Layout::Scatter
         && let Some(c) = intent.column("size")
@@ -1686,13 +1687,28 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
     }
 }
 
+/// The first row with a number column holding the value `h` reads as.
+fn row_of_value<'a>(
+    rows: &'a [Vec<tiles_intent::Cell>],
+    numbers: &[usize],
+    h: &str,
+) -> Option<&'a Vec<tiles_intent::Cell>> {
+    let v = h.trim().replace(',', "").parse::<f64>().ok()?;
+    rows.iter().find(|row| {
+        numbers
+            .iter()
+            .any(|&n| row[n].number().is_some_and(|x| (x - v).abs() < 1e-9))
+    })
+}
+
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
 /// left out, a bar-line's line kept alone where the highlight and the title
-/// name it, a label the title does not name left out, one series kept where
-/// only one can take the accent. It returns the highlight values the title
-/// check left out, for [`read_title`] to note once the line or one series
-/// the title names is taken where none is left.
+/// name it, a label the title does not name left out, a matrix's `[row,
+/// column]` naming one label twice kept as its diagonal cell, one series
+/// kept where only one can take the accent. It returns the highlight values
+/// the title check left out, for [`read_title`] to note once the line or one
+/// series the title names is taken where none is left.
 fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String> {
     let asked = intent.highlight.clone();
     let mut unnamed: Vec<String> = Vec::new();
@@ -1744,15 +1760,9 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String
                 keep(&mut kept, h.clone(), h);
                 continue;
             }
-            let value = h.trim().replace(',', "").parse::<f64>().ok();
-            let row = value.and_then(|v| {
-                rows.iter().find(|row| {
-                    numbers
-                        .iter()
-                        .any(|&n| row[n].number().is_some_and(|x| (x - v).abs() < 1e-9))
-                })
-            });
-            match row.and_then(|row| cols.first().map(|&c| row[c].label())) {
+            match row_of_value(rows, &numbers, &h)
+                .and_then(|row| cols.first().map(|&c| row[c].label()))
+            {
                 Some(label) => {
                     valued.push((label.clone(), h.clone()));
                     keep(&mut kept, label, h);
@@ -1763,6 +1773,9 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String
             }
         }
         unnamed = unnamed_highlight(form, intent, kept, valued, &cols);
+        if form.options.matrix {
+            heatmap::keep_diagonal(&asked, &mut intent.highlight);
+        }
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -3576,18 +3589,14 @@ impl Ctx<'_> {
         // A value axis keeps every n-th tick, n set by the widest, so its
         // step stays even.
         let every = if under == Under::Values && labels.len() > 1 {
-            let widest = labels
-                .iter()
-                .flat_map(|(l, _)| l)
-                .map(|l| self.width_of(l, style))
-                .fold(0.0, f32::max);
-            (widest + LABEL_GAP) / (labels[1].1 - labels[0].1).abs().max(1.0)
+            self.every_nth(
+                labels.iter().flat_map(|(l, _)| l).map(String::as_str),
+                style,
+                labels[1].1 - labels[0].1,
+            )
         } else {
-            1.0
+            1
         };
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        // A small positive count.
-        let every = every.ceil().max(1.0) as usize;
         let baseline =
             plot_bottom + self.t.marks.label_padding + X_LABEL_NUDGE + (TOP * style.size).round();
         // Each label is drawn when it clears the one drawn before it by
@@ -3659,6 +3668,22 @@ impl Ctx<'_> {
             }
         }
         self.t.marks.label_padding + style.size + f(most - 1) * lead
+    }
+
+    /// The n for which every n-th of `labels`, set `step` apart, is drawn
+    /// with the widest clear of its neighbour, so the step stays even.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A small positive count.
+    fn every_nth<'a>(
+        &self,
+        labels: impl IntoIterator<Item = &'a str>,
+        style: Style,
+        step: f32,
+    ) -> usize {
+        let widest = labels
+            .into_iter()
+            .map(|l| self.width_of(l, style))
+            .fold(0.0, f32::max);
+        ((widest + LABEL_GAP) / step.abs().max(1.0)).ceil().max(1.0) as usize
     }
 
     /// Each waterfall step's name, and the total's, as lines that keep on

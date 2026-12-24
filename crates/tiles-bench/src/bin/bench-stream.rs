@@ -83,6 +83,7 @@ fn split(session: &Session) -> usize {
                     Item::Text(b) | Item::String(_, b, _) => b.len(),
                     Item::Csi(b, _) => b.len() + 1,
                     Item::Esc(..) | Item::Cut(_) => 1,
+                    Item::Escape => 0,
                 };
             });
         }

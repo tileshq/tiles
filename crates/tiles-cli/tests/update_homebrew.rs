@@ -878,3 +878,81 @@ fn an_update_with_nothing_to_install_leaves_a_claude_code_set_up_for_the_folder(
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+/// ADR-192: Homebrew's `tiles` set Claude Code and zsh up, then `tiles
+/// shell off` took Tiles' lines out of `.zshrc`. A full `tiles update`,
+/// which moves install.sh's older copy aside and so runs the kept `tiles
+/// setup --auto`, sets nothing in the shell up again and says it stays off;
+/// after `tiles shell on`, the same update keeps the shell wired.
+#[test]
+fn a_full_update_after_shell_off_leaves_the_shell_off_until_shell_on() {
+    let root = machine("shell-off", None, 0);
+    let brewed = root.join("prefix/bin/tiles");
+    stub(&root, "claude");
+    let home = root.join("home");
+    let zsh_text = "# the user's .zshrc\nexport EDITOR=vi\n";
+    std::fs::write(home.join(".zshrc"), zsh_text).unwrap();
+    let shell_sh = home.join(".config/tiles/shell.sh");
+    let vars = [("SHELL", "/bin/zsh")];
+    let bins = ["prefix/bin", "home/.local/bin"];
+    let tiles = |args: &[&str]| {
+        let out = run(releases(), &root, &brewed, &bins, args, &vars);
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(
+            out.status.success(),
+            "{args:?}: {said}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        said
+    };
+    // install.sh's older copy in ~/.local/bin, later on PATH, which each
+    // update moves aside, so it runs the kept tiles setup --auto.
+    let full = || {
+        let _ = std::fs::remove_file(home.join(".local/bin/tiles-0.3.1-old"));
+        script(
+            &home.join(".local/bin/tiles"),
+            "echo 'tiles 0.3.1 (intent schema 1)'",
+        );
+        let said = tiles(&["update"]);
+        assert!(
+            said.contains("moved the other tiles, ") && said.contains("aside"),
+            "{said}"
+        );
+        said
+    };
+    assert_eq!(
+        tiles(&["setup", "--auto"]),
+        "Set up Tiles for Claude Code, and in zsh; open a new terminal tab to use it.\n"
+    );
+    let wired = startup(&home);
+    let bare = vec![(
+        home.join(".zshrc").display().to_string(),
+        zsh_text.to_string(),
+    )];
+    assert_ne!(wired, bare);
+    tiles(&["shell", "off"]);
+    let off = startup(&home);
+    assert_eq!(off, bare);
+    assert!(!shell_sh.exists());
+
+    let said = full();
+    assert!(
+        said.ends_with(
+            "Nothing to set up: Tiles is already set up for Claude Code. The shell stays off, as tiles shell off left it; tiles shell on wires it.\n"
+        ),
+        "{said}"
+    );
+    assert_eq!(startup(&home), off, "the update put Tiles' lines back");
+    assert!(!shell_sh.exists());
+
+    tiles(&["shell", "on"]);
+    assert_eq!(startup(&home), wired);
+    let said = full();
+    assert!(
+        said.ends_with("Nothing to set up: Tiles is already set up for Claude Code, and in zsh.\n"),
+        "{said}"
+    );
+    assert_eq!(startup(&home), wired);
+    assert!(shell_sh.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
