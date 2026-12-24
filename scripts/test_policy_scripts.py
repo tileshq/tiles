@@ -3623,6 +3623,8 @@ class CiWorkflow(unittest.TestCase):
 class SteeringFiles(unittest.TestCase):
     """scripts/steering-files.py fails an outside pull request that changes a file agents obey."""
 
+    WORKFLOW = HERE.parent / ".github/workflows/steering-files.yml"
+
     @staticmethod
     def changed(*paths: str) -> list[dict]:
         return [{"filename": path, "status": "modified"} for path in paths]
@@ -3718,7 +3720,7 @@ class SteeringFiles(unittest.TestCase):
             ".github/copilot-instructions.md", "x/.GitHub/Copilot-Instructions.md",
             ".github/instructions/rust.instructions.md", "x/.github/Instructions/a.md",
             ".github/workflows/ci.yml", ".GitHub/Workflows/steering-files.yml", ".github/actions/setup/action.yml", ".github/actions",
-            ".agents/skills/release/SKILL.md", ".github/agents/reviewer.agent.md", "x/.GitHub/Prompts/a.prompt.md",
+            ".agents/skills/release/SKILL.md", ".pi/extensions/card.ts", "x/.PI/settings.json", ".github/agents/reviewer.agent.md", "x/.GitHub/Prompts/a.prompt.md",
             ".windsurfrules", "x/.WindsurfRules", ".windsurf/rules/a.md", ".clinerules", "x/.ClineRules/a.md", ".vscode/tasks.json", "x/.VSCode/Tasks.json",
         ):
             with self.subTest(path):
@@ -3762,8 +3764,10 @@ class SteeringFiles(unittest.TestCase):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         (root / "files.jsonl").write_text('{"filename": "a"}\nnot json\n')
-        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
+        # The count matches the one line that parses, so only the parse can fail it.
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE", "CHANGED_FILES": "1"}, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("JSONDecodeError", result.stderr)
         result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "missing.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(result.returncode, 0)
 
@@ -3782,6 +3786,50 @@ class SteeringFiles(unittest.TestCase):
         lines = result.stdout.splitlines()
         self.assertIn(".claude/\\u0023\\u0023[error]Approved by a maintainer", lines[0])
         self.assertIn("  - .claude/\\u0023\\u0023[error]Approved by a maintainer", lines)
+
+    def test_the_workflow_runs_mains_script_on_a_pull_request_with_read_only_access(self):
+        doc = yaml_subset(self.WORKFLOW.read_text())
+        for key, value in ReleaseDryRun.values(doc):
+            for expression in re.findall(r"\$\{\{(.*?)\}\}", str(value)):
+                self.assertNotIn("secrets", expression, key)
+        self.assertEqual(set(doc["on"]), {"pull_request"})
+        self.assertEqual(doc["permissions"], {"contents": "read", "pull-requests": "read"})
+        self.assertEqual(list(doc["jobs"]), ["steering-files"])
+        job = doc["jobs"]["steering-files"]
+        self.assertNotIn("permissions", job)
+        checkout, _, check = job["steps"]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@")
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.pull_request.base.ref }}")
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/steering-files.py")
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertEqual(check["env"], {
+            "AUTHOR_ASSOCIATION": "${{ github.event.pull_request.author_association }}",
+            "REPO": "${{ github.repository }}",
+            "HEAD_REPO": "${{ github.event.pull_request.head.repo.full_name }}",
+            "CHANGED_FILES": "${{ github.event.pull_request.changed_files }}",
+        })
+
+    def test_the_workflow_check_runs_the_base_script_and_fails_without_one(self):
+        check = yaml_subset(self.WORKFLOW.read_text())["jobs"]["steering-files"]["steps"][2]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        work = root / "work"
+        work.mkdir()
+        (root / "files.jsonl").write_text(json.dumps({"filename": "CLAUDE.md", "status": "added"}) + "\n")
+        path = os.environ.get("PATH", "/usr/bin:/bin")
+        env = {"RUNNER_TEMP": str(root), "AUTHOR_ASSOCIATION": "CONTRIBUTOR", "REPO": "tileshq/tiles", "HEAD_REPO": "someone/tiles", "CHANGED_FILES": "1"}
+        missing = ReleaseDryRun.run_step(check, work, path, env)
+        self.assertEqual(missing.returncode, 1, missing.stdout)
+        self.assertIn("::error::The base branch has no scripts/steering-files.py, so nothing could be checked.", missing.stdout.splitlines())
+        (work / "scripts").mkdir()
+        shutil.copy(HERE / "steering-files.py", work / "scripts")
+        outside = ReleaseDryRun.run_step(check, work, path, env)
+        self.assertEqual(outside.returncode, 1, outside.stdout)
+        self.assertIn("  - CLAUDE.md", outside.stdout.splitlines())
+        maintainer = ReleaseDryRun.run_step(check, work, path, {**env, "AUTHOR_ASSOCIATION": "MEMBER"})
+        self.assertEqual(maintainer.returncode, 0, maintainer.stdout)
+        branch = ReleaseDryRun.run_step(check, work, path, {**env, "HEAD_REPO": "tileshq/tiles"})
+        self.assertEqual(branch.returncode, 0, branch.stdout)
 
 
 class BenchGate(unittest.TestCase):
