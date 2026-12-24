@@ -23,8 +23,8 @@ when an added, changed, renamed (either name) or removed path matches
 STEERING, or when the list holds fewer files than CHANGED_FILES says the pull
 request changes: a list that cannot show every file does not pass them. Input it cannot read crashes, which fails too.
 
-.github/workflows/steering-files.yml runs the base branch's copy of this script,
-never the pull request's.
+It is meant to be run by .github/workflows/steering-files.yml, which reads
+the base branch's copy of this script, never the pull request's.
 """
 
 from __future__ import annotations
