@@ -14,6 +14,9 @@
 # sign_package names are set: ADR-035 lists the steps that add them. Without
 # them it ships unsigned with a warning.
 set -eu
+# An exported CDPATH makes `cd` to a relative folder print its path, which
+# would end up in `here` below.
+unset CDPATH
 dir="${1:?usage: package-macos.sh <dir> <tag>}"
 tag="${2:?usage: package-macos.sh <dir> <tag>}"
 version="${tag#v}"

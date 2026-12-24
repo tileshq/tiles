@@ -10,6 +10,9 @@
 # scripts/test_install.sh
 # (CI job `rust`).
 set -eu
+# An exported CDPATH makes `cd` to a relative folder print its path, which
+# would end up in `here` below.
+unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
