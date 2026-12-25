@@ -131,6 +131,10 @@ struct Body {
     /// when it stops itself. `None` before its first update, and after a
     /// resize until its next.
     after: Option<u64>,
+    /// An update has ended since `after` was read: it is read again, as the
+    /// update left the screen, before the first bytes drawn outside an
+    /// update or a stop, so each update does not scan the screen.
+    owed: bool,
     /// The main-screen lines printed when the agent stopped itself, by the
     /// memory's count, each with its row as printed: not printed again at
     /// the exit while it stands so.
@@ -138,6 +142,13 @@ struct Body {
 }
 
 impl Body {
+    /// Reads `after` where the last update left it, when owed.
+    fn settle(&mut self) {
+        if std::mem::take(&mut self.owed) {
+            self.after = Some(self.memory.end());
+        }
+    }
+
     fn read(&mut self) {
         self.memory.grid(&mut self.grid);
         self.grid.in_update = self.in_update.is_some();
@@ -173,6 +184,9 @@ struct Feeding<'a> {
 
 impl Host for Feeding<'_> {
     fn draw(&mut self, bytes: &[u8]) {
+        if self.body.in_update.is_none() {
+            self.body.settle();
+        }
         self.body.dirty = true;
         self.body.memory.feed(bytes);
     }
@@ -199,7 +213,7 @@ impl Host for Feeding<'_> {
         if !on {
             self.body.in_update = None;
             self.body.dirty |= self.body.grid.in_update;
-            self.body.after = Some(self.body.memory.end());
+            self.body.owed = true;
             return;
         }
         if self.body.in_update.is_some() {
@@ -304,6 +318,7 @@ impl Pipe {
                 typing: None,
                 live: Vec::new(),
                 after: None,
+                owed: false,
                 printed: Vec::new(),
             },
             encoder: Encoder::default(),
@@ -405,6 +420,7 @@ impl Pipe {
         self.body.size = (rows, cols);
         self.body.now = now;
         self.body.after = None;
+        self.body.owed = false;
         self.body.memory.resize(rows, cols);
         self.scene.resized();
         self.over = 0;
@@ -987,6 +1003,7 @@ impl Pipe {
         }
         let mut out = self.let_go();
         out.extend_from_slice(mirror::give_back());
+        self.body.settle();
         if let Some(after) = self.body.after {
             let memory = &mut self.body.memory;
             let (rows, cols) = self.body.size;
