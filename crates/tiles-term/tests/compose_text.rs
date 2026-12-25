@@ -1,6 +1,7 @@
 //! The text sink, for a terminal that answered neither kitty graphics nor
-//! sixel: a block that shows anyway leaves no token on the screen in any
-//! frame, and no picture byte is written.
+//! sixel: a block leaves no token on the screen in any frame, no picture
+//! byte is written, and each card of the session is drawn as its text in
+//! its block's place.
 
 use std::fmt::Write;
 use std::time::Duration;
@@ -35,6 +36,21 @@ impl Art for Deck1 {
     }
     fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
         (card == image("a1b2c3")).then_some((40, 4))
+    }
+    fn text(&mut self, card: CardId) -> Vec<String> {
+        if card != image("a1b2c3") {
+            return Vec::new();
+        }
+        [
+            "▍ Signups dipped in W3",
+            "  W1: 120",
+            "  W2: 118 \u{1b}[2J\u{7}",
+            "  W3: 96, a line far longer than the forty columns the card takes",
+            "  W4: 101",
+            "  PNG: /c/cards/a1b2c3.png",
+        ]
+        .map(String::from)
+        .to_vec()
     }
 }
 
@@ -74,6 +90,58 @@ fn block(id: &str, rows: u16) -> String {
 fn screen(p: &vt100::Parser) -> Vec<String> {
     let (h, _) = p.screen().size();
     p.screen().rows(0, COLS).take(usize::from(h)).collect()
+}
+
+/// The card's rows once it settles: its lines from the top, cut at its
+/// columns, a character no terminal is sure to give one column written as
+/// `?`, and where the lines do not all fit, the picture's path on its last
+/// row.
+#[test]
+fn a_card_on_the_text_sink_is_drawn_as_its_text_in_its_blocks_place() {
+    let facts = Facts::default();
+    let mut pipe = Pipe::new(
+        (ROWS, COLS),
+        facts.clone(),
+        sink::make(Sink::Text, 10, &facts),
+        None,
+    );
+    let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+    let mut deck = Deck1::default();
+    let mut now = Duration::ZERO;
+    let mut stream = String::from("Here is the chart.\r\n");
+    stream.push_str(&block("a1b2c3", 4));
+    stream.push_str("Done.\r\n");
+    pipe.feed(stream.as_bytes(), now);
+    for _ in 0..400 {
+        now += ms(20);
+        if pipe.due().is_some_and(|d| d <= now) {
+            let bytes = pipe.frame(&mut deck, now);
+            assert!(!contains(&bytes, b"\x1b_G") && !contains(&bytes, b"\x1bP"));
+            assert!(
+                !contains(&bytes, b"118 \x1b") && !contains(&bytes, b"[2J\x07"),
+                "the card's escape is not written"
+            );
+            seen.process(&bytes);
+        }
+    }
+    seen.process(&pipe.frame(&mut deck, now));
+    let rows: Vec<String> = screen(&seen)
+        .iter()
+        .map(|r| r.trim_end().to_string())
+        .collect();
+    assert_eq!(
+        rows[..6],
+        [
+            "Here is the chart.",
+            "▍ Signups dipped in W3",
+            "  W1: 120",
+            "  W2: 118 ?[2J?",
+            "  PNG: /c/cards/a1b2c3.png",
+            "Done.",
+        ],
+        "{rows:#?}"
+    );
+    assert_eq!(deck.asked, 0, "no picture asked for");
 }
 
 #[test]

@@ -198,6 +198,24 @@ impl Mark {
         (self.col..self.col + self.cols).contains(&x)
     }
 
+    /// `text` as one-column characters, at most `cols` of them, for the
+    /// text sink: any other character is written as `?`
+    /// ([`super::sink::text::narrow`]).
+    fn plain(col: usize, cols: usize, pen: Pen, text: &str) -> Self {
+        let kept: String = text
+            .chars()
+            .take(cols)
+            .map(super::sink::text::narrow)
+            .collect();
+        Self {
+            col,
+            cols,
+            pen,
+            cells: kept.chars().count(),
+            text: kept,
+        }
+    }
+
     /// `text` as placeholder cells and their marks, at most `cols` of them:
     /// whatever else a sink returned is not written. `short` leaves out the
     /// marks of a cell that follows the one before it.
@@ -319,6 +337,7 @@ struct Shown {
 /// place. A band's row is always written whole, from a cell that does.
 fn marks(frame: &Frame, sink: &dyn BandSink) -> Vec<Vec<Mark>> {
     let short = sink.name() == "placeholder-kitty";
+    let plain = sink.name() == "text";
     let mut out: Vec<Vec<Mark>> = vec![Vec::new(); usize::from(frame.rows)];
     for band in &frame.bands {
         let col = usize::from(band.col);
@@ -341,7 +360,11 @@ fn marks(frame: &Frame, sink: &dyn BandSink) -> Vec<Vec<Mark>> {
                     bg: band.surround,
                     attrs: 0,
                 };
-                row.push(Mark::new(col, cols, pen, &text, short));
+                row.push(if plain {
+                    Mark::plain(col, cols, pen, &text)
+                } else {
+                    Mark::new(col, cols, pen, &text, short)
+                });
             }
         }
     }

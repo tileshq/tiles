@@ -20,7 +20,13 @@ pub struct CardInfo {
     /// Entrance frames in the cache beside it
     /// ([`Pictures::frame_band_png`]).
     pub frames: u16,
+    /// The card as lines of text, for a terminal that shows no picture: the
+    /// geometry's `text`, at most [`MAX_TEXT_LINES`] lines.
+    pub text: Vec<String>,
 }
+
+/// Most lines of a card's text read from its geometry.
+pub const MAX_TEXT_LINES: usize = 64;
 
 /// Where the composed screen gets cards.
 pub trait Pictures {
@@ -571,6 +577,18 @@ impl Pictures for CachePictures {
                 rows: num("rows")?.min(tiles_term::block::MAX_ROWS),
                 png: Arc::new(png),
                 frames: small("frames").min(MAX_FRAMES),
+                text: meta
+                    .get("text")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|lines| {
+                        lines
+                            .iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .take(MAX_TEXT_LINES)
+                            .map(|l| tiles_term::sanitize::line(l, 300))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             })
         })();
         // A card the block names but this machine never made is not drawn;

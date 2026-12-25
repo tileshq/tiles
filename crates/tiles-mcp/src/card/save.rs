@@ -65,6 +65,7 @@ pub(super) fn save(
         titles.join(" · ")
     });
     let cells = cells_of(&art);
+    let text = text_of(&art.faces, &path.display().to_string());
     macro_rules! saved {
         () => {
             serde_json::json!({
@@ -102,6 +103,7 @@ pub(super) fn save(
                 "frame_ms": art.frame_ms,
                 "session": look.session.map(|s| format!("{s:016x}")),
                 "theme": look.theme.name(),
+                "text": text,
             }),
         )
         .map_err(Refusal::Cache)?;
@@ -120,6 +122,26 @@ pub(super) fn save(
     })
 }
 
+/// The card as lines of text, for a terminal that shows no picture: each
+/// face's title and values ([`tiles_term::fallback::summary`]), then where
+/// the picture was saved. A face drawn from fetched rows gives its title
+/// alone: those values are never written to the cache (ADR-027).
+fn text_of(faces: &[super::Face], png: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for face in faces {
+        let values: &[String] = if face.fetched.is_some() {
+            &[]
+        } else {
+            &face.values
+        };
+        let mut lines = tiles_term::fallback::summary(&face.title, values, png);
+        lines.pop();
+        out.extend(lines);
+    }
+    out.extend(tiles_term::fallback::summary("", &[], png).pop());
+    out
+}
+
 /// `saved` with that its charts stand beside each other, where they do: it is
 /// drawn the same way by whoever reads it.
 fn beside(mut saved: serde_json::Value, look: &Look) -> serde_json::Value {
@@ -127,4 +149,39 @@ fn beside(mut saved: serde_json::Value, look: &Look) -> serde_json::Value {
         saved["look"]["beside"] = true.into();
     }
     saved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Face;
+
+    fn face(title: &str, values: &[&str], fetched: Option<&str>) -> Face {
+        Face {
+            title: title.into(),
+            form: "bar".into(),
+            values: values.iter().map(|v| (*v).to_string()).collect(),
+            notes: Vec::new(),
+            fetched: fetched.map(String::from),
+        }
+    }
+
+    /// Each face's title and values, then the picture's path once; a face
+    /// drawn from fetched rows gives its title alone.
+    #[test]
+    fn a_cards_text_is_its_faces_and_its_path_and_no_fetched_value() {
+        let faces = [
+            face("Signups dipped in W3", &["W1: 120", "W2: 96"], None),
+            face("Orders by week", &["W1: 4,210"], Some("Omni")),
+        ];
+        assert_eq!(
+            super::text_of(&faces, "/c/cards/a1b2c3.png"),
+            [
+                "▍ Signups dipped in W3",
+                "  W1: 120",
+                "  W2: 96",
+                "▍ Orders by week",
+                "  PNG: /c/cards/a1b2c3.png",
+            ]
+        );
+    }
 }

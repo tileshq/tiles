@@ -206,6 +206,13 @@ impl<P: Pictures> Art for Cards<P> {
         Some(self.pictures.card(&id)?.frames)
     }
 
+    fn text(&mut self, card: CardId) -> Vec<String> {
+        let Some(id) = self.ids.get(&card).cloned() else {
+            return Vec::new();
+        };
+        self.pictures.card(&id).map(|c| c.text).unwrap_or_default()
+    }
+
     /// The settled card's rows from its pixels as decoded once; an entrance
     /// frame or a card drawn again for the window from its PNG.
     fn rgba(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Rgba> {
@@ -305,6 +312,7 @@ mod tests {
                 rows: 22,
                 png: Arc::new(b"settled".to_vec()),
                 frames: self.0,
+                text: vec!["▍ Signups".into(), "  PNG: /c/5fab86.png".into()],
             })
         }
         fn band(&mut self, _: &str, first: u16, count: u16) -> Option<Rgba> {
