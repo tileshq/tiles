@@ -526,12 +526,15 @@ struct Tail {
     /// What stood under it, and since when.
     mark: u64,
     at: Duration,
-    /// Its block ended while the agent may be drawing its screen for a new
-    /// size ([`Ahead::redraw`]): it may draw it while the lines settle, its
-    /// box pinned to the foot on another row ([`Scene::hold_tail`]). Marked
+    /// Its card was shown ahead ([`Rise::Ahead`]) and its block ended while
+    /// the agent may be drawing its screen for a new size
+    /// ([`Ahead::redraw`]): it may draw it while the lines settle. Marked
     /// only when the block ends within [`REDRAW`] of the first look after a
     /// resize; a block that ends later on the agent's old screen is left
-    /// unmarked, a known bug (docs/invisible-screen.md).
+    /// unmarked, a known bug (docs/invisible-screen.md). A card in its own
+    /// place is never marked: over a box that follows the text, as Claude
+    /// Code's, each line under the block moves the box on a screen already
+    /// drawn for the new size.
     sized: bool,
 }
 
@@ -1903,7 +1906,7 @@ impl Scene {
                 since: now,
                 mark: 0,
                 at: now,
-                sized: a.resized || now < a.redraw,
+                sized: a.rise == Rise::Ahead && (a.resized || now < a.redraw),
             });
         }
     }
@@ -2172,17 +2175,7 @@ impl Scene {
         // own screen shows from its drawing instead.
         let foot = boxed(grid, new + 1, edge);
         let shifted = foot.is_some_and(|f| rows_of(&order).get(usize::from(f)) != Some(&Some(f)));
-        // A box that follows the text, blank rows under it as under Claude
-        // Code's, moves with each line under the block on a screen already
-        // drawn for the new size: that settle holds as with no resize. A box
-        // pinned to the foot has at most one blank row under it, as under
-        // `OpenCode`'s spinner.
-        let under = (0..grid.rows)
-            .rev()
-            .take_while(|y| blank(&grid.row(*y)[..edge]))
-            .count();
-        let footed = under <= 1;
-        if tail.sized && shifted && footed {
+        if tail.sized && shifted {
             self.note("settle: resized");
             return None;
         }
