@@ -4,15 +4,31 @@
 //! of the crate, so `fuzz/fuzz_targets/update_release.rs` compiles this file
 //! as it is.
 
+use std::cmp::Ordering;
 use std::fmt;
 
-/// A release version, `X.Y.Z`; its text is digits and dots only.
+/// A release version, `X.Y.Z`, or a nightly build of the next one,
+/// `X.Y.Z-nightly.<YYYYMMDD>.<run>`. A nightly sorts below its own
+/// `X.Y.Z` and above every version with a lower core; nightlies of one
+/// core sort by date, then run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Version(
+    pub(super) u32,
+    pub(super) u32,
+    pub(super) u32,
+    pub(super) Option<Nightly>,
+);
+
+/// The nightly suffix: the build's UTC date as eight digits and its run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Version(pub(super) u32, pub(super) u32, pub(super) u32);
+pub struct Nightly {
+    pub(super) date: u32,
+    pub(super) run: u32,
+}
 
 impl Version {
-    /// `vX.Y.Z` or `X.Y.Z`, each part at most nine digits; anything else is
-    /// `None`.
+    /// `vX.Y.Z` or `X.Y.Z`, each part at most nine digits; anything else,
+    /// a nightly included, is `None`.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.strip_prefix('v').unwrap_or(text);
@@ -20,23 +36,67 @@ impl Version {
         let [a, b, c] = parts.as_slice() else {
             return None;
         };
-        let part = |p: &str| {
-            (!p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| p.parse().ok())
-                .flatten()
+        Some(Self(number(a)?, number(b)?, number(c)?, None))
+    }
+
+    /// What [`Version::parse`] takes, or a nightly:
+    /// `[v]X.Y.Z-nightly.<8 digits>.<run>`, the run at most nine digits
+    /// with no leading zero. Any other suffix, such as `-rc.1`, is `None`.
+    #[must_use]
+    #[cfg_attr(not(test), allow(dead_code))] // The nightly update track reads it.
+    pub fn parse_release(text: &str) -> Option<Self> {
+        let Some((core, suffix)) = text.split_once('-') else {
+            return Self::parse(text);
         };
-        Some(Self(part(a)?, part(b)?, part(c)?))
+        let Self(a, b, c, _) = Self::parse(core)?;
+        let (date, run) = suffix.strip_prefix("nightly.")?.split_once('.')?;
+        let date = (date.len() == 8).then(|| number(date)).flatten()?;
+        let run = (run == "0" || !run.starts_with('0'))
+            .then(|| number(run))
+            .flatten()?;
+        Some(Self(a, b, c, Some(Nightly { date, run })))
     }
 
     /// Whether this is the version of a build made outside the release job.
     pub(crate) fn is_development(self) -> bool {
-        self == Self(0, 0, 0)
+        self == Self(0, 0, 0, None)
+    }
+}
+
+/// A version part: one to nine ASCII digits.
+fn number(p: &str) -> Option<u32> {
+    (!p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| p.parse().ok())
+        .flatten()
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let core = |v: &Self| (v.0, v.1, v.2);
+        core(self)
+            .cmp(&core(other))
+            .then_with(|| match (self.3, other.3) {
+                (None, None) => Ordering::Equal,
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (Some(a), Some(b)) => a.cmp(&b),
+            })
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)?;
+        match self.3 {
+            Some(Nightly { date, run }) => write!(f, "-nightly.{date:08}.{run}"),
+            None => Ok(()),
+        }
     }
 }
 

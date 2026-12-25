@@ -343,9 +343,9 @@ fn the_releases_location_is_one_constant_with_an_override() {
 
 #[test]
 fn versions_tags_and_archive_names_parse_strictly() {
-    assert_eq!(Version::parse("v0.1.4"), Some(Version(0, 1, 4)));
-    assert_eq!(Version::parse("0.10.0"), Some(Version(0, 10, 0)));
-    assert!(Version(0, 10, 0) > Version(0, 9, 9));
+    assert_eq!(Version::parse("v0.1.4"), Some(Version(0, 1, 4, None)));
+    assert_eq!(Version::parse("0.10.0"), Some(Version(0, 10, 0, None)));
+    assert!(Version(0, 10, 0, None) > Version(0, 9, 9, None));
     for bad in [
         "",
         "v",
@@ -365,7 +365,7 @@ fn versions_tags_and_archive_names_parse_strictly() {
         Args {
             check: false,
             allow_older: true,
-            tag: Some(Version(0, 1, 5))
+            tag: Some(Version(0, 1, 5, None))
         }
     );
     assert!(args(&["--check"]).unwrap().check);
@@ -379,7 +379,7 @@ fn versions_tags_and_archive_names_parse_strictly() {
     );
     assert_eq!(
         archive_version("tiles-v0.1.5-aarch64-apple-darwin.tar.gz", TARGET),
-        Some(Version(0, 1, 5))
+        Some(Version(0, 1, 5, None))
     );
     assert_eq!(
         archive_version("tiles-v0.1.5-x86_64-apple-darwin.tar.gz", TARGET),
@@ -389,6 +389,81 @@ fn versions_tags_and_archive_names_parse_strictly() {
         archive_version("tiles-v0.1.5-aarch64-apple-darwin.zip", TARGET),
         None
     );
+}
+
+#[test]
+fn a_nightly_version_reads_shows_and_sorts_below_its_release() {
+    use super::release::Nightly;
+    let nightly = |date, run| Version(0, 4, 1, Some(Nightly { date, run }));
+    let text = "0.4.1-nightly.20260102.1234";
+    assert_eq!(
+        Version::parse_release(text),
+        Some(nightly(20_260_102, 1234))
+    );
+    assert_eq!(
+        Version::parse_release(&format!("v{text}")),
+        Some(nightly(20_260_102, 1234))
+    );
+    assert_eq!(nightly(20_260_102, 1234).to_string(), text);
+    assert_eq!(nightly(102, 0).to_string(), "0.4.1-nightly.00000102.0");
+    assert_eq!(
+        Version::parse_release("v0.4.0"),
+        Some(Version(0, 4, 0, None))
+    );
+    // `parse` and every reader that uses it still take X.Y.Z alone.
+    for stable_only in [text, "v0.4.1-nightly.20260102.1234"] {
+        assert_eq!(Version::parse(stable_only), None, "{stable_only:?}");
+    }
+    assert_eq!(
+        latest_from_metadata(br#"{"tag_name":"v0.4.1-nightly.20260102.1234"}"#),
+        None
+    );
+    assert_eq!(
+        archive_version(
+            "tiles-v0.4.1-nightly.20260102.1234-aarch64-apple-darwin.tar.gz",
+            TARGET
+        ),
+        None
+    );
+    for bad in [
+        "v0.4.0-rc.1",
+        "0.4.1-",
+        "0.4.1-nightly",
+        "0.4.1-nightly.",
+        "0.4.1-nightly.20260102",
+        "0.4.1-nightly.20260102.",
+        "0.4.1-nightly.2026010.1",
+        "0.4.1-nightly.202601021.1",
+        "0.4.1-nightly.20260102.01",
+        "0.4.1-nightly.20260102.1234567890",
+        "0.4.1-nightly.20260102.1.2",
+        "0.4.1-nightly.20260102.+1",
+        "0.4.1-nightly.2026-1-2.1",
+        "0.4.1-Nightly.20260102.1",
+        "0.4.1-nightly-20260102-1",
+        "0.4.1-nightly.20260102.1 ",
+        "0.4-nightly.20260102.1",
+        "vv0.4.1-nightly.20260102.1",
+        "0.4.1-nightly.20260102.1-nightly.20260102.1",
+    ] {
+        assert_eq!(Version::parse_release(bad), None, "{bad:?}");
+    }
+    let stable = |c| Version(0, 4, c, None);
+    let mut sorted = [
+        stable(0),
+        nightly(20_260_102, 7),
+        nightly(20_260_102, 1234),
+        nightly(20_260_103, 1),
+        stable(1),
+        Version(0, 4, 2, Some(Nightly { date: 1, run: 0 })),
+        stable(2),
+    ];
+    let order = sorted;
+    sorted.reverse();
+    sorted.sort();
+    assert_eq!(sorted, order);
+    assert!(!Version(0, 0, 0, Some(Nightly { date: 1, run: 1 })).is_development());
+    assert!(Version(0, 0, 0, None).is_development());
 }
 
 #[test]
@@ -723,7 +798,7 @@ fn a_tiles_already_at_the_latest_public_release_stops_before_gh_or_a_download() 
 fn a_named_tag_is_downloaded_without_asking_for_the_latest() {
     let m = Machine::new("tag");
     m.run(&Args {
-        tag: Some(Version(9, 9, 9)),
+        tag: Some(Version(9, 9, 9, None)),
         ..Args::default()
     })
     .unwrap();
@@ -814,7 +889,7 @@ fn without_gh_signed_in_the_public_release_is_downloaded_checked_and_installed()
     m.host.clone_from(&releases.host);
     m.gh = None;
     m.run(&Args {
-        tag: Some(Version(9, 9, 9)),
+        tag: Some(Version(9, 9, 9, None)),
         ..Args::default()
     })
     .unwrap();
@@ -929,7 +1004,7 @@ tiles update checks SHA256SUMS.sig against the Tiles release key and the archive
     m.gh = Some(fake_gh(&m.root, &m.root.join("releases"), "v9.9.9", 1));
     let e = m
         .run(&Args {
-            tag: Some(Version(9, 9, 9)),
+            tag: Some(Version(9, 9, 9, None)),
             ..Args::default()
         })
         .unwrap_err();
@@ -1162,7 +1237,7 @@ fn a_download_by_hand_is_checked_unquarantined_and_installed() {
         .insert("TILES_SUMS".into(), sums.display().to_string());
     let e = m
         .run(&Args {
-            tag: Some(Version(9, 9, 8)),
+            tag: Some(Version(9, 9, 8, None)),
             ..Args::default()
         })
         .unwrap_err();
@@ -1483,7 +1558,7 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
     let asked = std::cell::RefCell::new(Vec::new());
     let fetch = |repo: &str| {
         asked.borrow_mut().push(repo.to_string());
-        Ok(Version(0, 1, 5))
+        Ok(Version(0, 1, 5, None))
     };
     let t = 1_792_436_886;
     let state = refresh(&env, "0.1.4", t, &fetch).unwrap();
@@ -1491,7 +1566,7 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
         state,
         State {
             checked: Some(t),
-            latest: Some(Version(0, 1, 5))
+            latest: Some(Version(0, 1, 5, None))
         }
     );
     assert_eq!(*asked.borrow(), ["tileshq/tiles"]);
@@ -1590,7 +1665,7 @@ fn a_failed_check_counts_and_is_silent() {
     );
     assert_eq!(notice("0.1.4", &state, Installed::InPlace), None);
     assert!(!due(&state, t + 60));
-    let ok = refresh(&env, "0.1.4", t + 86_400, &|_| Ok(Version(0, 2, 0))).unwrap();
+    let ok = refresh(&env, "0.1.4", t + 86_400, &|_| Ok(Version(0, 2, 0, None))).unwrap();
     let again = refresh(&env, "0.1.4", t + 2 * 86_400, &|_| Err(String::new())).unwrap();
     assert_eq!(
         again.latest, ok.latest,
@@ -1623,7 +1698,7 @@ fn the_state_lives_outside_the_cache() {
 fn the_metadata_tag_is_read_and_nothing_else_trusted() {
     assert_eq!(
         latest_from_metadata(br#"{"tag_name":"v0.1.5","name":"Tiles v0.1.5","body":"notes"}"#),
-        Some(Version(0, 1, 5))
+        Some(Version(0, 1, 5, None))
     );
     assert_eq!(latest_from_metadata(br#"{"message":"Not Found"}"#), None);
     assert_eq!(latest_from_metadata(b"<html>"), None);
@@ -1635,7 +1710,7 @@ fn doctor_names_the_setting_and_the_last_run() {
     let t = 1_792_436_886;
     let ran = State {
         checked: Some(t),
-        latest: Some(Version(0, 1, 4)),
+        latest: Some(Version(0, 1, 4, None)),
     };
     assert_eq!(
         doctor_line(&none, "0.1.4", Some(&ran), t + 3 * 3_600 + 59),
