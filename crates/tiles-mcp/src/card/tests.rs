@@ -1184,24 +1184,29 @@ fn the_image_text_has_no_block() {
 
 /// `fixtures/claude/results.json`, which `adapters/claude/card.spec.ts`
 /// reads too: the mod takes a card's size and the text before its picture
-/// from the words asserted here, so a change of them fails its spec. Its
-/// dashboards with no heading are results Tiles still writes, for one whose
-/// heading does not fit and for one saved before ADR-202, so each call is
-/// drawn as a saved one is.
+/// from the words asserted here, so a change of them fails its spec. A new
+/// call of several cards with no `dashboard` is refused (ADR-202), so the
+/// fixture's dashboards with no heading are drawn as one saved before it is.
 #[test]
 fn the_claude_code_mod_reads_the_results_the_server_writes() {
     let json = include_str!("../../../../fixtures/claude/results.json");
     let fixture: serde_json::Value = serde_json::from_str(json).unwrap();
     let path = fixture["path"].as_str().unwrap();
     for result in fixture["results"].as_array().unwrap() {
-        let mut card = make_bare(
-            &result["call"].to_string(),
-            &FakePainter,
-            &no_omni,
-            &cache(),
-            &Look::default(),
-        )
-        .unwrap();
+        let call = &result["call"];
+        let json = call.to_string();
+        let untitled = (call.get("row").is_some() || call.get("rows").is_some())
+            && call.get("dashboard").is_none();
+        let new = make(&json, &FakePainter, &no_omni, &cache(), &Look::default());
+        let mut card = if untitled {
+            let Err(Refusal::Intent(e)) = new else {
+                panic!("{} was not refused", result["name"]);
+            };
+            assert!(e.to_string().starts_with("dashboard.title: "), "{e}");
+            make_bare(&json, &FakePainter, &no_omni, &cache(), &Look::default()).unwrap()
+        } else {
+            new.unwrap_or_else(|e| panic!("{}: {e}", result["name"]))
+        };
         // Both are new for every card.
         card.id = "a1b2c3".into();
         card.path = PathBuf::from(path);

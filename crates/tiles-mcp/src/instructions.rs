@@ -185,7 +185,8 @@ pub const OPENCODE_SERVER: &str = "tiles";
 /// leaves the user waiting. So the file writes the call as that code makes
 /// it and gives what the description and schema would: the claim's kinds
 /// and tones, the units, the other keys by name and each of `forms` with
-/// its roles. With `pane`, it writes the pane's call too.
+/// its roles. With `pane`, it writes the pane's call too, as a call form
+/// alone: when to open the pane is said only by [`session`].
 #[must_use]
 pub fn code_mode(forms: &[FormEntry], pane: bool) -> String {
     let server = OPENCODE_SERVER;
@@ -197,8 +198,7 @@ pub fn code_mode(forms: &[FormEntry], pane: bool) -> String {
     if pane {
         let _ = write!(
             text,
-            ", and the pane's is `await tools.{server}.{OPEN_TOOL}({{card}})` with the card id \
-             from the {TOOL_NAME} result"
+            ", and the pane's is `await tools.{server}.{OPEN_TOOL}({{card}})`"
         );
     }
     let names = |all: &[&str]| all.join(", ");
@@ -366,8 +366,7 @@ mod tests {
             );
         }
         assert!(!without.contains("pane"), "{without}");
-        let pane = ", and the pane's is `await tools.tiles.pane_open({card})` with the card id \
-                    from the chart result";
+        let pane = ", and the pane's is `await tools.tiles.pane_open({card})`";
         assert_eq!(with.matches(pane).count(), 1, "{with}");
         assert_eq!(with.replacen(pane, "", 1), without);
         for text in [&with, &without] {
