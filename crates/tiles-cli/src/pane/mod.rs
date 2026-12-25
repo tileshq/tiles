@@ -100,13 +100,11 @@ const PLACEMENT: u32 = 1;
 /// A line of the status line that says what a click does, in plain words
 /// (ADR-205): its long form, and its short one for a narrow pane.
 type Guide = (&'static str, &'static str);
-/// Before anything is picked, on a pane of several cards.
+/// Before anything is picked.
 const HINT: Guide = (
     "   click a value to highlight it on every chart",
     "   click a value",
 );
-/// The same on a pane of one card.
-const HINT_ONE: Guide = ("   click a value to highlight it", "   click a value");
 /// The same where a press on a pane without the keyboard is not sent on, and
 /// the terminal has not said whether the pane has it.
 const HINT_MAYBE: Guide = (
@@ -1155,10 +1153,8 @@ impl App<'_> {
             None
         } else if self.keeps_presses && self.focus.is_none() {
             Some(HINT_MAYBE)
-        } else if self.slots.iter().filter(|s| s.intent.is_some()).count() > 1 {
-            Some(HINT)
         } else {
-            Some(HINT_ONE)
+            Some(HINT)
         }
     }
 
@@ -3221,7 +3217,7 @@ mod tests {
     #[test]
     fn the_hint_is_whole_at_every_width() {
         // On a pane of one card, and of several.
-        said_whole(super::HINT_ONE, |_| {});
+        said_whole(super::HINT, |_| {});
         said_whole_on(&pane_fixture("dashboard.json"), super::HINT, |_| {});
     }
 
