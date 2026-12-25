@@ -3,7 +3,7 @@
 use super::super::memory::Vt100Memory;
 use super::super::table::{Host, Now, Router};
 use super::super::types::{Cell, Grid, Memory, Text};
-use super::{Refuse, Region, Shape, box_row, region};
+use super::{Refuse, Region, Shape, input, region};
 
 /// A screen of `rows` by 40 whose last rows are `foot`, the cursor `up` rows
 /// over the last, with `body` at `at`.
@@ -105,22 +105,22 @@ fn a_block_ends_where_the_recordings_ended_it() {
     }
 }
 
-/// The box's first row is told wherever the box stands: with blank rows
-/// under it too, which [`region`] refuses; and none where there is no box.
+/// The input box is told wherever it stands: with blank rows under it too,
+/// which [`region`] refuses; and none where there is no box.
 #[test]
-fn the_box_row_is_told_with_blank_rows_under_it() {
+fn the_input_box_is_told_with_blank_rows_under_it() {
     // `OpenCode`'s box on the last 7 rows of 42, the cursor in it.
     let foot = screen(42, 4, &[ROW], OPENCODE, 5);
     assert_eq!(region(&foot).map(|r| r.foot), Ok(35));
-    assert_eq!(box_row(&foot), Some(35));
+    assert_eq!(input(&foot), Some((35, 39)));
     // The same with 6 blank rows under it.
     let loose = [OPENCODE, &["", "", "", "", "", ""]].concat();
     let g = screen(42, 4, &[ROW], &loose, 11);
     assert_eq!(region(&g), Err(Refuse::Loose));
-    assert_eq!(box_row(&g), Some(29));
+    assert_eq!(input(&g), Some((29, 33)));
     // No box, and no screen.
-    assert_eq!(box_row(&screen(42, 20, &[ROW], &[], 0)), None);
-    assert_eq!(box_row(&Grid::blank(0, 0)), None);
+    assert_eq!(input(&screen(42, 20, &[ROW], &[], 0)), None);
+    assert_eq!(input(&Grid::blank(0, 0)), None);
 }
 
 #[test]

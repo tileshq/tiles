@@ -68,19 +68,6 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// a screen drawn for another size) until that hold is over.
 /// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
-/// Known bug: after the window has changed size, the early card given up at
-/// its stall takes the agent's box (or cursor) up out of the room the card
-/// put it in, on that frame alone; the scene means the box to stay there.
-/// Token: `tpbt1_VFBCVAEBVdqfi3Xah54MAAAkAAcAAwACAwAAAgAABAAAIQAABAABAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAACBgAFAAMAAAMAAK0CAAYhAAACAAQAAAUDAAEDAQIDBAEAAAAHAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAcABAEDAAASAAADAACtAgADAAAEAwACAwICAAADBwACAAMAAK0CAAIAAAIDAAIAAAEHAAIBAwDwBLEJAAIAAAIDAAIAAAAHAAQAAwAABgAAAwB2rQIAAwAABAMAAgMCAgAAAwcAAgADAHKtAgACAAACAwACAAAABwADAgMAAgMAwAqVIwADAAADAwABAwECAExIukk`
-const GIVEN_UP_AFTER_RESIZE: &str = "box-moves-at-the-stall-after-a-resize";
-/// Known bug: when the agent draws its screen for a new size with new lines
-/// under the block, the settle that holds those lines shows the agent's box
-/// where the old size had it, and the frame the clock alone brings at the
-/// settle's end moves it to where the agent has it. Only off a frame held by
-/// the settle, within the settle's longest after the agent's drawing for a
-/// new size.
-/// Token: `tpbt1_VFBCVAEBM-vJUUyj2EkbAAAkAAcAAwAAAwAAAgADBAALIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAACBgAFAAMAAAMAAK0CAAwhAAACAAQAAAUDAAEDAQIDBAEAAAAHAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAcAAwIDAAADAACtAgADAAADAwABAwECAAAABwAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAAcABAADAAMGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAQAAwADBgAAAwAArQIAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAGBwABANkEAAEAAAEAAAMGAAIAAwCCAa0CAAIAAAIDAAIAvuwIEw`
-const SETTLED_AFTER_RESIZE: &str = "settle-keeps-the-old-size-box";
 /// Known bug, the residual family of `box-moves-at-the-stall-after-a-resize`
 /// (fault C): after a size change, with the agent's screen drawn for fewer
 /// rows than the window (loose, blank rows under it), the card given up at
@@ -502,12 +489,6 @@ pub struct Screen {
     /// Where the agent's box stood on its screen before the window last
     /// changed size.
     old_shell: Option<usize>,
-    /// The last frame held lines under a block that has just ended
-    /// ([`SETTLE`]).
-    settled: bool,
-    /// When the agent last drew its screen for a size other than its last
-    /// ([`SETTLED_AFTER_RESIZE`]).
-    size_redraw: Option<Duration>,
     /// The window's size changes seen, and whether the scene gave the card
     /// up at this look ([`GIVEN_UP_LOOSE_AFTER_RESIZE`]).
     resizes: usize,
@@ -542,8 +523,6 @@ impl Screen {
             shot: None,
             whole_since: None,
             held_resize: false,
-            settled: false,
-            size_redraw: None,
             resizes: 0,
             given_up: false,
             old_shell: None,
@@ -771,25 +750,6 @@ impl Screen {
                 && usize::from(shot.cursor.0) == row;
         if to_own && before.held && self.held_resize {
             return Err(Failure::known_bug(HELD_AFTER_RESIZE));
-        }
-        let gave_up = notes
-            .iter()
-            .any(|n| *n == "early: stalled" || *n == "early: stopped");
-        // Up, out of the room the card put it in.
-        let up =
-            moved && shot.shell < before.shell || cursor_moved && shot.cursor.0 < before.cursor.0;
-        if up && gave_up && self.resizes > 0 {
-            return Err(Failure::known_bug(GIVEN_UP_AFTER_RESIZE));
-        }
-        let after_size_redraw = self.size_redraw.is_some_and(|t| self.now <= t + SETTLE.1);
-        if moved
-            && before.shell != own
-            && shot.shell == own
-            && !before.held
-            && self.settled
-            && after_size_redraw
-        {
-            return Err(Failure::known_bug(SETTLED_AFTER_RESIZE));
         }
         // Up, to where the agent has it, out of the card's room on the
         // agent's screen loose after a grow.
@@ -1447,46 +1407,5 @@ mod tests {
         s.resizes = 2;
         s.agent.rows = s.term.rows;
         assert_eq!(up(&mut s), (false, "shell-line-stays".into()));
-    }
-
-    #[test]
-    fn settled_after_resize_only_off_a_settle_after_a_size_redraw() {
-        let mut s = trial(&[start(16)]);
-        let (rows, y) = own(&s);
-        let drawn = Duration::from_millis(1000);
-        s.size_redraw = Some(drawn);
-        s.now = drawn + SETTLE.0;
-        s.settled = true;
-        s.shot = Some(shot(rows.clone(), Some(y - 1), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y), false), true, &[])),
-            (true, SETTLED_AFTER_RESIZE.into())
-        );
-        // Away from where the agent has it.
-        s.shot = Some(shot(rows.clone(), Some(y), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y - 1), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-        // Off a frame the settle did not hold.
-        s.settled = false;
-        s.shot = Some(shot(rows.clone(), Some(y - 1), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-        // Past the settle's longest after the drawing for the new size, or
-        // with no such drawing.
-        s.settled = true;
-        s.now = drawn + SETTLE.1 + Duration::from_millis(1);
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-        s.size_redraw = None;
-        assert_eq!(
-            failed(s.still(&shot(rows, Some(y), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
     }
 }

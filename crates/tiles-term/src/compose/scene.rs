@@ -532,6 +532,16 @@ struct Tail {
     /// What stood under it, and since when.
     mark: u64,
     at: Duration,
+    /// Its card was shown ahead ([`Rise::Ahead`]) and its block ended while
+    /// the agent may be drawing its screen for a new size
+    /// ([`Ahead::redraw`]): it may draw it while the lines settle. Marked
+    /// only when the block ends within [`REDRAW`] of the first look after a
+    /// resize; a block that ends later on the agent's old screen is left
+    /// unmarked, a known bug (docs/invisible-screen.md). A card in its own
+    /// place is never marked: over a box that follows the text, as Claude
+    /// Code's, each line under the block moves the box on a screen already
+    /// drawn for the new size.
+    sized: bool,
 }
 
 /// The room a card shown in its own place kept for its rows to come, after
@@ -1903,6 +1913,7 @@ impl Scene {
                 since: now,
                 mark: 0,
                 at: now,
+                sized: a.rise == Rise::Ahead && (a.resized || now < a.redraw),
             });
         }
     }
@@ -2093,7 +2104,7 @@ impl Scene {
             // screen may already be its drawing for the new size, so its
             // own row is no baseline; a kept layout with no box (cut off at
             // a smaller size) has none.
-            kept.foot = region::box_row(&kept.grid);
+            kept.foot = region::input(&kept.grid).map(|(top, _)| top);
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
         // The agent's screen is its old one: what the agent writes there
