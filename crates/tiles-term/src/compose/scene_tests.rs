@@ -5782,9 +5782,10 @@ fn pis_box_kept_through_a_wider_window_keeps_its_room_at_the_stall() {
 fn opencodes_box_kept_through_a_shrink_keeps_its_room_at_the_stall() {
     // The agent's 16-row screen with the reply typed `typed` characters on.
     let draw = |typed: usize| {
-        let reply: String = (1..=6)
+        let reply = (1..=6)
             .map(|r| format!("  [tile:a1b2c3 {r:02}/06]"))
-            .collect();
+            .collect::<Vec<_>>()
+            .concat();
         let mut talk = vec!["  line 1".to_owned()];
         talk.extend(
             reply.as_bytes()[..typed]
