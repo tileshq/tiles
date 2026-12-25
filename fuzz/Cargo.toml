@@ -32,9 +32,8 @@ serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 tiles-intent = { path = "../crates/tiles-intent" }
 tiles-term = { path = "../crates/tiles-term" }
-# Cell widths for the painter's text runs, at the version tiles-cli locks.
-unicode-width = "=0.2.2"
-# The wrapper's screen model, at the version tiles-cli locks.
+# The terminal model compose_stream reads its output with, at the version
+# tiles-term locks.
 vt100 = "=0.16.2"
 
 [[bin]]
