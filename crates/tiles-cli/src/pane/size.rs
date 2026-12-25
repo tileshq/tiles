@@ -110,11 +110,12 @@ mod tests {
         cont: false,
     };
 
-    /// What came of a settle: how it ended, the longest each of its waits
-    /// could take, every size it read, in order, and how many sizes were
-    /// still to be told when it ended.
+    /// What came of a settle: how it ended, how many blank pages it wrote,
+    /// the longest each of its waits could take, every size it read, in
+    /// order, and how many sizes were still to be told when it ended.
     struct Run {
         settled: Settled,
+        blanked: usize,
         asks: Vec<Duration>,
         reads: Vec<(u16, u16)>,
         untold: usize,
@@ -178,13 +179,17 @@ mod tests {
         };
         let settled = settle(split, first, now, wait, blank).unwrap();
         let asks = asks.into_inner();
-        assert_eq!(
-            blanked.get(),
-            usize::from(!asks.is_empty()),
-            "one blank page"
+        // A settle that waits blanks the page once first. One whose blank
+        // a slow runner held past the cap blanks and then waits for nothing.
+        let blanked = blanked.get();
+        assert!(
+            blanked <= 1 && (asks.is_empty() || blanked == 1),
+            "{blanked} blank pages for {} waits",
+            asks.len()
         );
         Run {
             settled,
+            blanked,
             asks,
             reads: reads.into_inner(),
             untold: left.into_inner().len(),
@@ -218,8 +223,8 @@ mod tests {
         for (split, first) in [(true, REAL), (false, REAL), (false, FIRST_SIZE)] {
             let run = settles(split, first, &[]);
             assert_eq!(
-                (run.settled.size, run.asks.len()),
-                (Some(first), 0),
+                (run.settled.size, run.asks.len(), run.blanked),
+                (Some(first), 0, 0),
                 "{split} {first:?}"
             );
             assert!(run.settled.waited < Duration::from_millis(5));
@@ -285,7 +290,8 @@ mod tests {
         let run = settles(true, FIRST_SIZE, &many);
         assert!(run.settled.waited >= WAIT, "{:?}", run.settled);
         assert!(
-            run.asks[0] <= WAIT && run.asks[1..].iter().all(|&ask| ask <= QUIET),
+            run.asks.first().is_none_or(|&ask| ask <= WAIT)
+                && run.asks.iter().skip(1).all(|&ask| ask <= QUIET),
             "{:?}",
             run.asks
         );
