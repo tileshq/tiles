@@ -104,6 +104,21 @@ pub fn region(grid: &Grid) -> Result<Region, Refuse> {
     Ok(Region { shape, foot, gap })
 }
 
+/// The first and last rows of the agent's input box with the cursor in it,
+/// wherever it stands on the screen: [`region`] reads it only on the
+/// screen's last rows.
+#[must_use]
+pub fn input(grid: &Grid) -> Option<(u16, u16)> {
+    let cells = usize::from(grid.rows) * usize::from(grid.cols);
+    if grid.rows == 0 || grid.cells.len() != cells {
+        return None;
+    }
+    let (_, top, end) = opencode(grid)
+        .or_else(|| rules(grid))
+        .or_else(|| codex(grid))?;
+    Some((top, end))
+}
+
 impl Region {
     /// How many rows from `below`, the row under a block, stand under it
     /// and move with it: none, its closing fence, or `OpenCode`'s status

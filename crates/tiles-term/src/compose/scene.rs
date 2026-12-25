@@ -1830,7 +1830,9 @@ impl Scene {
             }
         }
         if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
-            ahead.pin = None;
+            // Where the kept layout shows the agent's box as the agent has
+            // it, lower: the room over it stays at the stall.
+            ahead.pin = kept_pin(&shown, grid, &self.order, g.to, edge);
             let next = self.step_due(now).map_or(due, |n| n.min(due));
             self.ahead = Some(ahead);
             return Some(Arranged {
@@ -2663,21 +2665,55 @@ fn blank_up(grid: &Grid, edge: usize) -> u16 {
 
 /// The agent's box under a block whose rows end over row `from`: the first
 /// row of the last stretch of rows with text, left of `edge`, at `from` or
-/// under it. `None` when there is no such stretch.
+/// under it; or, when that stretch begins inside the agent's input box, as
+/// under Pi's, whose input row between its rules is blank, the box's first
+/// row. `None` when there is no such stretch.
 fn boxed(grid: &Grid, from: u16, edge: usize) -> Option<u16> {
+    boxed_rows(grid, from, edge).map(|(top, _)| top)
+}
+
+/// [`boxed`], and the first row of that last stretch: the row a layout of
+/// the agent's screen shows, where it may leave out blank rows inside the
+/// box above it (Pi's input row).
+fn boxed_rows(grid: &Grid, from: u16, edge: usize) -> Option<(u16, u16)> {
     let text = |y: &u16| !blank(&grid.row(*y)[..edge]);
     let last = (from..grid.rows).rfind(text)?;
-    (from..=last).rev().take_while(text).last()
+    let first = (from..=last).rev().take_while(text).last()?;
+    let top = match region::input(grid) {
+        Some((top, end)) if from <= top && top < first && first <= end => top,
+        _ => first,
+    };
+    Some((top, first))
 }
 
 /// The screen row a layout of `order` shows the agent's box under a block
 /// that ends over row `from` on: when it is lower than the agent has it,
 /// the room over it for the block's rows to come put it there.
+///
+/// Read from where the layout shows the stretch's first row, so that a
+/// layout that leaves out a blank row inside the box (Pi's input row)
+/// gives the row the whole box stands on under it.
 fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<u16> {
-    let foot = boxed(grid, from, edge)?;
-    let at = order.iter().position(|r| *r == Some(foot))?;
-    let at = u16::try_from(at).ok()?;
-    (at > foot).then_some(at)
+    let (top, first) = boxed_rows(grid, from, edge)?;
+    let at = order.iter().position(|r| *r == Some(first))?;
+    let at = u16::try_from(at).ok()?.checked_sub(first - top)?;
+    (at > top).then_some(at)
+}
+
+/// [`pinned`] for a layout kept from before a resize ([`Scene::keep_place`]):
+/// only where `shown` has, on that row, the agent's box row as the agent has
+/// it now. A layout of an old screen may show other rows there.
+fn kept_pin(
+    shown: &Grid,
+    grid: &Grid,
+    order: &[Option<u16>],
+    from: u16,
+    edge: usize,
+) -> Option<u16> {
+    let at = pinned(grid, order, from, edge)?;
+    let (top, first) = boxed_rows(grid, from, edge)?;
+    let on = at + (first - top);
+    (on < shown.rows && shown.row(on)[..edge] == grid.row(first)[..edge]).then_some(at)
 }
 
 /// Whether half the lines over row `end` are the snapshot's, in their place
