@@ -515,9 +515,10 @@ struct Kept {
     /// The agent's box was told at the foot of its screen before: until it
     /// is at the new size's, the agent's screen is its old one.
     boxed: bool,
-    /// The row the agent's box stood on at the foot of its screen at the
-    /// first look at the new size, if it did: the box at the foot on another
-    /// row since is the agent's screen drawn for the new size.
+    /// The row the kept layout shows the agent's box on at the foot, at the
+    /// first look at the new size (the agent's own row there when the layout
+    /// shows none): the agent's box at the foot on another row is its screen
+    /// drawn for the new size, even when that first look already saw it.
     foot: Option<u16>,
 }
 
@@ -2097,14 +2098,17 @@ impl Scene {
         let foot = at.as_ref().ok().map(|r| r.foot);
         if kept.since.is_none() {
             self.note("early: kept at a resize");
-            kept.foot = foot;
+            // Where the kept layout shows the box: the agent's screen may
+            // already be its drawing for the new size.
+            let (laid, _) = fitted(&kept.grid, &kept.order, grid);
+            kept.foot = region::region(&laid).ok().map(|r| r.foot).or(foot);
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
         // The agent's screen is its old one: what the agent writes there
         // tells nothing of where the block ends.
         let old = kept.boxed && matches!(at, Err(region::Refuse::NoFoot | region::Refuse::Loose));
         // The agent has drawn its screen for the new size: its box stands at
-        // the foot, on another row than the resize left it on.
+        // the foot, on another row than the kept layout shows it.
         let redrawn = foot.is_some() && foot != kept.foot;
         let drawn = !old && (redrawn || top != ahead.top || ahead.grew >= bound);
         if ahead.plan.is_some() || drawn {

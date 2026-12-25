@@ -5814,6 +5814,50 @@ fn an_early_card_kept_at_a_resize_shows_the_box_where_the_agent_draws_it() {
     );
 }
 
+/// The same with the block wheeled out of view across the resize and the
+/// agent's drawing for the new size: the first look at the new size with the
+/// block in view is already that drawing, so the box shows where the agent
+/// has it from that frame on (before, it stood where the card's kept layout
+/// had it until the card's stall).
+#[test]
+fn an_early_card_kept_at_a_resize_out_of_view_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The person wheels the agent's view up to the sentence before the
+    // block, and the window grows a row there.
+    let t = lab.now + 45 * MS;
+    lab.scene.wheel(t);
+    let s = lab.at(t, &all[2]);
+    assert_eq!(s.bands.len(), 0);
+    lab.scene.resized();
+    lab.rows = 41;
+    // The agent's screen for 41 rows, the view still up: the box a row lower.
+    let new = typed(Layout { rows: 41, ..l }, N);
+    lab.cursor.0 = INPUT + 1;
+    let s = lab.at(t + 110 * MS, &new[2]);
+    assert_eq!((s.bands.len(), box_row(&s)), (0, Some(37)));
+    // The wheel back down: the block in view, the box where the agent has it.
+    lab.scene.wheel(t + 600 * MS);
+    let s = lab.at(t + 600 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(37)));
+    // It stays there, through the stall.
+    let s = lab.at(t + 900 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+}
+
 /// `OpenCode`'s screen at `rows` rows, and the row of its input.
 fn opencode(rows: u16) -> (Layout, u16) {
     (Layout { rows, ..OPENCODE }, rows - 4)
