@@ -470,6 +470,17 @@ mod tests {
         // One that rounds to 10,000 takes the step, and never reads 10,000.
         assert_eq!(big(9_999.4), "9,999");
         assert_eq!(big(9_999.6), "10K");
+        // Both places round: a target of 9,999.6 beside a headline in full,
+        // and the change beside a headline of 9,999.6, which is on the step.
+        assert_eq!(
+            NumberFormat::for_big_number(&[1_284.0], 1_284.0).format(9_999.6),
+            "10K"
+        );
+        let near = NumberFormat::for_big_number(&[9_000.0, 9_999.6], 9_999.6);
+        assert_eq!(near.signed(999.6), "+1K");
+        // A half: in full it rounds to even, and the cut-off away from zero.
+        assert_eq!(big(1_284.5), "1,284");
+        assert_eq!(big(9_999.5), "10K");
         // In full is every whole digit: from 1,000 no decimals are written,
         // and under 1,000 the three figures a headline has always had.
         assert_eq!(big(1_284.56), "1,285");
