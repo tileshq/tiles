@@ -1,5 +1,22 @@
 # Release builds (ADR-007, ADR-009, ADR-014, ADR-036, ADR-056, ADR-059, ADR-061,
-# ADR-136, ADR-183): a `v*` tag builds `tiles` on GitHub's macOS arm64 and Intel
+# ADR-136, ADR-183), in two channels. A stable release starts from a pushed
+# vX.Y.Z tag; a tag with a dash starts nothing. A nightly build of main starts
+# from the schedule or a dispatch once a gate job, which holds no secret,
+# finds it due (scripts/nightly-gate.py: main's commit passed CI and is ahead
+# of the newest nightly build, and on the schedule no nightly build or failed
+# nightly run is under 6 hours old; the repository variable PAUSE_NIGHTLY set
+# to "true" stops the schedule but not a dispatch). It is tagged
+# vX.Y.Z-nightly.YYYYMMDD.N, the patch after the newest release, and is built,
+# signed and published as below but for this: its jobs run in the `nightly`
+# environment, which only main may deploy to and which holds a nightly key
+# and a design deploy key of its own; it ships no installer package and no
+# bottle and moves no formula; its SHA256SUMS is signed with the nightly key
+# under the namespace tiles-nightly, which install.sh checks against its
+# nightly_signing_key line, so no stable install takes it; and it is a
+# prerelease never marked latest, after which the nightly builds past the
+# newest 20 are deleted, but for any a release's tag names. A preflight job
+# refuses a stable run on anything but a pushed vX.Y.Z tag, before any build.
+# Each channel builds `tiles` on GitHub's macOS arm64 and Intel
 # runners, and checks each binary is its target's architecture. When the
 # repository variable RELEASE_ARM64_CROSS is "true", for a time GitHub has no
 # Apple silicon runner, every job that would run on one runs on Intel instead,
@@ -21,21 +38,37 @@
 # hashes and signed with the release key, and scripts/install.sh, which checks
 # that signature and then SHA256SUMS. A last job checks that signature on the
 # published release and pins the Homebrew formula and its bottles in the tap
-# repository to it (ADR-061, ADR-136). Every secret lives in the `release`
-# environment, which only `v*` tags may deploy to. Binaries that ship are
+# repository to it (ADR-061, ADR-136). Every stable secret lives in the
+# `release` environment, which only `v*` tags may deploy to. Binaries that ship are
 # built only here; release-dry-run.yml runs the build, bottle-tag and sign
 # jobs' steps for a pull request that changes them, with no secret, and
 # publishes nothing.
-# Nothing runs until the repository variable PUBLIC is "true" (ADR-101): every
-# job waits for preflight, which waits for it.
+# Nothing runs until the repository variable PUBLIC is "true", and only in
+# this repository (ADR-101): every job waits for the gate or preflight, which
+# wait for both.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-*"]
+  schedule:
+    - cron: "8,38 * * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: The channel to publish to. A stable release starts from its pushed tag alone.
+        type: choice
+        options: [nightly]
+        default: nightly
 
 permissions:
   contents: read
+
+# A nightly run never waits for or cancels a stable one, and no run is
+# cancelled midway.
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref || 'nightly' }}
+  cancel-in-progress: false
 
 env:
   RELEASES_REPO: ${{ github.repository }}
@@ -46,21 +79,118 @@ env:
   TAP_REPO: tileshq/homebrew-tap
 
 jobs:
-  # Fails in seconds, before forty minutes of macOS builds, when a secret the
-  # release needs is missing (ADR-056, ADR-059, ADR-061). Only whether each
-  # secret is set reaches this job, as a true or false.
-  preflight:
-    if: vars.PUBLIC == 'true'
+  # Whether main's commit becomes a nightly build, and its tag. It holds no
+  # secret and no environment, so a tick that publishes nothing leaves no
+  # deployment behind.
+  gate:
+    if: vars.PUBLIC == 'true' && github.repository == 'tileshq/tiles' && github.event_name != 'push' && (github.event_name != 'schedule' || vars.PAUSE_NIGHTLY != 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: release
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+      tag: ${{ steps.gate.outputs.tag }}
+      sha: ${{ steps.gate.outputs.sha }}
+      previous: ${{ steps.gate.outputs.previous }}
     steps:
-      - name: Check the release secrets
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/nightly-gate.py
+          sparse-checkout-cone-mode: false
+      - name: Decide whether main's commit becomes a nightly build
+        id: gate
         env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/nightly-gate.py
+
+  # Names the run's channel, tag and commit, and fails in seconds, before
+  # forty minutes of macOS builds, when the run is not one its channel
+  # releases or a secret the channel needs is missing (ADR-056, ADR-059,
+  # ADR-061). A stable run is a pushed vX.Y.Z tag and nothing else: the
+  # `release` environment lets any `v*` tag deploy, a nightly one too. Only
+  # whether each secret is set reaches this job, as a true or false.
+  preflight:
+    needs: gate
+    if: ${{ !cancelled() && vars.PUBLIC == 'true' && github.repository == 'tileshq/tiles' && (github.event_name == 'push' || needs.gate.result == 'success' && needs.gate.outputs.publish == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ${{ github.event_name == 'push' && 'release' || 'nightly' }}
+    outputs:
+      channel: ${{ steps.channel.outputs.channel }}
+      tag: ${{ steps.channel.outputs.tag }}
+      sha: ${{ steps.channel.outputs.sha }}
+      previous: ${{ steps.channel.outputs.previous }}
+    steps:
+      - name: Refuse a run its channel does not release
+        id: channel
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          GATE_TAG: ${{ needs.gate.outputs.tag }}
+          GATE_SHA: ${{ needs.gate.outputs.sha }}
+          GATE_PREVIOUS: ${{ needs.gate.outputs.previous }}
+        run: |
+          set -eu
+          fail() { echo "::error::$1"; exit 1; }
+          release='v[0-9]+\.[0-9]+\.[0-9]+'
+          nightly="$release-nightly\.[0-9]{8}\.[0-9]+"
+          case "$EVENT" in
+            push)
+              tag="${REF#refs/tags/}"
+              [ "refs/tags/$tag" = "$REF" ] || fail "A stable release starts from a pushed tag, not $REF."
+              printf '%s\n' "$tag" | grep -Eqx "$release" || fail "$tag is not a vX.Y.Z tag, so it is no stable release: a tag with a dash never reaches the release environment."
+              channel=stable
+              sha="$GITHUB_SHA"
+              previous=""
+              ;;
+            schedule | workflow_dispatch)
+              [ "$REF" = refs/heads/main ] || fail "A nightly build is made from main, not $REF."
+              tag="$GATE_TAG"
+              sha="$GATE_SHA"
+              previous="$GATE_PREVIOUS"
+              printf '%s\n' "$tag" | grep -Eqx "$nightly" || fail "The gate's tag '$tag' is not a nightly build's vX.Y.Z-nightly.YYYYMMDD.N."
+              [ "$sha" = "$GITHUB_SHA" ] || fail "The gate chose commit '$sha', not this run's $GITHUB_SHA."
+              printf '%s\n' "$previous" | grep -Eqx "$release|$nightly" || fail "The gate's notes start tag '$previous' is neither a release's nor a nightly build's."
+              channel=nightly
+              ;;
+            *)
+              fail "A release starts from a pushed tag, and a nightly build from the schedule or a dispatch, not from $EVENT."
+              ;;
+          esac
+          {
+            echo "channel=$channel"
+            echo "tag=$tag"
+            echo "sha=$sha"
+            echo "previous=$previous"
+          } >> "$GITHUB_OUTPUT"
+      - name: Check the channel's secrets
+        env:
+          CHANNEL: ${{ steps.channel.outputs.channel }}
           HAS_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY != '' }}
+          HAS_NIGHTLY_SIGNING_KEY: ${{ secrets.TILES_NIGHTLY_SIGNING_KEY != '' }}
           HAS_DESIGN_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY != '' }}
           HAS_TAP_KEY: ${{ secrets.TAP_DEPLOY_KEY != '' }}
         run: |
+          if [ "$CHANNEL" = nightly ]; then
+            # Anything merged to main reaches this environment at the next
+            # tick, so it must never see what signs or pins a release.
+            if [ "$HAS_SIGNING_KEY" = true ] || [ "$HAS_TAP_KEY" = true ]; then
+              echo "::error::A nightly run can read TILES_SIGNING_KEY or TAP_DEPLOY_KEY. Keep both in the release environment alone, not in the nightly environment or the repository's secrets."
+              exit 1
+            fi
+            if [ "$HAS_NIGHTLY_SIGNING_KEY" != true ]; then
+              echo "::error::The TILES_NIGHTLY_SIGNING_KEY secret is missing, so SHA256SUMS cannot be signed and install.sh would refuse the nightly build. Add the nightly key's private half to the nightly environment."
+              exit 1
+            fi
+            if [ "$HAS_DESIGN_KEY" != true ]; then
+              echo "::error::The TILES_DESIGN_DEPLOY_KEY secret is missing from the nightly environment, so design pack 3 cannot be fetched from $DESIGN_REPO. Add the private half of that repository's second read-only deploy key there (ADR-059)."
+              exit 1
+            fi
+            exit 0
+          fi
           if [ "$HAS_SIGNING_KEY" != true ]; then
             echo "::error::The TILES_SIGNING_KEY secret is missing, so SHA256SUMS cannot be signed and install.sh would refuse the release. Add the release key's private half to the release environment (ADR-056)."
             exit 1
@@ -76,6 +206,7 @@ jobs:
 
   build:
     needs: preflight
+    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     strategy:
       fail-fast: true
       matrix:
@@ -91,7 +222,7 @@ jobs:
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
-    environment: release
+    environment: ${{ needs.preflight.outputs.channel == 'stable' && 'release' || 'nightly' }}
     # Build scripts and proc macros of every dependency run here, so this job
     # holds no token that can write anywhere and no signing secret. The
     # design repository's deploy key reaches only the one step that fetches
@@ -149,7 +280,7 @@ jobs:
           fi
       - name: Build, with every source path remapped and the tag as the version
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.preflight.outputs.tag }}
           TARGET: ${{ matrix.target }}
           TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack
         run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --target "$TARGET"
@@ -159,7 +290,7 @@ jobs:
         run: sh scripts/check-binary-arch.sh "target/$TARGET/release/tiles" "$TARGET"
       - name: tiles --version prints the tag
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.preflight.outputs.tag }}
           TARGET: ${{ matrix.target }}
         run: sh scripts/check-release-version.sh "target/$TARGET/release/tiles" "$TARGET" "$TAG"
       - name: The binary carries no source path and no readable form, token or colour
@@ -169,7 +300,7 @@ jobs:
         run: python3 scripts/check-release-binary.py "target/$TARGET/release/tiles" --forbid "$GITHUB_WORKSPACE" --forbid "$HOME" --pack "$TILES_DESIGN_PACK"
       - name: Package and hash
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.preflight.outputs.tag }}
           TARGET: ${{ matrix.target }}
         run: |
           name="tiles-$TAG-$TARGET"
@@ -185,11 +316,13 @@ jobs:
           if-no-files-found: error
 
   # Reads the oldest supported macOS codename for the bottle tags from the
-  # runner's Homebrew (ADR-136). It holds no secret and no token that can
+  # runner's Homebrew (ADR-136), for a stable release: a nightly build has no
+  # bottle. It holds no secret and no token that can
   # write, so Homebrew's code never runs in `sign`, which gets the codename
   # from this job's output.
   bottle-tag:
     needs: preflight
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.channel == 'stable' }}
     runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 5
     permissions:
@@ -212,10 +345,11 @@ jobs:
   # with the arm64 build, where package-macos.sh's `--version` runs the
   # universal binary's x86_64 half.
   sign:
-    needs: [build, bottle-tag]
+    needs: [preflight, build, bottle-tag]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.bottle-tag.result == 'success' || needs.preflight.outputs.channel == 'nightly') }}
     runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
-    environment: release
+    environment: ${{ needs.preflight.outputs.channel == 'stable' && 'release' || 'nightly' }}
     permissions:
       contents: read
     steps:
@@ -238,13 +372,16 @@ jobs:
         run: sh scripts/sign-macos.sh dist
       # Unsigned until the Developer ID Installer secrets ADR-035 lists are
       # added to this step's env; package-macos.sh then signs and notarises it.
+      # A nightly build ships neither the package nor the bottles.
       - name: Build the installer package for every Mac
+        if: needs.preflight.outputs.channel == 'stable'
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.preflight.outputs.tag }}
         run: sh scripts/package-macos.sh dist "$TAG"
       - name: Build the Homebrew bottles for every Mac
+        if: needs.preflight.outputs.channel == 'stable'
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.preflight.outputs.tag }}
           BOTTLE_CODENAME: ${{ needs.bottle-tag.outputs.codename }}
         run: sh scripts/bottle-macos.sh dist "$TAG" "$BOTTLE_CODENAME"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -254,12 +391,14 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: sign
+    needs: [preflight, sign]
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: release
+    environment: ${{ needs.preflight.outputs.channel == 'stable' && 'release' || 'nightly' }}
     # The only job that can write: it creates this repository's release with
-    # its own GITHUB_TOKEN, and runs no dependency code.
+    # its own GITHUB_TOKEN, and runs no dependency code. A tag that token
+    # creates starts no workflow, so a nightly tag never starts a run.
     permissions:
       contents: write
     steps:
@@ -272,76 +411,146 @@ jobs:
           path: dist
       - name: Check every tarball, bottle and the package against its hash
         env:
-          TAG: ${{ github.ref_name }}
+          CHANNEL: ${{ needs.preflight.outputs.channel }}
+          TAG: ${{ needs.preflight.outputs.tag }}
         working-directory: dist
         run: |
           set -eu
           version="${TAG#v}"
-          arm_bottle=""
-          count=0
-          for candidate in "tiles-$version".arm64_*.bottle.tar.gz; do
-            [ -f "$candidate" ] || continue
-            arm_bottle="$candidate"
-            count=$((count + 1))
-          done
-          [ "$count" -eq 1 ] || { echo "expected 1 arm64 bottle for $TAG, found $count"; exit 1; }
-          codename="${arm_bottle#tiles-$version.arm64_}"
-          codename="${codename%.bottle.tar.gz}"
-          case "$codename" in
-            "" | arm64_* | *[!a-z0-9_]*) echo "invalid bottle codename: $codename"; exit 1 ;;
+          case "$CHANNEL" in
+            stable)
+              arm_bottle=""
+              count=0
+              for candidate in "tiles-$version".arm64_*.bottle.tar.gz; do
+                [ -f "$candidate" ] || continue
+                arm_bottle="$candidate"
+                count=$((count + 1))
+              done
+              [ "$count" -eq 1 ] || { echo "expected 1 arm64 bottle for $TAG, found $count"; exit 1; }
+              codename="${arm_bottle#tiles-$version.arm64_}"
+              codename="${codename%.bottle.tar.gz}"
+              case "$codename" in
+                "" | arm64_* | *[!a-z0-9_]*) echo "invalid bottle codename: $codename"; exit 1 ;;
+              esac
+              for file in \
+                "tiles-$TAG-aarch64-apple-darwin.tar.gz" \
+                "tiles-$TAG-x86_64-apple-darwin.tar.gz" \
+                "tiles-$version.arm64_$codename.bottle.tar.gz" \
+                "tiles-$version.$codename.bottle.tar.gz" \
+                "tiles-$TAG-macos.pkg"; do
+                [ -f "$file" ] || { echo "missing release file $file"; exit 1; }
+                [ -f "$file.sha256" ] || { echo "no hash for $file"; exit 1; }
+              done
+              cat tiles-*.tar.gz.sha256 tiles-*-macos.pkg.sha256 > SHA256SUMS
+              sha256sum --check --strict SHA256SUMS
+              [ "$(wc -l < SHA256SUMS)" -eq "$(ls tiles-*.tar.gz tiles-*-macos.pkg | wc -l)" ]
+              ;;
+            nightly)
+              for file in tiles-*.pkg tiles-*.bottle.tar.gz; do
+                [ ! -e "$file" ] || { echo "a nightly build ships no installer package or bottle, but $file is here"; exit 1; }
+              done
+              for file in \
+                "tiles-$TAG-aarch64-apple-darwin.tar.gz" \
+                "tiles-$TAG-x86_64-apple-darwin.tar.gz"; do
+                [ -f "$file" ] || { echo "missing release file $file"; exit 1; }
+                [ -f "$file.sha256" ] || { echo "no hash for $file"; exit 1; }
+              done
+              cat tiles-*.tar.gz.sha256 > SHA256SUMS
+              sha256sum --check --strict SHA256SUMS
+              [ "$(wc -l < SHA256SUMS)" -eq 2 ]
+              [ "$(ls tiles-*.tar.gz | wc -l)" -eq 2 ]
+              ;;
+            *)
+              echo "unknown channel '$CHANNEL'"
+              exit 1
+              ;;
           esac
-          for file in \
-            "tiles-$TAG-aarch64-apple-darwin.tar.gz" \
-            "tiles-$TAG-x86_64-apple-darwin.tar.gz" \
-            "tiles-$version.arm64_$codename.bottle.tar.gz" \
-            "tiles-$version.$codename.bottle.tar.gz" \
-            "tiles-$TAG-macos.pkg"; do
-            [ -f "$file" ] || { echo "missing release file $file"; exit 1; }
-            [ -f "$file.sha256" ] || { echo "no hash for $file"; exit 1; }
-          done
-          cat tiles-*.tar.gz.sha256 tiles-*-macos.pkg.sha256 > SHA256SUMS
-          sha256sum --check --strict SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" -eq "$(ls tiles-*.tar.gz tiles-*-macos.pkg | wc -l)" ]
           cp ../scripts/install.sh install.sh
           sha256sum install.sh >> SHA256SUMS
       # The private key exists only for this step, in a file only the runner's
-      # user can read. The signature must pass install.sh's own pinned key, or
-      # no installer would accept the release (ADR-056).
-      - name: Sign SHA256SUMS with the release key
+      # user can read. A stable release is signed with the release key under
+      # the namespace tiles-release, a nightly build with the nightly key under
+      # tiles-nightly, and the signature must pass the key install.sh pins for
+      # that channel, or no installer would accept it (ADR-056).
+      - name: Sign SHA256SUMS with the channel's key
         env:
+          CHANNEL: ${{ needs.preflight.outputs.channel }}
           TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}
+          TILES_NIGHTLY_SIGNING_KEY: ${{ secrets.TILES_NIGHTLY_SIGNING_KEY }}
         working-directory: dist
         run: |
           set -eu
-          key="$RUNNER_TEMP/tiles-release"
+          case "$CHANNEL" in
+            stable) secret="$TILES_SIGNING_KEY" namespace=tiles-release line=signing_key name=TILES_SIGNING_KEY ;;
+            nightly) secret="$TILES_NIGHTLY_SIGNING_KEY" namespace=tiles-nightly line=nightly_signing_key name=TILES_NIGHTLY_SIGNING_KEY ;;
+            *) echo "::error::Unknown channel '$CHANNEL'."; exit 1 ;;
+          esac
+          key="$RUNNER_TEMP/$namespace"
           trap 'rm -f "$key"' EXIT
-          (umask 077 && printf '%s\n' "$TILES_SIGNING_KEY" > "$key")
-          ssh-keygen -q -Y sign -f "$key" -n tiles-release SHA256SUMS < /dev/null
+          (umask 077 && printf '%s\n' "$secret" > "$key")
+          ssh-keygen -q -Y sign -f "$key" -n "$namespace" SHA256SUMS < /dev/null
           rm -f "$key"
-          pinned="$(sed -n "s/^signing_key='\(.*\)'\$/\1/p" install.sh)"
-          [ -n "$pinned" ] || { echo "::error::install.sh pins no release key."; exit 1; }
-          printf 'tiles-release namespaces="tiles-release" %s\n' "$pinned" > "$RUNNER_TEMP/allowed_signers"
-          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I tiles-release -n tiles-release -s SHA256SUMS.sig < SHA256SUMS || {
-            echo "::error::TILES_SIGNING_KEY does not match the key install.sh pins, so install.sh would refuse this release (ADR-056)."
+          pinned="$(sed -n "s/^$line='\(.*\)'\$/\1/p" install.sh)"
+          [ -n "$pinned" ] || { echo "::error::install.sh pins no $namespace key: its $line line is empty."; exit 1; }
+          printf '%s namespaces="%s" %s\n' "$namespace" "$namespace" "$pinned" > "$RUNNER_TEMP/allowed_signers"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I "$namespace" -n "$namespace" -s SHA256SUMS.sig < SHA256SUMS || {
+            echo "::error::$name does not match the key install.sh pins as $line, so install.sh would refuse this build (ADR-056)."
             exit 1
           }
+      # A nightly build is a prerelease never marked latest, so the latest
+      # release, the formula and the stable track never move to it; its notes
+      # list the changes since the build before it.
       - name: Create the release and upload
         env:
+          CHANNEL: ${{ needs.preflight.outputs.channel }}
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          PREVIOUS: ${{ needs.preflight.outputs.previous }}
+          SHA: ${{ needs.preflight.outputs.sha }}
+          TAG: ${{ needs.preflight.outputs.tag }}
         working-directory: dist
         run: |
+          set -eu
+          if [ "$CHANNEL" = nightly ]; then
+            gh release create "$TAG" --repo "$RELEASES_REPO" --target "$SHA" --prerelease --latest=false --title "Tiles $TAG" \
+              --notes "Nightly build of main for testing; opt in with \`tiles update --channel nightly\`. To install this build alone, run in a terminal: \`curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh -s $TAG\`. Its SHA256SUMS is signed with the Tiles nightly key, which a stable install never accepts." \
+              --generate-notes --notes-start-tag "$PREVIOUS" \
+              tiles-*.tar.gz SHA256SUMS SHA256SUMS.sig install.sh
+            exit 0
+          fi
+          [ "$CHANNEL" = stable ] || { echo "::error::Unknown channel '$CHANNEL'."; exit 1; }
           gh release create "$TAG" --repo "$RELEASES_REPO" --title "Tiles $TAG" \
             --notes "Tiles $TAG for macOS. Install in a terminal: curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh. Or download tiles-$TAG-macos.pkg and open it; Terminal then runs tiles setup. Or by hand: download install.sh, tiles-$TAG-aarch64-apple-darwin.tar.gz (Apple Silicon) or tiles-$TAG-x86_64-apple-darwin.tar.gz (Intel), SHA256SUMS and SHA256SUMS.sig from this page, then run TILES_ARCHIVE=~/Downloads/<tarball> TILES_SUMS=~/Downloads/SHA256SUMS sh ~/Downloads/install.sh. SHA256SUMS is signed with the Tiles release key; https://github.com/$RELEASES_REPO/blob/$TAG/docs/install.md shows how to check it by hand. Use the install.sh from this page: one saved from an older release can refuse this one (https://github.com/$RELEASES_REPO/blob/$TAG/docs/install.md#key-change)." \
             tiles-*-macos.pkg tiles-*.tar.gz SHA256SUMS SHA256SUMS.sig install.sh
+      # At four a day, nightly builds would bury the releases on the Releases
+      # page. A nightly build a release's tag names stays, since that release
+      # promoted it. Every tag is checked before any is deleted.
+      - name: Delete the nightly builds past the newest 20
+        if: needs.preflight.outputs.channel == 'nightly'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 scripts/nightly-gate.py prune > "$RUNNER_TEMP/prune"
+          while IFS= read -r tag; do
+            printf '%s\n' "$tag" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+' || {
+              echo "::error::Refusing to delete '$tag', which is not a nightly build's tag."
+              exit 1
+            }
+          done < "$RUNNER_TEMP/prune"
+          while IFS= read -r tag; do
+            gh release delete "$tag" --repo "$RELEASES_REPO" --cleanup-tag --yes
+          done < "$RUNNER_TEMP/prune"
 
-  # Runs once the release exists. No dependency code runs here, and the tap's
+  # Runs once a stable release exists, never for a nightly build. No
+  # dependency code runs here, and the tap's
   # deploy key can write only to the tap. The key's value is read in one step,
   # after the published sums and their signature check out, and the formula's new
   # hashes come from those sums, never from a download of the tarballs. A re-run
   # finds the formula already pinned and succeeds with no commit (ADR-061).
   bump-formula:
-    needs: publish
+    needs: [preflight, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.preflight.outputs.channel == 'stable' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: release
