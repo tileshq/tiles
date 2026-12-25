@@ -2103,7 +2103,11 @@ impl Scene {
             // the layout stands whole over blank rows, which leave its box
             // off the foot: it is where the kept screen has it.
             let (laid, _) = fitted(&kept.grid, &kept.order, grid);
-            let laid = if kept.grid.rows <= grid.rows { &kept.grid } else { &laid };
+            let laid = if kept.grid.rows <= grid.rows {
+                &kept.grid
+            } else {
+                &laid
+            };
             kept.foot = region::region(laid).ok().map(|r| r.foot).or(foot);
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
