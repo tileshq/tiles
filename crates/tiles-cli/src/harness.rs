@@ -648,7 +648,9 @@ pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Pla
         Harness::Claude => Reader::ByPath,
         Harness::Pi | Harness::OpenCode | Harness::Codex => Reader::ById,
     };
-    let instruction = instructions::session(draw, setup.companion, reader, &setup.reach);
+    // Pi's extension offers no pane tools (ADR-202).
+    let pane = !tiles_mcp::PANE_TOOLS.is_empty() && harness != Harness::Pi;
+    let instruction = instructions::session(draw, setup.companion, reader, &setup.reach, pane);
     let tiles = path(&setup.tiles);
     let tools = pre_approved(&setup.reach, &setup.allow);
     let mut files = Vec::new();
@@ -1208,8 +1210,15 @@ mod tests {
         for companion in [false, true] {
             let mut s = setup(plain.clone());
             s.companion = companion;
-            let told =
-                |reader| tiles_mcp::instructions::session(Draw::Text, companion, reader, &s.reach);
+            let told = |reader| {
+                tiles_mcp::instructions::session(
+                    Draw::Text,
+                    companion,
+                    reader,
+                    &s.reach,
+                    !tiles_mcp::PANE_TOOLS.is_empty(),
+                )
+            };
             let instruction = told(Reader::ById);
             let claudes = told(Reader::ByPath);
             assert_eq!(
