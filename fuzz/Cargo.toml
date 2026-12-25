@@ -3,8 +3,9 @@
 # terminal's replies, chart intents, placeholder blocks on screen,
 # warehouse sources with their dbt model references, the rows of a file
 # source, the rows and names a data source sends back, what the terminal
-# sends `tiles pane` and the wrapper, and what a release says of itself
-# before `tiles update` trusts it.
+# sends `tiles pane` and the wrapper, the line between the pane and the
+# MCP server, and what a release says of itself before `tiles update`
+# trusts it.
 # CI runs each for 60 s with `cargo +nightly fuzz run <target>`; see
 # fuzz/README.md. Its own workspace, so the main build never compiles it.
 
@@ -23,6 +24,9 @@ members = ["."]
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
+# The pane line's messages derive their readers and writers, at the
+# version the fuzz lock holds.
+serde = { version = "=1.0.229", features = ["derive"] }
 # Reads an intent apart from the parser under test, at the version the main
 # build locks.
 serde_json = "=1.0.157"
@@ -106,6 +110,13 @@ bench = false
 [[bin]]
 name = "update_release"
 path = "fuzz_targets/update_release.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pane_line"
+path = "fuzz_targets/pane_line.rs"
 test = false
 doc = false
 bench = false

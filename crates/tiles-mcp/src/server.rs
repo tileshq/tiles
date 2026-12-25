@@ -18,6 +18,8 @@
 //! drawn from rows Tiles fetched from Omni or a warehouse
 //! ([`card::text_result`]).
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 
 use serde_json::{Value, json};
@@ -50,6 +52,32 @@ pub trait Browse {
     fn fields(&self, topic: &str) -> Result<String, String>;
 }
 
+/// The interactive pane beside the agent (ADR-073): opens it on a card and
+/// reads what the user picked on it. The binary implements it.
+pub trait Panes {
+    /// Opens the pane on card `id`, whose call is in the cache and asks for
+    /// rows as `asks` says, and says where it is or what the user has to run,
+    /// and what the user had picked on the card it takes the place of, with
+    /// labels as [`Panes::state`] gives them.
+    ///
+    /// # Errors
+    ///
+    /// Why no pane could be opened.
+    fn open(&self, id: &str, asks: card::Asks, shared: &[String]) -> Result<String, String>;
+    /// What the user picked in words, and where card `card` is given, that
+    /// card's picks as JSON keyed by its id. A label read from a row is in
+    /// them only when its card's origin is in `shared` ([`Server::shared`]).
+    ///
+    /// # Errors
+    ///
+    /// Why the pane could not be read, or that no pane shows `card`.
+    fn state(
+        &self,
+        card: Option<&str>,
+        shared: &[String],
+    ) -> Result<(String, Option<serde_json::Value>), String>;
+}
+
 /// Everything a session of the server needs.
 pub struct Server<'a> {
     /// The engine.
@@ -61,8 +89,13 @@ pub struct Server<'a> {
     /// Each registered source that is configured, with what it offered
     /// when the session started: its tools and instruction sentences.
     pub sources: Vec<(&'a dyn Source, Offer)>,
+    /// The pane, in a build that has it (ADR-070).
+    pub panes: Option<&'a dyn Panes>,
     /// The card cache, or why it could not be opened.
     pub cache: Result<Cache, Failure>,
+    /// The ids of the cards this session drew, the only ones it may open in
+    /// the pane (ADR-073).
+    pub drawn: RefCell<BTreeSet<String>>,
     /// The terminal geometry, read on every call so a resize applies.
     pub look: &'a dyn Fn() -> Look,
     /// How the card reaches the user.
@@ -89,7 +122,7 @@ fn error(id: &Value, code: i64, message: &str) -> Value {
 }
 
 #[allow(clippy::needless_pass_by_value)] // Every caller formats the text for this call.
-fn tool_text(text: String, is_error: bool) -> Value {
+pub(crate) fn tool_text(text: String, is_error: bool) -> Value {
     json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
 }
 
@@ -484,7 +517,15 @@ impl Server<'_> {
     #[must_use]
     #[cfg(not(feature = "compose"))]
     pub fn tools(&self) -> Value {
-        tools(&self.painter.forms(), &self.reach())
+        #[allow(unused_mut)] // Only a build with the pane adds to it.
+        let mut listed = tools(&self.painter.forms(), &self.reach());
+        #[cfg(debug_assertions)]
+        if self.panes.is_some()
+            && let Some(list) = listed["tools"].as_array_mut()
+        {
+            list.extend(crate::pane::tools(self.reach().fetches()));
+        }
+        listed
     }
 
     /// The tools this server offers.
@@ -496,6 +537,12 @@ impl Server<'_> {
             && let Some(Value::String(said)) = tools.pointer_mut("/tools/0/description")
         {
             said.push_str(BESIDE);
+        }
+        #[cfg(debug_assertions)]
+        if self.panes.is_some()
+            && let Some(list) = tools["tools"].as_array_mut()
+        {
+            list.extend(crate::pane::tools(self.reach().fetches()));
         }
         tools
     }
@@ -533,6 +580,7 @@ impl Server<'_> {
         match card::make(&json, self.painter, self.fetch, cache, &(self.look)()) {
             Ok(card) => {
                 let _ = writeln!(log, "tiles: drew card {} ({})", card.id, card.forms());
+                self.drawn.borrow_mut().insert(card.id.clone());
                 tool_text(
                     card::text_result(
                         &card,
@@ -611,6 +659,12 @@ impl Server<'_> {
                 true,
             ),
         };
+        #[cfg(debug_assertions)]
+        if let Some(panes) = self.panes
+            && crate::PANE_TOOLS.contains(&name)
+        {
+            return crate::pane::call(name, &args, panes, self);
+        }
         match (name, self.browse) {
             (TOOL_NAME, _) if args.is_object() => Ok(self.chart(&args, log)),
             (TOOL_NAME, _) => Err((

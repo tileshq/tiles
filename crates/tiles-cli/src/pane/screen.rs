@@ -7,6 +7,13 @@
 //! self-pipe ([`Signals`]) and ends the loop like `q`. A panic gives the
 //! screen back from its hook before the message prints. Only SIGKILL leaves
 //! the screen as it was, since nothing can run after it.
+//!
+//! The settings come back with the input not read yet discarded, so a
+//! mouse report the terminal sent as the pane went does not reach the shell
+//! as text. A report that arrives after that flush still does. SIGTSTP gives
+//! the screen back and stops the pane; SIGCONT takes it again and the pane
+//! draws every card. A SIGSTOP from outside cannot be caught, so the screen
+//! stays held while the pane is stopped, until SIGCONT draws it again.
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd;
@@ -29,6 +36,16 @@ pub fn give_back() {
     if GIVEN_BACK.swap(true, Ordering::SeqCst) {
         return;
     }
+    leave();
+}
+
+/// Every mode off, the alternate screen left, and the settings restored
+/// with the input not read yet thrown away.
+///
+/// `tcflush`, and not the settings' own flush: on Linux that one empties
+/// only the line discipline, and what the terminal sent past it comes
+/// through a moment later.
+fn leave() {
     let mut out = std::io::stdout();
     let _ = out.write_all(pane::LEAVE.as_bytes());
     let _ = out.flush();
@@ -39,6 +56,32 @@ pub fn give_back() {
             saved,
         );
     }
+    let _ = rustix::termios::tcflush(
+        rustix::stdio::stdin(),
+        rustix::termios::QueueSelector::IFlush,
+    );
+}
+
+/// Raw mode and the alternate screen again, with `modes` turned on, after
+/// a stop. Nothing where the screen was given back for good.
+///
+/// # Errors
+///
+/// When the terminal is gone.
+pub fn take_again(modes: &str) -> Result<(), String> {
+    if GIVEN_BACK.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    if let Some(Some(saved)) = SAVED.get() {
+        let mut raw = saved.clone();
+        raw.make_raw();
+        let _ = rustix::termios::tcsetattr(
+            rustix::stdio::stdin(),
+            rustix::termios::OptionalActions::Now,
+            &raw,
+        );
+    }
+    write([pane::ENTER, pane::FOCUS, modes].concat().as_bytes())
 }
 
 /// The terminal, held until dropped.
@@ -51,6 +94,12 @@ pub struct Probed {
     pub pixels: bool,
     /// One cell in pixels, from `CSI 16 t`.
     pub cell: Option<(u16, u16)>,
+    /// Whether the pane has the keyboard, where the terminal said so as it
+    /// was asked for focus reports (mode 1004).
+    pub focus: Option<bool>,
+    /// It sent its device attributes, so a later one answers another
+    /// question.
+    pub answered: bool,
 }
 
 impl Screen {
@@ -88,12 +137,13 @@ impl Screen {
         Ok(Self(()))
     }
 
-    /// Asks the terminal about pixel mouse reports and its cell size, and
-    /// reads replies until its device attributes arrive or `wait` passes.
+    /// Turns focus reports on, asks the terminal about pixel mouse reports
+    /// and its cell size, and reads replies until its device attributes
+    /// arrive or `wait` passes.
     #[allow(clippy::unused_self)] // Holding the screen proves raw mode is on.
     pub fn probe(&self, wait: Duration) -> Probed {
         let mut probed = Probed::default();
-        if write(pane::PROBE.as_bytes()).is_err() {
+        if write([pane::FOCUS, pane::PROBE].concat().as_bytes()).is_err() {
             return probed;
         }
         let mut parser = Parser::new();
@@ -107,7 +157,11 @@ impl Screen {
                 match event {
                     Event::PixelMouse(on) => probed.pixels = on,
                     Event::CellSize { width, height } => probed.cell = Some((width, height)),
-                    Event::DeviceAttributes => return probed,
+                    Event::Focus(on) => probed.focus = Some(on),
+                    Event::DeviceAttributes => {
+                        probed.answered = true;
+                        return probed;
+                    }
                     _ => {}
                 }
             }
@@ -153,6 +207,55 @@ pub fn read() -> Result<Option<Vec<u8>>, String> {
     }
 }
 
+/// Input that came already.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Waiting {
+    /// None.
+    Nothing,
+    /// The end of input.
+    End,
+    /// These bytes.
+    Input(Vec<u8>),
+}
+
+/// The terminal as the pane's updates use it.
+pub trait Tty {
+    /// Writes and flushes `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// When the terminal is gone.
+    fn write(&self, bytes: &[u8]) -> Result<(), String>;
+    /// Reads what the terminal sent already, and waits for nothing.
+    ///
+    /// # Errors
+    ///
+    /// When reading fails.
+    fn waiting(&self) -> Result<Waiting, String>;
+    /// Its rows and columns now, where it says.
+    fn size(&self) -> Option<(u16, u16)>;
+}
+
+/// The terminal [`Screen`] holds.
+pub struct Held;
+
+impl Tty for Held {
+    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+        write(bytes)
+    }
+
+    fn waiting(&self) -> Result<Waiting, String> {
+        if !readable(Duration::ZERO) {
+            return Ok(Waiting::Nothing);
+        }
+        Ok(read()?.map_or(Waiting::End, Waiting::Input))
+    }
+
+    fn size(&self) -> Option<(u16, u16)> {
+        Some(size())
+    }
+}
+
 /// Whether input arrives within `wait`.
 fn readable(wait: Duration) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -166,13 +269,17 @@ fn readable(wait: Duration) -> bool {
     )
 }
 
-/// The terminal's rows and columns, 24 by 80 when it does not say.
+/// The size a terminal gives a split before it has laid it out, and
+/// [`size`]'s answer when it does not say.
+pub const FIRST_SIZE: (u16, u16) = (24, 80);
+
+/// The terminal's rows and columns, [`FIRST_SIZE`] when it does not say.
 #[must_use]
 pub fn size() -> (u16, u16) {
     rustix::termios::tcgetwinsize(rustix::stdio::stdout())
         .ok()
         .filter(|w| w.ws_row > 0 && w.ws_col > 0)
-        .map_or((24, 80), |w| (w.ws_row, w.ws_col))
+        .map_or(FIRST_SIZE, |w| (w.ws_row, w.ws_col))
 }
 
 /// One cell's size from the window size, when the terminal reports pixels.
@@ -183,6 +290,7 @@ pub fn window_cell() -> Option<(u16, u16)> {
 
 /// What woke the loop.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Independent wake-ups, any of them together.
 pub struct Ready {
     /// A signal asked the pane to end.
     pub quit: bool,
@@ -190,13 +298,23 @@ pub struct Ready {
     pub resize: bool,
     /// The terminal sent input.
     pub input: bool,
+    /// The MCP server that opened the pane asked something, or went.
+    pub agent: bool,
+    /// The card being loaded is here, or is not to be had.
+    pub loaded: bool,
+    /// SIGTSTP: give the screen back and stop.
+    pub stop: bool,
+    /// SIGCONT: the pane runs again and takes the screen.
+    pub cont: bool,
 }
 
-/// The self-pipes SIGINT, SIGTERM, SIGHUP and SIGQUIT (`quit`) and
-/// SIGWINCH (`resize`) write to.
+/// The self-pipes SIGINT, SIGTERM, SIGHUP and SIGQUIT (`quit`), SIGWINCH
+/// (`resize`), SIGTSTP (`stop`) and SIGCONT (`cont`) write to.
 pub struct Signals {
     quit: std::io::PipeReader,
     resize: std::io::PipeReader,
+    stop: std::io::PipeReader,
+    cont: std::io::PipeReader,
 }
 
 impl Signals {
@@ -206,7 +324,7 @@ impl Signals {
     ///
     /// When a pipe or a handler cannot be made.
     pub fn register() -> Result<Self, String> {
-        use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGWINCH};
+        use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGWINCH};
         let failed = |e: std::io::Error| format!("cannot route signals: {e}");
         let (quit, quit_tx) = std::io::pipe().map_err(failed)?;
         for signal in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
@@ -215,19 +333,51 @@ impl Signals {
         }
         let (resize, resize_tx) = std::io::pipe().map_err(failed)?;
         signal_hook::low_level::pipe::register(SIGWINCH, resize_tx).map_err(failed)?;
-        Ok(Self { quit, resize })
+        let (stop, stop_tx) = std::io::pipe().map_err(failed)?;
+        signal_hook::low_level::pipe::register(SIGTSTP, stop_tx).map_err(failed)?;
+        let (cont, cont_tx) = std::io::pipe().map_err(failed)?;
+        signal_hook::low_level::pipe::register(SIGCONT, cont_tx).map_err(failed)?;
+        Ok(Self {
+            quit,
+            resize,
+            stop,
+            cont,
+        })
     }
 
-    /// Blocks until a signal or input arrives, with no timer: an idle pane
-    /// wakes for nothing.
-    pub fn wait(&self) -> Ready {
+    /// Gives the screen back and stops the pane, as SIGTSTP would have
+    /// without its handler, and returns once it runs again. The SIGCONT
+    /// that runs it wakes the loop as any does, and that takes the screen
+    /// again: its handler may run on another thread, after this returns.
+    pub fn stop(&self) {
+        drain(&self.stop);
+        leave();
+        let _ =
+            rustix::process::kill_process(rustix::process::getpid(), rustix::process::Signal::STOP);
+    }
+
+    /// Blocks until a signal, input or something on `agent`, the line to
+    /// the MCP server that opened the pane, arrives, or `loading` ends, with
+    /// no timer: an idle pane wakes for nothing.
+    pub fn wait(
+        &self,
+        agent: Option<std::os::fd::BorrowedFd<'_>>,
+        loading: Option<std::os::fd::BorrowedFd<'_>>,
+    ) -> Ready {
         use rustix::event::{PollFd, PollFlags, poll};
         let stdin = rustix::stdio::stdin();
-        let mut fds = [
-            PollFd::from_borrowed_fd(self.quit.as_fd(), PollFlags::IN),
-            PollFd::from_borrowed_fd(self.resize.as_fd(), PollFlags::IN),
-            PollFd::from_borrowed_fd(stdin, PollFlags::IN),
+        let on = |fd| PollFd::from_borrowed_fd(fd, PollFlags::IN);
+        // Each descriptor once: macOS gives an event to only the last entry
+        // of a descriptor listed twice.
+        let mut fds = vec![
+            on(self.quit.as_fd()),
+            on(self.resize.as_fd()),
+            on(self.stop.as_fd()),
+            on(self.cont.as_fd()),
+            on(stdin),
         ];
+        fds.extend(agent.map(on));
+        fds.extend(loading.map(on));
         if poll(&mut fds, None).is_err() {
             return Ready::default();
         }
@@ -235,12 +385,56 @@ impl Signals {
         let ready = Ready {
             quit: hit(&fds[0]),
             resize: hit(&fds[1]),
-            input: hit(&fds[2]),
+            stop: hit(&fds[2]),
+            cont: hit(&fds[3]),
+            input: hit(&fds[4]),
+            agent: agent.is_some() && hit(&fds[5]),
+            loaded: loading.is_some() && fds.last().is_some_and(hit),
         };
         if ready.resize {
-            let mut drain = [0u8; 64];
-            let _ = (&self.resize).read(&mut drain);
+            drain(&self.resize);
+        }
+        if ready.cont {
+            drain(&self.cont);
         }
         ready
     }
+
+    /// Waits up to `within` for a signal alone, and leaves input and the line
+    /// to the server unread.
+    pub fn wait_signal(&self, within: Duration) -> Ready {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let on = |fd| PollFd::from_borrowed_fd(fd, PollFlags::IN);
+        let mut fds = [on(self.quit.as_fd()), on(self.resize.as_fd())];
+        let Ok(within) = Timespec::try_from(within) else {
+            return Ready::default();
+        };
+        if !matches!(poll(&mut fds, Some(&within)), Ok(n) if n > 0) {
+            return Ready::default();
+        }
+        let ready = Ready {
+            quit: !fds[0].revents().is_empty(),
+            resize: !fds[1].revents().is_empty(),
+            ..Ready::default()
+        };
+        if ready.resize {
+            drain(&self.resize);
+        }
+        ready
+    }
+}
+
+/// Reads what a signal wrote to its pipe, which poll said is readable.
+fn drain(pipe: &std::io::PipeReader) {
+    if pending(pipe) {
+        let mut drain = [0u8; 64];
+        let _ = (&*pipe).read(&mut drain);
+    }
+}
+
+/// Whether a signal wrote to `pipe`, waiting for nothing.
+fn pending(pipe: &std::io::PipeReader) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::from_borrowed_fd(pipe.as_fd(), PollFlags::IN)];
+    matches!(poll(&mut fds, Some(&Timespec::default())), Ok(n) if n > 0)
 }

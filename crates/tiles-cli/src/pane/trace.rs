@@ -6,12 +6,16 @@
 //!
 //! - `start terminal=<name> pixels=<yes|no> cell=<w>x<h> scale=<s>`: the
 //!   pane took the screen.
+//! - `size waited_ms=<w> rows=<r> cols=<c>`: how long the first frame waited
+//!   for the terminal's size (ADR-073), and the size it is drawn at.
 //! - `read bytes=<b> reports=<k>`: input read; `reports` counts mouse
 //!   reports. An update a read causes is timed from it.
 //! - `winch size=<rows>x<cols>`: a SIGWINCH came, with the size then read.
 //!   The pane draws the resize at once, even at the same size.
-//! - `begin update=<n> kind=<first|hover|click|resize|scroll>`: an update
-//!   starts. The first starts when the command does, at 0.
+//! - `begin update=<n> kind=<first|hover|click|resize|scroll|focus|show|late>`:
+//!   an update starts. The first starts when the command does, at 0. `focus`
+//!   is the pane taking or losing the keyboard, `show` another card in it,
+//!   and `late` the answer to a press made on the card before.
 //! - `draw update=<n> kind=<kind> card=<i>`: card `i` (or the overlay,
 //!   `card=overlay`) is drawn and compressed, and its picture sent.
 //! - `writing update=<n> kind=<kind>`: the update's first byte goes. From

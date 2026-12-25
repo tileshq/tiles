@@ -1,6 +1,6 @@
 # ADR-070: The pane gets the house polish: every line on the same edges, a page of the theme's colour, a coloured status line, a raised tooltip, and a click that focuses its value instead of filtering
 
-- Status: Accepted; amended by [ADR-078](ADR-078-a-focus-moves-nothing.md): a focus no longer lays the card out by the focused value
+- Status: Accepted; amended by [ADR-078](ADR-078-a-focus-moves-nothing.md): a focus no longer lays the card out by the focused value; [ADR-073](ADR-073-agent-opens-the-pane-and-reads-picks.md) says what a focus does with the call's tone
 - Date: 2026-11-27
 - Decision: The pane lays every line, scorecards too, over the window less two columns each side on the same edges; the theme's new `page` colour, stretched over the window, sits under everything; the heading carries the focused value's chip; the status line is coloured runs through the sanitizer with key caps at the right; the hover washes the mark in translucent white and rings it in one accent pixel following its shape, with a raised tooltip and a click hint placed clear of the card's title and value labels; a click focuses its value in the accent on every card that highlights by its column, keeping every row; until the pane launches, a release build leaves `tiles pane` out through `debug_assertions` (checked by `check-release-binary.py`)
 - Amends: [ADR-065](ADR-065-pane-ships-with-fetched-rows-and-one-interaction-state.md), whose click on a mark filtered the other cards' rows and whose pane shipped in every build
@@ -25,7 +25,7 @@ The theme's page colour, placed with `kitty::fill` stretched over the whole wind
 
 ### Status line
 
-`tiles_term::pane::status_spans` builds the status line from coloured runs, each through `sanitize::run`. On the left it shows `tiles pane`, the call's name, then either what the user picked (that a value is focused and how many cards focus it, drills, hidden series, sorts) or a hint, then any note. The keys `q r s d u` sit at the right as key caps. The keys drop when the line is too narrow for both. The last column stays empty so the line never wraps. The only control sequences are the cursor moves, the erase and each run's own colour, reset after it, which the hostile corpus test checks. It names no label from a card's rows: the focused value shows only in the heading's chip, as pixels, so terminal text (which a harness can read back) never carries a fetched cell.
+`tiles_term::pane::status_spans` builds the status line from coloured runs, each through `sanitize::run`. On the left it shows `tiles pane`, the call's name, then either what the user picked (that a value is focused and how many cards focus it, drills, hidden series, sorts) or a hint of what a click does (its words, and what it says of focus: [ADR-073](ADR-073-agent-opens-the-pane-and-reads-picks.md)), then any note. The keys `q r s d u` sit at the right as key caps. The keys drop when the line is too narrow for both. The last column stays empty so the line never wraps. The only control sequences are the cursor moves, the erase and each run's own colour, reset after it, which the hostile corpus test checks. It names no label from a card's rows: the focused value shows only in the heading's chip, as pixels, so terminal text (which a harness can read back) never carries a fetched cell.
 
 ### Hover
 

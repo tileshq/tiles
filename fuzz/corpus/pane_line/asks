@@ -1,0 +1,4 @@
+{"ask":"state","n":7,"shared":["Omni"]}
+{"ask":"close"}
+{"ask":"omni","url":"https://acme.omniapp.co/api"}
+{"ask":"omni","url":"https://acme.omniapp.co/api","model":"4f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01"}

@@ -412,7 +412,7 @@ jobs:
         with:
           node-version: 22.22.0
       - name: Harness add-on tests
-        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts
+        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts crates/tiles-cli/src/pane/open/ghostty.spec.ts
       # The mod's hooks need Claude Code's own test kit, which ships in its
       # binary. Pinned to the newest version in crates/tiles-cli/src/proved.rs.
       - name: Claude Code mod tests
@@ -503,7 +503,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [block, compose_stream, file_rows, intent, pane_input, terminal_replies, terminal_stream, update_release, warehouse_rows, warehouse_source, wrap_input]
+        target: [block, compose_stream, file_rows, intent, pane_input, pane_line, terminal_replies, terminal_stream, update_release, warehouse_rows, warehouse_source, wrap_input]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

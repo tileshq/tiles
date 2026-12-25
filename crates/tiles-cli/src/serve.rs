@@ -6,14 +6,15 @@
 //! user's own configuration (ADR-005, ADR-008), and a source only serves a
 //! session while the user has configured it.
 
-use std::cell::OnceCell;
+use std::cell::RefCell;
 use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use serde_json::json;
-use tiles_intent::source::{OmniSource, Table};
+use tiles_intent::source::OmniSource;
 use tiles_mcp::cache::{self, Cache};
 use tiles_mcp::card::{self, EnginePainter, Fetched, Look, Query};
 use tiles_mcp::failure::Failure;
@@ -24,6 +25,9 @@ use tiles_omni::{
     ConfigError, ENV_CLI_TOKEN, ENV_CLI_URL, Keychain, Login, OmniClient, OmniConfig, env_set,
     env_text,
 };
+
+#[cfg(debug_assertions)]
+use crate::pane::agent::Omni as Session;
 
 pub(crate) fn env(key: &str) -> Option<String> {
     env_text(key)
@@ -233,12 +237,6 @@ fn session_login() -> Result<OmniConfig, String> {
         .map_err(|e| session_refusal(&e, absent(set_up)))
 }
 
-/// The login a session's server uses, whose refusal stands for the session.
-fn server_login() -> Result<OmniConfig, String> {
-    let (set_up, login) = this_session()?;
-    standing(set_up, login)
-}
-
 /// What a session set up as `set_up` ([`run_omni`]) says of no login.
 fn absent(set_up: Option<bool>) -> &'static str {
     if set_up == Some(true) {
@@ -252,16 +250,18 @@ fn absent(set_up: Option<bool>) -> &'static str {
 /// for the whole session, if it does. With a login that cannot be read it
 /// offers them only in a session set up with Omni, whose tools ask
 /// ([`run_omni`]).
-fn session_omni() -> (bool, Result<(), String>) {
-    match this_session() {
-        Ok((set_up, login)) => omni_on(set_up, login.map(drop)),
+fn session_omni(
+    started: Result<(Option<bool>, Login<OmniConfig>), String>,
+) -> (bool, Result<OmniConfig, String>) {
+    match started {
+        Ok((set_up, login)) => omni_on(set_up, login),
         Err(why) => (false, Err(why)),
     }
 }
 
-fn omni_on(set_up: Option<bool>, login: Login<()>) -> (bool, Result<(), String>) {
-    let offers = match login {
-        Login::Found(()) => true,
+fn omni_on<T>(set_up: Option<bool>, login: Login<T>) -> (bool, Result<T, String>) {
+    let offers = match &login {
+        Login::Found(_) => true,
         Login::Unreadable(..) => set_up == Some(true),
         Login::Absent => false,
     };
@@ -312,6 +312,61 @@ pub(crate) fn session_refusal(e: &ConfigError, absent: &str) -> String {
 /// CLI's included.
 pub(crate) fn session_source() -> Login<tiles_omni::Source> {
     omni_login(true).map(|config| config.source)
+}
+
+/// Why a pane an agent opened has no Omni login.
+#[cfg(debug_assertions)]
+const NO_PANE_LOGIN: &str = "no Omni login in this split's environment; export it where the terminal starts, or run tiles omni set-key <your Omni URL>";
+
+/// Why a pane an agent opened refuses the Omni login it found.
+#[cfg(debug_assertions)]
+const OTHER_PANE_LOGIN: &str = "the Omni login in this split's environment is for another Omni URL than the agent's session uses; export the session's login where the terminal starts";
+
+/// Why a pane an agent opened refuses an Omni login of another model limit.
+#[cfg(debug_assertions)]
+const OTHER_PANE_MODEL: &str = "the Omni model limit in this split's environment is not the agent's session's; set TILES_OMNI_MODEL_ID where the terminal starts to what the session has, or unset it if the session has none";
+
+/// Why a pane whose line to its session is gone asks Omni for nothing.
+#[cfg(debug_assertions)]
+const NO_PANE_SESSION: &str = "this pane's line to the agent's session is gone, so which Omni URL the session uses is not known; ask the agent to open the pane again, or run tiles pane <card id> on its own";
+
+/// The login a pane an agent opened uses: what its session's server would
+/// find in the split's own environment, and only for the Omni URL and model
+/// limit `session` its line says the session uses. The agent is told why
+/// there is none, so a refusal names no host and no model.
+#[cfg(debug_assertions)]
+pub(crate) fn pane_login(session: Option<&Session>) -> Result<OmniConfig, String> {
+    let login = match run_omni() {
+        Some(false) => return Err(WITHOUT_OMNI.to_string()),
+        run => omni_login(run == Some(true)).into_result(),
+    }
+    .map_err(|e| session_refusal(&e, NO_PANE_LOGIN))?;
+    for_session(login, session)
+}
+
+/// `login`, when it is for the Omni URL and model limit of `session`.
+#[cfg(debug_assertions)]
+fn for_session(login: OmniConfig, session: Option<&Session>) -> Result<OmniConfig, String> {
+    let Some(session) = session else {
+        return Err(NO_PANE_SESSION.to_string());
+    };
+    let own = session_of(&login);
+    if own.url != session.url {
+        return Err(OTHER_PANE_LOGIN.to_string());
+    }
+    if own.model != session.model {
+        return Err(OTHER_PANE_MODEL.to_string());
+    }
+    Ok(login)
+}
+
+/// What a pane's login must match of `login`.
+#[cfg(debug_assertions)]
+fn session_of(login: &OmniConfig) -> Session {
+    Session {
+        url: login.base.to_string(),
+        model: login.model.as_ref().map(ToString::to_string),
+    }
 }
 
 /// The login a server that gets the variables `names` from somewhere else,
@@ -380,6 +435,10 @@ pub(crate) fn shared(offered: &[(&dyn Source, Offer)]) -> Vec<String> {
     out
 }
 
+/// Why a warehouse query has no rows.
+const NO_WAREHOUSE: &str =
+    "no warehouse is configured for Tiles; tiles doctor says how to set one up";
+
 /// A warehouse query's rows from the first configured source that runs
 /// them.
 pub(crate) fn fetch_warehouse(
@@ -390,44 +449,66 @@ pub(crate) fn fetch_warehouse(
     offered
         .iter()
         .find_map(|(s, _)| s.fetch(query, started))
-        .unwrap_or_else(|| {
-            Err("no warehouse is configured for Tiles; tiles doctor says how to set one up".into())
-        })
+        .unwrap_or_else(|| Err(NO_WAREHOUSE.into()))
+}
+
+/// An Omni client, once a login was found for one.
+pub(crate) type SharedOmni = Arc<OnceLock<OmniClient>>;
+
+/// The client `omni` holds, made from `login` where it holds none yet; a
+/// refusal is not kept, since a locked Keychain may be unlocked.
+pub(crate) fn omni_of(
+    omni: &OnceLock<OmniClient>,
+    login: impl Fn() -> Result<OmniConfig, String>,
+) -> Result<&OmniClient, String> {
+    match omni.get() {
+        Some(client) => Ok(client),
+        None => login().map(|login| omni.get_or_init(|| OmniClient::new(login))),
+    }
+}
+
+/// The rows `source` names, from `omni`.
+pub(crate) fn omni_rows(omni: &OmniClient, source: &OmniSource) -> Result<Fetched, String> {
+    omni.query(source)
+        .map(Fetched::omni)
+        .map_err(|e| e.to_string())
 }
 
 /// The Omni client, made on first use from `login`.
-struct Omni {
-    login: fn() -> Result<OmniConfig, String>,
-    client: OnceCell<Result<OmniClient, String>>,
+struct Omni<'a> {
+    login: Box<dyn Fn() -> Result<OmniConfig, String> + 'a>,
+    client: SharedOmni,
 }
 
-impl Omni {
-    fn new(login: fn() -> Result<OmniConfig, String>) -> Self {
+impl<'a> Omni<'a> {
+    fn new(login: impl Fn() -> Result<OmniConfig, String> + 'a) -> Self {
         Self {
-            login,
-            client: OnceCell::new(),
+            login: Box::new(login),
+            client: SharedOmni::default(),
         }
     }
 
-    /// A session's, whose start found `started`: a refusal then stands,
-    /// whatever `login` would find later.
-    fn started(login: fn() -> Result<OmniConfig, String>, started: Result<(), String>) -> Self {
-        let omni = Self::new(login);
-        if let Err(why) = started {
-            let _ = omni.client.set(Err(why));
-        }
-        omni
+    /// A session's, whose start found `started`: the login its panes are
+    /// told of is the one it asks with, and a refusal stands, whatever is
+    /// stored later.
+    fn started(started: Result<OmniConfig, String>) -> Self {
+        let found = std::cell::Cell::new(None);
+        let why = match started {
+            Ok(login) => {
+                found.set(Some(login));
+                String::new()
+            }
+            Err(why) => why,
+        };
+        Self::new(move || found.take().ok_or_else(|| why.clone()))
     }
 
     fn client(&self) -> Result<&OmniClient, String> {
-        self.client
-            .get_or_init(|| (self.login)().map(OmniClient::new))
-            .as_ref()
-            .map_err(Clone::clone)
+        omni_of(&self.client, &self.login)
     }
 
-    fn fetch(&self, source: &OmniSource) -> Result<Table, String> {
-        self.client()?.query(source).map_err(|e| e.to_string())
+    fn fetch(&self, source: &OmniSource) -> Result<Fetched, String> {
+        omni_rows(self.client()?, source)
     }
 }
 
@@ -436,7 +517,7 @@ impl Omni {
 /// query from the first configured source that runs one. `tiles pane`
 /// fetches through it too, so its rows stay in its own memory (ADR-027).
 pub(crate) struct Fetcher<'a> {
-    omni: Omni,
+    omni: Omni<'a>,
     offered: Vec<(&'a dyn Source, Offer)>,
 }
 
@@ -445,7 +526,7 @@ impl<'a> Fetcher<'a> {
     /// of `sources`.
     pub(crate) fn new(
         sources: &[&'a dyn Source],
-        login: fn() -> Result<OmniConfig, String>,
+        login: impl Fn() -> Result<OmniConfig, String> + 'a,
     ) -> Self {
         Self {
             omni: Omni::new(login),
@@ -453,18 +534,41 @@ impl<'a> Fetcher<'a> {
         }
     }
 
+    /// Finds the Omni login rows will be asked for with, or says why there is
+    /// none.
+    #[cfg(debug_assertions)]
+    pub(crate) fn omni_login(&self) -> Result<(), String> {
+        self.omni.client().map(drop)
+    }
+
+    /// Its Omni client, for another thread to ask with or to make.
+    #[cfg(debug_assertions)]
+    pub(crate) fn shared_omni(&self) -> SharedOmni {
+        Arc::clone(&self.omni.client)
+    }
+
+    /// Whether a source here runs warehouse queries, or says there is none.
+    #[cfg(debug_assertions)]
+    pub(crate) fn warehouse(&self) -> Result<(), String> {
+        if self.offered.is_empty() {
+            Err(NO_WAREHOUSE.into())
+        } else {
+            Ok(())
+        }
+    }
+
     /// The rows `query` names; `started` is when the call began, so a
     /// call's cards share one time budget.
     pub(crate) fn fetch(&self, query: Query<'_>, started: Instant) -> Result<Fetched, String> {
         match query {
-            Query::Omni(source) => self.omni.fetch(source).map(Fetched::omni),
+            Query::Omni(source) => self.omni.fetch(source),
             Query::Warehouse(source) => fetch_warehouse(&self.offered, source, started),
             Query::File(source) => crate::file_rows::fetch(source),
         }
     }
 }
 
-impl Browse for Omni {
+impl Browse for Omni<'_> {
     fn topics(&self) -> Result<String, String> {
         let mut out = Vec::new();
         crate::omni::topics(self.client()?, &mut out).map_err(|e| e.to_string())?;
@@ -496,26 +600,44 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let (offers_omni, login) = session_omni();
-    let omni = Omni::started(server_login, login);
+    let started = this_session();
+    #[cfg(debug_assertions)]
+    let session = match &started {
+        Ok((_, Login::Found(login))) => Some(session_of(login)),
+        _ => None,
+    };
+    let (offers_omni, login) = session_omni(started);
+    let omni = Omni::started(login);
     // A source configured after the session started stays off until the
     // next one, since the harness's tool approvals were set without it.
     let offered = offered(sources);
     let fetch = |query: Query<'_>, started: Instant| match query {
-        Query::Omni(source) => omni.fetch(source).map(Fetched::omni),
+        Query::Omni(source) => omni.fetch(source),
         Query::Warehouse(source) => fetch_warehouse(&offered, source, started),
         Query::File(source) => crate::file_rows::fetch(source),
     };
+    #[cfg(debug_assertions)]
+    let pane = crate::pane::agent::Agent::new(
+        &env,
+        &crate::pane::agent::run,
+        crate::this_tiles(),
+        session,
+    );
     let server = Server {
         painter: &painter,
         fetch: &fetch,
         browse: offers_omni.then_some(&omni as &dyn Browse),
         sources: offered.clone(),
+        #[cfg(debug_assertions)]
+        panes: Some(&pane),
+        #[cfg(not(debug_assertions))]
+        panes: None,
         cache: session_cache(),
         look: &look,
         draw: draw(),
         companion: companion(),
         shared: shared(&offered),
+        drawn: RefCell::default(),
         env: &env,
     };
     let stdin = io::stdin();
@@ -660,6 +782,84 @@ pub fn open(id: &str, sources: &[&dyn Source]) -> Result<String, String> {
 mod tests {
     use tiles_omni::{ApiKey, ConfigError, Login, OmniConfig, Source};
 
+    // A pane asks for its login at each card: one refused, as by a locked
+    // Keychain, may be given the next time.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_refused_login_is_asked_for_again_and_a_found_one_is_not() {
+        let asked = std::cell::Cell::new(0);
+        let server = tiles_omni::replay::ReplayServer::start("replay-key", Vec::new());
+        let login = || {
+            asked.set(asked.get() + 1);
+            if asked.get() == 1 {
+                return Err("the Keychain is locked".to_string());
+            }
+            Ok(server.config())
+        };
+        let fetcher = super::Fetcher::new(&[], login);
+        assert_eq!(fetcher.omni_login(), Err("the Keychain is locked".into()));
+        assert_eq!(fetcher.omni_login(), Ok(()));
+        assert_eq!(fetcher.omni_login(), Ok(()));
+        assert_eq!(asked.get(), 2);
+    }
+
+    // ADR-073: a pane an agent opened asks only its session's Omni.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_login_is_used_only_for_the_sessions_omni_url_and_model_limit() {
+        const MODELS: [&str; 2] = [
+            "4f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01",
+            "5f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01",
+        ];
+        const URL: &str = "https://acme.omniapp.co/api";
+        // A Keychain with nothing in it, whatever this machine's holds.
+        struct Empty;
+        impl tiles_omni::SecretStore for Empty {
+            fn get(&self, _: &str) -> Result<Option<String>, ConfigError> {
+                Ok(None)
+            }
+            fn any_key(&self) -> Result<bool, ConfigError> {
+                Ok(false)
+            }
+        }
+        let login = |model: Option<&str>| {
+            let env = |key: &str| match key {
+                "TILES_OMNI_URL" => Some("https://acme.omniapp.co".to_string()),
+                "TILES_OMNI_API_KEY" => Some("omni_planted_key".to_string()),
+                "TILES_OMNI_MODEL_ID" => model.map(str::to_uppercase),
+                _ => None,
+            };
+            tiles_omni::OmniConfig::resolve(env, &Empty).unwrap()
+        };
+        let session = |url: &str, model: Option<&str>| super::Session {
+            url: url.into(),
+            model: model.map(String::from),
+        };
+        let limits = [None, Some(MODELS[0]), Some(MODELS[1])];
+        let mut why = Vec::new();
+        for own in limits {
+            for theirs in limits {
+                let used = super::for_session(login(own), Some(&session(URL, theirs)));
+                if own == theirs {
+                    assert_eq!(used.unwrap().base.to_string(), URL);
+                } else {
+                    let refused = used.unwrap_err();
+                    assert!(refused.contains("model limit"), "{refused}");
+                    why.push(refused);
+                }
+            }
+            why.push(super::for_session(login(own), None).unwrap_err());
+            for other in ["", "https://other.omniapp.co/api"] {
+                let other = session(other, own);
+                why.push(super::for_session(login(own), Some(&other)).unwrap_err());
+            }
+        }
+        for why in why {
+            assert!(!why.contains("acme") && !why.contains("omniapp"), "{why}");
+            assert!(!why.contains("8c2a1e"), "{why}");
+        }
+    }
+
     /// ADR-013: a login error a session's server answers with reaches the
     /// model provider, so no Keychain account's host is in it.
     #[test]
@@ -725,7 +925,7 @@ mod tests {
                     "TILES_OMNI_MODEL_ID is not a model UUID; start the session again once this is fixed",
                 ),
             ] {
-                let login = Login::Unreadable(Source::Keychain, e.clone());
+                let login: Login<()> = Login::Unreadable(Source::Keychain, e.clone());
                 assert_eq!(
                     super::omni_on(set_up, login),
                     (set_up == Some(true), Err(want.to_string()))
@@ -737,26 +937,27 @@ mod tests {
                 );
             }
             assert_eq!(super::omni_on(set_up, Login::Found(())), (true, Ok(())));
-            let (offers, refused) = super::omni_on(set_up, Login::Absent);
+            let (offers, refused) = super::omni_on(set_up, Login::<()>::Absent);
             assert!(!offers && refused.is_err());
         }
     }
 
     /// A refusal the session started with stands, whatever login is there
-    /// later; a session that started with a login reads it on first use.
+    /// later; a session that started with a login asks the Omni of that one,
+    /// which its panes are told of (ADR-073), on every call.
     #[test]
-    fn a_session_keeps_the_refusal_it_started_with() {
-        fn never() -> Result<OmniConfig, String> {
-            panic!("a refused session read the login again")
-        }
-        fn later() -> Result<OmniConfig, String> {
-            Err("read on first use".into())
-        }
-        let refused = super::Omni::started(never, Err("no login".into()));
+    fn a_session_keeps_the_refusal_or_the_login_it_started_with() {
+        use tiles_mcp::server::Browse as _;
+        let refused = super::Omni::started(Err("no login".into()));
         for _ in 0..2 {
             assert_eq!(refused.client().err().as_deref(), Some("no login"));
         }
-        let started = super::Omni::started(later, Ok(()));
-        assert_eq!(started.client().err().as_deref(), Some("read on first use"));
+        let server =
+            tiles_omni::replay::ReplayServer::start("replay-key", tiles_omni::replay::recorded());
+        let started = super::Omni::started(Ok(server.config()));
+        for _ in 0..2 {
+            let topics = started.topics().unwrap();
+            assert!(topics.starts_with("2 topics in Omni"), "{topics}");
+        }
     }
 }
