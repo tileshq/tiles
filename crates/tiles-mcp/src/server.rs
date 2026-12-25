@@ -623,7 +623,12 @@ impl Server<'_> {
                 let _ = writeln!(log, "tiles: drew card {} ({})", card.id, card.forms());
                 self.drawn.borrow_mut().insert(card.id.clone());
                 if for_pane {
-                    card.notes.insert(0, card::no_pane_note(&card));
+                    let note = if cfg!(debug_assertions) && self.panes.is_some() {
+                        card::pane_only_under_run_note(&card)
+                    } else {
+                        card::no_pane_note(&card)
+                    };
+                    card.notes.insert(0, note);
                 }
                 tool_text(
                     card::text_result(

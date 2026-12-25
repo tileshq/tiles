@@ -732,9 +732,8 @@ pub fn pane_key(args: &mut serde_json::Value) -> Result<bool, IntentError> {
 pub const PANE_KEY: &str = "pane";
 
 /// The note of a card whose call asked for the pane ([`pane_key`]) where
-/// there is none to open, a build without the pane, a session `tiles run`
-/// did not start or `tiles card`: it was drawn inline as if the key had not
-/// been sent (ADR-203).
+/// there is none to open, a build without the pane or `tiles card`: it was
+/// drawn inline as if the key had not been sent (ADR-203).
 #[must_use]
 pub fn no_pane_note(card: &Card) -> String {
     format!(
@@ -744,6 +743,23 @@ pub fn no_pane_note(card: &Card) -> String {
         } else {
             "cards are"
         }
+    )
+}
+
+/// The note of a card whose call asked for the pane ([`pane_key`]) in a
+/// session `tiles run` did not start, whose server has the pane but opens
+/// it only through `pane_open`, which asks: it was drawn inline as if the
+/// key had not been sent, and `pane_open` takes its id (ADR-203).
+#[must_use]
+pub fn pane_only_under_run_note(card: &Card) -> String {
+    let (drawn, them) = if card.faces.len() == 1 {
+        ("chart is", "it")
+    } else {
+        ("cards are", "them")
+    };
+    format!(
+        "The pane key opens the pane only in a session tiles run started, so the {drawn} drawn \
+         here; pane_open with this card's id opens {them} in the pane."
     )
 }
 

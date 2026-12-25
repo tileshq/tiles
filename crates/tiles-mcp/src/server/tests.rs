@@ -2809,12 +2809,17 @@ fn a_server_without_a_pane_draws_a_pane_call_inline_and_says_so() {
 // ADR-203: opening the pane is pre-approved only in a session `tiles run`
 // started; an installed server's `pane_open` still asks. So there the chart
 // call's key is neither listed nor honoured: a call that sends it opens no
-// pane and is drawn inline with the note, as where there is no pane at all.
-// Under `tiles run` the key is listed and the call opens the pane.
+// pane and is drawn inline with a note that says so and that `pane_open`
+// with its id opens it, which it then does. That server has a pane, so the
+// note is not the one of a server without any. Under `tiles run` the key is
+// listed and the call opens the pane.
 #[cfg(debug_assertions)]
 #[test]
 fn only_a_session_tiles_run_started_lists_and_honours_the_pane_key() {
-    const NOTE: &str = "Tiles has no pane to open here, so the chart is drawn here. ";
+    const NOTE: &str = "The pane key opens the pane only in a session tiles run started, so the \
+                        chart is drawn here; pane_open with this card's id opens it in the \
+                        pane. ";
+    const NO_PANE: &str = "Tiles has no pane to open here";
     let key = |s: &Server<'_>| s.tools()["tools"][0]["inputSchema"]["properties"]["pane"].clone();
     let names = |s: &Server<'_>| -> Vec<String> {
         s.tools()["tools"]
@@ -2845,10 +2850,27 @@ fn only_a_session_tiles_run_started_lists_and_honours_the_pane_key() {
             assert_eq!(r["result"]["isError"], false, "{text}");
             let fell_back = with_id(&text, "000000");
             assert_eq!(fell_back.matches(NOTE).count(), 1, "{fell_back}");
+            assert!(!fell_back.contains(NO_PANE), "{fell_back}");
             assert_eq!(fell_back.replace(NOTE, ""), inline);
             assert!(installed.asked.borrow().is_empty());
-            let saved = card::saved_call(cache, &id_of(&text)).unwrap();
+            let id = id_of(&text);
+            let saved = card::saved_call(cache, &id).unwrap();
             assert_eq!(serde_json::from_str::<Value>(&saved).unwrap(), plain);
+            let opened = pane_call(s, "pane_open", json!({ "card": id }));
+            assert_eq!(opened["result"]["isError"], false, "{opened}");
+            assert_eq!(*installed.asked.borrow(), [format!("open {id}")]);
+            let mut board = dashboard();
+            board["pane"] = json!(true);
+            let text = text_of(&call(s, board));
+            assert!(
+                text.contains(
+                    "The pane key opens the pane only in a session tiles run started, so the \
+                     cards are drawn here; pane_open with this card's id opens them in the \
+                     pane."
+                ),
+                "{text}"
+            );
+            assert_eq!(installed.asked.borrow().len(), 1);
         },
     );
     let run = FakePanes {
@@ -2869,7 +2891,8 @@ fn only_a_session_tiles_run_started_lists_and_honours_the_pane_key() {
             )),
             "{text}"
         );
-        assert!(!text.contains(NOTE), "{text}");
+        assert!(!text.contains("pane key"), "{text}");
+        assert!(!text.contains(NO_PANE), "{text}");
         assert_eq!(*run.asked.borrow(), [format!("open {id}")]);
     });
 }
