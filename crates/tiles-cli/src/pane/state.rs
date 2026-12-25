@@ -225,7 +225,7 @@ impl State {
     ///
     /// The card's form keeps its own order.
     pub fn sort(&mut self, intent: &Intent, card: usize) -> Result<Option<Order>, String> {
-        if !SORTABLE.contains(&intent.form.as_str()) {
+        if !sorts(intent) {
             return Err(format!(
                 "a {} keeps its own order; s sorts columns, stacks and dots",
                 intent.form
@@ -243,6 +243,20 @@ impl State {
         };
         Ok(next)
     }
+}
+
+/// Whether `s` sorts a card drawn from `intent`: its form draws one mark
+/// or group per category in an order the user may change.
+#[must_use]
+pub fn sorts(intent: &Intent) -> bool {
+    SORTABLE.contains(&intent.form.as_str())
+}
+
+/// Whether `d` drills a card drawn from `request`: its rows come from an
+/// Omni date field that has a finer timeframe.
+#[must_use]
+pub fn drills(request: &Request) -> bool {
+    request.omni().is_some() && request.fields.get("x").is_some_and(|x| finer(x).is_some())
 }
 
 /// Card `card`'s entry in `into` set back to the one in `from`.

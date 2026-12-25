@@ -201,7 +201,7 @@ impl Pane {
     /// Waits for the first frame, ended by the status line and the end of
     /// its update, and returns where it ends.
     fn first_frame(&mut self) -> usize {
-        let status = self.wait_from(0, b" quit");
+        let status = self.wait_from(0, b" close");
         self.wait_from(status, b"\x1b[?2026l")
     }
 
@@ -480,7 +480,7 @@ fn a_hover_sends_only_the_overlay_and_a_click_sends_only_the_cards_it_focuses() 
         .unwrap();
     assert!(click.ends_with("cards=5"), "{click}");
     assert!(
-        has(&out, b"1 value focused, 4 cards"),
+        has(&out, b"1 value highlighted, 4 cards"),
         "the status line counts the selection"
     );
     assert!(
@@ -643,7 +643,7 @@ fn a_second_click_without_moving_clears_the_focus_on_a_dumbbell_and_a_100_bar() 
                 i32::midpoint(hit.top, hit.bottom),
             );
             let click = [report(0, x, y, 'M'), report(0, x, y, 'm')].concat();
-            let focused = "1 value focused";
+            let focused = "1 value highlighted";
             pane.send(&report(35, x, y, 'M'));
             at = pane.wait_from(at, b"\x1b[?2026l");
             for (n, shown) in [(1, true), (2, false)] {
@@ -1097,11 +1097,12 @@ fn a_pane_that_waits_for_its_size_still_ends_on_a_signal() {
 /// out.
 fn status_line(out: &[u8]) -> String {
     let text = String::from_utf8_lossy(out);
-    let Some(at) = text.rfind("tiles pane") else {
+    // The line opens by erasing its row, which nothing else does.
+    let Some(at) = text.rfind("\x1b[2K") else {
         return String::new();
     };
     let mut plain = String::new();
-    let mut rest = text[at..].chars();
+    let mut rest = text[at + 4..].chars();
     while let Some(c) = rest.next() {
         if c != '\x1b' {
             plain.push(c);
@@ -1123,12 +1124,21 @@ fn a_click_that_picked_nothing_says_why_on_the_status_line() {
     let first = pane.first_frame();
     assert!(has(&pane.seen[..first], b"\x1b[?1004h"), "focus reports");
     let line = status_line(&pane.seen);
-    assert!(line.contains("click a mark to focus it"), "{line}");
+    assert!(
+        line.contains("click a value to highlight it on every chart"),
+        "{line}"
+    );
+    // ADR-205: plain words, and no name of a file or a card.
+    assert!(
+        !line.contains("tiles pane") && !line.contains("dashboard.json"),
+        "{line}"
+    );
+    assert!(line.ends_with(" q  close  "), "{line:?}");
     pane.send(&[report(0, 1, 1, 'M'), report(0, 1, 1, 'm')].concat());
     let missed = pane.wait_from(first, b"\x1b[?2026l");
     let line = status_line(&pane.seen[first..missed]);
-    assert!(line.contains("no mark there"), "{line}");
-    assert!(!line.contains("focused"), "{line}");
+    assert!(line.contains("no value there"), "{line}");
+    assert!(!line.contains("highlighted"), "{line}");
     // Away, and back: where no terminal keeps a press, that is not news,
     // and the line stays as it was (review round 3, item 11).
     pane.send(b"\x1b[O");
@@ -1138,14 +1148,14 @@ fn a_click_that_picked_nothing_says_why_on_the_status_line() {
     let picked = pane.wait_from(back, b"\x1b[?2026l");
     let line = status_line(&pane.seen[back..picked]);
     // The pick, never its value: that is only drawn, in the heading's chip.
-    assert!(line.contains("1 value focused"), "{line}");
+    assert!(line.contains("1 value highlighted"), "{line}");
     assert!(!line.contains("Germany"), "{line}");
     assert!(!line.contains("keyboard now"), "{line}");
     // Empty space takes the focus off and says both.
     pane.send(&[report(0, 1, 1, 'M'), report(0, 1, 1, 'm')].concat());
     let cleared = pane.wait_from(picked, b"\x1b[?2026l");
     let line = status_line(&pane.seen[picked..cleared]);
-    assert!(line.contains("no mark there, focus cleared"), "{line}");
+    assert!(line.contains("no value there, highlight cleared"), "{line}");
     // A press that reached the pane as it took the keyboard, whichever came
     // first, is a pick and nothing else.
     for batch in [
@@ -1181,14 +1191,14 @@ fn in_rex_an_unfocused_pane_says_its_first_click_only_reaches_the_pane() {
     let first = pane.first_frame();
     let line = status_line(&pane.seen);
     assert!(
-        line.contains("click a mark to focus it, again if nothing happens"),
+        line.contains("click a value to highlight it, again if nothing happens"),
         "{line}"
     );
     pane.send(b"\x1b[O");
     let away = pane.wait_from(first, b"\x1b[?2026l");
     let line = status_line(&pane.seen[first..away]);
     assert!(
-        line.contains("click the pane, then click a mark to focus it"),
+        line.contains("click the pane, then click a value to highlight it"),
         "{line}"
     );
     pane.send(&report(35, x, y, 'M'));
@@ -1206,14 +1216,14 @@ fn in_rex_an_unfocused_pane_says_its_first_click_only_reaches_the_pane() {
     pane.send(&report(0, x, y, 'M'));
     let picked = pane.wait_from(here, b"\x1b[?2026l");
     let line = status_line(&pane.seen[here..picked]);
-    assert!(line.contains("1 value focused"), "{line}");
+    assert!(line.contains("1 value highlighted"), "{line}");
     assert!(!line.contains("Germany"), "{line}");
     // Away again with a pick: the line keeps the pick and says the same.
     pane.send(b"\x1b[O");
     let away = pane.wait_from(picked, b"\x1b[?2026l");
     let line = status_line(&pane.seen[picked..away]);
     assert!(
-        line.contains("1 value focused") && line.contains("click the pane"),
+        line.contains("1 value highlighted") && line.contains("click the pane"),
         "{line}"
     );
     pane.send(b"q");
@@ -1480,7 +1490,9 @@ fn a_card_id_opens_the_call_its_card_was_drawn_from() {
     let (status, out, trace) = pane.finish();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(status.success(), "{status:?}");
-    assert!(has(&out, format!("card {id}").as_bytes()));
+    // The card is on screen and its id is not (ADR-205).
+    assert!(has(&out, b"click a value to highlight it"));
+    assert!(!has(&out, id.as_bytes()), "the pane names no card");
     assert!(trace.contains("kind=first bytes="), "{trace}");
     assert!(trace.contains("cards=1"), "{trace}");
 }
@@ -1514,7 +1526,7 @@ fn the_status_line_says_when_the_pane_read_a_closing_total() {
     // keys no room drops them (ADR-070), so wait for the line itself.
     let first_frame = |name: &str, input: &Path, env: &[(&str, &str)]| {
         let mut pane = Pane::start(name, input, env);
-        let status = pane.wait_from(0, b"tiles pane\x1b[0m");
+        let status = pane.wait_from(0, b"\x1b[2K");
         pane.wait_from(status, b"\x1b[?2026l");
         pane.send(b"q");
         let (status, out, _) = pane.finish();
@@ -1557,7 +1569,7 @@ fn the_status_line_says_when_the_pane_read_a_closing_total() {
         &[("TILES_CACHE_DIR", cache.as_str())],
     );
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(has(&out, format!("card {id}").as_bytes()));
+    assert!(!has(&out, id.as_bytes()), "the pane names no card");
     assert!(has(&out, READ), "a saved card says it too");
 }
 
@@ -2156,7 +2168,7 @@ fn opening_another_card_shows_it_in_the_same_pane() {
         "the new card is there before the old goes"
     );
     let line = status_line(&update);
-    assert!(line.contains(&format!("card {id}")), "{line}");
+    assert!(!line.contains(&id) && !line.contains(&old), "{line}");
     assert!(!line.contains("Germany"), "{line}");
     let said = session.call("pane_state", &serde_json::json!({}));
     assert!(
@@ -2580,7 +2592,7 @@ fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
     .unwrap();
     writeln!(line.master, r#"{{"ask":"show","n":1,"card":"d4e5f6"}}"#).unwrap();
     assert_eq!(line.hear(), serde_json::json!({ "say": "taken", "n": 1 }));
-    pane.wait_for("opening card d4e5f6…".as_bytes());
+    pane.wait_for("opening another card…".as_bytes());
     (pane, line, omni, dir)
 }
 
@@ -2650,7 +2662,7 @@ fn while_another_card_loads_the_one_on_screen_answers() {
     pane.wait_trace("kind=resize bytes", 1);
     let mut from = pane.seen.len();
     pane.send(&report(0, 4, 4, 'M'));
-    from = pane.wait_from(from, "opening card d4e5f6…".as_bytes());
+    from = pane.wait_from(from, "opening another card…".as_bytes());
     // A second one is not asked for beside it.
     writeln!(
         line.master,
@@ -2780,7 +2792,7 @@ fn a_stopped_pane_gives_the_screen_back_and_takes_it_again() {
         b"\x1b[?1004h",
         b"\x1b[?1003h",
         b"\x1b[?1016h",
-        b" quit",
+        b" close",
         b"\x1b[?2026l",
     ] {
         pane.wait_from(left, on);
@@ -3238,7 +3250,7 @@ fn a_click_after_scrolling_hits_the_mark_under_the_pointer() {
     scrolled(&mut pane, &mut from, END, 1);
     pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
     pane.wait_trace("kind=click bytes", 1);
-    let clicked = pane.wait_from(from, b"1 value focused");
+    let clicked = pane.wait_from(from, b"1 value highlighted");
     pane.wait_from(clicked, b"\x1b[?2026l");
     pane.send(b"q");
     let (status, _, trace) = pane.finish();
@@ -3279,7 +3291,7 @@ fn a_card_out_of_view_when_a_picture_is_freed_is_sent_again_when_scrolled_back()
     scrolled(&mut pane, &mut from, END, 1);
     pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
     pane.wait_trace("kind=click bytes", 1);
-    let clicked = pane.wait_from(from, b"1 value focused");
+    let clicked = pane.wait_from(from, b"1 value highlighted");
     let click_end = pane.wait_from(clicked, b"\x1b[?2026l");
     assert!(
         has(&pane.seen[from..click_end], b"\x1b_Ga=d,d=I,"),
@@ -3357,7 +3369,7 @@ fn a_click_sends_no_picture_for_a_card_out_of_view() {
     scrolled(&mut pane, &mut from, END, 1);
     pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
     pane.wait_trace("kind=click bytes", 1);
-    let clicked = pane.wait_from(from, b"1 value focused");
+    let clicked = pane.wait_from(from, b"1 value highlighted");
     let click_end = pane.wait_from(clicked, b"\x1b[?2026l");
     let click = pane.seen[from..click_end].to_vec();
     pane.send(b"q");
@@ -4239,7 +4251,10 @@ fn no_fetched_label_reaches_terminal_text() {
     let (status, out, trace) = pane.finish();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(status.success(), "{status:?}");
-    assert!(has(&out, b"1 value focused"), "the click focused the bar");
+    assert!(
+        has(&out, b"1 value highlighted"),
+        "the click focused the bar"
+    );
     assert!(has(&out, b"that series is the last on its card"));
     let text = outside_pictures(&out);
     for label in FETCHED {
