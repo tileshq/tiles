@@ -360,7 +360,8 @@ fn unversioned(mut schema: Value) -> Value {
 /// is required of the call or of a card under `row` or `rows`, since the
 /// server lifts one nested under a lone `intent` key (ADR-045); an empty
 /// `row` or `rows` is none; and a `dashboard` may leave out its title, the
-/// server drawing no heading, though a note still needs one.
+/// server drawing no heading, though a note still needs one, or be the
+/// title as text (ADR-207).
 fn taken_board(mut schema: Value) -> Value {
     let free = |card: &mut Value| {
         if let Some(o) = card.as_object_mut() {
@@ -378,6 +379,8 @@ fn taken_board(mut schema: Value) -> Value {
     free(&mut props["rows"]["items"]["items"]);
     if let Some(o) = props["dashboard"].as_object_mut() {
         o.remove("required");
+        // Text under dashboard is read as its title (ADR-207).
+        o.insert("type".into(), json!(["object", "string"]));
     }
     props["dashboard"]["description"] = format!(
         "{}. A note needs a title",
@@ -669,7 +672,11 @@ impl Server<'_> {
             (TOOL_NAME, _) if args.is_object() => Ok(self.chart(&args, log)),
             (TOOL_NAME, _) => Err((
                 -32602,
-                "arguments must be an object holding the chart's keys".into(),
+                format!(
+                    "arguments are {}, but the chart tool takes an object holding the chart's \
+                     keys: form, title, claim, fields and data",
+                    tiles_intent::what(&args)
+                ),
             )),
             (THEME_TOOL, _) if args.is_object() => self.theme(&args, log),
             (THEME_TOOL, _) => Err((-32602, "arguments must be an object".into())),

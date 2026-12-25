@@ -716,10 +716,14 @@ fn licence_takes_either_spelling() {
 fn a_refusal_about_the_whole_chart_names_the_file() {
     assert_eq!(
         named(
-            "arguments: not a valid chart: missing field `form`",
+            "arguments: not a valid chart: expected value at line 1 column 1",
             "x.json"
         ),
-        "x.json is not a valid chart: missing field `form`"
+        "x.json is not a valid chart: expected value at line 1 column 1"
+    );
+    assert_eq!(
+        named("arguments: has no form, fields or data", "x.json"),
+        "x.json: has no form, fields or data"
     );
     assert_eq!(
         named("arguments: larger than the 2 byte limit", "-"),

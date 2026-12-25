@@ -1848,10 +1848,15 @@ fn a_row_refusal_names_the_card() {
         big_number("ARR reached $4.82M", 1.0),
         big_number("Users reached 482K", 0.1),
     ] });
-    assert!(refuse(bare).starts_with("arguments: not a valid chart"));
+    assert_eq!(
+        refuse(bare),
+        "arguments: holds only row, and no card of its own; send the first card's form, title, \
+         claim, fields and data as keys of the call itself, beside row, rows and dashboard, and \
+         only the other cards under row or rows"
+    );
     let mut v = big_number("ARR reached $4.82M", 1.0);
     v["row"] = "not a list".into();
-    assert!(refuse(v).starts_with("row: row must be an array"));
+    assert!(refuse(v).starts_with("row: is text, but row is a list of cards; "));
     let mut nested = big_number("ARR reached $4.82M", 1.0);
     nested["row"] = serde_json::json!([big_number("ARR reached $4.82M", 1.0)]);
     let mut v = big_number("ARR reached $4.82M", 1.0);

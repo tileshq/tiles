@@ -38,6 +38,7 @@ pub use redraw::{
     Rethemed, Shown, needs_its_session, needs_its_session_note, redraw, reopen, retheme,
     saved_call, shown,
 };
+pub use request::BARE_TITLE;
 pub use result::text_result;
 
 use draw::draw;

@@ -682,6 +682,10 @@ mod tests {
                 with("highlight", Value::Array(highlights)),
             ),
             ("an empty row, rows and dashboard", empty),
+            (
+                "a dashboard title as text",
+                with("dashboard", json!("Signups this month")),
+            ),
             ("a call nested under intent", json!({ "intent": card() })),
             ("a card in a row nested under intent", nested_row),
         ]
@@ -704,6 +708,31 @@ mod tests {
             }
             assert_eq!(refusals(&schema, &call), Vec::<String>::new(), "{what}");
         }
+    }
+
+    /// Text under `data.file` is the path the server reads (ADR-207), so
+    /// Pi's schema lets it through; the MCP clients' schema asks for the
+    /// object.
+    #[test]
+    fn pi_takes_a_file_path_sent_as_text() {
+        let painter = tiles_mcp::card::EnginePainter::new().unwrap();
+        let spec = Spec {
+            forms: painter.forms(),
+            ..spec()
+        };
+        let call = json!({ "form": "column", "title": "Signups dipped in W3",
+            "claim": { "kind": "change", "tone": "bad" },
+            "fields": { "x": "week", "y": "signups" },
+            "data": { "file": "rows.csv" } });
+        let read = tiles_intent::parse_request(&call.to_string()).unwrap();
+        assert_eq!(read.file().map(|f| f.path.as_str()), Some("rows.csv"));
+        let schema = pi_tool(&spec)["inputSchema"].clone();
+        assert_eq!(refusals(&schema, &call), Vec::<String>::new());
+        let strict = tiles_mcp::server::chart_tool(&painter.forms(), &Reach::default());
+        assert_eq!(
+            refusals(&strict["inputSchema"], &call),
+            ["data: matches 0 of oneOf's branches"]
+        );
     }
 
     #[test]

@@ -21,7 +21,13 @@ fn heading_text(
     let s = match v {
         None | Some(serde_json::Value::Null) => return Ok(None),
         Some(serde_json::Value::String(s)) => s.trim(),
-        Some(_) => return Err(IntentError::new(key, "must be text", "send a short string")),
+        Some(v) => {
+            return Err(IntentError::new(
+                key,
+                format!("is {}, but {key} is text", tiles_intent::what(v)),
+                "send a short string",
+            ));
+        }
     };
     if let Some(c) = tiles_intent::text::first_refused(s) {
         return Err(IntentError::new(
@@ -89,11 +95,22 @@ fn read(
     Ok(request)
 }
 
+/// The note a call carries when its `dashboard` was text and Tiles read
+/// that text as the dashboard's title (ADR-207).
+pub const BARE_TITLE: &str =
+    "Tiles read the text under dashboard as dashboard.title; send the title under dashboard.title.";
+
 /// The `dashboard` key: its heading, or none when absent, null or empty.
-/// With it, what was changed in it, one sentence each.
+/// Text under it can only be the title, so it is read as one (ADR-207).
+/// With the heading, what was changed in it, one sentence each.
 fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<String>), IntentError> {
     use serde_json::Value;
     let mut notes = Vec::new();
+    let bare = matches!(v, Some(Value::String(_)));
+    let v = match v {
+        Some(title @ Value::String(_)) => Some(serde_json::json!({ "title": title })),
+        v => v,
+    };
     let heading = match v {
         None | Some(Value::Null) => None,
         Some(Value::Object(d)) => {
@@ -144,14 +161,18 @@ fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<Strin
                 }
             }
         }
-        Some(_) => {
+        Some(v) => {
             return Err(IntentError::new(
                 "dashboard",
-                "dashboard must be an object",
-                "send dashboard as {\"title\": ..., \"note\": ...}",
+                format!("is {}, but dashboard is an object", tiles_intent::what(&v)),
+                "send dashboard as {\"title\": \"...\"}, with a note beside the title if \
+                 it needs one",
             ));
         }
     };
+    if bare {
+        notes.insert(0, BARE_TITLE.into());
+    }
     Ok((heading, notes))
 }
 
@@ -184,12 +205,19 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
     let list = |key: &str, v: Option<Value>, what: &str| match v {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(a)) => Ok(a),
-        Some(_) => Err(IntentError::new(
+        Some(v) => Err(IntentError::new(
             key,
-            format!("{key} must be an array of {what}"),
+            format!(
+                "is {}, but {key} is a list of {what}",
+                tiles_intent::what(&v)
+            ),
             format!("put {what} in a list under {key}"),
         )),
     };
+    let held: Vec<&str> = ["row", "rows", "dashboard"]
+        .into_iter()
+        .filter(|k| object.contains_key(*k))
+        .collect();
     let row = list("row", object.remove("row"), "cards")?;
     let rows = list("rows", object.remove("rows"), "rows of cards")?;
     let (heading, notes) = dashboard(object.remove("dashboard"))?;
@@ -211,6 +239,20 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
                 rows.len() + 1
             ),
             "send at most 3 rows under rows",
+        ));
+    }
+    // The call's own keys are the first card. A call that holds only the
+    // dashboard's keys has none, and is told where its first card goes.
+    if object.is_empty() {
+        let held = match held.as_slice() {
+            [rest @ .., end] if !rest.is_empty() => format!("{} and {end}", rest.join(", ")),
+            held => held.concat(),
+        };
+        return Err(IntentError::new(
+            tiles_intent::ARGUMENTS,
+            format!("holds only {held}, and no card of its own"),
+            "send the first card's form, title, claim, fields and data as keys of the call \
+             itself, beside row, rows and dashboard, and only the other cards under row or rows",
         ));
     }
     let mut first = vec![(
@@ -235,10 +277,13 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
                     "send each row as a list of 1 to 4 cards",
                 ));
             }
-            _ => {
+            line => {
                 return Err(IntentError::new(
                     key,
-                    "each row must be an array of cards",
+                    format!(
+                        "is {}, but each row is a list of cards",
+                        tiles_intent::what(line)
+                    ),
                     "send rows as a list of lists of cards",
                 ));
             }
