@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -917,8 +918,8 @@ class ReleaseBinary(unittest.TestCase):
 
     ROOT = HERE.parent
 
-    def scan(self, binary: bytes, forbid: list[str] | None = None) -> list[str]:
-        return release_binary.scan(b"\x00\x7fELF" + binary + b"\x00", self.ROOT, forbid or [])
+    def scan(self, binary: bytes, forbid: list[str] | None = None, nightly: bool = False) -> list[str]:
+        return release_binary.scan(b"\x00\x7fELF" + binary + b"\x00", self.ROOT, forbid or [], nightly=nightly)
 
     def test_passes_a_binary_with_sealed_assets(self):
         self.assertEqual(self.scan(bytes(range(256)) * 64 + b'tiles/12:40:7 /deps/serde-1.0/src/de.rs "name": x'), [])
@@ -941,6 +942,39 @@ class ReleaseBinary(unittest.TestCase):
         problems = self.scan(usage)
         self.assertTrue(any(p.startswith("unreleased command") for p in problems), problems)
         self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
+
+    def test_a_nightly_build_may_carry_the_unreleased_commands(self):
+        usage = b"       tiles pane <chart.json|card id> [--trace <file>]"
+        self.assertEqual(self.scan(usage, nightly=True), [])
+        # Every other leak still fails a nightly build.
+        leaks = self.scan(usage + b" /Users/runner/work/x.rs", nightly=True)
+        self.assertEqual(len(leaks), 1, leaks)
+        self.assertTrue(leaks[0].startswith("path "), leaks)
+
+    def test_nightly_flag_of_the_command_line_allows_only_the_unreleased_commands(self):
+        script = HERE / "check-release-binary.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "tiles"
+            run = lambda *flags: subprocess.run(
+                [sys.executable, str(script), str(binary), *flags], capture_output=True, text=True
+            )
+            binary.write_bytes(b"\x00\x7fELF       tiles pane <chart.json|card id> [--trace <file>]\x00")
+            refused = run()
+            self.assertEqual(refused.returncode, 1, refused.stderr)
+            self.assertIn("unreleased command", refused.stderr)
+            allowed = run("--nightly")
+            self.assertEqual(allowed.returncode, 0, allowed.stderr)
+            binary.write_bytes(b"\x00/opt/build/tiles/out tiles pane <chart.json\x00")
+            leak = run("--nightly", "--forbid", "/opt/build/tiles")
+            self.assertEqual(leak.returncode, 1, leak.stdout)
+            self.assertNotIn("unreleased command", leak.stderr)
+
+    def test_nightly_flag_names_a_feature_of_tiles_cli(self):
+        manifest = tomllib.loads((self.ROOT / "crates/tiles-cli/Cargo.toml").read_text())
+        self.assertIn(release_binary.NIGHTLY_FEATURE, manifest["features"])
+        # A stable release build takes no features, so `nightly` must stay off
+        # by default.
+        self.assertNotIn(release_binary.NIGHTLY_FEATURE, manifest["features"].get("default", []))
 
     def test_finds_plain_tokens_and_forms(self):
         assets = self.ROOT / "crates/tiles-engine/assets"
