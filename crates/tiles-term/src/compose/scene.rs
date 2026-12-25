@@ -528,6 +528,9 @@ struct Tail {
     at: Duration,
     /// Its block ended while the agent may be drawing its screen for a new
     /// size ([`Ahead::redraw`]): it may draw it while the lines settle.
+    /// Marked only when the block ends within [`REDRAW`] of the first look
+    /// after a resize; a block that ends later on the agent's old screen is
+    /// left unmarked, a known bug (docs/invisible-screen.md).
     sized: bool,
 }
 

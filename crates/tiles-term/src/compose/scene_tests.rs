@@ -6886,9 +6886,10 @@ fn a_settle_after_a_resize_shows_the_box_where_the_agent_draws_it() {
 
 /// The same with the resize 800 ms before the block ends, past [`REDRAW`]:
 /// the settle is marked only within [`REDRAW`] of the first look after the
-/// resize, so it holds the box on the old size's row until it ends.
+/// resize, so it holds the box on the old size's row until it ends: fault
+/// F's known open bug.
 #[test]
-#[ignore = "known gap: a resize more than REDRAW before the block ends leaves the settle unmarked (docs/invisible-screen.md)"]
+#[ignore = "fault F known open bug: a resize more than REDRAW before the block ends leaves the settle unmarked (docs/invisible-screen.md)"]
 fn a_settle_after_a_resize_long_before_the_end_shows_the_box_where_the_agent_draws_it() {
     settle_after_a_resize(Some(5));
 }
