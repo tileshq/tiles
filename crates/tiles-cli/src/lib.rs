@@ -625,7 +625,7 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         &serve::env,
         tiles_intent::TILES_VERSION,
         update::now(),
-        &update::fetch_latest,
+        &update::fetch_on(update::track_here(&serve::env)),
     );
     let reach = serve::reach(sources, false);
     let mut lines = doctor::report(&doctor::Inputs {

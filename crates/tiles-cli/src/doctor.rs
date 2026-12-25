@@ -325,8 +325,9 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
         )
     }));
     let current = tiles_intent::TILES_VERSION;
+    let track = crate::update::track_here(i.env);
     out.extend(i.update.and_then(|state| {
-        crate::update::notice(current, state, crate::update::installed_here(i.env))
+        crate::update::notice(current, state, crate::update::installed_here(i.env), track)
     }));
     out.extend(terminal_lines(i));
     out.push(format!(
@@ -364,6 +365,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
         current,
         i.update,
         crate::update::now(),
+        track,
     )));
     let sources: Vec<String> = i.network.iter().map(|h| clean(h)).collect();
     out.push(network_line(
@@ -1425,7 +1427,7 @@ motion: on, from default (TILES_MOTION=on|reduce|off)
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
 omni: connected to acme.omniapp.co, API key set in the Keychain, every shared model
-update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles; track: stable
 network: only Omni queries to acme.omniapp.co",
                 snapshot_head(),
                 home = root.join("home").display(),
@@ -1457,7 +1459,7 @@ network: only Omni queries to acme.omniapp.co",
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
 omni: connected to acme.omniapp.co, API key set in the Keychain, every shared model
-update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles; track: stable
 network: only Omni queries to acme.omniapp.co",
                 snapshot_head(),
                 home = root.join("home").display(),
@@ -1483,7 +1485,7 @@ network: only Omni queries to acme.omniapp.co",
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
 omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
-update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles; track: stable
 network: none",
                 snapshot_head(),
                 home = root.join("home").display(),

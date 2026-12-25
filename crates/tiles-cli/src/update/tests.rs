@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{
-    Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Version,
-    archive_version, doctor_line, due, elsewhere, expected_sum, installed, kept_after,
+    Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Track,
+    Version, archive_version, doctor_line, due, elsewhere, expected_sum, installed, kept_after,
     latest_from_metadata, left_in, metadata_url, notice, parse, read_state, refresh, release_key,
     repo, sha256, state_path, update,
 };
@@ -52,15 +52,19 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-/// A throwaway release key, `key`, and another, `other`, made once for
-/// this test process with the `ssh-keygen` `tiles update` runs. No test
-/// reads the real release key's private half, which exists only in the
-/// release workflow.
+/// A throwaway release key, `key`, nightly key, `nightly`, and another,
+/// `other`, made once for this test process with the `ssh-keygen` `tiles
+/// update` runs. No test reads the real keys' private halves, which exist
+/// only in the release workflow.
 fn keys() -> &'static Path {
     static KEYS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     KEYS.get_or_init(|| {
         let dir = scratch("keys");
-        for (name, comment) in [("key", "tiles-release"), ("other", "other")] {
+        for (name, comment) in [
+            ("key", "tiles-release"),
+            ("nightly", "tiles-nightly"),
+            ("other", "other"),
+        ] {
             let made = Command::new(SSH_KEYGEN)
                 .args(["-q", "-t", "ed25519", "-N", "", "-C", comment, "-f"])
                 .arg(dir.join(name))
@@ -76,7 +80,12 @@ fn keys() -> &'static Path {
 /// The throwaway release key's public half, as `scripts/install.sh` pins
 /// the real one.
 fn test_key() -> String {
-    std::fs::read_to_string(keys().join("key.pub"))
+    public("key")
+}
+
+/// The public half of `name` of [`keys`].
+fn public(name: &str) -> String {
+    std::fs::read_to_string(keys().join(format!("{name}.pub")))
         .unwrap()
         .trim()
         .to_string()
@@ -228,6 +237,12 @@ struct Machine {
     current: &'static str,
     /// The release key this `tiles` pins: the test key.
     key: String,
+    /// The nightly key this `tiles` pins: the test nightly key.
+    nightly_key: String,
+    /// The track this update follows: releases.
+    track: Track,
+    /// What the list of newest releases names, on the nightly track.
+    newest: Result<Version, String>,
     ssh_keygen: PathBuf,
     /// Where public release pages are served: by default a loopback port
     /// nothing listens on, so a test never reaches the network.
@@ -260,6 +275,9 @@ impl Machine {
             gh: Some(gh),
             current: "0.1.4",
             key: test_key(),
+            nightly_key: public("nightly"),
+            track: Track::Stable,
+            newest: Err("not on the nightly track".into()),
             ssh_keygen: PathBuf::from(SSH_KEYGEN),
             host: CLOSED.to_string(),
             running: None,
@@ -285,7 +303,10 @@ impl Machine {
                 running: Some(self.running.clone().unwrap_or_else(|| self.dest())),
                 work: self.root.join("work"),
                 latest: &|_| Err("GitHub answered 404".into()),
+                track: self.track,
+                newest: &|_| self.newest.clone(),
                 release_key: &self.key,
+                nightly_key: &self.nightly_key,
                 ssh_keygen: &self.ssh_keygen,
                 curl: Path::new(CURL),
                 host: &self.host,
@@ -339,6 +360,10 @@ fn the_releases_location_is_one_constant_with_an_override() {
         metadata_url("tileshq/tiles"),
         "https://api.github.com/repos/tileshq/tiles/releases/latest"
     );
+    assert_eq!(
+        super::list_url("tileshq/tiles"),
+        "https://api.github.com/repos/tileshq/tiles/releases?per_page=30"
+    );
 }
 
 #[test]
@@ -365,7 +390,8 @@ fn versions_tags_and_archive_names_parse_strictly() {
         Args {
             check: false,
             allow_older: true,
-            tag: Some(Version(0, 1, 5, None))
+            tag: Some(Version(0, 1, 5, None)),
+            channel: None,
         }
     );
     assert!(args(&["--check"]).unwrap().check);
@@ -418,12 +444,14 @@ fn a_nightly_version_reads_shows_and_sorts_below_its_release() {
         latest_from_metadata(br#"{"tag_name":"v0.4.1-nightly.20260102.1234"}"#),
         None
     );
+    // A nightly build's archive names its version, which the stable track
+    // then refuses.
     assert_eq!(
         archive_version(
             "tiles-v0.4.1-nightly.20260102.1234-aarch64-apple-darwin.tar.gz",
             TARGET
         ),
-        None
+        Some(nightly(20_260_102, 1234))
     );
     for bad in [
         "v0.4.0-rc.1",
@@ -1047,7 +1075,10 @@ fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
             running: Some(m.dest()),
             work: m.root.join("work"),
             latest: &|_| Err(String::new()),
+            track: Track::Stable,
+            newest: &|_| Err("not on the nightly track".into()),
             release_key: &m.key,
+            nightly_key: &m.nightly_key,
             ssh_keygen: &m.ssh_keygen,
             curl: &curl,
             host: &m.host,
@@ -1358,7 +1389,10 @@ fn a_tiles_off_path_or_run_from_elsewhere_is_named() {
             running: Some(PathBuf::from("/opt/homebrew/bin/tiles")),
             work: m.root.join("work"),
             latest: &|_| Err(String::new()),
+            track: Track::Stable,
+            newest: &|_| Err("not on the nightly track".into()),
             release_key: &m.key,
+            nightly_key: &m.nightly_key,
             ssh_keygen: &m.ssh_keygen,
             curl: Path::new(CURL),
             host: &m.host,
@@ -1579,23 +1613,27 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
     refresh(&env, "0.1.4", t, &fetch).unwrap();
     assert_eq!(asked.borrow().len(), 3, "a clock set back checks again");
     assert_eq!(
-        notice("0.1.4", &state, Installed::InPlace).as_deref(),
+        notice("0.1.4", &state, Installed::InPlace, Track::Stable).as_deref(),
         Some("Tiles v0.1.5 is available; run tiles update")
     );
     assert_eq!(
-        notice("0.1.4", &state, Installed::Package).as_deref(),
+        notice("0.1.4", &state, Installed::Package, Track::Stable).as_deref(),
         Some(
             "Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it"
         )
     );
     assert_eq!(
-        notice("0.1.4", &state, Installed::Homebrew).as_deref(),
+        notice("0.1.4", &state, Installed::Homebrew, Track::Stable).as_deref(),
         Some("Tiles v0.1.5 is available; run brew upgrade tileshq/tap/tiles"),
         "never the tiles update that would write a second copy"
     );
-    assert_eq!(notice("0.1.5", &state, Installed::InPlace), None);
-    assert_eq!(notice("0.1.5", &state, Installed::Homebrew), None);
-    assert_eq!(notice("0.2.0", &state, Installed::Package), None);
+    for (current, installed) in [
+        ("0.1.5", Installed::InPlace),
+        ("0.1.5", Installed::Homebrew),
+        ("0.2.0", Installed::Package),
+    ] {
+        assert_eq!(notice(current, &state, installed, Track::Stable), None);
+    }
 
     for off in ["off", "OFF", " off ", "0", "false", "False", "no", "NO"] {
         let other = scratch("daily-off");
@@ -1603,7 +1641,7 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
         let env = |k: &str| vars.get(k).cloned();
         assert_eq!(refresh(&env, "0.1.4", t, &fetch), None, "{off:?}");
         assert!(!other.join("state").exists(), "off writes nothing");
-        let line = doctor_line(&env, "0.1.4", None, t);
+        let line = doctor_line(&env, "0.1.4", None, t, Track::Stable);
         assert!(
             line.starts_with(&format!(
                 "update check: off (TILES_UPDATE_CHECK={}); ",
@@ -1617,7 +1655,7 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
         let vars = state_env(&other, &[("TILES_UPDATE_CHECK", on)]);
         let env = |k: &str| vars.get(k).cloned();
         assert!(refresh(&env, "0.1.4", t, &fetch).is_some(), "{on:?}");
-        let line = doctor_line(&env, "0.1.4", Some(&State::default()), t);
+        let line = doctor_line(&env, "0.1.4", Some(&State::default()), t, Track::Stable);
         assert!(
             line.starts_with(&format!(
                 "update check: on (TILES_UPDATE_CHECK={on}; off, 0, false or no turns it off), "
@@ -1663,7 +1701,10 @@ fn a_failed_check_counts_and_is_silent() {
             latest: None
         }
     );
-    assert_eq!(notice("0.1.4", &state, Installed::InPlace), None);
+    assert_eq!(
+        notice("0.1.4", &state, Installed::InPlace, Track::Stable),
+        None
+    );
     assert!(!due(&state, t + 60));
     let ok = refresh(&env, "0.1.4", t + 86_400, &|_| Ok(Version(0, 2, 0, None))).unwrap();
     let again = refresh(&env, "0.1.4", t + 2 * 86_400, &|_| Err(String::new())).unwrap();
@@ -1713,8 +1754,14 @@ fn doctor_names_the_setting_and_the_last_run() {
         latest: Some(Version(0, 1, 4, None)),
     };
     assert_eq!(
-        doctor_line(&none, "0.1.4", Some(&ran), t + 3 * 3_600 + 59),
-        "update check: on (TILES_UPDATE_CHECK unset; off, 0, false or no turns it off), last run 3 h ago, latest release of tileshq/tiles seen v0.1.4"
+        doctor_line(
+            &none,
+            "0.1.4",
+            Some(&ran),
+            t + 3 * 3_600 + 59,
+            Track::Stable
+        ),
+        "update check: on (TILES_UPDATE_CHECK unset; off, 0, false or no turns it off), last run 3 h ago, latest release of tileshq/tiles seen v0.1.4; track: stable"
     );
     for (later, ago) in [
         (0, "0 min ago"),
@@ -1724,22 +1771,27 @@ fn doctor_names_the_setting_and_the_last_run() {
         (86_400, "1 d ago"),
         (9 * 86_400 + 5, "9 d ago"),
     ] {
-        let line = doctor_line(&none, "0.1.4", Some(&ran), t + later);
+        let line = doctor_line(&none, "0.1.4", Some(&ran), t + later, Track::Stable);
         assert!(
             line.contains(&format!(", last run {ago}, ")),
             "{later}: {line}"
         );
     }
     assert_eq!(
-        doctor_line(&none, "0.1.4", Some(&State::default()), t),
-        "update check: on (TILES_UPDATE_CHECK unset; off, 0, false or no turns it off), not run yet; at most once a day it asks api.github.com for tileshq/tiles's latest release"
+        doctor_line(&none, "0.1.4", Some(&State::default()), t, Track::Stable),
+        "update check: on (TILES_UPDATE_CHECK unset; off, 0, false or no turns it off), not run yet; at most once a day it asks api.github.com for tileshq/tiles's latest release; track: stable"
     );
-    assert!(doctor_line(&none, "0.0.0", None, t).starts_with("update check: none for a build"));
-    assert!(doctor_line(&none, "0.1.4", None, t).contains("no HOME or TILES_STATE_DIR"));
+    assert!(
+        doctor_line(&none, "0.0.0", None, t, Track::Stable)
+            .starts_with("update check: none for a build")
+    );
+    assert!(
+        doctor_line(&none, "0.1.4", None, t, Track::Stable).contains("no HOME or TILES_STATE_DIR")
+    );
     let bad = |k: &str| (k == "TILES_RELEASES_REPO").then(|| "acme".to_string());
     for state in [None, Some(&ran), Some(&State::default())] {
         assert_eq!(
-            doctor_line(&bad, "0.1.4", state, t),
+            doctor_line(&bad, "0.1.4", state, t, Track::Stable),
             "update check: TILES_RELEASES_REPO=\"acme\" is not <owner>/<repo>, so it does not run"
         );
     }
@@ -1765,14 +1817,22 @@ fn hostile_text_never_reaches_the_notice_or_the_doctor_line() {
         let metadata = serde_json::json!({ "tag_name": e }).to_string();
         let latest = latest_from_metadata(metadata.as_bytes());
         assert!(latest.is_none() || Version::parse(e).is_some(), "{e:?}");
+        let list = serde_json::json!([{ "tag_name": e }]).to_string();
+        let newest = super::latest_from_list(list.as_bytes());
+        assert!(
+            newest.is_none() || Version::parse_release(e).is_some(),
+            "{e:?}"
+        );
         std::fs::write(
             &file,
             serde_json::json!({ "checked": 1, "latest": e }).to_string(),
         )
         .unwrap();
         let state = read_state(&file);
-        if let Some(n) = notice("0.0.1", &state, Installed::InPlace) {
-            assert!(safe(&n), "{n:?}");
+        for track in [Track::Stable, Track::Nightly] {
+            if let Some(n) = notice("0.0.1", &state, Installed::InPlace, track) {
+                assert!(safe(&n), "{n:?}");
+            }
         }
         for vars in [
             state_env(
@@ -1782,10 +1842,16 @@ fn hostile_text_never_reaches_the_notice_or_the_doctor_line() {
             state_env(&dir, &[("TILES_UPDATE_CHECK", e)]),
         ] {
             let env = |k: &str| vars.get(k).cloned();
-            let line = doctor_line(&env, "0.1.4", Some(&state), 2);
-            assert!(safe(&line), "{e:?}: {line:?}");
+            for track in [Track::Stable, Track::Nightly] {
+                let line = doctor_line(&env, "0.1.4", Some(&state), 2, track);
+                assert!(safe(&line), "{e:?}: {line:?}");
+            }
         }
         let refused = parse(&[e.to_string()]).err().unwrap_or_default();
+        assert!(safe(&refused), "{e:?}: {refused:?}");
+        let refused = parse(&["--channel".to_string(), e.to_string()])
+            .err()
+            .unwrap_or_default();
         assert!(safe(&refused), "{e:?}: {refused:?}");
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -2386,3 +2452,5 @@ fn a_folder_tiles_update_cannot_write_names_the_next_step_and_keeps_the_old_tile
     m.assert_clean();
     let _ = std::fs::remove_dir_all(&m.root);
 }
+
+mod nightly;

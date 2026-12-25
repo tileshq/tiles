@@ -340,7 +340,9 @@ fn update_takes_its_own_arguments() {
     assert_eq!(parse_args(&args("update")), Ok(Command::Update(vec![])));
     let help = help::command("update", &[]).unwrap();
     assert!(
-        help.contains("\nusage: tiles update [--check] [--allow-older] [<tag>]\n"),
+        help.contains(
+            "\nusage: tiles update [--check] [--allow-older] [--channel stable|nightly] [<tag>]\n"
+        ),
         "{help}"
     );
 }

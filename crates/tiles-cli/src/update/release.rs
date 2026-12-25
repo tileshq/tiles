@@ -43,7 +43,6 @@ impl Version {
     /// `[v]X.Y.Z-nightly.<8 digits>.<run>`, the run at most nine digits
     /// with no leading zero. Any other suffix, such as `-rc.1`, is `None`.
     #[must_use]
-    #[cfg_attr(not(test), allow(dead_code))] // The nightly update track reads it.
     pub fn parse_release(text: &str) -> Option<Self> {
         let Some((core, suffix)) = text.split_once('-') else {
             return Self::parse(text);
@@ -60,6 +59,12 @@ impl Version {
     /// Whether this is the version of a build made outside the release job.
     pub(crate) fn is_development(self) -> bool {
         self == Self(0, 0, 0, None)
+    }
+
+    /// Whether this is a nightly build's version.
+    #[must_use]
+    pub fn is_nightly(self) -> bool {
+        self.3.is_some()
     }
 }
 
@@ -104,10 +109,11 @@ pub(super) fn archive_name(version: Version, target: &str) -> String {
     format!("tiles-v{version}-{target}.tar.gz")
 }
 
-/// The version in an archive's file name, `tiles-vX.Y.Z-<target>.tar.gz`.
+/// The version in an archive's file name, `tiles-v<version>-<target>.tar.gz`,
+/// a release's or a nightly build's.
 pub(super) fn archive_version(file_name: &str, target: &str) -> Option<Version> {
     let rest = file_name.strip_prefix("tiles-")?.strip_suffix(".tar.gz")?;
-    Version::parse(rest.strip_suffix(target)?.strip_suffix('-')?)
+    Version::parse_release(rest.strip_suffix(target)?.strip_suffix('-')?)
 }
 
 /// `SHA256SUMS`' sum for `name`, from lines of `<64 hex digits>  <name>`.
@@ -150,4 +156,20 @@ fn hex32(text: &str) -> Option<[u8; 32]> {
 pub fn latest_from_metadata(body: &[u8]) -> Option<Version> {
     let json: serde_json::Value = serde_json::from_slice(body).ok()?;
     Version::parse(json.get("tag_name")?.as_str()?)
+}
+
+/// The newest build in a list of releases, as the releases API lists them:
+/// the highest [`Version::parse_release`] among the `tag_name`s of entries
+/// that are not drafts, a release or a nightly build, each tag `v`-first.
+/// Any other tag, such as an rc's, is passed over.
+#[must_use]
+pub fn latest_from_list(body: &[u8]) -> Option<Version> {
+    let json: serde_json::Value = serde_json::from_slice(body).ok()?;
+    json.as_array()?
+        .iter()
+        .filter(|r| r.get("draft").and_then(serde_json::Value::as_bool) != Some(true))
+        .filter_map(|r| r.get("tag_name")?.as_str())
+        .filter(|tag| tag.starts_with('v'))
+        .filter_map(Version::parse_release)
+        .max()
 }

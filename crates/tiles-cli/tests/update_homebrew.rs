@@ -956,3 +956,82 @@ fn a_full_update_after_shell_off_leaves_the_shell_off_until_shell_on() {
     assert!(shell_sh.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// What `tiles update` says to `--channel nightly` where Homebrew keeps
+/// `brewed`: Homebrew installs releases only.
+fn no_nightly(brewed: &Path) -> String {
+    format!(
+        "tiles: Homebrew keeps this machine's tiles, {}, and installs releases only, so tiles update cannot follow nightly builds with it. To follow them, run brew uninstall tileshq/tap/tiles, then curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh -s nightly; to stay on releases, run tiles update --channel stable\n",
+        brewed.display()
+    )
+}
+
+#[test]
+fn the_nightly_track_is_refused_where_homebrew_keeps_tiles_and_stable_leaves_it() {
+    let root = machine("nightly-brewed", None, 0);
+    let brewed = root.join("prefix/bin/tiles");
+    let state = root.join("state");
+    let track = state.join("update-track");
+    let vars = [("TILES_STATE_DIR", state.to_str().unwrap())];
+    let channel = |tiles: &Path, bins: &[&str], to: &str| {
+        run(
+            releases(),
+            &root,
+            tiles,
+            bins,
+            &["update", "--channel", to],
+            &vars,
+        )
+    };
+    let out = channel(&brewed, &["prefix/bin"], "nightly");
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&out.stderr), no_nightly(&brewed));
+    assert!(!track.exists(), "a refusal writes no track");
+
+    assert_eq!(log(&root, "brew.log"), "", "brew ran");
+    assert_eq!(log(&root, "gh.log"), "", "gh was asked");
+
+    // A track left from a nightly install: --channel stable upgrades
+    // Homebrew's and removes it.
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(&track, "nightly\n").unwrap();
+    upgrades_to(&root, "9.9.9", "");
+    let out = channel(&brewed, &["prefix/bin"], "stable");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(log(&root, "brew.log"), "upgrade tileshq/tap/tiles\n");
+    assert_eq!(
+        said.lines().last(),
+        Some("tiles update follows releases again"),
+        "{said}"
+    );
+    assert!(!track.exists());
+    let _ = std::fs::remove_dir_all(&root);
+
+    // install.sh's copy first on PATH, Homebrew's after: the same refusal,
+    // for Homebrew's, which tiles update would otherwise upgrade.
+    let root = machine("nightly-local-first", Some("9.9.8"), 0);
+    let brewed = root.join("prefix/bin/tiles");
+    let local = root.join("home/.local/bin/tiles");
+    place(&local);
+    let state = root.join("state");
+    let out = run(
+        releases(),
+        &root,
+        &local,
+        &["home/.local/bin", "prefix/bin"],
+        &["update", "--channel", "nightly"],
+        &[("TILES_STATE_DIR", state.to_str().unwrap())],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&out.stderr), no_nightly(&brewed));
+    assert!(!state.join("update-track").exists());
+    assert_eq!(log(&root, "brew.log"), "", "brew ran");
+    assert_eq!(log(&root, "gh.log"), "", "gh was asked");
+    assert!(local.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}

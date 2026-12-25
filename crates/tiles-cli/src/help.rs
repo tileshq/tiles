@@ -159,7 +159,8 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         "update" => Help {
             summary: "install a newer release of Tiles",
             about: "tiles update installs the latest release of Tiles, or the one you name, \
-                    after checking its signature."
+                    after checking its signature. On the nightly track it installs the \
+                    newest nightly build, or a newer release."
                 .into(),
             usage: one(crate::update::USAGE),
             options: vec![
@@ -170,6 +171,11 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                 opt(
                     "--allow-older",
                     "install <tag> even when it is older than the Tiles you have",
+                ),
+                opt(
+                    "--channel stable|nightly",
+                    "follow releases, or nightly builds, from now on; stable installs the \
+                     latest release even when it is older",
                 ),
                 opt(
                     "<tag>",
