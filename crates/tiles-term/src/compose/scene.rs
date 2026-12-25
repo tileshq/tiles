@@ -2099,9 +2099,12 @@ impl Scene {
         if kept.since.is_none() {
             self.note("early: kept at a resize");
             // Where the kept layout shows the box: the agent's screen may
-            // already be its drawing for the new size.
+            // already be its drawing for the new size. In a window grown
+            // the layout stands whole over blank rows, which leave its box
+            // off the foot: it is where the kept screen has it.
             let (laid, _) = fitted(&kept.grid, &kept.order, grid);
-            kept.foot = region::region(&laid).ok().map(|r| r.foot).or(foot);
+            let laid = if kept.grid.rows <= grid.rows { &kept.grid } else { &laid };
+            kept.foot = region::region(laid).ok().map(|r| r.foot).or(foot);
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
         // The agent's screen is its old one: what the agent writes there
