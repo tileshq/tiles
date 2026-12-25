@@ -6022,6 +6022,54 @@ fn an_early_card_kept_cut_through_a_second_size_report_shows_the_box_where_the_a
     assert_eq!(box_row(&s), Some(30));
 }
 
+/// The same as [`an_early_card_kept_at_a_resize_shows_the_box_where_the_agent_draws_it`]
+/// with the block ending on the agent's old screen, a line under it, before
+/// the agent draws its screen for the new size: the settle of the lines
+/// under the block shows the box where the agent has it from that drawing
+/// on (before, the settle held it where the old size had it, and the frame
+/// the clock alone brought at the settle's end, 130 ms on, moved it).
+#[test]
+fn an_early_card_kept_at_a_resize_settles_with_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.scene.settle = SETTLE;
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    lab.scene.resized();
+    lab.rows = 41;
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &all[34]);
+    assert_eq!((&s.bands, box_row(&s)), (&before.bands, Some(36)));
+    assert_eq!(kept(&lab), (true, false));
+    // The block ends on the old screen, a line under it.
+    let mut talk: Vec<String> = (1..=4).map(|i| format!("  line {i}")).collect();
+    talk.extend(["  Here is the chart.".into(), "  ```tiles".into()]);
+    talk.extend((1..=N).map(|k| format!("  [tile:a1b2c3 {k:02}/{N:02}]")));
+    talk.extend([String::new(), "  T".into()]);
+    let s = lab.at(t + 45 * MS, &screen(l, &talk, 50));
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(36)));
+    // The agent's screen for 41 rows: the box a row lower.
+    let new = Layout { rows: 41, ..l };
+    lab.cursor.0 = INPUT + 1;
+    let drawn = t + 90 * MS;
+    let s = lab.at(drawn, &screen(new, &talk, 51));
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(37)));
+    // It stays there, past the settle's quiet and its most.
+    for at in [drawn + SETTLE.0, drawn + SETTLE.1] {
+        let s = lab.at(at, &screen(new, &talk, 51));
+        assert_eq!(box_row(&s), Some(37), "{at:?}");
+    }
+}
+
 /// `OpenCode`'s screen at `rows` rows, and the row of its input.
 fn opencode(rows: u16) -> (Layout, u16) {
     (Layout { rows, ..OPENCODE }, rows - 4)
