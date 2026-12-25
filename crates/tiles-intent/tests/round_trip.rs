@@ -7,11 +7,19 @@
 //! in `round_trip.proptest-regressions` beside this file so every run tries
 //! it first.
 //!
+//! A dashboard saved as a file (ADR-198) has the same property: whatever
+//! call is saved, with whatever was focused and hidden on it, the file
+//! reads back as the same document, and the call it draws saves as the same
+//! cards again.
+//!
 //! `PROPTEST_CASES` sets how many intents each property tries: CI fixes it
 //! on pull requests and raises it in the nightly run.
 
+use std::collections::BTreeSet;
+
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
+use tiles_intent::document::{Document, PlacedView};
 use tiles_intent::{Cell, Intent, QUARTERS, Total};
 
 /// Characters a model sends that Tiles takes: wide characters, combining
@@ -342,4 +350,110 @@ fn most_generated_intents_are_accepted() {
         })
         .count();
     assert!(accepted * 4 > tries, "{accepted} of {tries} accepted");
+}
+
+/// Text a saved card or heading may hold: words of letters and digits.
+fn words(max: usize) -> impl Strategy<Value = String> {
+    proptest::collection::vec("[A-Za-z][a-z0-9]{0,8}", 1..4)
+        .prop_map(move |w| w.join(" ").chars().take(max).collect::<String>())
+        .prop_map(|s| s.trim().to_string())
+        .prop_filter("not empty", |s| !s.is_empty())
+}
+
+/// A column card of 1 to 5 distinct regions typed in the call, or one of
+/// orders by month asked of Omni.
+fn saved_card() -> impl Strategy<Value = Value> {
+    let typed = (
+        words(60),
+        proptest::collection::btree_set("[A-Z][a-z]{1,6}", 1..6),
+        proptest::collection::vec(0u32..10_000, 6),
+    )
+        .prop_map(|(title, labels, values)| {
+            let rows: Vec<Value> = labels
+                .iter()
+                .zip(values)
+                .map(|(l, v)| json!({"region": l, "orders": v}))
+                .collect();
+            json!({"form": "column", "title": title, "claim": {"kind": "rank", "tone": "neutral"},
+                "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows}})
+        });
+    let omni = (words(60), 1u32..500).prop_map(|(title, limit)| {
+        json!({"v": 1, "form": "column", "title": title, "claim": {"kind": "rank", "tone": "good"},
+            "fields": {"x": "orders.created_at[month]", "y": "orders.count"},
+            "data": {"omni": {"topic": "orders", "fields": ["orders.created_at[month]", "orders.count"],
+            "sorts": [{"field": "orders.created_at[month]", "desc": false}], "limit": limit}}})
+    });
+    prop_oneof![typed, omni]
+}
+
+/// A chart call of 1 to 8 cards in 1 to 4 rows of 1 to 4, with or without
+/// a dashboard heading.
+fn saved_call() -> impl Strategy<Value = Value> {
+    (
+        proptest::collection::vec(proptest::collection::vec(saved_card(), 1..=4), 1..=4),
+        proptest::option::of((words(80), proptest::option::of(words(100)))),
+    )
+        .prop_map(|(rows, heading)| {
+            let mut left = 8usize;
+            let mut kept: Vec<Vec<Value>> = Vec::new();
+            for mut row in rows {
+                row.truncate(left);
+                left -= row.len();
+                if !row.is_empty() {
+                    kept.push(row);
+                }
+            }
+            let mut it = kept.into_iter();
+            let mut first_row = it.next().unwrap_or_default().into_iter();
+            let mut call = first_row.next().unwrap_or(Value::Null);
+            let beside: Vec<Value> = first_row.collect();
+            if !beside.is_empty() {
+                call["row"] = json!(beside);
+            }
+            let below: Vec<Value> = it.map(|r| json!(r)).collect();
+            if !below.is_empty() {
+                call["rows"] = json!(below);
+            }
+            if let Some((title, note)) = heading {
+                call["dashboard"] = json!({"title": title, "note": note});
+            }
+            call
+        })
+}
+
+proptest! {
+    /// ADR-198: whatever dashboard is saved, with whatever was focused and
+    /// hidden on it, the file reads back as the same document, and the call
+    /// it draws saves as the same document again.
+    #[test]
+    fn a_saved_dashboard_reads_back_the_same(
+        call in saved_call(),
+        id in "[0-9a-f]{32}",
+        focus in proptest::option::of((0usize..8, 0usize..6)),
+        hide in proptest::collection::btree_map(0usize..8, 0usize..6, 0..4),
+    ) {
+        let mut doc = Document::from_call(&call.to_string(), &id).unwrap();
+        let placed: Vec<_> = doc
+            .layout
+            .iter()
+            .flatten()
+            .map(|id| doc.cards.iter().find(|c| &c.id == id).unwrap().clone())
+            .collect();
+        let label = |card: usize, n: usize| -> Option<String> {
+            let rows = placed.get(card)?.rows.as_ref()?;
+            rows.get(n % rows.len())?["region"].as_str().map(str::to_string)
+        };
+        doc.set_view(&PlacedView {
+            focus: focus.and_then(|(c, n)| Some((c, "region".to_string(), label(c, n)?))),
+            hidden: hide
+                .iter()
+                .filter_map(|(c, n)| Some((*c, BTreeSet::from([label(*c, *n)?]))))
+                .collect(),
+        });
+        let back = Document::read(&doc.to_json()).unwrap();
+        prop_assert_eq!(&back, &doc);
+        let mut again = Document::from_call(&doc.to_call(), &id).unwrap();
+        again.set_view(&back.placed_view());
+        prop_assert_eq!(again, doc);
+    }
 }

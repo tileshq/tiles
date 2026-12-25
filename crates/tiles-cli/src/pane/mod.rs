@@ -1,6 +1,7 @@
-//! `tiles pane <chart.json|card id>`: the interactive dashboard pane
-//! (ADR-063, ADR-065). It draws the cards of a chart call as the chart tool
-//! takes it, or of a card the chart tool drew, with their rows: the rows
+//! `tiles pane <chart.json|card id|dashboard file>`: the interactive
+//! dashboard pane (ADR-063, ADR-065). It draws the cards of a chart call as
+//! the chart tool takes it, of a card the chart tool drew, or of a
+//! dashboard `--save` wrote (ADR-198), with their rows: the rows
 //! the call holds, or rows fetched from Omni or a warehouse through the
 //! same source seam as an inline card, held in this process's memory only
 //! (ADR-027).
@@ -29,6 +30,7 @@
 //! SIGTERM, SIGHUP or SIGQUIT, the end of input, an error, and a panic.
 
 mod board;
+mod saved;
 mod screen;
 mod scroll;
 mod state;
@@ -45,6 +47,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tiles_engine::{Moment, Scene};
+use tiles_intent::document::{self, Document};
 use tiles_intent::{Intent, one_line};
 use tiles_mcp::card::{Call, EnginePainter, Fetch, Look, Painter as _, Query, Tile};
 use tiles_mcp::source::Source;
@@ -58,7 +61,7 @@ use state::{Drilled, State};
 use trace::Trace;
 
 /// The command's usage line.
-pub const USAGE: &str = "tiles pane <chart.json|card id> [--trace <file>]";
+pub const USAGE: &str = "tiles pane <chart.json|card id> [--save <file>] [--trace <file>]";
 
 /// Rows of the stress grid on screen at once.
 const STRESS_ROWS: usize = 40;
@@ -113,6 +116,8 @@ const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Args {
     fixture: String,
+    /// Where `--save` writes the dashboard (ADR-198).
+    save: Option<PathBuf>,
     trace: Option<PathBuf>,
 }
 
@@ -121,10 +126,18 @@ const TAKES_ONE: &str = "pane takes one chart file or card id";
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut fixture = None;
+    let mut save = None;
     let mut trace = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--save" => {
+                let file = it.next().filter(|f| !f.is_empty() && *f != "-");
+                if save.is_some() {
+                    return Err("--save takes one file".into());
+                }
+                save = Some(PathBuf::from(file.ok_or("--save needs a file")?.as_str()));
+            }
             "--trace" => {
                 trace = Some(PathBuf::from(
                     it.next().ok_or("--trace needs a file")?.as_str(),
@@ -142,24 +155,67 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     }
     Ok(Args {
         fixture: fixture.ok_or(TAKES_ONE)?,
+        save,
         trace,
     })
 }
 
-/// The call `input` names, and its name on the status line: a file's
-/// contents, or the call a card was drawn from when `input` is no file but
-/// a card id.
-fn read_call(input: &str) -> Result<(String, String), String> {
+/// The call `input` names, its name on the status line, and the saved
+/// dashboard it came from: a file's contents, the call a saved dashboard
+/// draws, read strictly (ADR-198), or the call a card was drawn from when
+/// `input` is no file but a card id.
+fn read_call(input: &str) -> Result<(String, String, Option<Document>), String> {
     if !std::path::Path::new(input).exists() && tiles_term::block::is_card_id(input) {
         let cache = crate::serve::open_cache()?;
         let json = tiles_mcp::card::saved_call(&cache, input)?;
-        return Ok((json, format!("card {input}")));
+        return Ok((json, format!("card {input}"), None));
     }
-    let json = crate::read_input(input)?;
+    let text = crate::read_input_within(input, document::MAX_DOCUMENT_BYTES)?;
     let name = std::path::Path::new(input)
         .file_name()
         .map_or_else(|| input.to_string(), |n| n.to_string_lossy().into_owned());
-    Ok((json, name))
+    if saved::is_document(&text) {
+        let doc = Document::read(&text).map_err(|e| format!("{name}: {e}"))?;
+        return Ok((doc.to_call(), name, Some(doc)));
+    }
+    if text.len() > tiles_intent::MAX_PAYLOAD_BYTES {
+        return Err(format!(
+            "{}: larger than the {} byte limit; send fewer rows",
+            tiles_intent::ARGUMENTS,
+            tiles_intent::MAX_PAYLOAD_BYTES
+        ));
+    }
+    Ok((text, name, None))
+}
+
+/// Picks on `content` what `doc` saved as focused and hidden, unless the
+/// cards cannot be drawn so; then a note says the pane shows them as the
+/// call has them.
+fn restore(content: &mut Content, doc: &Document, painter: &EnginePainter) -> Option<String> {
+    let Content::Dashboard {
+        call, shown, state, ..
+    } = content
+    else {
+        return None;
+    };
+    let next = saved::state_of(&doc.placed_view(), call.intents.len());
+    if next.is_empty() {
+        return None;
+    }
+    let wanted = next.apply(&call.intents, painter.engine().forms());
+    if call
+        .lay_out_pane(&wanted, painter, &Look::default())
+        .is_err()
+    {
+        return Some(
+            "The pane cannot draw what the file saved as focused and hidden, so it shows \
+             every card as the call has it."
+                .into(),
+        );
+    }
+    *shown = wanted;
+    *state = next;
+    None
 }
 
 /// What the pane shows.
@@ -1624,12 +1680,26 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
 }
 
 fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), String> {
-    let (json, name) = read_call(&args.fixture)?;
+    let (json, name, opened) = read_call(&args.fixture)?;
     let painter = EnginePainter::new()?;
     let fetcher = crate::serve::Fetcher::new(sources, crate::serve::own_login);
     let fetch = |query: Query<'_>, at: Instant| fetcher.fetch(query, at);
-    let content = content(&json, &painter, &fetch)?;
-    let note = read_note(&content, &painter);
+    let mut content = content(&json, &painter, &fetch)?;
+    let restored = opened
+        .as_ref()
+        .and_then(|doc| restore(&mut content, doc, &painter));
+    let note = restored.or_else(|| read_note(&content, &painter));
+    // Saved before the screen is taken, so a card that cannot be saved or a
+    // file that cannot be written is said in plain words.
+    let mut saving = match (&args.save, &content) {
+        (None, _) => None,
+        (Some(path), Content::Dashboard { state, .. }) => {
+            Some(saved::Saving::start(path, &json, opened.as_ref(), state)?)
+        }
+        (Some(_), Content::Stress { .. }) => {
+            return Err("the stress grid is no dashboard, so it cannot be saved".into());
+        }
+    };
     let raw = std::env::var_os("TILES_TRACE_RAW")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);
@@ -1691,6 +1761,15 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
     );
     serve(&mut app, &signals, probed)?;
     drop(screen);
+    // Saved again with what was focused and hidden, once the screen is
+    // back, so a failure to write is seen.
+    if let (Some(saving), Content::Dashboard { state, .. }) = (&mut saving, &app.content) {
+        saving.write(state)?;
+        println!(
+            "tiles pane: saved the dashboard to {}",
+            one_line(&saving.path().display().to_string())
+        );
+    }
     Ok(())
 }
 
@@ -1757,9 +1836,21 @@ mod tests {
             parse_args(&args(&["d.json", "--trace", "t.txt"])),
             Ok(Args {
                 fixture: "d.json".into(),
+                save: None,
                 trace: Some("t.txt".into())
             })
         );
+        assert_eq!(
+            parse_args(&args(&["d.json", "--save", "board.json"])),
+            Ok(Args {
+                fixture: "d.json".into(),
+                save: Some("board.json".into()),
+                trace: None
+            })
+        );
+        assert!(parse_args(&args(&["a", "--save"])).is_err());
+        assert!(parse_args(&args(&["a", "--save", "-"])).is_err());
+        assert!(parse_args(&args(&["a", "--save", "b", "--save", "c"])).is_err());
         assert_eq!(parse_args(&args(&[])), Err(usage()));
         assert_eq!(parse_args(&args(&["a", "b"])), Err(usage()));
         assert!(parse_args(&args(&["a", "--trace"])).is_err());
@@ -2029,6 +2120,119 @@ mod tests {
             .collect();
         assert!(!values.iter().any(|v| v.contains("306,000")), "{values:?}");
         assert_eq!(values.last(), Some(&"$153,000"), "{values:?}");
+    }
+
+    // ADR-198: a dashboard saved with a series hidden and a value
+    // focused reads back through the pane's own reader to the same cards,
+    // picked the same way.
+    #[test]
+    fn a_saved_dashboard_reopens_to_the_same_cards() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use super::board::Selection;
+        use super::state::State;
+        use super::{Content, content, read_call, restore, saved};
+        use tiles_mcp::card::EnginePainter;
+
+        let painter = EnginePainter::new().unwrap();
+        let refuse = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| -> Result<_, String> {
+            panic!("an inline card reaches no source")
+        };
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/pane/dashboard.json"
+        );
+        let (json, _, opened) = read_call(fixture).unwrap();
+        assert!(opened.is_none(), "a chart call is no saved dashboard");
+        let Content::Dashboard { call, .. } = content(&json, &painter, &refuse).unwrap() else {
+            panic!("a dashboard")
+        };
+        let picked = State {
+            focus: Some(Selection {
+                card: 4,
+                column: "region".into(),
+                value: "France".into(),
+            }),
+            hidden: BTreeMap::from([(6, BTreeSet::from(["Card".to_string()]))]),
+            ..State::default()
+        };
+        let dir = std::env::temp_dir().join(format!("tiles-pane-reopen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("board.json");
+        let mut saving = saved::Saving::start(&file, &json, None, &State::default()).unwrap();
+        saving.write(&picked).unwrap();
+
+        let (again, name, opened) = read_call(file.to_str().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(name, "board.json");
+        let doc = opened.unwrap();
+        let mut reopened = content(&again, &painter, &refuse).unwrap();
+        assert_eq!(restore(&mut reopened, &doc, &painter), None);
+        let Content::Dashboard {
+            call: back,
+            state,
+            shown,
+            ..
+        } = reopened
+        else {
+            panic!("a dashboard")
+        };
+        assert_eq!(back.intents, call.intents, "the same cards");
+        assert_eq!(back.heading, call.heading);
+        assert_eq!(state, picked);
+        assert_eq!(shown, picked.apply(&call.intents, painter.engine().forms()));
+    }
+
+    // ADR-027 and ADR-198: a dashboard of an Omni card saved with a month
+    // focused keeps the card's query and none of the rows Omni sent, not
+    // even the label clicked.
+    #[test]
+    fn a_saved_file_holds_no_fetched_row() {
+        use super::board;
+        use super::saved;
+        use super::state::State;
+        use tiles_mcp::card::{Call, EnginePainter, Fetched, Query};
+        use tiles_omni::replay::{ReplayServer, recorded};
+
+        let server = ReplayServer::start("replay-key", recorded());
+        let client = tiles_omni::OmniClient::new(server.config());
+        let fetch = |q: Query<'_>, _: std::time::Instant| match q {
+            Query::Omni(s) => client
+                .query(s)
+                .map(Fetched::omni)
+                .map_err(|e| e.to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
+        };
+        let painter = EnginePainter::new().unwrap();
+        let call = Call::read(BY_MONTH, &painter, &fetch).unwrap();
+        let months = &call.intents[0];
+        let x = months.column("x").unwrap();
+        let labels: Vec<String> = months.table.rows.iter().map(|r| r[x].label()).collect();
+        let august = labels.iter().position(|l| l == "2026-08-01").unwrap();
+        let picked = State {
+            focus: board::pick(&call.intents, 0, august, painter.engine().forms()),
+            ..State::default()
+        };
+        assert!(picked.focus.is_some());
+
+        let dir = std::env::temp_dir().join(format!("tiles-pane-no-rows-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("board.json");
+        let mut saving = saved::Saving::start(&file, BY_MONTH, None, &picked).unwrap();
+        saving.write(&picked).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+        assert!(text.contains("\"topic\": \"orders\""), "{text}");
+        // Every label Omni sent but the one the call itself names.
+        for label in labels.iter().filter(|l| !BY_MONTH.contains(l.as_str())) {
+            assert!(!text.contains(label.as_str()), "{label} in {text}");
+        }
+        assert!(!text.contains("\"view\""), "{text}");
+        assert!(!text.contains("replay-key"), "{text}");
+        assert!(!text.contains("127.0.0.1"), "{text}");
     }
 
     #[test]

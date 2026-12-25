@@ -17,6 +17,7 @@
 //! engine against the form's definition file ([`Intent::column`] and
 //! [`Intent::require_category_values`] are the helpers it uses).
 
+pub mod document;
 mod marks;
 mod rows;
 pub mod schema;
@@ -671,6 +672,13 @@ const LISTED: &str = "Tiles read the highlight text as the list it holds.";
 const ONE: &str = "Tiles read highlight as a list of one value.";
 /// The note for a note left out with no highlighted mark to carry it.
 const NO_MARK: &str = "Tiles left the note out, since no highlighted mark carries it.";
+/// The note for a percent unit left out of a measure of 1,000 or more.
+pub(crate) const COUNTED: &str =
+    "The measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage.";
+/// The note for a percent `line_unit` left out of a measure of 1,000 or
+/// more.
+pub(crate) const LINE_COUNTED: &str =
+    "The line's measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage.";
 
 /// The note for highlight values left out that named nothing drawable.
 fn left_out(dropped: usize) -> String {
@@ -948,18 +956,11 @@ impl Request {
         };
         if y_reaches_thousand {
             self.unit = None;
-            self.notes.push(
-                "The measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage."
-                    .into(),
-            );
+            self.notes.push(COUNTED.into());
         }
         if counts_as_percent(self.line_unit, &table, self.fields.get("line")) {
             self.line_unit = None;
-            self.notes.push(
-                "The line's measure reaches 1,000 or more, so Tiles drew it as a count, not a \
-                 percentage."
-                    .into(),
-            );
+            self.notes.push(LINE_COUNTED.into());
         }
         let y_measures = if self.y_columns.is_empty() {
             Vec::new()
@@ -1356,7 +1357,7 @@ pub fn unnest(value: &mut Value) -> bool {
 }
 
 /// The keys an intent takes.
-const KEYS: [&str; 18] = [
+pub(crate) const KEYS: [&str; 18] = [
     "v",
     "form",
     "title",
@@ -1387,7 +1388,11 @@ const KEYS: [&str; 18] = [
 /// rows may show it is a category's own label), and any other lone
 /// highlight value is a list of one.
 /// Returns the keys it left out, as the note names them.
-fn loosen(value: &mut Value, notes: &mut Vec<String>, read: &mut Option<String>) -> Vec<String> {
+pub(crate) fn loosen(
+    value: &mut Value,
+    notes: &mut Vec<String>,
+    read: &mut Option<String>,
+) -> Vec<String> {
     let Value::Object(o) = value else {
         return Vec::new();
     };

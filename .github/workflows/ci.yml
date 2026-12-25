@@ -503,7 +503,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [block, compose_stream, file_rows, intent, pane_input, terminal_replies, terminal_stream, update_release, warehouse_rows, warehouse_source, wrap_input]
+        target: [block, compose_stream, dashboard_doc, file_rows, intent, pane_input, terminal_replies, terminal_stream, update_release, warehouse_rows, warehouse_source, wrap_input]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

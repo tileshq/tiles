@@ -54,6 +54,17 @@ impl Pane {
         size: (u16, u16),
         cwd: Option<&Path>,
     ) -> Self {
+        Self::start_with(name, &[fixture.as_os_str()], env, size, cwd)
+    }
+
+    /// [`Pane::start_in`] with `args` after `pane`, before `--trace`.
+    fn start_with(
+        name: &str,
+        args: &[&std::ffi::OsStr],
+        env: &[(&str, &str)],
+        size: (u16, u16),
+        cwd: Option<&Path>,
+    ) -> Self {
         let (rows, cols) = size;
         let turn = ONE_AT_A_TIME
             .lock()
@@ -75,7 +86,9 @@ impl Pane {
             .find(|(k, _)| *k == "TILES_CACHE_DIR")
             .map_or_else(|| dir.join("cache"), |(_, v)| PathBuf::from(v));
         let mut cmd = pty_process::blocking::Command::new(TILES)
-            .args(["pane", fixture.to_str().unwrap(), "--trace"])
+            .arg("pane")
+            .args(args)
+            .arg("--trace")
             .arg(&trace)
             .env("TILES_CACHE_DIR", cache)
             .env("TILES_THEME", tiles_engine::Theme::default().name())
@@ -2423,4 +2436,102 @@ fn no_fetched_label_reaches_terminal_text() {
     }
     // The pictures carry them, as pixels: the cards were drawn.
     assert!(has(&out, b"\x1b_Ga=T,f=32,o=z"));
+}
+
+// ADR-198: a dashboard saved with `--save`, a series hidden on it before
+// `q`, opens again from its file with the same cards and the series still
+// hidden; the file is its owner's alone.
+#[test]
+fn a_saved_dashboard_reopens_to_the_same_cards() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let board = Dashboard::new();
+    let (_, card) = board.card("stacked-bar");
+    let legend = board.painter.engine().legend(&card.scene, board.look.scale);
+    let entry = legend.iter().find(|l| l.label == "Card").unwrap();
+    let (x, y) = on_pane(
+        card,
+        i32::midpoint(entry.left, entry.right),
+        i32::midpoint(entry.top, entry.bottom),
+    );
+    let dir = std::env::temp_dir().join(format!("tiles-pane-saved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("board.json");
+    let fixture = fixture("dashboard.json");
+    let mut pane = Pane::start_with(
+        "save",
+        &[fixture.as_os_str(), "--save".as_ref(), file.as_os_str()],
+        &[],
+        (ROWS, COLS),
+        None,
+    );
+    pane.first_frame();
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 1);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        has(&out, b"saved the dashboard to"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "{mode:o}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let doc = tiles_intent::document::Document::read(&text).unwrap();
+    assert_eq!(doc.cards.len(), 8);
+    assert_eq!(doc.view.hidden.get("c7"), Some(&vec!["Card".to_string()]));
+    let first = updates(&trace, "first")[0].to_string();
+
+    let mut again = Pane::start("reopen", &file, &[]);
+    again.first_frame();
+    again.send(b"q");
+    let (status, out, trace) = again.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
+    assert!(has(&out, b"board.json"), "the status line names the file");
+    assert!(has(&out, b"1 hidden"), "the series is still hidden");
+    let reopened = updates(&trace, "first")[0];
+    assert_eq!(
+        first.rsplit(' ').next(),
+        reopened.rsplit(' ').next(),
+        "the same cards: {first} against {reopened}"
+    );
+}
+
+// ADR-198: a card that reads a file names a path, so a dashboard holding
+// one is refused before the screen is taken, and no file is written.
+#[test]
+fn a_dashboard_with_a_file_card_is_refused_on_save() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-save-file-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("orders.csv"),
+        "region,orders\nGermany,5\nFrance,3\n",
+    )
+    .unwrap();
+    let call = dir.join("call.json");
+    std::fs::write(
+        &call,
+        r#"{"v":1,"form":"column","title":"Germany places the most orders",
+        "claim":{"kind":"rank","tone":"good"},"fields":{"x":"region","y":"orders"},
+        "data":{"file":{"path":"orders.csv"}}}"#,
+    )
+    .unwrap();
+    let file = dir.join("board.json");
+    let out = std::process::Command::new(TILES)
+        .args(["pane", "call.json", "--save", "board.json"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let exists = file.exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("reads its rows from a file"), "{err}");
+    assert!(err.contains("cannot be saved"), "{err}");
+    assert!(!exists, "nothing is written");
 }
