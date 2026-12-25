@@ -416,7 +416,6 @@ fn serve(root: &Path, agent: usize, pipe: &Arc<Pipe>) -> End {
         cache: Cache::open(&cache_dir),
         look: &look,
         draw: Draw::from_name(env("TILES_DRAW").as_deref()),
-        companion: false,
         shared: Vec::new(),
         drawn: std::cell::RefCell::default(),
         env: &env,

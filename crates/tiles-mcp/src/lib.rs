@@ -10,8 +10,7 @@
 //! the builds that have `tiles pane`, holds the tools that open it and read
 //! it (ADR-073).
 //! [`look_from_env`] reads the terminal geometry `tiles run` hands the
-//! server, and [`companion_from_env`] whether its companion window shows
-//! the cards.
+//! server.
 
 pub mod board;
 pub mod cache;
@@ -139,11 +138,6 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
 /// of main's 50 ms. Any other value, or none, is main's.
 pub const FPS_ENV: &str = "TILES_FPS";
 
-/// The variable `tiles run` sets to `1`, beside `TILES_SESSION`, when its
-/// companion window shows the session's cards beside the terminal on the
-/// text route (ADR-046).
-pub const COMPANION_ENV: &str = "TILES_COMPANION";
-
 /// The variable `tiles run` sets, in the MCP server's own environment, to the
 /// name of the harness that server works for (ADR-084).
 pub const HARNESS_ENV: &str = "TILES_HARNESS";
@@ -203,17 +197,9 @@ pub fn block_env(composed: bool, env: &dyn Fn(&str) -> Option<String>) -> Vec<(S
     .collect()
 }
 
-/// Whether [`COMPANION_ENV`] says the companion window shows the cards. The
-/// server never guesses it from the terminal: only `tiles run` knows it
-/// keeps the window.
-#[must_use]
-pub fn companion_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env(COMPANION_ENV).as_deref() == Some("1")
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{COMPANION_ENV, TOOL_NAME, accepted_schema, companion_from_env, look_from_env};
+    use super::{TOOL_NAME, accepted_schema, look_from_env};
     use crate::card::Theme;
 
     #[test]
@@ -319,21 +305,5 @@ mod tests {
             _ => None,
         };
         assert_eq!(look_from_env(&both).entrance, Entrance::Reduced);
-    }
-
-    #[test]
-    fn only_tiles_run_turns_the_companion_wording_on() {
-        assert!(companion_from_env(
-            &|k| (k == COMPANION_ENV).then(|| "1".into())
-        ));
-        assert!(!companion_from_env(&|_| None));
-        assert!(!companion_from_env(
-            &|k| (k == COMPANION_ENV).then(|| "0".into())
-        ));
-        let text_route = |k: &str| (k == "TILES_DRAW").then(|| "text".to_string());
-        assert!(
-            !companion_from_env(&text_route),
-            "never guessed from the route"
-        );
     }
 }

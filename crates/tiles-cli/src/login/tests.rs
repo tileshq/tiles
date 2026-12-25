@@ -398,7 +398,6 @@ fn an_absent_login_installs_as_with_no_omni() {
             let spec = crate::addons::Spec {
                 tiles: crate::this_tiles(),
                 draw: install::installed_draw(h),
-                companion: false,
                 reach: Reach::default(),
                 env: vec![(
                     "TILES_DRAW".into(),

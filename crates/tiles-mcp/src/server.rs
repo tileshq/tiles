@@ -100,9 +100,6 @@ pub struct Server<'a> {
     pub look: &'a dyn Fn() -> Look,
     /// How the card reaches the user.
     pub draw: Draw,
-    /// Whether `tiles run`'s companion window shows the cards
-    /// ([`crate::companion_from_env`]).
-    pub companion: bool,
     /// The origins whose rows' values go to the model in a chart result:
     /// `Omni` with `TILES_OMNI_VALUES_TO_MODEL=1`, a file's with
     /// `TILES_FILE_VALUES_TO_MODEL=1` (ADR-170), a source's origin with its
@@ -545,7 +542,7 @@ impl Server<'_> {
                 "prompts": { "listChanged": false },
             },
             "serverInfo": { "name": "tiles", "title": "Tiles", "version": tiles_intent::TILES_VERSION },
-            "instructions": instructions::session(self.draw, self.companion, self.reader(), &self.reach()),
+            "instructions": instructions::session(self.draw, &self.reach()),
         })
     }
 
@@ -568,13 +565,7 @@ impl Server<'_> {
                 let _ = writeln!(log, "tiles: drew card {} ({})", card.id, card.forms());
                 self.drawn.borrow_mut().insert(card.id.clone());
                 tool_text(
-                    card::text_result(
-                        &card,
-                        self.draw,
-                        self.companion,
-                        &self.shared,
-                        self.reader(),
-                    ),
+                    card::text_result(&card, self.draw, &self.shared, self.reader()),
                     false,
                 )
             }

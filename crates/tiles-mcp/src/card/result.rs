@@ -104,10 +104,7 @@ fn list_values(
 /// `TILES_FILE_VALUES_TO_MODEL=1` a file's, ADR-170), so the model sees
 /// only the title it wrote, the form and the id. Under [`Draw::Block`] it
 /// asks the model to copy the placeholder block that `tiles run` draws over.
-/// Under [`Draw::Text`] with `companion`, where `tiles run`'s companion
-/// window already shows the card ([`crate::companion_from_env`], ADR-046),
-/// it says so, with no `tiles open` line. It ends with the PNG's path only
-/// for a `reader` given one; another is told what answers where the file is
+/// It ends with the PNG's path only for a `reader` given one; another is told what answers where the file is
 /// (ADR-084). Its reply note asks for no number of the card, but on the
 /// plain text route, where the person sees no chart, it asks for the
 /// title's claim and its key numbers, or for a dashboard or row of cards
@@ -116,14 +113,8 @@ fn list_values(
 /// the model come before its last two lines, which are for the person
 /// ([`closing`]).
 #[must_use]
-pub fn text_result(
-    card: &Card,
-    draw: Draw,
-    companion: bool,
-    shared: &[String],
-    reader: Reader,
-) -> String {
-    let names_file = reader.given_path(draw, companion);
+pub fn text_result(card: &Card, draw: Draw, shared: &[String], reader: Reader) -> String {
+    let names_file = reader.given_path(draw);
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));
     #[allow(unused_variables)]
@@ -134,7 +125,7 @@ pub fn text_result(
     // before the rest (ADR-121).
     let mut out = opening(card);
     out.push('\n');
-    out.push_str(&seen_at(card, draw, companion));
+    out.push_str(&seen_at(card));
     out.push('\n');
     let path = card.path.display().to_string();
     list_values(&mut out, card, &path, &shared, names_file);
@@ -164,15 +155,6 @@ pub fn text_result(
              chart in their place, so no link, file or artifact is needed.\n\n```tiles\n{}\n```\n",
             lines.join("\n")
         );
-    } else if draw == Draw::Text && companion {
-        said.push_str(
-            " The user already sees the card in the Tiles window beside this terminal; say so \
-             in one line and do not ask them to open anything.",
-        );
-        if names_file {
-            said.push_str(" The PNG path above is for reference.");
-        }
-        said.push('\n');
     } else if draw == Draw::Text {
         said.push_str(" This terminal shows no pictures, so the card was saved as a PNG; give the user its path.\n");
     } else {
@@ -180,7 +162,7 @@ pub fn text_result(
     }
     out.push('\n');
     out.push_str(said.trim_start());
-    if cfg!(target_os = "macos") && !(draw == Draw::Text && companion) {
+    if cfg!(target_os = "macos") {
         // `tiles open` shows the card in a window of its own (ADR-023).
         let _ = write!(
             out,
@@ -202,7 +184,7 @@ pub fn text_result(
     }
     // On the plain text route the person sees no chart, so the reply
     // carries what it would have shown them (ADR-155).
-    if card.faces.iter().all(shared) && draw == Draw::Text && !companion {
+    if card.faces.iter().all(shared) && draw == Draw::Text {
         if card.faces.len() == 1 {
             out.push_str(
                 "\nReply: 1-2 own lines stating the title's claim and its 1-2 key numbers, \
@@ -217,21 +199,21 @@ pub fn text_result(
         }
     } else if card.faces.iter().all(shared) {
         out.push_str("\nReply after the chart: 1-2 own lines, none of its numbers\n");
-    } else if draw == Draw::Text && !companion {
+    } else if draw == Draw::Text {
         // No chart to reply after, and no numbers to give (ADR-195).
         out.push_str("\nReply: 1 own line, none of its numbers, none guessed\n");
     } else {
         out.push_str("\nReply after the chart: 1 own line, none of its numbers, none guessed\n");
     }
     out.push('\n');
-    out.push_str(&closing(card, draw, companion));
+    out.push_str(&closing(card));
     out
 }
 
 /// The result's last two lines, written for the person: Codex shows a
 /// result's last two lines under its `Called` row, so they say what was
 /// drawn and where to see it, and nothing to the model (ADR-121).
-fn closing(card: &Card, draw: Draw, companion: bool) -> String {
+fn closing(card: &Card) -> String {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let what = match (card.faces.as_slice(), &card.heading) {
         ([face], _) => format!(
@@ -246,14 +228,12 @@ fn closing(card: &Card, draw: Draw, companion: bool) -> String {
         ),
         (faces, None) => format!("Tiles drew {} cards as one picture.", faces.len()),
     };
-    format!("{what}\n{}", seen_at(card, draw, companion))
+    format!("{what}\n{}", seen_at(card))
 }
 
 /// Where the person sees the card besides the terminal, in one line.
-fn seen_at(card: &Card, draw: Draw, companion: bool) -> String {
-    if draw == Draw::Text && companion {
-        "It is in the Tiles window beside this terminal.".to_string()
-    } else if cfg!(target_os = "macos") {
+fn seen_at(card: &Card) -> String {
+    if cfg!(target_os = "macos") {
         format!("`tiles open {}` shows it in a window of its own.", card.id)
     } else {
         format!("`tiles open {}` prints its file's path.", card.id)

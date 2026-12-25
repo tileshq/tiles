@@ -23,7 +23,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use tiles_mcp::instructions::{self, Draw, Reader};
+use tiles_mcp::instructions::{self, Draw};
 use tiles_mcp::source::Reach;
 use tiles_mcp::{THEME_TOOL, TOOL_NAME};
 use tiles_term::detect::{Detected, Route, Terminal};
@@ -260,9 +260,8 @@ pub fn server_env(draw: Draw, look_env: &[(String, String)]) -> Vec<(String, Str
 
 /// [`server_env`], with the session's token wherever the wrapper draws and
 /// on the text route, where the companion window shows only the session's
-/// own cards (ADR-046), `TILES_COMPANION` where that window is on, so the
-/// chart result says the card is already showing in it, and where the
-/// wrapper plays the entrance with motion not off,
+/// own cards (ADR-046), and where the wrapper plays the entrance with motion
+/// not off,
 /// one card's frame count (`TILES_FRAMES`, which makes the server draw them),
 /// `TILES_FPS` where the composed screen plays it at 60 fps (ADR-104) and
 /// `TILES_MOTION` under reduce motion.
@@ -625,11 +624,7 @@ fn pi_allowed(reach: &Reach, allowed: &[String]) -> Vec<String> {
 pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Plan, String> {
     let (draw, wrap) = draw_for(setup.composed);
     let mut env = plan_env(setup, draw, wrap);
-    let reader = match harness {
-        Harness::Claude => Reader::ByPath,
-        Harness::Pi | Harness::OpenCode | Harness::Codex => Reader::ById,
-    };
-    let instruction = instructions::session(draw, setup.companion, reader, &setup.reach);
+    let instruction = instructions::session(draw, &setup.reach);
     let tiles = path(&setup.tiles);
     let tools = pre_approved(&setup.reach, &setup.allow);
     let mut files = Vec::new();
@@ -731,7 +726,7 @@ fn plays_frames(detected: &Detected) -> bool {
 mod tests {
     use std::path::PathBuf;
 
-    use tiles_mcp::instructions::{Draw, Reader};
+    use tiles_mcp::instructions::Draw;
     use tiles_term::detect::{Detected, Multiplexer, Route, Terminal};
 
     use tiles_mcp::source::{Offer, Reach, Tool};
@@ -1050,17 +1045,7 @@ mod tests {
         for h in Harness::ALL {
             let p = plan(h, &on, &[]);
             assert_eq!(p.draw, Draw::Block, "{h:?}");
-            assert!(
-                !p.launch.env.iter().any(|(k, _)| k == "TILES_COMPANION"),
-                "{h:?}"
-            );
         }
-        let p = plan(Harness::Claude, &on, &[]);
-        let config: serde_json::Value = serde_json::from_str(&p.launch.args[1]).unwrap();
-        assert_eq!(
-            config["mcpServers"]["tiles"]["env"]["TILES_COMPANION"],
-            serde_json::Value::Null
-        );
     }
 
     /// ADR-084: the server knows its harness from its own environment, which
@@ -1113,21 +1098,16 @@ mod tests {
         for companion in [false, true] {
             let mut s = setup(plain.clone());
             s.companion = companion;
-            let told =
-                |reader| tiles_mcp::instructions::session(Draw::Block, false, reader, &s.reach);
+            let told = tiles_mcp::instructions::session(Draw::Block, &s.reach);
             let claude = plan(Harness::Claude, &s, &[]);
             assert_eq!(claude.launch.args[2], "--append-system-prompt");
-            assert_eq!(
-                claude.launch.args[3],
-                told(Reader::ByPath),
-                "companion {companion}"
-            );
+            assert_eq!(claude.launch.args[3], told, "companion {companion}");
             let codex = plan(Harness::Codex, &s, &[]);
             assert!(
-                codex.launch.args.contains(&format!(
-                    "developer_instructions={}",
-                    toml_string(&told(Reader::ById))
-                )),
+                codex
+                    .launch
+                    .args
+                    .contains(&format!("developer_instructions={}", toml_string(&told))),
                 "companion {companion}: {:?}",
                 codex.launch.args
             );

@@ -1053,8 +1053,7 @@ fn terminal_from_replies(r: &Replies) -> Option<Terminal> {
 fn refutes(r: &Replies, named: Terminal) -> bool {
     r.complete
         && NAMES.iter().any(|(_, t)| *t == named)
-        && r
-            .xtversion
+        && r.xtversion
             .as_deref()
             .is_some_and(|v| !v.to_ascii_lowercase().contains("libghostty"))
         && terminal_from_replies(r) != Some(named)
@@ -1070,8 +1069,7 @@ fn found_terminal(
     between: bool,
 ) -> (Terminal, String) {
     let from_env = terminal_from_env(env);
-    let refuted =
-        !between && from_env.is_some_and(|(t, _)| replies.is_some_and(|r| refutes(r, t)));
+    let refuted = !between && from_env.is_some_and(|(t, _)| replies.is_some_and(|r| refutes(r, t)));
     let (terminal, mut reason) = if let Some((t, why)) = from_env.filter(|_| !refuted) {
         (t, why.to_string())
     } else if let Some(t) = replies.and_then(terminal_from_replies) {
@@ -1574,7 +1572,10 @@ mod tests {
             detect(&env(&named), Some(&konsole)).unwrap().terminal,
             Terminal::Kitty
         );
-        let routed = [("KITTY_WINDOW_ID", "1"), ("TILES_ROUTE", "kitty-placeholders")];
+        let routed = [
+            ("KITTY_WINDOW_ID", "1"),
+            ("TILES_ROUTE", "kitty-placeholders"),
+        ];
         assert_eq!(
             detect(&env(&routed), Some(&konsole)).unwrap().route,
             Route::KittyPlaceholders

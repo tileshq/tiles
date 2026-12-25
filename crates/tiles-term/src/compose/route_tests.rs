@@ -396,8 +396,16 @@ type Vars = &'static [(&'static str, &'static str)];
 
 const TABLE: &[(&str, Vars, Drawn)] = &[
     ("kitty", &[("TERM", "xterm-kitty")], Drawn::Placeholders),
-    ("Ghostty", &[("TERM_PROGRAM", "ghostty")], Drawn::Placeholders),
-    ("iTerm2", &[("TERM_PROGRAM", "iTerm.app")], Drawn::Placeholders),
+    (
+        "Ghostty",
+        &[("TERM_PROGRAM", "ghostty")],
+        Drawn::Placeholders,
+    ),
+    (
+        "iTerm2",
+        &[("TERM_PROGRAM", "iTerm.app")],
+        Drawn::Placeholders,
+    ),
     ("Warp", &[("TERM_PROGRAM", "WarpTerminal")], Drawn::Cut),
     ("WezTerm", &[("TERM_PROGRAM", "WezTerm")], Drawn::Cut),
     ("VS Code", &[("TERM_PROGRAM", "vscode")], Drawn::Cut),
@@ -466,6 +474,10 @@ fn each_terminal_draws_a_card_as_the_documentation_says() {
         let r = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|xterm.js(5.5.0)\x1b\\\x1b[?62;22c");
         let d = found_with(&vscode, &r);
         let got = route(harness, &d, &Facts::from_replies(&r));
-        assert_eq!(drawn(got), Drawn::Cut, "{harness} VS Code in kitty: {got:?}");
+        assert_eq!(
+            drawn(got),
+            Drawn::Cut,
+            "{harness} VS Code in kitty: {got:?}"
+        );
     }
 }

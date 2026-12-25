@@ -164,11 +164,6 @@ pub(crate) fn draw() -> Draw {
     Draw::from_name(env("TILES_DRAW").as_deref())
 }
 
-/// Whether `tiles run`'s companion window shows the cards (ADR-046).
-fn companion() -> bool {
-    tiles_mcp::companion_from_env(&env)
-}
-
 /// The opt-in that lets the values of a card drawn from Omni rows reach the
 /// model: `TILES_OMNI_VALUES_TO_MODEL=1`, and nothing else.
 pub(crate) fn omni_values() -> bool {
@@ -630,7 +625,6 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         cache: session_cache(),
         look: &look,
         draw: draw(),
-        companion: companion(),
         shared: shared(&offered),
         drawn: RefCell::default(),
         env: &env,
@@ -676,7 +670,6 @@ pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
                 "text": card::text_result(
                     &c,
                     draw,
-                    companion(),
                     &shared(&offered),
                     Reader::ById,
                 ),
@@ -767,7 +760,6 @@ pub fn open(id: &str, sources: &[&dyn Source]) -> Result<String, String> {
     Ok(card::text_result(
         &card,
         draw(),
-        companion(),
         &shared(&offered(sources)),
         Reader::ByPath,
     ))

@@ -192,8 +192,9 @@ jobs:
     if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-build != 'true' }}
     runs-on: macos-15
     # The tests alone took about 30 minutes warm, and 25 cold, in the job
-    # this one replaces; clippy adds a few.
-    timeout-minutes: 60
+    # this one replaces; clippy adds a few, and tiles-term's compose tests
+    # about 9.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -206,17 +207,14 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: clippy, warnings as errors
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # tiles-term's compose integration tests, about 9 minutes, run in
-      # test (Linux) alone: the composed screen has no macOS code (no
-      # target_os). Its unit tests (detection, sanitizing, kitty, and the
-      # shell quoting proved through /bin/sh) run here too, below.
+      # Every crate's tests, tiles-term's compose integration tests
+      # included (about 9 minutes more), as the release job runs them on
+      # macOS, so a macOS-only failure shows on the pull request.
       - name: tests
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
-        run: cargo test --workspace --exclude tiles-term --locked
-      - name: tiles-term unit tests
-        run: cargo test -p tiles-term --lib --locked
+        run: cargo test --workspace --locked
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

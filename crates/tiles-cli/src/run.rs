@@ -785,7 +785,6 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let spec = Spec {
         tiles,
         draw: plan.draw,
-        companion: setup.companion,
         reach,
         env: spec_env,
         forward: false,

@@ -523,7 +523,6 @@ fn pi_lists_a_sources_tools_only_while_it_is_configured() {
         let spec = crate::addons::Spec {
             tiles: "/opt/tiles".into(),
             draw: tiles_mcp::instructions::Draw::Image,
-            companion: false,
             reach: crate::serve::reach(&[source], false),
             env: Vec::new(),
             forward: false,

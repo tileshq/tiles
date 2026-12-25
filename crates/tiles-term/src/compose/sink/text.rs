@@ -177,7 +177,9 @@ mod tests {
         // The degree sign, plus-minus, times, e grave and acute, the euro and
         // per mille signs are East Asian Ambiguous; the ideograph and the
         // emoji are wide; the escape is a control.
-        for c in "\u{b0}\u{b1}\u{d7}\u{e8}\u{e9}\u{20ac}\u{2030}\u{6f22}\u{1f600}\u{1b}\u{ad}".chars() {
+        for c in
+            "\u{b0}\u{b1}\u{d7}\u{e8}\u{e9}\u{20ac}\u{2030}\u{6f22}\u{1f600}\u{1b}\u{ad}".chars()
+        {
             assert_eq!(narrowed(&c.to_string()), "?", "{c:?}");
         }
     }
@@ -232,7 +234,10 @@ mod tests {
             sink.cells(&band, 0),
             Some((Colour::Default, written.to_string()))
         );
-        let narrower = Band { cols: cols - 1, ..band };
+        let narrower = Band {
+            cols: cols - 1,
+            ..band
+        };
         let (_, cut) = sink.cells(&narrower, 0).unwrap();
         assert_eq!(cut, written[..written.len() - 1]);
         assert!(cut.is_ascii() && cut.len() == usize::from(cols - 1));

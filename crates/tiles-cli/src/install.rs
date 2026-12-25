@@ -1157,13 +1157,7 @@ pub fn steps(
             vec![
                 Step::Write(
                     instructions,
-                    tiles_mcp::instructions::session(
-                        spec.draw,
-                        spec.companion,
-                        tiles_mcp::instructions::Reader::ById,
-                        &spec.described(),
-                    )
-                    .into_bytes(),
+                    tiles_mcp::instructions::session(spec.draw, &spec.described()).into_bytes(),
                 ),
                 Step::Write(dir.join(OPENCODE_FILE), config.to_string().into_bytes()),
             ]
@@ -1238,7 +1232,6 @@ pub fn spec(
     Spec {
         tiles,
         draw,
-        companion: false,
         reach,
         env,
         describe_omni: described,
@@ -1371,7 +1364,6 @@ mod tests {
         Spec {
             tiles: PathBuf::from("/opt/tiles"),
             draw: installed_draw(h),
-            companion: false,
             reach: tiles_mcp::source::Reach::default(),
             env: vec![("TILES_DRAW".into(), installed_draw(h).name().into())],
             forward: false,

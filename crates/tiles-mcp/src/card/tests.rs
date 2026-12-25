@@ -102,14 +102,13 @@ fn face() -> Face {
 }
 
 /// The text of the route's own reader: Codex or `OpenCode` where the wrapper
-/// or the companion window shows the card, else Claude Code.
-fn text_result(card: &Card, draw: Draw, companion: bool, shared: &[String]) -> String {
+/// shows the card, else Claude Code.
+fn text_result(card: &Card, draw: Draw, shared: &[String]) -> String {
     let reader = match draw {
         Draw::Block => Reader::ById,
-        Draw::Text if companion => Reader::ById,
         _ => Reader::ByPath,
     };
-    super::text_result(card, draw, companion, shared, reader)
+    super::text_result(card, draw, shared, reader)
 }
 
 fn card() -> Card {
@@ -785,7 +784,7 @@ fn the_short_block_is_written_only_where_it_is_asked_for() {
     assert_eq!(short[0], "[tile:a1b2c3 01/10] Signups dipped in W3");
     assert_eq!(short[1..4], ["[t02]", "[t03]", "[t04]"]);
     assert_eq!(short[8..], ["[tile:a1b2c3 09/10]", "[tile:a1b2c3 10/10]"]);
-    let text = text_result(&card, Draw::Block, false, &[]);
+    let text = text_result(&card, Draw::Block, &[]);
     assert!(text.contains(&long.join("\n")), "{text}");
     let on = |v: &'static str| move |k: &str| (k == crate::SHORT_ROWS_ENV).then(|| v.to_string());
     assert!(crate::short_rows_from_env(&on("1")));
@@ -825,7 +824,7 @@ fn a_composed_sessions_block_holds_tokens_and_nothing_else() {
         }
     }
     // What the model is told to copy names no title.
-    let text = text_result(&card(), Draw::Block, false, &[]);
+    let text = text_result(&card(), Draw::Block, &[]);
     let told = text
         .split("Put all ")
         .nth(1)
@@ -913,7 +912,7 @@ fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
 
 #[test]
 fn the_block_text_carries_every_row_token() {
-    let text = text_result(&card(), Draw::Block, false, &[]);
+    let text = text_result(&card(), Draw::Block, &[]);
     assert!(text.contains("(id a1b2c3, 40x3 cells)"));
     assert!(text.contains(
         "\n\n```tiles\n[tile:a1b2c3 01/03] Signups dipped in W3\n[tile:a1b2c3 02/03]\n[tile:a1b2c3 03/03]\n```\n"
@@ -963,7 +962,7 @@ fn the_image_text_and_the_plain_text_keep_the_path_as_it_was() {
         )
     };
     assert_eq!(
-        text_result(&card(), Draw::Image, false, &[]),
+        text_result(&card(), Draw::Image, &[]),
         whole(
             "The user sees the chart below this result.",
             "",
@@ -971,7 +970,7 @@ fn the_image_text_and_the_plain_text_keep_the_path_as_it_was() {
         )
     );
     assert_eq!(
-        text_result(&card(), Draw::Text, false, &[]),
+        text_result(&card(), Draw::Text, &[]),
         whole(
             "This terminal shows no pictures, so the card was saved as a PNG; give the user its \
              path.",
@@ -1003,22 +1002,16 @@ fn only_the_plain_text_route_asks_the_reply_for_the_cards_numbers() {
         }],
         ..card()
     };
-    let routes = [
-        (Draw::Image, false),
-        (Draw::Block, false),
-        (Draw::Text, false),
-        (Draw::Text, true),
-    ];
     for reader in [Reader::ByPath, Reader::ById] {
-        for (draw, companion) in routes {
-            let plain = draw == Draw::Text && !companion;
-            let text = super::text_result(&card(), draw, companion, &[], reader);
-            let who = format!("{reader:?} {draw:?} {companion}: {text}");
+        for draw in [Draw::Image, Draw::Block, Draw::Text] {
+            let plain = draw == Draw::Text;
+            let text = super::text_result(&card(), draw, &[], reader);
+            let who = format!("{reader:?} {draw:?}: {text}");
             assert_eq!(text.contains(NUMBERS), plain, "{who}");
             assert_eq!(text.contains(NONE), !plain, "{who}");
             assert_eq!(text.matches("\nReply").count(), 1, "{who}");
-            let text = super::text_result(&omni, draw, companion, &[], reader);
-            let who = format!("{reader:?} {draw:?} {companion}: {text}");
+            let text = super::text_result(&omni, draw, &[], reader);
+            let who = format!("{reader:?} {draw:?}: {text}");
             assert_eq!(text.contains(GUESSED), !plain, "{who}");
             assert_eq!(text.contains(NO_CHART_GUESSED), plain, "{who}");
             assert!(!plain || !text.contains("after the chart"), "{who}");
@@ -1064,31 +1057,23 @@ fn on_the_plain_text_route_a_dashboard_asks_for_every_cards_number() {
         ..dashboard.clone()
     };
     for card in [&dashboard, &row] {
-        let text = text_result(card, Draw::Text, false, &[]);
+        let text = text_result(card, Draw::Text, &[]);
         assert!(text.contains(EACH), "{text}");
         assert_eq!(text.matches("\nReply").count(), 1, "{text}");
         assert!(!text.contains("key numbers"), "{text}");
         for value in ["41200", "8930", "2.1%", "1204"] {
             assert!(text.contains(value), "{value}: {text}");
         }
-        for (draw, companion) in [
-            (Draw::Image, false),
-            (Draw::Block, false),
-            (Draw::Text, true),
-        ] {
-            let text = text_result(card, draw, companion, &[]);
-            assert!(text.contains(NONE), "{draw:?} {companion}: {text}");
+        for draw in [Draw::Image, Draw::Block] {
+            let text = text_result(card, draw, &[]);
+            assert!(text.contains(NONE), "{draw:?}: {text}");
             assert_eq!(text.matches("\nReply").count(), 1, "{text}");
         }
         let mut kept = card.clone();
         kept.faces[2].fetched = Some("Omni".into());
-        for (draw, companion, note) in [
-            (Draw::Image, false, GUESSED),
-            (Draw::Text, true, GUESSED),
-            (Draw::Text, false, NO_CHART_GUESSED),
-        ] {
-            let text = text_result(&kept, draw, companion, &[]);
-            assert!(text.contains(note), "{draw:?} {companion}: {text}");
+        for (draw, note) in [(Draw::Image, GUESSED), (Draw::Text, NO_CHART_GUESSED)] {
+            let text = text_result(&kept, draw, &[]);
+            assert!(text.contains(note), "{draw:?}: {text}");
             assert_eq!(text.matches("\nReply").count(), 1, "{text}");
         }
     }
@@ -1100,28 +1085,22 @@ fn on_the_plain_text_route_a_dashboard_asks_for_every_cards_number() {
 #[test]
 fn the_path_is_told_by_reader_and_route() {
     for (reader, kept) in [
-        (Reader::ByPath, [true; 4]),
-        (Reader::ById, [false, false, true, false]),
+        (Reader::ByPath, [true; 3]),
+        (Reader::ById, [false, false, true]),
     ] {
-        let routes = [
-            (Draw::Image, false),
-            (Draw::Block, false),
-            (Draw::Text, false),
-            (Draw::Text, true),
-        ];
-        for ((draw, companion), kept) in routes.into_iter().zip(kept) {
-            let text = super::text_result(&card(), draw, companion, &[], reader);
-            let who = format!("{reader:?} {draw:?} {companion}: {text}");
+        let routes = [Draw::Image, Draw::Block, Draw::Text];
+        for (draw, kept) in routes.into_iter().zip(kept) {
+            let text = super::text_result(&card(), draw, &[], reader);
+            let who = format!("{reader:?} {draw:?}: {text}");
             assert_eq!(names_a_file(&text), kept, "{who}");
             assert!(text.contains("(id a1b2c3, "), "{who}");
-            assert_eq!(text.contains("for reference"), kept && companion, "{who}");
             assert_eq!(text.contains("where its file is"), !kept, "{who}");
         }
     }
 }
 
 /// The Claude Code mod takes a text's last `PNG: /` line for the card's, and
-/// can meet a block or companion text in a session resumed in kitty. With no
+/// can meet a block in a session resumed in kitty. With no
 /// such line of Tiles' own at the end, no value line may stand in for it.
 #[test]
 fn a_value_cannot_pass_for_the_path_left_out() {
@@ -1134,15 +1113,13 @@ fn a_value_cannot_pass_for_the_path_left_out() {
         ..card()
     };
     let png_line = |text: &str| text.lines().any(|l| l.trim_start().starts_with("PNG:"));
-    for (draw, companion) in [(Draw::Block, false), (Draw::Text, true)] {
-        let text = text_result(&planted, draw, companion, &[]);
-        assert!(
-            text.contains("/tmp/cards/ffffff.png"),
-            "the value stays: {text}"
-        );
-        assert!(!png_line(&text), "{text}");
-    }
-    let text = text_result(&planted, Draw::Image, false, &[]);
+    let text = text_result(&planted, Draw::Block, &[]);
+    assert!(
+        text.contains("/tmp/cards/ffffff.png"),
+        "the value stays: {text}"
+    );
+    assert!(!png_line(&text), "{text}");
+    let text = text_result(&planted, Draw::Image, &[]);
     let last = text.lines().rfind(|l| l.trim_start().starts_with("PNG:"));
     assert_eq!(last, Some("  PNG: /c/a1b2c3.png"));
     assert!(text.contains("\n  PNG: /tmp/cards/ffffff.png\n"), "{text}");
@@ -1150,7 +1127,7 @@ fn a_value_cannot_pass_for_the_path_left_out() {
 
 #[test]
 fn the_image_text_has_no_block() {
-    let text = text_result(&card(), Draw::Image, false, &[]);
+    let text = text_result(&card(), Draw::Image, &[]);
     assert!(!text.contains("[tile:"));
     assert!(text.contains("below this result"));
 }
@@ -1191,7 +1168,7 @@ fn the_claude_code_mod_reads_the_results_the_server_writes() {
             })
             .collect();
         assert_eq!(
-            text_result(&card, Draw::Image, false, &[]),
+            text_result(&card, Draw::Image, &[]),
             lines.join("\n"),
             "{}",
             result["name"]
@@ -1257,14 +1234,12 @@ fn codex_shows_only_lines_for_the_person_under_a_result() {
     };
     for card in [card(), omni, row] {
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
-            for companion in [false, true] {
-                for reader in [Reader::ById, Reader::ByPath] {
-                    let text = super::text_result(&card, draw, companion, &[], reader);
-                    let shown = codex_result_lines(&text);
-                    assert!(shown[0].starts_with("Tiles drew "), "{shown:?}");
-                    for line in &shown {
-                        assert!(!to_the_model(line), "{draw:?} {companion} {line}");
-                    }
+            for reader in [Reader::ById, Reader::ByPath] {
+                let text = super::text_result(&card, draw, &[], reader);
+                let shown = codex_result_lines(&text);
+                assert!(shown[0].starts_with("Tiles drew "), "{shown:?}");
+                for line in &shown {
+                    assert!(!to_the_model(line), "{draw:?} {line}");
                 }
             }
         }
@@ -1296,14 +1271,12 @@ fn claude_shows_only_lines_for_the_person_at_a_results_head() {
     };
     for card in [card(), omni, noted] {
         for draw in [Draw::Image, Draw::Text] {
-            for companion in [false, true] {
-                for reader in [Reader::ById, Reader::ByPath] {
-                    let text = super::text_result(&card, draw, companion, &[], reader);
-                    let shown = claude_result_lines(&text);
-                    assert!(shown[0].starts_with("Tiles drew "), "{shown:?}");
-                    for line in &shown {
-                        assert!(!to_the_model(line), "{draw:?} {companion} {line}");
-                    }
+            for reader in [Reader::ById, Reader::ByPath] {
+                let text = super::text_result(&card, draw, &[], reader);
+                let shown = claude_result_lines(&text);
+                assert!(shown[0].starts_with("Tiles drew "), "{shown:?}");
+                for line in &shown {
+                    assert!(!to_the_model(line), "{draw:?} {line}");
                 }
             }
         }
@@ -1311,36 +1284,15 @@ fn claude_shows_only_lines_for_the_person_at_a_results_head() {
 }
 
 #[test]
-fn the_text_route_names_the_companion_window_only_when_it_is_on() {
-    let off = text_result(&card(), Draw::Text, false, &[]);
-    assert!(off.contains("give the user its path"), "{off}");
-    assert!(!off.contains("Tiles window"), "{off}");
+fn the_text_route_gives_the_user_the_path() {
+    let text = text_result(&card(), Draw::Text, &[]);
+    assert!(text.contains("give the user its path"), "{text}");
+    assert!(!text.contains("Tiles window"), "{text}");
     assert_eq!(
-        off.contains("by running `tiles open a1b2c3`. Tell them so in a few words."),
+        text.contains("by running `tiles open a1b2c3`. Tell them so in a few words."),
         cfg!(target_os = "macos"),
-        "{off}"
+        "{text}"
     );
-    let on = text_result(&card(), Draw::Text, true, &[]);
-    assert!(
-        on.contains(
-            "The user already sees the card in the Tiles window beside this terminal; say \
-             so in one line and do not ask them to open anything.\n"
-        ),
-        "{on}"
-    );
-    assert!(!names_a_file(&on), "{on}");
-    assert!(on.contains("week: W3 · signups: 298"), "{on}");
-    assert!(
-        !on.contains("by running `tiles open") && !on.contains("give the user its path"),
-        "{on}"
-    );
-    for draw in [Draw::Image, Draw::Block] {
-        assert_eq!(
-            text_result(&card(), draw, true, &[]),
-            text_result(&card(), draw, false, &[]),
-            "{draw:?} has no companion window"
-        );
-    }
 }
 
 #[test]
@@ -1418,7 +1370,7 @@ fn an_omni_card_keeps_its_values_on_this_machine() {
         ..card()
     };
     for draw in [Draw::Image, Draw::Block, Draw::Text] {
-        let text = text_result(&omni, draw, false, &[]);
+        let text = text_result(&omni, draw, &[]);
         assert!(!text.contains("298") && !text.contains("W3:"), "{draw:?}");
         assert!(!text.contains("Values on the card:"), "{draw:?}");
         assert!(text.contains("Tiles drew \"Signups dipped in W3\" as a column card (id a1b2c3"));
@@ -1428,9 +1380,9 @@ fn an_omni_card_keeps_its_values_on_this_machine() {
             "the mod still finds the file, the person is still given it: {text}"
         );
     }
-    let shared = text_result(&omni, Draw::Image, false, &["Omni".to_string()]);
+    let shared = text_result(&omni, Draw::Image, &["Omni".to_string()]);
     assert!(shared.contains("week: W3 · signups: 298"), "the opt-in");
-    let inline = text_result(&card(), Draw::Image, false, &[]);
+    let inline = text_result(&card(), Draw::Image, &[]);
     assert!(
         inline.contains("week: W3 · signups: 298"),
         "rows the model sent"
@@ -1456,7 +1408,7 @@ fn a_row_with_one_omni_card_keeps_only_that_cards_values_here() {
         ],
         ..card()
     };
-    let text = text_result(&row, Draw::Block, false, &[]);
+    let text = text_result(&row, Draw::Block, &[]);
     assert!(text.starts_with(
         "Tiles drew 2 cards side by side in one row as one picture (id a1b2c3, 81x3 cells): \
          \"A\" (column), \"B\" (column)."
@@ -1466,7 +1418,7 @@ fn a_row_with_one_omni_card_keeps_only_that_cards_values_here() {
     assert!(text.contains("The rows of \"B\" came from Omni"));
     assert!(text.contains("[tile:a1b2c3 01/03] A · B\n"));
     assert!(!names_a_file(&text), "{text}");
-    let image = text_result(&row, Draw::Image, false, &[]);
+    let image = text_result(&row, Draw::Image, &[]);
     assert_eq!(image.matches("PNG: /c/a1b2c3.png").count(), 1);
     assert!(
         text.contains("\nReply after the chart: 1 own line, none of its numbers, none guessed\n"),
@@ -1488,7 +1440,7 @@ fn a_big_number_ignores_a_highlight_and_says_so() {
     .unwrap();
     let note = "Form big-number has no category to colour, so Tiles ignored highlight.";
     assert_eq!(card.faces[0].notes, [note]);
-    let text = text_result(&card, Draw::Block, false, &[]);
+    let text = text_result(&card, Draw::Block, &[]);
     let (cols, rows) = card.cells;
     assert!(text.contains(&format!("{cols}x{rows} cells).\n")), "{text}");
     assert!(
@@ -1543,7 +1495,7 @@ fn a_value_highlight_returns_its_note_without_an_omni_label() {
     let unnamed = "The title names no highlighted value (\"9\"), so Tiles drew the card \
                    without a highlight; highlight only the items a title's claim names.";
     assert_eq!(card.faces[0].notes, [unnamed]);
-    let text = text_result(&card, Draw::Image, false, &[]);
+    let text = text_result(&card, Draw::Image, &[]);
     assert!(
         text.contains(unnamed) && !text.contains(VALUE_NOTE),
         "{text}"
@@ -1558,7 +1510,7 @@ fn a_value_highlight_returns_its_note_without_an_omni_label() {
 fn a_value_the_title_states_keeps_its_highlight_without_an_omni_label() {
     let card = omni_orders_card("Orders peaked at 9");
     assert_eq!(card.faces[0].notes, [VALUE_NOTE]);
-    let text = text_result(&card, Draw::Image, false, &[]);
+    let text = text_result(&card, Draw::Image, &[]);
     assert!(text.contains(VALUE_NOTE), "{text}");
     assert!(!text.contains("names no highlighted value"), "{text}");
     assert!(
@@ -1675,7 +1627,7 @@ fn two_big_numbers_in_a_row_are_compact_and_alike() {
     assert_eq!(row.title, "ARR reached $4.82M · Users reached 482K");
     assert_eq!(row.forms(), "big-number, big-number");
     assert!(row.stacked.is_none());
-    let text = text_result(&row, Draw::Block, false, &[]);
+    let text = text_result(&row, Draw::Block, &[]);
     assert!(
         text.contains(
             "Values on \"Users reached 482K\":\n  arr: 482K · quarter: Q3 26 · goal: 500K"
@@ -1747,7 +1699,7 @@ fn a_row_too_wide_for_the_terminal_stacks_and_says_so() {
         "The 2 cards need at least 79 columns side by side and this terminal has 70, so Tiles \
          stacked them one above the other."
     );
-    let text = text_result(&card, Draw::Block, false, &[]);
+    let text = text_result(&card, Draw::Block, &[]);
     assert!(text.contains("2 cards one above the other as one picture"));
     assert!(text.contains(note));
 }
@@ -1987,7 +1939,7 @@ fn a_dashboard_heading_of_fillers_is_no_heading() {
         ["Tiles drew the blank characters in dashboard.title as spaces."]
     );
     let seen = card("Shop sales", "\u{3164}Example data".into()).unwrap();
-    let said = text_result(&seen, Draw::Text, false, &[]);
+    let said = text_result(&seen, Draw::Text, &[]);
     assert!(
         said.contains("cells): ")
             && said.contains(" Tiles left the blank characters out of dashboard.note."),
@@ -2062,7 +2014,7 @@ fn a_dashboard_packs_to_the_terminal_and_plays_card_by_card() {
     );
     assert!(wide.stacked.is_none());
     assert_eq!(wide.forms(), "big-number, big-number, big-number, line");
-    let text = text_result(&wide, Draw::Block, false, &[]);
+    let text = text_result(&wide, Draw::Block, &[]);
     assert!(
         text.starts_with(
             "Tiles drew a dashboard \"Business, last 12 months\" of 4 cards in 2 rows as one \
@@ -2102,9 +2054,7 @@ fn a_dashboard_packs_to_the_terminal_and_plays_card_by_card() {
              so Tiles put them on 2 lines."
         )
     );
-    assert!(
-        text_result(&narrow, Draw::Block, false, &[]).contains("so Tiles put them on 2 lines.")
-    );
+    assert!(text_result(&narrow, Draw::Block, &[]).contains("so Tiles put them on 2 lines."));
 
     // Without its heading the dashboard is a heading's rows shorter.
     let mut bare = dashboard();
@@ -2222,7 +2172,7 @@ fn the_live_dashboards_slips_draw_with_a_note() {
         &Look::default(),
     )
     .unwrap_or_else(|e| panic!("{e}"));
-    let text = text_result(&card, Draw::Block, false, &[]);
+    let text = text_result(&card, Draw::Block, &[]);
     // The line's title names no such value, so its highlight goes, and
     // the note says so, quoting the value sent.
     assert!(
@@ -4167,7 +4117,7 @@ fn five_services_in_a_stacked_bar_draw_with_the_tail_as_other_and_said() {
     let painter = EnginePainter::new().unwrap();
     let card = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
     assert_eq!(card.faces[0].notes, [note]);
-    let text = text_result(&card, Draw::Block, false, &[]);
+    let text = text_result(&card, Draw::Block, &[]);
     assert!(text.contains(note), "{text}");
     assert!(
         !text.contains("Network") && !text.contains("Support"),
@@ -4218,7 +4168,7 @@ fn a_closing_row_sent_without_total_is_drawn_once_and_said() {
     assert_eq!(values.last(), Some(&"$153,000"), "{values:?}");
     let card = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
     assert_eq!(card.faces[0].notes, [note]);
-    let text = text_result(&card, Draw::Block, false, &[]);
+    let text = text_result(&card, Draw::Block, &[]);
     assert!(text.contains(note), "{text}");
 }
 
