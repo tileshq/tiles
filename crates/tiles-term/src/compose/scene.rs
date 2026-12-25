@@ -2935,7 +2935,9 @@ fn fitted(kept: &Grid, order: &[Option<u16>], grid: &Grid) -> (Grid, Vec<Option<
 /// rows under it but one. Where it may `rise` ahead, what stands over them
 /// goes up for the rest; where only with the agent, nothing goes up before
 /// the agent takes it there, and for the rest blank rows under it are given
-/// up, and then its last ones.
+/// up, and then its last ones. A blank row is one that shows nothing but
+/// the page: an empty row in a colour of its own, as over the line of
+/// Codex's input box, is the box's, and is never taken nor given up.
 fn loose(grid: &Grid, b: &Block, edge: usize, rise: Rise) -> (Grid, Vec<Option<u16>>) {
     let end = b.y + b.count;
     let half = end < grid.rows && half_typed(grid, end, edge);
@@ -2950,14 +2952,14 @@ fn loose(grid: &Grid, b: &Block, edge: usize, rise: Rise) -> (Grid, Vec<Option<u
         }
     }
     let need = more.saturating_sub(below - end);
+    let page = super::frame::page_of(&grid.cells);
+    let blank = |y: u16| predict::empty(&grid.row(y)[..edge], page);
     // The longest blank stretch under it: one row of it stays, unless it is
     // the screen's own foot.
     let mut best = (0, below);
     let mut y = below;
     while y < grid.rows {
-        let run = (y..grid.rows)
-            .take_while(|y| blank(&grid.row(*y)[..edge]))
-            .count();
+        let run = (y..grid.rows).take_while(|y| blank(*y)).count();
         let run = u16::try_from(run).unwrap_or(u16::MAX);
         let room = match (y + run == grid.rows, run) {
             (true, 0..=2) | (_, 0) => 0,
@@ -2986,7 +2988,7 @@ fn loose(grid: &Grid, b: &Block, edge: usize, rise: Rise) -> (Grid, Vec<Option<u
     let rest = (best.1 + best.0 + 1).min(grid.rows);
     under.extend(best.1 + take..rest);
     while short > 0
-        && let Some(at) = under.iter().rposition(|y| blank(&grid.row(*y)[..edge]))
+        && let Some(at) = under.iter().rposition(|y| blank(*y))
     {
         under.remove(at);
         short -= 1;
