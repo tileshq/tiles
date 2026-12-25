@@ -397,6 +397,9 @@ struct Ahead {
     kept: Option<Kept>,
     /// The window changed size since the last look at the block.
     resized: bool,
+    /// The window changed size while it was shown: the agent's screen under
+    /// its last layout may be the old size's ([`Tail::sized`]).
+    sized: bool,
     /// The screen row its last layout showed the agent's box on, when the
     /// room for the rows to come stood over it and put it lower than the
     /// agent has it ([`pinned`]).
@@ -526,6 +529,9 @@ struct Tail {
     /// What stood under it, and since when.
     mark: u64,
     at: Duration,
+    /// The window changed size while its card was shown ahead: the agent
+    /// may draw its screen for the new size while the lines settle.
+    sized: bool,
 }
 
 /// The room a card shown in its own place kept for its rows to come, after
@@ -1178,7 +1184,7 @@ impl Scene {
             let kept = a.kept.as_ref().is_some_and(|k| k.boxed);
             let boxed = std::mem::take(&mut a.view).is_some() || kept;
             a.plan = None;
-            a.resized = true;
+            (a.resized, a.sized) = (true, true);
             // Where its card stood, until the agent's screen is drawn for
             // the new size.
             let laid = self.before.take().filter(|_| a.laid);
@@ -1896,6 +1902,7 @@ impl Scene {
                 since: now,
                 mark: 0,
                 at: now,
+                sized: a.sized,
             });
         }
     }
@@ -1981,6 +1988,7 @@ impl Scene {
             top,
             kept: None,
             resized: false,
+            sized: false,
             pin,
             redraw: now,
             view: view(grid, block, g.to),
@@ -2024,6 +2032,7 @@ impl Scene {
             top: top_of(block, block.y),
             kept: None,
             resized: false,
+            sized: false,
             pin: None,
             redraw: now,
             // In its own place: nothing is laid out ahead, and its view is
@@ -2157,6 +2166,17 @@ impl Scene {
             let empty = shown.at(y).is_some() != then.at(y).is_some();
             empty || (y < fit.foot && words.changed(&order, (&shown, &then), y))
         });
+        // After a resize the agent may draw its screen for the new size, its
+        // box on another row, while the lines settle: the layout kept from
+        // before that drawing would show the box where the old size had it
+        // and move it when the settle ends, the clock alone on. The agent's
+        // own screen shows from its drawing instead.
+        let foot = boxed(grid, new + 1, edge);
+        let shifted = foot.is_some_and(|f| rows_of(&order).get(usize::from(f)) != Some(&Some(f)));
+        if tail.sized && shifted {
+            self.note("settle: resized");
+            return None;
+        }
         if moved || carried(grid, before, &order, edge) {
             return None;
         }

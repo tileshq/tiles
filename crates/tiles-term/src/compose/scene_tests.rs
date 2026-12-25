@@ -6873,6 +6873,55 @@ fn a_key_in_an_early_cards_settle_shows_every_held_line_at_once() {
     assert!(held > 0, "no frame held lines: the test tests nothing");
 }
 
+/// The window a row taller while an early card is shown, its block ended on
+/// the agent's old screen and a line typed under it, then the agent's screen
+/// drawn for the new size: from that drawing the agent's box shows where the
+/// agent has it, and no frame the clock alone brings in the settle moves it.
+/// With no resize, the settle holds that line as before.
+#[test]
+fn a_settle_after_a_resize_shows_the_box_where_the_agent_draws_it() {
+    let boxed = |rows: &[String]| rows.iter().position(|r| r == "  ┃ + box");
+    for resize in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        lab.scene.settle = SETTLE;
+        lab.cursor = (INPUT, true);
+        let mut talk: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
+        lab.step(&screen(OPENCODE, &talk, 1));
+        for r in 1..N {
+            if resize && r == 15 {
+                // The agent types on its old screen, a blank row under it.
+                lab.scene.resized();
+                lab.rows = 41;
+            }
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            assert_eq!(lab.step(&screen(OPENCODE, &talk, 1)).bands.len(), 1);
+        }
+        talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
+        lab.step(&screen(OPENCODE, &talk, 1));
+        talk.extend([String::new(), "  T".to_owned()]);
+        let s = lab.step(&screen(OPENCODE, &talk, 1));
+        assert_eq!(boxed(&s.text), boxed(&s.live), "resize {resize}");
+        assert!(lab.scene.settles(), "resize {resize}: the line is held");
+        // The agent's screen for the window's size.
+        let l = Layout {
+            rows: lab.rows,
+            ..OPENCODE
+        };
+        lab.cursor.0 = lab.rows - 4;
+        let drawn = screen(l, &talk, 1);
+        let s = lab.step(&drawn);
+        let at = boxed(&s.live);
+        assert_eq!(boxed(&s.text), at, "resize {resize}: at the drawing");
+        assert_eq!(lab.scene.settles(), !resize, "resize {resize}");
+        let t0 = lab.now;
+        for ms in (8..=300).step_by(8) {
+            let s = lab.at(t0 + MS * ms, &drawn);
+            assert_eq!(boxed(&s.text), at, "resize {resize}, {ms} ms on");
+        }
+    }
+}
+
 /// However the lines under a block keep coming, none of them is held past
 /// 200 ms after its block ended, on either path.
 #[test]
