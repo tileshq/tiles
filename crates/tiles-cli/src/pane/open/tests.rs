@@ -1077,7 +1077,7 @@ fn a_command_that_fails_leaves_the_user_the_command() {
     }
 }
 
-// Grok b27: iTerm2 split behind a sheet of its own and answered too late. A
+// On a Mac, iTerm2 split behind a sheet of its own and answered too late. A
 // command that did not answer may have split, so it does not leave the user
 // the command the way one that failed does; the pane, if it starts, says so.
 #[test]

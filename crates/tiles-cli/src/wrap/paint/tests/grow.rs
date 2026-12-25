@@ -155,7 +155,7 @@ fn pulls() -> impl Iterator<Item = (u16, u16)> {
     (0..=4).map(|n| (16, n)).chain((0..=9).map(|n| (21, n)))
 }
 
-/// The captain's case: after a taller resize the harness writes one byte
+/// The case seen live: after a taller resize the harness writes one byte
 /// (a key echoed at the prompt). The card lands over its own block, the
 /// rows the terminal pulled back and every other line keep their text, and
 /// the cursor is where the harness left it. Main drew the picture and its
