@@ -2106,6 +2106,14 @@ fn a_dashboard_asked_for_the_pane_opens_there_with_nothing_drawn_inline() {
     // The pane's tools take the card as one this session drew.
     let again = session.call("pane_open", &serde_json::json!({ "card": id }));
     assert!(again.contains(&format!("card {id}")), "{again}");
+    // On the block route, opening a card the pane shows tells the model to
+    // keep that card's block out of its reply (ADR-203).
+    assert!(
+        again.ends_with(&format!(
+            "\nCard {id} now shows in the pane: leave its [tile:] block out of your reply."
+        )),
+        "{again}"
+    );
     let state = session.call("pane_state", &serde_json::json!({}));
     assert!(state.contains(&format!("card {id}")), "{state}");
     pane.send(b"q");

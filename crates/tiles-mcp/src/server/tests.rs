@@ -2488,12 +2488,16 @@ fn with_run_panes<T>(
     with_session_panes(name, (&run_look, &run_env), draw, panes, f)
 }
 
+/// A session's geometry and environment, as [`Server`]'s `look` and `env`.
+#[cfg(debug_assertions)]
+type Session<'a> = (&'a dyn Fn() -> Look, &'a dyn Fn(&str) -> Option<String>);
+
 /// [`with_panes`]'s server in a session whose geometry and environment
 /// `session` gives, its cards reaching the user as `draw` says.
 #[cfg(debug_assertions)]
 fn with_session_panes<T>(
     name: &str,
-    session: (&dyn Fn() -> Look, &dyn Fn(&str) -> Option<String>),
+    session: Session<'_>,
     draw: Draw,
     panes: Option<&FakePanes>,
     f: impl FnOnce(&Server<'_>, &Cache) -> T,
