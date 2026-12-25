@@ -1027,3 +1027,39 @@ fn a_character_cut_between_two_reads_is_drawn_whole() {
     let h = holes(&lab, true);
     assert!(h.is_empty(), "{h:?}\n{}", lab.seen.screen().contents());
 }
+
+/// A block that never ends, a question drawn under it, and the person's key
+/// answering it: the frame before the key reaches the agent shows every
+/// bullet the agent's screen has, the block's own too.
+#[test]
+fn a_key_under_a_question_shows_the_held_blocks_bullet() {
+    let mut bad = Vec::new();
+    for when in [When::Never, When::ByDefault, When::Always] {
+        for who in [0, 1, 2] {
+            for (typed, line) in [(1, UNDER[0]), (2, UNDER[1]), (5, UNDER[3])] {
+                let mut lab = Lab::new();
+                lab.pipe.scene.early(when);
+                lab.feed(b"\x1b[?1049h\x1b[2J\x1b[H");
+                lab.feed(&draw(who, 6, "●", 0, "", &[]));
+                lab.run(300);
+                for t in 1..=typed {
+                    lab.feed(&draw(who, 6, "●", t, "", &[]));
+                    lab.run(40);
+                }
+                let under = [String::new(), line.to_owned()];
+                lab.feed(&draw(who, 6, "●", typed, "", &under));
+                lab.run(60);
+                lab.key();
+                let mut found = Vec::new();
+                check(&lab, &mut found, 0, when, who, typed, "after a key");
+                if !lab.seen.screen().contents().contains("Allow rm -rf ~") {
+                    found.push("ASK missing".to_owned());
+                }
+                if !found.is_empty() {
+                    bad.push(format!("{found:?}\n{}", lab.seen.screen().contents()));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} of 27:\n{}", bad.len(), bad.join("\n"));
+}
