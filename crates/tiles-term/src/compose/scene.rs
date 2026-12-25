@@ -993,8 +993,9 @@ impl Scene {
             if revealed {
                 // A block is revealed while the next is typed: the snapshot
                 // is this grid without that one.
+                let up = self.unscrolled(grid, look, &g, edge).then_some(0);
                 self.still = None;
-                self.before = Some(without(grid, &g, edge));
+                self.before = Some(without(grid, &g, edge, up));
                 self.keys = None;
             }
             if let Some(shown) = self.hold(grid, &g, edge, now) {
@@ -2249,6 +2250,42 @@ impl Scene {
         Some((build(shown, shown, &moved, edge), rows))
     }
 
+    /// How many rows the conversation over `g` has moved up as the agent's
+    /// view scrolled under the hold: as many as in its last held grid, which
+    /// laid rows of the block out, and once the view scrolled there, each
+    /// row of the block's that came since too. `None` without such a grid.
+    fn scrolled(&self, g: &Growing) -> Option<u16> {
+        let s = self.still.as_ref().filter(|s| s.rows > 0)?;
+        let since = (g.to - g.from).saturating_sub(s.rows);
+        Some(if s.fit.up == 0 {
+            0
+        } else {
+            s.fit.up.saturating_add(since)
+        })
+    }
+
+    /// Whether the agent's view has scrolled none under the conversation
+    /// since the last held grid of the block just revealed, as `g` is typed
+    /// under it: that hold saw none scroll, and every line over the block
+    /// stands where that grid has it.
+    fn unscrolled(&self, grid: &Grid, look: &Look, g: &Growing, edge: usize) -> bool {
+        let Some((s, before)) = self.still.as_ref().zip(self.before.as_ref()) else {
+            return false;
+        };
+        let above = |b: &&Block| b.id == s.id && b.ends() && b.y + b.count <= g.from;
+        let Some(b) = look.blocks.iter().rfind(above) else {
+            return false;
+        };
+        let (now, then) = (Keys::of(grid, edge), Keys::of(before, edge));
+        let text =
+            |y: &u16| look.rows.get(usize::from(*y)) == Some(&Row::Text) && now.at(*y).is_some();
+        let mut lines = (0..b.y).filter(text).peekable();
+        s.rows > 0
+            && s.fit.up == 0
+            && lines.peek().is_some()
+            && lines.all(|y| now.at(y) == then.at(y))
+    }
+
     /// The block shows as far as it is typed, and is not held again.
     fn give_up(&mut self, id: &str) {
         if id.is_empty() {
@@ -2309,7 +2346,7 @@ impl Scene {
             });
         }
         if self.before.is_none() {
-            self.before = Some(without(grid, g, edge));
+            self.before = Some(without(grid, g, edge, self.scrolled(g)));
             self.keys = None;
         }
         true
@@ -3276,11 +3313,26 @@ impl Keys {
 
 /// A snapshot where there is none that fits, as after a resize: the grid
 /// with the block's rows taken out, what that frees on the page's colour.
-fn without(grid: &Grid, g: &Growing, edge: usize) -> Grid {
+/// With `up`, the rows the hold saw the agent's view scroll under the
+/// conversation, on the main screen with a blank row at its foot, as Claude
+/// Code's: the block pushed what is under it down and scrolled the view by
+/// those rows, so the conversation stays as many rows under the agent's, on
+/// the page's colour over it, and what is under the block moves up by the
+/// rest. A blank foot alone tells nothing: Claude Code keeps its cursor's
+/// row blank there once its conversation scrolls too.
+fn without(grid: &Grid, g: &Growing, edge: usize, up: Option<u16>) -> Grid {
     let out = g.to - g.from;
-    let free = (g.to..grid.rows)
-        .take_while(|y| blank(&grid.row(*y)[..edge]))
-        .count();
+    let blank_at = |y: &u16| blank(&grid.row(*y)[..edge]);
+    let bare = (g.to..grid.rows).next_back().is_some_and(|y| blank_at(&y));
+    if let Some(up) = up.filter(|_| !grid.alternate && bare) {
+        let up = usize::from(up.min(out));
+        let mut order = vec![From::Page; up];
+        order.extend((0..g.from).map(From::Live));
+        order.extend((g.to..grid.rows).map(From::Live));
+        order.extend(std::iter::repeat_n(From::Page, usize::from(out) - up));
+        return build(grid, grid, &order, edge);
+    }
+    let free = (g.to..grid.rows).take_while(blank_at).count();
     let (head, foot) = if free > usize::from(out) {
         (0, u16::try_from(free).unwrap_or(0))
     } else {

@@ -1903,6 +1903,242 @@ fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
     }
 }
 
+/// A resize while a block is held on the main screen, the box following a
+/// conversation shorter than the view, as Claude Code's: the block took
+/// blank rows at the foot and moved nothing up, so the held conversation and
+/// the box under it stay where they stood, at the new size as at the old,
+/// with the agent's screen drawn for it.
+#[test]
+fn a_resize_in_a_hold_on_the_main_screen_keeps_a_short_conversation_where_it_stood() {
+    for (said, head, status) in [(4, 0, false), (20, 3, true), (24, 0, true)] {
+        for (k, to) in [(1, 41), (3, 41), (6, 41), (3, 36), (3, 50)] {
+            let l = Layout {
+                said,
+                head,
+                status,
+                pinned: false,
+                ..FULL
+            };
+            let at = format!("said {said}, head {head}, row {k}, 40 to {to}");
+            let mut lab = Lab::new(40, 60);
+            let (_, stood) = half(&mut lab, l, 5 + 3 * k);
+            assert!(stood.held, "{at}: {stood:#?}");
+            lab.scene.resized();
+            assert_eq!(lab.scene.notes(), ["hold: resized"], "{at}");
+            lab.rows = to;
+            let all = typed(Layout { rows: to, ..l }, N);
+            // The agent's first screen for the new size is short too.
+            assert_eq!(all[4 + 3 * k].last().map(String::as_str), Some(""), "{at}");
+            for s in &all[4 + 3 * k..all.len() - 1] {
+                let s = lab.step(s);
+                assert!(s.held, "{at}: {s:#?}");
+                for (y, (a, b)) in s.text.iter().zip(&stood.text).enumerate() {
+                    let same = a == b || turns(a) && turns(b);
+                    assert!(same, "{at}, row {y}: {a:?} stood {b:?}\n{s:#?}");
+                }
+            }
+        }
+    }
+}
+
+/// The same with the conversation longer than the view and nothing pinned
+/// at the top, as Claude Code's once it scrolls: each row of the block moves
+/// the agent's view up a row, and the row of its cursor stays blank at the
+/// foot under the box; or shorter, the block's first rows taking the blank
+/// rows under it and the rest scrolling the view. The held conversation
+/// stays where the hold showed it, moved only as the agent's view at the
+/// new size moves it (its foot stands, so a row more is a row lower), with
+/// none or two of the block's rows come between the last held grid and the
+/// first after the resize; the rows the old size kept above the agent's new
+/// screen may go blank, but none shows another line of the conversation.
+#[test]
+fn a_resize_in_a_hold_on_the_main_screen_keeps_a_scrolled_conversation_where_it_stood() {
+    // Claude Code's screen: the row of its cursor blank under the box.
+    let claude = |l: Layout| -> Vec<Vec<String>> {
+        let mut all = typed(
+            Layout {
+                rows: l.rows - 1,
+                ..l
+            },
+            N,
+        );
+        for s in &mut all {
+            s.push(String::new());
+        }
+        all
+    };
+    let long = [(1, 41), (3, 41), (6, 41), (3, 36), (3, 50)];
+    // The block's rows from the 11th on scroll the view, or the 9th on with
+    // the status.
+    let short = [(13, 41), (16, 42), (13, 36)];
+    let cases = [(80, &long[..]), (24, &short[..])];
+    for status in [false, true] {
+        for ((said, k, to), more) in cases
+            .iter()
+            .flat_map(|(n, c)| c.iter().map(|(k, to)| (*n, *k, *to)))
+            .flat_map(|c| [(c, 0), (c, 2)])
+        {
+            let l = Layout {
+                said,
+                head: 0,
+                status,
+                pinned: false,
+                ..FULL
+            };
+            let at = format!("said {said}, status {status}, row {k}+{more}, 40 to {to}");
+            let mut lab = Lab::new(40, 60);
+            let all = claude(l);
+            let mut stood = None;
+            for s in &all[..5 + 3 * k] {
+                stood = Some(lab.step(s));
+            }
+            let stood = stood.expect("a frame");
+            assert!(stood.held, "{at}: {stood:#?}");
+            // The agent's view has scrolled under the held conversation: by
+            // every row of the block when it is long, by some when short.
+            let said_row = |t: &[String]| t.iter().position(|r| r == "  Here is the chart.");
+            let under = said_row(&stood.text).zip(said_row(&stood.live));
+            let under = under.map(|(a, b)| a.checked_sub(b));
+            assert!(under.is_some(), "{at}: {stood:#?}");
+            let under = under.flatten().unwrap_or(0);
+            assert!(
+                under > 0 && (said == 80 || under + 2 < k),
+                "{at}: {under}\n{stood:#?}"
+            );
+            assert_eq!(stood.live.last().map(String::as_str), Some(""), "{at}");
+            lab.scene.resized();
+            assert_eq!(lab.scene.notes(), ["hold: resized"], "{at}");
+            lab.rows = to;
+            let all = claude(Layout { rows: to, ..l });
+            for s in &all[4 + 3 * (k + more)..all.len() - 1] {
+                let s = lab.step(s);
+                assert!(s.held, "{at}: {s:#?}");
+                let mut kept = 0;
+                for (y, a) in s.text.iter().enumerate() {
+                    // The same row of the conversation's at the old size.
+                    let was = (y + 40).checked_sub(usize::from(to));
+                    let Some(b) = was.and_then(|b| stood.text.get(b)) else {
+                        continue;
+                    };
+                    let same = a == b || turns(a) && turns(b);
+                    assert!(
+                        same || a.is_empty(),
+                        "{at}, row {y}: {a:?} stood {b:?}\n{s:#?}"
+                    );
+                    kept += usize::from(same && !a.is_empty());
+                }
+                assert!(kept >= 15, "{at}: {kept} rows where they stood\n{s:#?}");
+            }
+        }
+    }
+}
+
+/// A block held on Claude Code's main screen under a short conversation,
+/// revealed while the next is typed, no resize: the next hold keeps the
+/// conversation where the first had it.
+#[test]
+fn a_reveal_while_the_next_is_typed_keeps_a_short_conversation_where_it_stood() {
+    for said in [4usize, 12, 20] {
+        let l = Layout {
+            said,
+            head: 0,
+            status: false,
+            pinned: false,
+            rows: 39,
+            ..FULL
+        };
+        let claude = |talk: &[String], tick: usize| -> Vec<String> {
+            let mut s = screen(l, talk, tick);
+            s.push(String::new());
+            s
+        };
+        let mut lab = Lab::new(40, 60);
+        lab.card_rows = 4;
+        let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        talk.push("  Here is the chart.".into());
+        lab.step(&claude(&talk, 0));
+        talk.push("  ```tiles".into());
+        let mut stood = None;
+        for k in 1..=3 {
+            talk.push(format!("  [tile:a1b2c3 {k:02}/04]"));
+            stood = Some(lab.step(&claude(&talk, k)));
+        }
+        let stood = stood.expect("a frame");
+        assert!(stood.held, "said {said}: {stood:#?}");
+        talk.push("  [tile:a1b2c3 04/04]".into());
+        talk.push("  And another.".into());
+        talk.push("  ```tiles".into());
+        for k in 1..=3 {
+            talk.push(format!("  [tile:d4e5f6 {k:02}/04]"));
+            let s = lab.step(&claude(&talk, 3 + k));
+            assert!(s.held, "said {said}, row {k}: {s:#?}");
+            for y in 0..=said {
+                assert_eq!(
+                    s.text[y], stood.text[y],
+                    "said {said}, row {k}, line {y}\n{s:#?}"
+                );
+            }
+        }
+    }
+}
+
+/// The same when the rows between the two holds outgrow the blank rows the
+/// first left under the box, its view not yet scrolled at its last held
+/// grid: the revealed block's last row, the line after it, the next fence
+/// and its first row come in one frame and scroll the agent's view by two.
+/// The next hold keeps the conversation where the first had it; the two
+/// lines gone from the agent's screen show the page.
+#[test]
+fn a_reveal_while_the_next_is_typed_keeps_a_conversation_the_rows_between_scrolled() {
+    let said = 29;
+    let l = Layout {
+        said,
+        head: 0,
+        status: false,
+        pinned: false,
+        rows: 39,
+        ..FULL
+    };
+    let claude = |talk: &[String], tick: usize| -> Vec<String> {
+        let mut s = screen(l, talk, tick);
+        s.push(String::new());
+        s
+    };
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = 4;
+    let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+    talk.push("  Here is the chart.".into());
+    lab.step(&claude(&talk, 0));
+    talk.push("  ```tiles".into());
+    let mut stood = None;
+    for k in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {k:02}/04]"));
+        stood = Some(lab.step(&claude(&talk, k)));
+    }
+    let stood = stood.expect("a frame");
+    assert!(stood.held, "{stood:#?}");
+    // Three blank rows under the box, the cursor's the last of them.
+    assert_eq!(stood.live[0], "  line 1", "{stood:#?}");
+    assert!(stood.live[37..].iter().all(String::is_empty), "{stood:#?}");
+    assert!(!stood.live[36].is_empty(), "{stood:#?}");
+    talk.push("  [tile:a1b2c3 04/04]".into());
+    talk.push("  And another.".into());
+    talk.push("  ```tiles".into());
+    for k in 1..=3 {
+        talk.push(format!("  [tile:d4e5f6 {k:02}/04]"));
+        let s = lab.step(&claude(&talk, 3 + k));
+        assert!(s.held, "row {k}: {s:#?}");
+        assert_eq!(s.live[0], format!("  line {}", 2 + k), "row {k}: {s:#?}");
+        for y in 0..=said {
+            let (a, b) = (&s.text[y], &stood.text[y]);
+            assert!(
+                a == b || y < 2 && a.is_empty(),
+                "row {k}, line {y}: {a:?} stood {b:?}\n{s:#?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_view_scrolled_up_is_the_agents_own_and_the_hold_goes_on_after() {
     let mut lab = Lab::new(40, 60);
