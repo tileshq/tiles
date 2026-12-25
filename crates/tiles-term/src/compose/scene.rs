@@ -611,6 +611,10 @@ pub struct Scene {
     own: VecDeque<(CardId, u8)>,
     /// The snapshot: the last grid shown, live or held.
     before: Option<Grid>,
+    /// The size of the last grid arranged live, until a resize: what a look
+    /// checks its own size against, for a resize it is not told of. Not the
+    /// snapshot's, which a card shown ahead may leave unset.
+    size: Option<(u16, u16)>,
     /// Its rows' keys left of this column, when they are known.
     keys: Option<(usize, Keys)>,
     still: Option<Still>,
@@ -685,6 +689,7 @@ impl Default for Scene {
             unready: Vec::new(),
             own: VecDeque::new(),
             before: None,
+            size: None,
             keys: None,
             still: None,
             when: When::Never,
@@ -957,16 +962,14 @@ impl Scene {
             .is_some_and(|b| b.alternate != grid.alternate)
         {
             self.before = None;
+            self.size = None;
             self.keys = None;
             self.still = None;
         }
-        if self
-            .before
-            .as_ref()
-            .is_some_and(|b| (b.rows, b.cols) != (grid.rows, grid.cols))
-        {
+        if self.size.is_some_and(|size| size != (grid.rows, grid.cols)) {
             self.resized();
         }
+        self.size = Some((grid.rows, grid.cols));
         self.copies(look);
         self.seen(look);
         self.turn_over(grid, look, now);
@@ -1187,6 +1190,7 @@ impl Scene {
             });
         }
         self.before = None;
+        self.size = None;
         self.keys = None;
         self.order.clear();
     }

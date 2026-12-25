@@ -5457,6 +5457,61 @@ fn a_resize_seen_only_by_a_look_is_read_in_that_look_and_types_no_row() {
     assert!(lab.scene.ahead.is_none());
 }
 
+/// `OpenCode`'s 40-row screen `on` with its view wheeled `by` lines up: its
+/// conversation's 34 rows lower, the lines before them over them.
+fn wheeled_up(on: &[String], by: usize) -> Vec<String> {
+    let first: usize = on[0]
+        .trim()
+        .strip_prefix("line ")
+        .and_then(|n| n.parse().ok())
+        .expect("a line at the top");
+    let mut out: Vec<String> = (first - by..first).map(|i| format!("  line {i}")).collect();
+    out.extend_from_slice(&on[..34 - by]);
+    out.extend_from_slice(&on[34..]);
+    out
+}
+
+/// After a said resize that leaves no layout of the card (the agent's view
+/// wheeled up, the block cut), the window goes back to its size with no
+/// word: the look's own size check sees that resize too, so the block's rows
+/// that come back where they stood are no growth, and the stall still comes
+/// [`MOST`] after the block last grew.
+#[test]
+fn a_resize_seen_only_by_a_look_after_a_said_one_types_no_row() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    // The person's wheel moves the agent's view up: the block's last rows
+    // out of view, the card cut, its last row in view another.
+    let up = wheeled_up(&all[34], 3);
+    assert_eq!(up[33], "  [tile:a1b2c3 07/22]");
+    let last = lab.now + 100 * MS;
+    lab.at(last, &up);
+    assert_eq!(grew(&lab), last);
+    let _ = lab.scene.notes();
+    // The window shrinks, and says so: the agent's screen cut at the foot.
+    lab.scene.resized();
+    (lab.rows, lab.cursor) = (30, (29, false));
+    let cut = up[..30].to_vec();
+    lab.at(last + 100 * MS, &cut);
+    lab.at(last + 200 * MS, &cut);
+    assert_eq!(grew(&lab), last);
+    // Past the said resize's redraw, it grows back with no word: the rows
+    // come back where they stood.
+    (lab.rows, lab.cursor) = (40, (INPUT, true));
+    let back = last + 200 * MS + REDRAW + 100 * MS;
+    lab.at(back, &up);
+    assert_eq!(grew(&lab), last, "rows back where they stood typed none");
+    lab.at(last + MOST - MS, &up);
+    assert!(lab.scene.ahead.is_some());
+    assert!(!lab.scene.notes().contains(&"early: stalled"));
+    lab.at(last + MOST, &up);
+    assert!(lab.scene.notes().contains(&"early: stalled"));
+    assert!(lab.scene.ahead.is_none());
+}
+
 /// The window dragged every 500 ms between a size that cuts the block's
 /// last rows off and its own, the agent typing nothing and drawing its
 /// screen `on` again at each size: what comes back in view where it stood
