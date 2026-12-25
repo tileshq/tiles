@@ -5581,6 +5581,126 @@ fn pis_box_laid_out_without_its_input_row_keeps_its_room_at_the_stall() {
     }
 }
 
+/// Pi's box laid out lower without its blank input row, as above; then a
+/// resize word that changes no size keeps that layout ([`Scene::keep_place`]).
+/// The kept layout shows the box's rule under the left-out input row where
+/// the agent has it, so the room stays: at the stall the whole box stands
+/// where the layout put it, the input row back over its last rows.
+#[test]
+fn pis_box_kept_at_a_resize_without_its_input_row_keeps_its_room_at_the_stall() {
+    let rule = "─".repeat(58);
+    // The agent's screen of `rows` rows, `k` rows of a 6-row block typed.
+    let draw = |rows: usize, k: usize| {
+        let mut s: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        s.resize(rows - 5, String::new());
+        s.extend([rule.as_str(), "", rule.as_str(), "~/work", "0.1%"].map(String::from));
+        s
+    };
+    let work = |s: &Shown| s.text.iter().position(|l| l == "~/work");
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(16, 58);
+        lab.card_rows = 6;
+        lab.scene.early(when);
+        lab.cursor = (12, true);
+        lab.step(&draw(16, 0));
+        lab.step(&draw(16, 1));
+        lab.scene.resized();
+        lab.rows = 18;
+        lab.step(&draw(16, 1));
+        lab.cursor = (14, true);
+        lab.step(&draw(18, 1));
+        lab.scene.resized();
+        lab.rows = 21;
+        lab.step(&draw(18, 1));
+        let s = lab.step(&draw(18, 2));
+        let at = work(&s).unwrap_or_else(|| panic!("{when:?}: no box in {:#?}", s.text));
+        assert_eq!(s.text[at - 2], rule, "{when:?}: the input row left out");
+        // A resize word, no size changed.
+        lab.scene.resized();
+        let s = lab.step(&draw(18, 2));
+        assert_eq!(work(&s), Some(at), "{when:?}: {:#?}", s.text);
+        assert_eq!(s.text[at - 2], rule, "{when:?}: {:#?}", s.text);
+        assert!(
+            lab.scene.notes().contains(&"early: kept at a resize"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        let s = lab.at(grew(&lab) + MOST, &draw(18, 2));
+        assert!(
+            lab.scene.notes().contains(&"early: stalled"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        assert_eq!(work(&s), Some(at), "{when:?}: {:#?}", s.text);
+        assert_eq!(
+            s.text[at - 3..at],
+            [rule.clone(), String::new(), rule.clone()],
+            "{when:?}: {:#?}",
+            s.text
+        );
+        assert_eq!(s.cursor, Some(at as u16 - 2), "{when:?}");
+    }
+}
+
+/// `OpenCode`'s box put lower by the card shown ahead, and that layout kept
+/// at a resize word that changes no size. The agent then draws its box a
+/// row lower: where the kept layout shows the box's new first row, it shows
+/// another row of the box. The room is not kept for it, so at the stall the
+/// box stands where the agent has it, not on a row it stood on nowhere.
+#[test]
+fn a_box_the_agent_moves_under_a_kept_layout_stands_where_the_agent_has_it_at_the_stall() {
+    let foot = ["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 1"].map(String::from);
+    // The agent's screen with `k` rows of a 6-row block typed, its box's
+    // first row on row `at`.
+    let draw = |k: usize, at: usize| {
+        let mut s = vec!["  line 1".to_owned(), "  Here is the chart.".to_owned()];
+        if k > 0 {
+            s.push("  ```tiles".into());
+        }
+        s.extend((1..k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        s.resize(at, String::new());
+        s.extend(foot.iter().cloned());
+        s
+    };
+    let boxed = |s: &Shown| (0..s.text.len()).find(|y| s.text[*y..].starts_with(&foot));
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(16, 60);
+        lab.card_rows = 6;
+        lab.scene.early(when);
+        lab.cursor = (12, true);
+        lab.step(&draw(0, 11));
+        lab.scene.resized();
+        lab.rows = 22;
+        let mut s = lab.step(&draw(1, 11));
+        for k in 2..=3 {
+            s = lab.step(&draw(k, 11));
+        }
+        let top = boxed(&s).unwrap_or_else(|| panic!("{when:?}: no box in {:#?}", s.text));
+        assert!(top > 12, "{when:?}: the box at {top}, the agent's at 11");
+        // A resize word, no size changed; the layout is kept.
+        lab.scene.resized();
+        lab.step(&draw(3, 11));
+        // The agent's box a row lower.
+        lab.cursor = (13, true);
+        let s = lab.step(&draw(3, 12));
+        assert_eq!(boxed(&s), Some(top), "{when:?}: {:#?}", s.text);
+        assert!(
+            lab.scene.notes().contains(&"early: kept at a resize"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        let s = lab.at(grew(&lab) + MOST, &draw(3, 12));
+        assert!(
+            lab.scene.notes().contains(&"early: stalled"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        assert_eq!(boxed(&s), Some(12), "{when:?}: {:#?}", s.text);
+        assert_eq!(s.cursor, Some(13), "{when:?}");
+    }
+}
+
 /// Pi's 16-row screen over blank rows, with no resize: the card shown ahead
 /// puts its box lower, with room over it for the block's rows to come. When
 /// the block stalls, the whole box stays on the row the room put it on, its
