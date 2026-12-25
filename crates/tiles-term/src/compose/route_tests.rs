@@ -391,7 +391,10 @@ fn drawn(choice: Choice) -> Drawn {
 }
 
 /// Each terminal of the table in `docs/surfaces.md`, by its variables.
-const TABLE: &[(&str, &[(&str, &str)], Drawn)] = &[
+/// Variables, as a terminal sets them.
+type Vars = &'static [(&'static str, &'static str)];
+
+const TABLE: &[(&str, Vars, Drawn)] = &[
     ("kitty", &[("TERM", "xterm-kitty")], Drawn::Placeholders),
     ("Ghostty", &[("TERM_PROGRAM", "ghostty")], Drawn::Placeholders),
     ("iTerm2", &[("TERM_PROGRAM", "iTerm.app")], Drawn::Placeholders),

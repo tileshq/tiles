@@ -1060,6 +1060,33 @@ fn refutes(r: &Replies, named: Terminal) -> bool {
         && terminal_from_replies(r) != Some(named)
 }
 
+/// The terminal no override names, and why: the one its variables name,
+/// unless its own XTVERSION answer in `replies` says otherwise with no
+/// multiplexer `between` ([`refutes`]), when it is known by its answers
+/// alone, as a terminal that inherited another's variables is.
+fn found_terminal(
+    env: &dyn Fn(&str) -> Option<String>,
+    replies: Option<&Replies>,
+    between: bool,
+) -> (Terminal, String) {
+    let from_env = terminal_from_env(env);
+    let refuted =
+        !between && from_env.is_some_and(|(t, _)| replies.is_some_and(|r| refutes(r, t)));
+    let (terminal, mut reason) = if let Some((t, why)) = from_env.filter(|_| !refuted) {
+        (t, why.to_string())
+    } else if let Some(t) = replies.and_then(terminal_from_replies) {
+        (t, "XTVERSION reply".to_string())
+    } else {
+        (Terminal::Unknown, "nothing identified it".to_string())
+    };
+    if let Some((t, _)) = from_env.filter(|_| refuted) {
+        reason.push_str("; its XTVERSION answer is not ");
+        reason.push_str(t.name());
+        reason.push_str("'s, whose variables it has");
+    }
+    (terminal, reason)
+}
+
 /// Detects the terminal and route from the environment (`env` looks up one
 /// variable) and the query replies, if any were read.
 ///
@@ -1107,26 +1134,10 @@ pub fn detect(
         })?),
         None => None,
     };
-    // A terminal's own XTVERSION answer outweighs the variables it
-    // inherited: it is then known by its answers alone.
-    let from_env = terminal_from_env(env);
-    let refuted = forced_terminal.is_none()
-        && multiplexer.is_none()
-        && from_env.is_some_and(|(t, _)| replies.is_some_and(|r| refutes(r, t)));
-    let (terminal, mut reason) = if let Some(t) = forced_terminal {
-        (t, format!("{ENV_TERMINAL} override"))
-    } else if let Some((t, why)) = from_env.filter(|_| !refuted) {
-        (t, why.to_string())
-    } else if let Some(t) = replies.and_then(terminal_from_replies) {
-        (t, "XTVERSION reply".to_string())
-    } else {
-        (Terminal::Unknown, "nothing identified it".to_string())
+    let (terminal, mut reason) = match forced_terminal {
+        Some(t) => (t, format!("{ENV_TERMINAL} override")),
+        None => found_terminal(env, replies, multiplexer.is_some()),
     };
-    if let Some((t, _)) = from_env.filter(|_| refuted) {
-        reason.push_str("; its XTVERSION answer is not ");
-        reason.push_str(t.name());
-        reason.push_str("'s, whose variables it has");
-    }
     // herdr always answers XTVERSION as libghostty, so a terminal Tiles does
     // not know that answered otherwise, or not at all, has no herdr pane
     // between: its HERDR_* and TERM_PROGRAM are the launching shell's.
