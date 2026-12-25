@@ -11511,11 +11511,6 @@ fn t10_the_drawn_heading_has_inter_mediums_measure() {
     }
 }
 
-/// The pane heading's chip keeps to the title's own lines (ADR-070,
-/// ADR-117): beside the title it is centred on the first line, and on a
-/// line of its own it moves down by exactly the title's line step for each
-/// line the title wraps to, so it stays centred in the room left under the
-/// title however the heading's type is set.
 /// The top and bottom of a text item: its line, by its size.
 fn text_rows(item: &Item) -> (f32, f32) {
     match &item.shape {
@@ -11532,6 +11527,11 @@ fn chip_box(s: &Scene) -> Option<skia_safe::Rect> {
         .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
 }
 
+/// The pane heading's chip keeps to the title's own lines (ADR-070,
+/// ADR-117): beside the title it is centred on the first line, and on a
+/// line of its own it moves down by exactly the title's line step for each
+/// line the title wraps to, so it stays centred in the room left under the
+/// title however the heading's type is set.
 #[test]
 fn the_panes_chip_keeps_to_the_titles_lines() {
     let e = engine();
@@ -11736,12 +11736,13 @@ fn the_panes_chip_under_its_title_stands_in_the_notes_place() {
     }
 }
 
-/// A title that is whole on one line keeps the chip beside it wherever
-/// that line leaves the chip's words room (ADR-204), as a dashboard's title
-/// does in half a window: no card moves, the note stays, and nothing of
-/// the chip meets the title.
+/// In half a window a title on one line still leaves the chip less than
+/// three fifths of the width beside it, so the chip stands under the title
+/// in the note's place while a value is focused (ADR-204): the note is not
+/// drawn, the chip is whole and clear of the title, and the heading is as
+/// tall with the chip as without.
 #[test]
-fn a_short_title_keeps_the_panes_chip_beside_it_in_half_a_window() {
+fn a_short_title_gives_the_panes_chip_the_notes_place_in_half_a_window() {
     let e = engine();
     let chip = tiles_engine::pane::Chip {
         column: "plan",
@@ -11756,31 +11757,25 @@ fn a_short_title_keeps_the_panes_chip_beside_it_in_half_a_window() {
         let title = "Acme Cloud · Q4 2026";
         let s = e.pane_heading(title, Some("Example data"), Some(chip), &opts);
         let bare = e.pane_heading(title, Some("Example data"), None, &opts);
-        assert_eq!(s.height, bare.height, "at {width}");
-        assert_eq!(texts(&s, Part::Subtitle), ["Example data"], "at {width}");
+        assert_eq!(s.height, bare.height, "a focus changes the height at {width}");
+        assert_eq!(s.card, bare.card, "a focus moves the text box at {width}");
+        assert_eq!(texts(&bare, Part::Subtitle), ["Example data"], "at {width}");
+        assert_eq!(texts(&s, Part::Subtitle), [""; 0], "the note at {width}");
         assert_eq!(texts(&s, Part::Title), [title], "at {width}");
         let seen: Vec<&str> = s.items.iter().filter_map(Item::text).collect();
         assert!(
             seen.contains(&"plan") && seen.contains(&"Enterprise"),
             "at {width} the chip is cut: {seen:?}"
         );
-        let line = s.part(Part::Title).next().unwrap();
-        let Shape::Text { text, x, style, .. } = &line.shape else {
-            panic!("the title is text")
-        };
+        let under = s.card.top + HEADING_LINE;
         let b = chip_box(&s).expect("the chip's box");
         assert!(
-            b.left >= x + e.text_width(text, *style) + 23.9,
-            "at {width} the chip begins at {}, {} px after the title",
-            b.left,
-            b.left - x - e.text_width(text, *style)
+            b.top >= under - 0.01 && b.top - under < 4.0,
+            "at {width} the chip's top is {} px under the title's line",
+            b.top - under
         );
-        let mid = s.card.top + HEADING_LINE / 2.0;
-        assert!(
-            (f32::midpoint(b.top, b.bottom) - mid).abs() < 0.01,
-            "at {width} the chip is off the title's line"
-        );
-        assert!(b.right <= width, "at {width}");
+        assert!(b.bottom <= s.height + 0.01, "at {width}");
+        assert!(b.left >= 0.0 && b.right <= width, "at {width}");
     }
 }
 

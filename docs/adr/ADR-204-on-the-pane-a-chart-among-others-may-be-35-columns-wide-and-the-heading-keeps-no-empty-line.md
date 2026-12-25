@@ -2,7 +2,7 @@
 
 - Status: Accepted; amends [ADR-070](ADR-070-pane-polish-and-focus-on-click.md), whose pane kept every chart at its form's own narrowest width, filled a line by widening its cards one after another, and kept a line of the heading for the focus chip
 - Date: 2026-12-25
-- Decision: On the interactive pane a chart among other cards may be as narrow as 35 columns, the floor the invisible screen's grid already has, so an asked row of two charts stays a row from a pane of 75 columns, while a table keeps its form's own narrowest width; a line's cards span whole tracks, 12 to a line from 108 usable columns and 6 below, so cards on different lines share their edges; and the heading has one row of air above its title, its note directly under the title, and no line kept empty for the focus chip, which stands beside a title that leaves it room and otherwise in the note's place while a value is focused
+- Decision: On the interactive pane a chart among other cards may be as narrow as 35 columns, the floor the invisible screen's grid already has, so an asked row of two charts stays a row from a pane of 75 columns, while a table keeps its form's own narrowest width; a line's cards span whole tracks, 12 to a line from 108 usable columns and 6 below, so cards on different lines share their edges; and the heading has one row of air above its title, its note directly under the title, and no line kept empty for the focus chip, which stands at the right of the title's first line where the title keeps three fifths of the width beside it and otherwise under the title in the note's place while a value is focused
 
 ## Context
 
@@ -25,7 +25,7 @@ Drawing the whole page smaller, so three scorecards fit in 79 columns, was consi
 - **The asked rows stay.** Tiles does not reorder charts or move one to another row; scorecards go to the top rows as in [ADR-020](ADR-020-dashboards.md).
 - **Air above the title.** The heading leaves one row of the pane's cells empty above its title, or the card's top margin where that is more.
 - **The note under the title.** The note stands directly under the title's last line, the theme's subtitle gap between them, at every width. The title is in the theme's ink, in the heading's type of [ADR-117](ADR-117-the-house-type-is-inter-medium.md).
-- **No line for the chip.** The chip stands at the right of the title's first line where the title keeps three fifths of the width beside the widest chip, as before, and also beside any title that is whole on one line and leaves the chip's words 120 px. Under a longer title on a narrower pane the chip stands in the note's place while a value is focused, and the note is drawn again when the focus is cleared.
+- **No line for the chip.** The chip stands at the right of the title's first line where the title keeps three fifths of the width beside the widest chip, as before. Everywhere else, a short title included, the chip stands under the title in the note's place while a value is focused, and the note is drawn again when the focus is cleared.
 - **A focus still moves nothing.** The heading is as tall with the chip as without. Where the chip stands under the title and the note is a few pixels shorter than the chip, or there is no note, the heading is as tall as the chip needs.
 
 ## Consequences

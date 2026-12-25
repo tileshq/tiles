@@ -1071,24 +1071,18 @@ const CHIP_TAIL: (f32, f32) = (14.0, 6.0);
 /// What the key cap and the words after it say.
 const RESET_KEY: (&str, &str) = ("r", "resets");
 /// The least share of the heading's width the title keeps beside the
-/// chip; a longer title that would wrap there gives the chip the room
-/// under it.
+/// chip; below it the chip takes the note's place under the title.
 const INLINE_TITLE: f32 = 0.6;
 /// Space between the title and a chip beside it.
 const CHIP_CLEAR: f32 = 24.0;
 /// Space between the title's last line and a chip under it.
 const CHIP_UNDER: f32 = 2.0;
-/// The least room for the chip's column and value together beside a title
-/// that is whole on one line, for the chip to stand there.
-const CHIP_TEXT: f32 = 120.0;
 
 /// Where the chip stands on a heading `inner` CSS pixels wide of a pane
 /// `width` wide, for a chip whose frame and reset key take `fixed`: whether
 /// beside the title, the most its column and its value may take, and the
 /// room the heading's text is laid out in; `focused` says a chip is drawn.
 fn chip_room(
-    fonts: &Fonts,
-    title: &str,
     width: f32,
     inner: f32,
     fixed: f32,
@@ -1097,9 +1091,6 @@ fn chip_room(
     use crate::layout::HeadingRoom;
     let caps = (width / 12.0, width / 7.0);
     let beside = inner - fixed - caps.0 - caps.1 - CHIP_CLEAR;
-    // What a title on one line leaves for the chip's words beside it.
-    let spare =
-        inner - fonts.width(title, crate::layout::heading_title_style()) - CHIP_CLEAR - fixed;
     if beside >= INLINE_TITLE * inner {
         let room = HeadingRoom {
             title_width: beside,
@@ -1107,13 +1098,6 @@ fn chip_room(
             note: true,
         };
         (true, caps, room)
-    } else if spare >= CHIP_TEXT {
-        let room = HeadingRoom {
-            title_width: inner,
-            foot: 0.0,
-            note: true,
-        };
-        (true, (0.4 * spare, 0.6 * spare), room)
     } else {
         let free = inner - fixed;
         let room = HeadingRoom {
@@ -1134,9 +1118,8 @@ fn chip_room(
 /// The chip sits at the right of the title's first line wherever the
 /// title keeps at least [`INLINE_TITLE`] of the width beside the widest
 /// chip, the title wrapping short of the chip there whether a value is
-/// focused or not; and beside a title that is whole on one line wherever
-/// that line leaves [`CHIP_TEXT`] for the chip's words. Under a longer title
-/// on a narrower pane the chip stands in the note's place while a value is
+/// focused or not. On a narrower pane, whatever the title's length, the
+/// chip stands under the title in the note's place while a value is
 /// focused, the note not drawn until the focus is cleared. Either way
 /// focusing a value never changes the heading's height: where the note is
 /// shorter than the chip, by a few pixels, or there is none, the heading is
@@ -1159,8 +1142,6 @@ pub(crate) fn heading(
     let tail_w = CHIP_TAIL.0 + cap_w + CHIP_TAIL.1 + fonts.width(RESET_KEY.1, words);
     let side = tokens.card.margin_x + tokens.card.border;
     let (inline, (column_max, value_max), room) = chip_room(
-        fonts,
-        title,
         opts.width,
         opts.width - 2.0 * side,
         frame + tail_w,

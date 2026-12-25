@@ -769,12 +769,6 @@ const HEADING_WEIGHT: u16 = 500;
 /// A dashboard heading's tracking in em, a hair tight at its size (ADR-117).
 const HEADING_TRACKING_EM: f32 = -0.01;
 
-/// The style of a dashboard heading's title (ADR-117), for the pane's
-/// heading to measure its title with.
-pub(crate) fn heading_title_style() -> Style {
-    heading_style()
-}
-
 /// The style of a dashboard heading's title (ADR-117).
 fn heading_style() -> Style {
     Style {

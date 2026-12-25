@@ -441,9 +441,9 @@ fn every_heading_matches_its_baselines_in_every_theme() {
 }
 
 /// The pane's heading in every theme (ADR-204): a row of air, the title and
-/// the note directly under it; with a value focused, its chip beside a
-/// title that leaves it room, and under a long title in a narrow pane in
-/// the note's place.
+/// the note directly under it; with a value focused, its chip at the right
+/// of the title's first line where the title keeps three fifths of the
+/// width beside it, and otherwise under the title in the note's place.
 #[test]
 fn every_pane_heading_matches_its_baselines_in_every_theme() {
     let engine = Engine::new().expect("the embedded assets should load");
