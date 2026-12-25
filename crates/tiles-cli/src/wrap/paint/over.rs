@@ -152,10 +152,16 @@ impl<P: Pictures> Painter<P> {
         if placed.is_none() {
             body.clear();
         }
+        if let Some(o) = &placed {
+            // Ids placed again: their data, sent anew, is not freed later.
+            for image in o.images {
+                self.unfreed.remove(&image);
+            }
+        }
         let old = std::mem::replace(&mut self.over, placed);
         if let Some(old) = old {
             for image in old.images {
-                body.extend(kitty::delete(image));
+                self.delete_image(&mut body, image);
             }
         }
         if let Some(o) = &self.over {
@@ -213,7 +219,7 @@ impl<P: Pictures> Painter<P> {
     pub(super) fn drop_over(&mut self, out: &mut Vec<u8>) {
         if let Some(o) = self.over.take() {
             for image in o.images {
-                out.extend(kitty::delete(image));
+                self.delete_image(out, image);
             }
             let id = o.id;
             self.note(|| format!("{id} hover readout taken away"));

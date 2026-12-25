@@ -143,6 +143,58 @@ fn the_readout_goes_over_the_card_and_the_next_replaces_it_once_placed() {
     assert_eq!(p.clear_over(), b"", "nothing left to take away");
 }
 
+/// kitty frees at a delete of any image's data (`d=I`) every image with no
+/// placement: a readout taken away while another card's entrance waits,
+/// sent and not shown yet, goes with its data kept (`d=i`), and its data
+/// goes at the first tick none waits; a pair of ids placed again in the
+/// meantime is not freed with them.
+#[test]
+fn a_readout_taken_away_while_an_entrance_waits_keeps_its_data_until_none_does() {
+    let mut p = settled();
+    // Entrances play only with motion on.
+    p.motion = true;
+    p.entrances.insert(
+        "dddddd".into(),
+        super::super::Entrance {
+            image: super::FIRST_IMAGE,
+            size_px: (40, 30),
+            last: 4,
+            frame_ms: 50,
+            shown: 1,
+            state: super::super::Play::Ready,
+            queued: Duration::ZERO,
+        },
+    );
+    let _ = p.place_over("a1b2c3", &pieces(), CELL);
+    let second = p.place_over("a1b2c3", &pieces(), CELL);
+    assert!(
+        !contains(&second, b"d=I"),
+        "{}",
+        String::from_utf8_lossy(&second)
+    );
+    assert!(contains(&second, &kitty::unplace(OVER_IMAGES[0][0])));
+    let third = p.place_over("a1b2c3", &pieces(), CELL);
+    assert!(
+        !contains(&third, b"d=I"),
+        "{}",
+        String::from_utf8_lossy(&third)
+    );
+    assert!(!contains(&p.tick(Duration::from_millis(50)), b"d=I"));
+    p.entrances.clear();
+    // The first pair shows again: only the second's data goes.
+    let freed = p.tick(Duration::from_millis(100));
+    assert!(contains(&freed, &deletes(OVER_IMAGES[1])), "{freed:?}");
+    for image in OVER_IMAGES[0] {
+        assert!(
+            !contains(&freed, &kitty::delete(image)),
+            "{image}: {freed:?}"
+        );
+    }
+    assert!(p.tick(Duration::from_millis(150)).is_empty(), "freed once");
+    let gone = p.clear_over();
+    assert!(contains(&gone, &deletes(OVER_IMAGES[0])), "none waits now");
+}
+
 #[test]
 fn a_readout_that_would_leave_the_cards_cells_is_not_placed() {
     let mut p = settled();
