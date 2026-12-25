@@ -6880,45 +6880,111 @@ fn a_key_in_an_early_cards_settle_shows_every_held_line_at_once() {
 /// With no resize, the settle holds that line as before.
 #[test]
 fn a_settle_after_a_resize_shows_the_box_where_the_agent_draws_it() {
+    settle_after_a_resize(None);
+    settle_after_a_resize(Some(15));
+}
+
+/// The same with the resize 800 ms before the block ends, past [`REDRAW`]:
+/// the settle is marked only within [`REDRAW`] of the first look after the
+/// resize, so it holds the box on the old size's row until it ends.
+#[test]
+#[ignore = "known gap: a resize more than REDRAW before the block ends leaves the settle unmarked (docs/invisible-screen.md)"]
+fn a_settle_after_a_resize_long_before_the_end_shows_the_box_where_the_agent_draws_it() {
+    settle_after_a_resize(Some(5));
+}
+
+/// A block typed with its card ahead, the window a row taller at its row
+/// `at` (none with `None`), the agent typing on its old screen, a line typed
+/// under the block's end, then the agent's screen drawn for the window's
+/// size: the box stands where the agent has it from that drawing.
+fn settle_after_a_resize(at: Option<u16>) {
     let boxed = |rows: &[String]| rows.iter().position(|r| r == "  ┃ + box");
-    for resize in [false, true] {
-        let mut lab = Lab::new(40, 60);
-        lab.scene.early(When::ByDefault);
-        lab.scene.settle = SETTLE;
-        lab.cursor = (INPUT, true);
-        let mut talk: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
-        lab.step(&screen(OPENCODE, &talk, 1));
-        for r in 1..N {
-            if resize && r == 15 {
-                // The agent types on its old screen, a blank row under it.
-                lab.scene.resized();
-                lab.rows = 41;
+    let resize = at.is_some();
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.scene.settle = SETTLE;
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(OPENCODE, &talk, 1));
+    for r in 1..N {
+        if at == Some(r) {
+            // The agent types on its old screen, a blank row under it.
+            lab.scene.resized();
+            lab.rows = 41;
+        }
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert_eq!(lab.step(&screen(OPENCODE, &talk, 1)).bands.len(), 1);
+    }
+    talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
+    lab.step(&screen(OPENCODE, &talk, 1));
+    talk.extend([String::new(), "  T".to_owned()]);
+    let s = lab.step(&screen(OPENCODE, &talk, 1));
+    assert_eq!(boxed(&s.text), boxed(&s.live), "resize at {at:?}");
+    assert!(lab.scene.settles(), "resize at {at:?}: the line is held");
+    // The agent's screen for the window's size.
+    let l = Layout {
+        rows: lab.rows,
+        ..OPENCODE
+    };
+    lab.cursor.0 = lab.rows - 4;
+    let drawn = screen(l, &talk, 1);
+    let s = lab.step(&drawn);
+    let row = boxed(&s.live);
+    assert_eq!(boxed(&s.text), row, "resize at {at:?}: at the drawing");
+    assert_eq!(lab.scene.settles(), !resize, "resize at {at:?}");
+    let t0 = lab.now;
+    for ms in (8..=300).step_by(8) {
+        let s = lab.at(t0 + MS * ms, &drawn);
+        assert_eq!(boxed(&s.text), row, "resize at {at:?}, {ms} ms on");
+    }
+}
+
+/// The window a row taller early in the block of a card in its own place
+/// over Claude Code's box, which follows the text, the agent's screen drawn
+/// for the new size by the next row: the block grows on for seconds, or the
+/// resize comes at its last row but one and the agent is quiet for 2 s, and
+/// the lines that come under it once it ends settle as with no resize, the
+/// box moving once.
+#[test]
+fn a_settle_long_after_a_resize_and_its_redraw_holds_as_with_none() {
+    let last = usize::from(N) - 1;
+    for (at, quiet) in [(4, 45), (last, 2000)] {
+        let mut seen = Vec::new();
+        for resize in [false, true] {
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(When::ByDefault);
+            lab.scene.settle = SETTLE;
+            for k in 0..usize::from(N) {
+                if resize && k == at {
+                    lab.scene.resized();
+                    lab.rows = 41;
+                }
+                let (s, cursor) = claude_inline(k, &[]);
+                lab.cursor = (cursor, true);
+                lab.at(lab.now + 250 * MS, &s);
             }
-            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
-            assert_eq!(lab.step(&screen(OPENCODE, &talk, 1)).bands.len(), 1);
+            let t0 = lab.now + quiet * MS;
+            let (mut held, mut moves, mut was) = (false, 0, None);
+            let mut under = Vec::new();
+            let mut more = [(0, "  ⎿  one."), (37, "  two."), (80, "  three.")]
+                .into_iter()
+                .peekable();
+            for ms in (0..=420u32).step_by(8) {
+                while let Some((_, add)) = more.next_if(|(t, _)| *t <= ms) {
+                    under.push(add.to_owned());
+                }
+                let (s, cursor) = claude_inline(usize::from(N), &under);
+                lab.cursor = (cursor, true);
+                let f = lab.at(t0 + MS * ms, &s);
+                held |= lab.scene.settles();
+                let row = row_of(&f.text, CLAUDE_STATUS);
+                moves += usize::from(was.is_some_and(|y| y != row));
+                was = Some(row);
+            }
+            seen.push((held, moves));
         }
-        talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
-        lab.step(&screen(OPENCODE, &talk, 1));
-        talk.extend([String::new(), "  T".to_owned()]);
-        let s = lab.step(&screen(OPENCODE, &talk, 1));
-        assert_eq!(boxed(&s.text), boxed(&s.live), "resize {resize}");
-        assert!(lab.scene.settles(), "resize {resize}: the line is held");
-        // The agent's screen for the window's size.
-        let l = Layout {
-            rows: lab.rows,
-            ..OPENCODE
-        };
-        lab.cursor.0 = lab.rows - 4;
-        let drawn = screen(l, &talk, 1);
-        let s = lab.step(&drawn);
-        let at = boxed(&s.live);
-        assert_eq!(boxed(&s.text), at, "resize {resize}: at the drawing");
-        assert_eq!(lab.scene.settles(), !resize, "resize {resize}");
-        let t0 = lab.now;
-        for ms in (8..=300).step_by(8) {
-            let s = lab.at(t0 + MS * ms, &drawn);
-            assert_eq!(boxed(&s.text), at, "resize {resize}, {ms} ms on");
-        }
+        assert_eq!(seen[0], (true, 1), "at {at}: held, and the box moved once");
+        assert_eq!(seen[1], seen[0], "at {at}: a resize long before as none");
     }
 }
 
