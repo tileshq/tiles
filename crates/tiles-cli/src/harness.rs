@@ -258,11 +258,12 @@ pub fn server_env(draw: Draw, look_env: &[(String, String)]) -> Vec<(String, Str
     env
 }
 
-/// [`server_env`], with the session's token wherever the wrapper draws and
-/// on the text route, where the companion window shows only the session's
-/// own cards (ADR-046), and where the wrapper plays the entrance with motion
-/// not off,
-/// one card's frame count (`TILES_FRAMES`, which makes the server draw them),
+/// [`server_env`], with the session's token wherever the composed screen
+/// draws, which covers the companion window (it shows only the session's
+/// own cards, ADR-046), and for a session with no terminal;
+/// `TILES_COMPANION` where that window is open, so a result sends the person
+/// to no `tiles open` window (ADR-201); and where the wrapper plays the
+/// entrance with motion not off, one card's frame count (`TILES_FRAMES`, which makes the server draw them),
 /// `TILES_FPS` where the composed screen plays it at 60 fps (ADR-104) and
 /// `TILES_MOTION` under reduce motion.
 fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
@@ -272,6 +273,9 @@ fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
             "TILES_SESSION".to_string(),
             format!("{:016x}", setup.session),
         ));
+    }
+    if setup.companion {
+        env.push((tiles_mcp::COMPANION_ENV.to_string(), "1".to_string()));
     }
     if wrap
         && enters(setup)
@@ -1035,16 +1039,39 @@ mod tests {
 
     /// The companion window shows the cards beside a terminal that shows
     /// no picture, and the composed screen draws each card in the terminal
-    /// as text too: the server writes a block, as everywhere, and is told
-    /// nothing of the window.
+    /// as text too: the server writes a block, as everywhere, and hears of
+    /// the window only where it opens, so no result sends the person to
+    /// `tiles open` beside it.
     #[test]
     fn a_session_with_the_companion_window_still_writes_blocks() {
+        let told = |p: &super::Plan| {
+            p.launch
+                .env
+                .iter()
+                .find(|(k, _)| k == "TILES_COMPANION")
+                .map(|(_, v)| v.clone())
+        };
         let plain = detected(Terminal::AppleTerminal, None, Route::Text);
-        let mut on = setup(plain);
+        let mut on = setup(plain.clone());
         on.companion = true;
         for h in Harness::ALL {
             let p = plan(h, &on, &[]);
             assert_eq!(p.draw, Draw::Block, "{h:?}");
+            assert_eq!(told(&p).as_deref(), Some("1"), "{h:?}");
+        }
+        let p = plan(Harness::Claude, &on, &[]);
+        let config: serde_json::Value = serde_json::from_str(&p.launch.args[1]).unwrap();
+        assert_eq!(config["mcpServers"]["tiles"]["env"]["TILES_COMPANION"], "1");
+        let mut alone = setup(plain);
+        alone.composed = false;
+        for d in [
+            setup(warp()),
+            setup(detected(Terminal::AppleTerminal, None, Route::Text)),
+            alone,
+        ] {
+            for h in Harness::ALL {
+                assert_eq!(told(&plan(h, &d, &[])), None, "{h:?}");
+            }
         }
     }
 

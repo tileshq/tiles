@@ -670,6 +670,7 @@ pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
                 "text": card::text_result(
                     &c,
                     draw,
+                    tiles_mcp::companion_from_env(&env),
                     &shared(&offered),
                     Reader::ById,
                 ),
@@ -760,6 +761,7 @@ pub fn open(id: &str, sources: &[&dyn Source]) -> Result<String, String> {
     Ok(card::text_result(
         &card,
         draw(),
+        tiles_mcp::companion_from_env(&env),
         &shared(&offered(sources)),
         Reader::ByPath,
     ))

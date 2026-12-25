@@ -104,7 +104,9 @@ fn list_values(
 /// `TILES_FILE_VALUES_TO_MODEL=1` a file's, ADR-170), so the model sees
 /// only the title it wrote, the form and the id. Under [`Draw::Block`] it
 /// asks the model to copy the placeholder block that `tiles run` draws over.
-/// It ends with the PNG's path only for a `reader` given one; another is told what answers where the file is
+/// With `companion`, where `tiles run`'s companion window already shows the
+/// card ([`crate::companion_from_env`], ADR-046), it sends the person to no
+/// `tiles open` window (ADR-201). It ends with the PNG's path only for a `reader` given one; another is told what answers where the file is
 /// (ADR-084). Its reply note asks for no number of the card, but on the
 /// plain text route, where the person sees no chart, it asks for the
 /// title's claim and its key numbers, or for a dashboard or row of cards
@@ -113,7 +115,13 @@ fn list_values(
 /// the model come before its last two lines, which are for the person
 /// ([`closing`]).
 #[must_use]
-pub fn text_result(card: &Card, draw: Draw, shared: &[String], reader: Reader) -> String {
+pub fn text_result(
+    card: &Card,
+    draw: Draw,
+    companion: bool,
+    shared: &[String],
+    reader: Reader,
+) -> String {
     let names_file = reader.given_path(draw);
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));
@@ -125,7 +133,7 @@ pub fn text_result(card: &Card, draw: Draw, shared: &[String], reader: Reader) -
     // before the rest (ADR-121).
     let mut out = opening(card);
     out.push('\n');
-    out.push_str(&seen_at(card));
+    out.push_str(&seen_at(card, companion));
     out.push('\n');
     let path = card.path.display().to_string();
     list_values(&mut out, card, &path, &shared, names_file);
@@ -162,7 +170,7 @@ pub fn text_result(card: &Card, draw: Draw, shared: &[String], reader: Reader) -
     }
     out.push('\n');
     out.push_str(said.trim_start());
-    if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") && !companion {
         // `tiles open` shows the card in a window of its own (ADR-023).
         let _ = write!(
             out,
@@ -206,14 +214,14 @@ pub fn text_result(card: &Card, draw: Draw, shared: &[String], reader: Reader) -
         out.push_str("\nReply after the chart: 1 own line, none of its numbers, none guessed\n");
     }
     out.push('\n');
-    out.push_str(&closing(card));
+    out.push_str(&closing(card, companion));
     out
 }
 
 /// The result's last two lines, written for the person: Codex shows a
 /// result's last two lines under its `Called` row, so they say what was
 /// drawn and where to see it, and nothing to the model (ADR-121).
-fn closing(card: &Card) -> String {
+fn closing(card: &Card, companion: bool) -> String {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let what = match (card.faces.as_slice(), &card.heading) {
         ([face], _) => format!(
@@ -228,12 +236,14 @@ fn closing(card: &Card) -> String {
         ),
         (faces, None) => format!("Tiles drew {} cards as one picture.", faces.len()),
     };
-    format!("{what}\n{}", seen_at(card))
+    format!("{what}\n{}", seen_at(card, companion))
 }
 
 /// Where the person sees the card besides the terminal, in one line.
-fn seen_at(card: &Card) -> String {
-    if cfg!(target_os = "macos") {
+fn seen_at(card: &Card, companion: bool) -> String {
+    if companion {
+        "It is drawn as text in this terminal.".to_string()
+    } else if cfg!(target_os = "macos") {
         format!("`tiles open {}` shows it in a window of its own.", card.id)
     } else {
         format!("`tiles open {}` prints its file's path.", card.id)

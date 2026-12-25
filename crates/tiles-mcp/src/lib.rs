@@ -142,6 +142,19 @@ pub const FPS_ENV: &str = "TILES_FPS";
 /// name of the harness that server works for (ADR-084).
 pub const HARNESS_ENV: &str = "TILES_HARNESS";
 
+/// The variable `tiles run` sets to `1` when its companion window shows the
+/// session's cards beside the terminal (ADR-046), so a chart result does
+/// not send the person to `tiles open` for a window of its own (ADR-201).
+pub const COMPANION_ENV: &str = "TILES_COMPANION";
+
+/// Whether [`COMPANION_ENV`] says the companion window shows the cards. The
+/// server never guesses it from the terminal: only `tiles run` knows it
+/// keeps the window.
+#[must_use]
+pub fn companion_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env(COMPANION_ENV).as_deref() == Some("1")
+}
+
 /// Who reads the server's chart results, by [`HARNESS_ENV`].
 #[must_use]
 pub fn reader_from_env(env: &dyn Fn(&str) -> Option<String>) -> Reader {
@@ -199,7 +212,7 @@ pub fn block_env(composed: bool, env: &dyn Fn(&str) -> Option<String>) -> Vec<(S
 
 #[cfg(test)]
 mod tests {
-    use super::{TOOL_NAME, accepted_schema, look_from_env};
+    use super::{COMPANION_ENV, TOOL_NAME, accepted_schema, companion_from_env, look_from_env};
     use crate::card::Theme;
 
     #[test]
@@ -305,5 +318,21 @@ mod tests {
             _ => None,
         };
         assert_eq!(look_from_env(&both).entrance, Entrance::Reduced);
+    }
+
+    #[test]
+    fn only_tiles_run_says_its_window_shows_the_cards() {
+        assert!(companion_from_env(
+            &|k| (k == COMPANION_ENV).then(|| "1".into())
+        ));
+        assert!(!companion_from_env(&|_| None));
+        assert!(!companion_from_env(
+            &|k| (k == COMPANION_ENV).then(|| "0".into())
+        ));
+        let text_route = |k: &str| (k == "TILES_DRAW").then(|| "text".to_string());
+        assert!(
+            !companion_from_env(&text_route),
+            "never guessed from the route"
+        );
     }
 }

@@ -6,7 +6,7 @@ On macOS `tiles open <id>`, typed in a terminal or as `!tiles open <id>` in a ha
 
 - `open-window` shows a card from the cache in a titled macOS window that keeps the card's shape and closes with Cmd-W.
 - `open-window-dashboard` shows a dashboard as one picture with the same layout as in the terminal.
-- `open-window-line` puts "The user can open this card in a window of its own by running `tiles open <id>`." in the chart result on macOS, with "Tell them so in a few words." for a dashboard and on the text route.
+- `open-window-line` puts "The user can open this card in a window of its own by running `tiles open <id>`." in the chart result on macOS, with "Tell them so in a few words." for a dashboard and on the text route; under `tiles run` with the companion window open (`TILES_COMPANION=1`) the line is left out (ADR-201).
 - `open-window-off` keeps the window closed with `TILES_WINDOW=off` (or `0`, `false`, `no`), printing only the card line; the same values keep `tiles run`'s companion window closed ([terminal routes](./terminal-routes.md), `route-companion-window`).
 
 ## How a user gets there

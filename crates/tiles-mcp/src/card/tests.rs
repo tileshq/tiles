@@ -108,7 +108,7 @@ fn text_result(card: &Card, draw: Draw, shared: &[String]) -> String {
         Draw::Block => Reader::ById,
         _ => Reader::ByPath,
     };
-    super::text_result(card, draw, shared, reader)
+    super::text_result(card, draw, false, shared, reader)
 }
 
 fn card() -> Card {
@@ -1005,12 +1005,12 @@ fn only_the_plain_text_route_asks_the_reply_for_the_cards_numbers() {
     for reader in [Reader::ByPath, Reader::ById] {
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
             let plain = draw == Draw::Text;
-            let text = super::text_result(&card(), draw, &[], reader);
+            let text = super::text_result(&card(), draw, false, &[], reader);
             let who = format!("{reader:?} {draw:?}: {text}");
             assert_eq!(text.contains(NUMBERS), plain, "{who}");
             assert_eq!(text.contains(NONE), !plain, "{who}");
             assert_eq!(text.matches("\nReply").count(), 1, "{who}");
-            let text = super::text_result(&omni, draw, &[], reader);
+            let text = super::text_result(&omni, draw, false, &[], reader);
             let who = format!("{reader:?} {draw:?}: {text}");
             assert_eq!(text.contains(GUESSED), !plain, "{who}");
             assert_eq!(text.contains(NO_CHART_GUESSED), plain, "{who}");
@@ -1090,7 +1090,7 @@ fn the_path_is_told_by_reader_and_route() {
     ] {
         let routes = [Draw::Image, Draw::Block, Draw::Text];
         for (draw, kept) in routes.into_iter().zip(kept) {
-            let text = super::text_result(&card(), draw, &[], reader);
+            let text = super::text_result(&card(), draw, false, &[], reader);
             let who = format!("{reader:?} {draw:?}: {text}");
             assert_eq!(names_a_file(&text), kept, "{who}");
             assert!(text.contains("(id a1b2c3, "), "{who}");
@@ -1235,7 +1235,7 @@ fn codex_shows_only_lines_for_the_person_under_a_result() {
     for card in [card(), omni, row] {
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
             for reader in [Reader::ById, Reader::ByPath] {
-                let text = super::text_result(&card, draw, &[], reader);
+                let text = super::text_result(&card, draw, false, &[], reader);
                 let shown = codex_result_lines(&text);
                 assert!(shown[0].starts_with("Tiles drew "), "{shown:?}");
                 for line in &shown {
@@ -1272,13 +1272,55 @@ fn claude_shows_only_lines_for_the_person_at_a_results_head() {
     for card in [card(), omni, noted] {
         for draw in [Draw::Image, Draw::Text] {
             for reader in [Reader::ById, Reader::ByPath] {
-                let text = super::text_result(&card, draw, &[], reader);
+                let text = super::text_result(&card, draw, false, &[], reader);
                 let shown = claude_result_lines(&text);
                 assert!(shown[0].starts_with("Tiles drew "), "{shown:?}");
                 for line in &shown {
                     assert!(!to_the_model(line), "{draw:?} {line}");
                 }
             }
+        }
+    }
+}
+
+/// Beside `tiles run`'s companion window, which already shows the card, a
+/// result sends the person to no `tiles open` window, neither in its notes
+/// nor in the lines for the person; with no window it does on macOS
+/// (ADR-046, ADR-201).
+#[test]
+fn beside_the_companion_window_no_line_sends_the_person_to_tiles_open() {
+    let row = Card {
+        faces: vec![
+            face(),
+            Face {
+                title: "Revenue rose".into(),
+                form: "line".into(),
+                ..face()
+            },
+        ],
+        ..card()
+    };
+    for card in [card(), row] {
+        for reader in [Reader::ById, Reader::ByPath] {
+            let beside = super::text_result(&card, Draw::Block, true, &[], reader);
+            for line in codex_result_lines(&beside) {
+                assert!(!line.contains("tiles open"), "{line}");
+                assert!(!to_the_model(line), "{line}");
+            }
+            assert!(!beside.contains("window of its own"), "{beside}");
+            assert!(!beside.contains("Tell them so"), "{beside}");
+            assert!(!beside.contains("Tiles window"), "{beside}");
+            assert!(!beside.contains("open anything"), "{beside}");
+            let alone = super::text_result(&card, Draw::Block, false, &[], reader);
+            assert_eq!(
+                alone.contains("by running `tiles open a1b2c3`."),
+                cfg!(target_os = "macos"),
+                "{alone}"
+            );
+            assert!(
+                codex_result_lines(&alone)[1].starts_with("`tiles open a1b2c3`"),
+                "{alone}"
+            );
         }
     }
 }

@@ -565,7 +565,13 @@ impl Server<'_> {
                 let _ = writeln!(log, "tiles: drew card {} ({})", card.id, card.forms());
                 self.drawn.borrow_mut().insert(card.id.clone());
                 tool_text(
-                    card::text_result(&card, self.draw, &self.shared, self.reader()),
+                    card::text_result(
+                        &card,
+                        self.draw,
+                        crate::companion_from_env(self.env),
+                        &self.shared,
+                        self.reader(),
+                    ),
                     false,
                 )
             }
