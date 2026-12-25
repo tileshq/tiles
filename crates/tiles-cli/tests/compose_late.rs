@@ -148,7 +148,6 @@ fn session(when: When) -> Seen {
         .env("HOME", &lab.0)
         .env("LAB", &lab.0)
         .env("INTENT", intent)
-        .env("TILES_COMPOSE", "1")
         .env("TILES_CACHE_DIR", &cache)
         .envs([("TILES_UPDATE_CHECK", "off"), ("TILES_DISPLAYS", "off")])
         .env("TERM", "xterm-256color")

@@ -52,7 +52,6 @@ impl Lab {
             .args(["run", "--terminal", "kitty", name])
             .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
             .env("HOME", &self.0)
-            .env("TILES_COMPOSE", "1")
             .env("TILES_CACHE_DIR", self.0.join("cache"))
             .env("TILES_CELL_PX", "16x32")
             .env("TILES_UPDATE_CHECK", "off")

@@ -142,7 +142,6 @@ fn on_foot_every_picture_is_made_away_from_the_loop_and_none_held_text() {
         .args(["run", "--terminal", "foot", "codex"])
         .env("PATH", path)
         .env("HOME", &dir)
-        .env("TILES_COMPOSE", "1")
         .env("TILES_MOTION", "on")
         .env("TILES_TRACE", &trace)
         .env("TILES_CACHE_DIR", dir.join("cache"))

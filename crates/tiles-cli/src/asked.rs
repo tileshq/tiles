@@ -1,6 +1,6 @@
 //! What `tiles run` asks of the agent, without the launch waiting for it:
 //! its answers are kept by the program's path, size and times, and asked
-//! again when any of them changes (a build with the `compose` feature). Kept
+//! again when any of them changes. Kept
 //! only for a program that is certainly itself and starts no other.
 //!
 //! `OpenCode`'s flags depend on its `--help` (ADR-029), so the launch waits
@@ -155,12 +155,10 @@ fn ask<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> mpsc::Rec
 }
 
 impl Asked {
-    /// `composed`: whether the session will likely be composed; any other
-    /// run asks and waits as a build without the feature does.
-    pub fn start(harness: Harness, dry_run: bool, composed: bool) -> Self {
+    /// Starts asking; a dry run keeps nothing and checks for no update.
+    pub fn start(harness: Harness, dry_run: bool) -> Self {
         let name = harness.name();
-        let wanted = !dry_run && composed;
-        let found = wanted.then(|| program(name)).flatten();
+        let found = (!dry_run).then(|| program(name)).flatten();
         let print = found.as_ref().map(|(_, p)| *p);
         let kept = found
             .and_then(|(path, print)| load().remove(&path).filter(|k| k.print == print))

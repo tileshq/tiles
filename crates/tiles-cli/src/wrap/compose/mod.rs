@@ -1,7 +1,6 @@
 //! The invisible screen: the harness draws on a screen only Tiles sees, and
-//! the terminal receives finished frames, cards included. Built with the
-//! `compose` feature, and chosen by `TILES_COMPOSE` ([`Switch`]): `1` on,
-//! `0` off, unset for the pairs proved live (`route::PROVED`).
+//! the terminal receives finished frames, cards included. Every session in
+//! a terminal runs on it; [`route`] picks only the sink.
 //!
 //! No byte of the harness's reaches the terminal: [`Pipe`] builds every one.
 //! This file is the part that cannot be pure: the pseudo-terminal, the
@@ -24,7 +23,7 @@ use rustix::process::{Pid, Signal, kill_process};
 use tiles_term::compose::facts::{Facts, QUERIES};
 use tiles_term::compose::log::Writer;
 use tiles_term::compose::pipe::{Deck, Job, Made, Pipe};
-use tiles_term::compose::route::{Choice, Sink, Switch, route};
+use tiles_term::compose::route::{Choice, Sink, route};
 use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::Rec;
@@ -111,21 +110,17 @@ impl Composed {
     }
 }
 
-/// Whether the run is composed, and how: a harness and terminal [`route`]
-/// takes, which `switch` wants (`TILES_COMPOSE=1`, or unset and proved in
-/// the terminal that answered `replies`, outside SSH by `env`). Only
-/// a terminal it takes and the switch wants is asked the second round of
-/// questions: others may print them. Keys typed while it answers are kept in
-/// `session` with the first round's, whichever way the run goes on. A refusal
-/// goes to the trace only.
+/// How the run is composed: by the sink [`route`] takes for the harness in
+/// the terminal that answered `replies`. Only a terminal shown pictures is
+/// asked the second round of questions: others may print them. Keys typed
+/// while it answers are kept in `session` with the first round's. Why a
+/// terminal is drawn as text goes to the trace only.
 pub fn choose(
     session: &mut Session,
     harness: Harness,
     detected: &Detected,
     replies: Option<&Replies>,
-    env: &dyn Fn(&str) -> Option<String>,
-    switch: Switch,
-) -> Option<Composed> {
+) -> Composed {
     let mut facts = known(replies);
     // The person's own size, or the first round's, is in the server's
     // environment already.
@@ -138,10 +133,6 @@ pub fn choose(
     };
     let mut late = None;
     let mut choice = route(harness.name(), detected, &facts);
-    let os = std::env::consts::OS;
-    if !switch.wants(harness.name(), detected, replies, env, choice, os) {
-        return None;
-    }
     if matches!(choice, Choice::Compose(_)) {
         // Where the router says only: a terminal Tiles does not know is
         // asked nothing main does not ask it.
@@ -158,35 +149,28 @@ pub fn choose(
         }
         choice = route(harness.name(), detected, &facts);
     }
-    match choice {
-        Choice::Compose(sink) => {
-            let mut composed = Composed {
-                facts,
-                sink,
-                cell,
-                early: early_cards(harness),
-                terminal: detected.terminal,
-                first: replies.cloned().unwrap_or_default(),
-                proven: tiles_term::detect::scale(detected.terminal, replies, winsize_cell_px())
-                    .is_some(),
-            };
-            if let Some(answer) = late {
-                composed.cell = composed.late(answer, winsize_cell_px(), None);
-            }
-            Some(composed)
-        }
-        Choice::Refused(why) => {
-            if let Some(path) = std::env::var_os("TILES_TRACE")
-                && let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)
-            {
-                let _ = writeln!(file, "compose: refused, {why}");
-            }
-            None
-        }
+    if let Choice::Text(why) = choice
+        && let Some(path) = std::env::var_os("TILES_TRACE")
+        && let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+    {
+        let _ = writeln!(file, "compose: as text, {why}");
     }
+    let mut composed = Composed {
+        facts,
+        sink: choice.sink(),
+        cell,
+        early: early_cards(harness),
+        terminal: detected.terminal,
+        first: replies.cloned().unwrap_or_default(),
+        proven: tiles_term::detect::scale(detected.terminal, replies, winsize_cell_px()).is_some(),
+    };
+    if let Some(answer) = late {
+        composed.cell = composed.late(answer, winsize_cell_px(), None);
+    }
+    composed
 }
 
 /// What the run needs beyond the terminal.
@@ -1321,45 +1305,49 @@ mod tests {
     }
 
     #[test]
-    fn unset_composes_only_the_pairs_proved_and_zero_composes_none() {
-        use tiles_term::compose::route::Switch;
+    fn every_harness_is_composed_wherever_it_runs() {
         use tiles_term::detect::{Replies, detect};
 
         use crate::harness::Harness;
-        let kitty = detect(
-            &|k: &str| (k == "TERM").then(|| "xterm-kitty".to_string()),
-            None,
-        )
-        .unwrap();
-        let here = |_: &str| None;
-        let ssh = |k: &str| (k == "SSH_CONNECTION").then(|| "10.0.0.2 50000 10.0.0.1 22".into());
-        let chosen = |h, s, env: &dyn Fn(&str) -> Option<String>, r: Option<&Replies>| {
+        let chosen = |h, env: &[(&str, &str)], r: Option<&Replies>| {
+            let d = detect(
+                &|k: &str| {
+                    env.iter()
+                        .find(|(n, _)| *n == k)
+                        .map(|(_, v)| (*v).to_string())
+                },
+                r,
+            )
+            .unwrap();
             let mut session = crate::wrap::Session {
                 raw: crate::wrap::RawGuard(None),
                 typed: Vec::new(),
                 unread: Vec::new(),
             };
-            super::choose(&mut session, h, &kitty, r, env, s).is_some()
+            super::choose(&mut session, h, &d, r).sink
         };
-        // Claude Code in kitty is proved on Linux only.
-        assert_eq!(
-            chosen(Harness::Claude, Switch::Default, &here, None),
-            cfg!(target_os = "linux")
-        );
-        assert!(!chosen(Harness::Codex, Switch::Default, &here, None));
-        assert!(chosen(Harness::Codex, Switch::On, &here, None));
-        assert!(!chosen(Harness::Claude, Switch::Off, &here, None));
-        // Over SSH, or where the terminal answers as another one, kitty is
-        // not the terminal proved; asked for, it is still composed.
-        assert!(!chosen(Harness::Claude, Switch::Default, &ssh, None));
-        assert!(chosen(Harness::Claude, Switch::On, &ssh, None));
+        let kitty = [("TERM", "xterm-kitty")];
         let konsole = Replies::parse(b"\x1bP>|Konsole 23.08.5\x1b\\");
-        assert!(!chosen(
-            Harness::Claude,
-            Switch::Default,
-            &here,
-            Some(&konsole)
-        ));
+        for h in Harness::ALL {
+            assert_eq!(chosen(h, &kitty, None), Sink::PlaceholderKitty, "{h:?}");
+            // A terminal that answers as another one is composed all the same.
+            assert_eq!(
+                chosen(h, &kitty, Some(&konsole)),
+                Sink::PlaceholderKitty,
+                "{h:?}"
+            );
+            // Pictures or none, every terminal is.
+            assert_eq!(
+                chosen(h, &[("TERM_PROGRAM", "Apple_Terminal")], None),
+                Sink::Text,
+                "{h:?}"
+            );
+            assert_eq!(
+                chosen(h, &[("TERM", "xterm-kitty"), ("TMUX", "/t,1,0")], None),
+                Sink::Text,
+                "{h:?}"
+            );
+        }
     }
 
     #[test]
@@ -1379,7 +1367,7 @@ mod tests {
         assert_eq!(choose(&whole), Choice::Compose(Sink::Precut));
         assert_eq!(
             choose(&cut),
-            Choice::Refused("the terminal did not answer in time")
+            Choice::Text("the terminal did not answer in time")
         );
     }
 

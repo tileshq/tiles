@@ -263,7 +263,6 @@ fn session(dir: &Path, script: &str) -> (std::fs::File, Child) {
         .env("T", TILES)
         .env("PATH", path)
         .env("HOME", dir)
-        .env("TILES_COMPOSE", "1")
         .env("TILES_CACHE_DIR", dir.join("cache"))
         .env("TILES_CELL_PX", "16x32")
         .env("TILES_UPDATE_CHECK", "off")

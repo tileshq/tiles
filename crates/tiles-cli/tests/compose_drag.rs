@@ -121,7 +121,6 @@ impl Session {
             .env("HOME", &dir)
             .env("INTENT", intent)
             .envs(env.iter().copied())
-            .env("TILES_COMPOSE", "1")
             .env("TILES_MOTION", "off")
             .env("TILES_CACHE_DIR", dir.join("cache"))
             .env("TILES_UPDATE_CHECK", "off")

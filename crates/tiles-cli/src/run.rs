@@ -525,23 +525,6 @@ fn launch_direct(launch: &wrap::Launch) -> Result<i32, String> {
         .map_err(|e| format!("cannot start {}: {e}", launch.program))
 }
 
-/// What `TILES_COMPOSE` asks for.
-fn switch() -> tiles_term::compose::route::Switch {
-    tiles_term::compose::route::Switch::read(std::env::var_os("TILES_COMPOSE").as_deref())
-}
-
-/// Whether the session will likely be composed, told before the terminal
-/// answers: by the switch, and by the terminal and route its environment
-/// names.
-fn composed_likely(harness: Harness, env: &dyn Fn(&str) -> Option<String>) -> bool {
-    use tiles_term::compose::{facts::Facts, route::route};
-    let name = harness.name();
-    detect::detect(env, None).is_ok_and(|d| {
-        let choice = route(name, &d, &Facts::default());
-        switch().wants(name, &d, None, env, choice, std::env::consts::OS)
-    })
-}
-
 /// The environment with `--terminal` and `--route` laid over it.
 fn overridden(args: &Args) -> impl Fn(&str) -> Option<String> + use<> {
     let overrides = [
@@ -704,11 +687,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
     let env = overridden(&args);
-    let mut asked = Asked::start(
-        args.harness,
-        args.dry_run,
-        composed_likely(args.harness, &env),
-    );
+    let mut asked = Asked::start(args.harness, args.dry_run);
     // Read while the terminal is asked, and waited for at the setup below
     // no longer than its deadline from here (ADR-182).
     let reduce_motion = crate::motion::Read::unless_chosen(&env);
@@ -738,9 +717,10 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             args.harness.name()
         )));
     }
-    let composed = session.as_mut().filter(|_| !args.dry_run).and_then(|s| {
-        wrap::compose::choose(s, args.harness, &detected, replies.as_ref(), &env, switch())
-    });
+    let composed = session
+        .as_mut()
+        .filter(|_| !args.dry_run)
+        .map(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
     // The invisible screen draws a terminal Tiles does not know by what it
     // answered; main's path draws it no picture (ADR-196).
     let detected = if composed.is_some() {

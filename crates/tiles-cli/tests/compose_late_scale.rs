@@ -135,7 +135,6 @@ fn session(name: &str, answers: &[u8], with: With) -> Seen {
         .env("HOME", &lab.0)
         .env("LAB", &lab.0)
         .env("INTENT", intent)
-        .env("TILES_COMPOSE", "1")
         .env("TILES_CACHE_DIR", &cache)
         .env("TILES_UPDATE_CHECK", "off")
         .env("TERM", "xterm-256color")
