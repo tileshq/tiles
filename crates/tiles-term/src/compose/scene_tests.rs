@@ -7515,12 +7515,78 @@ fn typing_echoed_in_the_box_under_a_held_block_is_no_question() {
                 let echo = format!("{prompt}{typed}");
                 let s = lab.step(&in_box(screen(l, &talk, 1), &echo));
                 assert!(s.held, "{empty:?} {typed:?}: {s:#?}");
-                assert!(s.text.iter().any(|r| r == echo.trim_end()), "{empty:?} {typed:?}");
+                assert!(
+                    s.text.iter().any(|r| r == echo.trim_end()),
+                    "{empty:?} {typed:?}"
+                );
                 assert!(!lab.scene.settles(), "{empty:?} {typed:?}");
             }
             assert!(lab.scene.notes().is_empty(), "{empty:?}");
         }
     }
+}
+
+/// A lab holding a block of three rows that never ends, the agent's box
+/// Claude Code's (`❯ `) with the person's `typed` echoed in it.
+fn held_in_box(typed: &str) -> (Lab, Vec<String>) {
+    let l = Layout { said: 4, ..FULL };
+    let mut lab = Lab::new(40, 60);
+    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    lab.step(&in_box(screen(l, &talk, 1), "❯ "));
+    for r in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert!(lab.step(&in_box(screen(l, &talk, 1), "❯ ")).held);
+    }
+    for (i, c) in typed.char_indices() {
+        lab.scene.sent(c.to_string().as_bytes());
+        lab.scene.touched(lab.now + 45 * MS);
+        let echo = format!("❯ {}", &typed[..i + c.len_utf8()]);
+        assert!(lab.step(&in_box(screen(l, &talk, 1), &echo)).held);
+    }
+    assert!(!lab.scene.settles());
+    (lab, talk)
+}
+
+/// A key and a backspace or an Enter of the person's after it go to the
+/// agent before its box draws them: a frame that shows the key but not the
+/// edit is their echo, as is the box their Enter emptied, no question, so
+/// no frame is drawn for the next key and it ends no hold.
+#[test]
+fn a_box_that_has_not_drawn_an_edit_yet_is_no_question() {
+    let l = Layout { said: 4, ..FULL };
+    let (mut lab, talk) = held_in_box("hel");
+    let _ = lab.scene.notes();
+    let edits: [(&[u8], &str, &str); 2] = [(b"l\x7f", "❯ hell", "❯ hel"), (b"p\r", "❯ help", "❯ ")];
+    for (keys, late, drawn) in edits {
+        lab.scene.sent(keys);
+        for row in [late, drawn] {
+            lab.scene.touched(lab.now + 20 * MS);
+            let s = lab.step(&in_box(screen(l, &talk, 1), row));
+            assert!(s.held, "{keys:?} {row:?}: {s:#?}");
+            assert!(!lab.scene.settles(), "{keys:?} {row:?}");
+        }
+    }
+    assert!(lab.scene.notes().is_empty());
+}
+
+/// What the agent's box shows of the person's history, as an arrow up
+/// recalls it, is not what Tiles passed on: it may as well be a question,
+/// so a frame is drawn for the next key, and the key ends the hold.
+#[test]
+fn a_line_recalled_from_the_boxs_history_ends_the_hold_at_a_key() {
+    let l = Layout { said: 4, ..FULL };
+    let (mut lab, talk) = held_in_box("");
+    lab.scene.sent(b"\x1b[A");
+    lab.scene.touched(lab.now + 20 * MS);
+    let recalled = in_box(screen(l, &talk, 1), "❯ an older message");
+    assert!(lab.step(&recalled).held);
+    assert!(lab.scene.settles(), "a frame goes before a key");
+    let _ = lab.scene.notes();
+    lab.scene.sent(b"\r");
+    lab.scene.touched(lab.now + 20 * MS);
+    let s = lab.at(lab.now + 20 * MS, &recalled);
+    assert_eq!((s.held, s.text), (false, own(&recalled)));
+    assert_eq!(lab.scene.notes(), ["hold: a key"]);
 }
 
 /// Claude Code's permission dialog under a held block leads its option with

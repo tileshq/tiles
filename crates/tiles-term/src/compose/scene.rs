@@ -101,6 +101,9 @@ pub const SPACE: Duration = Duration::from_millis(250);
 const REMEMBERED: usize = 512;
 /// Most characters of the person's line kept: the box echoes its end.
 const LINE: usize = 512;
+/// Most states of the person's line kept from before the edits that took
+/// text off it: the agent's box may not have drawn those edits yet.
+const EDITS: usize = 8;
 
 /// Whose cards are shown at their block's first row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -356,16 +359,24 @@ impl Still {
     /// ([`Still::under`]), and whether the hold is asked. It is when a row
     /// from `from` down holds text the snapshot has nowhere, by its key or
     /// its first word: the agent drew it in this hold, and a spinner that
-    /// turns, a number that counts, or the person's `line` as the agent's
-    /// box echoes it is none. The snapshot holds new text from its second
-    /// frame on, so the mark stays for the rest of the hold.
-    fn ask(&mut self, word: &Words, keys: (&Keys, &Keys), from: u16, line: &[char], now: Duration) {
+    /// turns, a number that counts, or the person's line as the agent's
+    /// box echoes it, as it is or as one of `lines` it was before, is none.
+    /// The snapshot holds new text from its second frame on, so the mark
+    /// stays for the rest of the hold.
+    fn ask(
+        &mut self,
+        word: &Words,
+        keys: (&Keys, &Keys),
+        from: u16,
+        lines: &[&[char]],
+        now: Duration,
+    ) {
         self.under = match (self.under, keys.0.at(from)) {
             (Some((k, since)), Some(key)) if k == key => Some((k, since)),
             _ => keys.0.new_text(from, keys.1).map(|key| (key, now)),
         };
-        let new =
-            |y: u16| keys.0.at(y).is_some() && !word.stood(keys, y, 0) && !word.echoes(y, line);
+        let echo = |y: u16| lines.iter().any(|line| word.echoes(y, line));
+        let new = |y: u16| keys.0.at(y).is_some() && !word.stood(keys, y, 0) && !echo(y);
         if self.asked.is_none() && (from..word.grid.rows).any(new) {
             self.asked = Some(now);
         }
@@ -707,6 +718,9 @@ pub struct Scene {
     /// The line the person types for the agent, which its box echoes
     /// ([`Scene::sent`]).
     line: Vec<char>,
+    /// The line as it stood before the last edits that took text off it,
+    /// the newest last: the agent's box may still show it.
+    was: VecDeque<Vec<char>>,
     /// The last block the person wheeled in its hold.
     wheeled: Option<Wheeled>,
     /// The last frame held lines under a block that has just ended, or a
@@ -768,6 +782,7 @@ impl Default for Scene {
             touched: None,
             wheel: None,
             line: Vec::new(),
+            was: VecDeque::new(),
             wheeled: None,
             settles: false,
             keyed: false,
@@ -978,7 +993,8 @@ impl Scene {
     /// agent's box echoes under a held block, and which is no question
     /// ([`Words::echoes`]). Enter, Ctrl-C and Ctrl-U begin it anew, a
     /// backspace takes its last character off, and an escape sequence, as
-    /// an arrow's, is none of it.
+    /// an arrow's, is none of it. The line as it stood before such an edit
+    /// is kept a while ([`EDITS`]), for the box that has not drawn it yet.
     pub fn sent(&mut self, bytes: &[u8]) {
         let mut esc = None;
         for c in String::from_utf8_lossy(bytes).chars() {
@@ -987,12 +1003,18 @@ impl Scene {
                 (Some(false), '[' | 'O') => Some(true),
                 (Some(true), c) if !('@'..='~').contains(&c) => Some(true),
                 (Some(_), _) => None,
-                (None, '\r' | '\n' | '\x03' | '\x15') => {
-                    self.line.clear();
-                    None
-                }
-                (None, '\x7f' | '\x08') => {
-                    self.line.pop();
+                (None, '\r' | '\n' | '\x03' | '\x15' | '\x7f' | '\x08') => {
+                    if !self.line.is_empty() {
+                        if self.was.len() == EDITS {
+                            self.was.pop_front();
+                        }
+                        self.was.push_back(self.line.clone());
+                    }
+                    if matches!(c, '\x7f' | '\x08') {
+                        self.line.pop();
+                    } else {
+                        self.line.clear();
+                    }
                     None
                 }
                 (None, c) => {
@@ -2547,7 +2569,11 @@ impl Scene {
             before: &before,
             edge,
         };
-        still.ask(&word, (&keys.0, &keys.1), g.to, &self.line, now);
+        let lines: Vec<&[char]> = std::iter::once(&self.line)
+            .chain(&self.was)
+            .map(Vec::as_slice)
+            .collect();
+        still.ask(&word, (&keys.0, &keys.1), g.to, &lines, now);
         let (most, long) = still.end(g, grid.rows);
         let mut w = still.wheel(g.typed, now, wheel);
         // The earliest of the other ways a block is given up; a wheel is
@@ -2893,19 +2919,20 @@ impl Words<'_> {
 
     /// Whether row `y` is the person's `line` as the agent's box echoes it:
     /// within the box's border and after its prompt, a run of what they
-    /// typed, spaces aside, as a wide character's right half is one.
+    /// typed, spaces aside, as a wide character's right half is one; or the
+    /// prompt alone, their line emptied.
     fn echoes(&self, y: u16, line: &[char]) -> bool {
         let border = |c: &char| matches!(c, '│' | '┃' | '|');
         let row = chars(&self.grid.row(y)[..self.edge]);
         let row: Vec<char> = row.into_iter().filter(|c| *c != ' ').collect();
         let end = row.iter().rposition(|c| !border(c)).map_or(0, |e| e + 1);
         let at = row[..end].iter().position(|c| !border(c)).unwrap_or(end);
-        let text = match &row[at..end] {
-            ['>' | '❯' | '›', rest @ ..] => rest,
-            text => text,
-        };
         let line: Vec<char> = line.iter().filter(|c| **c != ' ').copied().collect();
-        !text.is_empty() && line.windows(text.len()).any(|w| w == text)
+        let run = |text: &[char]| !text.is_empty() && line.windows(text.len()).any(|w| w == text);
+        match &row[at..end] {
+            ['>' | '❯' | '›', rest @ ..] => rest.is_empty() || run(rest),
+            text => run(text),
+        }
     }
 
     /// The rows with the blank ones of `run` taken out, when that is the
