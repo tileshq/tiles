@@ -1398,8 +1398,42 @@ fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
         herdr,
     ));
     assert!(
-        doctor.contains("terminal: ghostty inside herdr, route kitty-precut"),
+        doctor.contains("terminal: ghostty inside herdr, route text"),
         "{doctor}"
+    );
+    done(&lab);
+}
+
+/// `tiles run --dry-run` reports the route `tiles run` draws with: Konsole,
+/// which Tiles does not know, by the kitty graphics it answered, and a herdr
+/// pane as text, though herdr passes kitty graphics on.
+#[test]
+fn a_dry_run_reports_the_route_tiles_run_draws_with() {
+    let lab = quiet_lab("dry-drawn");
+    let konsole: Vars = &[("TERM", "xterm-256color"), ("KONSOLE_VERSION", "230805")];
+    let out = typed_answering(
+        &lab,
+        "\"$TILES\" run --dry-run codex",
+        konsole,
+        b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c",
+    );
+    let said = String::from_utf8_lossy(&out);
+    assert!(
+        has(&out, b"terminal: unknown, route kitty-precut ("),
+        "{said}"
+    );
+    let herdr: Vars = &[("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1-t1-p2")];
+    let out = typed_answering(
+        &lab,
+        "\"$TILES\" run --dry-run codex",
+        herdr,
+        b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c",
+    );
+    let said = String::from_utf8_lossy(&out);
+    assert!(
+        has(&out, b"terminal: unknown inside herdr, route text (")
+            && has(&out, b"drawn as text: herdr is between Tiles and the terminal"),
+        "{said}"
     );
     done(&lab);
 }

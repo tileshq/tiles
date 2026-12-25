@@ -70,7 +70,8 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     let mut out = vec![version(i.tag)];
     // Another tiles on PATH: which one a terminal runs (ADR-178).
     out.extend(i.copies.as_deref().map(|fact| line(false, fact)));
-    let detected = match detect::detect(i.env, i.replies).map(detect::Detected::on_main_path) {
+    let drawn = |d| crate::run::drawn(Harness::Claude, d, i.replies);
+    let detected = match detect::detect(i.env, i.replies).map(drawn) {
         Ok(d) => {
             let window = crate::companion::kept(i.macos, d.route, i.env);
             out.push(terminal(&d, window, i.macos));
@@ -804,7 +805,7 @@ mod tests {
             .collect();
         let env = move |k: &str| map.get(k).cloned();
         let which = |p: &str| (p != "codex").then(|| PathBuf::from(format!("/opt/bin/{p}")));
-        let replies = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Warp\x1b\\\x1b[?62c");
+        let replies = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62c");
         report(&Inputs {
             env: &env,
             replies: Some(&replies),
@@ -2070,6 +2071,61 @@ mod snapshot_tests {
             tiles_engine::Theme::default().name(),
             dir.join("cards").display()
         )
+    }
+
+    /// Konsole 23.08.5's first round: kitty graphics, its name, its cell
+    /// and device attributes. No variable of its own names a terminal.
+    const KONSOLE: &[u8] =
+        b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c";
+
+    /// What `tiles run` draws with is what check reports: Konsole, which
+    /// Tiles does not know, by the kitty graphics it answered, and a herdr
+    /// pane as text, though herdr passes kitty graphics on.
+    #[test]
+    fn check_reports_the_route_tiles_run_draws_with() {
+        let dir = cache("drawn");
+        let konsole = whole(
+            &[("TERM", "xterm-256color"), ("KONSOLE_VERSION", "230805")],
+            KONSOLE,
+            Some((9, 18)),
+            &ALL[..1],
+            false,
+            &dir,
+        );
+        let of = |lines: &[String], key: &str| {
+            lines
+                .iter()
+                .find(|l| l.contains(key))
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert!(
+            of(&konsole, "terminal: ").starts_with("pass terminal: unknown, route kitty-precut ("),
+            "{konsole:#?}"
+        );
+        assert!(
+            of(&konsole, "claude: ").ends_with(", drawn by tiles run"),
+            "{konsole:#?}"
+        );
+        let herdr = whole(
+            &[("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1-t1-p2")],
+            b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c",
+            Some((9, 18)),
+            &ALL[..1],
+            false,
+            &dir,
+        );
+        let terminal = of(&herdr, "terminal: ");
+        assert!(
+            terminal.starts_with("fail terminal: unknown inside herdr, route text (")
+                && terminal.contains("drawn as text: herdr is between Tiles and the terminal"),
+            "{herdr:#?}"
+        );
+        assert!(
+            of(&herdr, "claude: ").ends_with(", drawn as text by tiles run"),
+            "{herdr:#?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

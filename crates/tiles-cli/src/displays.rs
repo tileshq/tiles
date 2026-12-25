@@ -12,8 +12,6 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use tiles_term::detect::over_ssh;
-
 const OSASCRIPT: &str = "/usr/bin/osascript";
 
 /// Each screen's backing scale, one line each.
@@ -113,6 +111,14 @@ pub const ENV_DISPLAYS: &str = "TILES_DISPLAYS";
 /// exactly `off`.
 fn on(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env(ENV_DISPLAYS).as_deref() != Some("off")
+}
+
+/// Whether this process runs in an SSH session, where the displays this
+/// Mac has are not the ones the terminal is on.
+fn over_ssh(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+        .iter()
+        .any(|k| env(k).is_some_and(|v| !v.is_empty()))
 }
 
 /// The one whole scale, 1 to 4, that every display in `answer` (one

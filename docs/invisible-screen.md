@@ -20,10 +20,10 @@ Where `tiles run`'s input or output is not a terminal, as in a pipe, there is no
 | foot | Sixel pictures at cells; each frame of the entrance a whole picture, drawn by the clock, at main's 50 ms frames |
 | Windows Terminal | Sixel pictures, as foot |
 | Terminal.app, Alacritty, GNOME Terminal, any terminal Tiles knows that shows no pictures | Each card as text in its block's place: its title, its values and where its picture was saved, a line a row |
-| A terminal Tiles does not know, such as Konsole | By what it answers when the session starts: kitty graphics gives cut pictures (Konsole), sixel alone gives sixel pictures, and neither gives each card as text. One that has not answered within 3 s, or 10 s once its XTVERSION names it, gets each card as text ([ADR-109](adr/ADR-109-a-slow-terminal-is-waited-for.md)). `TILES_ROUTE` or `--route` still chooses for it |
+| A terminal Tiles does not know, such as Konsole | By what it answers when the session starts: kitty graphics gives cut pictures (Konsole), sixel alone gives sixel pictures, and neither gives each card as text. One that has not answered within 3 s, or 10 s once its XTVERSION names it, gets each card as text ([ADR-109](adr/ADR-109-a-slow-terminal-is-waited-for.md)). `TILES_ROUTE` or `--route` still chooses for it. So is a terminal whose own XTVERSION answer names another terminal than its variables do, such as Konsole opened from a shell in kitty |
 | tmux, screen, herdr in between | Each card as text; pictures through herdr are to come |
 
-With `TILES_TRACE=<file>` the file says why a session draws its cards as text, as `compose: as text, <reason>`. A card drawn as text shows only characters every terminal draws one column wide; any other is `?`, and the values of rows Tiles fetched are left out.
+With `TILES_TRACE=<file>` the file says why a session draws its cards as text, as `compose: as text, <reason>`. A card drawn as text shows only characters every terminal draws one column wide: a sign some terminals draw two wide is written as the ASCII it stands for (the title's bar `|`, dashes `-`, straight quotes, the bullet `*`, the ellipsis `...`), any other is `?`, and the values of rows Tiles fetched are left out.
 
 Tiles draws for every harness: `tiles run` loads neither Pi's own image nor the Claude Code mod.
 

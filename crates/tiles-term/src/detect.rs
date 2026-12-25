@@ -923,29 +923,6 @@ pub struct Detected {
     pub ignored: Option<&'static str>,
 }
 
-impl Detected {
-    /// The route a session with no terminal takes, where the harness's
-    /// bytes pass through and it writes each card as text: a terminal Tiles
-    /// does not know, with no multiplexer between and no route forced,
-    /// takes the text route whatever it answered, so its model is never
-    /// given a block whose marker text it could show (ADR-196). The
-    /// invisible screen keeps what [`detect`] chose from its answers
-    /// (ADR-103).
-    #[must_use]
-    pub fn on_main_path(mut self) -> Detected {
-        if self.terminal == Terminal::Unknown
-            && self.multiplexer.is_none()
-            && self.route.draws_images()
-            && !self.reason.starts_with(ENV_ROUTE)
-        {
-            self.route = Route::Text;
-            self.reason
-                .push_str("; main's path draws no picture in a terminal Tiles does not know");
-        }
-        self
-    }
-}
-
 impl fmt::Display for Detected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.terminal.name())?;
@@ -1044,35 +1021,43 @@ fn multiplexer_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<Multiple
     }
 }
 
-/// Whether this process runs in an SSH session (a non-empty
-/// `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`), where the terminal is on
-/// another machine.
-#[must_use]
-pub fn over_ssh(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
-        .iter()
-        .any(|k| env(k).is_some_and(|v| !v.is_empty()))
-}
+/// Each terminal that names itself in its XTVERSION answer, by how the
+/// answer starts.
+const NAMES: [(&str, Terminal); 7] = [
+    ("kitty", Terminal::Kitty),
+    ("ghostty", Terminal::Ghostty),
+    ("iterm2", Terminal::Iterm2),
+    ("wezterm", Terminal::Wezterm),
+    ("foot", Terminal::Foot),
+    ("xterm", Terminal::Xterm),
+    ("rex ", Terminal::Rex),
+];
 
-pub(crate) fn terminal_from_replies(r: &Replies) -> Option<Terminal> {
+fn terminal_from_replies(r: &Replies) -> Option<Terminal> {
     let name = r.xtversion.as_deref()?.to_ascii_lowercase();
     if name.contains("libghostty") {
         // herdr answers XTVERSION as libghostty: it is the multiplexer, not
         // the terminal.
         return None;
     }
-    [
-        ("kitty", Terminal::Kitty),
-        ("ghostty", Terminal::Ghostty),
-        ("iterm2", Terminal::Iterm2),
-        ("wezterm", Terminal::Wezterm),
-        ("foot", Terminal::Foot),
-        ("xterm", Terminal::Xterm),
-        ("rex ", Terminal::Rex),
-    ]
-    .into_iter()
-    .find(|(n, _)| name.starts_with(n))
-    .map(|(_, t)| t)
+    NAMES
+        .into_iter()
+        .find(|(n, _)| name.starts_with(n))
+        .map(|(_, t)| t)
+}
+
+/// Whether the first round `r`, answered to its end, says the terminal is
+/// not `named`, one its variables name: `named` gives its own name to
+/// XTVERSION, and this answer gives another, as a terminal opened from
+/// `named`'s shell does with the variables it inherited.
+fn refutes(r: &Replies, named: Terminal) -> bool {
+    r.complete
+        && NAMES.iter().any(|(_, t)| *t == named)
+        && r
+            .xtversion
+            .as_deref()
+            .is_some_and(|v| !v.to_ascii_lowercase().contains("libghostty"))
+        && terminal_from_replies(r) != Some(named)
 }
 
 /// Detects the terminal and route from the environment (`env` looks up one
@@ -1122,15 +1107,26 @@ pub fn detect(
         })?),
         None => None,
     };
+    // A terminal's own XTVERSION answer outweighs the variables it
+    // inherited: it is then known by its answers alone.
+    let from_env = terminal_from_env(env);
+    let refuted = forced_terminal.is_none()
+        && multiplexer.is_none()
+        && from_env.is_some_and(|(t, _)| replies.is_some_and(|r| refutes(r, t)));
     let (terminal, mut reason) = if let Some(t) = forced_terminal {
         (t, format!("{ENV_TERMINAL} override"))
-    } else if let Some((t, why)) = terminal_from_env(env) {
+    } else if let Some((t, why)) = from_env.filter(|_| !refuted) {
         (t, why.to_string())
     } else if let Some(t) = replies.and_then(terminal_from_replies) {
         (t, "XTVERSION reply".to_string())
     } else {
         (Terminal::Unknown, "nothing identified it".to_string())
     };
+    if let Some((t, _)) = from_env.filter(|_| refuted) {
+        reason.push_str("; its XTVERSION answer is not ");
+        reason.push_str(t.name());
+        reason.push_str("'s, whose variables it has");
+    }
     // herdr always answers XTVERSION as libghostty, so a terminal Tiles does
     // not know that answered otherwise, or not at all, has no herdr pane
     // between: its HERDR_* and TERM_PROGRAM are the launching shell's.
@@ -1369,7 +1365,6 @@ mod tests {
             "{}",
             d.reason
         );
-        assert_eq!(d.on_main_path().route, Route::Text);
         let only_pane = [("TERM", "xterm-256color"), ("HERDR_PANE_ID", "w1-t1-p2")];
         // Konsole sets no TERM_PROGRAM, so it keeps the pane's herdr one; an
         // answer with no XTVERSION is no herdr answer either.
@@ -1388,7 +1383,6 @@ mod tests {
                 (Terminal::Unknown, None, Some(super::STRAY_HERDR_UNKNOWN)),
                 "{pairs:?} {r:?}"
             );
-            assert_eq!(d.on_main_path().route, Route::Text, "{pairs:?} {r:?}");
         }
         // herdr's own libghostty answer, or no answer read, keeps herdr and
         // its pre-cut route.
@@ -1400,7 +1394,7 @@ mod tests {
             (&pairs[..], None),
             (&named[..], None),
         ] {
-            let d = detect(&env(pairs), r).unwrap().on_main_path();
+            let d = detect(&env(pairs), r).unwrap();
             assert_eq!(
                 (d.terminal, d.multiplexer, d.route, d.ignored),
                 (
@@ -1512,62 +1506,71 @@ mod tests {
     }
 
     #[test]
-    fn main_s_path_draws_a_terminal_tiles_does_not_know_as_text_whatever_it_answered() {
-        let konsole = Replies::parse(
-            b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c",
-        );
-        let sixel = Replies::parse(b"\x1b[?62;4c");
-        let main = |pairs: &[(&str, &str)], r: Option<&Replies>| {
-            detect(&env(pairs), r).unwrap().on_main_path()
-        };
-        for (r, answered) in [(&konsole, Route::KittyPrecut), (&sixel, Route::Sixel)] {
-            let unknown = [("TERM", "xterm-256color"), ("KONSOLE_VERSION", "230805")];
-            assert_eq!(detect(&env(&unknown), Some(r)).unwrap().route, answered);
-            let d = main(&unknown, Some(r));
-            assert_eq!((d.terminal, d.route), (Terminal::Unknown, Route::Text));
-            assert!(
-                d.reason
-                    .ends_with("; main's path draws no picture in a terminal Tiles does not know"),
-                "{}",
-                d.reason
-            );
-            // Named as unknown, it is still one Tiles does not know.
-            let named = main(&[("TILES_TERMINAL", "unknown")], Some(r));
-            assert_eq!(named.route, Route::Text);
-            // A route the person forced is theirs to try.
-            let forced = main(&[("TILES_ROUTE", answered.name())], Some(r));
-            assert_eq!(forced.route, answered);
-        }
-        // herdr passes kitty graphics through, whatever terminal it runs in;
-        // Konsole's own answer says no herdr is between.
-        let libghostty =
-            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62c");
-        let herdr = main(&[("TERM_PROGRAM", "herdr")], Some(&libghostty));
-        assert_eq!(
-            (herdr.multiplexer, herdr.route),
-            (Some(Multiplexer::Herdr), Route::KittyPrecut)
-        );
-        let stray = main(&[("TERM_PROGRAM", "herdr")], Some(&konsole));
-        assert_eq!((stray.multiplexer, stray.route), (None, Route::Text));
-        // A terminal Tiles knows keeps its route, by its variable or its name.
-        for (pairs, bytes, route) in [
+    fn a_terminal_opened_from_another_s_shell_is_known_by_its_own_answers() {
+        // Konsole 23.08.5 started from a shell in kitty keeps KITTY_WINDOW_ID
+        // and answers XTVERSION with its own name: its answers pick the route.
+        let kitty_shell = [
+            ("TERM", "xterm-256color"),
+            ("KITTY_WINDOW_ID", "1"),
+            ("KONSOLE_VERSION", "230805"),
+        ];
+        for (bytes, route) in [
             (
-                &[("TERM_PROGRAM", "WarpTerminal")][..],
-                &b"\x1b_Gi=31;OK\x1b\\\x1b[?62c"[..],
+                &b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c"[..],
                 Route::KittyPrecut,
             ),
-            (
-                &[],
-                b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62;4c",
-                Route::KittyPlaceholders,
-            ),
-            (&[("TERM", "foot")], b"\x1b[?62;4c", Route::Sixel),
+            (b"\x1bP>|mlterm 3.9.3\x1b\\\x1b[?63;1;4c", Route::Sixel),
+            (b"\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1c", Route::Text),
         ] {
             let r = Replies::parse(bytes);
-            let before = detect(&env(pairs), Some(&r)).unwrap();
-            assert_eq!(before.route, route, "{pairs:?}");
-            assert_eq!(before.clone().on_main_path(), before, "{pairs:?}");
+            let d = detect(&env(&kitty_shell), Some(&r)).unwrap();
+            assert_eq!((d.terminal, d.route), (Terminal::Unknown, route), "{r:?}");
+            assert!(d.reason.contains("is not kitty's"), "{}", d.reason);
         }
+        // One Tiles knows by its answer is that one.
+        let ghostty = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&kitty_shell), Some(&ghostty)).unwrap();
+        assert_eq!(
+            (d.terminal, d.route),
+            (Terminal::Ghostty, Route::KittyPlaceholders)
+        );
+        // kitty's own answer, no XTVERSION, answers the time-out cut, a
+        // terminal or route the person named, or a multiplexer between, leave
+        // the terminal its variables name.
+        let own = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62;4c");
+        let unnamed = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c");
+        let cut = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\");
+        for r in [&own, &unnamed, &cut] {
+            let d = detect(&env(&kitty_shell), Some(r)).unwrap();
+            assert_eq!(
+                (d.terminal, d.route),
+                (Terminal::Kitty, Route::KittyPlaceholders),
+                "{r:?}"
+            );
+        }
+        let konsole =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c");
+        let named = [("KITTY_WINDOW_ID", "1"), ("TILES_TERMINAL", "kitty")];
+        assert_eq!(
+            detect(&env(&named), Some(&konsole)).unwrap().terminal,
+            Terminal::Kitty
+        );
+        let routed = [("KITTY_WINDOW_ID", "1"), ("TILES_ROUTE", "kitty-placeholders")];
+        assert_eq!(
+            detect(&env(&routed), Some(&konsole)).unwrap().route,
+            Route::KittyPlaceholders
+        );
+        let tmux = [("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")];
+        assert_eq!(
+            detect(&env(&tmux), Some(&konsole)).unwrap().terminal,
+            Terminal::Kitty
+        );
+        // A terminal that gives no name of its own is not refuted by one.
+        let warp = [("TERM_PROGRAM", "WarpTerminal")];
+        assert_eq!(
+            detect(&env(&warp), Some(&konsole)).unwrap().terminal,
+            Terminal::Warp
+        );
     }
 
     fn terminal(pairs: &[(&str, &str)]) -> Terminal {

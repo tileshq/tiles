@@ -37,18 +37,70 @@ impl Text {
     }
 }
 
-/// `c`, where every terminal gives it one column: printable ASCII, the
-/// letters of Latin-1 and Latin Extended-A and B, and the punctuation a
-/// card's text uses. Anything else, a control above all, is `?`.
-#[must_use]
-pub fn narrow(c: char) -> char {
-    let one = matches!(c,
+/// Writes `c` to `out` as a text card shows it, in characters every
+/// terminal gives one column: printable ASCII and the letters and signs of
+/// Latin-1 and Latin Extended-A and B that Unicode does not list as East
+/// Asian Ambiguous, which a terminal set to draw those two columns wide
+/// would; for a card's own punctuation, the ASCII it stands for, the
+/// ellipsis its three dots; and for anything else, a control above all, `?`.
+pub fn narrow(c: char, out: &mut String) {
+    let ascii = match c {
         ' '..='~'
-        | '\u{a1}'..='\u{ac}'
-        | '\u{ae}'..='\u{24f}'
-        | '\u{2013}' | '\u{2014}' | '\u{2018}'..='\u{201f}' | '\u{2022}' | '\u{2026}'
-        | '\u{2030}' | '\u{20ac}' | '\u{2212}' | '\u{258d}');
-    if one { c } else { '?' }
+        | '\u{a2}'..='\u{a3}'
+        | '\u{a5}'..='\u{a6}'
+        | '\u{a9}'
+        | '\u{ab}'..='\u{ac}'
+        | '\u{af}'
+        | '\u{b5}'
+        | '\u{bb}'
+        | '\u{c0}'..='\u{c5}'
+        | '\u{c7}'..='\u{cf}'
+        | '\u{d1}'..='\u{d6}'
+        | '\u{d9}'..='\u{dd}'
+        | '\u{e2}'..='\u{e5}'
+        | '\u{e7}'
+        | '\u{eb}'
+        | '\u{ee}'..='\u{ef}'
+        | '\u{f1}'
+        | '\u{f4}'..='\u{f6}'
+        | '\u{fb}'
+        | '\u{fd}'
+        | '\u{ff}'..='\u{100}'
+        | '\u{102}'..='\u{110}'
+        | '\u{112}'
+        | '\u{114}'..='\u{11a}'
+        | '\u{11c}'..='\u{125}'
+        | '\u{128}'..='\u{12a}'
+        | '\u{12c}'..='\u{130}'
+        | '\u{134}'..='\u{137}'
+        | '\u{139}'..='\u{13e}'
+        | '\u{143}'
+        | '\u{145}'..='\u{147}'
+        | '\u{14c}'
+        | '\u{14e}'..='\u{151}'
+        | '\u{154}'..='\u{165}'
+        | '\u{168}'..='\u{16a}'
+        | '\u{16c}'..='\u{1cd}'
+        | '\u{1cf}'
+        | '\u{1d1}'
+        | '\u{1d3}'
+        | '\u{1d5}'
+        | '\u{1d7}'
+        | '\u{1d9}'
+        | '\u{1db}'
+        | '\u{1dd}'..='\u{24f}' => {
+            out.push(c);
+            return;
+        }
+        '\u{258d}' => "|",
+        '\u{2013}' | '\u{2014}' | '\u{2212}' => "-",
+        '\u{2018}'..='\u{201b}' => "'",
+        '\u{201c}'..='\u{201f}' => "\"",
+        '\u{2022}' => "*",
+        '\u{2026}' => "...",
+        _ => "?",
+    };
+    out.push_str(ascii);
 }
 
 impl BandSink for Text {
@@ -65,7 +117,11 @@ impl BandSink for Text {
             .text(card)
             .into_iter()
             .take(MOST_LINES)
-            .map(|l| l.chars().take(MOST_CHARS).map(narrow).collect())
+            .map(|l| {
+                let mut out = String::new();
+                l.chars().take(MOST_CHARS).for_each(|c| narrow(c, &mut out));
+                out
+            })
             .collect();
         self.lines.insert(card, lines);
     }
@@ -82,4 +138,103 @@ impl BandSink for Text {
     fn reset(&mut self, _: &mut Vec<u8>) {}
 
     fn leave(&mut self, _: &mut Vec<u8>) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BandSink, Text, narrow};
+    use crate::compose::types::{Art, Band, CardId, Colour};
+
+    fn narrowed(text: &str) -> String {
+        let mut out = String::new();
+        text.chars().for_each(|c| narrow(c, &mut out));
+        out
+    }
+
+    /// Each sign a card's text uses that Unicode lists as East Asian
+    /// Ambiguous (UAX #11), drawn two columns wide by iTerm2 and VTE set to
+    /// do so, and the ASCII written for it.
+    #[test]
+    fn an_ambiguous_sign_is_written_as_the_ascii_it_stands_for() {
+        for (sign, ascii) in [
+            ("\u{258d}", "|"),
+            ("\u{2013}", "-"),
+            ("\u{2014}", "-"),
+            ("\u{2018}", "'"),
+            ("\u{2019}", "'"),
+            ("\u{201c}", "\""),
+            ("\u{201d}", "\""),
+            ("\u{2022}", "*"),
+            ("\u{2026}", "..."),
+            ("\u{2212}", "-"),
+        ] {
+            assert_eq!(narrowed(sign), ascii, "{sign:?}");
+        }
+    }
+
+    #[test]
+    fn any_other_ambiguous_or_wide_character_is_a_question_mark() {
+        // The degree sign, plus-minus, times, e grave and acute, the euro and
+        // per mille signs are East Asian Ambiguous; the ideograph and the
+        // emoji are wide; the escape is a control.
+        for c in "\u{b0}\u{b1}\u{d7}\u{e8}\u{e9}\u{20ac}\u{2030}\u{6f22}\u{1f600}\u{1b}\u{ad}".chars() {
+            assert_eq!(narrowed(&c.to_string()), "?", "{c:?}");
+        }
+    }
+
+    #[test]
+    fn ascii_and_the_latin_letters_no_terminal_draws_wide_are_kept() {
+        // Neutral or narrow in UAX #11: E acute, the pound and yen signs,
+        // o umlaut, c cedilla, o with a double acute and the Latin
+        // Extended-B letters past U+01DC.
+        let kept = "Signups: 120 (W1) \u{c9}\u{a3}\u{a5}\u{f6}\u{e7}\u{151}\u{1f4}~";
+        assert_eq!(narrowed(kept), kept);
+    }
+
+    struct Lines(Vec<String>);
+
+    impl Art for Lines {
+        fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+            None
+        }
+        fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+            None
+        }
+        fn text(&mut self, _: CardId) -> Vec<String> {
+            self.0.clone()
+        }
+    }
+
+    /// A line as wide as the card, full of signs written in ASCII, the
+    /// ellipsis three columns of it, fills the card's columns and no more.
+    #[test]
+    fn a_line_that_fills_the_card_spills_no_column() {
+        let card: CardId = 1;
+        let line = "\u{258d} W3 \u{2013} 96\u{2026} \u{201c}dip\u{201d}";
+        let mut sink = Text::default();
+        sink.prepare(card, &mut Lines(vec![line.to_string()]), &mut Vec::new());
+        let written = "| W3 - 96... \"dip\"";
+        let cols = u16::try_from(written.len()).unwrap();
+        let band = Band {
+            card,
+            row: 0,
+            col: 0,
+            rows: 1,
+            cols,
+            first: 0,
+            card_rows: 1,
+            card_cols: cols,
+            step: 0,
+            steps: 0,
+            surround: Colour::Default,
+        };
+        assert_eq!(
+            sink.cells(&band, 0),
+            Some((Colour::Default, written.to_string()))
+        );
+        let narrower = Band { cols: cols - 1, ..band };
+        let (_, cut) = sink.cells(&narrower, 0).unwrap();
+        assert_eq!(cut, written[..written.len() - 1]);
+        assert!(cut.is_ascii() && cut.len() == usize::from(cols - 1));
+    }
 }

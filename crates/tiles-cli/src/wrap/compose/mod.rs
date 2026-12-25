@@ -1358,12 +1358,17 @@ mod tests {
             super::choose(&mut session, h, &d, r).sink
         };
         let kitty = [("TERM", "xterm-kitty")];
-        let konsole = Replies::parse(b"\x1bP>|Konsole 23.08.5\x1b\\");
+        let konsole =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c");
+        let cut = Replies::parse(b"\x1bP>|Konsole 23.08.5\x1b\\");
         for h in Harness::ALL {
             assert_eq!(chosen(h, &kitty, None), Sink::PlaceholderKitty, "{h:?}");
-            // A terminal that answers as another one is composed all the same.
+            // A terminal whose own answer names another is composed by what
+            // it answered, not by the variables it inherited; answers the
+            // time-out cut prove nothing.
+            assert_eq!(chosen(h, &kitty, Some(&konsole)), Sink::Precut, "{h:?}");
             assert_eq!(
-                chosen(h, &kitty, Some(&konsole)),
+                chosen(h, &kitty, Some(&cut)),
                 Sink::PlaceholderKitty,
                 "{h:?}"
             );

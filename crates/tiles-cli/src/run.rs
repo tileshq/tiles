@@ -21,6 +21,8 @@ use serde::de::IgnoredAny;
 use tiles_mcp::card::Painter as _;
 use tiles_mcp::source::{Reach, Source};
 use tiles_omni::Login;
+use tiles_term::compose::facts::Facts;
+use tiles_term::compose::route::{self, Choice};
 use tiles_term::detect::{self, Replies};
 
 use crate::addons::{self, Spec};
@@ -236,6 +238,28 @@ impl Screen {
             displays: crate::displays::scale,
         }
     }
+}
+
+/// `detected` with the route `tiles run` draws `harness` with before the
+/// second round of questions, where `replies` is the first round's in a
+/// terminal: the text route, and why, where the composed screen draws each
+/// card of another route as text ([`route::route`]). With no terminal it is
+/// `detected`.
+#[must_use]
+pub(crate) fn drawn(
+    harness: Harness,
+    mut detected: detect::Detected,
+    replies: Option<&Replies>,
+) -> detect::Detected {
+    let Some(r) = replies.filter(|_| detected.route != detect::Route::Text) else {
+        return detected;
+    };
+    if let Choice::Text(why) = route::route(harness.name(), &detected, &Facts::from_replies(r)) {
+        detected.route = detect::Route::Text;
+        detected.reason.push_str("; drawn as text: ");
+        detected.reason.push_str(why);
+    }
+    detected
 }
 
 /// The geometry and theme variables `tiles run` gives the MCP server.
@@ -714,21 +738,17 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         .as_mut()
         .filter(|_| !args.dry_run)
         .map(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
-    // The invisible screen draws a terminal Tiles does not know by what it
-    // answered; with no terminal nothing is drawn (ADR-196). Where it draws
-    // each card as text, the session's route is the text route: no
-    // entrance frames, and the window beside the terminal on macOS.
-    let mut detected = if in_terminal {
-        detected
-    } else {
-        detected.on_main_path()
+    // Where the composed screen draws each card as text, the session's
+    // route is the text route: no entrance frames, and the window beside
+    // the terminal on macOS.
+    let detected = match &composed {
+        Some(c) if c.as_text() => detect::Detected {
+            route: detect::Route::Text,
+            ..detected
+        },
+        Some(_) => detected,
+        None => drawn(args.harness, detected, replies.as_ref()),
     };
-    if composed
-        .as_ref()
-        .is_some_and(wrap::compose::Composed::as_text)
-    {
-        detected.route = detect::Route::Text;
-    }
     let look_env = look_env(
         replies.as_ref(),
         &env,
@@ -1005,9 +1025,11 @@ mod tests {
         let mut pairs = vec![(r.env.0.to_string(), r.env.1.to_string())];
         pairs.extend(config.map(|c| ("TILES_CONFIG_DIR".to_string(), c.display().to_string())));
         let env = |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
-        let detected = tiles_term::detect::detect(&env, Some(&replies))
-            .unwrap()
-            .on_main_path();
+        let detected = super::drawn(
+            Harness::Claude,
+            tiles_term::detect::detect(&env, Some(&replies)).unwrap(),
+            Some(&replies),
+        );
         let screen = Screen {
             size: (40, 120),
             window: Some(r.window),

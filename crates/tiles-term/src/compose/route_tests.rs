@@ -368,21 +368,90 @@ fn the_second_round_is_asked_only_where_pictures_show_and_answered() {
     }
 }
 
+/// How a card is drawn, as the table in `docs/surfaces.md` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drawn {
+    Placeholders,
+    Cut,
+    Sixel,
+    Text,
+}
+
+fn drawn(choice: Choice) -> Drawn {
+    match choice.sink() {
+        Sink::PlaceholderKitty | Sink::PlaceholderSteps => Drawn::Placeholders,
+        Sink::Precut => Drawn::Cut,
+        Sink::Sixel => Drawn::Sixel,
+        Sink::Text => Drawn::Text,
+    }
+}
+
+/// Each terminal of the table in `docs/surfaces.md`, by its variables.
+const TABLE: &[(&str, &[(&str, &str)], Drawn)] = &[
+    ("kitty", &[("TERM", "xterm-kitty")], Drawn::Placeholders),
+    ("Ghostty", &[("TERM_PROGRAM", "ghostty")], Drawn::Placeholders),
+    ("iTerm2", &[("TERM_PROGRAM", "iTerm.app")], Drawn::Placeholders),
+    ("Warp", &[("TERM_PROGRAM", "WarpTerminal")], Drawn::Cut),
+    ("WezTerm", &[("TERM_PROGRAM", "WezTerm")], Drawn::Cut),
+    ("VS Code", &[("TERM_PROGRAM", "vscode")], Drawn::Cut),
+    ("Rex", &[("TERM_PROGRAM", "rex")], Drawn::Cut),
+    ("foot", &[("TERM", "foot")], Drawn::Sixel),
+    ("Windows Terminal", &[("WT_SESSION", "1")], Drawn::Sixel),
+    (
+        "Terminal.app",
+        &[("TERM_PROGRAM", "Apple_Terminal")],
+        Drawn::Text,
+    ),
+    ("Alacritty", &[("TERM", "alacritty")], Drawn::Text),
+    ("GNOME Terminal", &[("VTE_VERSION", "7600")], Drawn::Text),
+    (
+        "kitty inside tmux",
+        &[("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")],
+        Drawn::Text,
+    ),
+    (
+        "Ghostty inside GNU screen",
+        &[("TERM_PROGRAM", "ghostty"), ("STY", "1.x")],
+        Drawn::Text,
+    ),
+    (
+        "WezTerm inside herdr",
+        &[("TERM_PROGRAM", "WezTerm"), ("HERDR_PANE_ID", "p")],
+        Drawn::Text,
+    ),
+];
+
+/// Konsole 23.08.5's first round with kitty graphics and sixel, with sixel
+/// alone, and with neither.
+const KONSOLE_ANSWERS: [(&[u8], Drawn); 3] = [
+    (KONSOLE, Drawn::Cut),
+    (b"\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c", Drawn::Sixel),
+    (b"\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1c", Drawn::Text),
+];
+
 #[test]
-fn every_terminal_is_composed_whatever_it_is() {
-    let all: Vec<&[(&str, &str)]> = COMPOSED
-        .iter()
-        .map(|(e, _)| *e)
-        .chain(AS_TEXT.iter().map(|(e, _)| *e))
-        .collect();
-    for env in all {
-        for harness in HARNESSES {
+fn each_terminal_draws_a_card_as_the_documentation_says() {
+    for harness in HARNESSES {
+        for (name, env, how) in TABLE {
             let got = route(harness, &found(env), &Facts::default());
-            assert_eq!(
-                got.sink() == Sink::Text,
-                matches!(got, Choice::Text(_)),
-                "{harness} {env:?}"
-            );
+            assert_eq!(drawn(got), *how, "{harness} in {name}: {got:?}");
+        }
+        // Konsole, which Tiles does not know, by what it answers; and so
+        // when it was opened from a shell in kitty and kept its variables.
+        let inherited: &[(&str, &str)] = &[
+            ("TERM", "xterm-256color"),
+            ("KITTY_WINDOW_ID", "1"),
+            ("KONSOLE_VERSION", "230805"),
+        ];
+        for env in [NAMELESS, inherited] {
+            for (bytes, how) in KONSOLE_ANSWERS {
+                let r = Replies::parse(bytes);
+                let map: HashMap<&str, &str> = env.iter().copied().collect();
+                let d = detect(&|k: &str| map.get(k).map(|v| (*v).to_string()), Some(&r)).unwrap();
+                let got = route(harness, &d, &Facts::from_replies(&r));
+                assert_eq!(drawn(got), how, "{harness} {env:?} {r:?}: {got:?}");
+                assert_eq!(ask(harness, &d, Some(&r)), None, "{env:?}");
+            }
         }
     }
 }

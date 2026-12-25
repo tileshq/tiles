@@ -23,7 +23,7 @@ Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they 
 
 ## What TLC gave
 
-Safety is checked at the CI bounds only. `Pipe.cfg`, `Two.cfg` and `Early.cfg`, the full bounds, have no verdict on the corrected model: each was cut at two hours with nothing broken. The four liveness properties, `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, hold in five small configs, each of which adds one thing to a base where the person sends only keys, and each of their four broken variants breaks its own: in those bounds, the keys the loop withholds (`Pipe::withholds`, `Input::wait`) go in the end. [Liveness](#liveness) has what the small configs keep and leave out.
+ADR-100's gate item 2, the frame model's full bounds, has no verdict yet; it is a release test ([ADR-201](../../../docs/adr/ADR-201-every-session-in-a-terminal-is-composed.md)). Safety is checked at the CI bounds only. `Pipe.cfg`, `Two.cfg` and `Early.cfg`, the full bounds, have no verdict on the corrected model: each was cut at two hours with nothing broken. The four liveness properties, `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, hold in five small configs, each of which adds one thing to a base where the person sends only keys, and each of their four broken variants breaks its own: in those bounds, the keys the loop withholds (`Pipe::withholds`, `Input::wait`) go in the end. [Liveness](#liveness) has what the small configs keep and leave out.
 
 Every count below is from TLC (`tla2tools.jar` 1.7.4, `-workers auto`) on a 4-core machine. On GitHub's runners the rate varies by runner, so the same bounds take 21 to 41 minutes there; on the same config one found 238,000 distinct states a minute against 252,000.
 

@@ -34,7 +34,7 @@ In a terminal `tiles run` draws every card itself, for every harness, on the com
 | kitty, Ghostty, iTerm2 | placeholder cells |
 | Warp, WezTerm, VS Code, Rex | cut pictures |
 | foot, Windows Terminal | sixel |
-| a terminal Tiles does not know, such as Konsole | by what it answers: cut pictures for kitty graphics, else sixel, else text |
+| a terminal Tiles does not know, such as Konsole, and one whose own XTVERSION answer names another terminal than its variables do | by what it answers: cut pictures for kitty graphics, else sixel, else text |
 | Terminal.app, Alacritty, GNOME Terminal, and anything inside tmux, GNU screen or herdr | as text in the block's place: the title, the values and the PNG path |
 
 Where `tiles run`'s input or output is not a terminal, the harness writes each card's summary and PNG path as text, and its bytes pass through.

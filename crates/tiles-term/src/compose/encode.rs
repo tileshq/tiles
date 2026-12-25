@@ -199,14 +199,13 @@ impl Mark {
     }
 
     /// `text` as one-column characters, at most `cols` of them, for the
-    /// text sink: any other character is written as `?`
-    /// ([`super::sink::text::narrow`]).
+    /// text sink, as [`super::sink::text::narrow`] writes them.
     fn plain(col: usize, cols: usize, pen: Pen, text: &str) -> Self {
-        let kept: String = text
-            .chars()
+        let mut narrowed = String::new();
+        text.chars()
             .take(cols)
-            .map(super::sink::text::narrow)
-            .collect();
+            .for_each(|c| super::sink::text::narrow(c, &mut narrowed));
+        let kept: String = narrowed.chars().take(cols).collect();
         Self {
             col,
             cols,

@@ -133,7 +133,7 @@ fn a_card_on_the_text_sink_is_drawn_as_its_text_in_its_blocks_place() {
         rows[..6],
         [
             "Here is the chart.",
-            "▍ Signups dipped in W3",
+            "| Signups dipped in W3",
             "  W1: 120",
             "  W2: 118 ?[2J?",
             "  PNG: /c/cards/a1b2c3.png",
