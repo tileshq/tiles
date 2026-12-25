@@ -675,3 +675,23 @@ fn a_card_cut_at_a_narrow_panes_edge_leaves_nothing_once_the_split_closes() {
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
+
+#[test]
+fn a_cut_card_deleted_once_the_split_closes_is_no_longer_counted_as_cut() {
+    // Its picture is gone, and the card goes up again under a new id: the
+    // painter keeps no note that the old id was cut at a pane's edge, so
+    // the set of cut pictures holds only pictures that still stand.
+    for (window, card, pane) in PANES {
+        let (mut p, mut term, _) = written_again(window, card, pane);
+        assert_eq!(p.edge_cut.len(), 1, "{window}: cut at {pane} columns");
+        let _ = resized(&mut p, &mut term, 40, window);
+        let out = p.feed(b"\x1b[14t");
+        term.process(&out);
+        assert!(term.shown().is_empty(), "{window}: the cut card went");
+        assert!(
+            p.edge_cut.iter().all(|image| p.wide.contains_key(image)),
+            "{window}: cut pictures {:?} that no longer stand",
+            p.edge_cut
+        );
+    }
+}
