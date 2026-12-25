@@ -1720,12 +1720,17 @@ const PLANTED_REVENUE: u32 = 4_217;
 
 /// Whether `text`, a result from a server whose cache is `dir`, holds a
 /// value of the planted row. The card's path names `dir`, whose name holds
-/// the process id, so the path is taken out first: a pid holding the
-/// planted number neither fails nor passes the check.
+/// the process id, and the card's id is a fresh hash, so both are taken out
+/// first: a pid or an id holding the planted number neither fails nor
+/// passes the check.
 fn holds_the_planted_row(text: &str, dir: &std::path::Path) -> bool {
     let dir = dir.display().to_string();
     assert_ne!(dir, "", "an empty path would stand between every character");
-    let words = text.replace(&dir, "<cache>");
+    let mut words = text.replace(&dir, "<cache>");
+    let id = words.find("(id ").and_then(|at| words.get(at + 4..at + 10));
+    if let Some(id) = id.map(str::to_string) {
+        words = words.replace(&id, "<id>");
+    }
     words.contains(PLANTED_ROW) || words.contains(&PLANTED_REVENUE.to_string())
 }
 
