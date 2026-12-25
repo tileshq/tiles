@@ -8,11 +8,14 @@
 //! goes to `tar`.
 //!
 //! Input: the first byte picks the target triple; the rest is the text.
-//! No panic; a version read from any of them prints back as itself; an
-//! archive name read as a version is the name that version gives; a sum
-//! found is on a line naming the archive, and a second, different sum for
-//! that archive is never let through; a refusal's text carries no
-//! character that can drive a terminal or hide text.
+//! No panic; a version read from any of them prints back as itself; a
+//! release version, a nightly included, prints back as itself, takes every
+//! plain version `parse` takes, and a nightly sorts below its own version
+//! and above the one before; an archive name read as a version is the name
+//! that version gives; a sum found is on a line naming the archive, and a
+//! second, different sum for that archive is never let through; a
+//! refusal's text carries no character that can drive a terminal or hide
+//! text.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -42,6 +45,28 @@ fn round_trip(version: Version) {
     assert_eq!(Version::parse(&format!("v{text}")), Some(version));
 }
 
+fn release_round_trip(version: Version) {
+    let text = version.to_string();
+    assert_eq!(Version::parse_release(&text), Some(version));
+    assert_eq!(Version::parse_release(&format!("v{text}")), Some(version));
+    let Version(a, b, c, nightly) = version;
+    let core = Version(a, b, c, None);
+    match nightly {
+        None => assert_eq!(Version::parse(&text), Some(version)),
+        Some(_) => {
+            assert_eq!(Version::parse(&text), None, "{text:?}");
+            assert!(version < core, "{text:?}");
+            if let Some(before) = c.checked_sub(1) {
+                assert!(Version(a, b, before, None) < version, "{text:?}");
+            }
+            let suffix = text.strip_prefix(&format!("{core}-nightly.")).unwrap();
+            let (date, run) = suffix.split_once('.').unwrap();
+            assert!(date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()));
+            assert!(run.bytes().all(|b| b.is_ascii_digit()));
+        }
+    }
+}
+
 fn hex(sum: &[u8; 32]) -> String {
     sum.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -55,6 +80,10 @@ fuzz_target!(|data: &[u8]| {
 
     if let Some(v) = Version::parse(&text) {
         round_trip(v);
+        assert_eq!(Version::parse_release(&text), Some(v));
+    }
+    if let Some(v) = Version::parse_release(&text) {
+        release_round_trip(v);
     }
     if let Some(v) = latest_from_metadata(rest) {
         round_trip(v);
