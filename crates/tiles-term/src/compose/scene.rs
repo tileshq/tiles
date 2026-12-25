@@ -534,6 +534,7 @@ struct Tail {
     at: Duration,
     /// Its card kept at a resize: the row the kept layout showed the
     /// agent's box on ([`Kept::foot`]).
+    #[allow(clippy::option_option)] // Not kept, or kept with the row it showed, if any.
     kept: Option<Option<u16>>,
 }
 
