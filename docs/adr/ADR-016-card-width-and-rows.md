@@ -1,6 +1,6 @@
 # ADR-016: Cards size to their content, and a row of cards is one picture
 
-- Status: Accepted; its rule that the cards of a row share one width and its refusal of a percent unit on a count are superseded by [ADR-020](ADR-020-dashboards.md); its 72-column cap is amended by [ADR-159](ADR-159-a-bar-line-draws-its-line-over-its-columns-on-a-right-hand-axis-from-zero.md) for bar-line alone, which may ask for up to 120 columns within the terminal's width
+- Status: Accepted; its rule that the cards of a row share one width and its refusal of a percent unit on a count are superseded by [ADR-020](ADR-020-dashboards.md); its 72-column cap is amended by [ADR-159](ADR-159-a-bar-line-draws-its-line-over-its-columns-on-a-right-hand-axis-from-zero.md) for bar-line alone, which may ask for up to 120 columns within the terminal's width; its three significant figures for a headline and its change are amended by [ADR-206](ADR-206-a-big-number-under-10-000-is-written-in-full.md) for a big number under 10,000, which is written in full
 - Date: 2026-10-18
 - Decision: Cards size to their content from a width range in each form file; `tiles_chart` takes `row` and draws 2 to 4 cards as one picture
 

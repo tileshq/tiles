@@ -30,8 +30,8 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
         .filter_map(|(r, row)| row[ycol].number().map(|v| (r, v)))
         .collect();
     let values: Vec<f64> = rows.iter().map(|(_, v)| *v).collect();
-    let nf = NumberFormat::for_headline(&values).with_unit(c.intent.unit);
     let (last_row, last) = rows[rows.len() - 1];
+    let nf = NumberFormat::for_big_number(&values, last).with_unit(c.intent.unit);
     let tip = c.tip(&[last_row], &nf);
     let big = Style::new(c.t.text.big_size, c.t.text.big_weight).tabular();
     let top = c.top + PAD;
@@ -248,8 +248,8 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         .filter_map(|(r, row)| row[ycol].number().map(|v| (r, v)))
         .collect();
     let values: Vec<f64> = rows.iter().map(|(_, v)| *v).collect();
-    let nf = NumberFormat::for_headline(&values).with_unit(c.intent.unit);
     let (last_row, last) = rows[rows.len() - 1];
+    let nf = NumberFormat::for_big_number(&values, last).with_unit(c.intent.unit);
     let tip = c.tip(&[last_row], &nf);
     let big = Style::new(c.t.text.big_size, c.t.text.big_weight).tabular();
     let line_h = c.t.text.big_size * 1.15;

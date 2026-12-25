@@ -8540,6 +8540,55 @@ fn a_big_number_with_a_target_fills_a_bar_by_its_share_of_it() {
     assert!(track.is_empty() && fill.is_empty(), "no target, no bar");
 }
 
+/// T6: a big number under 10,000 is written in full, with its change and
+/// in its tooltip, alone and as a scorecard among others; from 10,000 it
+/// takes the thousands step.
+#[test]
+fn t6_a_big_number_under_ten_thousand_is_written_in_full() {
+    let e = engine();
+    let card = |rows: [u32; 3]| {
+        serde_json::json!({
+            "v": 1, "form": "big-number", "title": "Active customers",
+            "claim": { "kind": "trend", "tone": "good" },
+            "fields": { "x": "month", "y": "customers" },
+            "data": { "rows": [
+                { "month": "Oct", "customers": rows[0] },
+                { "month": "Nov", "customers": rows[1] },
+                { "month": "Dec", "customers": rows[2] }
+            ] }
+        })
+    };
+    let cases = [
+        ([1_176, 1_231, 1_284], "1,284", "+53 (+4.3%)"),
+        ([9_400, 10_200, 9_999], "9,999", "\u{2212}201 (\u{2212}2%)"),
+        ([11_760, 12_310, 12_840], "12.8K", "+0.53K (+4.3%)"),
+    ];
+    for (rows, number, change) in cases {
+        let intent = tiles_intent::parse(&card(rows).to_string()).unwrap();
+        let alone = e.scene(&intent, &Options::default()).unwrap();
+        let among = tiles_engine::Align {
+            compact: true,
+            among: true,
+            ..tiles_engine::Align::default()
+        };
+        let compact = e
+            .scene_aligned(&intent, &Options::default(), among)
+            .unwrap();
+        for (how, scene) in [("alone", &alone), ("among others", &compact)] {
+            let values = texts(scene, Part::Value);
+            assert_eq!(values[0], number, "T6: the big number {how}: {values:?}");
+            let tip = scene.items.iter().find_map(|i| i.tip.as_deref()).unwrap();
+            assert_eq!(
+                tip_value(tip, "customers").as_deref(),
+                Some(number),
+                "T6: the big number's tooltip {how}"
+            );
+        }
+        let values = texts(&compact, Part::Value);
+        assert_eq!(values[1], change, "T6: its change: {values:?}");
+    }
+}
+
 #[test]
 fn a_dumbbell_legend_keys_the_second_period_in_the_accent_its_dots_take() {
     let rows: Vec<serde_json::Value> = [
