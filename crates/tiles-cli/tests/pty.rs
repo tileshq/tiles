@@ -507,7 +507,7 @@ fn a_split_closed_in_ghostty_pulls_back_the_rows_it_pushed_and_in_kitty_does_not
 
 /// The security review's F9: a block naming a card made for no session or
 /// for another `tiles run` (an earlier session in scrollback, a second tab,
-/// a file the harness shows) stays text on every route, even when the card
+/// a file the harness shows) is not drawn on any route, even when the card
 /// was written during this run.
 #[test]
 fn another_sessions_card_is_not_drawn() {
@@ -523,6 +523,194 @@ fn another_sessions_card_is_not_drawn() {
         }
     }
     done(&lab);
+}
+
+/// The block lines `lab`'s fake harness prints, as the harness wrote them.
+fn block_lines(lab: &Lab) -> Vec<String> {
+    std::fs::read_to_string(&lab.block)
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with("[tile:"))
+        .map(|l| l.replace("\x1b[0m", ""))
+        .collect()
+}
+
+/// The rows of `screen`, a string a row with no trailing spaces.
+fn screen_text(screen: &vt100::Screen) -> Vec<String> {
+    let (rows, cols) = screen.size();
+    (0..rows)
+        .map(|y| {
+            (0..cols)
+                .map(|x| match screen.cell(y, x).map(vt100::Cell::contents) {
+                    Some(c) if !c.is_empty() => c.to_string(),
+                    _ => " ".to_string(),
+                })
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+/// The rows of `rows` that show a whole token.
+fn token_rows(rows: &[String]) -> Vec<usize> {
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| !tiles_term::block::find(&row.chars().collect::<Vec<_>>()).is_empty())
+        .map(|(y, _)| y)
+        .collect()
+}
+
+/// Runs `tiles run --terminal <terminal> codex` in a 40x120 terminal that
+/// answers where its cursor is and its device attributes, so the run waits
+/// for no answer; with every byte written and what the screen showed once
+/// the harness had written `done` and then nothing for a second: the
+/// screen as it settles while the harness still runs.
+fn run_settled(lab: &Lab, terminal: &str) -> (Vec<u8>, Option<Vec<String>>) {
+    use std::io::Write as _;
+    let (mut pty, pts) = pty_process::blocking::open().unwrap();
+    pty.resize(pty_process::Size::new(40, 120)).unwrap();
+    let path = format!(
+        "{}:{}",
+        lab.bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut child = pty_process::blocking::Command::new(TILES)
+        .args(["run", "--terminal", terminal, "codex"])
+        .env("TILES_DISPLAYS", "off")
+        .env("PATH", path)
+        .env("TILES_CACHE_DIR", &lab.cache)
+        .env("TILES_CELL_PX", "16x32")
+        .env("TILES_TEST_BLOCK", &lab.block)
+        .env("TILES_TEST_CARD", &lab.card)
+        .env("TILES_MOTION", "on")
+        .env("TILES_UPDATE_CHECK", "off")
+        .env("TERM", "xterm-256color")
+        .env_remove("TERM_PROGRAM")
+        .env_remove("TILES_THEME")
+        .env_remove("TMUX")
+        .env_remove("STY")
+        .env_remove("HERDR_PANE_ID")
+        .env_remove("HERDR_SESSION")
+        .env_remove("TILES_COMPOSE")
+        .spawn(pts)
+        .unwrap();
+    let count =
+        |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
+    let mut term = vt100::Parser::new(40, 120, 0);
+    let (mut out, mut settled) = (Vec::new(), None);
+    let (mut reported, mut attributes) = (0, 0);
+    let mut buf = vec![0u8; 65536];
+    let mut last = Instant::now();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let wait = rustix::event::Timespec::try_from(left.min(Duration::from_millis(100))).unwrap();
+        let mut fds = [rustix::event::PollFd::new(
+            &pty,
+            rustix::event::PollFlags::IN,
+        )];
+        if rustix::event::poll(&mut fds, Some(&wait)).unwrap_or(0) == 0 {
+            if settled.is_none()
+                && last.elapsed() >= Duration::from_secs(1)
+                && term.screen().contents().contains("done")
+            {
+                settled = Some(screen_text(term.screen()));
+            }
+            continue;
+        }
+        match pty.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                out.extend_from_slice(&buf[..n]);
+                term.process(&buf[..n]);
+                last = Instant::now();
+            }
+        }
+        while reported < count(&out, b"\x1b[6n") {
+            reported += 1;
+            let (y, x) = term.screen().cursor_position();
+            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
+                .unwrap();
+        }
+        while attributes < count(&out, b"\x1b[c") {
+            attributes += 1;
+            pty.write_all(b"\x1b[?62;c").unwrap();
+        }
+    }
+    if Instant::now() >= deadline {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    (out, settled)
+}
+
+/// A resumed session: a second `tiles run` whose harness prints again a
+/// block whose card an earlier session drew. That card is another
+/// session's (F9), so it is not drawn, and its markers do not stay on the
+/// screen: each row's token is blanked, and the title stays as the harness
+/// wrote it, as a block seen only in part is. On every image route, for a
+/// harness that replays the conversation inline (Codex) and one that paints
+/// it again on the alternate screen (`OpenCode`).
+#[test]
+fn a_resumed_session_shows_no_marker_of_an_earlier_sessions_card() {
+    use std::fmt::Write as _;
+    for alternate in [false, true] {
+        for terminal in ["kitty", "warp", "foot"] {
+            let shape = if alternate { "alt" } else { "inline" };
+            let case = format!("{terminal}, {shape}");
+            let lab = lab(&format!("resumed-{terminal}-{shape}"));
+            let block = block_lines(&lab);
+            // The block's column on the screen.
+            let col = if alternate {
+                let mut paint = String::from("\x1b[?1049h\x1b[2J");
+                for _ in 0..2 {
+                    paint.push_str("\x1b[2;3Hassistant reply");
+                    for (n, line) in block.iter().enumerate() {
+                        write!(paint, "\x1b[{};3H{line}", n + 3).unwrap();
+                    }
+                    write!(paint, "\x1b[{};3Hdone", block.len() + 3).unwrap();
+                }
+                std::fs::write(&lab.block, paint).unwrap();
+                2
+            } else {
+                0
+            };
+            std::fs::write(
+                lab.bin.join("codex"),
+                fake_harness("\"$TILES_SESSION\"").replace("sleep 1\n", "sleep 2\n"),
+            )
+            .unwrap();
+            let (first, _) = run_settled(&lab, terminal);
+            assert!(
+                has(&first, b"\x1b_Ga=") || has(&first, b"\x1bP0;1;0q"),
+                "{case}: the first session draws its card"
+            );
+            let stamped = std::fs::read_to_string(&lab.card).unwrap();
+            let (out, rows) = run_settled(&lab, terminal);
+            let rows = rows.unwrap_or_else(|| panic!("{case}: the screen never settled"));
+            assert_eq!(
+                std::fs::read_to_string(&lab.card).unwrap(),
+                stamped,
+                "{case}: the resumed session does not take the card"
+            );
+            assert!(has(&out, b"[tile:"), "{case}: the block passes through");
+            assert!(!has(&out, b"\x1b_Ga="), "{case}: no kitty picture");
+            assert!(!has(&out, b"\x1bP0;1;0q"), "{case}: no sixel picture");
+            let screen = rows.join("\n");
+            assert_eq!(
+                token_rows(&rows),
+                Vec::<usize>::new(),
+                "{case}: no marker stays:\n{screen}"
+            );
+            let title = &block[0][tiles_term::block::TOKEN_LEN..];
+            let written = format!("{}{title}", " ".repeat(col + tiles_term::block::TOKEN_LEN));
+            assert!(
+                rows.iter().any(|row| *row == written.trim_end()),
+                "{case}: the title stays as written, {written:?}:\n{screen}"
+            );
+            done(&lab);
+        }
+    }
 }
 
 #[test]
