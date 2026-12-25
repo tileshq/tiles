@@ -82,13 +82,6 @@ const GIVEN_UP_AFTER_RESIZE: &str = "box-moves-at-the-stall-after-a-resize";
 /// outlasts the block's growth).
 /// Token: `tpbt1_VFBCVAEBU7-Q7RTnKhsMAAAkAAcAAwAAAwAAAgAABAABIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAAEgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgAAIQAAAgAEAAAFAwABAwECAwQBAAAGBwABANkEAAEAAAEAAAIGAAUAAwAAAwAArQIAASEAAAIABAAABQMAAQMBAgMEAQAAAAcAAwIDAAADAACtAgADAAADAwABAwECAAAGBwABANkEAAEAAAEAAAMGAAIAAwCCAa0CAAIAAAIDAAIA0CgOQg`
 const KEPT_AFTER_RESIZE: &str = "kept-box-from-the-old-size";
-/// Known bug: once a resize has been said, a later one seen only by a look is
-/// no resize to the early card, so the agent's redraw for it in the
-/// [`REDRAW`] after its first look counts as growth, and the card stands
-/// [`MOST`] past that redraw. Only a look that sees the block's last row in
-/// view change in that window, until [`MOST`] after it.
-/// Token: `tpbt1_VFBCVAEBYM1POUNZrGsJAB8kAAAAAAACBwAFAAMAAAMAK60CAAohAAACAAQAAAUDAAEDAQIDBAEAAAMHAAIAAwBirQIAAgAAAgMAAgAABAcAAw0ZDAADAEOtAgACAAADAwECAAAGBwABkwPZBAABAAABAAACBgAFAAMAAAMA6wGtAgAAIQABAgAEAAAFAwABAwECAwQBAAAGBwAB_QLZBAABAAABAAAABgAEAAMAAAYAAQMAzQexCQADAAAEAwACAwICAAADBgACAQMAsAmxCQACAAACAwACAJ_pwtQ`
-const UNSAID_RESIZE_GROWS: &str = "unsaid-resize-grows-the-block";
 /// Known bug: when the agent draws its screen for a new size with new lines
 /// under the block, the settle that holds those lines shows the agent's box
 /// where the old size had it, and the frame the clock alone brings at the
@@ -434,16 +427,8 @@ struct Ahead {
     end: String,
     /// Until when a change in view is a resize's, in ms.
     redraw: u64,
-    /// A resize whose first look is still to come, and whether it was one
-    /// the window did not say after one it did.
+    /// A resize whose first look is still to come.
     resized: bool,
-    unsaid: bool,
-    /// Until when the window of a resize the scene was not told of runs, in
-    /// ms: the agent's redraw in it is growth to the scene
-    /// ([`UNSAID_RESIZE_GROWS`]); and when a look in it last saw the last
-    /// row in view change.
-    unsaid_until: Option<u64>,
-    unsaid_grew: Option<u64>,
 }
 
 fn ms(t: Duration) -> u64 {
@@ -514,10 +499,6 @@ pub struct Screen {
     /// How many times the window changed size, said or seen; a word alone
     /// is none.
     resizes: usize,
-    /// The window changed size and said so; and, after that, changed size
-    /// with no word of it, not looked at yet.
-    told: bool,
-    unsaid: bool,
     /// The window changed size after the agent began its block, or the
     /// agent began it on a screen drawn for another size: until the hold
     /// that follows is over ([`HELD_AFTER_RESIZE`]).
@@ -566,8 +547,6 @@ impl Screen {
             shot: None,
             whole_since: None,
             held_resize: false,
-            told: false,
-            unsaid: false,
             kept: false,
             kept_whole: None,
             settled: false,
@@ -616,7 +595,6 @@ impl Screen {
     pub fn resized(&mut self) {
         self.scene.resized();
         self.word = true;
-        self.unsaid = false;
         if let Early::Ahead(a) = &mut self.early {
             a.resized = true;
         }
@@ -698,7 +676,6 @@ impl Screen {
         self.held_resize |=
             (resized || self.agent.rows != self.term.rows) && (self.begun() || self.agent.begun());
         self.resizes += usize::from(resized);
-        self.told |= resized && self.word;
         // The window changed size under a card shown ahead: the scene keeps
         // where it stood (it says so when it lays a frame out from it).
         self.kept |= resized && matches!(self.early, Early::Ahead(_))
@@ -909,7 +886,6 @@ impl Screen {
         // The look reads the window's size itself, where its view is live.
         let size = (self.term.rows, self.term.cols);
         let resized = !up && self.sized.is_some_and(|s| s != size);
-        let unsaid = resized && std::mem::take(&mut self.unsaid);
         if !up {
             self.sized = Some(size);
         }
@@ -929,9 +905,6 @@ impl Screen {
                             end: view.text.clone(),
                             redraw: now,
                             resized: false,
-                            unsaid: false,
-                            unsaid_until: None,
-                            unsaid_grew: None,
                         })
                     } else {
                         Early::Over
@@ -942,7 +915,6 @@ impl Screen {
             Early::Over => Ok(()),
             Early::Ahead(a) => {
                 a.resized |= resized;
-                a.unsaid |= unsaid;
                 if !up && ends {
                     self.early = Early::Over;
                     return Ok(());
@@ -963,12 +935,6 @@ impl Screen {
                 // the agent's drawing for the new size.
                 if std::mem::take(&mut a.resized) {
                     a.redraw = now + ms(REDRAW);
-                    if std::mem::take(&mut a.unsaid) {
-                        a.unsaid_until = Some(a.redraw);
-                    }
-                }
-                if a.unsaid_until.is_some_and(|u| now < u) && view.text != a.end {
-                    a.unsaid_grew = Some(now);
                 }
                 let more = typed > a.seen;
                 a.seen = a.seen.max(typed);
@@ -986,9 +952,6 @@ impl Screen {
                             (self.agent.at, self.agent.part)
                         ),
                     )),
-                    (false, true) if a.unsaid_grew.is_some_and(|g| now < g + ms(MOST)) => {
-                        Err(Failure::known_bug(UNSAID_RESIZE_GROWS))
-                    }
                     (false, true) => Err(Failure::assert(
                         "resize-types-no-row",
                         format!(
@@ -1080,13 +1043,10 @@ impl Screen {
                 word,
             } => {
                 self.advance(ms)?;
-                let old = (self.term.rows, self.term.cols);
                 (self.term.rows, self.term.cols) = (rows, cols);
                 self.term.fit();
                 if word {
                     self.resized();
-                } else if (rows, cols) != old {
-                    self.unsaid = self.told;
                 }
                 self.look()
             }
@@ -1563,67 +1523,6 @@ mod tests {
         assert_eq!(
             failed(s.still(&shot(rows, Some(y), false), true, &[])),
             (false, "shell-line-stays".into())
-        );
-    }
-
-    #[test]
-    fn unsaid_resize_only_after_a_change_in_its_window() {
-        let mut s = trial(&[start(30), ScreenAction::Type { ms: 0, chars: 60 }]);
-        let rows = s.term.shown();
-        let view = View::of(&rows, s.n);
-        assert!(
-            view.last.is_some_and(|l| l < s.n),
-            "the block read, not whole"
-        );
-        let seen = s.agent.shown_typed(&rows);
-        // A card ahead since 0 ms, and a resize seen only by a look after a
-        // said one, its first look still to come.
-        let ahead = || {
-            Early::Ahead(Ahead {
-                grew: 0,
-                seen,
-                end: view.text.clone(),
-                redraw: 0,
-                resized: true,
-                unsaid: true,
-                unsaid_until: None,
-                unsaid_grew: None,
-            })
-        };
-        let stands = shot(rows.clone(), None, false);
-        let first = Duration::from_millis(ms(MOST) - 100);
-        let past = Duration::from_millis(ms(MOST) + 300);
-        // The window changed width only: the last row in view reads the same,
-        // so nothing in the window was growth, and the card standing past the
-        // stall fails.
-        s.early = ahead();
-        s.now = first;
-        s.stall(&stands, &view, &rows, &[])
-            .expect("before the stall");
-        s.now = past;
-        assert_eq!(
-            failed(s.stall(&stands, &view, &rows, &[])),
-            (false, "resize-types-no-row".into())
-        );
-        // The agent's redraw changed the last row in view in the window: the
-        // card may stand until MOST after it, and no longer.
-        let redrawn = View {
-            text: "  redrawn".into(),
-            ..view.clone()
-        };
-        s.early = ahead();
-        s.now = first;
-        s.stall(&stands, &redrawn, &rows, &[])
-            .expect("before the stall");
-        s.now = past;
-        assert_eq!(
-            failed(s.stall(&stands, &redrawn, &rows, &[])),
-            (true, UNSAID_RESIZE_GROWS.into())
-        );
-        s.now = first + MOST;
-        assert_eq!(
-            failed(s.stall(&stands, &redrawn, &rows, &[])),
-            (false, "resize-types-no-row".into())
         );
     }
 }
