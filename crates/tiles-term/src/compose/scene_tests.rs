@@ -5770,6 +5770,73 @@ fn pis_box_kept_through_a_wider_window_keeps_its_room_at_the_stall() {
     assert_eq!(s.cursor, Some(at as u16 - 2));
 }
 
+/// `OpenCode`'s box under a block on a 16-row screen, cards shown ahead by
+/// default. The window grows to 23 rows and says so before the block begins;
+/// the agent draws nothing for it, so 7 blank rows stand under its screen.
+/// Rows typed show the card ahead, which lays the box out lower, with room
+/// over it for the block's rows to come. The window then shrinks to 20 rows
+/// without a word, and the agent draws nothing more: the layout kept at that
+/// resize shows the box where it was. When the block stalls, the box stays
+/// on the row that room put it on, the cursor in it.
+#[test]
+fn opencodes_box_kept_through_a_shrink_keeps_its_room_at_the_stall() {
+    // The agent's 16-row screen with the reply typed `typed` characters on.
+    let draw = |typed: usize| {
+        let reply: String = (1..=6)
+            .map(|r| format!("  [tile:a1b2c3 {r:02}/06]"))
+            .collect();
+        let mut talk = vec!["  line 1".to_owned()];
+        talk.extend(
+            reply.as_bytes()[..typed]
+                .chunks(21)
+                .map(|c| String::from_utf8_lossy(c).into_owned()),
+        );
+        let mut s = talk[talk.len().saturating_sub(10)..].to_vec();
+        s.resize(11, String::new());
+        s.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 2"].map(String::from));
+        s
+    };
+    let boxed = |s: &Shown| s.text.iter().position(|l| l == "  ┃ + box");
+    let mut lab = Lab::new(16, 58);
+    lab.card_rows = 6;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (12, true);
+    lab.step(&draw(0));
+    lab.scene.resized();
+    lab.rows = 23;
+    lab.step(&draw(0));
+    let s = lab.step(&draw(60));
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    let at = boxed(&s).unwrap_or_else(|| panic!("no box in {:#?}", s.text));
+    assert!(at > 12, "the box at {at}, the agent's at 12");
+    assert_eq!(s.cursor, Some(at as u16));
+    lab.rows = 20;
+    let s = lab.step(&draw(60));
+    assert!(
+        lab.scene.notes().contains(&"early: kept at a resize"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!(
+        (boxed(&s), s.cursor),
+        (Some(at), Some(at as u16)),
+        "{:#?}",
+        s.text
+    );
+    let s = lab.at(grew(&lab) + MOST, &draw(60));
+    assert!(
+        lab.scene.notes().contains(&"early: stalled"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!(
+        (boxed(&s), s.cursor),
+        (Some(at), Some(at as u16)),
+        "{:#?}",
+        s.text
+    );
+}
+
 /// Pi's 16-row screen over blank rows, with no resize: the card shown ahead
 /// puts its box lower, with room over it for the block's rows to come. When
 /// the block stalls, the whole box stays on the row the room put it on, its

@@ -1083,7 +1083,7 @@ impl Scene {
             return held;
         }
         let edge = usize::from(edge.min(grid.cols));
-        self.order.clear();
+        let order = std::mem::take(&mut self.order);
         self.hidden = None;
         self.settles = false;
         self.standing = false;
@@ -1108,6 +1108,9 @@ impl Scene {
             self.still = None;
         }
         if self.size.is_some_and(|size| size != (grid.rows, grid.cols)) {
+            // Seen by this look alone: the rows of the agent's the last
+            // layout showed are what a card kept at the resize stands on.
+            self.order = order;
             self.resized();
         }
         self.size = Some((grid.rows, grid.cols));
