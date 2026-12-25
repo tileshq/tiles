@@ -37,8 +37,6 @@ pub struct Args {
     pub harness: Harness,
     /// Its own arguments, passed through.
     pub rest: Vec<String>,
-    /// `--wrapper`: draw through the wrapper even where the harness draws.
-    pub force_wrapper: bool,
     /// `--terminal <name>`.
     pub terminal: Option<String>,
     /// `--route <name>`.
@@ -66,7 +64,6 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
     let mut out = Args {
         harness: Harness::Pi,
         rest: Vec::new(),
-        force_wrapper: false,
         terminal: None,
         route: None,
         dry_run: false,
@@ -75,7 +72,6 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--wrapper" => out.force_wrapper = true,
             "--dry-run" => out.dry_run = true,
             "--allow-omni" => out.allow.push("omni".into()),
             flag if flag.starts_with("--allow-") => {
@@ -320,7 +316,7 @@ fn print_plan(detected: &detect::Detected, plan: &harness::Plan) {
         tiles_term::sanitize::line(&format!("terminal: {detected}"), 400)
     );
     println!(
-        "draw: {}, wrapper: {}",
+        "draw: {}, composed: {}",
         plan.draw.name(),
         if plan.wrap { "yes" } else { "no" }
     );
@@ -711,17 +707,28 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             args.harness.name()
         )));
     }
+    // Every session in a terminal is composed; a dry run asks the terminal
+    // nothing more, so it only says so.
+    let in_terminal = session.is_some();
     let composed = session
         .as_mut()
         .filter(|_| !args.dry_run)
         .map(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
     // The invisible screen draws a terminal Tiles does not know by what it
-    // answered; main's path draws it no picture (ADR-196).
-    let detected = if composed.is_some() {
+    // answered; with no terminal nothing is drawn (ADR-196). Where it draws
+    // each card as text, the session's route is the text route: no
+    // entrance frames, and the window beside the terminal on macOS.
+    let mut detected = if in_terminal {
         detected
     } else {
         detected.on_main_path()
     };
+    if composed
+        .as_ref()
+        .is_some_and(wrap::compose::Composed::as_text)
+    {
+        detected.route = detect::Route::Text;
+    }
     let look_env = look_env(
         replies.as_ref(),
         &env,
@@ -730,9 +737,9 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         &detected,
         Screen::now(),
     );
-    let look_env = block_env(look_env, composed.is_some());
+    let look_env = block_env(look_env, in_terminal);
     let setup = Setup {
-        composed: composed.is_some(),
+        composed: in_terminal,
         split: composed.as_ref().map_or(1, wrap::compose::Composed::split),
         tiles: tiles.clone(),
         addons: addons.clone(),
@@ -747,7 +754,6 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         settings,
         look_env,
         opener_env: opener_env(&env),
-        force_wrapper: args.force_wrapper,
         session: session_token(),
         opencode: asked.opencode(),
         motion: crate::motion::setting(&env, || reduce_motion.answer()).0,
@@ -1354,7 +1360,6 @@ mod tests {
     #[test]
     fn tiles_options_come_before_the_harness_and_the_rest_passes_through() {
         let args: Vec<String> = [
-            "--wrapper",
             "--allow-omni",
             "--route",
             "sixel",
@@ -1368,7 +1373,6 @@ mod tests {
         .to_vec();
         let a = parse(&args, &[]).unwrap();
         assert_eq!(a.harness, Harness::Codex);
-        assert!(a.force_wrapper);
         assert_eq!(a.allow, ["omni"]);
         assert_eq!(a.route.as_deref(), Some("sixel"));
         assert_eq!(a.rest, ["--route", "x", "-m", "o4"]);

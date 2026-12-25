@@ -72,6 +72,13 @@ pub struct Composed {
 }
 
 impl Composed {
+    /// Whether each card is drawn as text, in a terminal that shows no
+    /// picture.
+    #[must_use]
+    pub fn as_text(&self) -> bool {
+        self.sink == Sink::Text
+    }
+
     /// The display's scale, a whole number, that the first round's answers
     /// prove with the terminal's late answer `reply` to `CSI 16 t`, in a
     /// window of `window` px a cell ([`tiles_term::detect::scale`]); `None`

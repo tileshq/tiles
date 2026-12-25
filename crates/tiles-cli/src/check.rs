@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 
 use tiles_engine::Theme;
 use tiles_intent::{TILES_VERSION, Tone};
-use tiles_mcp::instructions::Draw;
 use tiles_mcp::settings::Source;
 use tiles_term::detect::{self, CellSource, Detected, Replies, Route, Terminal};
 
@@ -117,9 +116,9 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
 }
 
 /// The terminal and its route. On the text route the terminal draws no
-/// card: on macOS `tiles run` shows them in a window beside it, which
-/// passes (ADR-046); with that window off, or off macOS, replies give each
-/// card's file path, which fails.
+/// picture: on macOS `tiles run` shows the cards in a window beside it,
+/// which passes (ADR-046); with that window off, or off macOS, each card is
+/// drawn as text alone, which fails.
 fn terminal(d: &Detected, window: bool, macos: bool) -> String {
     let fact = format!("terminal: {d}");
     match d.route {
@@ -129,12 +128,12 @@ fn terminal(d: &Detected, window: bool, macos: bool) -> String {
         ),
         Route::Text if macos => line(
             false,
-            &format!("{fact}; TILES_WINDOW is off, so replies give each card's file path"),
+            &format!("{fact}; TILES_WINDOW is off, so tiles run draws each card as text"),
         ),
         Route::Text => line(
             false,
             &format!(
-                "{fact}; the text route draws no pictures, so replies give each card's file path"
+                "{fact}; the text route draws no pictures, so tiles run draws each card as text"
             ),
         ),
         _ => line(true, &fact),
@@ -336,9 +335,7 @@ fn rows(i: &Inputs<'_>, detected: &Detected) -> String {
         Route::KittyPlaceholders => {
             return line(
                 true,
-                &format!(
-                    "rows: the {route} route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS"
-                ),
+                &format!("rows: the {route} route scrolls a whole card, so it needs no TILES_ROWS"),
             );
         }
         Route::Text => {
@@ -382,14 +379,14 @@ fn harnesses(
     .into_iter()
     .filter_map(|h| {
         let path = which(h.name())?;
-        let (draw, wrap) = harness::draw_for(h, detected, false);
-        let who = match (draw, wrap, h) {
-            (_, true, _) => "drawn by tiles run",
-            (Draw::Text, ..) if window => "shown in the window beside the terminal",
-            (Draw::Text, ..) => "text only, no card",
-            (_, _, Harness::Pi) => "drawn by Pi's Tiles extension",
-            (_, _, Harness::Claude) => "drawn by the Tiles plugin for Claude Code",
-            _ => "drawn by the coding tool",
+        // Every session in a terminal is composed: the card is a picture
+        // where the terminal shows one, else a text card in its place.
+        let who = match (detected.route, window) {
+            (Route::Text, true) => {
+                "drawn as text by tiles run, and shown in the window beside the terminal"
+            }
+            (Route::Text, false) => "drawn as text by tiles run",
+            _ => "drawn by tiles run",
         };
         let version = versions
             .iter()
@@ -397,7 +394,7 @@ fn harnesses(
             .and_then(|(_, v)| crate::proved::check_line(h, v.as_deref()))
             .map(|(ok, said)| line(ok, &said));
         let mut lines = vec![line(
-            draw != Draw::Text || window,
+            true,
             &format!("{}: {}, {who}", h.name(), path.display()),
         )];
         lines.extend(version);
@@ -1095,20 +1092,17 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS"
+                "pass rows: the kitty-placeholders route scrolls a whole card, so it needs no TILES_ROWS"
             ),
             "{lines:#?}"
         );
         assert!(
-            has(
-                &lines,
-                "pass pi: /opt/bin/pi, drawn by Pi's Tiles extension"
-            ),
+            has(&lines, "pass pi: /opt/bin/pi, drawn by tiles run"),
             "{lines:#?}"
         );
         assert!(has(
             &lines,
-            "pass claude: /opt/bin/claude, drawn by the Tiles plugin for Claude Code"
+            "pass claude: /opt/bin/claude, drawn by tiles run"
         ));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2139,12 +2133,12 @@ pass cell size: the terminal reported none, so cards use 16x32 device px (cell-s
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: the text route needs no TILES_ROWS
 pass motion: no entrance on the text route
-pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
+pass claude: /opt/homebrew/bin/claude, drawn as text by tiles run, and shown in the window beside the terminal
 pass claude version: Claude Code 2.1.354, the version Tiles is tested with
-pass codex: /opt/homebrew/bin/codex, shown in the window beside the terminal
+pass codex: /opt/homebrew/bin/codex, drawn as text by tiles run, and shown in the window beside the terminal
 pass codex version: Codex 0.174.0, the version Tiles is tested with
-pass opencode: /opt/homebrew/bin/opencode, shown in the window beside the terminal
-pass pi: /opt/homebrew/bin/pi, shown in the window beside the terminal
+pass opencode: /opt/homebrew/bin/opencode, drawn as text by tiles run, and shown in the window beside the terminal
+pass pi: /opt/homebrew/bin/pi, drawn as text by tiles run, and shown in the window beside the terminal
 pass pi version: Pi 1.10.0, the version Tiles is tested with
 {}",
                 tail(&dir)
@@ -2153,8 +2147,8 @@ pass pi version: Pi 1.10.0, the version Tiles is tested with
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// With the window turned off, or off macOS, Terminal.app shows no card:
-    /// those lines fail and say where the card goes instead.
+    /// With the window turned off, or off macOS, Terminal.app shows no
+    /// picture: those lines fail and say each card is drawn as text.
     #[test]
     fn terminal_app_with_no_window_fails_and_says_why() {
         let dir = cache("apple-off");
@@ -2168,18 +2162,16 @@ pass pi version: Pi 1.10.0, the version Tiles is tested with
         assert_eq!(
             fails(&[apple, ("TILES_WINDOW", "off")], true).join("\n"),
             "\
-fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); TILES_WINDOW is off, so replies give each card's file path
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); TILES_WINDOW is off, so tiles run draws each card as text
 fail graphics: kitty not asked, sixel no, for the text route
-fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
-fail claude: /opt/homebrew/bin/claude, text only, no card"
+fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)"
         );
         assert_eq!(
             fails(&[apple], false).join("\n"),
             "\
-fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so replies give each card's file path
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so tiles run draws each card as text
 fail graphics: kitty not asked, sixel no, for the text route
-fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
-fail claude: /opt/homebrew/bin/claude, text only, no card"
+fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2204,7 +2196,7 @@ pass cell size: the terminal was not asked, so cards use 16x32 device px (window
 pass scale: 2 device px per CSS px, the default; the terminal was not asked; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: the text route needs no TILES_ROWS
 pass motion: no entrance on the text route
-pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
+pass claude: /opt/homebrew/bin/claude, drawn as text by tiles run, and shown in the window beside the terminal
 pass claude version: Claude Code 2.1.354, the version Tiles is tested with
 {}",
                 tail(&dir)
@@ -2217,10 +2209,9 @@ pass claude version: Claude Code 2.1.354, the version Tiles is tested with
         assert_eq!(
             linux.join("\n"),
             "\
-fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so replies give each card's file path
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so tiles run draws each card as text
 fail graphics: not asked; stdin and stdout are not terminals
-fail cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
-fail claude: /opt/homebrew/bin/claude, text only, no card"
+fail cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

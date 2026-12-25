@@ -745,7 +745,7 @@ fn a_harness_not_on_the_path_is_said_before_the_invisible_screen_asks_the_termin
         "missing-composed",
         "run --terminal kitty claude 2> \"$REPORT\"",
         Named::Kitty,
-        &[("TILES_COMPOSE", "1")],
+        &[],
         &[
             (Duration::from_millis(100), b"l"),
             (Duration::from_secs(1), KITTY_2X),

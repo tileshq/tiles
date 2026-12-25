@@ -604,8 +604,8 @@ fn every_command_answers_help_and_dash_h() {
     }
     // A flag after the options goes to the tool, even --help.
     assert_eq!(
-        parse_args(&args("run --wrapper claude --help")),
-        Ok(Command::Run(args("--wrapper claude --help")))
+        parse_args(&args("run --allow-omni claude --help")),
+        Ok(Command::Run(args("--allow-omni claude --help")))
     );
     assert_eq!(
         parse_args(&args("run --terminal kitty -h")),

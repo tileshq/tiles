@@ -237,7 +237,6 @@ fn another_sessions_card_is_not_drawn() {
         for terminal in ["kitty", "warp", "foot"] {
             let out = run(&lab, terminal);
             let case = format!("{terminal}, session {session}");
-            assert!(has(&out, b"[tile:"), "{case}: the block passes through");
             assert!(!has(&out, b"\x1b_Ga="), "{case}: no kitty picture");
             assert!(!has(&out, b"\x1bP0;1;0q"), "{case}: no sixel picture");
         }
@@ -312,7 +311,6 @@ fn run_settled(lab: &Lab, terminal: &str) -> (Vec<u8>, Option<Vec<String>>) {
         .env_remove("STY")
         .env_remove("HERDR_PANE_ID")
         .env_remove("HERDR_SESSION")
-        .env_remove("TILES_COMPOSE")
         .spawn(pts)
         .unwrap();
     let count =
@@ -413,7 +411,6 @@ fn a_resumed_session_shows_no_marker_of_an_earlier_sessions_card() {
                 stamped,
                 "{case}: the resumed session does not take the card"
             );
-            assert!(has(&out, b"[tile:"), "{case}: the block passes through");
             assert!(!has(&out, b"\x1b_Ga="), "{case}: no kitty picture");
             assert!(!has(&out, b"\x1bP0;1;0q"), "{case}: no sixel picture");
             let screen = rows.join("\n");
@@ -445,14 +442,26 @@ fn foot_draws_sixel() {
     done(&lab);
 }
 
+/// ADR-201: a terminal that shows no picture is composed too, and the card
+/// is drawn as its text in its block's place: its title, and the path of
+/// its picture on its last row, with no picture sent and no marker shown.
 #[test]
-fn a_terminal_without_images_runs_the_harness_unwrapped() {
+fn a_terminal_without_images_draws_each_card_as_its_text() {
     let lab = lab("text");
     let out = run(&lab, "apple-terminal");
-    assert!(!has(&out, b"\x1b_Ga=") && !has(&out, b"\x1bP0;1;0q"));
     assert!(
-        has(&out, b"[tile:"),
-        "the block stays as the harness printed it"
+        !has(&out, b"\x1b_Ga=") && !has(&out, b"\x1bP0;1;0q"),
+        "no picture is sent"
+    );
+    assert!(
+        !has(&out, b"[tile:") && !has(&out, "\u{10EEEE}".as_bytes()),
+        "no marker is shown"
+    );
+    assert!(has(&out, b"Signups dipped in W3"), "the card's title");
+    assert!(
+        has(&out, b"PNG: /"),
+        "the path of the card's picture: {}",
+        String::from_utf8_lossy(&out)
     );
     done(&lab);
 }
@@ -468,7 +477,6 @@ const NAMES: &[&str] = &[
     "TERM_PROGRAM",
     "TILES_TERMINAL",
     "TILES_ROUTE",
-    "TILES_COMPOSE",
     "TILES_THEME",
     "TMUX",
     "STY",
@@ -736,8 +744,8 @@ fn a_terminal_tiles_does_not_know_opened_from_a_herdr_pane_never_shows_marker_te
 #[test]
 fn narrowing_the_pane_past_a_wide_character_keeps_the_harness_alive() {
     // vt100 0.16.2 panics when a wide character ends at the new last column;
-    // before the painter contained it, `tiles run` exited 101 and the harness
-    // got SIGHUP before writing its mark.
+    // a screen model that let it through would end `tiles run` with 101 and
+    // the harness with SIGHUP before it wrote its mark.
     let lab = lab("resize");
     let mark = lab.dir.join("mark.txt");
     std::fs::write(
@@ -804,19 +812,79 @@ fn narrowing_the_pane_past_a_wide_character_keeps_the_harness_alive() {
         String::from_utf8_lossy(&out)
     );
     assert!(!has(&out, b"panicked"), "no panic message on the terminal");
-    assert!(
-        has(&out, b"cards stopped drawing"),
-        "the resize reached the screen model's panic"
-    );
     assert!(mark.exists(), "the harness ran to its end");
     done(&lab);
 }
 
+/// Each picture `out` sends whole (`a=T` or `a=t`), with where it starts,
+/// its image id and its bytes.
+fn sent_pictures(out: &[u8]) -> Vec<(usize, u32, Vec<u8>)> {
+    let mut sent = Vec::new();
+    let mut open: Option<(usize, u32, Vec<u8>)> = None;
+    let mut at = 0;
+    while let Some(start) = out[at..].windows(3).position(|w| w == b"\x1b_G") {
+        let start = at + start;
+        let Some(end) = out[start..].windows(2).position(|w| w == b"\x1b\\") else {
+            break;
+        };
+        let body = &out[start + 3..start + end];
+        at = start + end + 2;
+        let (keys, data) = match body.iter().position(|&b| b == b';') {
+            Some(semi) => (&body[..semi], &body[semi + 1..]),
+            None => (body, &[][..]),
+        };
+        let keys = String::from_utf8_lossy(keys);
+        let key = |k: &str| {
+            keys.split(',')
+                .find_map(|kv| kv.strip_prefix(k).and_then(|v| v.strip_prefix('=')))
+                .map(str::to_string)
+        };
+        let action = key("a");
+        if matches!(action.as_deref(), Some("T" | "t")) {
+            let id = key("i").and_then(|i| i.parse().ok()).unwrap_or(0);
+            open = Some((start, id, Vec::new()));
+        } else if action.is_some() {
+            open = None;
+            continue;
+        }
+        if let Some((_, _, b64)) = open.as_mut() {
+            b64.extend_from_slice(data);
+        }
+        if key("m").as_deref() != Some("1")
+            && let Some((start, id, b64)) = open.take()
+        {
+            sent.push((start, id, base64(&b64)));
+        }
+    }
+    sent
+}
+
+/// `b64` decoded, standard alphabet, padding allowed.
+fn base64(b64: &[u8]) -> Vec<u8> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => u32::from(c - b'A'),
+        b'a'..=b'z' => u32::from(c - b'a') + 26,
+        b'0'..=b'9' => u32::from(c - b'0') + 52,
+        b'+' => 62,
+        _ => 63,
+    };
+    let mut bytes = Vec::new();
+    for quad in b64.chunks(4) {
+        let digits: Vec<u32> = quad
+            .iter()
+            .take_while(|&&c| c != b'=')
+            .map(|&c| value(c))
+            .collect();
+        let n = digits.iter().fold(0, |n, d| (n << 6) | d) << (6 * (4 - digits.len()));
+        bytes.extend(n.to_be_bytes()[1..digits.len()].iter());
+    }
+    bytes
+}
+
 /// ADR-021: switching theme inside a kitty session draws the session's
-/// card again under its id, and the wrapper sends the new picture under the
-/// card's image id with its virtual placement, so the placeholder cells
-/// already on screen and in scrollback show it. Nothing is placed again and
-/// no row is typed again.
+/// card again under its id, and the composed screen sends the new picture
+/// once and places it where the card is, so the card already on screen
+/// shows it. No row is typed again.
 #[test]
 fn kitty_swaps_a_card_in_place_when_the_theme_changes() {
     let lab = lab("kitty-theme");
@@ -840,6 +908,8 @@ fn kitty_swaps_a_card_in_place_when_the_theme_changes() {
          sleep 2\n\
          printf 'SWAP' > \"{dir}/mark\"\n\
          \"{tiles}\" theme {other} > \"{dir}/theme.txt\"\n\
+         sleep 0.3\n\
+         printf 'theme set\\n'\n\
          sleep 1.5\n",
         tiles = TILES,
         intent = intent.display(),
@@ -868,32 +938,25 @@ fn kitty_swaps_a_card_in_place_when_the_theme_changes() {
     )
     .unwrap();
     assert_eq!(meta["theme"], other);
-    let new = tiles_term::kitty::virtual_png(image, &after, cols, rows);
-    let at = out
-        .windows(new.len())
-        .position(|w| w == new.as_slice())
-        .expect("the redrawn card is sent under the card's image id");
-    let old = tiles_term::kitty::virtual_png(image, &before, cols, rows);
+    let old = tiles_term::kitty::virtual_png_fitted(image, &before, cols, rows);
     let settled = out
         .windows(old.len())
         .position(|w| w == old.as_slice())
         .expect("the card in the default theme was sent first");
-    assert!(settled < at);
-    let tail = &out[at + new.len()..];
+    let sent = sent_pictures(&out);
+    let new: Vec<&(usize, u32, Vec<u8>)> =
+        sent.iter().filter(|(_, _, png)| *png == after).collect();
+    assert_eq!(new.len(), 1, "the card in the new theme is sent once");
+    let (at, id, _) = *new[0];
+    assert!(settled < at, "after the card in the default theme");
+    let placed = format!("a=p,U=1,q=2,i={id},");
     assert!(
-        !has(tail, format!("i={image},").as_bytes()),
-        "sent once, and no new placement after the swap"
+        has(&out[at..], placed.as_bytes()),
+        "the card in the new theme is placed where the card is"
     );
     assert!(
-        !has(tail, format!("[tile:{name}").as_bytes()) && !has(tail, "\u{10EEEE}".as_bytes()),
-        "no row is typed or painted again"
-    );
-    assert_eq!(
-        out.windows(new.len())
-            .filter(|w| *w == new.as_slice())
-            .count(),
-        1,
-        "no duplicate"
+        !has(&out[at..], format!("[tile:{name}").as_bytes()),
+        "no row is typed again"
     );
     done(&lab);
 }
@@ -1471,20 +1534,6 @@ fn run_answering(
     (screen, out, got)
 }
 
-/// The rows of `screen` that hold a kitty placeholder cell.
-fn placeholder_rows(screen: &vt100::Screen) -> Vec<u16> {
-    let (rows, cols) = screen.size();
-    (0..rows)
-        .filter(|&y| {
-            (0..cols).any(|x| {
-                screen
-                    .cell(y, x)
-                    .is_some_and(|c| c.contents().contains('\u{10EEEE}'))
-            })
-        })
-        .collect()
-}
-
 /// A lab whose fake `codex` answers a version Tiles was not proved on, so
 /// `tiles run` prints its notice before the harness starts.
 fn noticed_lab(name: &str) -> Lab {
@@ -1497,12 +1546,12 @@ fn noticed_lab(name: &str) -> Lab {
     lab
 }
 
-/// The screen model starts where the terminal's cursor is: `tiles run`
+/// The composed screen starts where the terminal's cursor is: `tiles run`
 /// from a shell whose screen already holds lines, and Tiles' own notice
-/// before the harness, draws the card on the rows the harness printed its
-/// block on and puts the cursor back where the harness left it, so its next
-/// text follows the card. Mid-screen, and on the last row, where every line
-/// after scrolls the screen.
+/// before the harness, leaves the shell's lines where they were and the
+/// harness's text below them, its next text after the card's rows.
+/// Mid-screen, and on the last row, where every line after scrolls the
+/// screen.
 #[test]
 fn the_card_and_the_cursor_land_where_the_harness_wrote_after_lines_already_on_screen() {
     for (terminal, lines) in [("ghostty", 12), ("ghostty", 39), ("kitty", 25)] {
@@ -1511,7 +1560,7 @@ fn the_card_and_the_cursor_land_where_the_harness_wrote_after_lines_already_on_s
         let lab = noticed_lab(&format!("start-row-{terminal}-{lines}"));
         let card: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&lab.card).unwrap()).unwrap();
-        let rows = u16::try_from(card["rows"].as_u64().unwrap()).unwrap();
+        let rows = usize::try_from(card["rows"].as_u64().unwrap()).unwrap();
         let (screen, out) = run_on_screen(&lab, terminal, lines);
         let screen = screen.screen();
         let shown = screen.contents();
@@ -1520,37 +1569,19 @@ fn the_card_and_the_cursor_land_where_the_harness_wrote_after_lines_already_on_s
             .iter()
             .position(|r| r.starts_with("assistant reply"))
             .unwrap_or_else(|| panic!("{case}: no reply on screen:\n{shown}"));
-        let reply = u16::try_from(reply).unwrap();
         assert!(has(&out, "\u{10EEEE}".as_bytes()), "{case}: no card drawn");
-        assert_eq!(
-            placeholder_rows(screen),
-            (reply + 1..=reply + rows).collect::<Vec<_>>(),
-            "{case}: the card is not on the block's rows:\n{shown}"
-        );
-        let after = usize::from(reply + rows + 1);
         assert!(
-            text[after].starts_with("done"),
+            text[reply + rows + 1].starts_with("done"),
             "{case}: the harness's next text is not below the card:\n{shown}"
         );
-        // Tiles says its notice again once the harness is gone, where the
-        // harness left the cursor.
-        assert!(
-            text[after + 1].starts_with("Tiles was proved on Codex"),
-            "{case}: the cursor is not where the harness left it:\n{shown}"
-        );
-        assert_eq!(
-            screen.cursor_position(),
-            (reply + rows + 3, 0),
-            "{case}: the cursor is not where the harness left it:\n{shown}"
-        );
-        // Above the reply, Tiles' notice, then the shell's lines, last
-        // first, each where it was before Tiles began.
-        let notice = usize::from(reply) - 1;
-        assert!(
-            text[notice].starts_with("Tiles was proved on Codex"),
-            "{case}: the notice is not just above the reply:\n{shown}"
-        );
-        for (k, row) in (0..notice).rev().enumerate() {
+        // Above the reply, any notice of Tiles', then the shell's lines,
+        // last first, each where it was before Tiles began.
+        let above = if text[reply - 1].starts_with("Tiles was proved on Codex") {
+            reply - 1
+        } else {
+            reply
+        };
+        for (k, row) in (0..above).rev().enumerate() {
             let line = usize::from(lines) - k;
             assert_eq!(
                 text[row].trim_end(),

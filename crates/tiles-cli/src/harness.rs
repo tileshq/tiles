@@ -1,17 +1,19 @@
 //! How `tiles run <harness>` launches each harness with Tiles loaded, through
-//! the harness's own launch options, and whether the wrapper draws (ADR-004,
-//! ADR-011). Pure: the plan is built from paths, the detected terminal and the
-//! user's own arguments, so every harness's command line is tested.
+//! the harness's own launch options (ADR-004, ADR-011). Pure: the plan is
+//! built from paths, the detected terminal and the user's own arguments, so
+//! every harness's command line is tested.
 //!
-//! | Harness | Loaded through | Who draws the card |
-//! |---|---|---|
-//! | Pi | `-e <add-on>`: an extension that registers `chart` and its renderer | Pi itself on the placeholder route (kitty, Ghostty, iTerm2); the wrapper elsewhere |
-//! | Claude Code | `--mcp-config`, `--append-system-prompt`, `--allowedTools` (see [`pre_approved`]), `--settings` (see [`claude_settings`]), and `--plugin-dir <mod>` in kitty and Ghostty | the mod's `Image` in kitty and Ghostty; the wrapper elsewhere |
-//! | Codex | `-c mcp_servers.tiles.*` (tools set to prompt as [`pre_approved`] says), `-c developer_instructions` | the wrapper |
-//! | `OpenCode` | `OPENCODE_CONFIG_CONTENT` with the MCP server, its tool permissions, the cache denied (see [`opencode_deny`]) and the instruction file, and `--standalone` for a launcher with a background service ([`crate::opencode`]) | the wrapper |
+//! | Harness | Loaded through |
+//! |---|---|
+//! | Pi | `-e <add-on>`: an extension that registers `chart` and its renderer |
+//! | Claude Code | `--mcp-config`, `--append-system-prompt`, `--allowedTools` (see [`pre_approved`]) and `--settings` (see [`claude_settings`]) |
+//! | Codex | `-c mcp_servers.tiles.*` (tools set to prompt as [`pre_approved`] says), `-c developer_instructions` |
+//! | `OpenCode` | `OPENCODE_CONFIG_CONTENT` with the MCP server, its tool permissions, the cache denied (see [`opencode_deny`]) and the instruction file, and `--standalone` for a launcher with a background service ([`crate::opencode`]) |
 //!
-//! On a terminal with no images every harness gets the text route: the
-//! summary and the saved PNG's path, with no wrapper.
+//! In a terminal every harness writes each card's block and the composed
+//! screen draws the card: a picture where the terminal shows one, else the
+//! card as text in the same place (ADR-100). With no terminal the harness
+//! writes the summary and the saved PNG's path, and its bytes pass through.
 //!
 //! Claude Code and `OpenCode` are told to keep the model's file and shell
 //! tools out of the card cache, where every card's picture sits (ADR-028).
@@ -82,25 +84,16 @@ impl Harness {
     }
 }
 
-/// Who draws, and whether the wrapper runs.
+/// Who draws, and whether the composed screen runs: in a terminal every
+/// harness writes blocks and the composed screen draws each card, by
+/// picture or as text; with no terminal the harness writes each card as
+/// text and its bytes pass through.
 #[must_use]
-pub fn draw_for(harness: Harness, detected: &Detected, force_wrapper: bool) -> (Draw, bool) {
-    if detected.route == Route::Text {
-        return (Draw::Text, false);
-    }
-    if force_wrapper {
-        return (Draw::Block, true);
-    }
-    match harness {
-        // Pi's own image, which ADR-011 proved on the placeholder route only.
-        Harness::Pi if detected.route == Route::KittyPlaceholders => (Draw::Image, false),
-        Harness::Claude
-            if detected.multiplexer.is_none()
-                && matches!(detected.terminal, Terminal::Kitty | Terminal::Ghostty) =>
-        {
-            (Draw::Image, false)
-        }
-        _ => (Draw::Block, true),
+pub fn draw_for(composed: bool) -> (Draw, bool) {
+    if composed {
+        (Draw::Block, true)
+    } else {
+        (Draw::Text, false)
     }
 }
 
@@ -193,10 +186,8 @@ pub struct Setup {
     /// The terminal's own variables the pane's openers read, for the MCP
     /// server alone (ADR-073); empty in a build without the pane.
     pub opener_env: Vec<(String, String)>,
-    /// Use the wrapper even where the harness draws.
-    pub force_wrapper: bool,
-    /// Tiles draws the whole screen: every harness writes blocks, and each
-    /// card's entrance is drawn for it.
+    /// The session runs in a terminal, so Tiles draws the whole screen:
+    /// every harness writes blocks, and each card's entrance is drawn for it.
     pub composed: bool,
     /// The entrance's frames drawn to each of main's 50 ms on the composed
     /// screen: 3 for 60 fps where the terminal keeps up, else 1 (ADR-104,
@@ -220,7 +211,7 @@ pub struct Setup {
 pub struct Plan {
     /// The command.
     pub launch: Launch,
-    /// Whether the wrapper runs it.
+    /// Whether the composed screen runs it.
     pub wrap: bool,
     /// Who draws.
     pub draw: Draw,
@@ -282,9 +273,6 @@ fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
             "TILES_SESSION".to_string(),
             format!("{:016x}", setup.session),
         ));
-    }
-    if setup.companion && draw == Draw::Text {
-        env.push((tiles_mcp::COMPANION_ENV.to_string(), "1".to_string()));
     }
     if wrap
         && enters(setup)
@@ -508,7 +496,6 @@ pub fn opencode_deny(cache: &Path) -> serde_json::Value {
 fn claude_args(
     setup: &Setup,
     env: &[(String, String)],
-    draw: Draw,
     instruction: String,
     user_args: &[String],
     settings: String,
@@ -537,9 +524,6 @@ fn claude_args(
     }
     let file = setup.addons.join(CLAUDE_SETTINGS);
     args.extend(["--settings".into(), path(&file)]);
-    if draw == Draw::Image {
-        args.extend(["--plugin-dir".into(), path(&setup.addons.join("claude"))]);
-    }
     Ok((args, (file, settings)))
 }
 
@@ -639,7 +623,7 @@ fn pi_allowed(reach: &Reach, allowed: &[String]) -> Vec<String> {
 /// `setup.settings` cannot take Tiles' rules ([`claude_settings`]), or the
 /// `OpenCode` launcher's arguments name a `--server` ([`opencode_args`]).
 pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Plan, String> {
-    let (draw, wrap) = draw_for(harness, &setup.detected, forced(setup));
+    let (draw, wrap) = draw_for(setup.composed);
     let mut env = plan_env(setup, draw, wrap);
     let reader = match harness {
         Harness::Claude => Reader::ByPath,
@@ -682,13 +666,6 @@ pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Pla
             for name in pi_allowed(&setup.reach, &setup.allow) {
                 launch.env.push((name, "1".into()));
             }
-            if setup.detected.multiplexer.is_some() && draw == Draw::Image {
-                // herdr passes kitty graphics through but hides the terminal
-                // Pi would detect; only a forced placeholder route gets here.
-                launch
-                    .env
-                    .push(("PI_IMAGE_PROTOCOL".into(), "kitty".into()));
-            }
         }
         Harness::Claude => {
             let settings =
@@ -700,14 +677,8 @@ pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Pla
                             tiles_term::sanitize::line(spec.as_deref().unwrap_or_default(), 200)
                         )
                     })?;
-            let (args, file) = claude_args(
-                setup,
-                &env,
-                draw,
-                instruction,
-                user_args,
-                settings.to_string(),
-            )?;
+            let (args, file) =
+                claude_args(setup, &env, instruction, user_args, settings.to_string())?;
             launch.args = args;
             files.push(file);
         }
@@ -738,23 +709,10 @@ pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Pla
     })
 }
 
-/// Whether the wrapper draws whatever the harness can do itself: asked for,
-/// or the invisible screen's every agent writes blocks.
-#[inline]
-fn forced(setup: &Setup) -> bool {
-    if setup.composed {
-        return true;
-    }
-    setup.force_wrapper
-}
-
 /// Whether cards are sent with their entrance frames.
 #[inline]
 fn enters(setup: &Setup) -> bool {
-    if setup.composed {
-        return plays_frames(&setup.detected);
-    }
-    animates(&setup.detected)
+    plays_frames(&setup.detected)
 }
 
 /// Whether a composed session's sink shows the engine's own frames: every
@@ -821,8 +779,7 @@ mod tests {
             settings: None,
             look_env: vec![("TILES_COLS".into(), "100".into())],
             opener_env: Vec::new(),
-            force_wrapper: false,
-            composed: false,
+            composed: true,
             split: 1,
             session: 0xabc,
             opencode: None,
@@ -836,57 +793,25 @@ mod tests {
     }
 
     #[test]
-    fn the_wrapper_draws_for_every_harness_in_rex_and_plays_the_entrance() {
+    fn every_harness_writes_blocks_in_a_terminal_and_text_without_one() {
+        assert_eq!(draw_for(true), (Draw::Block, true));
+        assert_eq!(draw_for(false), (Draw::Text, false));
         let rex = detected(Terminal::Rex, None, Route::KittyPrecut);
-        for h in Harness::ALL {
-            assert_eq!(draw_for(h, &rex, false), (Draw::Block, true), "{h:?}");
-        }
         assert!(animates(&rex));
         assert!(!places_early(&rex));
-    }
-
-    #[test]
-    fn who_draws_follows_adr_004() {
-        let kitty = detected(Terminal::Kitty, None, Route::KittyPlaceholders);
-        assert_eq!(
-            draw_for(Harness::Claude, &kitty, false),
-            (Draw::Image, false)
-        );
-        assert_eq!(
-            draw_for(Harness::Claude, &warp(), false),
-            (Draw::Block, true)
-        );
-        assert_eq!(draw_for(Harness::Pi, &kitty, false), (Draw::Image, false));
-        let ghostty = detected(Terminal::Ghostty, None, Route::KittyPlaceholders);
-        assert_eq!(draw_for(Harness::Pi, &ghostty, false), (Draw::Image, false));
-        assert_eq!(draw_for(Harness::Pi, &kitty, true), (Draw::Block, true));
-        assert_eq!(
-            draw_for(Harness::Pi, &warp(), false),
-            (Draw::Block, true),
-            "on the pre-cut route the wrapper draws Pi's card in the reply"
-        );
-        let wezterm = detected(Terminal::Wezterm, None, Route::KittyPrecut);
-        assert_eq!(draw_for(Harness::Pi, &wezterm, false), (Draw::Block, true));
-        let foot = detected(Terminal::Foot, None, Route::Sixel);
-        assert_eq!(draw_for(Harness::Pi, &foot, false), (Draw::Block, true));
-        assert_eq!(draw_for(Harness::Codex, &kitty, false), (Draw::Block, true));
-        assert_eq!(
-            draw_for(Harness::OpenCode, &warp(), false),
-            (Draw::Block, true)
-        );
         let plain = detected(Terminal::AppleTerminal, None, Route::Text);
-        for h in Harness::ALL {
-            assert_eq!(draw_for(h, &plain, true), (Draw::Text, false));
+        let kitty = detected(Terminal::Kitty, None, Route::KittyPlaceholders);
+        let herdr = detected(Terminal::Kitty, Some(Multiplexer::Herdr), Route::Text);
+        for d in [rex, plain, kitty, herdr, warp()] {
+            for h in Harness::ALL {
+                let p = plan(h, &setup(d.clone()), &[]);
+                assert_eq!((p.draw, p.wrap), (Draw::Block, true), "{h:?} {d:?}");
+                let mut alone = setup(d.clone());
+                alone.composed = false;
+                let p = plan(h, &alone, &[]);
+                assert_eq!((p.draw, p.wrap), (Draw::Text, false), "{h:?} {d:?}");
+            }
         }
-        let herdr_kitty = detected(
-            Terminal::Kitty,
-            Some(Multiplexer::Herdr),
-            Route::KittyPrecut,
-        );
-        assert_eq!(
-            draw_for(Harness::Claude, &herdr_kitty, false),
-            (Draw::Block, true)
-        );
     }
 
     #[test]
@@ -925,11 +850,11 @@ mod tests {
             &setup(detected(Terminal::Kitty, None, Route::KittyPlaceholders)),
             &[],
         );
-        assert_eq!(
-            kitty.launch.args[kitty.launch.args.len() - 2..],
-            ["--plugin-dir".to_string(), "/c/addons/claude".into()]
+        assert!(
+            !kitty.launch.args.iter().any(|a| a == "--plugin-dir"),
+            "the composed screen draws in kitty too, not Claude Code's own mod"
         );
-        assert!(!kitty.wrap);
+        assert!(kitty.wrap);
     }
 
     #[test]
@@ -1113,40 +1038,28 @@ mod tests {
         );
     }
 
+    /// The companion window shows the cards beside a terminal that shows
+    /// no picture, and the composed screen draws each card in the terminal
+    /// as text too: the server writes a block, as everywhere, and is told
+    /// nothing of the window.
     #[test]
-    fn the_server_hears_of_the_companion_window_only_from_tiles_run() {
-        let var = |p: &super::Plan| {
-            p.launch
-                .env
-                .iter()
-                .find(|(k, _)| k == "TILES_COMPANION")
-                .map(|(_, v)| v.clone())
-        };
+    fn a_session_with_the_companion_window_still_writes_blocks() {
         let plain = detected(Terminal::AppleTerminal, None, Route::Text);
-        let mut on = setup(plain.clone());
+        let mut on = setup(plain);
         on.companion = true;
         for h in Harness::ALL {
             let p = plan(h, &on, &[]);
-            assert_eq!(var(&p).as_deref(), Some("1"), "{h:?}");
-            assert_eq!(
-                var(&plan(h, &setup(plain.clone()), &[])),
-                None,
-                "{h:?}: window off"
+            assert_eq!(p.draw, Draw::Block, "{h:?}");
+            assert!(
+                !p.launch.env.iter().any(|(k, _)| k == "TILES_COMPANION"),
+                "{h:?}"
             );
         }
         let p = plan(Harness::Claude, &on, &[]);
-        assert_eq!(p.launch.args[0], "--mcp-config");
         let config: serde_json::Value = serde_json::from_str(&p.launch.args[1]).unwrap();
         assert_eq!(
-            config["mcpServers"]["tiles"]["env"]["TILES_COMPANION"], "1",
-            "Claude Code's MCP server gets it in --mcp-config"
-        );
-        let mut warp = setup(warp());
-        warp.companion = true;
-        assert_eq!(
-            var(&plan(Harness::Claude, &warp, &[])),
-            None,
-            "only the text route"
+            config["mcpServers"]["tiles"]["env"]["TILES_COMPANION"],
+            serde_json::Value::Null
         );
     }
 
@@ -1195,28 +1108,25 @@ mod tests {
     }
 
     #[test]
-    fn the_session_instruction_names_the_companion_window_only_when_it_is_on() {
+    fn the_session_instruction_is_the_blocks_whatever_the_window() {
         let plain = detected(Terminal::AppleTerminal, None, Route::Text);
         for companion in [false, true] {
             let mut s = setup(plain.clone());
             s.companion = companion;
             let told =
-                |reader| tiles_mcp::instructions::session(Draw::Text, companion, reader, &s.reach);
-            let instruction = told(Reader::ById);
-            let claudes = told(Reader::ByPath);
-            assert_eq!(
-                instruction.contains("the Tiles window beside it shows each chart"),
-                companion,
-                "{instruction}"
-            );
+                |reader| tiles_mcp::instructions::session(Draw::Block, false, reader, &s.reach);
             let claude = plan(Harness::Claude, &s, &[]);
             assert_eq!(claude.launch.args[2], "--append-system-prompt");
-            assert_eq!(claude.launch.args[3], claudes, "companion {companion}");
+            assert_eq!(
+                claude.launch.args[3],
+                told(Reader::ByPath),
+                "companion {companion}"
+            );
             let codex = plan(Harness::Codex, &s, &[]);
             assert!(
                 codex.launch.args.contains(&format!(
                     "developer_instructions={}",
-                    toml_string(&instruction)
+                    toml_string(&told(Reader::ById))
                 )),
                 "companion {companion}: {:?}",
                 codex.launch.args
@@ -1321,26 +1231,21 @@ mod tests {
             frames(&plan(Harness::Codex, &setup(kitty.clone()), &[])).as_deref(),
             Some("10")
         );
-        let mut forced = setup(kitty.clone());
-        forced.force_wrapper = true;
+        // Every harness is composed: Claude Code and Pi too.
+        for h in [Harness::Claude, Harness::Pi] {
+            assert_eq!(
+                frames(&plan(h, &setup(kitty.clone()), &[])).as_deref(),
+                Some("10")
+            );
+        }
+        // Ghostty plays it by a picture a frame; a session drawn as text,
+        // such as one under herdr, gets none.
+        let ghostty = detected(Terminal::Ghostty, None, Route::KittyPlaceholders);
         assert_eq!(
-            frames(&plan(Harness::Claude, &forced, &[])).as_deref(),
+            frames(&plan(Harness::OpenCode, &setup(ghostty), &[])).as_deref(),
             Some("10")
         );
-        // Claude Code's own mod draws in kitty, Pi draws itself, and
-        // Ghostty and herdr's placeholder route get no entrance.
-        assert_eq!(
-            frames(&plan(Harness::Claude, &setup(kitty.clone()), &[])),
-            None
-        );
-        assert_eq!(frames(&plan(Harness::Pi, &setup(kitty), &[])), None);
-        let ghostty = detected(Terminal::Ghostty, None, Route::KittyPlaceholders);
-        assert_eq!(frames(&plan(Harness::OpenCode, &setup(ghostty), &[])), None);
-        let herdr = detected(
-            Terminal::Kitty,
-            Some(Multiplexer::Herdr),
-            Route::KittyPlaceholders,
-        );
+        let herdr = detected(Terminal::Kitty, Some(Multiplexer::Herdr), Route::Text);
         assert_eq!(frames(&plan(Harness::OpenCode, &setup(herdr), &[])), None);
         // The pre-cut route plays it too, in every harness the wrapper runs.
         for h in [
@@ -1359,13 +1264,13 @@ mod tests {
             assert_eq!(frames(&p).as_deref(), Some("10"), "{h:?} in Warp");
             assert_eq!(var(&p, "TILES_MOTION"), None);
         }
-        // On the text route no wrapper runs, but the companion window shows
-        // only the session's own cards, so every harness passes the token
-        // and draws no entrance.
+        // On the text route the composed screen draws each card as text, and
+        // the companion window shows only the session's own cards, so every
+        // harness passes the token and draws no entrance.
         let plain = detected(Terminal::AppleTerminal, None, Route::Text);
         for h in Harness::ALL {
             let p = plan(h, &setup(plain.clone()), &[]);
-            assert!(!p.wrap);
+            assert!(p.wrap);
             assert_eq!(
                 var(&p, "TILES_SESSION").as_deref(),
                 Some("0000000000000abc"),
@@ -1386,40 +1291,26 @@ mod tests {
     }
 
     #[test]
-    fn pi_loads_the_extension_and_draws_itself_on_the_placeholder_route() {
+    fn pi_loads_the_extension_and_writes_blocks_on_every_route() {
         let kitty = detected(Terminal::Kitty, None, Route::KittyPlaceholders);
-        let p = plan(Harness::Pi, &setup(kitty), &["-c".into()]);
-        assert_eq!(p.launch.args, ["-e", "/c/pi/index.ts", "-c"]);
-        assert!(
-            p.launch
-                .env
-                .contains(&("TILES_BIN".into(), "/opt/tiles".into()))
-        );
-        assert!(!p.wrap);
-        let warp = plan(Harness::Pi, &setup(warp()), &[]);
-        assert_eq!(warp.launch.args, ["-e", "/c/pi/index.ts"]);
-        assert!(warp.wrap);
-        assert_eq!(warp.draw, Draw::Block);
-        assert!(
-            warp.launch
-                .env
-                .contains(&("TILES_DRAW".into(), "block".into()))
-        );
-        let herdr = plan(
-            Harness::Pi,
-            &setup(detected(
-                Terminal::Unknown,
-                Some(Multiplexer::Herdr),
-                Route::KittyPlaceholders,
-            )),
-            &[],
-        );
-        assert!(
-            herdr
-                .launch
-                .env
-                .contains(&("PI_IMAGE_PROTOCOL".into(), "kitty".into()))
-        );
+        let herdr = detected(Terminal::Unknown, Some(Multiplexer::Herdr), Route::Text);
+        for d in [kitty, warp(), herdr] {
+            let p = plan(Harness::Pi, &setup(d), &["-c".into()]);
+            assert_eq!(p.launch.args, ["-e", "/c/pi/index.ts", "-c"]);
+            assert!(
+                p.launch
+                    .env
+                    .contains(&("TILES_BIN".into(), "/opt/tiles".into()))
+            );
+            assert!(p.wrap);
+            assert_eq!(p.draw, Draw::Block);
+            assert!(
+                p.launch
+                    .env
+                    .contains(&("TILES_DRAW".into(), "block".into()))
+            );
+            assert!(!p.launch.env.iter().any(|(k, _)| k == "PI_IMAGE_PROTOCOL"));
+        }
     }
 
     #[test]
