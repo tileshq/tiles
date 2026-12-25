@@ -150,9 +150,24 @@ fn a_screen_that_gives_up_passes_the_session_through_and_says_so() {
         "over",
         "printf '\\005'; sleep 1; printf '\\033[2J\\033[Hstill here'; sleep 1; exit 7",
     );
-    let (out, code, _) = run_with(&dir, None, &[("TILES_COMPOSE_FAIL", "1")]);
+    let trace = dir.join("trace");
+    let (out, code, _) = run_with(
+        &dir,
+        None,
+        &[
+            ("TILES_COMPOSE_FAIL", "1"),
+            ("TILES_TRACE", trace.to_str().unwrap()),
+        ],
+    );
     let out = text(&out);
     assert_eq!(code, Some(7), "the harness's own exit");
+    let written = std::fs::read_to_string(&trace).unwrap_or_default();
+    assert!(
+        written
+            .lines()
+            .any(|l| l == "compose: gave up, a test asked for it"),
+        "{written:?}"
+    );
     let (_, after) = out
         .rsplit_once("\x1b[H\x1b[2J")
         .expect("the screen is cleared for the harness");
