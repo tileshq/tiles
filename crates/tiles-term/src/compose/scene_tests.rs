@@ -7320,3 +7320,254 @@ fn a_card_shown_while_a_space_is_kept_stays_under_the_next_hold() {
         }
     }
 }
+
+/// A lab holding a block of `l`'s reply that never ends, three of its rows
+/// typed; and the conversation.
+fn held_open(l: Layout) -> (Lab, Vec<String>) {
+    let mut lab = Lab::new(40, 60);
+    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &talk, 1));
+    for r in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert!(lab.step(&screen(l, &talk, 1)).held);
+    }
+    (lab, talk)
+}
+
+/// A question the agent draws under a block that is held and never ends,
+/// and the person's key after it: the frame drawn before the key reaches
+/// the agent shows the block as far as it is typed, every row of the
+/// agent's where it has it, and the rows it types after are held no more. A
+/// key with nothing drawn under the block answers nothing, and ends no
+/// hold.
+#[test]
+fn a_key_after_a_question_under_a_held_block_ends_the_hold() {
+    for (pinned, said) in [(true, 80), (true, 4), (false, 4), (false, 80)] {
+        let l = Layout {
+            said,
+            pinned,
+            ..FULL
+        };
+        let (mut lab, mut talk) = held_open(l);
+        let t0 = lab.now;
+        assert!(!lab.scene.settles(), "{said}: nothing is asked");
+        lab.scene.touched(t0 + 20 * MS);
+        let s = lab.at(t0 + 20 * MS, &screen(l, &talk, 1));
+        assert!(s.held, "{said}: a key that answers nothing");
+        talk.extend([String::new(), ASK.to_owned()]);
+        let last = screen(l, &talk, 1);
+        let s = lab.at(t0 + 40 * MS, &last);
+        assert!(s.held && s.text.contains(&ASK.to_owned()), "{said}: {s:#?}");
+        assert!(lab.scene.settles(), "{said}: a frame goes before a key");
+        // The key that was before the question does not answer it.
+        assert!(lab.at(t0 + 50 * MS, &last).held, "{said}");
+        let _ = lab.scene.notes();
+        lab.scene.touched(t0 + 60 * MS);
+        let s = lab.at(t0 + 60 * MS, &last);
+        assert!(!s.held, "{said}");
+        assert_eq!(s.text, own(&last), "{said}: as far as it is typed");
+        assert_eq!(lab.scene.notes(), ["hold: a key"], "{said}");
+        assert!(!lab.scene.settles(), "{said}");
+        // Its next rows show as the agent types them.
+        let at = talk.len() - 2;
+        talk.insert(at, format!("  [tile:a1b2c3 04/{N:02}]"));
+        let more = screen(l, &talk, 1);
+        let s = lab.at(t0 + 100 * MS, &more);
+        assert_eq!((s.held, s.text), (false, own(&more)), "{said}");
+    }
+}
+
+/// The person's wheel goes to the agent as a report, as a key does, and
+/// answers nothing: a question under a held block is no reason to give the
+/// block up at a wheel.
+#[test]
+fn a_wheel_after_a_question_under_a_held_block_ends_no_hold() {
+    let (mut lab, mut talk) = held_open(FULL);
+    let t0 = lab.now;
+    talk.extend([String::new(), ASK.to_owned()]);
+    let last = screen(FULL, &talk, 1);
+    assert!(lab.at(t0 + 40 * MS, &last).held);
+    lab.scene.wheel(t0 + 60 * MS);
+    lab.scene.touched(t0 + 60 * MS);
+    let s = lab.at(t0 + 60 * MS, &last);
+    assert!(s.held, "{s:#?}");
+    assert!(lab.scene.notes().is_empty());
+    // A key after the wheel is a key.
+    lab.scene.touched(t0 + 80 * MS);
+    assert!(!lab.at(t0 + 80 * MS, &last).held);
+}
+
+/// A key at the instant of the frame that first showed the question came
+/// after that frame, and answers it.
+#[test]
+fn a_key_at_the_instant_a_question_showed_answers_it() {
+    let (mut lab, mut talk) = held_open(FULL);
+    let t = lab.now + 40 * MS;
+    talk.extend([String::new(), ASK.to_owned()]);
+    let last = screen(FULL, &talk, 1);
+    assert!(lab.at(t, &last).held);
+    lab.scene.touched(t);
+    let s = lab.at(t, &last);
+    assert_eq!((s.held, s.text), (false, own(&last)));
+}
+
+/// In the agent's own view after the person's wheel a hold hides no row,
+/// and what the agent draws under the block's rows in view is that view's:
+/// no frame is drawn for a key, and a key ends no hold.
+#[test]
+fn a_key_in_the_agents_wheeled_view_ends_no_hold() {
+    let (mut lab, s, mut up) = wheeled_at(0);
+    assert!(s.held);
+    let _ = lab.scene.notes();
+    let under = up.iter().rposition(|l| l.contains("[tile:")).unwrap() + 1;
+    assert_eq!(up[under], "");
+    up[under] = "  6 more lines below".to_owned();
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &up);
+    assert!(s.held && s.text.contains(&up[under]), "{s:#?}");
+    assert!(!lab.scene.settles());
+    lab.scene.touched(t + 20 * MS);
+    let s = lab.at(t + 20 * MS, &up);
+    assert!(s.held, "{s:#?}");
+    assert!(lab.scene.notes().is_empty());
+}
+
+/// A key that ends a settle, the block whole, ends no hold of a block still
+/// typed: the first token of a block the agent begins right after it is
+/// held as any other.
+#[test]
+fn a_key_in_the_settle_leaves_the_next_blocks_first_token_held() {
+    let l = Layout { said: 4, ..FULL };
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &talk, 1));
+    for r in 1..=N {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert!(lab.step(&screen(l, &talk, 1)).held);
+    }
+    let t0 = lab.now;
+    talk.extend([String::new(), ASK.to_owned()]);
+    let last = screen(l, &talk, 1);
+    assert!(lab.at(t0 + 40 * MS, &last).held);
+    let _ = lab.scene.notes();
+    lab.scene.touched(t0 + 60 * MS);
+    assert!(!lab.at(t0 + 60 * MS, &last).held);
+    assert!(lab.scene.notes().iter().all(|n| *n != "hold: a key"));
+    talk.push("  [tile:c3d4e5 0".into());
+    let next = screen(l, &talk, 1);
+    let s = lab.at(t0 + 70 * MS, &next);
+    assert!(s.held, "{s:#?}");
+}
+
+/// A status line under the block whose number counts, and a spinner that
+/// turns, are no question: no frame is drawn for a key, and a key ends no
+/// hold.
+#[test]
+fn a_line_that_only_turns_under_a_held_block_is_no_question() {
+    let l = Layout {
+        said: 4,
+        status: true,
+        ..FULL
+    };
+    let (mut lab, talk) = held_open(l);
+    for tick in 2..12 {
+        lab.scene.touched(lab.now + 45 * MS);
+        let s = lab.step(&screen(l, &talk, tick));
+        assert!(s.held, "tick {tick}: {s:#?}");
+        assert!(!lab.scene.settles(), "tick {tick}");
+    }
+}
+
+/// What the person types shows in the agent's box, on a row whose first
+/// word stood: that is no question, so no frame is drawn for the next key
+/// and it ends no hold.
+#[test]
+fn typing_echoed_in_the_box_under_a_held_block_is_no_question() {
+    let low = Layout {
+        said: 4,
+        pinned: false,
+        ..FULL
+    };
+    for l in [FULL, low] {
+        let (mut lab, talk) = held_open(l);
+        let mut typed = String::new();
+        for c in "answer".chars() {
+            lab.scene.touched(lab.now + 45 * MS);
+            typed.push(c);
+            let echo = |row: String| match row.as_str() {
+                "+ box" => format!("+ box {typed}"),
+                _ => row,
+            };
+            let rows: Vec<String> = screen(l, &talk, 1).into_iter().map(echo).collect();
+            let s = lab.step(&rows);
+            assert!(s.held, "{typed:?}: {s:#?}");
+            assert!(s.text.contains(&format!("+ box {typed}")), "{typed:?}");
+            assert!(!lab.scene.settles(), "{typed:?}");
+        }
+    }
+}
+
+/// A key after a question under a held block while the agent's synchronized
+/// update is open: the hold stands on the half-drawn screen until the key,
+/// and the frame drawn before the key reaches the agent ends it, as on a
+/// whole screen.
+#[test]
+fn a_key_after_a_question_ends_the_hold_on_a_half_drawn_screen() {
+    let (mut lab, mut talk) = held_open(FULL);
+    let t0 = lab.now;
+    talk.extend([String::new(), ASK.to_owned()]);
+    let last = screen(FULL, &talk, 1);
+    let held = lab.at(t0 + 40 * MS, &last);
+    assert!(held.held, "{held:#?}");
+    lab.torn = true;
+    let s = lab.at(t0 + 50 * MS, &last);
+    assert!(s.held && s.text == held.text, "{s:#?}");
+    assert!(lab.scene.settles());
+    lab.scene.touched(t0 + 60 * MS);
+    let s = lab.at(t0 + 60 * MS, &last);
+    assert_eq!((s.held, s.text), (false, own(&last)));
+}
+
+/// A key ended the hold of a block under which the agent asks something:
+/// no other block open on that screen, nor a first token half typed, is
+/// held after it, though the agent types on; a block the agent begins after
+/// it is held as any other.
+#[test]
+fn after_a_key_ends_a_hold_nothing_open_on_that_screen_is_held() {
+    let l = Layout { said: 4, ..FULL };
+    let mut lab = Lab::new(40, 60);
+    let mut talk: Vec<String> = (1..=4).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &talk, 1));
+    // A first token half typed, and under it a block of three rows so far.
+    talk.push("  [tile:b2c3d4 0".into());
+    talk.push("  words between".into());
+    for r in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+    }
+    talk.extend([String::new(), ASK.to_owned()]);
+    let asked = screen(l, &talk, 1);
+    let s = lab.step(&asked);
+    assert!(s.held, "{s:#?}");
+    assert!(lab.scene.settles());
+    lab.scene.touched(lab.now + 60 * MS);
+    let s = lab.at(lab.now + 60 * MS, &asked);
+    assert_eq!((s.held, s.text), (false, own(&asked)));
+    // Neither is held after: not as it stands, not as it is typed on.
+    for k in 1..=20 {
+        let s = lab.at(lab.now + 100 * MS, &asked);
+        assert_eq!((s.held, s.text), (false, own(&asked)), "{k}");
+    }
+    let at = talk.len() - 2;
+    talk.insert(at, format!("  [tile:a1b2c3 04/{N:02}]"));
+    talk[4] = "  [tile:b2c3d4 01/".into();
+    let on = screen(l, &talk, 1);
+    let s = lab.step(&on);
+    assert_eq!((s.held, s.text), (false, own(&on)));
+    // A block begun after the key is held.
+    talk.push("  And another.".into());
+    let before = lab.step(&screen(l, &talk, 1));
+    talk.push(format!("  [tile:c3d4e5 01/{N:02}]"));
+    let s = lab.step(&screen(l, &talk, 1));
+    assert!(s.held && s.text == before.text, "{s:#?}");
+}

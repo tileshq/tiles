@@ -252,6 +252,10 @@ struct Still {
     /// The line right under the block that is the agent's new text, by its
     /// key, and since when.
     under: Option<(u64, Duration)>,
+    /// Since when text stands under the block that the agent drew in this
+    /// hold: a question, as like as not, and a key of the person's answers
+    /// it ([`Still::ask`]).
+    asked: Option<Duration>,
     /// Since when the block is whole, what stood under it then, and since
     /// when.
     whole: Option<(Duration, u64, Duration)>,
@@ -343,6 +347,47 @@ impl Still {
         }
         let most = (self.grew + STEADY).clamp(self.began + MOST, self.began + LONGEST);
         (most, false)
+    }
+
+    /// Takes in what stands under the block at `now`, `from` the first row
+    /// under it: the line right under it that is the agent's new text
+    /// ([`Still::under`]), and whether the hold is asked. It is when a row
+    /// from `from` down holds text the snapshot has nowhere, by its key or
+    /// its first word: the agent drew it in this hold, and a spinner that
+    /// turns or a number that counts is none. The snapshot holds new text
+    /// from its second frame on, so the mark stays for the rest of the hold.
+    fn ask(&mut self, word: &Words, keys: (&Keys, &Keys), from: u16, now: Duration) {
+        self.under = match (self.under, keys.0.at(from)) {
+            (Some((k, since)), Some(key)) if k == key => Some((k, since)),
+            _ => keys.0.new_text(from, keys.1).map(|key| (key, now)),
+        };
+        let new = |y: u16| keys.0.at(y).is_some() && !word.stood(keys, y, 0);
+        if self.asked.is_none() && (from..word.grid.rows).any(new) {
+            self.asked = Some(now);
+        }
+    }
+
+    /// When the person answered what the hold was asked: their `key`, at
+    /// or after the text came. The person answers nothing that is not on
+    /// screen, so the hold ends there.
+    fn answered(&self, key: Option<Duration>) -> Option<Duration> {
+        key.filter(|t| self.asked.is_some_and(|a| *t >= a))
+    }
+
+    /// The earliest of the ways the hold is given up before its length:
+    /// the person's stop, the agent's line right under the block (`under`),
+    /// or the person's answer (`answered`).
+    fn given_up(
+        &self,
+        under: Option<(u64, Duration)>,
+        answered: Option<Duration>,
+    ) -> Option<Duration> {
+        let ways = [
+            self.stop.map(|t| t.max(self.grew) + INTERRUPTED),
+            under.map(|(_, t)| t.max(self.grew) + TEXT_UNDER),
+            answered,
+        ];
+        ways.into_iter().flatten().min()
     }
 
     /// The hold's block has `typed` rows in view at `now`. Fewer than it had
@@ -657,8 +702,12 @@ pub struct Scene {
     wheel: Option<Duration>,
     /// The last block the person wheeled in its hold.
     wheeled: Option<Wheeled>,
-    /// The last frame held lines under a block that has just ended.
+    /// The last frame held lines under a block that has just ended, or a
+    /// block under which the agent drew text in its hold.
     settles: bool,
+    /// The person's key ended a hold in this frame: they act on the screen
+    /// as it stands, and no block open on it is held after.
+    keyed: bool,
     /// The last arrangement was a held grid: the snapshot is what it shows.
     standing: bool,
     /// Each step writes a whole picture, as on foot: a step later than the
@@ -713,6 +762,7 @@ impl Default for Scene {
             wheel: None,
             wheeled: None,
             settles: false,
+            keyed: false,
             standing: false,
             whole_steps: false,
             suspended: false,
@@ -909,9 +959,19 @@ impl Scene {
     }
 
     /// The person pressed a key, pasted or clicked: the lines a settle holds
-    /// show in the next frame, which goes before the key reaches the agent.
+    /// show in the next frame, which goes before the key reaches the agent,
+    /// and so does a held block under which the agent drew text in its hold,
+    /// as far as it is typed.
     pub fn touched(&mut self, now: Duration) {
         self.touched = Some(now);
+    }
+
+    /// When the person last pressed a key, pasted or clicked. Their wheel,
+    /// which goes to the agent as a report too, answers nothing: it moves
+    /// the agent's view, and a held block shows as the agent has it
+    /// ([`Still::wheel`]).
+    fn key(&self) -> Option<Duration> {
+        self.touched.filter(|t| self.wheel != Some(*t))
     }
 
     /// The person's wheel went to the agent, which has its own view: rows
@@ -922,7 +982,9 @@ impl Scene {
     }
 
     /// Whether the last frame held lines under a block that has just ended
-    /// ([`SETTLE`]): one is drawn before a key goes to the agent.
+    /// ([`SETTLE`]), or a block under which the agent drew text in its hold,
+    /// a question as like as not: one is drawn before a key goes to the
+    /// agent.
     #[must_use]
     pub fn settles(&self) -> bool {
         self.settles
@@ -1004,6 +1066,7 @@ impl Scene {
             if let Some(shown) = self.hold(grid, &g, edge, now) {
                 return shown;
             }
+            self.show_typed(look);
             if g.whole.is_some() {
                 revealed = self.reveal((grid, look, edge), None, now);
                 self.locate(look);
@@ -1048,8 +1111,9 @@ impl Scene {
     /// person's wheel or as text over the block: it stands as it stood until
     /// the update ends or the hold does, its entrances going on by the
     /// clock, when the last frame was the hold's. Once the person sent Esc
-    /// or Ctrl-C, or pressed a key in a settle, the screen is judged as any
-    /// other, and the hold ends as on a whole screen. When the last frame
+    /// or Ctrl-C, pressed a key in a settle, or answered text the agent drew
+    /// under the block, the screen is judged as any other, and the hold ends
+    /// as on a whole screen. When the last frame
     /// was the agent's own, as a dialog over the conversation, that is what
     /// the person was shown, and the held grid does not come back over it.
     /// `None` for anything else.
@@ -1059,7 +1123,7 @@ impl Scene {
         let touched = still
             .whole
             .is_some_and(|(since, ..)| self.touched.is_some_and(|t| t >= since));
-        let acted = still.stop.is_some() || touched;
+        let acted = still.stop.is_some() || touched || still.answered(self.key()).is_some();
         let held = self
             .before
             .as_ref()
@@ -2344,6 +2408,7 @@ impl Scene {
                 resized: false,
                 card: None,
                 under: None,
+                asked: None,
                 whole: None,
                 working: None,
                 fit: Fit::default(),
@@ -2374,7 +2439,8 @@ impl Scene {
         }
     }
 
-    /// The hold of `g` on a grid of `rows` is over: `over` its length. The
+    /// The hold of `g` on a grid of `rows` is over: `over` its length, or the
+    /// person's key answered text under it ([`Scene::keyed`]). The
     /// person's wheel in the agent's own view changes nothing of it: a block
     /// scrolled in its hold is held, blank or revealed as one never scrolled,
     /// its card whole and entering with its last row.
@@ -2385,7 +2451,14 @@ impl Scene {
         // Its place would be the conversation's whole view.
         let fills = still.fills(g, rows);
         if !over || g.id.is_empty() {
-            self.note("hold: stalled");
+            // The person's key answered text the agent drew under it, or
+            // it was given up another way: it shows as far as it is typed,
+            // its bullet and the harness's label over it with it.
+            self.note(if self.keyed {
+                "hold: a key"
+            } else {
+                "hold: stalled"
+            });
             self.give_up(&g.id);
             return;
         }
@@ -2400,6 +2473,20 @@ impl Scene {
         remember(&mut self.reserved, g.id.clone());
     }
 
+    /// After a key ended a hold: the person answered the screen as it
+    /// stands, and what is open on it, a first token half typed too, shows
+    /// as far as it is typed. A block the agent begins after it is held as
+    /// any other.
+    fn show_typed(&mut self, look: &Look) {
+        if !std::mem::take(&mut self.keyed) {
+            return;
+        }
+        self.give_up("");
+        for b in look.blocks.iter().filter(|b| !b.ends()) {
+            self.give_up(&b.id);
+        }
+    }
+
     /// The still grid while `g` is typed; `None` when the agent's own shows.
     fn hold(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) -> Option<Arranged> {
         if !self.begin(grid, g, edge, now) {
@@ -2410,32 +2497,33 @@ impl Scene {
         let then = then.map_or_else(|| Keys::of(&before, edge), |(_, keys)| keys);
         let keys = (Keys::of(grid, edge), then);
         let entrance = self.step_due(now);
-        let wheel = self.wheel;
+        let (wheel, key) = (self.wheel, self.key());
         let still = self.still.as_mut()?;
         still.half |= g.half;
         still.seen(g, now);
-        // The snapshot holds that line from its second frame on.
-        still.under = match (still.under, keys.0.at(g.to)) {
-            (Some((k, since)), Some(key)) if k == key => Some((k, since)),
-            _ => keys.0.new_text(g.to, &keys.1).map(|key| (key, now)),
+        let word = Words {
+            grid,
+            before: &before,
+            edge,
         };
+        still.ask(&word, (&keys.0, &keys.1), g.to, now);
         let (most, long) = still.end(g, grid.rows);
         let mut w = still.wheel(g.typed, now, wheel);
         // The earliest of the other ways a block is given up; a wheel is
         // none, and in the agent's wheeled view what stands under the rows
         // in view is the view's: a notice, or more of the block.
         let under = still.under.filter(|_| !w.scrolled);
-        let other = [
-            still.stop.map(|t| t.max(still.grew) + INTERRUPTED),
-            under.map(|(_, t)| t.max(still.grew) + TEXT_UNDER),
-        ];
-        let other = other.into_iter().flatten().min();
+        let asked = still.asked.is_some() && !w.scrolled;
+        let answered = still.answered(key).filter(|_| asked);
+        let other = still.given_up(under, answered);
         let ends = [other, w.shrunk]
             .into_iter()
             .flatten()
             .fold(most, Duration::min);
         let due = g.whole.unwrap_or(ends);
         if now >= due {
+            // The person's key ends it before its length, as typed.
+            self.keyed = g.whole.is_none() && answered.is_some_and(|t| now >= t);
             // Past its length, and not given up another way.
             let shrunk = w.shrunk.is_some_and(|t| now >= t);
             let past = shrunk || now >= most;
@@ -2461,11 +2549,6 @@ impl Scene {
         // While a reveal waits only a spinner's row changes over the part
         // that is pinned to the foot: an agent that lays its screen out anew
         // has ended its turn.
-        let word = Words {
-            grid,
-            before: &before,
-            edge,
-        };
         let moved = (0..grid.rows).any(|y| {
             let blank = shown.at(y).is_some() != keys.1.at(y).is_some();
             blank || (y < fit.foot && word.changed(&order, (&shown, &keys.1), y))
@@ -2497,6 +2580,7 @@ impl Scene {
             self.before = Some(before);
             self.keys = Some((edge, keys.1));
             self.hidden = Some(g.id.clone());
+            self.settles |= asked;
             return Some(Arranged {
                 grid: None,
                 held: true,
@@ -2530,7 +2614,7 @@ impl Scene {
         self.keys = Some((edge, keys_shown));
         self.before = Some(shown.clone());
         (shown, self.order) = kept.unwrap_or_else(|| (shown, rows_of(&order)));
-        self.standing = true;
+        (self.standing, self.settles) = (true, self.settles || asked);
         Some(Arranged {
             grid: Some(shown),
             held: true,
