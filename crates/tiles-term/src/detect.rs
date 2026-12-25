@@ -1044,7 +1044,17 @@ fn multiplexer_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<Multiple
     }
 }
 
-fn terminal_from_replies(r: &Replies) -> Option<Terminal> {
+/// Whether this process runs in an SSH session (a non-empty
+/// `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`), where the terminal is on
+/// another machine.
+#[must_use]
+pub fn over_ssh(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+        .iter()
+        .any(|k| env(k).is_some_and(|v| !v.is_empty()))
+}
+
+pub(crate) fn terminal_from_replies(r: &Replies) -> Option<Terminal> {
     let name = r.xtversion.as_deref()?.to_ascii_lowercase();
     if name.contains("libghostty") {
         // herdr answers XTVERSION as libghostty: it is the multiplexer, not

@@ -589,7 +589,7 @@ fn composed_likely(harness: Harness, env: &dyn Fn(&str) -> Option<String>) -> bo
     let name = harness.name();
     detect::detect(env, None).is_ok_and(|d| {
         let choice = route(name, &d, &Facts::default());
-        switch().wants(name, &d, choice, std::env::consts::OS)
+        switch().wants(name, &d, None, env, choice, std::env::consts::OS)
     })
 }
 
@@ -797,7 +797,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     }
     #[cfg(feature = "compose")]
     let composed = session.as_mut().filter(|_| !args.dry_run).and_then(|s| {
-        wrap::compose::choose(s, args.harness, &detected, replies.as_ref(), switch())
+        wrap::compose::choose(s, args.harness, &detected, replies.as_ref(), &env, switch())
     });
     // The invisible screen draws a terminal Tiles does not know by what it
     // answered; main's path draws it no picture (ADR-196).

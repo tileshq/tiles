@@ -6,12 +6,21 @@ use crate::detect::{Detected, Replies, Route, Terminal, detect};
 
 const HARNESSES: [&str; 4] = ["opencode", "claude", "codex", "pi"];
 
-fn found(pairs: &[(&str, &str)]) -> Detected {
+fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
     let map: HashMap<String, String> = pairs
         .iter()
         .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
         .collect();
-    detect(&move |k: &str| map.get(k).cloned(), None).unwrap()
+    move |k: &str| map.get(k).cloned()
+}
+
+fn found(pairs: &[(&str, &str)]) -> Detected {
+    detect(&env(pairs), None).unwrap()
+}
+
+/// No variable set: a session on this machine.
+fn here(_: &str) -> Option<String> {
+    None
 }
 
 fn choose(pairs: &[(&str, &str)]) -> Choice {
@@ -441,10 +450,10 @@ fn one_and_zero_ask_the_same_on_every_system() {
     );
     let unknown = found(&[("TERM", "x"), ("TILES_ROUTE", "kitty-precut")]);
     for os in ["linux", "macos"] {
-        assert!(Switch::On.wants("claude", &in_kitty, kitty, os));
-        assert!(Switch::On.wants("codex", &unknown, precut, os));
-        assert!(!Switch::Off.wants("claude", &in_kitty, kitty, os));
-        assert!(!Switch::Off.wants("claude", &in_foot, sixel, os));
+        assert!(Switch::On.wants("claude", &in_kitty, None, &here, kitty, os));
+        assert!(Switch::On.wants("codex", &unknown, None, &here, precut, os));
+        assert!(!Switch::Off.wants("claude", &in_kitty, None, &here, kitty, os));
+        assert!(!Switch::Off.wants("claude", &in_foot, None, &here, sixel, os));
     }
 }
 
@@ -464,7 +473,7 @@ fn every_pair_on_by_default_is_composed_by_its_route_with_its_sink() {
         let choice = route(harness, &detected, &Facts::default());
         assert_eq!(choice, Choice::Compose(sink), "{harness} {terminal:?}");
         assert!(
-            Switch::Default.wants(harness, &detected, choice, os),
+            Switch::Default.wants(harness, &detected, None, &here, choice, os),
             "{harness} {terminal:?} {os}"
         );
     }
@@ -475,8 +484,8 @@ fn a_forced_route_in_a_proved_terminal_is_not_composed_by_default() {
     let kitty = found(&[("TERM", "xterm-kitty"), ("TILES_ROUTE", "kitty-precut")]);
     let choice = route("claude", &kitty, &Facts::default());
     assert_eq!(choice, Choice::Compose(Sink::Precut));
-    assert!(!Switch::Default.wants("claude", &kitty, choice, "linux"));
-    assert!(Switch::On.wants("claude", &kitty, choice, "linux"));
+    assert!(!Switch::Default.wants("claude", &kitty, None, &here, choice, "linux"));
+    assert!(Switch::On.wants("claude", &kitty, None, &here, choice, "linux"));
 }
 
 #[test]
@@ -490,7 +499,7 @@ fn a_named_terminal_is_not_composed_by_default_where_the_same_one_found_is() {
         let found_it = found(&[by_itself]);
         let choice = route("claude", &found_it, &Facts::default());
         assert!(
-            Switch::Default.wants("claude", &found_it, choice, "linux"),
+            Switch::Default.wants("claude", &found_it, None, &here, choice, "linux"),
             "{name}"
         );
         for named in [
@@ -505,11 +514,11 @@ fn a_named_terminal_is_not_composed_by_default_where_the_same_one_found_is() {
             let choice = route("claude", &named, &Facts::default());
             assert_eq!(choice, Choice::Compose(sink), "{named}");
             assert!(
-                !Switch::Default.wants("claude", &named, choice, "linux"),
+                !Switch::Default.wants("claude", &named, None, &here, choice, "linux"),
                 "{named}"
             );
             assert!(
-                Switch::On.wants("claude", &named, choice, "linux"),
+                Switch::On.wants("claude", &named, None, &here, choice, "linux"),
                 "{named}"
             );
         }
@@ -520,7 +529,7 @@ fn a_named_terminal_is_not_composed_by_default_where_the_same_one_found_is() {
     assert_eq!(d.terminal, Terminal::Foot, "{d}");
     let choice = route("claude", &d, &Facts::from_replies(&r));
     assert_eq!(choice, Choice::Compose(Sink::Sixel));
-    assert!(Switch::Default.wants("claude", &d, choice, "linux"));
+    assert!(Switch::Default.wants("claude", &d, Some(&r), &here, choice, "linux"));
 }
 
 #[test]
@@ -528,5 +537,85 @@ fn a_refused_route_is_never_composed_by_default() {
     let tmux = found(&[("TERM", "xterm-kitty"), ("TMUX", "/t,1,0")]);
     let choice = route("claude", &tmux, &Facts::default());
     assert!(matches!(choice, Choice::Refused(_)), "{choice:?}");
-    assert!(!Switch::Default.wants("claude", &tmux, choice, "linux"));
+    assert!(!Switch::Default.wants("claude", &tmux, None, &here, choice, "linux"));
+}
+
+/// Whether `harness` in the terminal `pairs` names, which answered
+/// `answer` (nothing where it is empty), is composed by `switch` on Linux.
+fn on_linux(switch: Switch, harness: &str, pairs: &[(&str, &str)], answer: &[u8]) -> bool {
+    let r = (!answer.is_empty()).then(|| Replies::parse(answer));
+    let d = detect(&env(pairs), r.as_ref()).unwrap();
+    let facts = r.as_ref().map(Facts::from_replies).unwrap_or_default();
+    let choice = route(harness, &d, &facts);
+    switch.wants(harness, &d, r.as_ref(), &env(pairs), choice, "linux")
+}
+
+#[test]
+fn a_terminal_that_answers_as_another_is_not_composed_by_default() {
+    // Konsole and VS Code opened from a shell in kitty keep its
+    // KITTY_WINDOW_ID, so their variables name kitty; their own XTVERSION
+    // answers name themselves.
+    let konsole: &[(&str, &str)] = &[("KITTY_WINDOW_ID", "1"), ("TERM", "xterm-256color")];
+    let vscode: &[(&str, &str)] = &[("KITTY_WINDOW_ID", "1"), ("TERM_PROGRAM", "vscode")];
+    for (pairs, answer) in [
+        (konsole, &b"\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c"[..]),
+        (vscode, b"\x1bP>|xterm.js(5.5.0)\x1b\\\x1b[?1;2c"),
+    ] {
+        let d = detect(&env(pairs), Some(&Replies::parse(answer))).unwrap();
+        assert_eq!(d.terminal, Terminal::Kitty, "{d}");
+        assert!(!on_linux(Switch::Default, "claude", pairs, answer), "{d}");
+        assert!(on_linux(Switch::On, "claude", pairs, answer), "{d}");
+    }
+}
+
+#[test]
+fn over_ssh_nothing_is_composed_by_default() {
+    // kitty or foot on another machine: the pair was proved here.
+    for (terminal, answer) in [
+        (("KITTY_WINDOW_ID", "1"), &b""[..]),
+        (
+            ("TERM", "xterm-kitty"),
+            b"\x1bP>|kitty(0.35.2)\x1b\\\x1b[?62;c",
+        ),
+        (("TERM", "foot"), b""),
+        (("TERM", "foot"), b"\x1bP>|foot(1.16.2)\x1b\\\x1b[?62;4;22c"),
+    ] {
+        for ssh in [
+            ("SSH_CONNECTION", "10.0.0.2 50000 10.0.0.1 22"),
+            ("SSH_CLIENT", "10.0.0.2 50000 22"),
+            ("SSH_TTY", "/dev/pts/3"),
+        ] {
+            let pairs = [terminal, ssh];
+            assert!(
+                !on_linux(Switch::Default, "claude", &pairs, answer),
+                "{pairs:?}"
+            );
+            assert!(on_linux(Switch::On, "claude", &pairs, answer), "{pairs:?}");
+        }
+    }
+}
+
+#[test]
+fn kitty_and_foot_found_here_are_composed_by_default_answered_or_not() {
+    for (pairs, answer) in [
+        (&[("KITTY_WINDOW_ID", "1")][..], &b""[..]),
+        (
+            &[("TERM", "xterm-kitty")],
+            b"\x1bP>|kitty(0.35.2)\x1b\\\x1b[?62;c",
+        ),
+        (&[("TERM", "foot")], b""),
+        (
+            &[("TERM", "foot")],
+            b"\x1bP>|foot(1.16.2)\x1b\\\x1b[?62;4;22c",
+        ),
+        // Answered with no XTVERSION: nothing says it is another terminal.
+        (&[("TERM", "foot")], b"\x1b[?62;4;22c"),
+        (&[("TERM", "foot"), ("SSH_TTY", "")], b""),
+    ] {
+        assert!(
+            on_linux(Switch::Default, "claude", pairs, answer),
+            "{pairs:?}"
+        );
+        assert!(!on_linux(Switch::Off, "claude", pairs, answer), "{pairs:?}");
+    }
 }

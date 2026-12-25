@@ -112,7 +112,8 @@ impl Composed {
 }
 
 /// Whether the run is composed, and how: a harness and terminal [`route`]
-/// takes, which `switch` wants (`TILES_COMPOSE=1`, or unset and proved). Only
+/// takes, which `switch` wants (`TILES_COMPOSE=1`, or unset and proved in
+/// the terminal that answered `replies`, outside SSH by `env`). Only
 /// a terminal it takes and the switch wants is asked the second round of
 /// questions: others may print them. Keys typed while it answers are kept in
 /// `session` with the first round's, whichever way the run goes on. A refusal
@@ -122,6 +123,7 @@ pub fn choose(
     harness: Harness,
     detected: &Detected,
     replies: Option<&Replies>,
+    env: &dyn Fn(&str) -> Option<String>,
     switch: Switch,
 ) -> Option<Composed> {
     let mut facts = known(replies);
@@ -136,7 +138,8 @@ pub fn choose(
     };
     let mut late = None;
     let mut choice = route(harness.name(), detected, &facts);
-    if !switch.wants(harness.name(), detected, choice, std::env::consts::OS) {
+    let os = std::env::consts::OS;
+    if !switch.wants(harness.name(), detected, replies, env, choice, os) {
         return None;
     }
     if matches!(choice, Choice::Compose(_)) {
@@ -1320,7 +1323,7 @@ mod tests {
     #[test]
     fn unset_composes_only_the_pairs_proved_and_zero_composes_none() {
         use tiles_term::compose::route::Switch;
-        use tiles_term::detect::detect;
+        use tiles_term::detect::{Replies, detect};
 
         use crate::harness::Harness;
         let kitty = detect(
@@ -1328,22 +1331,35 @@ mod tests {
             None,
         )
         .unwrap();
-        let chosen = |h, s| {
+        let here = |_: &str| None;
+        let ssh = |k: &str| (k == "SSH_CONNECTION").then(|| "10.0.0.2 50000 10.0.0.1 22".into());
+        let chosen = |h, s, env: &dyn Fn(&str) -> Option<String>, r: Option<&Replies>| {
             let mut session = crate::wrap::Session {
                 raw: crate::wrap::RawGuard(None),
                 typed: Vec::new(),
                 unread: Vec::new(),
             };
-            super::choose(&mut session, h, &kitty, None, s).is_some()
+            super::choose(&mut session, h, &kitty, r, env, s).is_some()
         };
         // Claude Code in kitty is proved on Linux only.
         assert_eq!(
-            chosen(Harness::Claude, Switch::Default),
+            chosen(Harness::Claude, Switch::Default, &here, None),
             cfg!(target_os = "linux")
         );
-        assert!(!chosen(Harness::Codex, Switch::Default));
-        assert!(chosen(Harness::Codex, Switch::On));
-        assert!(!chosen(Harness::Claude, Switch::Off));
+        assert!(!chosen(Harness::Codex, Switch::Default, &here, None));
+        assert!(chosen(Harness::Codex, Switch::On, &here, None));
+        assert!(!chosen(Harness::Claude, Switch::Off, &here, None));
+        // Over SSH, or where the terminal answers as another one, kitty is
+        // not the terminal proved; asked for, it is still composed.
+        assert!(!chosen(Harness::Claude, Switch::Default, &ssh, None));
+        assert!(chosen(Harness::Claude, Switch::On, &ssh, None));
+        let konsole = Replies::parse(b"\x1bP>|Konsole 23.08.5\x1b\\");
+        assert!(!chosen(
+            Harness::Claude,
+            Switch::Default,
+            &here,
+            Some(&konsole)
+        ));
     }
 
     #[test]

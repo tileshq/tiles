@@ -5,7 +5,10 @@
 //! trace and the demo. A terminal Tiles does not know is composed by what it
 //! answered, never by what it might be.
 
-use crate::detect::{Detected, ENV_ROUTE, ENV_TERMINAL, Multiplexer, Replies, Route, Terminal};
+use crate::detect::{
+    Detected, ENV_ROUTE, ENV_TERMINAL, Multiplexer, Replies, Route, Terminal, over_ssh,
+    terminal_from_replies,
+};
 
 use super::facts::{Facts, QUERIES};
 
@@ -53,7 +56,7 @@ pub enum Switch {
     /// `0`, or any other value: main's path.
     Off,
     /// Unset: composed for the pairs in [`PROVED`], in a terminal Tiles
-    /// found itself.
+    /// found itself, on this machine.
     Default,
 }
 
@@ -70,21 +73,49 @@ impl Switch {
 
     /// Whether a session of `harness` in `detected` on `os` (as
     /// [`std::env::consts::OS`] names it) is composed, given `choice`, what
-    /// [`route`] chose for it. Unset, only a pair in [`PROVED`] drawn by the
-    /// sink it was proved with is, and only where the terminal was found,
-    /// not named by `--terminal` or `TILES_TERMINAL`.
+    /// [`route`] chose for it. Unset, only a session [`proved`] is.
     #[must_use]
-    pub fn wants(self, harness: &str, detected: &Detected, choice: Choice, os: &str) -> bool {
+    pub fn wants(
+        self,
+        harness: &str,
+        detected: &Detected,
+        replies: Option<&Replies>,
+        env: &dyn Fn(&str) -> Option<String>,
+        choice: Choice,
+        os: &str,
+    ) -> bool {
         match self {
             Self::On => true,
             Self::Off => false,
-            Self::Default => {
-                !named(detected)
-                    && matches!(choice, Choice::Compose(sink)
-                        if on_by_default(harness, detected.terminal, sink, os))
-            }
+            Self::Default => proved(harness, detected, replies, env, choice, os),
         }
     }
+}
+
+/// Whether a session of `harness` in `detected` on `os`, with the
+/// terminal's answers `replies` and the environment `env`, is a pair in
+/// [`PROVED`] drawn by the sink it was proved with: in a terminal Tiles
+/// found, not one named by `--terminal` or `TILES_TERMINAL`; one whose own
+/// XTVERSION answer, when it gives one, names that terminal, not a terminal
+/// that only inherited its variables; and not over SSH, where the terminal
+/// is on another machine.
+#[must_use]
+pub fn proved(
+    harness: &str,
+    detected: &Detected,
+    replies: Option<&Replies>,
+    env: &dyn Fn(&str) -> Option<String>,
+    choice: Choice,
+    os: &str,
+) -> bool {
+    let itself = replies.is_none_or(|r| {
+        r.xtversion.is_none() || terminal_from_replies(r) == Some(detected.terminal)
+    });
+    itself
+        && !named(detected)
+        && !over_ssh(env)
+        && matches!(choice, Choice::Compose(sink)
+            if on_by_default(harness, detected.terminal, sink, os))
 }
 
 /// A pair composed with `TILES_COMPOSE` unset: a harness by its name on the
