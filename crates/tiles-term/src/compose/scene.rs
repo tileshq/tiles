@@ -1830,7 +1830,9 @@ impl Scene {
             }
         }
         if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
-            ahead.pin = None;
+            // Where the kept layout shows the agent's box as the agent has
+            // it, lower: the room over it stays at the stall.
+            ahead.pin = kept_pin(&shown, grid, &self.order, g.to, edge);
             let next = self.step_due(now).map_or(due, |n| n.min(due));
             self.ahead = Some(ahead);
             return Some(Arranged {
@@ -2663,11 +2665,17 @@ fn blank_up(grid: &Grid, edge: usize) -> u16 {
 
 /// The agent's box under a block whose rows end over row `from`: the first
 /// row of the last stretch of rows with text, left of `edge`, at `from` or
-/// under it. `None` when there is no such stretch.
+/// under it; or, when that stretch begins inside the agent's input box, as
+/// under Pi's, whose input row between its rules is blank, the box's first
+/// row. `None` when there is no such stretch.
 fn boxed(grid: &Grid, from: u16, edge: usize) -> Option<u16> {
     let text = |y: &u16| !blank(&grid.row(*y)[..edge]);
     let last = (from..grid.rows).rfind(text)?;
-    (from..=last).rev().take_while(text).last()
+    let first = (from..=last).rev().take_while(text).last()?;
+    Some(match region::input(grid) {
+        Some((top, end)) if from <= top && top < first && first <= end => top,
+        _ => first,
+    })
 }
 
 /// The screen row a layout of `order` shows the agent's box under a block
@@ -2678,6 +2686,21 @@ fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<
     let at = order.iter().position(|r| *r == Some(foot))?;
     let at = u16::try_from(at).ok()?;
     (at > foot).then_some(at)
+}
+
+/// [`pinned`] for a layout kept from before a resize ([`Scene::keep_place`]):
+/// only where `shown` has, on that row, the agent's box row as the agent has
+/// it now. A layout of an old screen may show other rows there.
+fn kept_pin(
+    shown: &Grid,
+    grid: &Grid,
+    order: &[Option<u16>],
+    from: u16,
+    edge: usize,
+) -> Option<u16> {
+    let at = pinned(grid, order, from, edge)?;
+    let foot = boxed(grid, from, edge)?;
+    (shown.row(at)[..edge] == grid.row(foot)[..edge]).then_some(at)
 }
 
 /// Whether half the lines over row `end` are the snapshot's, in their place

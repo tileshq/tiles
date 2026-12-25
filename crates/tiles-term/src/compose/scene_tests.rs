@@ -5454,6 +5454,72 @@ fn an_early_card_kept_at_a_resize_is_given_up_at_the_stall_while_the_agent_draws
     assert!(lab.scene.ahead.is_none(), "{:?}", s.bands);
 }
 
+/// The window grows and the agent draws nothing for it: its 16-row screen
+/// stands over blank rows, and the card shown ahead puts the agent's box
+/// lower, with room over it for the block's rows to come. A resize word that
+/// changes no size keeps that layout ([`Scene::keep_place`]). When the block
+/// stalls, the whole box stays on the row the room put it on, the cursor in
+/// it: `OpenCode`'s, and Pi's, whose input row between its rules is blank.
+#[test]
+fn a_box_put_lower_after_a_resize_stays_there_when_the_block_stalls() {
+    let opencode = ["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 1"].map(String::from);
+    let rule = "─".repeat(60);
+    let pi = [&rule, "", &rule, "~/work", "0.1%"].map(String::from);
+    for (name, foot) in [("OpenCode", opencode), ("Pi", pi)] {
+        for when in [When::ByDefault, When::Always] {
+            let at = format!("{name}, {when:?}");
+            // The agent's screen with `k` rows of a 6-row block typed.
+            let draw = |k: usize| {
+                let mut s = vec!["  line 1".to_owned(), "  Here is the chart.".to_owned()];
+                if k > 0 {
+                    s.push("  ```tiles".into());
+                }
+                s.extend((1..k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+                s.resize(11, String::new());
+                s.extend(foot.iter().cloned());
+                s
+            };
+            // The screen row of the box's first row, and the cursor.
+            let boxed = |s: &Shown| {
+                let top = (0..s.text.len()).find(|y| s.text[*y..].starts_with(&foot));
+                (top, s.cursor)
+            };
+            let mut lab = Lab::new(16, 60);
+            lab.card_rows = 6;
+            lab.scene.early(when);
+            lab.cursor = (12, true);
+            lab.step(&draw(0));
+            lab.scene.resized();
+            lab.rows = 22;
+            let mut s = lab.step(&draw(1));
+            for k in 2..=3 {
+                s = lab.step(&draw(k));
+            }
+            assert_eq!(s.bands.len(), 1, "{at}: {s:#?}");
+            let (top, cursor) = boxed(&s);
+            let top = top.unwrap_or_else(|| panic!("{at}: no box in {:#?}", s.text));
+            assert!(top > 11, "{at}: the box at {top}, the agent's at 11");
+            assert_eq!(cursor, Some(top as u16 + 1), "{at}");
+            // A resize word, no size changed.
+            lab.scene.resized();
+            let s = lab.step(&draw(3));
+            assert_eq!(boxed(&s), (Some(top), cursor), "{at}: {:#?}", s.text);
+            assert!(
+                lab.scene.notes().contains(&"early: kept at a resize"),
+                "{at}: {:?}",
+                lab.scene.notes()
+            );
+            let s = lab.at(grew(&lab) + MOST, &draw(3));
+            assert!(
+                lab.scene.notes().contains(&"early: stalled"),
+                "{at}: {:?}",
+                lab.scene.notes()
+            );
+            assert_eq!(boxed(&s), (Some(top), cursor), "{at}: {:#?}", s.text);
+        }
+    }
+}
+
 /// A second resize before the agent has drawn its screen for the first:
 /// its screen is still its old one, cut again, and a row it types there
 /// [`REDRAW`] and more after the second resize keeps the card where it
