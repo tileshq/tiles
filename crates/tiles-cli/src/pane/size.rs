@@ -111,11 +111,13 @@ mod tests {
     };
 
     /// What came of a settle: how it ended, the longest each of its waits
-    /// could take, and every size it read, in order.
+    /// could take, every size it read, in order, and how many sizes were
+    /// still to be told when it ended.
     struct Run {
         settled: Settled,
         asks: Vec<Duration>,
         reads: Vec<(u16, u16)>,
+        untold: usize,
     }
 
     impl Run {
@@ -185,6 +187,7 @@ mod tests {
             settled,
             asks,
             reads: reads.into_inner(),
+            untold: left.into_inner().len(),
         }
     }
 
@@ -262,19 +265,34 @@ mod tests {
         assert!(run.settled.waited >= late + QUIET, "{:?}", run.settled);
     }
 
+    // Judged by the waits asked, not the clock: a slow runner can hold a
+    // wait well past WAIT, but the settle asks for no more than WAIT.
     #[test]
     fn a_split_never_told_a_size_is_drawn_at_the_bound() {
-        let settled = settles(true, FIRST_SIZE, &[]).settled;
-        assert_eq!(settled.size, Some(FIRST_SIZE));
-        assert!(settled.waited >= WAIT && settled.waited < WAIT + Duration::from_millis(200));
-        // One that never stops changing, too.
-        let many: Vec<_> = (0..100)
+        let run = settles(true, FIRST_SIZE, &[]);
+        assert_eq!(run.settled.size, Some(FIRST_SIZE));
+        assert!(run.settled.waited >= WAIT, "{:?}", run.settled);
+        assert!(
+            run.asks.iter().sum::<Duration>() <= WAIT,
+            "asked for more than {WAIT:?} in all: {:?}",
+            run.asks
+        );
+        // One that never stops changing, too: it is drawn at the cap while
+        // sizes are still being told, the last of them 10 s on.
+        let many: Vec<_> = (0..500)
             .map(|i| (20 * i, (40, 90 + (i % 2) as u16)))
             .collect();
-        let settled = settles(true, FIRST_SIZE, &many).settled;
+        let run = settles(true, FIRST_SIZE, &many);
+        assert!(run.settled.waited >= WAIT, "{:?}", run.settled);
         assert!(
-            settled.waited < WAIT + Duration::from_millis(200),
-            "{settled:?}"
+            run.asks[0] <= WAIT && run.asks[1..].iter().all(|&ask| ask <= QUIET),
+            "{:?}",
+            run.asks
+        );
+        assert!(
+            run.untold > 0,
+            "waited for the sizes to stop: {:?}",
+            run.settled
         );
     }
 
