@@ -515,10 +515,11 @@ struct Kept {
     /// The agent's box was told at the foot of its screen before: until it
     /// is at the new size's, the agent's screen is its old one.
     boxed: bool,
-    /// The row the kept layout shows the agent's box on at the foot, at the
-    /// first look at the new size (the agent's own row there when the layout
-    /// shows none): the agent's box at the foot on another row is its screen
-    /// drawn for the new size, even when that first look already saw it.
+    /// The row the kept layout shows the agent's box on, read at the first
+    /// look at the new size; `None` when it shows none. The agent's box at
+    /// the foot on another row, or with the layout showing none, is its
+    /// screen drawn for the new size, even when that first look already saw
+    /// it.
     foot: Option<u16>,
 }
 
@@ -2098,17 +2099,12 @@ impl Scene {
         let foot = at.as_ref().ok().map(|r| r.foot);
         if kept.since.is_none() {
             self.note("early: kept at a resize");
-            // Where the kept layout shows the box: the agent's screen may
-            // already be its drawing for the new size. In a window grown
-            // the layout stands whole over blank rows, which leave its box
-            // off the foot: it is where the kept screen has it.
-            let (laid, _) = fitted(&kept.grid, &kept.order, grid);
-            let laid = if kept.grid.rows <= grid.rows {
-                &kept.grid
-            } else {
-                &laid
-            };
-            kept.foot = region::region(laid).ok().map(|r| r.foot).or(foot);
+            // Where the kept layout shows the box: where the kept grid has
+            // it at its own size, blank rows under it or not. The agent's
+            // screen may already be its drawing for the new size, so its
+            // own row is no baseline; a kept layout with no box (cut off at
+            // a smaller size) has none.
+            kept.foot = region::box_row(&kept.grid);
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
         // The agent's screen is its old one: what the agent writes there
