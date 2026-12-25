@@ -924,8 +924,8 @@ pub struct Detected {
 }
 
 impl Detected {
-    /// The route main's path takes, where the painter writes the harness's
-    /// bytes to the terminal and draws over its blocks: a terminal Tiles
+    /// The route a session with no terminal takes, where the harness's
+    /// bytes pass through and it writes each card as text: a terminal Tiles
     /// does not know, with no multiplexer between and no route forced,
     /// takes the text route whatever it answered, so its model is never
     /// given a block whose marker text it could show (ADR-196). The
