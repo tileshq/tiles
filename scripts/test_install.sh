@@ -1,7 +1,9 @@
 #!/bin/sh
 # Tests scripts/install.sh offline: a good archive installs, a tampered one
 # is refused, SHA256SUMS counts only with the release key's signature
-# (ADR-056), a browser download's quarantine flag is removed, a binary that
+# (ADR-056) and a nightly build's only with the nightly key's, sh -s
+# nightly installs the newest build the release list names and records the
+# nightly track, a browser download's quarantine flag is removed, a binary that
 # prints no version is never reported installed, it runs tiles setup --auto,
 # which asks nothing, with nothing to read, in a terminal or not, piped or
 # not (ADR-185), leaves the shell lines out after tiles shell off until
@@ -30,11 +32,29 @@ case "$fp" in
   "256 SHA256:YFAW2h5ejCHXIXfesiMBPviN1ZSHN7OplGiuVal3W3M tiles-release (ED25519)") ;;
   *) echo "FAIL: install.sh pins $fp, not the ed25519 release key of ADR-124"; exit 1 ;;
 esac
+# The nightly key is a key of its own: one line pins it, empty until the
+# key is made, else an ed25519 key named tiles-nightly that is not the
+# release key.
+[ "$(grep -c '^nightly_signing_key=' "$here/install.sh")" = 1 ] || { echo "FAIL: install.sh has no one nightly_signing_key line"; exit 1; }
+nightly_pinned="$(sed -n "s/^nightly_signing_key='\(.*\)'\$/\1/p" "$here/install.sh")"
+if [ -n "$nightly_pinned" ]; then
+  printf '%s\n' "$nightly_pinned" > "$work/nightly-pinned.pub"
+  nfp="$(ssh-keygen -l -f "$work/nightly-pinned.pub")" || { echo "FAIL: install.sh pins a nightly key ssh-keygen cannot read"; exit 1; }
+  case "$nfp" in
+    "256 SHA256:"*" tiles-nightly (ED25519)") ;;
+    *) echo "FAIL: install.sh pins $nfp, not an ed25519 key named tiles-nightly, as the nightly key"; exit 1 ;;
+  esac
+  [ "${nightly_pinned% *}" != "${pinned% *}" ] || { echo "FAIL: the nightly key is the release key"; exit 1; }
+fi
 ssh-keygen -q -t ed25519 -N '' -C tiles-release -f "$work/key" < /dev/null
 ssh-keygen -q -t ed25519 -N '' -C other -f "$work/other" < /dev/null
+ssh-keygen -q -t ed25519 -N '' -C tiles-nightly -f "$work/nkey" < /dev/null
 installer="$work/install.sh"
-sed "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" "$here/install.sh" > "$installer"
+sed -e "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" -e "s|^nightly_signing_key=.*|nightly_signing_key='$(cat "$work/nkey.pub")'|" "$here/install.sh" > "$installer"
 ! cmp -s "$here/install.sh" "$installer" || { echo "FAIL: the test key was not put in the copy"; exit 1; }
+grep -qx "nightly_signing_key='$(cat "$work/nkey.pub")'" "$installer" || { echo "FAIL: the nightly test key was not put in the copy"; exit 1; }
+# The same with no nightly key pinned, as before the key is made.
+sed -e "s|^signing_key=.*|signing_key='$(cat "$work/key.pub")'|" -e "s|^nightly_signing_key=.*|nightly_signing_key=''|" "$here/install.sh" > "$work/install-nokey.sh"
 sign() { # <SHA256SUMS> [key] [namespace]: writes <SHA256SUMS>.sig
   rm -f "$1.sig"
   ssh-keygen -q -Y sign -f "${2:-$work/key}" -n "${3:-tiles-release}" "$1" < /dev/null
@@ -310,6 +330,182 @@ PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/binnew" env -u TILES_RELEASES_RE
 grep -qF "  Tiles      (downgraded $work/binnew/tiles from 10.0.0 to 5.0.0, the older release you named)" "$work/down.txt" || { cat "$work/down.txt"; echo "FAIL: an older release named is not said to be a downgrade"; exit 1; }
 "$work/binnew/tiles" --version | grep -qx "tiles 5.0.0" || { echo "FAIL: the older release named was not installed"; exit 1; }
 ! grep -q "(updated " "$work/down.txt" || { cat "$work/down.txt"; echo "FAIL: a downgrade said updated"; exit 1; }
+
+# A nightly build, tagged vX.Y.Z-nightly.YYYYMMDD.N, counts only with the
+# nightly key's signature under the namespace tiles-nightly, and a release
+# only with the release key's under tiles-release, so neither key stands in
+# for the other. Once a nightly build is in place, the word nightly goes to
+# update-track in the folder of tiles update's state, mode 0600.
+ntag=v5.0.1-nightly.20260102.7
+nver="${ntag#v}"
+nr="$work/nightly"
+pack() { # <folder> <tag>: a tiles printing <tag>'s version, as tiles-<tag>-<target>.tar.gz, and its SHA256SUMS
+  mkdir -p "$1/tiles-$2-$target"
+  sed "s/^echo \"tiles 5.0.0\"\$/echo \"tiles ${2#v}\"/" "$work/$name/tiles" > "$1/tiles-$2-$target/tiles"
+  chmod +x "$1/tiles-$2-$target/tiles"
+  tar -czf "$1/tiles-$2-$target.tar.gz" -C "$1" "tiles-$2-$target"
+  ( cd "$1" && shasum -a 256 "tiles-$2-$target.tar.gz" > SHA256SUMS )
+}
+pack "$nr" "$ntag"
+sign "$nr/SHA256SUMS" "$work/nkey" tiles-nightly
+TILES_ARCHIVE="$nr/tiles-$ntag-$target.tar.gz" TILES_SUMS="$nr/SHA256SUMS" TILES_BIN_DIR="$nr/bin" TILES_STATE_DIR="$nr/state" sh "$installer" > "$nr/out.txt" < /dev/null || { cat "$nr/out.txt"; echo "FAIL: a nightly build signed with the nightly key was refused"; exit 1; }
+for row in \
+  "  Signature  (matches the nightly key)" \
+  "  Tiles      (installed $nr/bin/tiles, tiles $nver)" \
+  "  Track      (nightly builds, in $nr/state/update-track)"; do
+  grep -qF "$row" "$nr/out.txt" || { cat "$nr/out.txt"; echo "FAIL: no step line: $row"; exit 1; }
+done
+[ "$(cat "$nr/state/update-track")" = nightly ] || { cat "$nr/state/update-track"; echo "FAIL: the nightly track was not written"; exit 1; }
+case "$(ls -l "$nr/state/update-track")" in -rw-------*) ;; *) ls -l "$nr/state/update-track"; echo "FAIL: the track file is not mode 0600"; exit 1 ;; esac
+[ "$(ls -A "$nr/state")" = update-track ] || { ls -la "$nr/state"; echo "FAIL: a file was left beside the track file"; exit 1; }
+[ "$(tail -n 1 "$nr/out.txt")" = "Next time: tiles update" ] || { cat "$nr/out.txt"; echo "FAIL: a nightly install does not end with the command for next time"; exit 1; }
+# With TILES_STATE_DIR unset, the track goes where tiles update keeps its
+# state: $XDG_STATE_HOME/tiles, else ~/.local/state/tiles.
+TILES_ARCHIVE="$nr/tiles-$ntag-$target.tar.gz" TILES_SUMS="$nr/SHA256SUMS" TILES_BIN_DIR="$nr/binx" XDG_STATE_HOME="$nr/xdg" env -u TILES_STATE_DIR sh "$installer" > /dev/null < /dev/null
+[ "$(cat "$nr/xdg/tiles/update-track")" = nightly ] || { echo "FAIL: the track did not go to XDG_STATE_HOME"; exit 1; }
+TILES_ARCHIVE="$nr/tiles-$ntag-$target.tar.gz" TILES_SUMS="$nr/SHA256SUMS" TILES_BIN_DIR="$nr/binh" HOME="$nr/home" env -u TILES_STATE_DIR -u XDG_STATE_HOME sh "$installer" > /dev/null < /dev/null
+[ "$(cat "$nr/home/.local/state/tiles/update-track")" = nightly ] || { echo "FAIL: the track did not go to ~/.local/state/tiles"; exit 1; }
+# A track folder that cannot be written costs the track line, not the
+# install.
+: > "$nr/notafolder"
+TILES_ARCHIVE="$nr/tiles-$ntag-$target.tar.gz" TILES_SUMS="$nr/SHA256SUMS" TILES_BIN_DIR="$nr/binw" TILES_STATE_DIR="$nr/notafolder/state" sh "$installer" > "$nr/outw.txt" 2>/dev/null < /dev/null || { cat "$nr/outw.txt"; echo "FAIL: an unwritable track folder failed the install"; exit 1; }
+grep -qF "  Track      (cannot write $nr/notafolder/state/update-track, so tiles update may not keep to nightly builds)" "$nr/outw.txt" || { cat "$nr/outw.txt"; echo "FAIL: an unwritable track folder not named"; exit 1; }
+"$nr/binw/tiles" --version | grep -qx "tiles $nver" || { echo "FAIL: the nightly build was not installed beside an unwritable track folder"; exit 1; }
+# Refused in one line, nothing written and no track: a nightly build's sums
+# signed with the release key, or with the nightly key for the release
+# namespace, or with the release key for the nightly namespace; a release's
+# sums signed with the nightly key; and a nightly build while install.sh
+# pins no nightly key.
+crossed() { # <label> <archive> <sums> <expected message> [installer]
+  if TILES_ARCHIVE="$2" TILES_SUMS="$3" TILES_BIN_DIR="$nr/bin-$1" TILES_STATE_DIR="$nr/state-$1" sh "${5:-$installer}" > "$nr/out-$1.txt" 2>&1 < /dev/null; then
+    cat "$nr/out-$1.txt"; echo "FAIL: $1: installed"; exit 1
+  fi
+  [ ! -e "$nr/bin-$1/tiles" ] || { echo "FAIL: $1: a binary was written"; exit 1; }
+  [ ! -e "$nr/state-$1" ] || { echo "FAIL: $1: a track was written"; exit 1; }
+  [ "$(wc -l < "$nr/out-$1.txt")" -eq 1 ] || { cat "$nr/out-$1.txt"; echo "FAIL: $1: not one line"; exit 1; }
+  grep -qxF "$4" "$nr/out-$1.txt" || { cat "$nr/out-$1.txt"; echo "FAIL: $1: no \"$4\""; exit 1; }
+}
+sign "$nr/SHA256SUMS" "$work/key" tiles-release
+crossed release-key "$nr/tiles-$ntag-$target.tar.gz" "$nr/SHA256SUMS" "tiles: SHA256SUMS is not signed by the Tiles nightly key; not installed"
+sign "$nr/SHA256SUMS" "$work/nkey" tiles-release
+crossed release-namespace "$nr/tiles-$ntag-$target.tar.gz" "$nr/SHA256SUMS" "tiles: SHA256SUMS is not signed by the Tiles nightly key; not installed"
+sign "$nr/SHA256SUMS" "$work/key" tiles-nightly
+crossed release-key-nightly-namespace "$nr/tiles-$ntag-$target.tar.gz" "$nr/SHA256SUMS" "tiles: SHA256SUMS is not signed by the Tiles nightly key; not installed"
+sign "$nr/SHA256SUMS" "$work/nkey" tiles-nightly
+crossed no-nightly-key "$nr/tiles-$ntag-$target.tar.gz" "$nr/SHA256SUMS" "tiles: $ntag is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed" "$work/install-nokey.sh"
+mkdir -p "$nr/rel"
+cp "$work/release/$name.tar.gz" "$work/release/SHA256SUMS" "$nr/rel/"
+sign "$nr/rel/SHA256SUMS" "$work/nkey" tiles-nightly
+crossed nightly-key-for-release "$nr/rel/$name.tar.gz" "$nr/rel/SHA256SUMS" "tiles: SHA256SUMS is not signed by the Tiles release key; not installed"
+# A release installs as before with or without a nightly key pinned, and
+# writes no track, nor changes one there.
+TILES_ARCHIVE="$work/release/$name.tar.gz" TILES_SUMS="$work/release/SHA256SUMS" TILES_BIN_DIR="$nr/binr" TILES_STATE_DIR="$nr/state-r" sh "$work/install-nokey.sh" > "$nr/outr.txt" < /dev/null || { cat "$nr/outr.txt"; echo "FAIL: a release was refused with no nightly key pinned"; exit 1; }
+grep -qF "  Signature  (matches the release key)" "$nr/outr.txt" || { cat "$nr/outr.txt"; echo "FAIL: a release did not match the release key"; exit 1; }
+[ ! -e "$nr/state-r" ] && ! grep -q "Track" "$nr/outr.txt" || { cat "$nr/outr.txt"; echo "FAIL: a release wrote a track"; exit 1; }
+TILES_ARCHIVE="$work/release/$name.tar.gz" TILES_SUMS="$work/release/SHA256SUMS" TILES_BIN_DIR="$nr/bin" TILES_STATE_DIR="$nr/state" sh "$installer" > "$nr/outr2.txt" < /dev/null || { cat "$nr/outr2.txt"; echo "FAIL: a release over a nightly build failed"; exit 1; }
+[ "$(cat "$nr/state/update-track")" = nightly ] || { echo "FAIL: a release changed the nightly track"; exit 1; }
+grep -qF "  Tiles      (downgraded $nr/bin/tiles from $nver to 5.0.0, the older release you named)" "$nr/outr2.txt" || { cat "$nr/outr2.txt"; echo "FAIL: release 5.0.0 over nightly $nver not said to go back"; exit 1; }
+
+# Versions in order: a nightly build comes after its core's earlier
+# releases and before its own release, nightly builds by date, then by run.
+eval "$(sed -n '/^newer() {/,/^}/p' "$here/install.sh")"
+for pair in \
+  "0.4.1-nightly.20260102.1234 0.4.0" \
+  "0.4.1 0.4.1-nightly.20260102.1234" \
+  "0.4.1-nightly.20260103.1 0.4.1-nightly.20260102.1234" \
+  "0.4.1-nightly.20260102.12 0.4.1-nightly.20260102.9" \
+  "0.4.2-nightly.20260101.1 0.4.1" \
+  "0.10.0 0.9.9" \
+  "5.0.0 0.3.1"; do
+  newer $pair || { echo "FAIL: ${pair% *} is not newer than ${pair#* }"; exit 1; }
+  ! newer ${pair#* } ${pair% *} || { echo "FAIL: ${pair#* } is newer than ${pair% *}"; exit 1; }
+done
+for v in 0.4.1 0.4.1-nightly.20260102.1234; do
+  ! newer "$v" "$v" || { echo "FAIL: $v is newer than itself"; exit 1; }
+done
+
+# sh -s nightly reads the repository's newest releases once from the GitHub
+# API over HTTPS, never the latest release's redirect or gh, and installs
+# the newest build they name: a nightly build, or a release newer than every
+# nightly build. Only a release's tag and a nightly build's count: an rc, a
+# date of the wrong length, a tag with a slash and a tag_name inside a
+# release's notes are passed over. The list may come on one line or
+# indented.
+mkdir -p "$work/nfakebin" "$work/nrel/$ntag" "$work/nrel/v5.0.0"
+cp "$nr/tiles-$ntag-$target.tar.gz" "$nr/SHA256SUMS" "$nr/SHA256SUMS.sig" "$work/nrel/$ntag/"
+cp "$work/release/$name.tar.gz" "$work/release/SHA256SUMS" "$work/release/SHA256SUMS.sig" "$work/nrel/v5.0.0/"
+cat > "$work/nfakebin/curl" <<EOF
+#!/bin/sh
+echo "\$*" >> "$work/ncurl.log"
+out= url=
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    -o) out="\$2"; shift ;;
+    -w|-H|--proto|--proto-redir) shift ;;
+    -*) ;;
+    *) url="\$1" ;;
+  esac
+  shift
+done
+case "\$url" in
+  "https://api.github.com/repos/tileshq/tiles/releases?per_page=30") [ -f "$work/list.json" ] || exit 22; cat "$work/list.json"; exit 0 ;;
+  */latest) exit 22 ;;
+esac
+at="\${url%/*}"
+[ -f "$work/nrel/\${at##*/}/\${url##*/}" ] || exit 22
+cp "$work/nrel/\${at##*/}/\${url##*/}" "\$out"
+EOF
+chmod +x "$work/nfakebin/curl"
+cp "$work/fakebin/gh" "$work/nfakebin/gh"
+nightly_run() { # <label> [args...]: sh -s with args, from the release list in list.json
+  label="$1"
+  shift
+  : > "$work/ncurl.log"
+  cat "$installer" | PATH="$work/nfakebin:$PATH" TILES_BIN_DIR="$nr/bin-$label" TILES_STATE_DIR="$nr/state-$label" env -u TILES_RELEASES_REPO -u TILES_REPO -u TILES_ARCHIVE -u TILES_SUMS sh -s "$@" > "$nr/out-$label.txt" 2>&1
+}
+printf '%s' '[{"url":"https://api.github.com/repos/tileshq/tiles/releases/1","tag_name":"v5.0.0","draft":false,"prerelease":false,"body":"Fixes, \"tag_name\":\"v99.0.0\" and more"},{"tag_name":"v5.0.1-nightly.20260101.9","prerelease":true},{"tag_name":"'"$ntag"'","prerelease":true},{"tag_name":"v6.0.0-rc.1","prerelease":true},{"tag_name":"v7.0.0-nightly.2026010.1"},{"tag_name":"v8.0.0/../x"}]' > "$work/list.json"
+nightly_run list nightly || { cat "$nr/out-list.txt"; echo "FAIL: sh -s nightly failed"; exit 1; }
+for row in \
+  "  Download   ($ntag, the newest nightly build)" \
+  "  Signature  (matches the nightly key)" \
+  "  Tiles      (installed $nr/bin-list/tiles, tiles $nver)" \
+  "  Track      (nightly builds, in $nr/state-list/update-track)"; do
+  grep -qF "$row" "$nr/out-list.txt" || { cat "$nr/out-list.txt"; echo "FAIL: sh -s nightly: no step line: $row"; exit 1; }
+done
+[ "$(cat "$nr/state-list/update-track")" = nightly ] || { echo "FAIL: sh -s nightly wrote no track"; exit 1; }
+[ "$(grep -c "releases?per_page=30" "$work/ncurl.log")" = 1 ] && grep -q -- "--proto =https --proto-redir =https .* https://api.github.com/repos/tileshq/tiles/releases?per_page=30\$" "$work/ncurl.log" || { cat "$work/ncurl.log"; echo "FAIL: the release list was not read once over HTTPS"; exit 1; }
+grep -q "https://github.com/tileshq/tiles/releases/download/$ntag/tiles-$ntag-$target.tar.gz\$" "$work/ncurl.log" && grep -q "/download/$ntag/SHA256SUMS.sig\$" "$work/ncurl.log" || { cat "$work/ncurl.log"; echo "FAIL: sh -s nightly did not download the newest nightly build"; exit 1; }
+! grep -q "/latest\$" "$work/ncurl.log" && [ ! -e "$work/gh.log" ] || { cat "$work/ncurl.log"; echo "FAIL: sh -s nightly read the latest release or called gh"; exit 1; }
+printf '[\n  {\n    "tag_name": "v4.9.9-nightly.20260102.1",\n    "prerelease": true\n  },\n  {\n    "tag_name": "v5.0.0",\n    "prerelease": false\n  }\n]\n' > "$work/list.json"
+nightly_run stable nightly || { cat "$nr/out-stable.txt"; echo "FAIL: sh -s nightly with a newer release failed"; exit 1; }
+for row in \
+  "  Download   (v5.0.0, a release newer than every nightly build)" \
+  "  Signature  (matches the release key)" \
+  "  Tiles      (installed $nr/bin-stable/tiles, tiles 5.0.0)" \
+  "  Track      (nightly builds, in $nr/state-stable/update-track)"; do
+  grep -qF "$row" "$nr/out-stable.txt" || { cat "$nr/out-stable.txt"; echo "FAIL: sh -s nightly with a newer release: no step line: $row"; exit 1; }
+done
+# A nightly build's tag named installs it with the nightly key, records the
+# track and reads no list.
+nightly_run tag "$ntag" || { cat "$nr/out-tag.txt"; echo "FAIL: a nightly tag named failed"; exit 1; }
+grep -qF "  Download   ($ntag)" "$nr/out-tag.txt" && grep -qF "  Signature  (matches the nightly key)" "$nr/out-tag.txt" && [ "$(cat "$nr/state-tag/update-track")" = nightly ] || { cat "$nr/out-tag.txt"; echo "FAIL: a nightly tag named was not installed on the nightly track"; exit 1; }
+! grep -q "per_page" "$work/ncurl.log" || { cat "$work/ncurl.log"; echo "FAIL: the release list was read with a tag named"; exit 1; }
+# Named over a later nightly build, an earlier one is said to go back.
+sed "s/$nver/5.0.1-nightly.20260103.1/" "$nr/bin-tag/tiles" > "$nr/later"
+cat "$nr/later" > "$nr/bin-tag/tiles"
+nightly_run tag "$ntag" || { cat "$nr/out-tag.txt"; echo "FAIL: an earlier nightly named over a later one failed"; exit 1; }
+grep -qF "  Tiles      (downgraded $nr/bin-tag/tiles from 5.0.1-nightly.20260103.1 to $nver, the older release you named)" "$nr/out-tag.txt" || { cat "$nr/out-tag.txt"; echo "FAIL: an earlier nightly named over a later one not said to go back"; exit 1; }
+# A list that cannot be read, or names no build, installs nothing, in one
+# line, and records no track.
+rm "$work/list.json"
+! nightly_run unread nightly || { cat "$nr/out-unread.txt"; echo "FAIL: an unread release list installed"; exit 1; }
+[ "$(cat "$nr/out-unread.txt")" = "tiles: cannot read the releases at https://api.github.com/repos/tileshq/tiles/releases?per_page=30; check the network and run this script again" ] || { cat "$nr/out-unread.txt"; echo "FAIL: an unread release list not named in one line"; exit 1; }
+printf '[{"tag_name":"v6.0.0-rc.1"}]' > "$work/list.json"
+! nightly_run none nightly || { cat "$nr/out-none.txt"; echo "FAIL: a list with no build installed"; exit 1; }
+[ "$(cat "$nr/out-none.txt")" = "tiles: no nightly build or release among the 30 newest releases at https://api.github.com/repos/tileshq/tiles/releases?per_page=30; not installed" ] || { cat "$nr/out-none.txt"; echo "FAIL: a list with no build not named in one line"; exit 1; }
+for l in unread none; do
+  [ ! -e "$nr/bin-$l/tiles" ] && [ ! -e "$nr/state-$l" ] || { echo "FAIL: $l: a binary or a track was written"; exit 1; }
+done
 
 # Homebrew has Tiles (ADR-178): install.sh runs brew upgrade tileshq/tap/tiles
 # with its input away from the piped script, installs nothing beside it,
@@ -601,4 +797,4 @@ else
   echo "skip: no built tiles at $built, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT"
 fi
 
-echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, and every run ends with tiles update for next time$real_said"
+echo "install.sh: good archive installs, a nightly build only with the nightly key and a release only with the release key, each refused in one line otherwise and a nightly build with no nightly key pinned too, sh -s nightly installs the newest nightly build or newer release from one read of the release list and a nightly tag installs that build, each writing the nightly track where tiles update keeps its state, a release leaves the track as it is, versions order a nightly build between its core's releases, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, and every run ends with tiles update for next time$real_said"
