@@ -40,7 +40,7 @@ Quit the harness and run the check again with the same trace:
 TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles check --tag v0.1.1
 ```
 
-Its `trace:` line says whether the composed screen saw every card of that session whole, its block's last row in and its card known, which the trace records as `<id> whole:`; a card it never saw whole is one that stayed blank. A session that made no card but saw others whole was answered by another session's tiles server, and the line names those cards. If a card looks stretched or too tall, the `cell size` line shows both candidates, and `TILES_CELL_PX=16x32 tiles run claude` tries a measured size for one session.
+Its `trace:` line says whether the composed screen saw every card of that session whole, its block's last row in and its card known, which the trace records as `<id> whole:`; a card it never saw whole is one that stayed blank. A session that made no card of its own says `made no card` and names none. A session that gave up says `gave up the invisible screen (<why>), so it showed no card from then on`, and fails the check. If a card looks stretched or too tall, the `cell size` line shows both candidates, and `TILES_CELL_PX=16x32 tiles run claude` tries a measured size for one session.
 
 ## Apple Terminal
 
