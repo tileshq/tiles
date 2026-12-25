@@ -25,8 +25,8 @@ pub fn fixture(name: &str) -> String {
 pub const SETTLED: u8 = u8::MAX;
 
 /// The colour the cards are drawn in at engine frame `frame`: frames 1 to
-/// 35 each a colour of the sixel encoder's cube of their own, red and green
-/// telling the frame, blue none; the settled card one with blue.
+/// 35 each a colour of their own, red and green in fifths telling the frame,
+/// blue none; the settled card one with blue.
 fn colour_of(frame: u8) -> [u8; 4] {
     match frame {
         1..=35 => [51 * (frame / 6), 51 * (frame % 6), 0, 255],
@@ -34,13 +34,15 @@ fn colour_of(frame: u8) -> [u8; 4] {
     }
 }
 
-/// The engine frame a sixel of one colour shows, by its first colour
-/// register: `SETTLED` for the settled card.
+/// The engine frame a sixel of one colour shows, by the colour of its first
+/// register, in percents: `SETTLED` for the settled card.
 fn frame_of_sixel(sixel: &str) -> Option<u8> {
-    let reg: u16 = sixel.split('#').nth(1)?.split(';').next()?.parse().ok()?;
-    match (reg % 6, reg / 6) {
-        // The cube's register: 36 red levels, 6 green, 1 blue.
-        (0, k @ 1..=35) => u8::try_from(k).ok(),
+    let mut pct = sixel.split('#').nth(1)?.split(';').skip(2);
+    let mut next = || pct.next()?.parse::<u16>().ok();
+    let (r, g, b) = (next()?, next()?, next()?);
+    match (b, r % 20, g % 20, r / 20 * 6 + g / 20) {
+        // A fifth is 20 percent: 6 red levels of 6 green, no blue.
+        (0, 0, 0, k @ 1..=35) => u8::try_from(k).ok(),
         _ => Some(SETTLED),
     }
 }

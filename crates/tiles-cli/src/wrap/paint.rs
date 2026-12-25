@@ -756,6 +756,8 @@ pub struct Painter<P: Pictures> {
     pending: Vec<u8>,
     motion: bool,
     default_bg: Option<(u8, u8, u8)>,
+    /// Sixel: no pixel of a picture is left clear ([`Painter::with_sixel_fill`]).
+    sixel_fill: bool,
     now: Duration,
     entrances: HashMap<String, Entrance>,
     early: HashMap<String, Early>,
@@ -1243,6 +1245,7 @@ impl<P: Pictures> Painter<P> {
             pending: Vec::new(),
             motion: false,
             default_bg: None,
+            sixel_fill: false,
             now: Duration::ZERO,
             entrances: HashMap::new(),
             early: HashMap::new(),
@@ -1393,17 +1396,20 @@ impl<P: Pictures> Painter<P> {
         edge.saturating_sub(col)
     }
 
-    /// The SGR that resets attributes and sets the conversation's colour
-    /// around a block on screen row `row` from column `col`, `width`
-    /// columns: the background of the cell just left of it, else just
-    /// right of it, else the conversation's remembered background, else
-    /// the terminal's default.
-    fn surround(&self, row: u16, col: u16, width: usize) -> Vec<u8> {
-        let color = match beside(self.parser.screen(), row, col, width) {
+    /// The conversation's colour around a block on screen row `row` from
+    /// column `col`, `width` columns: the background of the cell just left
+    /// of it, else just right of it, else the conversation's remembered
+    /// background, else the terminal's default.
+    fn around(&self, row: u16, col: u16, width: usize) -> vt100::Color {
+        match beside(self.parser.screen(), row, col, width) {
             vt100::Color::Default => self.conversation.unwrap_or(vt100::Color::Default),
             color => color,
-        };
-        sgr_background(color)
+        }
+    }
+
+    /// The SGR that resets attributes and sets [`Painter::around`].
+    fn surround(&self, row: u16, col: u16, width: usize) -> Vec<u8> {
+        sgr_background(self.around(row, col, width))
     }
 
     /// Keeps a line per card event (sent, placed early, entrance started,
@@ -1434,6 +1440,18 @@ impl<P: Pictures> Painter<P> {
     pub fn with_motion(mut self, default_bg: Option<(u8, u8, u8)>) -> Self {
         self.motion = self.route == Route::KittyPlaceholders;
         self.precut = self.route == Route::KittyPrecut;
+        self.default_bg = default_bg;
+        self
+    }
+
+    /// Sixel, for a terminal that paints the pixels a picture leaves clear
+    /// (iTerm2): every pixel not wholly opaque is laid on the colour its
+    /// cells are blanked on ([`Painter::around`]), the default as the
+    /// terminal reported it, `default_bg`; where that colour is not known
+    /// as RGB, on the card's own ([`sixel::encode_filled`]).
+    #[must_use]
+    pub fn with_sixel_fill(mut self, default_bg: Option<(u8, u8, u8)>) -> Self {
+        self.sixel_fill = true;
         self.default_bg = default_bg;
         self
     }
@@ -4200,10 +4218,22 @@ impl<P: Pictures> Painter<P> {
     ) -> Option<(u32, Vec<u8>)> {
         let count = copy.hi - copy.lo + 1;
         let image = self.take_image_id();
+        let fill = self.sixel_fill;
+        let under = rgb(
+            self.around(copy.y, copy.col, usize::from(card.cols)),
+            self.default_bg,
+        );
         let bytes = self
             .pictures
             .band(id, copy.lo - 1, count)
-            .map(|b| sixel::encode(&left_part(b, width, card.cols)))?;
+            .map(|b| left_part(b, width, card.cols))
+            .map(|b| {
+                if fill {
+                    sixel::encode_filled(&b, under)
+                } else {
+                    sixel::encode(&b)
+                }
+            })?;
         Some((image, bytes))
     }
 
