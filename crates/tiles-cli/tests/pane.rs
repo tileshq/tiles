@@ -1978,11 +1978,13 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
 
 /// What `tiles run` sets for its server, so the card of a chart call is the
 /// session's and has an entrance: what the wrapper sends ahead and draws.
+/// The harness it names makes the chart call's `pane` key the server's.
 #[cfg(debug_assertions)]
-const RUN: [(&str, &str); 3] = [
+const RUN: [(&str, &str); 4] = [
     ("TILES_SESSION", "0000000000000007"),
     ("TILES_FRAMES", "10"),
     ("TILES_DRAW", "block"),
+    ("TILES_HARNESS", "claude"),
 ];
 
 /// The dashboard fixture as a chart call that asks for the pane (ADR-203).

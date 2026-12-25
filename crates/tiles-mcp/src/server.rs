@@ -543,7 +543,8 @@ impl Server<'_> {
         let mut listed = tools(&self.painter.forms(), &self.reach());
         #[cfg(debug_assertions)]
         if self.panes.is_some() {
-            crate::pane::list(&mut listed, self.reach().fetches());
+            let key = self.chart_pane().is_some();
+            crate::pane::list(&mut listed, self.reach().fetches(), key);
         }
         listed
     }
@@ -560,9 +561,20 @@ impl Server<'_> {
         }
         #[cfg(debug_assertions)]
         if self.panes.is_some() {
-            crate::pane::list(&mut tools, self.reach().fetches());
+            let key = self.chart_pane().is_some();
+            crate::pane::list(&mut tools, self.reach().fetches(), key);
         }
         tools
+    }
+
+    /// The pane a chart call's `pane` key opens: only in a session `tiles
+    /// run` started, which names its harness ([`crate::HARNESS_ENV`]) and
+    /// pre-approves opening the pane. Elsewhere opening it asks, through
+    /// `pane_open`, so the key is neither listed nor honoured (ADR-203).
+    #[cfg(debug_assertions)]
+    fn chart_pane(&self) -> Option<&dyn Panes> {
+        self.panes
+            .filter(|_| (self.env)(crate::HARNESS_ENV).is_some())
     }
 
     fn initialize(&self, params: &Value) -> Value {
@@ -602,7 +614,7 @@ impl Server<'_> {
             Err(e) => return refused(&Refusal::Intent(e), log),
         };
         #[cfg(debug_assertions)]
-        if let (true, Some(panes)) = (for_pane, self.panes) {
+        if let (true, Some(panes)) = (for_pane, self.chart_pane()) {
             return crate::pane::chart(&call, panes, self, cache, log);
         }
         let json = call.to_string();

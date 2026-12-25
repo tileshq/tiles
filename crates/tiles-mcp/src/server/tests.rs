@@ -2468,11 +2468,32 @@ fn run_look() -> Look {
     }
 }
 
-/// [`with_panes`]'s server inside a `tiles run` session ([`run_look`]),
-/// its cards reaching the user as `draw` says.
+/// What `tiles run` sets in its server's environment: the harness the
+/// server works for, here Claude Code, which reads results as a server
+/// with none does.
+#[cfg(debug_assertions)]
+fn run_env(key: &str) -> Option<String> {
+    (key == crate::HARNESS_ENV).then(|| "claude".to_string())
+}
+
+/// [`with_panes`]'s server inside a `tiles run` session ([`run_look`],
+/// [`run_env`]), its cards reaching the user as `draw` says.
 #[cfg(debug_assertions)]
 fn with_run_panes<T>(
     name: &str,
+    draw: Draw,
+    panes: Option<&FakePanes>,
+    f: impl FnOnce(&Server<'_>, &Cache) -> T,
+) -> T {
+    with_session_panes(name, (&run_look, &run_env), draw, panes, f)
+}
+
+/// [`with_panes`]'s server in a session whose geometry and environment
+/// `session` gives, its cards reaching the user as `draw` says.
+#[cfg(debug_assertions)]
+fn with_session_panes<T>(
+    name: &str,
+    session: (&dyn Fn() -> Look, &dyn Fn(&str) -> Option<String>),
     draw: Draw,
     panes: Option<&FakePanes>,
     f: impl FnOnce(&Server<'_>, &Cache) -> T,
@@ -2488,11 +2509,11 @@ fn with_run_panes<T>(
         panes: panes.map(|p| p as &dyn super::Panes),
         cache: Ok(cache.clone()),
         drawn: std::cell::RefCell::default(),
-        look: &run_look,
+        look: session.0,
         draw,
         companion: false,
         shared: Vec::new(),
-        env: &no_env,
+        env: session.1,
     };
     let out = f(&server, &cache);
     let _ = std::fs::remove_dir_all(&dir);
@@ -2782,6 +2803,74 @@ fn a_server_without_a_pane_draws_a_pane_call_inline_and_says_so() {
         // Left out, false and null are the same call.
         assert_eq!(said(json!(false)), inline);
         assert_eq!(said(Value::Null), inline);
+    });
+}
+
+// ADR-203: opening the pane is pre-approved only in a session `tiles run`
+// started; an installed server's `pane_open` still asks. So there the chart
+// call's key is neither listed nor honoured: a call that sends it opens no
+// pane and is drawn inline with the note, as where there is no pane at all.
+// Under `tiles run` the key is listed and the call opens the pane.
+#[cfg(debug_assertions)]
+#[test]
+fn only_a_session_tiles_run_started_lists_and_honours_the_pane_key() {
+    const NOTE: &str = "Tiles has no pane to open here, so the chart is drawn here. ";
+    let key = |s: &Server<'_>| s.tools()["tools"][0]["inputSchema"]["properties"]["pane"].clone();
+    let names = |s: &Server<'_>| -> Vec<String> {
+        s.tools()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let plain: Value = serde_json::from_str(INTENT).unwrap();
+    let mut for_pane = plain.clone();
+    for_pane["pane"] = json!(true);
+    let installed = FakePanes {
+        said: "The pane is open.".into(),
+        ..FakePanes::default()
+    };
+    with_session_panes(
+        "installed",
+        (&look, &no_env),
+        Draw::Block,
+        Some(&installed),
+        |s, cache| {
+            assert_eq!(key(s), Value::Null);
+            assert_eq!(names(s), ["chart", "theme", "pane_open", "pane_state"]);
+            let inline = with_id(&text_of(&call(s, plain.clone())), "000000");
+            let r = call(s, for_pane.clone());
+            let text = text_of(&r);
+            assert_eq!(r["result"]["isError"], false, "{text}");
+            let fell_back = with_id(&text, "000000");
+            assert_eq!(fell_back.matches(NOTE).count(), 1, "{fell_back}");
+            assert_eq!(fell_back.replace(NOTE, ""), inline);
+            assert!(installed.asked.borrow().is_empty());
+            let saved = card::saved_call(cache, &id_of(&text)).unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&saved).unwrap(), plain);
+        },
+    );
+    let run = FakePanes {
+        said: "The pane is open.".into(),
+        ..FakePanes::default()
+    };
+    with_run_panes("run-key", Draw::Block, Some(&run), |s, cache| {
+        assert_eq!(key(s)["type"], "boolean");
+        assert_eq!(names(s), ["chart", "theme", "pane_open", "pane_state"]);
+        let text = text_of(&call(s, for_pane.clone()));
+        let [id] = &cards_in(cache)[..] else {
+            panic!("one card is saved: {:?}", cards_in(cache));
+        };
+        assert!(
+            text.starts_with(&format!(
+                "Tiles opened \"Signups dipped in W3\" as a column card in the pane beside \
+                 this terminal (card {id}).\n"
+            )),
+            "{text}"
+        );
+        assert!(!text.contains(NOTE), "{text}");
+        assert_eq!(*run.asked.borrow(), [format!("open {id}")]);
     });
 }
 

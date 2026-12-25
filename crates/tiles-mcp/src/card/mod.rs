@@ -732,8 +732,9 @@ pub fn pane_key(args: &mut serde_json::Value) -> Result<bool, IntentError> {
 pub const PANE_KEY: &str = "pane";
 
 /// The note of a card whose call asked for the pane ([`pane_key`]) where
-/// there is none to open, a build without the pane or `tiles card`: it was
-/// drawn inline as if the key had not been sent (ADR-203).
+/// there is none to open, a build without the pane, a session `tiles run`
+/// did not start or `tiles card`: it was drawn inline as if the key had not
+/// been sent (ADR-203).
 #[must_use]
 pub fn no_pane_note(card: &Card) -> String {
     format!(

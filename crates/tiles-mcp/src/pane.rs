@@ -91,13 +91,15 @@ pub fn tools(fetches: bool) -> Vec<Value> {
 }
 
 /// Adds what a server with a pane lists to `listed`, a `tools/list` result
-/// whose first tool is the chart tool: the chart call's `pane` key
-/// (ADR-203) and both pane tools. A server without a pane lists none of it,
-/// and neither does the schema Pi checks its calls against.
-pub(crate) fn list(listed: &mut Value, fetches: bool) {
-    if let Some(keys) = listed
-        .pointer_mut("/tools/0/inputSchema/properties")
-        .and_then(Value::as_object_mut)
+/// whose first tool is the chart tool: both pane tools and, with `key`, in
+/// a session `tiles run` started, the chart call's `pane` key (ADR-203). A
+/// server without a pane lists none of it, and neither does the schema Pi
+/// checks its calls against.
+pub(crate) fn list(listed: &mut Value, fetches: bool, key: bool) {
+    if key
+        && let Some(keys) = listed
+            .pointer_mut("/tools/0/inputSchema/properties")
+            .and_then(Value::as_object_mut)
     {
         keys.insert(
             card::PANE_KEY.into(),
