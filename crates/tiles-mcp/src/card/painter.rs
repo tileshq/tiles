@@ -38,6 +38,7 @@ impl EnginePainter {
         tile: &Tile<'_>,
         look: &Look,
         align: tiles_engine::Align,
+        all: Option<&Intent>,
     ) -> Result<(tiles_engine::Scene, Face), Refusal> {
         let opts = tiles_engine::Options {
             width: look
@@ -53,7 +54,11 @@ impl EnginePainter {
             tiles_engine::RenderError::Engine(e) => Refusal::Internal(e),
         };
         let mut notes = notes;
-        let scene = match self.engine.scene_aligned(intent, &opts, align) {
+        let lay = |intent: &Intent| match all {
+            Some(all) => self.engine.scene_keeping(intent, all, &opts, align),
+            None => self.engine.scene_aligned(intent, &opts, align),
+        };
+        let scene = match lay(intent) {
             // A note with no room beside its mark is left out, not refused.
             Err(tiles_engine::RenderError::Intent(e)) if e.key == "note" => {
                 notes.push("The note found no room beside its mark, so Tiles left it out.".into());
@@ -61,9 +66,7 @@ impl EnginePainter {
                     note: None,
                     ..intent.clone()
                 };
-                self.engine
-                    .scene_aligned(&bare, &opts, align)
-                    .map_err(refusal)?
+                lay(&bare).map_err(refusal)?
             }
             other => other.map_err(refusal)?,
         };
@@ -152,7 +155,7 @@ impl EnginePainter {
         let lay = |align: &[tiles_engine::Align]| {
             row.iter()
                 .zip(align)
-                .map(|(t, a)| self.face(t, look, *a).map(|(s, f)| (s, f, *a)))
+                .map(|(t, a)| self.face(t, look, *a, None).map(|(s, f)| (s, f, *a)))
                 .collect::<Result<Vec<_>, Refusal>>()
         };
         let faces = lay(&align)?;
@@ -241,7 +244,25 @@ impl EnginePainter {
         look: &Look,
         align: tiles_engine::Align,
     ) -> Result<tiles_engine::Scene, Refusal> {
-        self.face(tile, look, align).map(|(scene, _)| scene)
+        self.face(tile, look, align, None).map(|(scene, _)| scene)
+    }
+
+    /// [`EnginePainter::lay_card`] for a card that hides some of the
+    /// series of `all`, the intent it was drawn from, through its legend:
+    /// each series left keeps the colour it has on `all` (ADR-173).
+    ///
+    /// # Errors
+    ///
+    /// The intent breaks a form rule.
+    pub fn lay_card_keeping(
+        &self,
+        tile: &Tile<'_>,
+        all: &Intent,
+        look: &Look,
+        align: tiles_engine::Align,
+    ) -> Result<tiles_engine::Scene, Refusal> {
+        self.face(tile, look, align, Some(all))
+            .map(|(scene, _)| scene)
     }
 
     /// Lays out and places a call's cards as [`Painter::paint`] does, without

@@ -93,6 +93,17 @@ fn held(rest: &[u8], full: bool) -> bool {
 /// Writes `typed`, then every read on `keys`, to the harness through `to`,
 /// the graphics answers taken out, until `keys` ends or a write fails.
 pub fn pass_keys(typed: &[u8], keys: &mpsc::Receiver<Vec<u8>>, to: &mut impl Write) {
+    pass_keys_by(typed, keys, to, |keys| keys);
+}
+
+/// [`pass_keys`], each read's keys, the graphics answers taken out, going
+/// through `each` on their way to the harness.
+pub fn pass_keys_by(
+    typed: &[u8],
+    keys: &mpsc::Receiver<Vec<u8>>,
+    to: &mut impl Write,
+    mut each: impl FnMut(Vec<u8>) -> Vec<u8>,
+) {
     if !typed.is_empty() && to.write_all(typed).is_err() {
         return;
     }
@@ -107,10 +118,11 @@ pub fn pass_keys(typed: &[u8], keys: &mpsc::Receiver<Vec<u8>>, to: &mut impl Wri
             Ok(bytes) => answers.take(&bytes),
             Err(RecvTimeoutError::Timeout) => answers.flush(),
             Err(RecvTimeoutError::Disconnected) => {
-                let _ = to.write_all(&answers.flush());
+                let _ = to.write_all(&each(answers.flush()));
                 return;
             }
         };
+        let out = if out.is_empty() { out } else { each(out) };
         if !out.is_empty() && to.write_all(&out).is_err() {
             return;
         }

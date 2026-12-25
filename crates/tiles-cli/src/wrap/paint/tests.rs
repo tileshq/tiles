@@ -16,6 +16,7 @@ use super::{
 };
 use crate::wrap::cutter::Cutter;
 
+mod over;
 mod properties;
 
 /// The image id a painter with no session sends its first card under.

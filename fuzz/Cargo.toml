@@ -3,7 +3,8 @@
 # terminal's replies, chart intents, placeholder blocks on screen,
 # warehouse sources with their dbt model references, the rows of a file
 # source, the rows and names a data source sends back, what the terminal
-# sends `tiles pane` and the wrapper, and what a release says of itself
+# sends `tiles pane` and the wrapper, the mouse reports among the keys
+# `tiles run` passes to a harness, and what a release says of itself
 # before `tiles update` trusts it.
 # CI runs each for 60 s with `cargo +nightly fuzz run <target>`; see
 # fuzz/README.md. Its own workspace, so the main build never compiles it.
@@ -78,6 +79,13 @@ bench = false
 [[bin]]
 name = "pane_input"
 path = "fuzz_targets/pane_input.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pointer_watch"
+path = "fuzz_targets/pointer_watch.rs"
 test = false
 doc = false
 bench = false

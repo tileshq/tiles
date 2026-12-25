@@ -197,8 +197,9 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     order.sort_by_key(|&i| scol.is_some() && c.leads(&series[i]));
     let many = xs.len() > 40;
     // A spotlight on one of several lines draws it firm and the rest thin,
-    // pointless, as the gallery's highlighted line does.
-    let spotlight = scol.is_some() && series_hl.iter().any(|h| *h);
+    // pointless, as the gallery's highlighted line does; with the named line
+    // hidden through the legend, the rest stay as they were beside it.
+    let spotlight = scol.is_some() && (series_hl.iter().any(|h| *h) || c.named_hidden());
     let held = |kept: &[usize]| {
         kept.last()
             .is_some_and(|&xi| xi + 1 == xs.len())
@@ -340,7 +341,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             }
         }
     }
-    let spotlight_any = series_hl.iter().any(|h| *h);
+    let spotlight_any = series_hl.iter().any(|h| *h) || c.named_hidden();
     let mut ends: Vec<(usize, f32)> = Vec::new();
     for (si, row) in grid.iter().enumerate() {
         if let Some((v, _)) = row.iter().rev().find_map(Option::as_ref) {
