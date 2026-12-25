@@ -20,8 +20,13 @@ pub const SYNC_WAIT: Duration = Duration::from_secs(1);
 /// A frame this long goes in an update of its own, after the pictures
 /// taken away before it.
 const HEAVY: usize = 64 * 1024;
-/// Shortest time between two frames.
+/// Shortest time between two frames that write to the terminal.
 pub const FLOOR: Duration = Duration::from_millis(8);
+/// Shortest time after a frame that wrote nothing: it sent the terminal no
+/// bytes to space out, so the next waits only this long, not [`FLOOR`]. An
+/// agent that answers a key with an update that changes nothing, then one
+/// that types the key, as Codex does 2 ms apart, has the key drawn at once.
+pub const GAP: Duration = Duration::from_millis(2);
 /// How often a card named on screen and not in the cache is looked for, and
 /// how long after a frame a replaced picture is taken away.
 pub const TICK: Duration = Duration::from_millis(50);
@@ -242,6 +247,8 @@ pub struct Pipe {
     sink: Box<dyn BandSink>,
     shown: Option<Frame>,
     last_frame: Option<Duration>,
+    /// When the last frame that wrote to the terminal was made.
+    last_wrote: Option<Duration>,
     changed: Duration,
     missing: bool,
     seen: u32,
@@ -326,6 +333,7 @@ impl Pipe {
             sink,
             shown: None,
             last_frame: None,
+            last_wrote: None,
             changed: Duration::ZERO,
             missing: false,
             seen: 0,
@@ -668,7 +676,8 @@ impl Pipe {
     /// When the next frame may be written; `None` when nothing waits.
     #[must_use]
     pub fn due(&self) -> Option<Duration> {
-        let floor = self.last_frame.map_or(Duration::ZERO, |t| t + FLOOR);
+        let floor = self.last_wrote.map_or(Duration::ZERO, |t| t + FLOOR);
+        let floor = floor.max(self.last_frame.map_or(Duration::ZERO, |t| t + GAP));
         if let Some((_, until, _)) = &self.kept {
             return Some((*until).max(floor));
         }
@@ -720,6 +729,14 @@ impl Pipe {
     /// The bytes that bring the terminal to the screen as it stands at
     /// `now`.
     pub fn frame(&mut self, deck: &mut dyn Deck, now: Duration) -> Vec<u8> {
+        let out = self.make(deck, now);
+        if !out.is_empty() {
+            self.last_wrote = Some(now);
+        }
+        out
+    }
+
+    fn make(&mut self, deck: &mut dyn Deck, now: Duration) -> Vec<u8> {
         if let Some((kept, _, frame)) = self.kept.take() {
             self.body.now = now;
             self.sink.at(now);

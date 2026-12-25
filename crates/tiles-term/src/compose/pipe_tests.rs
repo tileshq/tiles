@@ -51,6 +51,32 @@ fn a_frame_is_due_at_once_then_no_closer_than_the_floor_and_not_when_idle() {
     assert_eq!(p.due(), Some(ms(5) + FLOOR));
 }
 
+/// Codex answers a key with two updates about 2 ms apart: the first only
+/// puts its cursor where it already is, the second types the key. The first
+/// one's frame writes nothing, so it holds the key's frame back by no floor:
+/// the floor spaces what reaches the terminal, and that frame sent nothing.
+#[test]
+fn a_frame_that_writes_nothing_holds_the_next_back_by_no_floor() {
+    let mut p = pipe();
+    p.feed(b"a", ms(0));
+    let wrote = p.frame(&mut None_, ms(0));
+    assert_ne!(wrote.len(), 0, "the frame wrote");
+    p.feed(b"\x1b[?2026h\x1b[1;2H\x1b[?2026l", ms(20));
+    let wrote = p.frame(&mut None_, ms(20));
+    assert!(wrote.is_empty(), "nothing changed");
+    p.feed(b"\x1b[?2026hb\x1b[?2026l", ms(22));
+    let due = p.due().unwrap();
+    assert!(
+        due <= ms(22),
+        "a floor after a frame that wrote nothing: {due:?}"
+    );
+    let wrote = p.frame(&mut None_, ms(22));
+    assert_ne!(wrote.len(), 0, "the frame wrote");
+    // A frame that wrote holds the next back by the floor, as before.
+    p.feed(b"c", ms(23));
+    assert_eq!(p.due(), Some(ms(22) + FLOOR));
+}
+
 #[test]
 fn an_update_left_open_is_composed_after_a_second() {
     let mut p = pipe();

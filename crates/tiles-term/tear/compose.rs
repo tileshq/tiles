@@ -56,7 +56,7 @@ const CARD: u32 = 0x00a1_b2c3;
 const CARD_COLS: u16 = 30;
 /// The engine's frames and their spacing, as the scene's tests have them.
 const ENGINE: (u16, u16) = (10, 50);
-/// Shortest time between two frames, as the pipe's.
+/// Shortest time between two frames, as the pipe's between two that write.
 const FLOOR: Duration = Duration::from_millis(8);
 /// How long after a block is whole in view its card must stand whole: past
 /// the settle, a turn's end and the entrance.
