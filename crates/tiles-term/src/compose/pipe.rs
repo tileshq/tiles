@@ -948,12 +948,22 @@ impl Pipe {
         let done = &self.body.printed;
         let tail = contained(|| {
             let (first, lines) = memory.numbered_tail(size.0);
-            let lines: Vec<Vec<Cell>> = (first..)
+            let mut notice = false;
+            let mut kept: Vec<Vec<Cell>> = (first..)
                 .zip(lines)
-                .filter(|(n, row)| !done.iter().any(|(m, was)| m == n && was == row))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .filter(|(n, row)| {
+                    let stands = done.iter().any(|(m, was)| m == n && was == row);
+                    let text = row.iter().any(|c| !c.text.is_blank());
+                    notice = stands && (text || notice);
+                    !notice
+                })
                 .map(|(_, row)| row)
                 .collect();
-            printed(&lines, size.1)
+            kept.reverse();
+            printed(&kept, size.1)
         });
         out.extend(tail.unwrap_or_default());
         out

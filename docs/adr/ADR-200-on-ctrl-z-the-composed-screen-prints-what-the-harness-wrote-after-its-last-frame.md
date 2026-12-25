@@ -18,7 +18,7 @@ Printing the harness's whole main screen, as at the exit, would show the convers
 
 - **The line under the last frame.** Each time the harness ends a synchronized update, Tiles notes the main-screen line under its lowest row with text, whichever screen the harness drew on. A resize clears the note until the next update.
 - **On Ctrl-Z** Tiles gives the terminal back as before, then prints the main screen's rows from that line down to the harness's cursor, as plain lines with marker text blank, blank rows included as the harness wrote them. For Claude Code these are the blank row and its notice, so the rows above the shell's `[1]+ Stopped` are the older path's. A stop with no text in those rows, or with no update noted, writes the same bytes as before.
-- **Once.** A second stop with no frame between prints only what was written after the first. At the exit, a line a stop printed is left out of the print while it stands as it was printed; a line the harness wrote again since is printed.
+- **Once.** A second stop with no frame between prints only what was written after the first. At the exit, a line a stop printed is left out of the print while it stands as it was printed; a line the harness wrote again since is printed, and a blank line is left out only above a printed line with text that still stands.
 - **Unchanged:** the exit's print ([ADR-100](ADR-100-the-invisible-screen.md)) of a session never stopped, `fg`, and every full-screen harness: OpenCode, Codex and Pi write nothing there, so their stop writes the bytes it wrote before.
 
 ## Consequences

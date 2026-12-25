@@ -544,6 +544,40 @@ fn the_exit_after_a_stop_prints_the_conversation_but_not_the_notice_again() {
     );
 }
 
+#[test]
+fn the_exit_after_a_stop_keeps_a_blank_row_drawn_again_where_the_stop_printed_one() {
+    let mut p = Pipe::new((24, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    p.feed(CLAUDE_FRAME.as_bytes(), ms(0));
+    p.frame(&mut None_, ms(0));
+    p.feed(CLAUDE_STOP.as_bytes(), ms(100));
+    p.frame(&mut None_, ms(150));
+    let _ = p.suspend();
+    let _ = p.resume();
+    // `fg`: the frame drawn again from the top, its blank row under the
+    // status line where the stop printed its own; then `/quit` under it.
+    p.feed(CLAUDE_FRAME.as_bytes(), ms(300));
+    p.frame(&mut None_, ms(300));
+    p.feed(
+        b"\x1b[2D\x1b[3B\x1b[?25h\x1b[?2004l\r\nResume this session with:\r\nclaude --resume 0123\r\n",
+        ms(400),
+    );
+    p.frame(&mut None_, ms(400));
+    assert_eq!(
+        printed_at_stop(&p.leave()),
+        [
+            "\u{25cf} The W3 dip was a one-week blip.",
+            "",
+            "\u{2500}\u{2500}\u{2500}\u{2500}",
+            "\u{276f}\u{a0}",
+            "\u{2500}\u{2500}\u{2500}\u{2500}",
+            "  auto mode on (shift+tab to cycle)",
+            "",
+            "Resume this session with:",
+            "claude --resume 0123",
+        ]
+    );
+}
+
 /// Recorded session `name` under `fixtures/compose/` through a pipe, a frame
 /// drawn whenever one is due, then `stop`.
 fn replayed(name: &str, stop: &str) -> Pipe {
