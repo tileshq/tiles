@@ -4476,9 +4476,18 @@ fn precut_a_card_moved_mid_entrance_keeps_its_frame_and_never_restarts() {
     assert!((1..500).any(again), "{:?}", String::from_utf8_lossy(&paint));
     assert!(!contains(&paint, &kitty::delete(frame_image(3))));
     // The next tick goes on from frame 4, sent ahead and never placed, and
-    // frame 3 goes.
+    // frame 3 goes, its data kept while frame 4 still waits: kitty frees
+    // with any image's data that of every image with no placement.
     let paint = p.tick(Duration::from_millis(200));
     assert!(places(&paint, frame_image(4), 3));
+    assert!(contains(&paint, &kitty::unplace(frame_image(3))));
+    assert!(
+        deleted(&paint).is_empty(),
+        "no data freed while a frame waits"
+    );
+    // Its data goes once the entrance is over and frame 2, skipped and
+    // never placed, is deleted: no frame waits.
+    let paint = p.tick(Duration::from_millis(250));
     assert!(contains(&paint, &kitty::delete(frame_image(3))));
     // Once over, a resize places the crisp card, not the entrance again.
     let _ = p.tick(Duration::from_millis(400));
@@ -4487,6 +4496,146 @@ fn precut_a_card_moved_mid_entrance_keeps_its_frame_and_never_restarts() {
     assert!(contains(&paint, b"a=T"));
     assert!(!contains(&paint, b"a=p,"));
     assert_eq!(p.strips["a1b2c3"][0].frame, None);
+}
+
+/// kitty frees at a delete of any image's data (`d=I`) every image with no
+/// placement: a card's entrance dropped while another card's waits, sent
+/// and not shown yet, goes with its data kept (`d=i`), and its data goes at
+/// the first tick none waits.
+#[test]
+fn an_entrance_dropped_while_another_waits_keeps_its_data_until_none_does() {
+    let mut p = painter(Route::KittyPlaceholders).with_motion(None);
+    let ready = |image| super::Entrance {
+        image,
+        size_px: (40, 30),
+        last: 4,
+        frame_ms: 50,
+        shown: 1,
+        state: super::Play::Ready,
+        queued: Duration::ZERO,
+    };
+    p.entrances.insert("aaaaaa".into(), ready(FIRST_IMAGE));
+    p.entrances.insert("bbbbbb".into(), ready(FIRST_IMAGE + 2));
+    let mut out = Vec::new();
+    p.settle(&mut out, "aaaaaa");
+    assert_eq!(out, kitty::unplace(FIRST_IMAGE), "the other still waits");
+    assert!(!contains(&p.tick(Duration::from_millis(50)), b"d=I"));
+    let mut out = Vec::new();
+    p.settle(&mut out, "bbbbbb");
+    assert_eq!(out, kitty::delete(FIRST_IMAGE + 2), "none waits now");
+    let paint = p.tick(Duration::from_millis(100));
+    assert!(contains(&paint, &kitty::delete(FIRST_IMAGE)), "{paint:?}");
+    assert!(p.tick(Duration::from_millis(150)).is_empty(), "freed once");
+}
+
+/// Placeholders: a narrowing that rewraps a card's copies past the new
+/// width ([`super::Painter::rewrap`]) while another card's entrance is
+/// sent and not shown yet deletes the card's picture with its data kept
+/// (`d=i`), as kitty frees at a `d=I` every image with no placement, the
+/// waiting entrance with them; the data goes at the first tick none waits.
+#[test]
+fn a_rewrap_while_an_entrance_waits_keeps_its_data_until_none_does() {
+    let mut p = painter(Route::KittyPlaceholders).with_motion(None);
+    p.entrances.insert(
+        "bbbbbb".into(),
+        super::Entrance {
+            image: FIRST_IMAGE,
+            size_px: (40, 30),
+            last: 4,
+            frame_ms: 50,
+            shown: 1,
+            state: super::Play::Ready,
+            queued: Duration::ZERO,
+        },
+    );
+    let card = p.cards.id("aaaaaa");
+    p.uploaded.insert("aaaaaa".into());
+    p.wide.insert(card, ("aaaaaa".into(), 41));
+    let out = p.rewrap(30);
+    assert!(contains(&out, &kitty::unplace(card)), "{out:?}");
+    assert!(!contains(&out, b"d=I"), "the entrance waits: {out:?}");
+    let mut out = Vec::new();
+    p.settle(&mut out, "bbbbbb");
+    let paint = p.tick(Duration::from_millis(50));
+    assert!(contains(&paint, &kitty::delete(card)), "{paint:?}");
+    assert!(p.tick(Duration::from_millis(100)).is_empty(), "freed once");
+}
+
+/// A card whose entrance is sent ahead and whose block is not typed:
+/// while its frames wait, a delete keeps the image's data (`d=i`), and
+/// [`super::AHEAD_WAIT`], 10 s, after they were queued at 50 ms the
+/// entrance is dropped, its frames deleted, and the data kept goes.
+#[test]
+fn precut_an_entrance_whose_card_does_not_show_in_10_s_is_dropped() {
+    let mut p = entering(4);
+    assert!(p.reels["a1b2c3"].waits(), "frames 1 and 2 sent ahead");
+    let mut out = Vec::new();
+    p.delete_image(&mut out, 999);
+    assert_eq!(out, kitty::unplace(999), "its frames wait");
+    let paint = p.tick(Duration::from_millis(10_000));
+    assert!(deleted(&paint).is_empty(), "kept within 10 s: {paint:?}");
+    let paint = p.tick(Duration::from_millis(10_050));
+    let mut gone = deleted(&paint);
+    gone.sort_unstable();
+    let mut expected = [frame_rows(1), frame_rows(2), vec![999]].concat();
+    expected.sort_unstable();
+    assert_eq!(gone, expected, "its frames, then the data kept");
+    assert!(p.unfreed.is_empty() && p.reels.is_empty());
+    assert!(
+        p.tick(Duration::from_millis(10_100)).is_empty(),
+        "freed once"
+    );
+}
+
+/// A block typed after its entrance sent ahead was dropped
+/// ([`precut_an_entrance_whose_card_does_not_show_in_10_s_is_dropped`])
+/// shows the crisp card, its rows sent then, and no entrance frame.
+#[test]
+fn precut_a_block_typed_after_its_entrance_was_dropped_shows_the_crisp_card() {
+    let mut p = entering(4);
+    let _ = p.tick(Duration::from_millis(10_050));
+    assert!(p.reels.is_empty());
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    let images = row_images(&p, "a1b2c3");
+    assert_eq!(images.len(), 3, "{:?}", p.strips);
+    assert!(p.strips["a1b2c3"].iter().all(|s| s.frame.is_none()));
+    for (row, image) in images.into_iter().enumerate() {
+        let png = format!("band {row} 1");
+        assert!(
+            (1..500).any(|z| contains(
+                &paint,
+                &kitty::show_png_over(image, png.as_bytes(), 20, 1, None, z)
+            )),
+            "row {row} sent under {image}: {:?}",
+            String::from_utf8_lossy(&paint)
+        );
+    }
+}
+
+/// Placeholders: an entrance sent ahead whose card has not shown in
+/// [`super::AHEAD_WAIT`], 10 s, after it was queued at 50 ms is dropped
+/// with the data kept meanwhile, and a block typed then shows the settled
+/// card through its placeholder cells, no entrance frame cued.
+#[test]
+fn an_entrance_whose_card_does_not_show_in_10_s_is_dropped() {
+    let mut p = sent_ahead(3);
+    let anim = FIRST_IMAGE;
+    let mut out = Vec::new();
+    p.delete_image(&mut out, 999);
+    assert_eq!(out, kitty::unplace(999), "the entrance waits");
+    let paint = p.tick(Duration::from_millis(10_000));
+    assert!(!contains(&paint, b"d=I"), "kept within 10 s: {paint:?}");
+    let paint = p.tick(Duration::from_millis(10_050));
+    assert_eq!(deleted(&paint), vec![anim, 999]);
+    assert!(p.unfreed.is_empty() && p.entrances.is_empty());
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    assert!(
+        !contains(&paint, &kitty::show_frame(anim, 2)),
+        "no entrance"
+    );
+    for row in kitty::placeholder_rows(FIRST_CARD, 20, 3) {
+        assert!(contains(&paint, row.as_bytes()), "{paint:?}");
+    }
 }
 
 /// The entrance frames trace lines say were placed, in order.
