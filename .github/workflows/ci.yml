@@ -1,7 +1,9 @@
 # The merge gates (ADR-007, ADR-064, ADR-101). Every gate must pass before a
 # pull request merges. One check is required, `checks passed`: its job waits for
 # every other job and fails when any of them, or any matrix leg, failed or was
-# cancelled (ADR-180).
+# cancelled (ADR-180). It must pass on the pull request before the pull request
+# can join the merge queue, and again on the queue's group, which runs every job
+# a pull request runs but its title check and bench (ADR-190).
 #
 # The macOS jobs and the daily run wait for the repository variable PUBLIC to be
 # "true" (ADR-101), since a private repository pays for its runner minutes.
@@ -14,11 +16,15 @@ on:
     # again, as a push would: a run that skipped its jobs would publish
     # skipped checks over the ones it replaced and hide a failure.
     types: [opened, synchronize, reopened, labeled]
+  # The merge queue asks for its checks on the group it built: the pull
+  # request on main and on any entries ahead of it (ADR-190).
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
-  # Once a day every job runs on main and saves its cache, the only caches a
-  # pull request can restore; a push to main skips the heavy jobs (ADR-055)
-  # and saves none (ADR-064).
+  # Once a day every job runs on main and saves its cache. A push to main
+  # also saves the caches of the jobs it runs, unless the main gate skips
+  # them on a tree already tested (ADR-055, ADR-064, ADR-190).
   schedule:
     - cron: "37 4 * * *" # skipped until PUBLIC is "true"
   workflow_dispatch:
@@ -27,10 +33,12 @@ permissions:
   contents: read
 
 # A newer push to the same branch or pull request cancels the older run. The
-# event name keeps the daily run on main apart from pushes to main.
+# event name keeps the daily run on main apart from pushes to main. A merge
+# queue run is never cancelled: each queue entry has a ref of its own, and the
+# queue, not a newer run, decides when an entry's run stops (ADR-190).
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -38,10 +46,12 @@ env:
 
 jobs:
   # On a push to main, decides whether the heavy jobs may skip: they do only
-  # when the pushed commit is a pull request's squash merge with the tree that
-  # pull request's CI passed on (ADR-055). Any doubt runs everything, and a
-  # pull request skips this job and runs everything. `policy` runs on main
-  # either way, since new RustSec advisories can fail it on an unchanged tree.
+  # when the pushed tree is one a merge queue run passed on (ADR-190), or the
+  # pushed commit is a pull request's squash merge with the tree that pull
+  # request's CI passed on (ADR-055). Any doubt runs everything, and a pull
+  # request or a queue run skips this job and runs everything. `policy` runs
+  # on main either way, since new RustSec advisories can fail it on an
+  # unchanged tree.
   main-gate:
     name: main gate
     if: github.event_name == 'push'
@@ -74,8 +84,9 @@ jobs:
   # alone skips the build, fuzz, tear, formal and frame-model jobs, a change
   # to docs text and add-ons alone skips fuzz, tear, formal and frame-model,
   # and an outside pull request without the full-ci label runs only policy
-  # and secrets. Only an output of `true` skips a job, so a crash, which
-  # leaves no output, runs everything.
+  # and secrets. A merge queue run is planned as a pull request's, over what
+  # its group adds to its base (ADR-190). Only an output of `true` skips a
+  # job, so a crash, which leaves no output, runs everything.
   plan:
     name: plan
     if: github.event_name != 'schedule' || vars.PUBLIC == 'true'
@@ -87,6 +98,7 @@ jobs:
       skip-deep: ${{ steps.decide.outputs.skip-deep }}
     steps:
       # Two commits: a pull request's merge commit and main, its first parent.
+      # A queue run fetches its group's base by itself.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -102,6 +114,7 @@ jobs:
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           BEFORE: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: python3 scripts/ci-plan.py
 
   # On Linux the rust gate runs as two jobs at once: rustfmt and clippy, and
@@ -258,8 +271,9 @@ jobs:
   # built here and run in turns on this one runner (ADR-181). It fails when a
   # bench is slower than the base's by more than the noise bound measured on
   # repeated runs of one commit against itself, in most rounds. On main there
-  # is no base to compare with, so it runs on pull requests only. It is
-  # advisory: checks-passed does not wait for it yet.
+  # is no base to compare with, so it runs on pull requests only, and not on
+  # the merge queue, which tests the same change again. It is advisory:
+  # checks-passed does not wait for it yet.
   bench:
     name: bench
     needs: [plan]
@@ -295,21 +309,39 @@ jobs:
   # main draws, with this head's harness on both. A pull request that means
   # to draw otherwise is passed by a maintainer's draws-differently label,
   # which keeps the report. TILES_CUT_INLINE has the painter's cutter cut
-  # each part where it is asked, so both sides draw the same every run.
+  # each part where it is asked, so both sides draw the same every run. A
+  # merge queue run compares its group's commit with that commit's first
+  # parent, the queue as it stands before this pull request (one squash commit
+  # an entry), and reads the label from the pull request its ref names
+  # (ADR-190).
   differential:
     name: recorded sessions
     needs: [plan]
-    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' }}
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
     env:
       TILES_CUT_INLINE: "1"
     steps:
-      # Two commits: the pull request's merge commit and main, its first parent.
+      # Two commits: the pull request's merge commit, or the queue group's
+      # commit, and the commit before it, its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
+      # Right after the checkout it reads from, before anything is built, and
+      # the one step with the token.
+      - id: queued
+        name: Whether a maintainer accepted a queued pull request's drawing
+        if: github.event_name == 'merge_group'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          LABEL: draws-differently
+        run: python3 scripts/ci-queue-label.py
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - name: Install Skia's system libraries
@@ -345,7 +377,7 @@ jobs:
       - name: Every frame this head draws against main's
         env:
           MAIN_BUILT: ${{ steps.main.outcome }}
-          ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'draws-differently') }}
+          ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'draws-differently') || steps.queued.outputs.accepted == 'true' }}
         run: |
           set -u
           if [ "$MAIN_BUILT" != success ]; then
@@ -594,7 +626,7 @@ jobs:
           sh crates/tiles-term/tear/replay.sh "$TEAR_HOST"
           sh crates/tiles-term/tear/replay.sh "$TEAR_MCP_HOST" crates/tiles-cli/tear/mcp-replays.txt
       - name: The model tests, the pull request's budget
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
         run: |
           tear test --host "$TEAR_HOST" --runs 300 --seed 1
           tear test --host "$TEAR_MCP_HOST" --runs 300 --seed 1
@@ -714,6 +746,8 @@ jobs:
   # can read (docs/commit-and-title-rules.md). It asks for the pull request as it
   # stands now, so a re-run reads an edit.
   # The private word list is a secret, which a fork's run does not receive.
+  # It runs on pull requests alone: a merge queue's group has no title of its
+  # own, and its pull requests passed this job before they joined (ADR-190).
   pull-request-text:
     name: title and description
     if: github.event_name == 'pull_request'
@@ -785,6 +819,8 @@ jobs:
 
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.
+  # A merge queue run counts as full: only a pull request whose own run of
+  # this check passed can join the queue (ADR-190).
   # It does not wait for bench, which is advisory until its noise on a hosted
   # runner is measured (ADR-181).
   # A skipped job passes, so it reads the pull request itself rather than the

@@ -8,6 +8,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -42,6 +43,7 @@ ci_main_gate = load("ci-main-gate")
 ci_plan = load("ci-plan")
 ci_budget = load("ci-budget")
 ci_checks_passed = load("ci-checks-passed")
+ci_queue_label = load("ci-queue-label")
 no_network = load("no-network")
 pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
@@ -3092,6 +3094,106 @@ class CiMainGate(unittest.TestCase):
         self.assertIn("Running every job: the GitHub API answer could not be read (URLError", result.stdout)
         self.assertEqual(out.read_text(), "skip=false\n")
 
+    QUEUE_RUNS = "/repos/example/tiles/actions/workflows/388022651/runs?event=merge_group&per_page=100"
+    QUEUE_JOBS = "/repos/example/tiles/actions/runs/51449000002/jobs?filter=latest&per_page=100"
+
+    def queued(self, edit=None) -> tuple[bool, str]:
+        """The push of a merge queue's group onto main (ADR-190), edited."""
+        case = self.fixture("queue-skip.json")
+        if edit:
+            edit({"runs": case["responses"][self.QUEUE_RUNS], "jobs": case["responses"][self.QUEUE_JOBS], "case": case})
+        return self.decide(case)
+
+    def test_a_push_from_the_queue_skips_on_the_tree_its_queue_run_passed(self):
+        skip, line = self.queued()
+        self.assertTrue(skip, line)
+        self.assertIn("the same commit", line)
+        self.assertIn("checks passed and all 28 of its other jobs passed or skipped as a queue run does", line)
+
+    def test_finds_the_queue_run_by_its_tree_not_its_commit(self):
+        other = "5d0c4a1e9b7f3c2d8e6a4b1f0c9d7e5a3b2c1d0e"
+
+        def recommit(r):
+            r["runs"]["workflow_runs"][0]["head_sha"] = other
+            r["runs"]["workflow_runs"][0]["head_commit"]["id"] = other
+
+        skip, line = self.queued(recommit)
+        self.assertTrue(skip, line)
+        self.assertIn(f"commit {other}", line)
+
+    def test_runs_everything_when_no_queue_run_ran_on_the_tree(self):
+        skip, line = self.queued(lambda r: r["runs"]["workflow_runs"][0]["head_commit"].update(tree_id="9" * 40))
+        self.assertFalse(skip)
+        self.assertIn("no merge queue run of this workflow among the newest 2 ran on tree aff9745d2141a83920f45ed783ce48565a9ee043", line)
+        # The pull request's own proof is tried too, and says why it fails.
+        self.assertIn("but PR #216's head 44108136cc84a4bd5bc77142a856f3977b47c962 has tree", line)
+
+    def test_runs_everything_when_the_newest_queue_run_on_the_tree_did_not_pass(self):
+        for conclusion in ("failure", "cancelled", None):
+            with self.subTest(conclusion):
+
+                def newer(r):
+                    run = dict(r["runs"]["workflow_runs"][0], id=51449000009, conclusion=conclusion)
+                    run["status"] = "completed" if conclusion else "in_progress"
+                    r["runs"]["workflow_runs"].insert(0, run)
+
+                skip, line = self.queued(newer)
+                self.assertFalse(skip)
+                self.assertIn("https://github.com/example/tiles/actions/runs/51449000002, is", line)
+
+    def test_runs_everything_unless_checks_passed_passed(self):
+        def failed(r):
+            r["jobs"]["jobs"][-2].update(conclusion="failure")
+
+        def missing(r):
+            r["jobs"]["jobs"].pop(-2)
+            r["jobs"]["total_count"] -= 1
+
+        for edit, says in ((failed, "checks passed of https://github.com/example/tiles/actions/runs/51449000002 is completed with conclusion failure"),
+                           (missing, "has 0 jobs named checks passed, not one")):
+            with self.subTest(says):
+                skip, line = self.queued(edit)
+                self.assertFalse(skip)
+                self.assertIn(says, line)
+
+    def test_runs_everything_when_a_job_the_queue_runs_was_skipped_or_cancelled(self):
+        # The macOS job skips while PUBLIC is not true, and the build jobs skip
+        # on a group of docs text alone; neither group tested main's code.
+        for name in ("lint and test (macOS)", "test (Linux)", "fuzz (block)", "recorded sessions"):
+            for conclusion in ("skipped", "cancelled", "failure"):
+                with self.subTest(name=name, conclusion=conclusion):
+
+                    def edit(r):
+                        for job in r["jobs"]["jobs"]:
+                            if job["name"] == name:
+                                job["conclusion"] = conclusion
+
+                    skip, line = self.queued(edit)
+                    self.assertFalse(skip)
+                    self.assertIn(f"job {name} of https://github.com/example/tiles/actions/runs/51449000002 is completed with conclusion {conclusion}", line)
+
+    def test_trusts_only_a_queue_run_into_main_of_this_repository(self):
+        for field, value in (("head_branch", "gh-readonly-queue/release/pr-216-44c54bafdebe419bf7e4bf6ae2d3fa0c29e45d92"),
+                             ("head_branch", "tiles-example"),
+                             ("head_repository", {"full_name": "someone/tiles"})):
+            with self.subTest(value):
+                skip, line = self.queued(lambda r: r["runs"]["workflow_runs"][0].update({field: value}))
+                self.assertFalse(skip)
+                self.assertIn("is not a merge queue run into main of example/tiles", line)
+
+    def test_runs_everything_when_the_queue_run_has_more_jobs_than_one_page(self):
+        skip, line = self.queued(lambda r: r["jobs"].update(total_count=120))
+        self.assertFalse(skip)
+        self.assertIn("has more jobs than one page lists", line)
+
+    def test_runs_everything_when_the_queue_runs_cannot_be_read(self):
+        def refuse(r):
+            r["case"]["errors"][self.QUEUE_RUNS] = {"status": 403}
+
+        skip, line = self.queued(refuse)
+        self.assertFalse(skip)
+        self.assertIn("could not be read (HTTPError: HTTP Error 403", line)
+
 
 class CiPlan(unittest.TestCase):
     """scripts/ci-plan.py skips only what the changed files cannot reach (ADR-064)."""
@@ -3146,8 +3248,11 @@ class CiPlan(unittest.TestCase):
         for event in ("push", "schedule", "workflow_dispatch"):
             self.assertFalse(ci_plan.is_outside(event, repo, "", "", []))
 
-    def run_plan(self, files: dict[str, str], event: str = "pull_request", **env: str) -> tuple[str, str]:
-        """Runs the script on a pull request's merge commit that adds `files` to main."""
+    def run_plan(self, files: dict[str, str], event: str = "pull_request", base_var: str = "", **env: str) -> tuple[str, str]:
+        """Runs the script on a pull request's merge commit that adds `files` to main.
+
+        `base_var` names a variable that is set to main's commit before the merge.
+        """
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
 
@@ -3167,6 +3272,8 @@ class CiPlan(unittest.TestCase):
         git("add", "-A")
         git("commit", "-q", "-m", "change")
         git("checkout", "-q", "main")
+        if base_var:
+            env = {**env, base_var: subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()}
         git("merge", "-q", "--no-ff", "-m", "merge", "change")
         out = root / "output"
         base = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "EVENT": event, "REPO": "o/r", "HEAD_REPO": "o/r", "GITHUB_OUTPUT": str(out)}
@@ -3196,6 +3303,53 @@ class CiPlan(unittest.TestCase):
         self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\n")
         line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["full-ci"]')
         self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+
+    def test_a_merge_queue_run_is_never_outside(self):
+        # A queue entry is a pull request a maintainer queued after its own
+        # checks passed, `full-ci` included for a fork's (ADR-190).
+        self.assertFalse(ci_plan.is_outside("merge_group", "tileshq/tiles", "", "", []))
+        self.assertFalse(ci_plan.is_outside("merge_group", "tileshq/tiles", "someone/tiles", "NONE", []))
+
+    def test_a_merge_queue_run_reads_what_its_group_adds_to_its_base(self):
+        line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="merge_group", base_var="BASE_SHA")
+        self.assertIn("All 1 changed files are docs text", line)
+        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\n")
+        line, outputs = self.run_plan({"docs/a.md": "a\n", "crates/x/src/lib.rs": "\n"}, event="merge_group", base_var="BASE_SHA")
+        self.assertIn("crates/x/src/lib.rs is code", line)
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+
+    def test_a_merge_queue_run_reads_every_commit_its_group_adds(self):
+        # A group can hold several commits on its base: entries ahead of this
+        # one, or a pull request merged by rebase. The diff is against the
+        # base, not the last commit's parent.
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.email", "ci@example.test")
+        git("config", "user.name", "CI")
+        for name, text in (("Cargo.toml", "[workspace]\n"), ("crates/x/src/lib.rs", "\n"), ("docs/a.md", "a\n")):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+            git("add", "-A")
+            git("commit", "-q", "-m", name)
+        base = git("rev-parse", "HEAD~2")
+        out = root / "output"
+        env = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "EVENT": "merge_group", "BASE_SHA": base, "GITHUB_OUTPUT": str(out)}
+        result = subprocess.run([sys.executable, str(HERE / "ci-plan.py")], cwd=root, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("crates/x/src/lib.rs is code", result.stdout)
+        self.assertEqual(out.read_text(), "outside=false\nskip-build=false\nskip-deep=false\n")
+
+    def test_a_merge_queue_run_without_a_base_runs_everything(self):
+        for base in ("", "0" * 40, "not-a-sha", "f" * 40):
+            with self.subTest(base):
+                line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="merge_group", BASE_SHA=base)
+                self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+                self.assertIn("Running every job: this run has no diff to read.", line)
 
 
 class CiBudget(unittest.TestCase):
@@ -3871,6 +4025,209 @@ class CiWorkflow(unittest.TestCase):
         advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
         unwaited = set(doc) - set(job["needs"]) - {"main-gate", "checks-passed"}
         self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
+
+    # Jobs that read a pull request itself and so do not run on a merge
+    # queue's group, which names none (ADR-190): its title and description,
+    # checked on the pull request, and bench, advisory and benched there.
+    PULL_REQUEST_ONLY = {"pull-request-text", "bench"}
+
+    @staticmethod
+    def expression(condition: str) -> str:
+        match = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", condition.strip(), re.S)
+        return match[1] if match else condition.strip()
+
+    @staticmethod
+    def split_top(expression: str, operator: str) -> list[str]:
+        """The parts of an expression joined by operator outside any parentheses."""
+        parts, depth, start, i = [], 0, 0, 0
+        while i < len(expression):
+            if expression[i] == "(":
+                depth += 1
+            elif expression[i] == ")":
+                depth -= 1
+            elif depth == 0 and expression.startswith(operator, i):
+                parts.append(expression[start:i].strip())
+                start = i = i + len(operator)
+                continue
+            i += 1
+        parts.append(expression[start:].strip())
+        return parts
+
+    @classmethod
+    def can_run_on(cls, event: str, condition: str) -> bool:
+        """False only when a part the condition requires tests github.event_name for other events alone."""
+        for part in cls.split_top(cls.expression(condition), "&&"):
+            depths = list(itertools.accumulate((c == "(") - (c == ")") for c in part))
+            if part.startswith("(") and 0 not in depths[:-1]:
+                part = part[1:-1].strip()
+            tests = [re.fullmatch(r"github\.event_name (==|!=) '(\w+)'", alt) for alt in cls.split_top(part, "||")]
+            if all(tests) and not any((test[1] == "==") == (test[2] == event) for test in tests):
+                return False
+        return True
+
+    @staticmethod
+    def conditions(doc: dict):
+        for name, job in doc["jobs"].items():
+            if "if" in job:
+                yield name, job["if"]
+            for step in job.get("steps", []):
+                if "if" in step:
+                    yield name, step["if"]
+
+    @staticmethod
+    def secret_references(value, condition: bool = False) -> list[str]:
+        """The expressions in a workflow value that read the secrets context."""
+        if isinstance(value, dict):
+            found = ["secrets"] if "secrets" in value else []
+            for key, item in value.items():
+                found += CiWorkflow.secret_references(item, key == "if")
+            return found
+        if isinstance(value, list):
+            return [found for item in value for found in CiWorkflow.secret_references(item)]
+        if isinstance(value, str):
+            expressions = [value] if condition else re.findall(r"\$\{\{(.*?)\}\}", value, re.S)
+            return [e for e in expressions if re.search(r"(?<![\w.-])secrets\b", e)]
+        return []
+
+    def test_the_merge_queue_runs_every_job_a_pull_request_runs(self):
+        doc = yaml_subset(self.workflow("ci.yml"))
+        self.assertEqual(doc["on"]["merge_group"], {"types": ["checks_requested"]})
+        for job, condition in self.conditions(doc):
+            if job not in self.PULL_REQUEST_ONLY and self.can_run_on("pull_request", condition):
+                self.assertTrue(self.can_run_on("merge_group", condition), f"{job}: {condition}")
+            # No condition leaves a queue run out: the only event a job
+            # or step skips by name is the daily run's.
+            skipped = set(re.findall(r"github\.event_name\s*!=\s*'(\w+)'", self.expression(condition)))
+            self.assertLessEqual(skipped, {"schedule"}, job)
+        for job in self.PULL_REQUEST_ONLY:
+            condition = doc["jobs"][job]["if"]
+            self.assertIn("github.event_name == 'pull_request'", self.split_top(self.expression(condition), "&&"), job)
+            self.assertFalse(self.can_run_on("merge_group", condition), job)
+        self.assertNotIn("bench", doc["jobs"]["checks-passed"]["needs"])
+        # The main gate lets a queue run skip exactly these, and itself.
+        names = {doc["jobs"][job]["name"] for job in self.PULL_REQUEST_ONLY | {"main-gate"}}
+        self.assertEqual(set(ci_main_gate.QUEUE_SKIPS), names)
+
+    def test_a_merge_queue_run_is_never_cancelled(self):
+        doc = yaml_subset(self.workflow("ci.yml"))
+        # Each queue entry has a ref of its own, so no run shares its group,
+        # and none cancels one that does.
+        self.assertEqual(doc["concurrency"]["group"], "ci-${{ github.event_name }}-${{ github.ref }}")
+        self.assertEqual(doc["concurrency"]["cancel-in-progress"], "${{ github.event_name != 'merge_group' }}")
+
+    def test_the_merge_queue_reaches_no_runner_an_outside_pull_request_does_not(self):
+        doc = yaml_subset(self.workflow("ci.yml"))
+        # GitHub starts a group only for pull requests in the queue, and only
+        # this event type; `checks passed`, which an outside pull request
+        # fails until `full-ci`, must pass before one can join the queue.
+        self.assertEqual(doc["on"]["merge_group"]["types"], ["checks_requested"])
+        full = doc["jobs"]["checks-passed"]["steps"][0]["env"]["FULL"]
+        self.assertTrue(full.startswith("${{ github.event_name != 'pull_request' || "), full)
+        self.assertIn("contains(github.event.pull_request.labels.*.name, 'full-ci')", full)
+        self.assertEqual(doc["jobs"]["plan"]["steps"][1]["env"]["LABELS"], "${{ toJSON(github.event.pull_request.labels.*.name) }}")
+
+    def test_no_job_that_holds_a_secret_runs_on_the_merge_queue(self):
+        queued = []
+        for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
+            on = yaml_subset(path.read_text())["on"]
+            if "merge_group" in (on if isinstance(on, (dict, list)) else [on]):
+                queued.append(path.name)
+        self.assertEqual(queued, ["ci.yml"])
+        doc = yaml_subset(self.workflow("ci.yml"))
+        self.assertEqual(self.secret_references(doc.get("env")), [])
+        holders = []
+        for name, job in doc["jobs"].items():
+            if self.secret_references(job):
+                holders.append(name)
+            if self.can_run_on("merge_group", job.get("if", "")):
+                self.assertEqual(self.secret_references(job), [], name)
+                permissions = job.get("permissions", doc.get("permissions"))
+                self.assertIsInstance(permissions, dict, name)
+                self.assertNotIn("id-token", permissions, name)
+        self.assertEqual(holders, ["pull-request-text"])
+        self.assertEqual(doc["jobs"]["pull-request-text"]["if"], "github.event_name == 'pull_request'")
+
+    def test_the_branch_checks_leave_the_queue_branches_alone(self):
+        doc = yaml_subset(self.workflow("branch.yml"))
+        self.assertEqual(doc["on"]["push"]["branches-ignore"], ["main", "gh-readonly-queue/**"])
+
+    def test_the_drawing_label_is_read_from_the_queued_pull_request(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["differential"]
+        self.assertEqual(job["permissions"], {"contents": "read", "pull-requests": "read"})
+        steps = job["steps"]
+        reads = [i for i, step in enumerate(steps) if step.get("run") == "python3 scripts/ci-queue-label.py"]
+        self.assertEqual(len(reads), 1)
+        step = steps[reads[0]]
+        self.assertEqual(step["if"], "github.event_name == 'merge_group'")
+        self.assertEqual(step["env"]["GITHUB_TOKEN"], "${{ github.token }}")
+        self.assertEqual(step["env"]["LABEL"], "draws-differently")
+        # The script is in the checkout, so a checkout without credentials
+        # comes first and nothing else does; it runs before the toolchain or
+        # anything is built, and no other step gets the token.
+        before = steps[:reads[0]]
+        self.assertTrue(before)
+        for earlier in before:
+            self.assertRegex(earlier.get("uses", ""), r"^actions/checkout@")
+            self.assertIs(earlier["with"]["persist-credentials"], False)
+        builds = [i for i, step in enumerate(steps) if re.search(r"\b(cargo|rustup)\b", step.get("run", ""))]
+        self.assertLess(reads[0], min(builds))
+        self.assertEqual([i for i, step in enumerate(steps) if "github.token" in json.dumps(step)], reads)
+        judge = steps[-1]["env"]["ACCEPTED"]
+        self.assertEqual(judge, f"${{{{ contains(github.event.pull_request.labels.*.name, 'draws-differently') || steps.{step['id']}.outputs.accepted == 'true' }}}}")
+
+
+class CiQueueLabel(unittest.TestCase):
+    """scripts/ci-queue-label.py reads a label from the pull request a queue entry tests (ADR-190)."""
+
+    BASE = "44c54bafdebe419bf7e4bf6ae2d3fa0c29e45d92"
+
+    def test_reads_the_pull_request_from_the_entry_ref(self):
+        self.assertEqual(ci_queue_label.queued_pull(f"refs/heads/gh-readonly-queue/main/pr-216-{self.BASE}"), 216)
+        for ref in ("", "refs/heads/main", f"gh-readonly-queue/main/pr-7-{self.BASE}", f"refs/heads/gh-readonly-queue/main/pr-216-{self.BASE}{self.BASE[:24]}", f"refs/heads/gh-readonly-queue/release/pr-216-{self.BASE}",
+                    "refs/heads/gh-readonly-queue/main/pr-216-abc", f"refs/heads/gh-readonly-queue/main/pr--{self.BASE}",
+                    f"refs/heads/gh-readonly-queue/main/pr-216-{self.BASE}x", f"refs/heads/x/gh-readonly-queue/main/pr-216-{self.BASE}"):
+            with self.subTest(ref):
+                self.assertIsNone(ci_queue_label.queued_pull(ref))
+
+    def pull(self, **changes) -> dict:
+        return {"number": 216, "state": "open", "base": {"ref": "main"}, "labels": [{"name": "bug"}, {"name": "draws-differently"}], **changes}
+
+    def has(self, pull: dict) -> tuple[bool, str]:
+        def api(path: str) -> object:
+            self.assertEqual(path, "/repos/example/tiles/pulls/216")
+            return pull
+
+        return ci_queue_label.has_label(api, "example/tiles", f"refs/heads/gh-readonly-queue/main/pr-216-{self.BASE}", "draws-differently")
+
+    def test_accepts_only_a_labelled_open_pull_request_into_main(self):
+        self.assertEqual(self.has(self.pull())[0], True)
+        for pull in (self.pull(labels=[{"name": "bug"}]), self.pull(labels=[]), self.pull(state="closed"), self.pull(base={"ref": "release"}), self.pull(number=217)):
+            with self.subTest(pull):
+                self.assertEqual(self.has(pull)[0], False)
+
+    def test_a_ref_it_cannot_read_or_an_api_error_accepts_nothing(self):
+        def boom(path: str) -> object:
+            raise OSError("down")
+
+        self.assertEqual(ci_queue_label.has_label(boom, "example/tiles", "refs/heads/main", "draws-differently")[0], False)
+        accepted, line = ci_queue_label.has_label(boom, "example/tiles", f"refs/heads/gh-readonly-queue/main/pr-216-{self.BASE}", "draws-differently")
+        self.assertFalse(accepted)
+        self.assertIn("OSError: down", line)
+
+    def test_writes_accepted_false_when_the_api_cannot_be_reached(self):
+        out = Path(tempfile.mkdtemp()) / "output"
+        self.addCleanup(shutil.rmtree, out.parent, True)
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "GITHUB_API_URL": "http://127.0.0.1:9",
+            "GITHUB_REPOSITORY": "example/tiles",
+            "QUEUE_REF": f"refs/heads/gh-readonly-queue/main/pr-216-{self.BASE}",
+            "LABEL": "draws-differently",
+            "GITHUB_OUTPUT": str(out),
+        }
+        result = subprocess.run([sys.executable, str(HERE / "ci-queue-label.py")], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(out.read_text(), "accepted=false\n")
 
 
 class SteeringFiles(unittest.TestCase):

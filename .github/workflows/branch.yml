@@ -1,12 +1,13 @@
 # Light checks on every push to a branch other than main (ADR-064): rustfmt,
 # clippy and the node tests, on Linux, so a branch learns about a
 # lint failure before its pull request runs the merge gates in ci.yml. None
-# of these checks is required.
+# of these checks is required. The merge queue's own branches run ci.yml's
+# whole suite instead (ADR-190).
 name: Branch
 
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, "gh-readonly-queue/**"]
     # Text no lint reads.
     paths-ignore:
       - "docs/**"

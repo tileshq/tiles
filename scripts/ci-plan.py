@@ -14,20 +14,28 @@ Writes three outputs to GITHUB_OUTPUT, each `true` or `false`:
               docs text or under adapters/, which no fuzz target, model test
               or proof reads, or the pull request is outside.
 
+A merge queue's run (merge_group, ADR-190) is planned as a pull request's
+is: it is never outside, since only pull requests whose `checks passed` went
+green join the queue, and its diff is what its group adds to the group's base
+commit. A base the event does not name runs every job.
+
 A job skips only on the literal `true`. Any doubt writes `false`: an event
-other than a pull request or a push, a diff git cannot produce, an empty diff.
-A crash leaves no output, which the workflow reads as run every job.
+other than a pull request, a merge queue run or a push, a diff git cannot
+produce, an empty diff. A crash leaves no output, which the workflow reads as
+run every job.
 
 Reads EVENT (github.event_name), REPO, HEAD_REPO, AUTHOR_ASSOCIATION, LABELS
-(a JSON list of label names), BEFORE (the commit a push replaced) and the
-checkout in the working directory: the merge commit a pull request's CI
-tests, or the pushed commit.
+(a JSON list of label names), BEFORE (the commit a push replaced), BASE_SHA
+(a merge queue group's base commit) and the checkout in the working
+directory: the merge commit a pull request's CI tests, the group's commit, or
+the pushed commit.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -47,6 +55,7 @@ ADAPTERS_DIR = "adapters/"
 WRITE_ACCESS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 FULL_CI_LABEL = "full-ci"
 NULL_SHA = "0" * 40
+SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def is_docs_text(path: str) -> bool:
@@ -106,8 +115,16 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True, timeout=60).stdout
 
 
-def changed_files(event: str, before: str) -> list[str] | None:
-    """The paths a pull request's merge or a push changes, or None."""
+def has_commit(sha: str) -> bool:
+    try:
+        git("cat-file", "-e", f"{sha}^{{commit}}")
+    except (subprocess.SubprocessError, OSError):
+        return False
+    return True
+
+
+def changed_files(event: str, before: str, base_sha: str = "") -> list[str] | None:
+    """The paths a pull request's merge, a merge queue's group or a push changes, or None."""
     try:
         if event == "pull_request":
             # A pull request's CI checks out GitHub's merge commit: its first
@@ -116,6 +133,15 @@ def changed_files(event: str, before: str) -> list[str] | None:
         elif event == "push" and len(before) == 40 and before != NULL_SHA:
             git("fetch", "--no-tags", "--depth=1", "origin", before)
             base = before
+        elif event == "merge_group" and SHA.fullmatch(base_sha) and base_sha != NULL_SHA:
+            # What the group adds to the commit GitHub built it on. If that
+            # is main, the diff holds every entry ahead of this one too, and
+            # skips less; if it is the entry ahead, that entry's own run
+            # tested the rest, and the queue merges no entry that failed
+            # (ADR-190).
+            if not has_commit(base_sha):
+                git("fetch", "--no-tags", "--depth=1", "origin", base_sha)
+            base = base_sha
         else:
             return None
         listed = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD")
@@ -132,7 +158,7 @@ def main() -> int:
     except (ValueError, TypeError):
         labels = []
     outside = is_outside(event, env.get("REPO", ""), env.get("HEAD_REPO", ""), env.get("AUTHOR_ASSOCIATION", ""), labels)
-    outputs, line = plan(outside, None if outside else changed_files(event, env.get("BEFORE", "")))
+    outputs, line = plan(outside, None if outside else changed_files(event, env.get("BEFORE", ""), env.get("BASE_SHA", "")))
     print(line)
     if "GITHUB_OUTPUT" in env:
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

@@ -113,6 +113,10 @@
           "conclusion": "success"
         }
       ]
+    },
+    "/repos/example/tiles/actions/workflows/388022651/runs?event=merge_group&per_page=100": {
+      "total_count": 0,
+      "workflow_runs": []
     }
   }
 }
