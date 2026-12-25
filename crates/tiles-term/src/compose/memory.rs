@@ -816,7 +816,7 @@ impl Memory for Vt100Memory {
     }
 
     fn tail(&mut self, max: u16) -> Vec<Vec<Cell>> {
-        self.rows_from(0, max)
+        self.rows_from(0, max).1
     }
 
     fn rebuilds(&self) -> u32 {
@@ -825,9 +825,11 @@ impl Memory for Vt100Memory {
 }
 
 impl Vt100Memory {
-    /// [`Memory::tail`] from the screen's row `first` on.
-    fn rows_from(&mut self, first: u16, max: u16) -> Vec<Vec<Cell>> {
+    /// [`Memory::tail`] from the screen's row `first` on, with the number of
+    /// the first row's line, by [`lines`](Self::lines)' count.
+    fn rows_from(&mut self, first: u16, max: u16) -> (u64, Vec<Vec<Cell>>) {
         let (rows, cols) = self.size;
+        let lines = self.lines();
         let stand = std::mem::take(&mut self.stand);
         let tail = self
             .run(|parser| {
@@ -859,13 +861,20 @@ impl Vt100Memory {
                     }
                     // The inner screen may hold a row more than the terminal.
                     let keep = usize::from(max.min(rows)).min(out.len());
-                    out.split_off(out.len() - keep)
+                    let skipped = out.len() - keep;
+                    (u64::from(first) + skipped as u64, out.split_off(skipped))
                 })
             })
-            .map(|rows| whole_rows(&rows, usize::from(cols)))
+            .map(|(at, rows)| (lines + at, whole_rows(&rows, usize::from(cols))))
             .unwrap_or_default();
         self.stand = stand;
         tail
+    }
+
+    /// [`Memory::tail`], with the number of its first row's line, by
+    /// [`lines`](Self::lines)' count.
+    pub fn numbered_tail(&mut self, max: u16) -> (u64, Vec<Vec<Cell>>) {
+        self.rows_from(0, max)
     }
 
     /// The number of the line under the main screen's lowest row with text,
@@ -906,8 +915,9 @@ impl Vt100Memory {
 
     /// The main screen's rows from line `line` on, by
     /// [`lines`](Self::lines)' count, as [`Memory::tail`] gives them: at
-    /// most the screen's, none above it.
-    pub fn since(&mut self, line: u64, max: u16) -> Vec<Vec<Cell>> {
+    /// most the screen's, none above it; with the number of the first one's
+    /// line.
+    pub fn since(&mut self, line: u64, max: u16) -> (u64, Vec<Vec<Cell>>) {
         let first = line.saturating_sub(self.lines());
         let first = u16::try_from(first).unwrap_or(u16::MAX);
         self.rows_from(first, max)

@@ -353,17 +353,19 @@ const CLAUDE_STOP: &str = "\x1b[2D\x1b[3B\x1b[?25h\x1b[?1006l\x1b[?1003l\x1b[?10
     \x1b[?1000l\x1b[?1004l\x1b[>4m\x1b[<u\x1b[?2031l\x1b[?2004l\r\n\
     Claude Code is suspended. Run `fg` to bring it back.\r\nTo undo typing, press ctrl+_.\r\n";
 
-/// What a stop prints after the terminal is given back, as lines, plain.
+/// The lines printed after the terminal is given back, as a terminal shows
+/// them from where its cursor stood, down to where it leaves it.
 fn printed_at_stop(out: &[u8]) -> Vec<String> {
-    let out = String::from_utf8(out.to_vec()).unwrap();
-    let (_, after) = out
-        .split_once(std::str::from_utf8(super::mirror::give_back()).unwrap())
-        .unwrap();
-    let after = after
-        .replace("\x1b[?7l", "")
-        .replace("\x1b[?7h", "")
-        .replace("\x1b[m", "");
-    after.lines().map(str::to_string).collect()
+    let back = super::mirror::give_back();
+    let at = out
+        .windows(back.len())
+        .position(|w| w == back)
+        .expect("the terminal given back");
+    let mut terminal = vt100::Parser::new(60, 200, 0);
+    terminal.process(&out[at + back.len()..]);
+    let screen = terminal.screen();
+    let (end, _) = screen.cursor_position();
+    screen.rows(0, 200).take(usize::from(end)).collect()
 }
 
 /// What [`Pipe::suspend`] wrote before ADR-200, for the pipe `make` gives:
@@ -378,6 +380,7 @@ fn stops(make: impl Fn() -> Pipe) -> (Vec<u8>, Vec<u8>) {
 
 #[test]
 fn ctrl_z_prints_claude_codes_notice_and_nothing_of_its_frame() {
+    // The blank row it leaves under its status line, then its notice.
     // A screen the notice fits under, and one it scrolls at the bottom of.
     for rows in [24, 7] {
         let mut p = Pipe::new((rows, 60), Facts::default(), Box::new(Precut::new(0)), None);
@@ -390,6 +393,7 @@ fn ctrl_z_prints_claude_codes_notice_and_nothing_of_its_frame() {
         assert_eq!(
             printed_at_stop(&out),
             [
+                "",
                 "Claude Code is suspended. Run `fg` to bring it back.",
                 "To undo typing, press ctrl+_.",
             ],
@@ -410,7 +414,7 @@ fn ctrl_z_prints_what_was_written_below_the_last_frame_only_once() {
     let mut p = Pipe::new((24, 60), Facts::default(), Box::new(Precut::new(0)), None);
     p.feed(CLAUDE_FRAME.as_bytes(), ms(0));
     p.feed(CLAUDE_STOP.as_bytes(), ms(100));
-    assert_eq!(printed_at_stop(&p.suspend()).len(), 2);
+    assert_eq!(printed_at_stop(&p.suspend()).len(), 3);
     // `fg`, and stopped again before a frame: only the new words, then none.
     let _ = p.resume();
     p.feed(b"\x1b[?25hgone again\r\n", ms(300));
@@ -477,6 +481,67 @@ fn an_agent_on_its_alternate_screen_prints_only_what_it_writes_on_its_main_one_a
     let mut p = fed(24, &drawn);
     p.feed(b"\x1b[?1049lsuspended, fg to go on\r\n", ms(500));
     assert_eq!(printed_at_stop(&p.suspend()), ["suspended, fg to go on"]);
+}
+
+/// Claude Code 2.1.358 on its alternate screen, as live runs recorded it:
+/// one frame there, then at Ctrl-Z its screen left, its modes undone and a
+/// line of notice under a blank row.
+const FULL_FRAME: &str = "\x1b[?1049h\x1b[2J\x1b[H\x1b[?2026h\x1b[H\u{276f} \x1b[42;1H\x1b[?2026l";
+const FULL_STOP: &str = "\x1b[?25h\x1b[?1006l\x1b[?1003l\x1b[<u\x1b[?1049l\x1b[>4m\x1b[?2004l\r\n\
+    Claude Code is suspended. Run `fg` to bring it back \u{b7} ctrl+_ to undo typing\r\n";
+/// And at `/quit`, after `fg`: its screen taken again and left, then the
+/// line to resume it by.
+const FULL_QUIT: &str = "\x1b[?1049h\x1b[2J\x1b[H\x1b[?2026h\x1b[H\u{276f} /quit\x1b[?2026l\
+    \x1b[<u\x1b[?1049l\x1b[?2004l\x1b[?25h\r\nResume this session with:\r\nclaude --resume 0123\r\n";
+
+#[test]
+fn claude_codes_notice_from_its_alternate_screen_is_printed_at_the_stop_and_not_at_the_exit() {
+    let mut p = Pipe::new((42, 80), Facts::default(), Box::new(Precut::new(0)), None);
+    p.feed(b"\x1b[?2004h", ms(0));
+    p.feed(FULL_FRAME.as_bytes(), ms(10));
+    p.frame(&mut None_, ms(10));
+    p.feed(FULL_STOP.as_bytes(), ms(100));
+    p.frame(&mut None_, ms(150));
+    // The older path's rows: a blank, the notice; the shell's own blank
+    // and `[1]+ Stopped` come next.
+    let notice = "Claude Code is suspended. Run `fg` to bring it back \u{b7} ctrl+_ to undo typing";
+    assert_eq!(printed_at_stop(&p.suspend()), ["", notice]);
+    let _ = p.resume();
+    p.feed(FULL_QUIT.as_bytes(), ms(2000));
+    p.frame(&mut None_, ms(2000));
+    // Under the shell's `go`: the blank and the line to resume by, no
+    // second notice.
+    assert_eq!(
+        printed_at_stop(&p.leave()),
+        ["", "Resume this session with:", "claude --resume 0123"]
+    );
+}
+
+#[test]
+fn the_exit_after_a_stop_prints_the_conversation_but_not_the_notice_again() {
+    let mut p = Pipe::new((24, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    p.feed(CLAUDE_FRAME.as_bytes(), ms(0));
+    p.frame(&mut None_, ms(0));
+    p.feed(CLAUDE_STOP.as_bytes(), ms(100));
+    let _ = p.suspend();
+    let _ = p.resume();
+    // `fg`, then the first row the stop printed written over: it shows, and
+    // the row left as it was does not.
+    let mut q = Pipe::new((24, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    q.feed(CLAUDE_FRAME.as_bytes(), ms(0));
+    q.feed(CLAUDE_STOP.as_bytes(), ms(100));
+    let _ = q.suspend();
+    let _ = q.resume();
+    q.feed(b"\x1b[8;1H\x1b[2Ksaid again\r\n", ms(300));
+    let left = printed_at_stop(&p.leave());
+    assert!(left.iter().any(|l| l.contains("one-week blip")), "{left:?}");
+    assert!(!left.iter().any(|l| l.contains("suspended")), "{left:?}");
+    let left = printed_at_stop(&q.leave());
+    assert!(left.iter().any(|l| l.contains("said again")), "{left:?}");
+    assert!(
+        !left.iter().any(|l| l.contains("To undo typing")),
+        "{left:?}"
+    );
 }
 
 /// Recorded session `name` under `fixtures/compose/` through a pipe, a frame

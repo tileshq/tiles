@@ -131,6 +131,10 @@ struct Body {
     /// when it stops itself. `None` before its first update, and after a
     /// resize until its next.
     after: Option<u64>,
+    /// The main-screen lines printed when the agent stopped itself, by the
+    /// memory's count, each with its row as printed: not printed again at
+    /// the exit while it stands so.
+    printed: Vec<(u64, Vec<Cell>)>,
 }
 
 impl Body {
@@ -300,6 +304,7 @@ impl Pipe {
                 typing: None,
                 live: Vec::new(),
                 after: None,
+                printed: Vec::new(),
             },
             encoder: Encoder::default(),
             uploads: Uploads::default(),
@@ -930,8 +935,8 @@ impl Pipe {
     }
 
     /// Gives the terminal back: every mode undone, every picture freed, and
-    /// the agent's main screen printed once, marker text blank. Nothing the
-    /// second time.
+    /// the agent's main screen printed once, marker text blank, but for the
+    /// rows a stop printed that stand as they were. Nothing the second time.
     pub fn leave(&mut self) -> Vec<u8> {
         if std::mem::replace(&mut self.left, true) {
             return Vec::new();
@@ -940,16 +945,26 @@ impl Pipe {
         out.extend_from_slice(mirror::give_back());
         let memory = &mut self.body.memory;
         let size = self.body.size;
-        let tail = contained(|| printed(&memory.tail(size.0), size.1)).unwrap_or_default();
-        out.extend(tail);
+        let done = &self.body.printed;
+        let tail = contained(|| {
+            let (first, lines) = memory.numbered_tail(size.0);
+            let lines: Vec<Vec<Cell>> = (first..)
+                .zip(lines)
+                .filter(|(n, row)| !done.iter().any(|(m, was)| m == n && was == row))
+                .map(|(_, row)| row)
+                .collect();
+            printed(&lines, size.1)
+        });
+        out.extend(tail.unwrap_or_default());
         out
     }
 
     /// Gives the terminal back for a while: the agent has stopped itself.
     /// The agent sets its modes again when it goes on, so none are kept.
     /// What it wrote on its main screen below its last frame, its word on
-    /// how to come back, is printed there, marker text blank; a full-screen
-    /// agent writes nothing there, and nothing is printed (ADR-200).
+    /// how to come back, is printed there as it wrote it, blank rows
+    /// included, marker text blank; a full-screen agent that writes no text
+    /// there prints nothing (ADR-200).
     pub fn suspend(&mut self) -> Vec<u8> {
         if self.left {
             return Vec::new();
@@ -966,13 +981,14 @@ impl Pipe {
             let memory = &mut self.body.memory;
             let (rows, cols) = self.body.size;
             let words = contained(|| {
-                let mut lines = memory.since(after, rows);
-                let blank = |row: &Vec<Cell>| row.iter().all(|c| c.text.is_blank());
-                let text = lines.iter().position(|row| !blank(row));
-                lines.drain(..text.unwrap_or(lines.len()));
-                printed(&lines, cols)
+                let (first, lines) = memory.since(after, rows);
+                let words = printed(&lines, cols);
+                (words, (first..).zip(lines).collect::<Vec<_>>())
             });
-            out.extend(words.unwrap_or_default());
+            if let Some((words, lines)) = words.filter(|(words, _)| !words.is_empty()) {
+                out.extend(words);
+                self.body.printed.extend(lines);
+            }
             // Printed once: a second stop with no frame between prints only
             // what came after this one.
             self.body.after = Some(self.body.memory.end());

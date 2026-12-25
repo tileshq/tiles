@@ -39,7 +39,7 @@ OpenCode opens a block's place, blank rows that move its view up, before the blo
 
 ## Ctrl-Z
 
-When the harness stops itself on Ctrl-Z, the terminal is the shell's again: its screen as it was before `tiles run`, and under it what the harness wrote on its main screen after its last frame. For Claude Code that is its notice, ``Claude Code is suspended. Run `fg` to bring it back.`` and `To undo typing, press ctrl+_.`, above the shell's `[1]+ Stopped`; the conversation is not printed again. OpenCode, Codex and Pi write nothing there, so only the shell's line shows. `fg` draws the session again whole, its cards with it ([ADR-200](adr/ADR-200-on-ctrl-z-the-composed-screen-prints-what-the-harness-wrote-after-its-last-frame.md)).
+When the harness stops itself on Ctrl-Z, the terminal is the shell's again: its screen as it was before `tiles run`, and under it what the harness wrote on its main screen after its last frame. For Claude Code that is a blank row and its notice, ``Claude Code is suspended. Run `fg` to bring it back · ctrl+_ to undo typing``, above the shell's `[1]+ Stopped`, as on the older path; the conversation is not printed again, and the exit does not print the notice a second time. OpenCode, Codex and Pi write nothing there, so only the shell's line shows. `fg` draws the session again whole, its cards with it ([ADR-200](adr/ADR-200-on-ctrl-z-the-composed-screen-prints-what-the-harness-wrote-after-its-last-frame.md)).
 
 ## Switches
 
