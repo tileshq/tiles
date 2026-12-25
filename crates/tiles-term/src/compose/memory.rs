@@ -338,14 +338,16 @@ impl Saved {
     }
 }
 
-/// Draws `bytes` and keeps each line that leaves the main screen.
+/// Draws `bytes` and keeps each line that leaves the main screen; whether any
+/// of them was drawn on, or to or from, the main screen.
 fn draw(
     parser: &mut vt100::Parser<Unheld>,
     kept: &mut Kept,
     stand: &mut Stand,
     saved: &mut Saved,
     bytes: &[u8],
-) {
+) -> bool {
+    let mut main = false;
     let mut rest = bytes;
     let mut row = Vec::new();
     while !rest.is_empty() {
@@ -379,6 +381,7 @@ fn draw(
             };
         }
         let screen = parser.screen_mut();
+        main |= !(was_alternate && screen.alternate_screen());
         if was_alternate || screen.alternate_screen() {
             if !was_alternate {
                 kept.up = 0;
@@ -407,6 +410,7 @@ fn draw(
         }
         screen.set_scrollback(0);
     }
+    main
 }
 
 /// How many bytes of `bytes` to draw at once: one escape sequence, or text
@@ -452,6 +456,8 @@ pub struct Vt100Memory {
     /// drops the letter after a character cut between two reads, so it never
     /// sees one; and a cursor save or restore is followed only when whole.
     cut: Vec<u8>,
+    /// [`Vt100Memory::end`] as last read, until the main screen changes.
+    end: Option<u64>,
     /// Attributes it cannot hold, with how often each was asked for.
     pub lost: BTreeMap<&'static str, u64>,
 }
@@ -514,6 +520,7 @@ impl Vt100Memory {
             seq: 1,
             rebuilds: 0,
             cut: Vec::new(),
+            end: None,
             lost: BTreeMap::new(),
         }
     }
@@ -554,6 +561,7 @@ impl Vt100Memory {
         let alternate = contained(|| self.parser.screen().alternate_screen()) == Some(true);
         self.rebuilds = self.rebuilds.saturating_add(1);
         self.seq += 1;
+        self.end = None;
         self.parser = fresh(self.size);
         self.saved = Saved::default();
         self.cut.clear();
@@ -745,8 +753,10 @@ impl Memory for Vt100Memory {
             &mut self.stand,
             &mut self.saved,
         );
-        if contained(|| draw(parser, kept, stand, saved, whole)).is_none() {
-            self.rebuild();
+        match contained(|| draw(parser, kept, stand, saved, whole)) {
+            Some(false) => {}
+            Some(true) => self.end = None,
+            None => self.rebuild(),
         }
         for (name, n) in std::mem::take(&mut self.parser.callbacks_mut().lost) {
             *self.lost.entry(name).or_default() += n;
@@ -760,6 +770,7 @@ impl Memory for Vt100Memory {
         }
         self.size = size;
         self.seq += 1;
+        self.end = None;
         let (rows, cols) = inner(size);
         self.run(|parser| {
             aside(parser, |parser| {
@@ -805,7 +816,20 @@ impl Memory for Vt100Memory {
     }
 
     fn tail(&mut self, max: u16) -> Vec<Vec<Cell>> {
+        self.rows_from(0, max).1
+    }
+
+    fn rebuilds(&self) -> u32 {
+        self.rebuilds
+    }
+}
+
+impl Vt100Memory {
+    /// [`Memory::tail`] from the screen's row `first` on, with the number of
+    /// the first row's line, by [`lines`](Self::lines)' count.
+    fn rows_from(&mut self, first: u16, max: u16) -> (u64, Vec<Vec<Cell>>) {
         let (rows, cols) = self.size;
+        let lines = self.lines();
         let stand = std::mem::take(&mut self.stand);
         let tail = self
             .run(|parser| {
@@ -816,7 +840,7 @@ impl Memory for Vt100Memory {
                     }
                     let screen = parser.screen();
                     let last = screen.cursor_position().0;
-                    let mut out: Vec<Vec<Cell>> = (0..=last)
+                    let mut out: Vec<Vec<Cell>> = (first..=last)
                         .map(|y| {
                             let mut row = Vec::with_capacity(usize::from(cols));
                             push_row(screen, &stand, y, cols, &mut row);
@@ -837,21 +861,68 @@ impl Memory for Vt100Memory {
                     }
                     // The inner screen may hold a row more than the terminal.
                     let keep = usize::from(max.min(rows)).min(out.len());
-                    out.split_off(out.len() - keep)
+                    let skipped = out.len() - keep;
+                    (u64::from(first) + skipped as u64, out.split_off(skipped))
                 })
             })
-            .map(|rows| whole_rows(&rows, usize::from(cols)))
+            .map(|(at, rows)| (lines + at, whole_rows(&rows, usize::from(cols))))
             .unwrap_or_default();
         self.stand = stand;
         tail
     }
 
-    fn rebuilds(&self) -> u32 {
-        self.rebuilds
+    /// [`Memory::tail`], with the number of its first row's line, by
+    /// [`lines`](Self::lines)' count.
+    pub fn numbered_tail(&mut self, max: u16) -> (u64, Vec<Vec<Cell>>) {
+        self.rows_from(0, max)
     }
-}
 
-impl Vt100Memory {
+    /// The number of the line under the main screen's lowest row with text,
+    /// by [`lines`](Self::lines)' count, on whichever screen the agent is:
+    /// where what it writes on its main screen from now on begins.
+    pub fn end(&mut self) -> u64 {
+        if let Some(end) = self.end {
+            return end;
+        }
+        let below = |screen: &vt100::Screen| {
+            let (rows, cols) = screen.size();
+            let text = |y| {
+                (0..cols).any(|x| {
+                    screen
+                        .cell(y, x)
+                        .is_some_and(|c| !c.contents().trim().is_empty())
+                })
+            };
+            (0..rows).rev().find(|&y| text(y)).map_or(0, |y| y + 1)
+        };
+        let below = if self.parser.screen().alternate_screen() {
+            self.run(|parser| {
+                aside(parser, |parser| {
+                    parser.process(b"\x1b[?47l");
+                    let below = below(parser.screen());
+                    parser.process(b"\x1b[?47h");
+                    below
+                })
+            })
+            .unwrap_or(0)
+        } else {
+            below(self.parser.screen())
+        };
+        let end = self.lines() + u64::from(below);
+        self.end = Some(end);
+        end
+    }
+
+    /// The main screen's rows from line `line` on, by
+    /// [`lines`](Self::lines)' count, as [`Memory::tail`] gives them: at
+    /// most the screen's, none above it; with the number of the first one's
+    /// line.
+    pub fn since(&mut self, line: u64, max: u16) -> (u64, Vec<Vec<Cell>>) {
+        let first = line.saturating_sub(self.lines());
+        let first = u16::try_from(first).unwrap_or(u16::MAX);
+        self.rows_from(first, max)
+    }
+
     /// How many lines have left the main screen since it began: the number
     /// the next one gets.
     #[must_use]

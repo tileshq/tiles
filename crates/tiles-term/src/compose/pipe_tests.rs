@@ -338,3 +338,293 @@ fn no_picture_goes_while_a_frame_stands_ready() {
     p.frame(&mut deck, ms(8));
     assert!(p.sending() && p.upload().is_some());
 }
+
+/// Claude Code's own frame on its main screen, as it draws it inline, the
+/// cursor left in its input box: a line of its reply, the box and the status
+/// line under it, then a blank row, all in one synchronized update.
+const CLAUDE_FRAME: &str = "\x1b[?2026h\x1b[H\x1b[2J\u{25cf} The W3 dip was a one-week blip.\r\r\n\r\r\n\
+    \u{2500}\u{2500}\u{2500}\u{2500}\r\r\n\u{276f}\u{a0}\r\r\n\u{2500}\u{2500}\u{2500}\u{2500}\r\r\n  \
+    auto mode on (shift+tab to cycle)\r\r\n\x1b[2C\x1b[3A\x1b[?25h\x1b[?2026l";
+
+/// What Claude Code writes on Ctrl-Z after its last frame, as a live run
+/// recorded it: the cursor under its status line, its modes undone, and its
+/// notice.
+const CLAUDE_STOP: &str = "\x1b[2D\x1b[3B\x1b[?25h\x1b[?1006l\x1b[?1003l\x1b[?1002l\
+    \x1b[?1000l\x1b[?1004l\x1b[>4m\x1b[<u\x1b[?2031l\x1b[?2004l\r\n\
+    Claude Code is suspended. Run `fg` to bring it back.\r\nTo undo typing, press ctrl+_.\r\n";
+
+/// The lines printed after the terminal is given back, as a terminal shows
+/// them from where its cursor stood, down to where it leaves it.
+fn printed_at_stop(out: &[u8]) -> Vec<String> {
+    let back = super::mirror::give_back();
+    let at = out
+        .windows(back.len())
+        .position(|w| w == back)
+        .expect("the terminal given back");
+    let mut terminal = vt100::Parser::new(60, 200, 0);
+    terminal.process(&out[at + back.len()..]);
+    let screen = terminal.screen();
+    let (end, _) = screen.cursor_position();
+    screen.rows(0, 200).take(usize::from(end)).collect()
+}
+
+/// What [`Pipe::suspend`] wrote before ADR-200, for the pipe `make` gives:
+/// the modes undone, the pictures freed and the screen given back, nothing
+/// after; and what it writes now, for another pipe `make` gives.
+fn stops(make: impl Fn() -> Pipe) -> (Vec<u8>, Vec<u8>) {
+    let mut p = make();
+    let mut before = p.let_go();
+    before.extend_from_slice(super::mirror::give_back());
+    (before, make().suspend())
+}
+
+#[test]
+fn ctrl_z_prints_claude_codes_notice_and_nothing_of_its_frame() {
+    // The blank row it leaves under its status line, then its notice.
+    // A screen the notice fits under, and one it scrolls at the bottom of.
+    for rows in [24, 7] {
+        let mut p = Pipe::new((rows, 60), Facts::default(), Box::new(Precut::new(0)), None);
+        p.feed(CLAUDE_FRAME.as_bytes(), ms(0));
+        p.frame(&mut None_, ms(0));
+        p.feed(CLAUDE_STOP.as_bytes(), ms(100));
+        // The last words are drawn before the stop is acted on.
+        p.frame(&mut None_, ms(150));
+        let out = p.suspend();
+        assert_eq!(
+            printed_at_stop(&out),
+            [
+                "",
+                "Claude Code is suspended. Run `fg` to bring it back.",
+                "To undo typing, press ctrl+_.",
+            ],
+            "{rows} rows: {:?}",
+            String::from_utf8_lossy(&out)
+        );
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(out.matches("\x1b[?1049l").count(), 1);
+        assert!(
+            out.ends_with("ctrl+_.\r\n\x1b[?7h"),
+            "the shell's line next: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn ctrl_z_prints_what_was_written_below_the_last_frame_only_once() {
+    let mut p = Pipe::new((24, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    p.feed(CLAUDE_FRAME.as_bytes(), ms(0));
+    p.feed(CLAUDE_STOP.as_bytes(), ms(100));
+    assert_eq!(printed_at_stop(&p.suspend()).len(), 3);
+    // `fg`, and stopped again before a frame: only the new words, then none.
+    let _ = p.resume();
+    p.feed(b"\x1b[?25hgone again\r\n", ms(300));
+    assert_eq!(printed_at_stop(&p.suspend()), ["gone again"]);
+    let _ = p.resume();
+    assert_eq!(printed_at_stop(&p.suspend()), Vec::<String>::new());
+}
+
+/// A pipe fed `bytes` in turn, a frame drawn after each.
+fn fed(rows: u16, bytes: &[&str]) -> Pipe {
+    let mut p = Pipe::new((rows, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    for (n, b) in (0..).zip(bytes) {
+        p.feed(b.as_bytes(), ms(n * 50));
+        p.frame(&mut None_, ms(n * 50));
+    }
+    p
+}
+
+#[test]
+fn a_stop_with_nothing_written_after_the_last_frame_prints_nothing() {
+    // (what the agent writes after its frame, before it stops)
+    for after in [
+        // Its cursor moved and its modes undone, no text.
+        "\x1b[2D\x1b[3B\x1b[?25h\x1b[?1006l\x1b[?2004l\r\n",
+        "",
+        // Blank lines only.
+        "\x1b[3B\r\n\r\n\r\n",
+        // Its frame's own rows written over, none below them.
+        "\x1b[H\u{25cf} redrawn",
+    ] {
+        let (before, now) = stops(|| fed(24, &[CLAUDE_FRAME, after]));
+        assert_eq!(now, before, "{after:?}");
+    }
+    // An agent that never drew a synchronized frame: none is its last.
+    let (before, now) = stops(|| fed(24, &["plain text\r\n", CLAUDE_STOP]));
+    assert_eq!(now, before);
+    // A resize since the last frame: its rows may have moved.
+    let (before, now) = stops(|| {
+        let mut p = fed(24, &[CLAUDE_FRAME]);
+        p.resize(20, 60, ms(50));
+        p.feed(CLAUDE_STOP.as_bytes(), ms(100));
+        p
+    });
+    assert_eq!(now, before);
+}
+
+#[test]
+fn an_agent_on_its_alternate_screen_prints_only_what_it_writes_on_its_main_one_after() {
+    const FULL: &str = "\x1b[?2026h\x1b[H\x1b[2Jthe whole screen\x1b[?2026l";
+    // Written on the main screen before the alternate one is taken, and
+    // between two of its frames there: before the last frame, not after it.
+    let drawn = [
+        "$ before\r\n\x1b[?1049h",
+        FULL,
+        "\x1b[?1049lbetween\r\n\x1b[?1049h",
+        FULL,
+    ];
+    let (before, now) = stops(|| {
+        let mut p = fed(24, &drawn);
+        p.feed(b"\x1b[?1049l\x1b[?2004l", ms(500));
+        p
+    });
+    assert_eq!(now, before, "a full-screen agent's stop");
+    let mut p = fed(24, &drawn);
+    p.feed(b"\x1b[?1049lsuspended, fg to go on\r\n", ms(500));
+    assert_eq!(printed_at_stop(&p.suspend()), ["suspended, fg to go on"]);
+}
+
+/// Claude Code 2.1.358 on its alternate screen, as live runs recorded it:
+/// one frame there, then at Ctrl-Z its screen left, its modes undone and a
+/// line of notice under a blank row.
+const FULL_FRAME: &str = "\x1b[?1049h\x1b[2J\x1b[H\x1b[?2026h\x1b[H\u{276f} \x1b[42;1H\x1b[?2026l";
+const FULL_STOP: &str = "\x1b[?25h\x1b[?1006l\x1b[?1003l\x1b[<u\x1b[?1049l\x1b[>4m\x1b[?2004l\r\n\
+    Claude Code is suspended. Run `fg` to bring it back \u{b7} ctrl+_ to undo typing\r\n";
+/// And at `/quit`, after `fg`: its screen taken again and left, then the
+/// line to resume it by.
+const FULL_QUIT: &str = "\x1b[?1049h\x1b[2J\x1b[H\x1b[?2026h\x1b[H\u{276f} /quit\x1b[?2026l\
+    \x1b[<u\x1b[?1049l\x1b[?2004l\x1b[?25h\r\nResume this session with:\r\nclaude --resume 0123\r\n";
+
+#[test]
+fn claude_codes_notice_from_its_alternate_screen_is_printed_at_the_stop_and_not_at_the_exit() {
+    let mut p = Pipe::new((42, 80), Facts::default(), Box::new(Precut::new(0)), None);
+    p.feed(b"\x1b[?2004h", ms(0));
+    p.feed(FULL_FRAME.as_bytes(), ms(10));
+    p.frame(&mut None_, ms(10));
+    p.feed(FULL_STOP.as_bytes(), ms(100));
+    p.frame(&mut None_, ms(150));
+    // The older path's rows: a blank, the notice; the shell's own blank
+    // and `[1]+ Stopped` come next.
+    let notice = "Claude Code is suspended. Run `fg` to bring it back \u{b7} ctrl+_ to undo typing";
+    assert_eq!(printed_at_stop(&p.suspend()), ["", notice]);
+    let _ = p.resume();
+    p.feed(FULL_QUIT.as_bytes(), ms(2000));
+    p.frame(&mut None_, ms(2000));
+    // Under the shell's `go`: the blank and the line to resume by, no
+    // second notice.
+    assert_eq!(
+        printed_at_stop(&p.leave()),
+        ["", "Resume this session with:", "claude --resume 0123"]
+    );
+}
+
+#[test]
+fn the_exit_after_a_stop_prints_the_conversation_but_not_the_notice_again() {
+    let mut p = Pipe::new((24, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    p.feed(CLAUDE_FRAME.as_bytes(), ms(0));
+    p.frame(&mut None_, ms(0));
+    p.feed(CLAUDE_STOP.as_bytes(), ms(100));
+    let _ = p.suspend();
+    let _ = p.resume();
+    // `fg`, then the first row the stop printed written over: it shows, and
+    // the row left as it was does not.
+    let mut q = Pipe::new((24, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    q.feed(CLAUDE_FRAME.as_bytes(), ms(0));
+    q.feed(CLAUDE_STOP.as_bytes(), ms(100));
+    let _ = q.suspend();
+    let _ = q.resume();
+    q.feed(b"\x1b[8;1H\x1b[2Ksaid again\r\n", ms(300));
+    let left = printed_at_stop(&p.leave());
+    assert!(left.iter().any(|l| l.contains("one-week blip")), "{left:?}");
+    assert!(!left.iter().any(|l| l.contains("suspended")), "{left:?}");
+    let left = printed_at_stop(&q.leave());
+    assert!(left.iter().any(|l| l.contains("said again")), "{left:?}");
+    assert!(
+        !left.iter().any(|l| l.contains("To undo typing")),
+        "{left:?}"
+    );
+}
+
+#[test]
+fn the_exit_after_a_stop_keeps_a_blank_row_drawn_again_where_the_stop_printed_one() {
+    let mut p = Pipe::new((24, 60), Facts::default(), Box::new(Precut::new(0)), None);
+    p.feed(CLAUDE_FRAME.as_bytes(), ms(0));
+    p.frame(&mut None_, ms(0));
+    p.feed(CLAUDE_STOP.as_bytes(), ms(100));
+    p.frame(&mut None_, ms(150));
+    let _ = p.suspend();
+    let _ = p.resume();
+    // `fg`: the frame drawn again from the top, its blank row under the
+    // status line where the stop printed its own; then `/quit` under it.
+    p.feed(CLAUDE_FRAME.as_bytes(), ms(300));
+    p.frame(&mut None_, ms(300));
+    p.feed(
+        b"\x1b[2D\x1b[3B\x1b[?25h\x1b[?2004l\r\nResume this session with:\r\nclaude --resume 0123\r\n",
+        ms(400),
+    );
+    p.frame(&mut None_, ms(400));
+    assert_eq!(
+        printed_at_stop(&p.leave()),
+        [
+            "\u{25cf} The W3 dip was a one-week blip.",
+            "",
+            "\u{2500}\u{2500}\u{2500}\u{2500}",
+            "\u{276f}\u{a0}",
+            "\u{2500}\u{2500}\u{2500}\u{2500}",
+            "  auto mode on (shift+tab to cycle)",
+            "",
+            "Resume this session with:",
+            "claude --resume 0123",
+        ]
+    );
+}
+
+/// Recorded session `name` under `fixtures/compose/` through a pipe, a frame
+/// drawn whenever one is due, then `stop`.
+fn replayed(name: &str, stop: &str) -> Pipe {
+    use crate::compose::log;
+    use crate::compose::types::Rec;
+    let path = format!(
+        "{}/../../fixtures/compose/{name}.txt",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let bytes = log::from_text(&std::fs::read(path).unwrap()).unwrap();
+    let mut p: Option<Pipe> = None;
+    let mut facts = Facts::default();
+    let mut last = Duration::ZERO;
+    for (micros, rec) in log::read(&bytes) {
+        last = Duration::from_micros(micros);
+        match (rec, &mut p) {
+            (Rec::Facts(json), _) => facts = Facts::from_json(json).unwrap(),
+            (Rec::Resize { rows, cols }, None) => {
+                let sink = Box::new(Precut::new(0));
+                p = Some(Pipe::new((rows, cols), facts.clone(), sink, None));
+            }
+            (Rec::Resize { rows, cols }, Some(p)) => {
+                p.resize(rows, cols, last);
+            }
+            (Rec::Out(out), Some(p)) => {
+                p.feed(out, last);
+                if p.due().is_some_and(|d| d <= last) {
+                    p.frame(&mut None_, last);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut p = p.unwrap();
+    p.frame(&mut None_, last);
+    p.feed(stop.as_bytes(), last + ms(100));
+    p.frame(&mut None_, last + ms(150));
+    p
+}
+
+#[test]
+fn a_full_screen_agents_stop_is_given_back_as_before() {
+    for name in ["opencode", "opencode-bare", "codex", "pi", "claude"] {
+        // Stopped on its own screen, or after leaving it.
+        for stop in ["\x1b[?2004l\x1b[?1006l", "\x1b[?2004l\x1b[?1049l\x1b[?25h"] {
+            let (before, now) = stops(|| replayed(name, stop));
+            assert_eq!(now, before, "{name} {stop:?}");
+        }
+    }
+}
