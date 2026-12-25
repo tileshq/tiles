@@ -323,6 +323,26 @@ fn scatter_bubble_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A big number under 10,000, written in full (ADR-206): 1,284 customers
+/// over twelve months, in every theme, at scale 1.
+#[test]
+fn a_big_number_under_ten_thousand_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("big-number-count"))
+        .expect("big-number-count fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("big-number-count should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("big-number-count-{}", theme.name()), &png);
+    }
+}
+
 /// A dashboard's heading in every theme: its note beside its title, under
 /// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
