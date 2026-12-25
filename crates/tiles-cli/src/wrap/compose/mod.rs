@@ -633,7 +633,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let mut code = None;
     let mut until: Option<Instant> = None;
     let mut closed = false;
-    let mut over = false;
+    let mut over: Option<GiveUp> = None;
     let mut stopping: Option<Instant> = None;
     // The maker is making a picture.
     let mut busy = false;
@@ -702,8 +702,12 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
                     if !screen.write(&effects.to_terminal) {
                         break 'run;
                     }
-                    if screen.pipe.failed() || (made && chunk.contains(&0x05)) {
-                        over = true;
+                    if screen.pipe.failed() {
+                        over = Some(GiveUp::Model);
+                        break 'run;
+                    }
+                    if made && chunk.contains(&0x05) {
+                        over = Some(GiveUp::Asked);
                         break 'run;
                     }
                     if effects.redraw {
@@ -881,7 +885,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             End::Goes => {}
             End::Gone => break,
             End::Failed => {
-                over = true;
+                over = Some(GiveUp::Model);
                 break;
             }
         }
@@ -908,11 +912,16 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             let _ = writeln!(file, "compose: the screen model failed {failures} times");
         }
     }
-    if over && code.is_none() {
+    if let Some(why) = over.filter(|_| code.is_none()) {
+        // Each give-up is a fault of the composed screen's: it is counted in
+        // the trace and said, so that none passes unseen.
+        if let Some(file) = &mut trace {
+            let _ = writeln!(file, "compose: gave up, {}", why.name());
+        }
         let bytes = screen.pipe.hand_over();
         screen.write(&bytes);
-        // What waited for a frame kept back is not lost: the painter shows
-        // the screen as the agent draws it.
+        // What waited for a frame kept back is not lost: the harness's own
+        // screen shows it.
         let waited = input.waited();
         if !waited.is_empty() {
             to_agent.key(waited);
@@ -926,12 +935,10 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             to_agent: &to_agent,
             agent,
         };
-        let code = painted(&wires, run, cards.into_pictures(), at);
+        let code = passed(&wires, run, at);
         drop(raw);
         drop(pty);
-        eprintln!(
-            "tiles: the invisible screen failed, so cards were drawn over the session instead; the harness was not affected"
-        );
+        eprintln!("{}", why.line());
         // A signal ended it with the agent's modes still on: the guard
         // undoes them.
         // "Clean" comes only once the terminal took the bytes, as in `give_back`.
@@ -1013,7 +1020,7 @@ enum End {
     Goes,
     /// The harness or the terminal is gone.
     Gone,
-    /// The pipe failed: the painter takes the screen over.
+    /// The pipe failed: the session goes on without it.
     Failed,
 }
 
@@ -1175,27 +1182,48 @@ struct Wires<'a> {
     agent: Pid,
 }
 
-/// The rest of the session through main's painter, from an empty screen:
-/// the harness's bytes pass through, cards are drawn over its blocks.
-fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u16, u16)) -> i32 {
-    use super::paint::{Painter, TICK};
-    let motion = run.motion;
-    let mut painter = Painter::new(at.0, at.1, run.route, pictures)
-        .with_panel(motion.panel)
-        .with_session(motion.session)
-        .with_pull(motion.pull);
-    if motion.on {
-        painter = painter.with_motion(motion.background);
+/// Why the composed screen gave a session up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GiveUp {
+    /// The screen model kept failing.
+    Model,
+    /// A test build asked for it.
+    Asked,
+}
+
+impl GiveUp {
+    /// Its name in the trace.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Model => "the screen model kept failing",
+            Self::Asked => "a test asked for it",
+        }
     }
+
+    /// The line said once the session is over.
+    fn line(self) -> String {
+        format!(
+            "tiles: the invisible screen gave up ({}), so the rest of the session showed no cards; the harness was not affected",
+            self.name()
+        )
+    }
+}
+
+/// How often the pass-through looks at the window's size with nothing
+/// else to do.
+const LOOK: Duration = Duration::from_millis(50);
+
+/// The rest of the session with the harness's bytes passed through
+/// untouched, from an empty screen: no card is drawn.
+fn passed(wires: &Wires<'_>, run: &Run<'_>, mut at: (u16, u16)) -> i32 {
+    let motion = run.motion;
     life::nudge(wires.pty, at);
-    let started = Instant::now();
     let mut out = io::stdout().lock();
     let mut code = None;
     let mut until: Option<Instant> = None;
     loop {
-        painter.set_now(started.elapsed());
-        let bytes = match wires.rx.recv_timeout(TICK) {
-            Ok(Event::Output(chunk)) => painter.feed(&chunk),
+        let bytes = match wires.rx.recv_timeout(LOOK) {
+            Ok(Event::Output(chunk)) => chunk,
             Ok(Event::Signal(s)) => return job::signal_code(s),
             Ok(Event::Exited(c)) => {
                 code = Some(c);
@@ -1206,13 +1234,13 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
                 until.get_or_insert(Instant::now() + GRACE);
                 Vec::new()
             }
-            // It goes on at once: the terminal is the painter's.
+            // It goes on at once: the terminal is the harness's.
             Ok(Event::Stopped) => {
                 let _ = kill_process(wires.agent, Signal::CONT);
                 Vec::new()
             }
-            Ok(Event::Keys | Event::Resize | Event::Drawn | Event::Made(_)) => Vec::new(),
-            Err(mpsc::RecvTimeoutError::Timeout) => painter.tick(started.elapsed()),
+            Ok(Event::Keys | Event::Resize | Event::Drawn | Event::Made(_))
+            | Err(mpsc::RecvTimeoutError::Timeout) => Vec::new(),
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
         while let Ok(bytes) = wires.keys.try_recv() {
@@ -1228,10 +1256,6 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
             at = real;
             let _ = wires.pty.resize(pty_process::Size::new(at.0, at.1));
             note_size(run.cache, motion.session, motion.panel, at);
-            let bytes = painter.resize(at.0, at.1);
-            if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
-                break;
-            }
         }
         if until.is_some_and(|u| Instant::now() >= u) {
             break;

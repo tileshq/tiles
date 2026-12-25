@@ -119,11 +119,6 @@ impl<P: Pictures> Cards<P> {
         self.ids.keys().copied().collect()
     }
 
-    /// The pictures again, for the painter the session is handed to.
-    pub fn into_pictures(self) -> P {
-        self.pictures
-    }
-
     /// Card `id`'s file. Only a plain file of an ordinary size is opened: a
     /// FIFO put under its name would wait for a writer for ever.
     fn meta(&self, id: &str) -> Option<serde_json::Value> {
