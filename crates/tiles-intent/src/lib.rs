@@ -672,6 +672,13 @@ const LISTED: &str = "Tiles read the highlight text as the list it holds.";
 const ONE: &str = "Tiles read highlight as a list of one value.";
 /// The note for a note left out with no highlighted mark to carry it.
 const NO_MARK: &str = "Tiles left the note out, since no highlighted mark carries it.";
+/// The note for a percent unit left out of a measure of 1,000 or more.
+pub(crate) const COUNTED: &str =
+    "The measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage.";
+/// The note for a percent `line_unit` left out of a measure of 1,000 or
+/// more.
+pub(crate) const LINE_COUNTED: &str =
+    "The line's measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage.";
 
 /// The note for highlight values left out that named nothing drawable.
 fn left_out(dropped: usize) -> String {
@@ -949,18 +956,11 @@ impl Request {
         };
         if y_reaches_thousand {
             self.unit = None;
-            self.notes.push(
-                "The measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage."
-                    .into(),
-            );
+            self.notes.push(COUNTED.into());
         }
         if counts_as_percent(self.line_unit, &table, self.fields.get("line")) {
             self.line_unit = None;
-            self.notes.push(
-                "The line's measure reaches 1,000 or more, so Tiles drew it as a count, not a \
-                 percentage."
-                    .into(),
-            );
+            self.notes.push(LINE_COUNTED.into());
         }
         let y_measures = if self.y_columns.is_empty() {
             Vec::new()

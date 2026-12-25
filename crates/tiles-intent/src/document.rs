@@ -410,6 +410,39 @@ fn label_is(v: &Value, name: &str) -> bool {
     }
 }
 
+/// The first key, nested keys within, whose value `held` and `read`
+/// differ on.
+fn changed(held: &Map<String, Value>, read: &Map<String, Value>) -> Option<String> {
+    let key = held
+        .keys()
+        .chain(read.keys())
+        .find(|key| held.get(*key) != read.get(*key))?;
+    Some(match (held.get(key), read.get(key)) {
+        (Some(Value::Object(held)), Some(Value::Object(read))) => changed(held, read)
+            .map_or_else(|| named(key), |inner| format!("{}.{inner}", named(key))),
+        _ => named(key),
+    })
+}
+
+/// The intent key a note of the chart reader is about: the first key it
+/// names outside quoted text, or the unit of a measure drawn as a count.
+fn noted(note: &str) -> Option<String> {
+    match note {
+        crate::COUNTED => return Some("unit".into()),
+        crate::LINE_COUNTED => return Some("line_unit".into()),
+        _ => {}
+    }
+    note.split('"')
+        .step_by(2)
+        .flat_map(str::split_whitespace)
+        .map(|w| w.trim_end_matches(['.', ',']))
+        .find(|w| {
+            let head = w.split(['.', '[']).next().unwrap_or(w);
+            KEYS.contains(&head) && !matches!(head, "v" | "data")
+        })
+        .map(named)
+}
+
 /// A refusal from the chart reader about a card's intent rebuilt as a
 /// call, named by where its key stands in the document.
 fn in_card(i: usize, mut e: IntentError) -> IntentError {
@@ -516,21 +549,26 @@ impl Card {
         // a query's rules are checked without its rows.
         let json = Value::Object(self.to_intent()).to_string();
         let request = parse_request(&json).map_err(|e| in_card(i, e))?;
+        let notes = if self.typed() {
+            request.into_intent().map_err(|e| in_card(i, e))?.notes
+        } else {
+            request.notes
+        };
         let mut read = Value::Object(self.intent.clone());
         crate::loosen(&mut read, &mut Vec::new(), &mut None);
-        if !request.notes.is_empty() || read != Value::Object(self.intent.clone()) {
-            return Err(refused(
-                format!("{at}.intent"),
-                "is not written as Tiles writes a card: reading it would change or leave out \
-                 part of it, such as a claim key, a unit or a highlight value",
-                "write each key as the chart tool takes it, in lower case, with highlight as a \
-                 list and the unit by its name",
-            ));
+        let key = read
+            .as_object()
+            .and_then(|read| changed(&self.intent, read))
+            .or_else(|| notes.iter().find_map(|n| noted(n)));
+        if key.is_none() && notes.is_empty() {
+            return Ok(());
         }
-        if self.typed() {
-            request.into_intent().map_err(|e| in_card(i, e))?;
-        }
-        Ok(())
+        Err(refused(
+            key.map_or_else(|| format!("{at}.intent"), |k| format!("{at}.intent.{k}")),
+            "is not written as Tiles writes a card: reading it would change it or leave it out",
+            "write it as the card draws it, within its length and in plain text, as a list, \
+             a number or a column's own name where one is due, or leave it out",
+        ))
     }
 }
 

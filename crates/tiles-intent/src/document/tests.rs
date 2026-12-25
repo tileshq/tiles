@@ -52,8 +52,9 @@ fn doc_of(call: &Value) -> Document {
 /// A refusal's start, and the change to a good file that makes it.
 type Case<'a> = (&'a str, &'a dyn Fn(&mut Value));
 
-/// A card's position, and the change to its intent that makes a refusal.
-type CardCase<'a> = (usize, &'a dyn Fn(&mut Value));
+/// A card's position, the key of its intent a refusal names, and the
+/// change to the card that makes it.
+type CardCase<'a> = (usize, &'a str, &'a dyn Fn(&mut Value));
 
 fn refusal(v: &Value) -> String {
     Document::read(&v.to_string()).unwrap_err().to_string()
@@ -424,38 +425,69 @@ fn the_fuzz_seeds_read_as_their_names_say() {
 }
 
 #[test]
-fn the_reader_refuses_an_intent_the_chart_reader_would_change() {
+fn the_reader_refuses_an_intent_the_chart_reader_would_change_by_its_key() {
     let good: Value = serde_json::from_str(&doc_of(&mixed()).to_json()).unwrap();
     let long_title =
         "Germany places the most orders of any region this quarter by a wide margin again";
-    let cases: [CardCase; 12] = [
-        (0, &|v| v["claim"]["colour"] = json!("red")),
-        (1, &|v| v["claim"]["colour"] = json!("red")),
-        (0, &|v| v["claim"]["kind"] = json!("forecast")),
-        (1, &|v| v["claim"]["kind"] = json!("Rank")),
-        (1, &|v| v["claim"]["tone"] = json!("great")),
-        (1, &|v| {
-            v["claim"].as_object_mut().unwrap().remove("tone");
+    let cases: [CardCase; 15] = [
+        (0, "claim.colour", &|v| {
+            v["intent"]["claim"]["colour"] = json!("red");
         }),
-        (1, &|v| v["unit"] = json!("furlongs")),
-        (0, &|v| v["unit"] = json!("$")),
-        (1, &|v| v["highlight"] = json!("Germany")),
-        (1, &|v| v["highlight"] = json!(null)),
-        (1, &|v| v["highlight"] = json!(["Germany", {"a": 1}])),
-        (1, &|v| {
-            v["title"] = json!(format!("{long_title} {long_title}"));
+        (1, "claim.colour", &|v| {
+            v["intent"]["claim"]["colour"] = json!("red");
+        }),
+        (0, "claim.kind", &|v| {
+            v["intent"]["claim"]["kind"] = json!("forecast");
+        }),
+        (1, "claim.kind", &|v| {
+            v["intent"]["claim"]["kind"] = json!("Rank");
+        }),
+        (1, "claim.tone", &|v| {
+            v["intent"]["claim"]["tone"] = json!("great");
+        }),
+        (1, "claim.tone", &|v| {
+            v["intent"]["claim"].as_object_mut().unwrap().remove("tone");
+        }),
+        (1, "unit", &|v| v["intent"]["unit"] = json!("furlongs")),
+        (0, "unit", &|v| v["intent"]["unit"] = json!("$")),
+        (1, "highlight", &|v| {
+            v["intent"]["highlight"] = json!("Germany");
+        }),
+        (1, "highlight", &|v| v["intent"]["highlight"] = json!(null)),
+        (1, "highlight", &|v| {
+            v["intent"]["highlight"] = json!(["Germany", {"a": 1}]);
+        }),
+        (1, "title", &|v| {
+            v["intent"]["title"] = json!(format!("{long_title} {long_title}"));
+        }),
+        // A note beside no highlighted mark is left out.
+        (0, "note", &|v| {
+            v["intent"].as_object_mut().unwrap().remove("highlight");
+            v["intent"]["note"] = json!("Peak season");
+        }),
+        // A field read as a column of the rows spelled another way.
+        (1, "fields.x", &|v| {
+            v["intent"]["fields"]["x"] = json!("Region");
+        }),
+        // A percent unit on a measure of thousands is drawn as a count.
+        (1, "unit", &|v| {
+            v["intent"]["unit"] = json!("percent");
+            v["rows"] = json!([{"region": "Germany", "orders": 5000},
+                {"region": "France", "orders": 3000}, {"region": "Spain", "orders": 2000}]);
         }),
     ];
-    for (n, (card, f)) in cases.into_iter().enumerate() {
+    for (n, (card, key, f)) in cases.into_iter().enumerate() {
         let mut v = good.clone();
-        f(&mut v["cards"][card]["intent"]);
+        f(&mut v["cards"][card]);
         let got = refusal(&v);
-        let want = format!("cards[{card}].intent: is not written as Tiles writes a card");
-        assert!(got.starts_with(&want), "case {n}: {got}");
+        let want = format!("cards[{card}].intent.{key}: is not written as Tiles writes a card");
         assert!(
-            !got.contains("furlongs") && !got.contains("forecast"),
-            "{got}"
+            got.starts_with(&want),
+            "case {n}: want {want:?}, got {got:?}"
         );
+        for text in ["furlongs", "forecast", "Peak season", "Region", "great"] {
+            assert!(!got.contains(text), "case {n}: {got}");
+        }
     }
 }
 
@@ -484,26 +516,38 @@ fn a_call_the_chart_tool_loosens_saves_as_tiles_writes_it() {
         drawn(&Value::Object(doc.cards[0].to_intent()).to_string())
     );
 
-    // What only the rows, or a cut, would settle is refused on save, by card.
+    // What only the rows settle, or what reading would still change, is
+    // refused on save, naming the card and the key.
     let long_title =
         "Germany places the most orders of any region this quarter by a wide margin again";
-    for change in [
-        json!({"highlight": "[\"Germany\"]"}),
-        json!({"title": format!("{long_title} {long_title}")}),
+    for (key, change) in [
+        ("highlight", json!({"highlight": "[\"Germany\"]"})),
+        (
+            "title",
+            json!({"title": format!("{long_title} {long_title}")}),
+        ),
+        ("note", json!({"highlight": null, "note": "Peak season"})),
+        (
+            "fields.x",
+            json!({"fields": {"x": "Region", "y": "orders"}}),
+        ),
+        (
+            "unit",
+            json!({"unit": "percent", "data": {"rows": [{"region": "Germany", "orders": 5000},
+                {"region": "France", "orders": 3000}]}}),
+        ),
     ] {
         let mut beside = typed();
         for (k, v) in change.as_object().unwrap() {
             beside[k] = v.clone();
         }
-        let mut call = typed();
+        let mut call = by_month();
         call["row"] = json!([beside]);
         let e = Document::from_call(&call.to_string(), ID)
             .unwrap_err()
             .to_string();
-        assert!(
-            e.starts_with("cards[1].intent: is not written as Tiles writes a card"),
-            "{e}"
-        );
+        let want = format!("cards[1].intent.{key}: is not written as Tiles writes a card");
+        assert!(e.starts_with(&want), "want {want:?}, got {e:?}");
     }
 }
 
