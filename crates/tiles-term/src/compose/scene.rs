@@ -2174,11 +2174,14 @@ impl Scene {
         let shifted = foot.is_some_and(|f| rows_of(&order).get(usize::from(f)) != Some(&Some(f)));
         // A box that follows the text, blank rows under it as under Claude
         // Code's, moves with each line under the block on a screen already
-        // drawn for the new size: that settle holds as with no resize.
-        let footed = grid
-            .rows
-            .checked_sub(1)
-            .is_some_and(|y| !blank(&grid.row(y)[..edge]));
+        // drawn for the new size: that settle holds as with no resize. A box
+        // pinned to the foot has at most one blank row under it, as under
+        // `OpenCode`'s spinner.
+        let under = (0..grid.rows)
+            .rev()
+            .take_while(|y| blank(&grid.row(*y)[..edge]))
+            .count();
+        let footed = under <= 1;
         if tail.sized && shifted && footed {
             self.note("settle: resized");
             return None;
