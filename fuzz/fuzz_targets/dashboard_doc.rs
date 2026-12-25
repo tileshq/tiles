@@ -28,18 +28,24 @@ fuzz_target!(|data: &[u8]| {
             // the pane refuses to save that.
             let written = doc.to_json();
             if written.len() <= MAX_DOCUMENT_BYTES {
-                let again = Document::read(&written).expect("a document read is written so it reads again");
+                let again =
+                    Document::read(&written).expect("a document read is written so it reads again");
                 assert_eq!(again, doc);
             }
             let call = Document::from_call(&doc.to_call(), &doc.id)
                 .expect("the call a document draws saves again");
-            assert_eq!(call.to_call(), doc.to_call(), "the same cards in the same rows");
+            assert_eq!(
+                call.to_call(),
+                doc.to_call(),
+                "the same cards in the same rows"
+            );
         }
     }
     if let Ok(saved) = Document::from_call(text, ID) {
         let written = saved.to_json();
         if written.len() <= MAX_DOCUMENT_BYTES {
-            let back = Document::read(&written).expect("the writer writes only what the reader takes");
+            let back =
+                Document::read(&written).expect("the writer writes only what the reader takes");
             assert_eq!(back, saved);
         }
     }
