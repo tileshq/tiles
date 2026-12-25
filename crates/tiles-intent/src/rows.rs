@@ -49,7 +49,7 @@ pub(crate) fn card(card: &Value, as_sent: bool) -> Result<(), IntentError> {
 
 /// Refuses a card whose `data` is no object, whose `data.rows` is no list, or
 /// that holds a row that is no object. Rows beside another source are left
-/// to the refusal of two sources.
+/// to the refusal of two sources ([`crate::shape`]).
 ///
 /// # Errors
 ///
@@ -57,8 +57,9 @@ pub(crate) fn card(card: &Value, as_sent: bool) -> Result<(), IntentError> {
 pub(crate) fn check(card: &Value) -> Result<(), IntentError> {
     let data = card.get("data");
     let source = |key: &str| data.and_then(|d| d.get(key)).is_some_and(|s| !s.is_null());
+    let other = ["omni", "warehouse", "file"].into_iter().any(source);
     let (key, found) = match data {
-        Some(Value::Object(d)) if !source("omni") && !source("warehouse") => match d.get("rows") {
+        Some(Value::Object(d)) if !other => match d.get("rows") {
             Some(Value::Array(rows)) => {
                 let Some((i, row)) = rows.iter().enumerate().find(|(_, r)| !r.is_object()) else {
                     return Ok(());
@@ -78,7 +79,7 @@ pub(crate) fn check(card: &Value) -> Result<(), IntentError> {
         Some(data) => (
             "data".to_string(),
             format!(
-                "{}, but data is an object holding rows, omni or warehouse",
+                "{}, but data is an object holding rows, omni, warehouse or file",
                 what(data)
             ),
         ),
@@ -86,12 +87,18 @@ pub(crate) fn check(card: &Value) -> Result<(), IntentError> {
     Err(IntentError::new(
         key,
         format!("is {found}, so Tiles drew nothing"),
-        format!(
-            "send data as {{\"rows\": [{{\"name\": \"A\", \"group\": \"B\", \"value\": 1}}]}} with \
-             your own rows, each an object keyed by column name{}",
-            columns(card)
-        ),
+        send_rows(card),
     ))
+}
+
+/// The fix for a `data` that holds no rows Tiles can read: the shape rows
+/// take, and the columns `card` names for them.
+pub(crate) fn send_rows(card: &Value) -> String {
+    format!(
+        "send data as {{\"rows\": [{{\"name\": \"A\", \"group\": \"B\", \"value\": 1}}]}} with \
+         your own rows, each an object keyed by column name{}",
+        columns(card)
+    )
 }
 
 /// The columns `fields` names, each once, cleaned and quoted whole, in an
@@ -131,8 +138,10 @@ fn columns(card: &Value) -> String {
     format!("; your columns A-Z: {}", listed.join(", "))
 }
 
-/// What a value is, in words.
-fn what(v: &Value) -> &'static str {
+/// What kind of value `v` is, in the words a refusal says it in: never the
+/// value itself.
+#[must_use]
+pub fn what(v: &Value) -> &'static str {
     match v {
         Value::Null => "null",
         Value::Bool(_) => "true or false",

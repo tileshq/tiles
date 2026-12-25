@@ -109,11 +109,9 @@ fn the_pi_extensions_unnest_cases_lift_here() {
 fn a_refusal_names_the_keys_tiles_left_out() {
     let e = err(&format!(r#"{{"chart":{GOOD}}}"#));
     assert_eq!(e.key, "arguments");
-    assert!(
-        e.problem.starts_with("not a valid chart: missing field")
-            && e.problem
-                .ends_with("and Tiles left out the keys it does not take: chart"),
-        "{e}"
+    assert_eq!(
+        e.problem,
+        "has no form, fields or data, and Tiles left out the keys it does not take: chart"
     );
     assert!(e.fix.contains("not nested under another key"), "{e}");
     let e = err(&with("colour", "\"red\"").replace("\"form\"", "\"chart_form\""));
@@ -719,7 +717,7 @@ fn axis_is_optional_trimmed_cut_and_checked() {
     let e = err(&with("axis", "\"Min\\u001b[2Jutes\""));
     assert_eq!(e.key, "axis", "control characters are refused (ADR-009)");
     let e = err(&with("axis", "7"));
-    assert_eq!(e.key, crate::ARGUMENTS, "an axis title is text");
+    assert_eq!(e.key, "axis", "an axis title is text");
 }
 
 #[test]
@@ -848,7 +846,12 @@ fn a_bad_omni_source_is_refused_before_any_query() {
         "data.omni.topic"
     );
     v["data"] = serde_json::json!({ "rows": [], "omni": { "topic": "orders", "fields": ["a.b"] } });
-    assert_eq!(parse_request(&v.to_string()).unwrap_err().key, "arguments");
+    let two = parse_request(&v.to_string()).unwrap_err();
+    assert_eq!(two.key, "data");
+    assert!(
+        two.problem.starts_with("holds 2 keys (omni, rows)"),
+        "{two}"
+    );
 }
 
 #[test]
@@ -1482,7 +1485,8 @@ fn warehouse_sql_must_be_plain_text_of_bounded_size() {
     let e = warehouse_err("limit", serde_json::json!(0));
     assert_eq!(e.key, "data.warehouse.limit");
     let typo = warehouse_err("dry_run", serde_json::json!(true));
-    assert_eq!(typo.key, "arguments");
+    assert_eq!(typo.key, "data.warehouse.dry_run");
+    assert_eq!(typo.fix, "use sql, target and limit");
 }
 
 fn warehouse_table(rows: &str) -> crate::source::Table {
@@ -1611,8 +1615,8 @@ fn a_row_that_is_no_object_is_refused_naming_it_and_showing_one() {
         assert_eq!(
             err(&with("data", data)).to_string(),
             format!(
-                "data: is {what}, but data is an object holding rows, omni or warehouse, so \
-                 Tiles drew nothing; \
+                "data: is {what}, but data is an object holding rows, omni, warehouse or file, \
+                 so Tiles drew nothing; \
                  {SEND_ROWS}; your columns A-Z: \"signups\", \"week\""
             ),
             "{data}"
@@ -1872,16 +1876,26 @@ fn a_refused_row_names_the_keys_left_out_and_leaves_two_sources_to_their_refusal
         r#"{"omni":null,"rows":[["W1",90]],"warehouse":null}"#,
     ));
     assert_eq!(e.key, "data.rows[0]", "{e}");
-    // Rows beside another source, and a list under one, are refused as they
-    // were.
-    for data in [
-        r#"{"omni":{"topic":"orders","fields":["orders.week"]},"rows":[["W1",90]]}"#,
-        r#"{"warehouse":{"sql":"select 1"},"rows":[["W1",90]]}"#,
-        r#"{"omni":{"topic":"orders","fields":["orders.week"]},"rows":null}"#,
-        r#"{"omni":[["W1",90]]}"#,
-        r#"{"warehouse":[["W1",90]]}"#,
+    // Rows beside another source are two sources, and a list under a
+    // source is that source's refusal, never a row's (ADR-207).
+    for (data, key) in [
+        (
+            r#"{"omni":{"topic":"orders","fields":["orders.week"]},"rows":[["W1",90]]}"#,
+            "data",
+        ),
+        (
+            r#"{"warehouse":{"sql":"select 1"},"rows":[["W1",90]]}"#,
+            "data",
+        ),
+        (r#"{"file":{"path":"rows.csv"},"rows":[["W1",90]]}"#, "data"),
+        (
+            r#"{"omni":{"topic":"orders","fields":["orders.week"]},"rows":null}"#,
+            "data",
+        ),
+        (r#"{"omni":[["W1",90]]}"#, "data.omni"),
+        (r#"{"warehouse":[["W1",90]]}"#, "data.warehouse"),
     ] {
-        assert_eq!(err(&with("data", data)).key, "arguments", "{data}");
+        assert_eq!(err(&with("data", data)).key, key, "{data}");
     }
 }
 
@@ -2191,15 +2205,19 @@ fn a_field_that_is_no_column_name_says_what_fields_take() {
             "fields",
             &format!(r#"{{"x": "week", "y": "signups", "series": {value}}}"#),
         ));
+        assert_eq!(e.key, "fields.series", "{value}: {e}");
         assert!(
-            e.problem
-                .contains("expected a column name, or for y a list of column names"),
+            e.problem.ends_with(
+                ", but a field is a column name as text, or for y, columns and trend a list \
+                 of them"
+            ),
             "{value}: {e}"
         );
         assert!(!e.problem.contains("FieldValue"), "{value}: {e}");
     }
     let e = err(&with("fields", r#"{"x": "week", "y": ["signups", 5]}"#));
-    assert!(e.problem.contains("expected a string"), "{e}");
+    assert_eq!(e.key, "fields.y[1]");
+    assert_eq!(e.problem, "is a number, but a column name is text");
 }
 
 /// A measure listed in `fields.y` becomes rows of a series column and a
@@ -2597,4 +2615,751 @@ fn step_is_true_or_false() {
     for v in ["1", r#""yes""#, "[true]"] {
         assert_eq!(step(v).expect_err(v).key, "step", "{v}");
     }
+}
+
+/// What a refusal of `data`'s own keys says `data` holds (ADR-207).
+const ONE_SOURCE: &str = "data holds exactly one of rows, omni, warehouse or file";
+
+/// The fix a refusal of the whole card asks for (ADR-045).
+const SEND_KEYS: &str = "send v, form, title, claim, fields and data as keys of this object \
+                         itself, not nested under another key, and optionally subtitle, \
+                         highlight, unit, line_unit, scale, note, axis, total, today, target, \
+                         step and quadrants";
+
+/// [`GOOD`] with the value at `path` set to `value`, or taken out when
+/// `value` is `None`. A path names keys and list indexes from the card down.
+fn set_at(path: &[&str], value: Option<serde_json::Value>) -> serde_json::Value {
+    put(serde_json::from_str(GOOD).unwrap(), path, value)
+}
+
+fn put(
+    mut card: serde_json::Value,
+    path: &[&str],
+    value: Option<serde_json::Value>,
+) -> serde_json::Value {
+    let (last, parents) = path.split_last().unwrap();
+    let mut at = &mut card;
+    for key in parents {
+        at = match key.parse::<usize>() {
+            Ok(i) => &mut at[i],
+            Err(_) => &mut at[*key],
+        };
+    }
+    match (value, last.parse::<usize>()) {
+        (Some(v), Ok(i)) => at[i] = v,
+        (Some(v), Err(_)) => at[*last] = v,
+        (None, _) => {
+            at.as_object_mut().unwrap().remove(*last);
+        }
+    }
+    card
+}
+
+fn refused(card: &serde_json::Value) -> String {
+    parse_request(&card.to_string())
+        .expect_err("the card should be refused")
+        .to_string()
+}
+
+/// The card one `OpenCode` run sent, its rows cut to two: a helper that
+/// returned `{data, fields}` was put under `data`, so `data` held a second
+/// `data` beside `fields`. The refusal named no key, and the run drew 26
+/// probe cards over about 80 s to find it (ADR-207).
+#[test]
+fn data_nested_inside_data_is_refused_by_its_path() {
+    let sent = serde_json::json!({
+        "title": "2026 sales dashboard",
+        "form": "big-number",
+        "claim": { "kind": "trend", "tone": "good" },
+        "data": {
+            "data": { "rows": [
+                { "month": "2026-01", "revenue": 396_000 },
+                { "month": "2026-02", "revenue": 421_100 }
+            ] },
+            "fields": { "x": "month", "y": "revenue" }
+        },
+        "fields": { "x": "month", "y": "revenue" },
+        "unit": "usd"
+    });
+    assert_eq!(
+        refused(&sent),
+        format!(
+            "data.data: is data nested inside data beside fields, and {ONE_SOURCE}; send what \
+             data.data holds as data itself, such as {{\"rows\": [...]}}, and keep a card's \
+             other keys, such as fields, beside data"
+        )
+    );
+    let alone = set_at(
+        &["data"],
+        Some(serde_json::json!({ "data": { "rows": [] } })),
+    );
+    assert!(
+        refused(&alone).starts_with(&format!(
+            "data.data: is data nested inside data, and {ONE_SOURCE}; "
+        )),
+        "{}",
+        refused(&alone)
+    );
+}
+
+/// A `data` whose keys are not exactly one source says which keys it holds
+/// and what `data` takes, never serde's "map with a single key" (ADR-207).
+#[test]
+fn a_data_that_is_not_one_source_names_its_keys() {
+    let rows = serde_json::json!([{ "week": "W1", "signups": 412 }]);
+    let file = serde_json::json!({ "path": "rows.csv" });
+    let columns = "your columns A-Z: \"signups\", \"week\"";
+    for (data, want) in [
+        (
+            serde_json::json!({}),
+            format!("data: is an empty object, but {ONE_SOURCE}; {SEND_ROWS}; {columns}"),
+        ),
+        (
+            serde_json::json!({ "values": rows }),
+            format!("data.values: is not a source, and {ONE_SOURCE}; {SEND_ROWS}; {columns}"),
+        ),
+        (
+            serde_json::json!({ "x": [1], "y": [2] }),
+            format!("data: holds 2 keys (x, y), but {ONE_SOURCE}; {SEND_ROWS}; {columns}"),
+        ),
+        (
+            serde_json::json!({ "rows": rows, "fields": { "x": "week" } }),
+            format!(
+                "data: holds 2 keys (fields, rows), but {ONE_SOURCE}; leave rows alone under \
+                 data, and put a card's other keys, such as fields, beside data"
+            ),
+        ),
+        (
+            serde_json::json!({ "rows": rows, "file": file }),
+            format!(
+                "data: holds 2 keys (file, rows), but {ONE_SOURCE}; keep one source under data \
+                 and take the others out; one set to null still counts"
+            ),
+        ),
+        (
+            serde_json::json!({ "file": file, "omni": null }),
+            format!(
+                "data: holds 2 keys (file, omni), but {ONE_SOURCE}; keep one source under data \
+                 and take the others out; one set to null still counts"
+            ),
+        ),
+        (
+            serde_json::json!({ "a": 1, "b": 2, "c": 3, "d": 4, "e": 5, "rows": rows }),
+            format!(
+                "data: holds 6 keys (a, b, c, d, 2 more), but {ONE_SOURCE}; leave rows alone \
+                 under data, and put a card's other keys, such as fields, beside data"
+            ),
+        ),
+    ] {
+        assert_eq!(
+            refused(&set_at(&["data"], Some(data.clone()))),
+            want,
+            "{data}"
+        );
+    }
+}
+
+/// Text under `data.file` can only be the file's path, so it is read as
+/// one, with a note (ADR-207): Codex and `OpenCode` sent `{"file":
+/// "sales.csv"}` and were refused for a type of this crate. The path's own
+/// rules are the object form's.
+#[test]
+fn text_under_data_file_is_read_as_the_path() {
+    let object = set_at(
+        &["data"],
+        Some(serde_json::json!({ "file": { "path": "sales.csv" } })),
+    );
+    let bare = set_at(&["data"], Some(serde_json::json!({ "file": "sales.csv" })));
+    let want = parse_request(&object.to_string()).unwrap();
+    let read = parse_request(&bare.to_string()).expect("a bare path is read");
+    assert_eq!(read.file(), want.file());
+    assert_eq!(read.file().unwrap().path, "sales.csv");
+    assert_eq!(
+        read.notes,
+        [
+            "Tiles read the text under data.file as data.file.path; send the path under \
+             data.file.path."
+        ]
+    );
+    assert_eq!(want.notes, Vec::<String>::new());
+    // The text is checked as a path sent under data.file.path is.
+    for path in [
+        "",
+        "  ",
+        "notes.txt",
+        "sales",
+        "sales\u{1b}[31m.csv",
+        "sales\u{202e}.csv",
+        &format!("{}.csv", "a".repeat(crate::source::MAX_PATH_CHARS)),
+    ] {
+        let of = |file: serde_json::Value| {
+            refused(&set_at(
+                &["data"],
+                Some(serde_json::json!({ "file": file })),
+            ))
+        };
+        let bare = of(serde_json::json!(path));
+        assert_eq!(bare, of(serde_json::json!({ "path": path })), "{path:?}");
+        assert!(bare.starts_with("data.file.path: "), "{bare}");
+        // No refusal repeats the path (ADR-170).
+        assert!(path.trim().is_empty() || !bare.contains(path), "{bare}");
+    }
+}
+
+/// The parser has always read a source sent as a list of its values in
+/// order, as serde reads any struct. The shape check leaves that reading as
+/// it was, so no card that drew is refused now, and it refuses a list serde
+/// cannot read by its kind (ADR-207).
+#[test]
+fn a_source_sent_as_a_list_of_its_values_is_read_as_before() {
+    let fields = serde_json::json!(["orders.week", "orders.count"]);
+    for (list, object) in [
+        (
+            serde_json::json!({ "file": ["sales.csv"] }),
+            serde_json::json!({ "file": { "path": "sales.csv" } }),
+        ),
+        (
+            serde_json::json!({ "warehouse": ["SELECT 1 AS n"] }),
+            serde_json::json!({ "warehouse": { "sql": "SELECT 1 AS n" } }),
+        ),
+        (
+            serde_json::json!({ "omni": ["orders", fields, [["orders.count", true]]] }),
+            serde_json::json!({ "omni": {
+                "topic": "orders",
+                "fields": fields,
+                "sorts": [{ "field": "orders.count", "desc": true }]
+            } }),
+        ),
+    ] {
+        let read = |data| parse_request(&set_at(&["data"], Some(data)).to_string());
+        assert_eq!(read(list.clone()), read(object), "{list}");
+        assert!(read(list.clone()).is_ok(), "{list}");
+    }
+    for (list, key) in [
+        (serde_json::json!({ "warehouse": [] }), "data.warehouse"),
+        (serde_json::json!({ "warehouse": [7] }), "data.warehouse"),
+        (serde_json::json!({ "omni": ["orders"] }), "data.omni"),
+        (
+            serde_json::json!({ "omni": { "topic": "orders", "fields": fields, "sorts": [[7]] } }),
+            "data.omni.sorts[0]",
+        ),
+    ] {
+        let said = refused(&set_at(&["data"], Some(list)));
+        assert!(
+            said.starts_with(&format!("{key}: is a list, but {key} is an object; ")),
+            "{said}"
+        );
+    }
+}
+
+/// A `data.file` that is neither an object holding `path` nor text is
+/// refused by its path and its kind, never as "expected struct `FileSource`"
+/// (ADR-207).
+#[test]
+fn a_data_file_of_the_wrong_shape_is_refused_by_its_path() {
+    let send = "send data.file as {\"path\": \"rows.csv\"}, naming a CSV, JSON or JSON lines \
+                file inside the working folder";
+    let name = "name a CSV, JSON or JSON lines file inside the working folder";
+    for (file, want) in [
+        (
+            serde_json::json!(["sales.csv", "csv"]),
+            format!("data.file: is a list, but data.file is an object; {send}"),
+        ),
+        (
+            serde_json::json!([]),
+            format!("data.file: is a list, but data.file is an object; {send}"),
+        ),
+        (
+            serde_json::json!(7),
+            format!("data.file: is a number, but data.file is an object; {send}"),
+        ),
+        (
+            serde_json::json!(true),
+            format!("data.file: is true or false, but data.file is an object; {send}"),
+        ),
+        (
+            serde_json::Value::Null,
+            format!("data.file: is null, but data.file is an object; {send}"),
+        ),
+        (
+            serde_json::json!({}),
+            format!("data.file.path: is missing; {name}"),
+        ),
+        (
+            serde_json::json!({ "path": ["sales.csv"] }),
+            format!("data.file.path: is a list, but path is text; {name}"),
+        ),
+        (
+            serde_json::json!({ "path": null }),
+            format!("data.file.path: is null, but path is text; {name}"),
+        ),
+        (
+            serde_json::json!({ "name": "sales.csv" }),
+            "data.file.name: is not a key of data.file; use path".to_string(),
+        ),
+        (
+            serde_json::json!({ "path": "sales.csv", "format": "csv" }),
+            "data.file.format: is not a key of data.file; use path".to_string(),
+        ),
+    ] {
+        let card = set_at(&["data"], Some(serde_json::json!({ "file": file })));
+        assert_eq!(refused(&card), want, "{file}");
+    }
+}
+
+/// A card that lacks more than one of the keys it needs is refused once,
+/// naming them together; one that lacks a single key is refused by that key
+/// (ADR-207).
+#[test]
+fn a_card_without_the_keys_it_needs_names_them() {
+    let e = err(r#"{"title":"Signups"}"#);
+    assert_eq!(
+        e.to_string(),
+        format!("arguments: has no form, fields or data; {SEND_KEYS}")
+    );
+    let e = err(&format!(r#"{{"chart":{GOOD}}}"#));
+    assert_eq!(
+        e.to_string(),
+        format!(
+            "arguments: has no form, fields or data, and Tiles left out the keys it does not \
+             take: chart; {SEND_KEYS}"
+        )
+    );
+    assert_eq!(
+        refused(&put(set_at(&["form"], None), &["data"], None)),
+        format!("arguments: has no form or data; {SEND_KEYS}")
+    );
+    for (key, want) in [
+        (
+            "form",
+            "form: is missing; name one chart form, such as \"column\"".to_string(),
+        ),
+        (
+            "fields",
+            "fields: is missing; send fields as an object naming a column of your rows for \
+             each role of the form, such as {\"x\": \"month\", \"y\": \"revenue\"}"
+                .to_string(),
+        ),
+        (
+            "data",
+            format!("data: is missing; {SEND_ROWS}; your columns A-Z: \"signups\", \"week\""),
+        ),
+    ] {
+        assert_eq!(refused(&set_at(&[key], None)), want, "{key}");
+    }
+}
+
+/// A key that holds the wrong kind of value is refused by its path, with
+/// the kind sent and the kind that passes (ADR-207).
+#[test]
+#[allow(clippy::too_many_lines)] // One table of every key, each with its exact words.
+fn a_key_of_the_wrong_kind_is_refused_by_its_path() {
+    let omni: serde_json::Value = serde_json::from_str(OMNI).unwrap();
+    let warehouse = set_at(
+        &["data"],
+        Some(serde_json::json!({ "warehouse": { "sql": "SELECT 1 AS n" } })),
+    );
+    let j = |text: &str| -> serde_json::Value { serde_json::from_str(text).unwrap() };
+    let fields = "send fields as an object naming a column of your rows for each role of the \
+                  form, such as {\"x\": \"month\", \"y\": \"revenue\"}";
+    let limit = "use a limit between 1 and 10000, or leave limit out";
+    let sorts = "send sorts as a list such as [{\"field\": \"orders.count\", \"desc\": true}], \
+                 or leave sorts out";
+    let names = "list field names exactly as `tiles omni fields` lists them, such as \
+                 [\"orders.count\"]";
+    let cases: Vec<(&serde_json::Value, Vec<&str>, &str, String)> = vec![
+        (
+            &omni,
+            vec!["form"],
+            "7",
+            "form: is a number, but form is text; name one chart form, such as \"column\"".into(),
+        ),
+        (
+            &omni,
+            vec!["form"],
+            "null",
+            "form: is null, but form is text; name one chart form, such as \"column\"".into(),
+        ),
+        (
+            &omni,
+            vec!["title"],
+            "null",
+            "title: is null, but title is text; send the finding as one short sentence".into(),
+        ),
+        (
+            &omni,
+            vec!["subtitle"],
+            "[\"Weekly\"]",
+            "subtitle: is a list, but subtitle is text; send a few words, or leave subtitle out"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["note"],
+            "{}",
+            "note: is an object, but note is text; send a few words, or leave note out".into(),
+        ),
+        (
+            &omni,
+            vec!["axis"],
+            "3",
+            "axis: is a number, but axis is text; send a few words, or leave axis out".into(),
+        ),
+        (
+            &omni,
+            vec!["fields"],
+            "[\"week\", \"signups\"]",
+            format!("fields: is a list, but fields is an object; {fields}"),
+        ),
+        (
+            &omni,
+            vec!["fields"],
+            "null",
+            format!("fields: is null, but fields is an object; {fields}"),
+        ),
+        (
+            &omni,
+            vec!["fields", "series"],
+            "5",
+            "fields.series: is a number, but a field is a column name as text, or for y, \
+             columns and trend a list of them; name a column of your rows"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["fields", "y"],
+            "[\"signups\", 5]",
+            "fields.y[1]: is a number, but a column name is text; name each column of the list \
+             as text"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["highlight"],
+            "{\"x\": \"W3\"}",
+            "highlight: is an object, but highlight is a list of names or numbers; send the \
+             values as they appear in the data, such as [\"W3\"], or leave highlight out"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["highlight"],
+            "true",
+            "highlight: is true or false, but highlight is a list of names or numbers; send \
+             the values as they appear in the data, such as [\"W3\"], or leave highlight out"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["data", "omni"],
+            "\"orders\"",
+            "data.omni: is text, but data.omni is an object; send data.omni as {\"topic\": \
+             \"orders\", \"fields\": [\"orders.count\"]}, with the topic and fields `tiles omni \
+             topics` and `tiles omni fields` list"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "filters"],
+            "{}",
+            "data.omni.filters: is not a key of data.omni; use topic, fields, sorts and limit"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "topic"],
+            "7",
+            "data.omni.topic: is a number, but topic is text; use a topic name exactly as \
+             `tiles omni topics` lists it"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "fields"],
+            "\"orders.count\"",
+            format!("data.omni.fields: is text, but fields is a list of field names; {names}"),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "fields", "1"],
+            "null",
+            format!("data.omni.fields[1]: is null, but a field name is text; {names}"),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "sorts"],
+            "\"orders.count\"",
+            format!("data.omni.sorts: is text, but sorts is a list; {sorts}"),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "sorts"],
+            "null",
+            format!("data.omni.sorts: is null, but sorts is a list; {sorts}"),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "sorts"],
+            "[\"orders.count\"]",
+            format!("data.omni.sorts[0]: is text, but data.omni.sorts[0] is an object; {sorts}"),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "sorts"],
+            "[{\"field\": \"orders.count\", \"order\": \"desc\"}]",
+            "data.omni.sorts[0].order: is not a key of data.omni.sorts[0]; use field and desc"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "sorts"],
+            "[{\"desc\": true}]",
+            "data.omni.sorts[0].field: is missing; sort only by a field you fetch".into(),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "sorts"],
+            "[{\"field\": \"orders.count\", \"desc\": \"yes\"}]",
+            "data.omni.sorts[0].desc: is text, but desc is true or false; send true for \
+             largest first, or leave desc out"
+                .into(),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "limit"],
+            "\"100\"",
+            format!("data.omni.limit: is text, but limit is a whole number; {limit}"),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "limit"],
+            "-1",
+            format!("data.omni.limit: is not a whole number of rows; {limit}"),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "limit"],
+            "2.5",
+            format!("data.omni.limit: is not a whole number of rows; {limit}"),
+        ),
+        (
+            &omni,
+            vec!["data", "omni", "limit"],
+            "4294967296",
+            format!("data.omni.limit: is not a whole number of rows; {limit}"),
+        ),
+        (
+            &warehouse,
+            vec!["data", "warehouse"],
+            "\"SELECT 1\"",
+            "data.warehouse: is text, but data.warehouse is an object; send data.warehouse as \
+             {\"sql\": \"SELECT ...\"}, one GoogleSQL SELECT in plain text"
+                .into(),
+        ),
+        (
+            &warehouse,
+            vec!["data", "warehouse", "query"],
+            "\"SELECT 1\"",
+            "data.warehouse.query: is not a key of data.warehouse; use sql, target and limit"
+                .into(),
+        ),
+        (
+            &warehouse,
+            vec!["data", "warehouse", "sql"],
+            "[\"SELECT 1\"]",
+            "data.warehouse.sql: is a list, but sql is text; send one GoogleSQL SELECT in \
+             plain text, at most 256 KiB"
+                .into(),
+        ),
+        (
+            &warehouse,
+            vec!["data", "warehouse", "target"],
+            "7",
+            "data.warehouse.target: is a number, but target is text; name prod, dev, mr:<iid> \
+             or mr:<iid>:full, or leave target out"
+                .into(),
+        ),
+        (
+            &warehouse,
+            vec!["data", "warehouse", "limit"],
+            "true",
+            format!("data.warehouse.limit: is true or false, but limit is a whole number; {limit}"),
+        ),
+    ];
+    for (base, path, value, want) in cases {
+        let card = put(base.clone(), &path, Some(j(value)));
+        assert_eq!(refused(&card), want, "{path:?} = {value}");
+    }
+    // The kinds each of these keys takes are still read.
+    for (base, path, value) in [
+        (&omni, vec!["data", "omni", "limit"], "null"),
+        (&omni, vec!["data", "omni", "limit"], "100"),
+        (&omni, vec!["data", "omni", "sorts"], "[]"),
+        (
+            &omni,
+            vec!["data", "omni", "sorts"],
+            "[{\"field\": \"orders.count\"}]",
+        ),
+        (&warehouse, vec!["data", "warehouse", "target"], "null"),
+        (&warehouse, vec!["data", "warehouse", "limit"], "50"),
+        (&omni, vec!["subtitle"], "null"),
+        (&omni, vec!["highlight"], "null"),
+    ] {
+        let card = put(base.clone(), &path, Some(j(value)));
+        assert!(
+            parse_request(&card.to_string()).is_ok(),
+            "{path:?} = {value}"
+        );
+    }
+}
+
+/// Every place of a card, set to every kind of value, taken out, or given
+/// a key it does not take: whatever is refused is refused by a key on the
+/// path that was changed, and never in serde's words, which name a type of
+/// this crate, repeat a value and give no path (ADR-207).
+#[test]
+#[allow(clippy::too_many_lines)] // One sweep: its cards, its values and what each refusal must hold.
+fn no_refusal_of_a_cards_shape_is_in_serdes_words() {
+    fn places(at: &serde_json::Value, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+        let children: Vec<(String, &serde_json::Value)> = match at {
+            serde_json::Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), v)).collect(),
+            serde_json::Value::Array(a) => a
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (i.to_string(), v))
+                .collect(),
+            _ => Vec::new(),
+        };
+        for (key, child) in children {
+            path.push(key);
+            out.push(path.clone());
+            places(child, path, out);
+            path.pop();
+        }
+    }
+    /// A path as a refusal writes it: `data.omni.sorts[0].field`.
+    fn written(path: &[&str]) -> String {
+        let mut out = String::new();
+        for key in path {
+            if key.parse::<usize>().is_ok() {
+                out.push('[');
+                out.push_str(key);
+                out.push(']');
+            } else {
+                if !out.is_empty() {
+                    out.push('.');
+                }
+                out.push_str(key);
+            }
+        }
+        out
+    }
+    let mut full: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+    for (key, value) in [
+        ("subtitle", serde_json::json!("Weekly")),
+        ("note", serde_json::json!("Checkout bug")),
+        ("axis", serde_json::json!("Signups")),
+        ("unit", serde_json::json!("percent")),
+        ("scale", serde_json::json!("log")),
+        ("total", serde_json::json!("W3")),
+        ("today", serde_json::json!(3)),
+        (
+            "target",
+            serde_json::json!({ "value": 300, "label": "Goal" }),
+        ),
+        ("step", serde_json::json!(true)),
+        (
+            "quadrants",
+            serde_json::json!({ "x": 1, "y": 300, "top_right": "Busy weeks" }),
+        ),
+    ] {
+        full[key] = value;
+    }
+    let mut omni = full.clone();
+    omni["data"] = serde_json::json!({ "omni": {
+        "topic": "orders",
+        "fields": ["orders.week", "orders.count"],
+        "sorts": [{ "field": "orders.count", "desc": true }],
+        "limit": 100
+    } });
+    let mut warehouse = full.clone();
+    warehouse["data"] = serde_json::json!({ "warehouse": {
+        "sql": "SELECT 1 AS n", "target": null, "limit": 100
+    } });
+    let mut file = full.clone();
+    file["data"] = serde_json::json!({ "file": { "path": "rows.csv" } });
+    let kinds = [
+        serde_json::Value::Null,
+        serde_json::json!(true),
+        serde_json::json!(7),
+        serde_json::json!(-1),
+        serde_json::json!(2.5),
+        serde_json::json!(1e20),
+        serde_json::json!("zz"),
+        serde_json::json!([]),
+        serde_json::json!([7]),
+        serde_json::json!(["zz"]),
+        serde_json::json!([{}]),
+        serde_json::json!({}),
+        serde_json::json!({ "zz": 7 }),
+        serde_json::json!({ "zz": "zz" }),
+    ];
+    let serde_words = [
+        "not a valid chart",
+        "invalid type",
+        "invalid value",
+        "invalid length",
+        "missing field",
+        "unknown field",
+        "unknown variant",
+        "expected",
+        "struct",
+        "variant",
+        "sequence",
+        "a map",
+        "map with",
+        "u32",
+        "RawIntent",
+        "Source",
+        "FieldValue",
+        "integer",
+        "floating",
+        "boolean",
+        "`zz",
+    ];
+    let mut refusals = 0;
+    for base in [&full, &omni, &warehouse, &file] {
+        assert!(parse_request(&base.to_string()).is_ok(), "{base}");
+        let mut all = Vec::new();
+        places(base, &mut Vec::new(), &mut all);
+        for place in all {
+            let path: Vec<&str> = place.iter().map(String::as_str).collect();
+            let mut changed: Vec<serde_json::Value> = kinds
+                .iter()
+                .map(|kind| put(base.clone(), &path, Some(kind.clone())))
+                .collect();
+            if path.last().unwrap().parse::<usize>().is_err() {
+                changed.push(put(base.clone(), &path, None));
+            }
+            for card in changed {
+                let Err(e) = parse_request(&card.to_string()) else {
+                    continue;
+                };
+                refusals += 1;
+                let said = e.to_string();
+                for word in serde_words {
+                    assert!(!said.contains(word), "{word:?} in {said}\n{card}");
+                }
+                // The key is on the path that was changed: the place
+                // itself, one above it, or one inside the value put there.
+                let at = written(&path);
+                assert!(
+                    e.key == "arguments" || at.starts_with(&e.key) || e.key.starts_with(&at),
+                    "{at} changed, {said}\n{card}"
+                );
+            }
+        }
+    }
+    // The sweep refused something at most places: it is not vacuous.
+    assert!(refusals > 400, "{refusals}");
 }

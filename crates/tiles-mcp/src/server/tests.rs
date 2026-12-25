@@ -261,12 +261,12 @@ fn a_dashboard_call_returns_one_block_under_its_title() {
             (
                 "rows",
                 json!([card("A")]),
-                "rows[0]: each row must be an array",
+                "rows[0]: is an object, but each row is a list of cards",
             ),
             (
                 "rows",
                 json!([[{ "v": 1 }]]),
-                "rows[0][0]: not a valid chart",
+                "rows[0][0]: has no form, fields or data",
             ),
             (
                 "dashboard",
@@ -290,8 +290,8 @@ fn a_dashboard_call_returns_one_block_under_its_title() {
             ),
             (
                 "dashboard",
-                json!("A"),
-                "dashboard: dashboard must be an object",
+                json!(["A"]),
+                "dashboard: is a list, but dashboard is an object",
             ),
         ] {
             let mut v = args.clone();
@@ -346,7 +346,7 @@ fn a_row_call_returns_one_block_for_both_cards() {
         let r = call(s, args);
         assert_eq!(r["result"]["isError"], true);
         assert!(
-            text_of(&r).starts_with("Tiles' chart refused: row[0]: not a valid chart"),
+            text_of(&r).starts_with("Tiles' chart refused: row[0]: has no form, fields or data;"),
             "{}",
             text_of(&r)
         );
@@ -652,8 +652,10 @@ fn an_intent_key_beside_row_is_a_key_tiles_does_not_take() {
         assert_eq!(r["result"]["isError"], true);
         let text = text_of(&r);
         assert!(
-            text.starts_with("Tiles' chart refused: arguments: not a valid chart: missing field")
-                && text.contains("Tiles left out the keys it does not take: intent;"),
+            text.starts_with(
+                "Tiles' chart refused: arguments: has no form, fields or data, and Tiles left \
+                 out the keys it does not take: intent;"
+            ),
             "{text}"
         );
         assert!(!text.contains(tiles_intent::UNNESTED), "{text}");
@@ -683,8 +685,10 @@ fn a_dropped_key_is_named_in_the_note_and_in_a_refusal() {
         assert_eq!(r["result"]["isError"], true);
         let text = text_of(&r);
         assert!(
-            text.starts_with("Tiles' chart refused: arguments: not a valid chart: missing field")
-                && text.contains("Tiles left out the keys it does not take: chart;"),
+            text.starts_with(
+                "Tiles' chart refused: arguments: has no form, fields or data, and Tiles left \
+                 out the keys it does not take: chart;"
+            ),
             "{text}"
         );
     });
@@ -730,13 +734,18 @@ fn a_refused_intent_is_a_tool_error_naming_the_key() {
             "{text}"
         );
         let r = call(s, json!({ "v": 1 }));
-        assert!(text_of(&r).contains("not a valid chart"));
+        assert!(text_of(&r).contains("arguments: has no form, fields or data;"));
         let r = ask(
             s,
             "tools/call",
             json!({ "name": "chart", "arguments": "x" }),
         );
         assert_eq!(r["error"]["code"], -32602);
+        assert_eq!(
+            r["error"]["message"],
+            "arguments are text, but the chart tool takes an object holding the chart's keys: \
+             form, title, claim, fields and data"
+        );
     });
 }
 
@@ -2245,28 +2254,110 @@ fn the_pane_opens_only_a_card_by_its_id() {
                 "{bad}"
             );
         }
-        for bad in [
-            json!({}),
-            json!({ "card": 1 }),
-            json!({ "card": id, "command": "x" }),
-            json!([]),
-        ] {
-            let r = pane_call(s, "pane_open", bad.clone());
-            assert_eq!(r["error"]["code"], -32602, "{bad}");
-        }
-        for bad in [
-            json!({ "x": 1 }),
-            json!({ "card": "../../x" }),
-            json!({ "card": 1 }),
-            json!({ "card": id, "x": 1 }),
-        ] {
-            let r = pane_call(s, "pane_state", bad.clone());
-            assert_eq!(r["error"]["code"], -32602, "{bad}");
-        }
         assert_eq!(panes.asked.borrow().len(), 1, "nothing else reached it");
         // Inbox 001: one read keyed by card id.
         pane_call(s, "pane_state", json!({ "card": id }));
         assert_eq!(panes.asked.borrow()[1], format!("state  card {id}"));
+    });
+}
+
+/// A pane call refused for its arguments names the keys that are extra, a
+/// card that is missing, or the kind of value under `card`, and ends with
+/// the call that passes (ADR-207). Nothing of it reaches the pane.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pane_call_refused_for_its_arguments_names_them() {
+    let panes = FakePanes::default();
+    with_panes("refused", false, &[], &panes, |s| {
+        let drawn = text_of(&call(s, serde_json::from_str(INTENT).unwrap()));
+        let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
+        // A refusal names the keys that are extra, or the kind of value
+        // under card, and that only the card id is taken (ADR-207). Codex
+        // sent the id under `id`.
+        let open = "send {\"card\": \"<id>\"} with the six-character card id from a chart result";
+        for (bad, problem) in [
+            (
+                json!({}),
+                "arguments hold no card, and pane_open takes only card",
+            ),
+            (
+                json!({ "card": 1 }),
+                "card is a number, but a card id is text",
+            ),
+            (
+                json!({ "id": id }),
+                "arguments hold id and no card, but pane_open takes only card",
+            ),
+            (
+                json!({ "id": id, "title": "2026 sales" }),
+                "arguments hold id, title and no card, but pane_open takes only card",
+            ),
+            (
+                json!({ "card": id, "command": "x" }),
+                "arguments hold the extra key command, but pane_open takes only card",
+            ),
+            (
+                json!({ "card": id, "title": "2026 sales", "layout": "grid" }),
+                "arguments hold the extra keys layout, title, but pane_open takes only card",
+            ),
+            (
+                json!({ "card": id, "a": 1, "b": 2, "c": 3, "d": 4, "e\u{1b}[2J": 5, "f": 6 }),
+                "arguments hold the extra keys a, b, c, d and 2 more, but pane_open takes only \
+                 card",
+            ),
+            (
+                json!([]),
+                "arguments are a list, but pane_open takes an object",
+            ),
+        ] {
+            let r = pane_call(s, "pane_open", bad.clone());
+            assert_eq!(r["error"]["code"], -32602, "{bad}");
+            let sep = if bad.is_object() { ";" } else { ":" };
+            assert_eq!(
+                r["error"]["message"],
+                format!("{problem}{sep} {open}"),
+                "{bad}"
+            );
+            assert!(
+                !r["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("2026 sales")
+            );
+        }
+        // A key's name is cleaned before it is said.
+        let r = pane_call(s, "pane_open", json!({ "card": id, "x\u{1b}[2J": 1 }));
+        let said = r["error"]["message"].as_str().unwrap();
+        assert!(said.starts_with("arguments hold the extra key x"), "{said}");
+        assert!(!said.contains('\u{1b}'), "{said:?}");
+        let state = format!("send {{}} for the card the pane shows, or {}", &open[5..]);
+        for (bad, problem) in [
+            (
+                json!({ "x": 1 }),
+                "arguments hold the extra key x, but pane_state takes only card",
+            ),
+            (
+                json!({ "card": "../../x" }),
+                "card is text, but not the six-character card id from a chart result",
+            ),
+            (
+                json!({ "card": 1 }),
+                "card is a number, but a card id is text",
+            ),
+            (
+                json!({ "card": id, "x": 1 }),
+                "arguments hold the extra key x, but pane_state takes only card",
+            ),
+        ] {
+            let r = pane_call(s, "pane_state", bad.clone());
+            assert_eq!(r["error"]["code"], -32602, "{bad}");
+            assert_eq!(
+                r["error"]["message"],
+                format!("{problem}; {state}"),
+                "{bad}"
+            );
+        }
+        assert!(panes.asked.borrow().is_empty(), "nothing reached it");
     });
 }
 
@@ -2561,14 +2652,271 @@ fn an_intent_key_beside_row_rows_or_dashboard_is_a_key_tiles_does_not_take() {
             assert_eq!(r["result"]["isError"], true, "{args}");
             let text = text_of(&r);
             assert!(
-                text.starts_with("Tiles' chart refused: arguments: not a valid chart: "),
-                "{text}"
-            );
-            assert!(
-                text.contains("Tiles left out the keys it does not take: intent"),
+                text.starts_with(
+                    "Tiles' chart refused: arguments: has no form, fields or data, and Tiles \
+                     left out the keys it does not take: intent;"
+                ),
                 "{text}"
             );
             assert!(!text.contains("a card is an object"), "{text}");
+        }
+    });
+}
+
+/// Twelve months of sales, as the live runs' `sales.csv` held them by
+/// month, read by a stand-in file source that records each path it is
+/// asked for.
+fn sales_file(
+    asked: &std::cell::RefCell<Vec<String>>,
+) -> impl Fn(Query<'_>, Instant) -> Result<Fetched, String> + '_ {
+    move |query, _| {
+        let Query::File(source) = query else {
+            return Err("not a file".into());
+        };
+        asked.borrow_mut().push(source.path.clone());
+        let rows: Vec<serde_json::Map<String, Value>> = serde_json::from_value(json!([
+            { "month": "2026-01", "revenue": 396_000 },
+            { "month": "2026-02", "revenue": 421_100 },
+            { "month": "2026-03", "revenue": 452_100 },
+        ]))
+        .unwrap();
+        Ok(Fetched {
+            table: Table::from_json_rows(rows, None, "data.file").map_err(|e| e.to_string())?,
+            origin: "a local file".into(),
+            notes: Vec::new(),
+            label: None,
+        })
+    }
+}
+
+fn sales_card(data: Value) -> Value {
+    json!({
+        "form": "column", "title": "Monthly revenue",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": "revenue" }, "unit": "usd",
+        "data": data
+    })
+}
+
+/// Codex and `OpenCode` sent `"data": {"file": "sales.csv"}` and were refused
+/// for `expected struct FileSource`. Text under `data.file` can only be the
+/// path, so the card is drawn from that file with a note, and the file
+/// source is asked for the same path as the object form asks (ADR-207).
+#[test]
+fn text_under_data_file_draws_the_card_from_that_path() {
+    let asked = std::cell::RefCell::new(Vec::new());
+    let fetch = sales_file(&asked);
+    with_server(false, &fetch, |s| {
+        let bare = call(s, sales_card(json!({ "file": "sales.csv" })));
+        assert_eq!(bare["result"]["isError"], false, "{}", text_of(&bare));
+        let object = call(s, sales_card(json!({ "file": { "path": "sales.csv" } })));
+        assert_eq!(object["result"]["isError"], false, "{}", text_of(&object));
+        assert_eq!(*asked.borrow(), ["sales.csv", "sales.csv"]);
+        let (bare, object) = (text_of(&bare), text_of(&object));
+        assert!(bare.contains(tiles_intent::BARE_PATH), "{bare}");
+        assert!(!object.contains(tiles_intent::BARE_PATH), "{object}");
+        // The values of a file's rows stay here either way (ADR-170).
+        for text in [&bare, &object] {
+            assert!(
+                text.contains(
+                    "The rows came from a local file, so the values on the card stay on this \
+                     machine"
+                ),
+                "{text}"
+            );
+            assert!(!text.contains("396"), "{text}");
+        }
+        // A card under rows is read the same way.
+        let mut board = sales_card(json!({ "file": "sales.csv" }));
+        board["rows"] = json!([[sales_card(json!({ "file": "by-region.csv" }))]]);
+        board["dashboard"] = json!({ "title": "2026 sales" });
+        let r = call(s, board);
+        assert_eq!(r["result"]["isError"], false, "{}", text_of(&r));
+        assert_eq!(asked.borrow()[2..], ["sales.csv", "by-region.csv"]);
+        // The path's own rules are checked before any file is asked for.
+        let before = asked.borrow().len();
+        for (path, want) in [
+            (
+                "sales.txt",
+                "data.file.path: is not a .csv, .json or .jsonl file;",
+            ),
+            ("", "data.file.path: is empty;"),
+            (
+                "sales\u{202e}.csv",
+                "data.file.path: holds a control or invisible character;",
+            ),
+        ] {
+            let r = call(s, sales_card(json!({ "file": path })));
+            assert_eq!(r["result"]["isError"], true, "{path:?}");
+            let text = text_of(&r);
+            assert!(
+                text.starts_with(&format!("Tiles' chart refused: {want}")),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            asked.borrow().len(),
+            before,
+            "no refused path was asked for"
+        );
+    });
+}
+
+/// A model sent `"dashboard": "2026 sales dashboard"` and was refused with
+/// "dashboard must be an object". Text under `dashboard` can only be its
+/// title, so it is read as one, with a note (ADR-207).
+#[test]
+fn text_under_dashboard_is_read_as_its_title() {
+    with_server(false, &no_omni, |s| {
+        let card = |title: &str| {
+            let mut v: Value = serde_json::from_str(INTENT).unwrap();
+            v["title"] = json!(title);
+            v
+        };
+        let mut args = card("Signups");
+        args["row"] = json!([card("Orders")]);
+        args["dashboard"] = json!({ "title": "2026 sales dashboard" });
+        let object = text_of(&call(s, args.clone()));
+        args["dashboard"] = json!("2026 sales dashboard");
+        let r = call(s, args.clone());
+        assert_eq!(r["result"]["isError"], false, "{}", text_of(&r));
+        let bare = text_of(&r);
+        assert!(
+            bare.starts_with("Tiles drew a dashboard \"2026 sales dashboard\" of 2 cards "),
+            "{bare}"
+        );
+        assert!(bare.contains(card::BARE_TITLE), "{bare}");
+        assert!(!object.contains(card::BARE_TITLE), "{object}");
+        // But for the note and the picture's id, the two calls answer alike.
+        let same = |text: &str| {
+            let id = text.split("(id ").nth(1).unwrap()[..6].to_string();
+            text.replace(&id, "------")
+                .replace(&format!("{} ", card::BARE_TITLE), "")
+                .replace(&format!("\n{}", card::BARE_TITLE), "")
+                .replace(card::BARE_TITLE, "")
+        };
+        assert_eq!(same(&bare).lines().next(), same(&object).lines().next());
+        assert_eq!(
+            bare.matches("[tile:").count(),
+            object.matches("[tile:").count()
+        );
+        // The title's own rules are the object form's.
+        args["dashboard"] = json!("A\u{1b}[2J");
+        let text = text_of(&call(s, args.clone()));
+        assert!(
+            text.starts_with(
+                "Tiles' chart refused: dashboard.title: contains the control character U+001B"
+            ),
+            "{text}"
+        );
+        // Anything else under dashboard is refused by its kind.
+        for (bad, what) in [
+            (json!(["2026 sales"]), "a list"),
+            (json!(2026), "a number"),
+            (json!(true), "true or false"),
+        ] {
+            args["dashboard"] = bad;
+            assert_eq!(
+                text_of(&call(s, args.clone())),
+                format!(
+                    "Tiles' chart refused: dashboard: is {what}, but dashboard is an object; \
+                     send dashboard as {{\"title\": \"...\"}}, with a note beside the title if \
+                     it needs one"
+                )
+            );
+        }
+        // A title or a row of the wrong kind says the kind.
+        args["dashboard"] = json!({ "title": ["2026 sales"] });
+        let text = text_of(&call(s, args.clone()));
+        assert!(
+            text.starts_with(
+                "Tiles' chart refused: dashboard.title: is a list, but dashboard.title is text; "
+            ),
+            "{text}"
+        );
+        args["dashboard"] = json!("2026 sales");
+        args["row"] = card("Orders");
+        let text = text_of(&call(s, args));
+        assert!(
+            text.starts_with(
+                "Tiles' chart refused: row: is an object, but row is a list of cards; "
+            ),
+            "{text}"
+        );
+    });
+}
+
+/// The refusals the live runs met, through the server: each names the key
+/// by its path from the call down, what kind of value sits there, and the
+/// shape that passes, with no type of the server and no value of the call
+/// (ADR-207).
+#[test]
+fn the_refusals_seen_live_name_the_key_and_the_fix() {
+    let one_source = "data holds exactly one of rows, omni, warehouse or file";
+    let rows = json!([
+        { "month": "2026-01", "revenue": 396_000 },
+        { "month": "2026-02", "revenue": 421_100 }
+    ]);
+    // What a helper returning {data, fields} gives when it is put under data.
+    let nested = json!({ "data": { "rows": rows }, "fields": { "x": "month", "y": "revenue" } });
+    let unnest = "send what data.data holds as data itself, such as {\"rows\": [...]}, and keep \
+                  a card's other keys, such as fields, beside data";
+    with_server(false, &no_omni, |s| {
+        let mut board = sales_card(nested.clone());
+        board["dashboard"] = json!({ "title": "2026 sales dashboard" });
+        board["rows"] = json!([[sales_card(json!({ "rows": rows }))]]);
+        assert_eq!(
+            text_of(&call(s, board.clone())),
+            format!(
+                "Tiles' chart refused: data.data: is data nested inside data beside fields, \
+                 and {one_source}; {unnest}"
+            )
+        );
+        board["data"] = json!({ "rows": rows });
+        board["rows"] = json!([[sales_card(nested.clone())]]);
+        assert_eq!(
+            text_of(&call(s, board.clone())),
+            format!(
+                "Tiles' chart refused: rows[0][0].data.data: is data nested inside data beside \
+                 fields, and {one_source}; {unnest}"
+            )
+        );
+        board["rows"] = json!([[sales_card(json!({ "file": ["sales.csv", "csv"] }))]]);
+        assert_eq!(
+            text_of(&call(s, board.clone())),
+            "Tiles' chart refused: rows[0][0].data.file: is a list, but data.file is an object; \
+             send data.file as {\"path\": \"rows.csv\"}, naming a CSV, JSON or JSON lines file \
+             inside the working folder"
+        );
+        // A call that holds only the dashboard's keys has no first card.
+        let only = json!({
+            "dashboard": { "title": "2026 sales dashboard" },
+            "rows": [[sales_card(json!({ "rows": rows }))]]
+        });
+        assert_eq!(
+            text_of(&call(s, only)),
+            "Tiles' chart refused: arguments: holds only rows and dashboard, and no card of its \
+             own; send the first card's form, title, claim, fields and data as keys of the call \
+             itself, beside row, rows and dashboard, and only the other cards under row or rows"
+        );
+        for said in [
+            "struct",
+            "FileSource",
+            "expected",
+            "invalid",
+            "396",
+            "sales.csv",
+        ] {
+            for card in [
+                sales_card(nested.clone()),
+                sales_card(json!({ "file": ["sales.csv", "csv"] })),
+                sales_card(json!({ "file": { "name": "sales.csv" } })),
+                sales_card(json!({})),
+            ] {
+                let text = text_of(&call(s, card));
+                assert!(text.starts_with("Tiles' chart refused: data"), "{text}");
+                assert!(!text.contains(said), "{said} in {text}");
+            }
         }
     });
 }

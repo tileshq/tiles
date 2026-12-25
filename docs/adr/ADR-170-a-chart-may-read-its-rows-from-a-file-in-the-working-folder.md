@@ -1,6 +1,6 @@
 # ADR-170: A chart may read its rows from a CSV or JSON file in the working folder, whose values stay local as Omni's do
 
-- Status: Accepted (the owner's plan for v0.4.0, 22 December 2026); adds a fourth source to [ADR-003](ADR-003-chart-intent.md)'s `data` beside [ADR-008](ADR-008-data-sources.md)'s Omni and [ADR-031](ADR-031-warehouse-sources.md)'s warehouse, and extends [ADR-013](ADR-013-data-stays-local.md)'s rule on fetched values to it
+- Status: Accepted (the owner's plan for v0.4.0, 22 December 2026); adds a fourth source to [ADR-003](ADR-003-chart-intent.md)'s `data` beside [ADR-008](ADR-008-data-sources.md)'s Omni and [ADR-031](ADR-031-warehouse-sources.md)'s warehouse, and extends [ADR-013](ADR-013-data-stays-local.md)'s rule on fetched values to it; amended 25 Dec 2026 by [ADR-207](ADR-207-a-refusal-names-the-key-what-was-sent-and-the-shape-that-passes.md): text under `data.file` is read as its `path`, under every rule here
 - Date: 2026-12-22
 - Decision: `data.file {path}` names a `.csv`, `.json` or `.jsonl` file inside the folder Tiles was started in; Tiles reads it itself, refusing a path out of the folder, a symlink out of it, a hidden part, the home folder, a folder that holds it or `/` as the folder, any path while `HOME` is unset, empty or names no folder, anything but a regular file and a file over 2 MB, holds its rows to the limits inline rows have, keeps its values out of the chart result unless `TILES_FILE_VALUES_TO_MODEL=1`, and runs no command
 

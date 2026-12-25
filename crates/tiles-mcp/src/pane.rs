@@ -96,12 +96,19 @@ pub(crate) fn call(
     server: &Server<'_>,
 ) -> Result<Value, (i64, String)> {
     let Some(args) = args.as_object() else {
-        return Err((-32602, "arguments must be an object".into()));
+        return Err((
+            -32602,
+            format!(
+                "arguments are {}, but {name} takes an object: {}",
+                tiles_intent::what(args),
+                takes(name)
+            ),
+        ));
     };
     let result = if name == OPEN_TOOL {
-        match (args.get("card").and_then(Value::as_str), args.len()) {
-            (Some(id), 1) => open(id, panes, server).map(|text| (text, None)),
-            _ => return Err((-32602, "arguments need a card id and nothing else".into())),
+        match (args.get("card"), args.len()) {
+            (Some(Value::String(id)), 1) => open(id, panes, server).map(|text| (text, None)),
+            _ => return Err((-32602, not_a_card(name, args))),
         }
     } else {
         match (args.get("card"), args.len()) {
@@ -109,12 +116,7 @@ pub(crate) fn call(
             (Some(Value::String(id)), 1) if tiles_term::block::is_card_id(id) => {
                 panes.state(Some(id), &server.shared)
             }
-            _ => {
-                return Err((
-                    -32602,
-                    format!("{STATE_TOOL} takes nothing, or a card id and nothing else"),
-                ));
-            }
+            _ => return Err((-32602, not_a_card(name, args))),
         }
     };
     Ok(match result {
@@ -127,6 +129,56 @@ pub(crate) fn call(
             true,
         ),
     })
+}
+
+/// What tool `name` takes, as the fix a refusal of its arguments ends with.
+fn takes(name: &str) -> &'static str {
+    if name == OPEN_TOOL {
+        "send {\"card\": \"<id>\"} with the six-character card id from a chart result"
+    } else {
+        "send {} for the card the pane shows, or {\"card\": \"<id>\"} with the \
+         six-character card id from a chart result"
+    }
+}
+
+/// Why `args` are not what tool `name` takes, which is a card id and
+/// nothing else (ADR-073): the keys that are extra by name, a card that is
+/// missing, or the kind of value under `card`, never the value (ADR-207).
+/// The id sent under another key, such as `id`, is both: that key is named
+/// and the card is said to be missing.
+fn not_a_card(name: &str, args: &serde_json::Map<String, Value>) -> String {
+    let extra: Vec<String> = args
+        .keys()
+        .filter(|k| *k != "card")
+        .take(4)
+        .map(|k| tiles_term::sanitize::line(k, 40))
+        .collect();
+    let more = args.len() - usize::from(args.contains_key("card")) - extra.len();
+    let problem = if extra.is_empty() {
+        match args.get("card") {
+            None => format!("arguments hold no card, and {name} takes only card"),
+            Some(Value::String(_)) => {
+                "card is text, but not the six-character card id from a chart result".to_string()
+            }
+            Some(v) => format!("card is {}, but a card id is text", tiles_intent::what(v)),
+        }
+    } else {
+        let more = if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        };
+        let extra = extra.join(", ");
+        let card = usize::from(args.contains_key("card"));
+        if name == OPEN_TOOL && card == 0 {
+            format!("arguments hold {extra}{more} and no card, but {name} takes only card")
+        } else if args.len() - card == 1 {
+            format!("arguments hold the extra key {extra}, but {name} takes only card")
+        } else {
+            format!("arguments hold the extra keys {extra}{more}, but {name} takes only card")
+        }
+    };
+    format!("{problem}; {}", takes(name))
 }
 
 /// `words`, cut where the result would be too long, and then `json` whole.

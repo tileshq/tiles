@@ -1,6 +1,6 @@
 # ADR-102: Pi's chart tool schema refuses nothing the server takes
 
-- Status: Accepted; amends [ADR-045](ADR-045-chart-call-keys-at-the-top-level.md) and [ADR-020](ADR-020-dashboards.md) for Pi
+- Status: Accepted; amends [ADR-045](ADR-045-chart-call-keys-at-the-top-level.md) and [ADR-020](ADR-020-dashboards.md) for Pi; extended 25 Dec 2026 by [ADR-207](ADR-207-a-refusal-names-the-key-what-was-sent-and-the-shape-that-passes.md): the schema lets `data.file` and `dashboard` be text, which the server reads as the path and the title
 - Date: 2026-12-02
 - Decision: The `tiles_chart` schema in Pi's `tool.json` is the MCP schema loosened to what the server takes (no key required at the top or in a card under `row` or `rows`, `v`, `claim` and `unit` free, cut texts without `maxLength`, `highlight` any count, unknown keys let through, an empty `row`, `rows` or `dashboard` allowed), the limits said in words; the MCP clients keep the schema that asks for every key
 
