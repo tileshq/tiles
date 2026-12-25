@@ -1,0 +1,300 @@
+{
+ "v": 1,
+ "form": "big-number",
+ "title": "MRR reached $412K in December",
+ "claim": {
+  "kind": "trend",
+  "tone": "good"
+ },
+ "fields": {
+  "x": "month",
+  "y": "mrr"
+ },
+ "data": {
+  "rows": [
+   {
+    "month": "Sep",
+    "mrr": 368000
+   },
+   {
+    "month": "Oct",
+    "mrr": 384500
+   },
+   {
+    "month": "Nov",
+    "mrr": 398200
+   },
+   {
+    "month": "Dec",
+    "mrr": 412000
+   }
+  ]
+ },
+ "unit": "usd",
+ "dashboard": {
+  "title": "Acme Cloud · Q4 2026",
+  "note": "Simulated data, September to December 2026"
+ },
+ "row": [
+  {
+   "v": 1,
+   "form": "big-number",
+   "title": "Active customers grew to 1,284",
+   "claim": {
+    "kind": "trend",
+    "tone": "good"
+   },
+   "fields": {
+    "x": "month",
+    "y": "customers"
+   },
+   "data": {
+    "rows": [
+     {
+      "month": "Sep",
+      "customers": 1176
+     },
+     {
+      "month": "Oct",
+      "customers": 1209
+     },
+     {
+      "month": "Nov",
+      "customers": 1247
+     },
+     {
+      "month": "Dec",
+      "customers": 1284
+     }
+    ]
+   }
+  },
+  {
+   "v": 1,
+   "form": "big-number",
+   "title": "Monthly churn fell to 2.1%",
+   "claim": {
+    "kind": "trend",
+    "tone": "good"
+   },
+   "fields": {
+    "x": "month",
+    "y": "churn"
+   },
+   "data": {
+    "rows": [
+     {
+      "month": "Sep",
+      "churn": 2.6
+     },
+     {
+      "month": "Oct",
+      "churn": 2.4
+     },
+     {
+      "month": "Nov",
+      "churn": 2.25
+     },
+     {
+      "month": "Dec",
+      "churn": 2.1
+     }
+    ]
+   },
+   "unit": "percent"
+  }
+ ],
+ "rows": [
+  [
+   {
+    "v": 1,
+    "form": "line",
+    "title": "Weekly signups fell in the last two weeks of December",
+    "claim": {
+     "kind": "trend",
+     "tone": "bad"
+    },
+    "fields": {
+     "x": "week",
+     "y": "signups"
+    },
+    "data": {
+     "rows": [
+      {
+       "week": "Oct 8",
+       "signups": 78
+      },
+      {
+       "week": "Oct 15",
+       "signups": 84
+      },
+      {
+       "week": "Oct 22",
+       "signups": 84
+      },
+      {
+       "week": "Oct 29",
+       "signups": 96
+      },
+      {
+       "week": "Nov 5",
+       "signups": 104
+      },
+      {
+       "week": "Nov 12",
+       "signups": 118
+      },
+      {
+       "week": "Nov 19",
+       "signups": 108
+      },
+      {
+       "week": "Nov 26",
+       "signups": 92
+      },
+      {
+       "week": "Dec 3",
+       "signups": 112
+      },
+      {
+       "week": "Dec 10",
+       "signups": 128
+      },
+      {
+       "week": "Dec 17",
+       "signups": 128
+      },
+      {
+       "week": "Dec 24",
+       "signups": 72
+      }
+     ]
+    }
+   }
+  ],
+  [
+   {
+    "v": 1,
+    "form": "bar",
+    "title": "Enterprise brings the most MRR",
+    "claim": {
+     "kind": "rank",
+     "tone": "good"
+    },
+    "fields": {
+     "x": "plan",
+     "y": "mrr"
+    },
+    "data": {
+     "rows": [
+      {
+       "plan": "Enterprise",
+       "mrr": 156500
+      },
+      {
+       "plan": "Business",
+       "mrr": 124500
+      },
+      {
+       "plan": "Team",
+       "mrr": 98600
+      },
+      {
+       "plan": "Starter",
+       "mrr": 32400
+      }
+     ]
+    },
+    "unit": "usd",
+    "highlight": [
+     "Enterprise"
+    ]
+   },
+   {
+    "v": 1,
+    "form": "line",
+    "title": "Monthly churn rate fell to 2.1% over six months",
+    "claim": {
+     "kind": "trend",
+     "tone": "good"
+    },
+    "fields": {
+     "x": "month",
+     "y": "churn"
+    },
+    "data": {
+     "rows": [
+      {
+       "month": "Jul",
+       "churn": 2.8
+      },
+      {
+       "month": "Aug",
+       "churn": 2.4
+      },
+      {
+       "month": "Sep",
+       "churn": 2.6
+      },
+      {
+       "month": "Oct",
+       "churn": 2.4
+      },
+      {
+       "month": "Nov",
+       "churn": 2.25
+      },
+      {
+       "month": "Dec",
+       "churn": 2.1
+      }
+     ]
+    },
+    "unit": "percent"
+   }
+  ],
+  [
+   {
+    "v": 1,
+    "form": "table",
+    "title": "Alder Freight is the largest customer by MRR",
+    "claim": {
+     "kind": "rank",
+     "tone": "good"
+    },
+    "fields": {
+     "x": "customer",
+     "y": "mrr"
+    },
+    "data": {
+     "rows": [
+      {
+       "customer": "Alder Freight",
+       "mrr": 9240
+      },
+      {
+       "customer": "Brindle Health",
+       "mrr": 8410
+      },
+      {
+       "customer": "Pinebay Labs",
+       "mrr": 7650
+      },
+      {
+       "customer": "Orchard Grid",
+       "mrr": 6920
+      },
+      {
+       "customer": "Cobalt Works",
+       "mrr": 6380
+      }
+     ]
+    },
+    "unit": "usd",
+    "highlight": [
+     "Alder Freight"
+    ]
+   }
+  ]
+ ]
+}

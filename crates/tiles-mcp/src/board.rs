@@ -210,9 +210,9 @@ fn arrange(rows: &[Vec<Ask>]) -> Vec<Vec<usize>> {
 #[cfg(feature = "compose")]
 const ABREAST: usize = 3;
 
-/// Narrowest chart among others there, a scorecard's width, so two stand
-/// side by side in 80 columns and three in 120.
-#[cfg(feature = "compose")]
+/// Narrowest chart among others, in the invisible screen and on the
+/// interactive pane: a scorecard's width, so two stand side by side in 80
+/// columns and three in 120.
 const CLOSE: u16 = 35;
 
 /// `rows` with each card that stands alone in a row of its own.
@@ -227,10 +227,10 @@ fn alone(rows: Vec<Vec<usize>>, asks: &[Ask]) -> Vec<Vec<usize>> {
         .collect()
 }
 
-/// [`widths`] of card `i`, a chart among others as narrow as [`CLOSE`].
-#[cfg(feature = "compose")]
-fn close(asks: &[Ask], i: usize, look: &Look) -> Widths {
-    let (min, ideal, cap) = widths(asks[i].fit, look, false);
+/// [`widths`] of card `i`, a chart among others as narrow as [`CLOSE`]; on
+/// a `full` plan with no widest width.
+fn close(asks: &[Ask], i: usize, look: &Look, full: bool) -> Widths {
+    let (min, ideal, cap) = widths(asks[i].fit, look, full);
     let min = if asks.len() > 1 && !asks[i].scorecard {
         min.min(CLOSE.max(look.min_cols()))
     } else {
@@ -299,10 +299,12 @@ pub fn plan(rows: &[Vec<Ask>], look: &Look) -> Plan {
     plan_in(rows, look, look.room(), false)
 }
 
-/// The lines for `rows` of cards on the interactive pane (ADR-070): as
-/// [`plan`] arranges and splits them, but over `room` columns, and every
-/// line, a scorecard line too, fitted to the whole `room`, so every line
-/// shares the same outer edges at any width.
+/// The lines for `rows` of cards on the interactive pane (ADR-070,
+/// ADR-204): as [`plan`] arranges and splits them, but over `room` columns,
+/// a chart among others as narrow as [`CLOSE`] so a row of two stays a row
+/// in half a window, and every line, a scorecard line too, fitted to the
+/// whole `room` on the grid's tracks ([`crate::grid`]), so every line shares
+/// the same outer edges and cards on different lines share theirs.
 #[must_use]
 pub fn plan_full(rows: &[Vec<Ask>], look: &Look, room: u16) -> Plan {
     plan_in(rows, look, room, true)
@@ -325,7 +327,7 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
     let arranged = alone(arranged, &asks);
     #[cfg(feature = "compose")]
     let arranged = if grid {
-        let min = |i: usize| close(&asks, i, look).0;
+        let min = |i: usize| close(&asks, i, look, false).0;
         repack(&arranged, &asks, &min, room)
     } else {
         arranged
@@ -335,11 +337,20 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
     for (r, row) in arranged.iter().enumerate() {
         let cards: Vec<(usize, Widths)> = row
             .iter()
-            .map(|i| (*i, widths(asks[*i].fit, look, full)))
+            .map(|i| {
+                let own = if full {
+                    close(&asks, *i, look, true)
+                } else {
+                    widths(asks[*i].fit, look, false)
+                };
+                (*i, own)
+            })
             .collect();
         #[cfg(feature = "compose")]
         let cards = if grid {
-            row.iter().map(|i| (*i, close(&asks, *i, look))).collect()
+            row.iter()
+                .map(|i| (*i, close(&asks, *i, look, false)))
+                .collect()
         } else {
             cards
         };
@@ -379,10 +390,19 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
         .iter()
         .map(|line| {
             let cards: Vec<Widths> = line.iter().map(|(_, w)| *w).collect();
-            line.iter()
-                .map(|(i, _)| *i)
-                .zip(fill(&cards, width.max(ideal(line).min(room))))
-                .collect()
+            let target = width.max(ideal(line).min(room));
+            // On the pane a line's cards span whole tracks where they fit.
+            let tracks = if full {
+                let asked: Vec<(u16, u16)> = cards.iter().map(|c| (c.0, c.1)).collect();
+                crate::grid::spans(&asked, target)
+            } else {
+                None
+            };
+            let fitted = match tracks {
+                Some(tracks) => crate::grid::widths(&tracks, target),
+                None => fill(&cards, target),
+            };
+            line.iter().map(|(i, _)| *i).zip(fitted).collect()
         })
         .collect();
     #[cfg(feature = "compose")]
@@ -764,7 +784,7 @@ mod tests {
         // 200 columns less the pane's margin: the scorecards stretch to the
         // charts' edges instead of stopping at their own widest.
         let p = plan_full(&kpis_over_a_line(), &look(200), 196);
-        assert_eq!(widths(&p), [vec![65, 65, 64], vec![196]]);
+        assert_eq!(widths(&p), [vec![65, 64, 65], vec![196]]);
         for line in widths(&p) {
             assert_eq!(super::span(&line), 196);
         }
@@ -783,6 +803,98 @@ mod tests {
         assert_eq!(
             widths(&plan(&kpis_over_a_line(), &look(200)))[0],
             [35, 35, 35]
+        );
+    }
+
+    /// A table of five rows in two columns.
+    const TABLE: Fit = Fit {
+        min: 56,
+        ideal: 72,
+        max: 72,
+        wide: false,
+    };
+
+    /// The cards of a dashboard asked for in half a window: three
+    /// scorecards, a line over twelve weeks, a bar chart beside a line over
+    /// six months, and a table.
+    fn seven_cards() -> Vec<Vec<Fit>> {
+        vec![
+            vec![KPI, KPI, KPI],
+            vec![LINE],
+            vec![BAR, LINE],
+            vec![TABLE],
+        ]
+    }
+
+    fn cards(p: &Plan) -> Vec<Vec<usize>> {
+        p.rows
+            .iter()
+            .map(|r| r.iter().map(|(i, _)| *i).collect())
+            .collect()
+    }
+
+    #[test]
+    fn on_the_pane_two_charts_stay_side_by_side_in_half_a_window() {
+        // An 83-column split less the pane's margin. At their forms' own
+        // narrowest the bar chart and the line need 44 + 48 + 1 columns, so
+        // each stood on a line of its own.
+        let p = plan_full(&seven_cards(), &look(83), 79);
+        assert_eq!(
+            cards(&p),
+            [vec![0, 1], vec![2], vec![3], vec![4, 5], vec![6]]
+        );
+        assert_eq!(widths(&p)[3], [39, 39]);
+        for line in widths(&p) {
+            assert_eq!(super::span(&line), 79);
+        }
+        // Only the scorecards' row is named as split: three need 107.
+        assert_eq!(
+            p.split,
+            [Split {
+                row: 0,
+                cards: 3,
+                need: 111,
+                lines: 2
+            }]
+        );
+        // Two charts take 71 columns at the least; one column fewer and
+        // they stack, as two scorecards do.
+        assert_eq!(cards(&plan_full(&seven_cards(), &look(75), 71))[3], [4, 5]);
+        let p = plan_full(&seven_cards(), &look(74), 70);
+        assert_eq!(
+            cards(&p),
+            [
+                vec![0],
+                vec![1],
+                vec![2],
+                vec![3],
+                vec![4],
+                vec![5],
+                vec![6]
+            ]
+        );
+        // The inline plan keeps each form's own narrowest.
+        assert_eq!(cards(&plan(&seven_cards(), &look(83)))[3..5], [[4], [5]]);
+    }
+
+    #[test]
+    fn on_the_pane_cards_on_different_lines_share_their_edges() {
+        // Three scorecards over two charts over three: thirds, halves,
+        // thirds, and the thirds begin on the same columns.
+        let rows = vec![vec![KPI, KPI, KPI], vec![BAR, LINE], vec![LINE, BAR, BAR]];
+        let p = plan_full(&rows, &look(164), 160);
+        assert_eq!(
+            widths(&p),
+            [vec![53, 52, 53], vec![80, 79], vec![53, 52, 53]]
+        );
+        // A bar-line that asks for far more than the chart beside it takes
+        // two thirds of the line.
+        let p = plan_full(&[vec![COMBO, BAR]], &look(200), 196);
+        assert_eq!(widths(&p), [vec![130, 65]]);
+        // A lone card takes the whole line, as before.
+        assert_eq!(
+            widths(&plan_full(&[vec![BAR]], &look(120), 116)),
+            [vec![116]]
         );
     }
 
