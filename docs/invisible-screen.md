@@ -37,6 +37,10 @@ A harness that asks for the mouse, as OpenCode does, moves its own view with the
 
 OpenCode opens a block's place, blank rows that move its view up, before the block's first row comes. Tiles shows the screen as it was for 250 ms at most, so a first row that comes within them opens no space; past them the view is OpenCode's, the space shown, and the block's rows are held in it as they come. When OpenCode takes rows of that space back as the first row comes, the held screen keeps the space as it was shown: the line under it and the conversation over it stay where they were. When that line goes in the same frame, as OpenCode's working status ends with the first row, the line shows gone and the conversation over the space shows as far down as OpenCode moved it, so no line of it shows twice. This holds only while a block is held on the alternate screen, where a full-screen harness such as OpenCode draws its view: blank rows opened beside the block that go are matched as a move, and only blank rows, so a line that really went shows gone. On the main screen, where Claude Code draws, blank rows under a held block are matched as before, and so are they on either screen while a stopped block's room is kept: that room over the agent's box is not a space taken back.
 
+## Ctrl-Z
+
+When the harness stops itself on Ctrl-Z, the terminal is the shell's again: its screen as it was before `tiles run`, and under it what the harness wrote on its main screen after its last frame. For Claude Code that is its notice, ``Claude Code is suspended. Run `fg` to bring it back.`` and `To undo typing, press ctrl+_.`, above the shell's `[1]+ Stopped`; the conversation is not printed again. OpenCode, Codex and Pi write nothing there, so only the shell's line shows. `fg` draws the session again whole, its cards with it ([ADR-200](adr/ADR-200-on-ctrl-z-the-composed-screen-prints-what-the-harness-wrote-after-its-last-frame.md)).
+
 ## Switches
 
 Each is read when the session starts, in a build with the feature.

@@ -125,6 +125,12 @@ struct Body {
     /// The blocks on the agent's own screen when `grid` was read with the
     /// view up.
     live: Vec<String>,
+    /// The main-screen line under its lowest row with text when the agent's
+    /// last synchronized update ended, by the memory's count: what it writes
+    /// there from then on, after its last frame, is its word to the person
+    /// when it stops itself. `None` before its first update, and after a
+    /// resize until its next.
+    after: Option<u64>,
 }
 
 impl Body {
@@ -189,6 +195,7 @@ impl Host for Feeding<'_> {
         if !on {
             self.body.in_update = None;
             self.body.dirty |= self.body.grid.in_update;
+            self.body.after = Some(self.body.memory.end());
             return;
         }
         if self.body.in_update.is_some() {
@@ -292,6 +299,7 @@ impl Pipe {
                 panel,
                 typing: None,
                 live: Vec::new(),
+                after: None,
             },
             encoder: Encoder::default(),
             uploads: Uploads::default(),
@@ -391,6 +399,7 @@ impl Pipe {
         }
         self.body.size = (rows, cols);
         self.body.now = now;
+        self.body.after = None;
         self.body.memory.resize(rows, cols);
         self.scene.resized();
         self.over = 0;
@@ -931,13 +940,16 @@ impl Pipe {
         out.extend_from_slice(mirror::give_back());
         let memory = &mut self.body.memory;
         let size = self.body.size;
-        let tail = contained(|| tail(memory, size)).unwrap_or_default();
+        let tail = contained(|| printed(&memory.tail(size.0), size.1)).unwrap_or_default();
         out.extend(tail);
         out
     }
 
     /// Gives the terminal back for a while: the agent has stopped itself.
     /// The agent sets its modes again when it goes on, so none are kept.
+    /// What it wrote on its main screen below its last frame, its word on
+    /// how to come back, is printed there, marker text blank; a full-screen
+    /// agent writes nothing there, and nothing is printed (ADR-200).
     pub fn suspend(&mut self) -> Vec<u8> {
         if self.left {
             return Vec::new();
@@ -950,6 +962,21 @@ impl Pipe {
         }
         let mut out = self.let_go();
         out.extend_from_slice(mirror::give_back());
+        if let Some(after) = self.body.after {
+            let memory = &mut self.body.memory;
+            let (rows, cols) = self.body.size;
+            let words = contained(|| {
+                let mut lines = memory.since(after, rows);
+                let blank = |row: &Vec<Cell>| row.iter().all(|c| c.text.is_blank());
+                let text = lines.iter().position(|row| !blank(row));
+                lines.drain(..text.unwrap_or(lines.len()));
+                printed(&lines, cols)
+            });
+            out.extend(words.unwrap_or_default());
+            // Printed once: a second stop with no frame between prints only
+            // what came after this one.
+            self.body.after = Some(self.body.memory.end());
+        }
         out
     }
 
@@ -1023,16 +1050,17 @@ fn first(gone: Vec<u8>, frame: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// The main screen down to its cursor as plain lines, marker text blank.
-/// The agent's own blank lines stay; a card's rows at the end do not.
-fn tail(memory: &mut dyn Memory, (rows, cols): (u16, u16)) -> Vec<u8> {
-    let lines = memory.tail(rows);
+/// Main-screen rows, as [`Memory::tail`] gives them, as plain lines, marker
+/// text blank. The agent's own blank lines stay; a card's rows at the end do
+/// not.
+fn printed(lines: &[Vec<Cell>], cols: u16) -> Vec<u8> {
     if lines.is_empty() {
         return Vec::new();
     }
-    let mut grid = Grid::blank(u16::try_from(lines.len()).unwrap_or(rows), cols);
+    let rows = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+    let mut grid = Grid::blank(rows, cols);
     let w = usize::from(cols);
-    for (row, line) in grid.cells.chunks_mut(w).zip(&lines) {
+    for (row, line) in grid.cells.chunks_mut(w).zip(lines) {
         for (cell, from) in row.iter_mut().zip(line) {
             *cell = *from;
         }
