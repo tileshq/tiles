@@ -2116,6 +2116,10 @@ struct FakePanes {
     asked: std::cell::RefCell<Vec<String>>,
     said: String,
     read: Option<(String, Option<Value>)>,
+    /// Why it opens nothing, where it refuses.
+    refuses: Option<String>,
+    /// No pane comes up beside the terminal: its words hold a command.
+    by_hand: bool,
 }
 
 #[cfg(debug_assertions)]
@@ -2129,7 +2133,14 @@ impl super::Panes for FakePanes {
         self.asked
             .borrow_mut()
             .push(format!("open {id}{omni}{shared}"));
-        Ok(self.said.clone())
+        match &self.refuses {
+            Some(why) => Err(why.clone()),
+            None => Ok(self.said.clone()),
+        }
+    }
+
+    fn shows(&self, _: &str) -> bool {
+        self.refuses.is_none() && !self.by_hand
     }
 
     fn state(
@@ -2235,7 +2246,15 @@ fn the_pane_opens_only_a_card_by_its_id() {
         let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
         let r = pane_call(s, "pane_open", json!({ "card": id }));
         assert_eq!(r["result"]["isError"], false);
-        assert_eq!(text_of(&r), "opened");
+        // On the block route the card's chart call returned a block for
+        // the reply, which the pane now makes a second copy (ADR-203).
+        assert_eq!(
+            text_of(&r),
+            format!(
+                "opened\nCard {id} now shows in the pane: leave its [tile:] block out of your \
+                 reply."
+            )
+        );
         assert_eq!(*panes.asked.borrow(), [format!("open {id}")]);
         for bad in ["000000", "../../x", "A1B2C3", "", "a1b2c3 --agent x"] {
             let r = pane_call(s, "pane_open", json!({ "card": bad }));
@@ -2434,6 +2453,554 @@ fn the_hostile_corpus_never_reaches_a_pane_result_raw() {
                 );
             }
         });
+    }
+}
+
+/// The look `tiles run` hands its server: the session's token and an
+/// entrance to draw.
+#[cfg(debug_assertions)]
+fn run_look() -> Look {
+    Look {
+        session: Some(7),
+        frames: 4,
+        screen_rows: Some(45),
+        ..Look::default()
+    }
+}
+
+/// What `tiles run` sets in its server's environment: the harness the
+/// server works for, here Claude Code, which reads results as a server
+/// with none does.
+#[cfg(debug_assertions)]
+fn run_env(key: &str) -> Option<String> {
+    (key == crate::HARNESS_ENV).then(|| "claude".to_string())
+}
+
+/// [`with_panes`]'s server inside a `tiles run` session ([`run_look`],
+/// [`run_env`]), its cards reaching the user as `draw` says.
+#[cfg(debug_assertions)]
+fn with_run_panes<T>(
+    name: &str,
+    draw: Draw,
+    panes: Option<&FakePanes>,
+    f: impl FnOnce(&Server<'_>, &Cache) -> T,
+) -> T {
+    with_session_panes(name, (&run_look, &run_env), draw, panes, f)
+}
+
+/// A session's geometry and environment, as [`Server`]'s `look` and `env`.
+#[cfg(debug_assertions)]
+type Session<'a> = (&'a dyn Fn() -> Look, &'a dyn Fn(&str) -> Option<String>);
+
+/// [`with_panes`]'s server in a session whose geometry and environment
+/// `session` gives, its cards reaching the user as `draw` says.
+#[cfg(debug_assertions)]
+fn with_session_panes<T>(
+    name: &str,
+    session: Session<'_>,
+    draw: Draw,
+    panes: Option<&FakePanes>,
+    f: impl FnOnce(&Server<'_>, &Cache) -> T,
+) -> T {
+    let dir = std::env::temp_dir().join(format!("tiles-mcp-direct-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = Cache::open(&dir).unwrap();
+    let server = Server {
+        painter: &FakePainter,
+        fetch: &no_omni,
+        browse: None,
+        sources: Vec::new(),
+        panes: panes.map(|p| p as &dyn super::Panes),
+        cache: Ok(cache.clone()),
+        drawn: std::cell::RefCell::default(),
+        look: session.0,
+        draw,
+        companion: false,
+        shared: Vec::new(),
+        env: session.1,
+    };
+    let out = f(&server, &cache);
+    let _ = std::fs::remove_dir_all(&dir);
+    out
+}
+
+/// A dashboard of three cards in two rows under a title, as a chart call.
+#[cfg(debug_assertions)]
+fn dashboard() -> Value {
+    let card = |title: &str| {
+        let mut v: Value = serde_json::from_str(INTENT).unwrap();
+        v["title"] = json!(title);
+        v
+    };
+    let mut args = card("Signups");
+    args["row"] = json!([card("Orders")]);
+    args["rows"] = json!([[card("Visits")]]);
+    args["dashboard"] = json!({ "title": "Shop, last 3 weeks", "note": "Example data" });
+    args
+}
+
+/// The cards in `cache`, by id.
+#[cfg(debug_assertions)]
+fn cards_in(cache: &Cache) -> Vec<String> {
+    let folder = cache.card_path("000000");
+    let mut ids: Vec<String> = std::fs::read_dir(folder.parent().unwrap())
+        .unwrap()
+        .filter_map(|e| e.unwrap().file_name().into_string().ok())
+        .filter_map(|n| Some(n.strip_suffix(".png")?.to_string()))
+        .filter(|n| tiles_term::block::is_card_id(n))
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Whether result `text` holds anything a surface draws a card inline from:
+/// a placeholder block, which the wrapper draws over, or the file and cells
+/// the Claude Code mod reads (`adapters/claude/hooks/card.ts`).
+#[cfg(debug_assertions)]
+fn draws_inline(text: &str) -> bool {
+    text.contains("[tile:")
+        || text.contains("```")
+        || text.contains("PNG: ")
+        || text.contains(" cells)")
+        || text.contains("(id ")
+}
+
+// ADR-203: a chart call made for the pane is read, checked and saved as any
+// call, opens in the pane, and gives no surface anything to draw inline: no
+// block for the wrapper, no file and cells for the mod, no card of the
+// session's for the wrapper to send ahead, and no entrance.
+#[cfg(debug_assertions)]
+#[test]
+fn a_call_for_the_pane_opens_there_and_returns_nothing_to_draw() {
+    for draw in [Draw::Block, Draw::Image, Draw::Text] {
+        let panes = FakePanes {
+            said: "The pane is open, to the right in kitty.".into(),
+            ..FakePanes::default()
+        };
+        with_run_panes("opens", draw, Some(&panes), |s, cache| {
+            let mut args = dashboard();
+            args["pane"] = json!(true);
+            let r = call(s, args);
+            let text = text_of(&r);
+            assert_eq!(r["result"]["isError"], false, "{text}");
+            assert!(!draws_inline(&text), "{draw:?}: {text}");
+            let [id] = &cards_in(cache)[..] else {
+                panic!("one card is saved: {:?}", cards_in(cache));
+            };
+            assert!(
+                text.starts_with(&format!(
+                    "Tiles opened the dashboard \"Shop, last 3 weeks\" of 3 cards in the pane \
+                     beside this terminal (card {id}): \"Signups\" (column), \"Orders\" \
+                     (column), \"Visits\" (column).\nThe pane is open, to the right in kitty.\n"
+                )),
+                "{text}"
+            );
+            assert_eq!(*panes.asked.borrow(), [format!("open {id}")]);
+            // The values the model sent are listed as an inline result
+            // lists them, and it is told how to read the picks.
+            assert!(text.contains("\nValues on \"Orders\":\n"), "{text}");
+            assert!(text.contains("W3: 298"), "{text}");
+            assert!(
+                text.contains("pane_state reads what the user picks"),
+                "{text}"
+            );
+            // The last two lines are for the person (ADR-121), after the
+            // reply note.
+            assert!(
+                text.ends_with(
+                    "\n\nReply: 1 own line that says it is open in the pane, none of its \
+                     numbers\n\nTiles opened the dashboard \"Shop, last 3 weeks\", 3 cards, in \
+                     the pane.\nIt is beside this terminal."
+                ),
+                "{text}"
+            );
+            // Saved for no session and with no entrance, so the wrapper
+            // neither sends it ahead nor draws it.
+            let meta = cache.read_meta(id).unwrap();
+            assert_eq!(meta["session"], Value::Null, "{meta}");
+            assert_eq!(meta["frames"], 0, "{meta}");
+            assert!(!cache.frame_path(id, 0).exists());
+            assert_eq!(cache.session_cards(7), Vec::<String>::new());
+            // The saved call is the chart call without the key, which the
+            // pane reads as any call.
+            let saved: Value = serde_json::from_str(&card::saved_call(cache, id).unwrap()).unwrap();
+            assert_eq!(saved, dashboard());
+            // It is a card this session drew: the pane tools take its id.
+            let again = pane_call(s, "pane_open", json!({ "card": id }));
+            assert_eq!(again["result"]["isError"], false, "{again}");
+            assert_eq!(panes.asked.borrow().len(), 2);
+        });
+    }
+    // One card alone, and cards under no heading.
+    let panes = FakePanes::default();
+    with_run_panes("opens-one", Draw::Block, Some(&panes), |s, cache| {
+        let mut one: Value = serde_json::from_str(INTENT).unwrap();
+        one["pane"] = json!(true);
+        let text = text_of(&call(s, one));
+        let id = cards_in(cache).pop().unwrap();
+        assert!(
+            text.starts_with(&format!(
+                "Tiles opened \"Signups dipped in W3\" as a column card in the pane beside \
+                 this terminal (card {id}).\n"
+            )),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(
+                "Tiles opened \"Signups dipped in W3\" as a column card in the pane.\nIt is \
+                 beside this terminal."
+            ),
+            "{text}"
+        );
+        assert!(!draws_inline(&text), "{text}");
+        let mut row = dashboard();
+        row.as_object_mut().unwrap().remove("dashboard");
+        row["pane"] = json!(true);
+        let text = text_of(&call(s, row));
+        assert!(
+            text.starts_with("Tiles opened 3 cards in the pane beside this terminal (card "),
+            "{text}"
+        );
+        assert!(!draws_inline(&text), "{text}");
+    });
+}
+
+// ADR-203: opening an earlier chart in the pane says to leave its block out
+// only where there is a block and a pane: not on a route whose result held
+// a picture or text, and not where the pane is a command yet to be run.
+#[cfg(debug_assertions)]
+#[test]
+fn pane_open_says_to_leave_the_block_out_only_where_a_block_and_a_pane_are() {
+    const LEAVE: &str = "leave its [tile:] block out of your reply";
+    for (draw, by_hand, says) in [
+        (Draw::Block, false, true),
+        (Draw::Block, true, false),
+        (Draw::Image, false, false),
+        (Draw::Text, false, false),
+    ] {
+        let panes = FakePanes {
+            said: "opened".into(),
+            by_hand,
+            ..FakePanes::default()
+        };
+        with_run_panes("leave", draw, Some(&panes), |s, cache| {
+            call(s, serde_json::from_str(INTENT).unwrap());
+            let id = cards_in(cache).pop().unwrap();
+            let text = text_of(&pane_call(s, "pane_open", json!({ "card": id })));
+            assert_eq!(text.contains(LEAVE), says, "{draw:?} {by_hand}: {text}");
+            assert!(text.starts_with("opened"), "{text}");
+        });
+    }
+}
+
+// ADR-203: where no pane is up after the call, the card it saved is drawn
+// inline, once, with the reason and the command where there is one. Never
+// both unsaid, and never nothing.
+#[cfg(debug_assertions)]
+#[test]
+fn a_call_for_the_pane_falls_back_inline_with_the_reason_when_no_pane_is_up() {
+    const BY_HAND: &str = "Tiles could not split VS Code: it has no command for one. Ask the \
+        user to open a split and run this command there, exactly as written:\n\n\
+        /opt/tiles pane a1b2c3 --agent /dev/pts/7:0f\n\nOnce it runs, pane_state reads what \
+        they pick.";
+    let by_hand = FakePanes {
+        said: BY_HAND.into(),
+        by_hand: true,
+        ..FakePanes::default()
+    };
+    let refuses = FakePanes {
+        refuses: Some("the pane closed: it ended as it opened".into()),
+        ..FakePanes::default()
+    };
+    for (name, panes, why) in [
+        (
+            "by-hand",
+            &by_hand,
+            format!(
+                "No pane came up beside this terminal, so Tiles drew this here instead.\n{BY_HAND}\n"
+            ),
+        ),
+        (
+            "refused",
+            &refuses,
+            "Tiles could not open the pane, so it drew this here instead: the pane closed: it \
+             ended as it opened\n"
+                .to_string(),
+        ),
+    ] {
+        with_run_panes(name, Draw::Block, Some(panes), |s, cache| {
+            let mut args = dashboard();
+            args["pane"] = json!(true);
+            let r = call(s, args);
+            let text = text_of(&r);
+            assert_eq!(r["result"]["isError"], false, "{text}");
+            // Asked once, and one card saved: the one drawn here.
+            let [id] = &cards_in(cache)[..] else {
+                panic!("one card is saved: {:?}", cards_in(cache));
+            };
+            assert_eq!(*panes.asked.borrow(), [format!("open {id}")]);
+            // The inline result, whole: what was drawn, its block, the
+            // reply note and the two lines for the person.
+            assert!(
+                text.starts_with(&format!(
+                    "Tiles drew a dashboard \"Shop, last 3 weeks\" of 3 cards in 2 rows as one \
+                     picture (id {id}, 81x20 cells): "
+                )),
+                "{text}"
+            );
+            assert_eq!(text.matches("[tile:").count(), 20, "{text}");
+            assert!(
+                text.contains(
+                    "\n\nReply after the chart: 1-2 own lines, none of its numbers\n\nTiles \
+                     drew the dashboard \"Shop, last 3 weeks\", 3 cards.\n"
+                ),
+                "{text}"
+            );
+            // Why it is here and not in the pane, in a paragraph of its
+            // own before the reply note, the command on its own line.
+            let note = format!("\n\n{why}");
+            assert_eq!(text.matches(&note).count(), 1, "{text}");
+            assert!(
+                text.find(&note) < text.find("\n\nReply after the chart"),
+                "{text}"
+            );
+            assert!(text.find("```\n") < text.find(&note), "{text}");
+            // The card is the session's now, so the wrapper draws it,
+            // without an entrance.
+            let meta = cache.read_meta(id).unwrap();
+            assert_eq!(meta["session"], "0000000000000007", "{meta}");
+            assert_eq!(meta["frames"], 0, "{meta}");
+            assert_eq!(cache.session_cards(7), std::slice::from_ref(id));
+            // Made to fit the screen where the route scrolls a whole card:
+            // an inline call's card is not.
+            let rows = |id: &str| cache.read_call(id).unwrap()["look"]["term_rows"].clone();
+            assert_eq!(rows(id), 45);
+            let inline = id_of(&text_of(&call(s, dashboard())));
+            assert_eq!(rows(&inline), Value::Null);
+        });
+    }
+}
+
+// ADR-203: a build or a harness without the pane takes the key out and
+// draws the call inline as if it had not been sent, saying so.
+#[test]
+fn a_server_without_a_pane_draws_a_pane_call_inline_and_says_so() {
+    const NOTE: &str = "Tiles has no pane to open here, so the chart is drawn here. ";
+    with_server(false, &no_omni, |s| {
+        let plain: Value = serde_json::from_str(INTENT).unwrap();
+        let said = |pane: Value| {
+            let mut args = plain.clone();
+            args["pane"] = pane;
+            let r = call(s, args);
+            assert_eq!(r["result"]["isError"], false, "{}", text_of(&r));
+            let text = text_of(&r);
+            let id = id_of(&text);
+            let saved = card::saved_call(s.cache.as_ref().unwrap(), &id).unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&saved).unwrap(), plain);
+            with_id(&text, "000000")
+        };
+        let inline = with_id(&text_of(&call(s, plain.clone())), "000000");
+        let fell_back = said(json!(true));
+        assert_eq!(fell_back.matches(NOTE).count(), 1, "{fell_back}");
+        assert_eq!(fell_back.replace(NOTE, ""), inline);
+        assert_eq!(fell_back.matches("[tile:").count(), 10, "{fell_back}");
+        // Left out, false and null are the same call.
+        assert_eq!(said(json!(false)), inline);
+        assert_eq!(said(Value::Null), inline);
+    });
+}
+
+// ADR-203: opening the pane is pre-approved only in a session `tiles run`
+// started; an installed server's `pane_open` still asks. So there the chart
+// call's key is neither listed nor honoured: a call that sends it opens no
+// pane and is drawn inline with a note that says so and that `pane_open`
+// with its id opens it, which it then does. That server has a pane, so the
+// note is not the one of a server without any. Under `tiles run` the key is
+// listed and the call opens the pane.
+#[cfg(debug_assertions)]
+#[test]
+fn only_a_session_tiles_run_started_lists_and_honours_the_pane_key() {
+    const NOTE: &str = "The pane key opens the pane only in a session tiles run started, so the \
+                        chart is drawn here; pane_open with this card's id opens it in the \
+                        pane. ";
+    const NO_PANE: &str = "Tiles has no pane to open here";
+    let key = |s: &Server<'_>| s.tools()["tools"][0]["inputSchema"]["properties"]["pane"].clone();
+    let names = |s: &Server<'_>| -> Vec<String> {
+        s.tools()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let plain: Value = serde_json::from_str(INTENT).unwrap();
+    let mut for_pane = plain.clone();
+    for_pane["pane"] = json!(true);
+    let installed = FakePanes {
+        said: "The pane is open.".into(),
+        ..FakePanes::default()
+    };
+    with_session_panes(
+        "installed",
+        (&look, &no_env),
+        Draw::Block,
+        Some(&installed),
+        |s, cache| {
+            assert_eq!(key(s), Value::Null);
+            assert_eq!(names(s), ["chart", "theme", "pane_open", "pane_state"]);
+            let inline = with_id(&text_of(&call(s, plain.clone())), "000000");
+            let r = call(s, for_pane.clone());
+            let text = text_of(&r);
+            assert_eq!(r["result"]["isError"], false, "{text}");
+            let fell_back = with_id(&text, "000000");
+            assert_eq!(fell_back.matches(NOTE).count(), 1, "{fell_back}");
+            assert!(!fell_back.contains(NO_PANE), "{fell_back}");
+            assert_eq!(fell_back.replace(NOTE, ""), inline);
+            assert!(installed.asked.borrow().is_empty());
+            let id = id_of(&text);
+            let saved = card::saved_call(cache, &id).unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&saved).unwrap(), plain);
+            let opened = pane_call(s, "pane_open", json!({ "card": id }));
+            assert_eq!(opened["result"]["isError"], false, "{opened}");
+            assert_eq!(*installed.asked.borrow(), [format!("open {id}")]);
+            let mut board = dashboard();
+            board["pane"] = json!(true);
+            let text = text_of(&call(s, board));
+            assert!(
+                text.contains(
+                    "The pane key opens the pane only in a session tiles run started, so the \
+                     cards are drawn here; pane_open with this card's id opens them in the \
+                     pane."
+                ),
+                "{text}"
+            );
+            assert_eq!(installed.asked.borrow().len(), 1);
+        },
+    );
+    let run = FakePanes {
+        said: "The pane is open.".into(),
+        ..FakePanes::default()
+    };
+    with_run_panes("run-key", Draw::Block, Some(&run), |s, cache| {
+        assert_eq!(key(s)["type"], "boolean");
+        assert_eq!(names(s), ["chart", "theme", "pane_open", "pane_state"]);
+        let text = text_of(&call(s, for_pane.clone()));
+        let [id] = &cards_in(cache)[..] else {
+            panic!("one card is saved: {:?}", cards_in(cache));
+        };
+        assert!(
+            text.starts_with(&format!(
+                "Tiles opened \"Signups dipped in W3\" as a column card in the pane beside \
+                 this terminal (card {id}).\n"
+            )),
+            "{text}"
+        );
+        assert!(!text.contains("pane key"), "{text}");
+        assert!(!text.contains(NO_PANE), "{text}");
+        assert_eq!(*run.asked.borrow(), [format!("open {id}")]);
+    });
+}
+
+// ADR-203: the key is offered only where it can open a pane, takes true or
+// false, and a refused call opens nothing.
+#[cfg(debug_assertions)]
+#[test]
+fn the_pane_key_is_listed_only_with_a_pane_and_must_be_true_or_false() {
+    let key = |tools: &Value| tools["tools"][0]["inputSchema"]["properties"]["pane"].clone();
+    with_server(false, &no_omni, |s| {
+        assert_eq!(key(&s.tools()), Value::Null);
+    });
+    // Pi's schema is the free function's, and Pi has no pane.
+    let pi = super::checked_chart_tool(
+        &card::Painter::forms(&FakePainter),
+        &crate::source::Reach::default(),
+    );
+    assert_eq!(pi["inputSchema"]["properties"]["pane"], Value::Null);
+    let panes = FakePanes::default();
+    with_run_panes("key", Draw::Block, Some(&panes), |s, cache| {
+        let listed = key(&s.tools());
+        assert_eq!(listed["type"], "boolean", "{listed}");
+        assert!(
+            listed["description"]
+                .as_str()
+                .is_some_and(|d| d.contains("pane beside this terminal")),
+            "{listed}"
+        );
+        // Not a key of a card under row or rows.
+        let schema = &s.tools()["tools"][0]["inputSchema"]["properties"];
+        assert_eq!(schema["row"]["items"]["properties"]["pane"], Value::Null);
+        assert_eq!(
+            schema["rows"]["items"]["items"]["properties"]["pane"],
+            Value::Null
+        );
+        for bad in [json!("yes"), json!(1), json!({}), json!([true])] {
+            let mut args = dashboard();
+            args["pane"] = bad.clone();
+            let r = call(s, args);
+            assert_eq!(r["result"]["isError"], true, "{bad}");
+            assert_eq!(
+                text_of(&r),
+                "Tiles' chart refused: pane: must be true or false; send pane: true to open \
+                 the cards in the pane beside this terminal, or leave it out",
+                "{bad}"
+            );
+        }
+        // A call refused for anything else is refused once, before any
+        // pane is asked.
+        let mut args = dashboard();
+        args["pane"] = json!(true);
+        args["dashboard"] = json!({ "note": "Example data" });
+        let r = call(s, args);
+        assert!(
+            text_of(&r).starts_with(
+                "Tiles' chart refused: dashboard.title: a dashboard note needs a title"
+            ),
+            "{}",
+            text_of(&r)
+        );
+        assert!(panes.asked.borrow().is_empty());
+        assert_eq!(cards_in(cache), Vec::<String>::new());
+        // A call sent as one intent key carries it at either level (ADR-045).
+        let mut inner = dashboard();
+        inner["pane"] = json!(true);
+        for args in [
+            json!({ "intent": inner }),
+            json!({ "intent": dashboard(), "pane": true }),
+        ] {
+            let text = text_of(&call(s, args));
+            assert!(text.starts_with("Tiles opened the dashboard "), "{text}");
+        }
+        assert_eq!(panes.asked.borrow().len(), 2);
+    });
+}
+
+// ADR-203: what the pane says goes through the one sanitizer on its way
+// into a chart result, opened or fallen back.
+#[cfg(debug_assertions)]
+#[test]
+fn the_hostile_corpus_never_reaches_a_pane_calls_result_raw() {
+    for e in corpus() {
+        for (by_hand, refuses) in [(false, None), (true, None), (false, Some(e.clone()))] {
+            let panes = FakePanes {
+                said: e.clone(),
+                by_hand,
+                refuses,
+                ..FakePanes::default()
+            };
+            with_run_panes("hostile", Draw::Block, Some(&panes), |s, _| {
+                let mut args = dashboard();
+                args["pane"] = json!(true);
+                let r = call(s, args);
+                let text = text_of(&r);
+                assert!(
+                    !r.to_string().contains("\\u001b")
+                        && text
+                            .lines()
+                            .all(|l| !l.chars().any(tiles_intent::text::is_unsafe_char)),
+                    "{e:?}: {text:?}"
+                );
+            });
+        }
     }
 }
 

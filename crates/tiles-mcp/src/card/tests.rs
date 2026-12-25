@@ -125,6 +125,7 @@ fn card() -> Card {
         lines: 1,
         stacked: None,
         notes: Vec::new(),
+        unheaded: None,
     }
 }
 
@@ -622,12 +623,15 @@ fn a_dashboard_its_least_heading_takes_over_99_is_drawn_without_it() {
     assert_eq!(card.cells, alone.cells);
     assert_eq!(card.heading, None);
     assert_eq!(card.faces.len(), 3);
+    // Said of the picture alone, apart from the notes that are true of the
+    // call wherever it is shown (ADR-203).
+    assert_eq!(card.notes, Vec::<String>::new());
     assert_eq!(
-        card.notes,
-        [
+        card.unheaded.as_deref(),
+        Some(
             "The dashboard's heading took it over the 99 rows a picture may cover in this \
           terminal, so Tiles drew its cards without it."
-        ]
+        )
     );
 }
 
@@ -4397,13 +4401,13 @@ fn a_dashboard_drawn_without_its_heading_keeps_its_build_on_its_cards() {
         [DEV_BUILD, own, DEV_BUILD, own].map(|s| Some(s.to_string()))
     );
     assert_eq!(
-        card.notes,
-        [
+        card.unheaded.as_deref(),
+        Some(
             "The dashboard's heading took it over the 99 rows a picture may cover in this \
           terminal, so Tiles drew its cards without it, and put its note, the build their \
           rows were read from, as the subtitle of each card read from that build that had \
           none."
-        ]
+        )
     );
 }
 

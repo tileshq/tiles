@@ -423,10 +423,16 @@ fn claude_settings_that_set_the_omni_login_leave_every_tool_to_ask() {
     let both = settings_env(&["OMNI_BASE_URL", "OMNI_API_TOKEN"]);
     let root = machine("settings-omni");
     let (tools, env) = claude_plan(tiles_in(&root).args(DRY_RUN));
-    assert_eq!(
-        tools.as_deref(),
-        Some("mcp__tiles__chart,mcp__tiles__theme")
-    );
+    // The chart tool's list, and with it the pane's tools in a build that
+    // has the pane (ADR-203).
+    let approved: String = std::iter::once("mcp__tiles__chart,mcp__tiles__theme".to_string())
+        .chain(
+            tiles_mcp::PANE_TOOLS
+                .iter()
+                .map(|t| format!(",mcp__tiles__{t}")),
+        )
+        .collect();
+    assert_eq!(tools.as_deref(), Some(approved.as_str()));
     assert_eq!(env["TILES_RUN_OMNI"], "0");
 
     for file in [

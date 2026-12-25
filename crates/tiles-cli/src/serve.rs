@@ -72,10 +72,9 @@ pub(crate) fn look() -> Look {
     if let Some(cols) = parts.next().flatten().filter(|c| (10..=1000).contains(c)) {
         look.term_cols = cols;
     }
-    if let Some(rows) = parts.next().flatten().filter(|r| (2..=1000).contains(r))
-        && look.term_rows.is_some()
-    {
-        look.term_rows = Some(rows);
+    if let Some(rows) = parts.next().flatten().filter(|r| (2..=1000).contains(r)) {
+        look.term_rows = look.term_rows.map(|_| rows);
+        look.screen_rows = look.screen_rows.map(|_| rows);
     }
     look
 }
@@ -651,6 +650,22 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
     }
 }
 
+/// The chart call `json` without its `pane` key, and whether the key asked
+/// for the pane ([`card::pane_key`]). A call without the key, or one that
+/// is no JSON, comes back as it was written.
+fn without_pane_key(json: String) -> Result<(String, bool), String> {
+    let Ok(mut call) = serde_json::from_str::<serde_json::Value>(&json) else {
+        return Ok((json, false));
+    };
+    let sent = call.clone();
+    let for_pane = card::pane_key(&mut call).map_err(|e| card::Refusal::Intent(e).to_string())?;
+    Ok(if call == sent {
+        (json, for_pane)
+    } else {
+        (call.to_string(), for_pane)
+    })
+}
+
 /// `tiles card <chart.json|->`: draws and saves one card and prints it as
 /// one JSON object, `{"ok": true, ...}` or `{"ok": false, "error"}`.
 pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
@@ -662,8 +677,16 @@ pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
         let fetch = |query: Query<'_>, started: Instant| fetcher.fetch(query, started);
         let cache = session_cache().map_err(|e| e.to_string())?;
         let draw = draw();
+        // This route has no pane: a call that asks for one is drawn as if
+        // it had not, and its result says so (ADR-203).
+        let (json, for_pane) = without_pane_key(json)?;
         card::make(&json, &painter, &fetch, &cache, &look())
-            .map(|c| (c, draw))
+            .map(|mut c| {
+                if for_pane {
+                    c.notes.insert(0, card::no_pane_note(&c));
+                }
+                (c, draw)
+            })
             .map_err(|r| r.to_string())
     })();
     let (value, code) = match outcome {

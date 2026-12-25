@@ -64,6 +64,11 @@ pub trait Panes {
     ///
     /// Why no pane could be opened.
     fn open(&self, id: &str, asks: card::Asks, shared: &[String]) -> Result<String, String>;
+    /// Whether a pane of this session is up beside the terminal on card
+    /// `id`, showing it or loading it. It is not where the user has yet to
+    /// run its command or its split has not started, and a chart call made
+    /// for the pane is then drawn inline instead (ADR-203).
+    fn shows(&self, id: &str) -> bool;
     /// What the user picked in words, and where card `card` is given, that
     /// card's picks as JSON keyed by its id. A label read from a row is in
     /// them only when its card's origin is in `shared` ([`Server::shared`]).
@@ -495,6 +500,23 @@ fn log_for_person(log: &mut dyn Write, e: &Failure) {
     let _ = writeln!(log, "tiles: {said}");
 }
 
+/// The chart tool's result for a call it refused, with a failure of the
+/// engine or the cache named in the server's log, which is the user's own,
+/// so a cache failure keeps its file there.
+pub(crate) fn refused(refusal: &Refusal, log: &mut dyn Write) -> Value {
+    if matches!(refusal, Refusal::Internal(_) | Refusal::Cache(_)) {
+        let said = refusal.to_person();
+        let _ = writeln!(log, "{}", tiles_term::sanitize::line(&said, 300));
+    }
+    tool_text(
+        format!(
+            "Tiles' {TOOL_NAME} refused: {}",
+            tiles_term::sanitize::line(&refusal.to_string(), 600)
+        ),
+        true,
+    )
+}
+
 impl Server<'_> {
     /// What this session can fetch from: Omni when it is configured, and
     /// each configured source.
@@ -520,10 +542,9 @@ impl Server<'_> {
         #[allow(unused_mut)] // Only a build with the pane adds to it.
         let mut listed = tools(&self.painter.forms(), &self.reach());
         #[cfg(debug_assertions)]
-        if self.panes.is_some()
-            && let Some(list) = listed["tools"].as_array_mut()
-        {
-            list.extend(crate::pane::tools(self.reach().fetches()));
+        if self.panes.is_some() {
+            let key = self.chart_pane().is_some();
+            crate::pane::list(&mut listed, self.reach().fetches(), key);
         }
         listed
     }
@@ -539,12 +560,21 @@ impl Server<'_> {
             said.push_str(BESIDE);
         }
         #[cfg(debug_assertions)]
-        if self.panes.is_some()
-            && let Some(list) = tools["tools"].as_array_mut()
-        {
-            list.extend(crate::pane::tools(self.reach().fetches()));
+        if self.panes.is_some() {
+            let key = self.chart_pane().is_some();
+            crate::pane::list(&mut tools, self.reach().fetches(), key);
         }
         tools
+    }
+
+    /// The pane a chart call's `pane` key opens: only in a session `tiles
+    /// run` started, which names its harness ([`crate::HARNESS_ENV`]) and
+    /// pre-approves opening the pane. Elsewhere opening it asks, through
+    /// `pane_open`, so the key is neither listed nor honoured (ADR-203).
+    #[cfg(debug_assertions)]
+    fn chart_pane(&self) -> Option<&dyn Panes> {
+        self.panes
+            .filter(|_| (self.env)(crate::HARNESS_ENV).is_some())
     }
 
     fn initialize(&self, params: &Value) -> Value {
@@ -564,7 +594,7 @@ impl Server<'_> {
     }
 
     /// Who reads the results ([`crate::reader_from_env`]).
-    fn reader(&self) -> Reader {
+    pub(crate) fn reader(&self) -> Reader {
         crate::reader_from_env(self.env)
     }
 
@@ -576,11 +606,30 @@ impl Server<'_> {
                 return tool_text(format!("Tiles' {TOOL_NAME} failed: {e}"), true);
             }
         };
-        let json = arguments.to_string();
+        // The pane key is the call's, not a card's: it is taken out, so the
+        // call is read and saved as any chart call (ADR-203).
+        let mut call = arguments.clone();
+        let for_pane = match card::pane_key(&mut call) {
+            Ok(for_pane) => for_pane,
+            Err(e) => return refused(&Refusal::Intent(e), log),
+        };
+        #[cfg(debug_assertions)]
+        if let (true, Some(panes)) = (for_pane, self.chart_pane()) {
+            return crate::pane::chart(&call, panes, self, cache, log);
+        }
+        let json = call.to_string();
         match card::make(&json, self.painter, self.fetch, cache, &(self.look)()) {
-            Ok(card) => {
+            Ok(mut card) => {
                 let _ = writeln!(log, "tiles: drew card {} ({})", card.id, card.forms());
                 self.drawn.borrow_mut().insert(card.id.clone());
+                if for_pane {
+                    let note = if cfg!(debug_assertions) && self.panes.is_some() {
+                        card::pane_only_under_run_note(&card)
+                    } else {
+                        card::no_pane_note(&card)
+                    };
+                    card.notes.insert(0, note);
+                }
                 tool_text(
                     card::text_result(
                         &card,
@@ -592,20 +641,7 @@ impl Server<'_> {
                     false,
                 )
             }
-            Err(refusal) => {
-                // The log is the user's own, so a cache failure keeps its file.
-                if matches!(refusal, Refusal::Internal(_) | Refusal::Cache(_)) {
-                    let said = refusal.to_person();
-                    let _ = writeln!(log, "{}", tiles_term::sanitize::line(&said, 300));
-                }
-                tool_text(
-                    format!(
-                        "Tiles' {TOOL_NAME} refused: {}",
-                        tiles_term::sanitize::line(&refusal.to_string(), 600)
-                    ),
-                    true,
-                )
-            }
+            Err(refusal) => refused(&refusal, log),
         }
     }
 

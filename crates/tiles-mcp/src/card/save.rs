@@ -52,6 +52,7 @@ pub(super) fn save(
         art,
         stacked,
         notes,
+        unheaded,
         tables,
         heading,
         lines,
@@ -120,6 +121,7 @@ pub(super) fn save(
         lines,
         stacked,
         notes,
+        unheaded,
     })
 }
 
