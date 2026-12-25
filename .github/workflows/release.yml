@@ -42,7 +42,7 @@ env:
   DESIGN_REPO: tileshq/tiles-design
   # The design repository's commit whose packs/tiles-design-3.pack this
   # release seals in; scripts/design-pack.sha256 pins the pack's hash.
-  DESIGN_COMMIT: 7c3a426e055f5ee6ee6ba9259597e14ae9a316d5
+  DESIGN_COMMIT: c919b0f35674db96a93476372da6b6dd410c072b
   TAP_REPO: tileshq/homebrew-tap
 
 jobs:
