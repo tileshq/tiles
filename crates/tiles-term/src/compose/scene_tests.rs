@@ -10,8 +10,8 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, FOLLOWS, Fit, Growing, IDLE, INTERRUPTED, Keys, LONGEST, MOST, REDRAW, SCROLLED,
-    SETTLE, SPACE, STALL, STEADY, Scene, TEXT_UNDER, TURN, When,
+    ENTRANCE, FOLLOWS, Fit, Growing, IDLE, INTERRUPTED, Keys, LONGEST, MOST, REDRAW, Rise,
+    SCROLLED, SETTLE, SPACE, STALL, STEADY, Scene, TEXT_UNDER, TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -6882,6 +6882,57 @@ fn a_key_in_an_early_cards_settle_shows_every_held_line_at_once() {
 fn a_settle_after_a_resize_shows_the_box_where_the_agent_draws_it() {
     settle_after_a_resize(None);
     settle_after_a_resize(Some(15));
+}
+
+/// The window a row taller while Pi's block is typed with its card in its
+/// own place, over Pi's box pinned to the foot, Pi typing on its old screen,
+/// a line typed under the block's end, then Pi's screen drawn for the
+/// window's size: the box stands where Pi has it from that drawing, and no
+/// frame the clock alone brings in the settle moves it.
+#[test]
+fn a_settle_after_a_resize_over_pis_box_in_its_own_place_shows_it_where_pi_draws_it() {
+    let boxed = |rows: &[String]| rows.iter().position(|r| r == "~/work");
+    let pi = Layout { pi: true, ..FULL };
+    for at in [None, Some(15), Some(21)] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        lab.scene.settle = SETTLE;
+        lab.cursor = (INPUT, true);
+        let mut talk: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
+        lab.step(&screen(pi, &talk, 1));
+        for r in 1..N {
+            if at == Some(r) {
+                // Pi types on its old screen, a blank row under it.
+                lab.scene.resized();
+                lab.rows = 41;
+            }
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            lab.step(&screen(pi, &talk, 1));
+        }
+        let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
+        assert_eq!(rise, Some(Rise::WithAgent), "resize at {at:?}: own place");
+        talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
+        lab.step(&screen(pi, &talk, 1));
+        talk.extend([String::new(), "  T".to_owned()]);
+        let s = lab.step(&screen(pi, &talk, 1));
+        assert_eq!(boxed(&s.text), boxed(&s.live), "resize at {at:?}");
+        assert!(lab.scene.settles(), "resize at {at:?}: the line is held");
+        // Pi's screen for the window's size.
+        let l = Layout {
+            rows: lab.rows,
+            ..pi
+        };
+        lab.cursor.0 = lab.rows - 4;
+        let drawn = screen(l, &talk, 1);
+        let s = lab.step(&drawn);
+        let row = boxed(&s.live);
+        assert_eq!(boxed(&s.text), row, "resize at {at:?}: at the drawing");
+        let t0 = lab.now;
+        for ms in (8..=300).step_by(8) {
+            let s = lab.at(t0 + MS * ms, &drawn);
+            assert_eq!(boxed(&s.text), row, "resize at {at:?}, {ms} ms on");
+        }
+    }
 }
 
 /// The same with the resize 800 ms before the block ends, past [`REDRAW`]:
