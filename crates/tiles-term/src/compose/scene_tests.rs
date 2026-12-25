@@ -5701,6 +5701,75 @@ fn a_box_the_agent_moves_under_a_kept_layout_stands_where_the_agent_has_it_at_th
     }
 }
 
+/// Pi's box under a block on a 16-row screen 58 columns wide, its rules
+/// wider than that, cards shown ahead by default. The window grows to 19
+/// rows and says so; the agent draws nothing for it, so 3 blank rows stand
+/// under its screen. A row typed shows the card ahead, which lays the box out
+/// lower, at the foot, with room over it for the block's rows to come. The
+/// window then says it is 60 columns wide, and the agent draws nothing more:
+/// the layout kept at that resize shows the box's rules as wide as the old
+/// size cut them, the window shows the agent's as wide as the new one does.
+/// When the block stalls, the whole box stands where that room put it, the
+/// cursor in it.
+#[test]
+fn pis_box_kept_through_a_wider_window_keeps_its_room_at_the_stall() {
+    let rule = "─".repeat(60);
+    // The agent's 16-row screen cut at `cols`: `k` rows of a 6-row block
+    // typed, and `part` characters of the next.
+    let draw = |cols: usize, k: u16, part: usize| {
+        let mut talk: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+        talk.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        if part > 0 {
+            talk.push(format!("  [tile:a1b2c3 {:02}/06]", k + 1)[..part].to_owned());
+        }
+        let mut s = talk[talk.len() - 10..].to_vec();
+        s.extend(["", &rule, "", &rule, "~/work", "0.1%"].map(String::from));
+        s.iter()
+            .map(|l| l.chars().take(cols).collect())
+            .collect::<Vec<String>>()
+    };
+    let work = |s: &Shown| s.text.iter().position(|l| l == "~/work");
+    let mut lab = Lab::new(16, 58);
+    lab.card_rows = 6;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (12, true);
+    for part in [1, 2, 3, 4, 5, 15] {
+        lab.step(&draw(58, 0, part));
+    }
+    lab.step(&draw(58, 1, 6));
+    lab.step(&draw(58, 1, 20));
+    lab.scene.resized();
+    lab.rows = 19;
+    lab.step(&draw(58, 1, 20));
+    let s = lab.step(&draw(58, 2, 0));
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    let at = work(&s).unwrap_or_else(|| panic!("no box in {:#?}", s.text));
+    assert!(at > 14, "the box's line at {at}, the agent's at 14");
+    lab.scene.resized();
+    (lab.cols, lab.edge) = (60, 60);
+    let s = lab.step(&draw(60, 2, 0));
+    assert!(
+        lab.scene.notes().contains(&"early: kept at a resize"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!(work(&s), Some(at), "{:#?}", s.text);
+    let s = lab.at(grew(&lab) + MOST, &draw(60, 2, 0));
+    assert!(
+        lab.scene.notes().contains(&"early: stalled"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!(work(&s), Some(at), "{:#?}", s.text);
+    assert_eq!(
+        s.text[at - 3..at],
+        [rule.clone(), String::new(), rule.clone()],
+        "{:#?}",
+        s.text
+    );
+    assert_eq!(s.cursor, Some(at as u16 - 2));
+}
+
 /// Pi's 16-row screen over blank rows, with no resize: the card shown ahead
 /// puts its box lower, with room over it for the block's rows to come. When
 /// the block stalls, the whole box stays on the row the room put it on, its

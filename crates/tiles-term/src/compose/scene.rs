@@ -1976,7 +1976,8 @@ impl Scene {
         if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
             // Where the kept layout shows the agent's box as the agent has
             // it, lower: the room over it stays at the stall.
-            ahead.pin = kept_pin(&shown, grid, &self.order, g.to, edge);
+            let cols = ahead.kept.as_ref().map_or(grid.cols, |k| k.grid.cols);
+            ahead.pin = kept_pin((&shown, cols), grid, &self.order, g.to, edge);
             let next = self.step_due(now).map_or(due, |n| n.min(due));
             self.ahead = Some(ahead);
             return Some(Arranged {
@@ -2887,9 +2888,11 @@ fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<
 
 /// [`pinned`] for a layout kept from before a resize ([`Scene::keep_place`]):
 /// only where `shown` has, on that row, the agent's box row as the agent has
-/// it now. A layout of an old screen may show other rows there.
+/// it now. A layout of an old screen may show other rows there. It was laid
+/// out `cols` wide: where the window is wider now, it shows the agent's rows
+/// as the old width cut them (Pi's rules), so only those columns are read.
 fn kept_pin(
-    shown: &Grid,
+    (shown, cols): (&Grid, u16),
     grid: &Grid,
     order: &[Option<u16>],
     from: u16,
@@ -2898,7 +2901,8 @@ fn kept_pin(
     let at = pinned(grid, order, from, edge)?;
     let (top, first) = boxed_rows(grid, from, edge)?;
     let on = at + (first - top);
-    (on < shown.rows && shown.row(on)[..edge] == grid.row(first)[..edge]).then_some(at)
+    let cut = edge.min(usize::from(cols));
+    (on < shown.rows && shown.row(on)[..cut] == grid.row(first)[..cut]).then_some(at)
 }
 
 /// Whether half the lines over row `end` are the snapshot's, in their place
