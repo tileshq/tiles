@@ -360,7 +360,7 @@ impl Still {
     /// from `from` down holds text the snapshot has nowhere, by its key or
     /// its first word: the agent drew it in this hold, and a spinner that
     /// turns, a number that counts, or the person's line as the agent's
-    /// box echoes it, as it is or as one of `lines` it was before, is none.
+    /// box echoes it, as it is (`line`) or as it `was` before, is none.
     /// The snapshot holds new text from its second frame on, so the mark
     /// stays for the rest of the hold.
     fn ask(
@@ -368,14 +368,14 @@ impl Still {
         word: &Words,
         keys: (&Keys, &Keys),
         from: u16,
-        lines: &[&[char]],
+        (line, was): (&[char], &VecDeque<Vec<char>>),
         now: Duration,
     ) {
         self.under = match (self.under, keys.0.at(from)) {
             (Some((k, since)), Some(key)) if k == key => Some((k, since)),
             _ => keys.0.new_text(from, keys.1).map(|key| (key, now)),
         };
-        let echo = |y: u16| lines.iter().any(|line| word.echoes(y, line));
+        let echo = |y: u16| word.echoes(y, line) || was.iter().any(|l| word.echoes(y, l));
         let new = |y: u16| keys.0.at(y).is_some() && !word.stood(keys, y, 0) && !echo(y);
         if self.asked.is_none() && (from..word.grid.rows).any(new) {
             self.asked = Some(now);
@@ -2569,11 +2569,8 @@ impl Scene {
             before: &before,
             edge,
         };
-        let lines: Vec<&[char]> = std::iter::once(&self.line)
-            .chain(&self.was)
-            .map(Vec::as_slice)
-            .collect();
-        still.ask(&word, (&keys.0, &keys.1), g.to, &lines, now);
+        let lines = (self.line.as_slice(), &self.was);
+        still.ask(&word, (&keys.0, &keys.1), g.to, lines, now);
         let (most, long) = still.end(g, grid.rows);
         let mut w = still.wheel(g.typed, now, wheel);
         // The earliest of the other ways a block is given up; a wheel is
