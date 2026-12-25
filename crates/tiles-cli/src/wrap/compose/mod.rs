@@ -1597,6 +1597,109 @@ mod tests {
         assert_eq!(*made.lock().unwrap(), ["tiles-maker"], "made by the maker");
     }
 
+    /// One card, 40 columns by 9 rows, whose PNGs are made only where the
+    /// work is called, each time with the name of the thread that called
+    /// it: the cut-picture route's bands (ADR-199).
+    struct Bands(Vec<CardId>, Arc<Mutex<Vec<String>>>);
+
+    impl Art for Bands {
+        fn png(&mut self, _: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
+            // The whole card is the cached picture as it is: a band of it
+            // is made.
+            if (first, count) != (0, 9) {
+                self.1.lock().ok()?.push("the loop".into());
+            }
+            Some(format!("{step}:{first}+{count}").into_bytes())
+        }
+        fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+            Some((40, 9))
+        }
+        fn png_work(
+            &mut self,
+            _: CardId,
+            step: u8,
+            first: u16,
+            count: u16,
+        ) -> Option<tiles_term::compose::types::Work> {
+            let made = Arc::clone(&self.1);
+            Some(Box::new(move || {
+                let here = std::thread::current().name().unwrap_or("").to_string();
+                made.lock().ok()?.push(here);
+                Some(format!("{step}:{first}+{count}").into_bytes())
+            }))
+        }
+    }
+
+    impl Deck for Bands {
+        fn card(&mut self, id: &str) -> Option<Card> {
+            (id == "a1b2c3").then(|| Card {
+                id: kitty::image_id(0x00a1_b2c3),
+                cols: 40,
+                rows: 9,
+            })
+        }
+        fn missing(&mut self) -> bool {
+            false
+        }
+        fn fresh(&mut self) -> Vec<CardId> {
+            std::mem::take(&mut self.0)
+        }
+    }
+
+    /// On the cut-picture route a card that stands in its block from the
+    /// block's second row is a band of its own, its picture decoded, cut
+    /// and encoded again (ADR-137): the maker makes it, never the loop
+    /// (ADR-199). Its block comes before the maker ran: the frame writes
+    /// the agent's text at once and owes the band, the maker makes it, and
+    /// the next frame places it.
+    #[test]
+    fn on_the_cut_route_the_maker_makes_the_second_row_band_and_the_text_waits_for_none() {
+        let made = Arc::new(Mutex::new(Vec::new()));
+        let mut deck = Bands(vec![kitty::image_id(0x00a1_b2c3)], Arc::clone(&made));
+        let facts = Facts::default();
+        let sink = sink::make_for(Sink::Precut, 10, 0, &facts);
+        let (entrance, steps) = sink::entrance(sink.as_ref(), Some((10, 50)));
+        let mut pipe = Pipe::new((24, 80), facts, sink, None);
+        pipe.scene.entrance(entrance, steps);
+        pipe.scene
+            .early(tiles_term::compose::scene::When::ByDefault);
+        pipe.owing(true);
+        let _ = pipe.frame(&mut deck, Duration::ZERO);
+        while pipe.upload().is_some() {}
+        let mut block = b"READY\r\n".to_vec();
+        for row in 1..=9 {
+            let title = if row == 1 { " Signups" } else { "" };
+            block.extend(format!("[tile:a1b2c3 {row:02}/09]{title}\r\n").into_bytes());
+        }
+        block.extend(b"BLOCKEND\r\n");
+        pipe.feed(&block, Duration::from_millis(1));
+        let now = pipe.due().expect("a frame for the block");
+        let first = String::from_utf8_lossy(&pipe.frame(&mut deck, now)).into_owned();
+        assert!(first.contains("BLOCKEND"), "the agent's text at once");
+        assert!(!first.contains("a=T"), "its band owed, not made: {first:?}");
+        assert!(made.lock().unwrap().is_empty(), "nothing made on the loop");
+        assert_eq!(pipe.making(), Some(true), "the second-row band");
+        let (tx, rx) = mpsc::sync_channel(4);
+        let maker = super::maker(tx).expect("a thread");
+        let mut busy = false;
+        super::give(&mut pipe, &mut deck, Some(&maker), &mut busy);
+        assert!(busy, "handed to the maker");
+        let Ok(Event::Made(one)) = rx.recv_timeout(Duration::from_secs(10)) else {
+            panic!("the maker's picture");
+        };
+        pipe.made(one);
+        let now = pipe.due().expect("a frame for the band made");
+        let next = String::from_utf8_lossy(&pipe.frame(&mut deck, now)).into_owned();
+        assert!(next.contains("a=T"), "placed once made: {next:?}");
+        let payload = tiles_term::b64::encode(b"1:1+8");
+        assert!(next.contains(&payload), "the band's own bytes: {next:?}");
+        assert!(
+            made.lock().unwrap().iter().all(|t| t == "tiles-maker"),
+            "made by the maker: {:?}",
+            made.lock().unwrap()
+        );
+    }
+
     /// The terminal, as it shows what it is sent.
     struct Term(Rc<RefCell<vt100::Parser>>);
 

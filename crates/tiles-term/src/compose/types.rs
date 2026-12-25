@@ -406,6 +406,14 @@ pub trait Art {
         let img = self.rgba(card, step, first, count)?;
         Some(Box::new(move || Some(img)))
     }
+    /// [`Art::png`]'s bytes for another thread to make, the same bytes:
+    /// what is cheap had now (which file, which rows), the reading,
+    /// decoding, cutting and encoding left to whoever calls the work
+    /// (ADR-199). Here they are had at once.
+    fn png_work(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Work> {
+        let png = self.png(card, step, first, count)?;
+        Some(Box::new(move || Some(png)))
+    }
 }
 
 /// Pixels any thread can have: see [`Art::source`].
