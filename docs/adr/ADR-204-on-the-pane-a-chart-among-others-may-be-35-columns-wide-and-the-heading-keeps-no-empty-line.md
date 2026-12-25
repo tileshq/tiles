@@ -33,6 +33,6 @@ Drawing the whole page smaller, so three scorecards fit in 79 columns, was consi
 - In a pane of 83 columns on cells 16 px tall, the seven cards of `fixtures/pane/seven-cards.json` take 90 rows where they took 112, the bar chart and the line side by side, and the heading 4 rows where it took 6.
 - A chart beside another in a narrow pane is drawn at 35 to 47 columns, narrower than its form's own least: fewer axis labels, and a title that wraps sooner.
 - A line of three over 196 columns is 65, 64 and 65 columns, not 65, 65 and 64.
-- While a value is focused in a narrow pane under a long title, the note is not shown.
+- Wherever the chip does not stand beside the title, whatever the title's length, the note is not shown while a value is focused, and it is drawn again when the focus is cleared.
 - Three scorecards still need 107 columns, so in half a window the third stands alone on its line.
 - The pane's page has a baseline picture at 83 columns, `crates/tiles-mcp/tests/golden-plain/pane-seven-cards-83.png`.
