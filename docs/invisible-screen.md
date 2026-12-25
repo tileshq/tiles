@@ -61,10 +61,11 @@ Each is read when the session starts.
 |---|---|
 | `TILES_BARE_BLOCK` | `1` in a composed session: the block holds tokens and no title |
 | `TILES_SHORT_ROWS` | `1` in a composed session with `TILES_COMPOSE_SHORT=1`: the short block |
+| `TILES_TEXT_BLOCK` | `1` in a composed session that draws each card as text: the block is as many rows as the card's text has lines, not its picture's ([ADR-201](adr/ADR-201-every-session-in-a-terminal-is-composed.md)) |
 | `TILES_FRAMES` | One card's entrance frames, on every route that draws pictures, with `TILES_MOTION=reduce` under reduce motion: the server draws main's entrance ([ADR-030](adr/ADR-030-entrance-by-the-clock-on-every-route.md)), a dashboard's longer, and every route plays each of its frames 50 ms apart, as main does |
 | `TILES_FPS` | `60` where the terminal keeps up (kitty, Ghostty): the server draws three frames to each of main's, and the screen plays them 50/3 ms apart; a card whose frames are not all in the terminal by its reveal plays main's ([ADR-104](adr/ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)) |
 
-A session with no terminal, started inside a composed one, sets an inherited `TILES_BARE_BLOCK` or `TILES_SHORT_ROWS` back to `0`, since its harness writes each card as text.
+A session with no terminal, started inside a composed one, sets an inherited `TILES_BARE_BLOCK`, `TILES_SHORT_ROWS` or `TILES_TEXT_BLOCK` back to `0`, since its harness writes each card as text; a session that draws pictures does the same for an inherited `TILES_TEXT_BLOCK`.
 
 ## A demo
 

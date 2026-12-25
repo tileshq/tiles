@@ -369,7 +369,8 @@ fn play_slow(
 }
 
 /// Main's frames for one card of `frames` engine frames `frame_ms` apart
-/// (ADR-030; `paint.rs`'s `Entrance::frame_at` and `Reel::frame_at`).
+/// (ADR-030; the older painter's `Entrance::frame_at` and `Reel::frame_at`,
+/// removed by ADR-201).
 fn mains(frames: u8, frame_ms: u64) -> Seen {
     let moving = frames - 2;
     let mut out: Seen = (1..=moving)
