@@ -10,9 +10,8 @@
 #   sh check.sh full     the full bounds (Pipe, Two, Early): hours, run
 #                        outside CI; README.md has what each gave
 #   sh check.sh liveness the four liveness properties in the Live*.cfg
-#                        bounds, about 40 minutes on a 4-core machine
-#                        besides LiveWheel.cfg, which breaks HoldEnds on a
-#                        fault in the code not yet mended (README.md)
+#                        bounds, about two and a quarter hours on a
+#                        4-core machine, LiveWheel.cfg most of it
 #   sh check.sh mutants  breaks the model the way a code bug would, one
 #                        variant at a time, safety and liveness, and checks
 #                        that TLC names the property each one breaks
@@ -43,7 +42,7 @@ case "${1:-}" in
   "") configs="CI_hold.cfg CI_wheel.cfg CI_two.cfg CI_ends.cfg CI_resize.cfg CI_early.cfg"
       only="room-keeps-old" ;;
   full) configs="Pipe.cfg Two.cfg Early.cfg" ;;
-  liveness) configs="LiveKeys.cfg LiveEsc.cfg LiveWheel.cfg LiveEarly.cfg LiveResize.cfg" ;;
+  liveness) configs="LiveKeys.cfg LiveEsc.cfg LiveWheel.cfg LiveEarly.cfg LiveResize.cfg LiveStops.cfg" ;;
   mutants) configs="" only="" ;;
   *) echo "usage: sh check.sh [full|liveness|mutants]" >&2; exit 2 ;;
 esac
