@@ -296,6 +296,11 @@ pub trait Painter {
     fn scorecard(&self, _intent: &Intent) -> bool {
         false
     }
+    /// Whether the intent's form is a table, which the pane never sets
+    /// narrower than its form's own minimum (ADR-204).
+    fn table(&self, _intent: &Intent) -> bool {
+        false
+    }
     /// Draws validated intents as one picture: the heading, when there is
     /// one, then rows top to bottom, each row's cards left to right, placed
     /// by [`board::place`](crate::board::place).

@@ -428,6 +428,13 @@ impl Form {
         self.layout == Layout::Kpi
     }
 
+    /// Whether the form is a table, whose columns must fit side by side
+    /// (ADR-168): a row of cards cannot draw it under its own minimum.
+    #[must_use]
+    pub fn is_table(&self) -> bool {
+        self.layout == Layout::Table
+    }
+
     /// Whether the form colours the values `highlight` names; a big number
     /// ignores a highlight rather than refusing it.
     #[must_use]

@@ -432,6 +432,12 @@ impl Painter for EnginePainter {
             .is_ok_and(tiles_engine::Form::is_scorecard)
     }
 
+    fn table(&self, intent: &Intent) -> bool {
+        self.engine
+            .form(&intent.form)
+            .is_ok_and(tiles_engine::Form::is_table)
+    }
+
     fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
         self.engine.form(&intent.form).map(|f| {
             let fit = f.fit(intent);

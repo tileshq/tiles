@@ -35,6 +35,9 @@ pub struct Ask {
     pub fit: Fit,
     /// Whether it is a scorecard.
     pub scorecard: bool,
+    /// Whether it is a table, whose columns must fit side by side: the
+    /// pane never sets it narrower than its form's own minimum.
+    pub table: bool,
     /// Whether it stands in a row of its own: a before or an after that
     /// cannot share its scale with the other.
     #[cfg(feature = "compose")]
@@ -228,10 +231,13 @@ fn alone(rows: Vec<Vec<usize>>, asks: &[Ask]) -> Vec<Vec<usize>> {
 }
 
 /// [`widths`] of card `i`, a chart among others as narrow as [`CLOSE`]; on
-/// a `full` plan with no widest width.
+/// a `full` plan with no widest width, and a table there as narrow as its
+/// form allows and no narrower, since a table short of room for its columns
+/// is refused where a chart drops labels.
 fn close(asks: &[Ask], i: usize, look: &Look, full: bool) -> Widths {
     let (min, ideal, cap) = widths(asks[i].fit, look, full);
-    let min = if asks.len() > 1 && !asks[i].scorecard {
+    let kept = full && asks[i].table;
+    let min = if asks.len() > 1 && !asks[i].scorecard && !kept {
         min.min(CLOSE.max(look.min_cols()))
     } else {
         min
@@ -551,6 +557,7 @@ mod tests {
                     .map(|f| Ask {
                         fit: *f,
                         scorecard: *f == KPI,
+                        table: *f == TABLE,
                         #[cfg(feature = "compose")]
                         alone: false,
                     })
@@ -569,6 +576,7 @@ mod tests {
                     .map(|f| Ask {
                         fit: *f,
                         scorecard: *f == KPI,
+                        table: *f == TABLE,
                         #[cfg(feature = "compose")]
                         alone: false,
                     })
@@ -896,6 +904,23 @@ mod tests {
             widths(&plan_full(&[vec![BAR]], &look(120), 116)),
             [vec![116]]
         );
+    }
+
+    #[test]
+    fn on_the_pane_a_table_keeps_its_forms_narrowest_beside_a_chart() {
+        // A chart reads at 35 columns; a table short of room for its
+        // columns is refused. In half a window the two take a line each.
+        let rows = vec![vec![BAR, TABLE]];
+        let p = plan_full(&rows, &look(83), 79);
+        assert_eq!(cards(&p), [vec![0], vec![1]]);
+        assert_eq!(widths(&p), [vec![79], vec![79]]);
+        // One column short of 35 + 1 + 56, and at it.
+        assert_eq!(cards(&plan_full(&rows, &look(95), 91)).len(), 2);
+        let p = plan_full(&rows, &look(96), 92);
+        assert_eq!(cards(&p), [vec![0, 1]]);
+        assert_eq!(super::span(&widths(&p)[0]), 92);
+        assert!(widths(&p)[0][1] >= 56, "{:?}", widths(&p));
+        assert!(widths(&p)[0][0] >= 35, "{:?}", widths(&p));
     }
 
     #[test]

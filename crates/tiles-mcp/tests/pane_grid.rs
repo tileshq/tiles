@@ -18,19 +18,26 @@ use tiles_mcp::card::{Call, EnginePainter, Laid, Look, Query};
 /// Largest per-channel difference allowed between machines (ADR-006).
 const CHANNEL_TOLERANCE: u8 = 1;
 
-fn fixture() -> String {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pane/seven-cards.json");
+fn fixture(name: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/pane")
+        .join(name);
     std::fs::read_to_string(path).expect("the fixture should be readable")
 }
 
-/// The fixture laid out for a pane `cols` columns wide, on cells of 8 by 16
-/// CSS pixels drawn one device pixel each.
+/// The demo's seven cards laid out for a pane `cols` columns wide.
 fn lay(painter: &EnginePainter, cols: u16) -> (Laid, Look) {
+    let (laid, look) = lay_fixture(painter, "seven-cards.json", cols);
+    (laid.expect("the fixture should lay out"), look)
+}
+
+/// A fixture laid out for a pane `cols` columns wide, on cells of 8 by 16
+/// CSS pixels drawn one device pixel each, or why it was refused.
+fn lay_fixture(painter: &EnginePainter, name: &str, cols: u16) -> (Result<Laid, String>, Look) {
     let refuse = |_: Query<'_>, _: Instant| -> Result<_, String> {
         Err("the fixture holds its rows".into())
     };
-    let call = Call::read(&fixture(), painter, &refuse).expect("the fixture should read");
+    let call = Call::read(&fixture(name), painter, &refuse).expect("the fixture should read");
     let look = Look {
         theme: tiles_engine::Theme::default(),
         term_cols: cols,
@@ -38,9 +45,10 @@ fn lay(painter: &EnginePainter, cols: u16) -> (Laid, Look) {
         scale: 1.0,
         ..Look::default()
     };
-    let (laid, _) = call
+    let laid = call
         .lay_out_pane(&call.intents, painter, &look)
-        .expect("the fixture should lay out");
+        .map(|(laid, _)| laid)
+        .map_err(|e| format!("{e:?}"));
     (laid, look)
 }
 
@@ -129,6 +137,48 @@ fn every_line_spans_the_pane_and_shares_its_edges_at_every_width() {
             }
         }
     }
+}
+
+#[test]
+fn a_table_beside_a_chart_is_drawn_at_every_width() {
+    // Oracle: a dashboard the pane drew before the 35-column floor is still
+    // drawn with it. A table whose columns do not fit side by side is
+    // refused (ADR-168), so the floor that lets a chart drop labels would
+    // turn this table of five columns away in a pane of 75 to 78 columns.
+    // Under 44 columns the pane is too narrow for the table on a line of
+    // its own, with the floor or without it.
+    let painter = EnginePainter::new().unwrap();
+    for cols in 48..=240 {
+        let (laid, _) = lay_fixture(&painter, "chart-beside-table.json", cols);
+        let laid = laid.unwrap_or_else(|e| panic!("refused at {cols} columns: {e}"));
+        let page = lines(&laid);
+        let table = page
+            .iter()
+            .flatten()
+            .find(|c| c.0 == "table")
+            .expect("the page should hold its table");
+        // The table form's own narrowest, or the whole of a narrower pane.
+        assert!(
+            table.2 >= 56.min(cols - 4),
+            "{cols}: the table is {} columns wide",
+            table.2
+        );
+    }
+    // In half a window the chart and the table each take a line; with room
+    // for the table's narrowest beside a chart's they share one.
+    let at = |cols: u16| {
+        let (laid, _) = lay_fixture(&painter, "chart-beside-table.json", cols);
+        lines(&laid.unwrap())
+    };
+    assert_eq!(
+        at(83)[2..],
+        [vec![card("donut", 2, 79)], vec![card("table", 2, 79)]]
+    );
+    assert_eq!(
+        at(95)[2..],
+        [vec![card("donut", 2, 91)], vec![card("table", 2, 91)]]
+    );
+    assert_eq!(at(96)[2].len(), 2, "{:?}", at(96));
 }
 
 #[test]
