@@ -1964,17 +1964,7 @@ impl Scene {
             });
             self.give_up(&g.id);
             // The box the room put lower stays there.
-            let under = blank_up(grid, edge);
-            let cut = |pin: u16| {
-                let foot = boxed(grid, g.to, edge)?;
-                (ahead.kept.is_some() && pin.saturating_sub(foot) > under).then_some(under)
-            };
-            self.room = ahead.pin.map(|pin| Room {
-                id: g.id.clone(),
-                pin,
-                alternate: grid.alternate,
-                under: cut(pin),
-            });
+            self.room = stalled_room(&ahead, grid, g, edge);
             return None;
         }
         let top = top_of(block, block.y);
@@ -2905,6 +2895,23 @@ fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<
     let at = order.iter().position(|r| *r == Some(first))?;
     let at = u16::try_from(at).ok()?.checked_sub(first - top)?;
     (at > top).then_some(at)
+}
+
+/// The room a card shown ahead keeps for its block's rows at its stall
+/// ([`Room`]), where its layout put the agent's box lower; with the blank
+/// rows under the box, where a layout kept at a resize put it lower than
+/// they let it go.
+fn stalled_room(ahead: &Ahead, grid: &Grid, g: &Growing, edge: usize) -> Option<Room> {
+    let pin = ahead.pin?;
+    let under = blank_up(grid, edge);
+    let cut = boxed(grid, g.to, edge)
+        .is_some_and(|foot| ahead.kept.is_some() && pin.saturating_sub(foot) > under);
+    Some(Room {
+        id: g.id.clone(),
+        pin,
+        alternate: grid.alternate,
+        under: cut.then_some(under),
+    })
 }
 
 /// [`pinned`] for a layout kept from before a resize ([`Scene::keep_place`]):
