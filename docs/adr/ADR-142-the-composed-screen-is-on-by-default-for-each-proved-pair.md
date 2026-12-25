@@ -1,6 +1,6 @@
 # ADR-142: The composed screen is on by default for each harness, terminal and operating system proved live, and releases are built with it
 
-- Status: Proposed; amends [ADR-100](ADR-100-the-invisible-screen.md), whose gate stays the rule for turning a pair on
+- Status: Superseded by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): every session in a terminal is composed; it amended [ADR-100](ADR-100-the-invisible-screen.md), whose gate was the rule for turning a pair on
 - Date: 2026-12-08
 - Decision: Releases build `tiles-cli` with the `compose` feature; `TILES_COMPOSE=1` composes wherever the terminal can show it, `TILES_COMPOSE=0` or any other value keeps the older path, and with the variable unset a session is composed only where its harness, terminal and operating system are a pair in `route::PROVED` and its route draws with the sink that pair was proved with: today Claude Code in kitty (placeholder cells) and in foot (sixel), on Linux
 

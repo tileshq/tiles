@@ -1,6 +1,6 @@
 # ADR-196: On main's path a terminal Tiles does not know takes the text route, whatever it answered
 
-- Status: Accepted; amends [ADR-004](ADR-004-surfaces.md)'s best route a terminal's answers support, for a terminal no variable and no name Tiles knows names, on main's path only; [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md)'s composed session is unchanged
+- Status: Superseded by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): there is no path outside the composed screen in a terminal. Was: Accepted; amended [ADR-004](ADR-004-surfaces.md)'s best route a terminal's answers support, for a terminal no variable and no name Tiles knows names, on main's path only; [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md)'s composed session is unchanged
 - Date: 2026-12-24
 - Decision: Outside the invisible screen, a terminal Tiles does not know, with no multiplexer between and no route forced, takes the text route even when it answers kitty graphics or sixel, so its model is never given a block whose marker text it could show
 
