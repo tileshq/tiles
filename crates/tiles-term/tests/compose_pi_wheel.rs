@@ -330,7 +330,9 @@ impl Lab {
     /// Pi's turn is over at `now`, its sign gone for longer than a
     /// [`TICK`], with its view `scrolled`: each block of `rows` it showed
     /// going on since it was first typed is whole, its last row in view or
-    /// not.
+    /// not. Its sign is read from Pi's live screen, not the one shown, as
+    /// [`gaps`] reads it read by read, so the sign is gone here exactly
+    /// inside a gap; the rows and the view are the ones shown.
     fn turn(&mut self, rows: &[Token], now: Duration, scrolled: bool) {
         let over = |(from, to): &(Duration, Duration)| {
             (*from..*to).contains(&now) && to.saturating_sub(*from) > TICK

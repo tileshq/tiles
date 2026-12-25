@@ -58,6 +58,9 @@ fn an_update_left_open_is_composed_after_a_second() {
     p.frame(&mut None_, ms(0));
     p.feed(b"\x1b[?2026h", ms(10));
     p.feed(b"half", ms(11));
+    // A second, not the constant: the judges borrow `SYNC_WAIT`, so they
+    // would follow it anywhere.
+    assert_eq!(p.due(), Some(ms(1_010)));
     assert_eq!(p.due(), Some(ms(10) + SYNC_WAIT));
     p.feed(b"\x1b[?2026l", ms(12));
     assert_eq!(p.due(), Some(ms(12).min(FLOOR)));
