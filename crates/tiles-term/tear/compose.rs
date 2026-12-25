@@ -81,6 +81,14 @@ const GIVEN_UP_AFTER_RESIZE: &str = "box-moves-at-the-stall-after-a-resize";
 /// new size.
 /// Token: `tpbt1_VFBCVAEBM-vJUUyj2EkbAAAkAAcAAwAAAwAAAgADBAALIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAACBgAFAAMAAAMAAK0CAAwhAAACAAQAAAUDAAEDAQIDBAEAAAAHAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAcAAwIDAAADAACtAgADAAADAwABAwECAAAABwAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAAcABAADAAMGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAQAAwADBgAAAwAArQIAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAGBwABANkEAAEAAAEAAAMGAAIAAwCCAa0CAAIAAAIDAAIAvuwIEw`
 const SETTLED_AFTER_RESIZE: &str = "settle-keeps-the-old-size-box";
+/// Known bug, the residual family of `box-moves-at-the-stall-after-a-resize`
+/// (fault C): after a size change, with the agent's screen drawn for fewer
+/// rows than the window (loose, blank rows under it), the card given up at
+/// its stall takes the agent's box up out of the room the card put it in, on
+/// that frame alone. Only that frame, with every one of those, on any layout.
+/// Token: `tpbt1_VFBCVAEBPPlOi3EzMRENAAAkAAcAAwAAAwABAgAABAAAIQABBAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAMSAAADAACtAgADAAAEAwACAwICAAAABgAEAQMABRIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAHEgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgADIQAAAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAIHAAUBAwAAAwAArQIAAyEAAAIABAAABQMAAQMBAgMEAQAAAAcABAADAAAGAAIDAMQTlSMAAwAABAMAAgMCAgAMb6Ux`
+/// Token: `tpbt1_VFBCVAEBgK4SHWkkhXsFAAAkAAcAAwAAAwAAAgAABAAAIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAACBgAFAAMAAAMAAK0CAAchAAACAAQAAAUDAAEDAQIDBAEAAAAHAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAgcABQADAAADAACtAgAEIQABAgAEAAAFAwABAwECAwQBAAAABwADAgMAAgMAxBOVIwADAAADAwABAwECAPCbK_I`
+const GIVEN_UP_LOOSE_AFTER_RESIZE: &str = "box-moves-at-the-stall-after-a-resize-on-a-loose-screen";
 
 /// Most frames the scene may ask for between two steps.
 const MOST_WAKES: usize = 2000;
@@ -500,6 +508,10 @@ pub struct Screen {
     /// When the agent last drew its screen for a size other than its last
     /// ([`SETTLED_AFTER_RESIZE`]).
     size_redraw: Option<Duration>,
+    /// The window's size changes seen, and whether the scene gave the card
+    /// up at this look ([`GIVEN_UP_LOOSE_AFTER_RESIZE`]).
+    resizes: usize,
+    given_up: bool,
     looks: usize,
     notes: Vec<&'static str>,
 }
@@ -532,6 +544,8 @@ impl Screen {
             held_resize: false,
             settled: false,
             size_redraw: None,
+            resizes: 0,
+            given_up: false,
             old_shell: None,
             looks: 0,
             notes: Vec::new(),
@@ -655,6 +669,9 @@ impl Screen {
         self.held_resize |=
             (resized || self.agent.rows != self.term.rows) && (self.begun() || self.agent.begun());
         self.resizes += usize::from(resized);
+        self.given_up = notes
+            .iter()
+            .any(|n| *n == "early: stalled" || *n == "early: stopped");
         let result = self
             .twice(&shot, &rows)
             .and_then(|()| self.still(&shot, quiet))
@@ -773,6 +790,19 @@ impl Screen {
             && after_size_redraw
         {
             return Err(Failure::known_bug(SETTLED_AFTER_RESIZE));
+        }
+        // Up, to where the agent has it, out of the card's room on the
+        // agent's screen loose after a grow.
+        let loose = self.agent.rows < self.term.rows;
+        if moved
+            && shot.shell == own
+            && shot.shell < before.shell
+            && !before.held
+            && self.given_up
+            && self.resizes > 0
+            && loose
+        {
+            return Err(Failure::known_bug(GIVEN_UP_LOOSE_AFTER_RESIZE));
         }
         if moved {
             return Err(Failure::assert(
@@ -1374,6 +1404,49 @@ mod tests {
             failed(s.still(&shot(rows, Some(y), false), true)),
             (false, "shell-line-stays".into())
         );
+    }
+
+    #[test]
+    fn given_up_loose_after_resize_only_on_a_loose_screen_after_a_resize() {
+        let pi = ScreenAction::Start {
+            layout: 1,
+            when: 0,
+            n: 6,
+            said: 10,
+            intro: 0,
+            rows: 16,
+            cols: 58,
+        };
+        let resize = |rows, cols| ScreenAction::Resize {
+            ms: 0,
+            rows,
+            cols,
+            word: true,
+        };
+        let mut s = trial(&[pi, resize(19, 58), resize(19, 60)]);
+        assert_eq!((s.resizes, s.agent.rows, s.term.rows), (2, 16, 19));
+        let (rows, y) = own(&s);
+        let up = |s: &mut Screen| {
+            s.shot = Some(shot(rows.clone(), Some(y + 3), false));
+            failed(s.still(&shot(rows.clone(), Some(y), false), true))
+        };
+        s.given_up = true;
+        assert_eq!(up(&mut s), (true, GIVEN_UP_LOOSE_AFTER_RESIZE.into()));
+        // Down to where the agent has it.
+        s.shot = Some(shot(rows.clone(), Some(y - 1), false));
+        assert_eq!(
+            failed(s.still(&shot(rows.clone(), Some(y), false), true)),
+            (false, "shell-line-stays".into())
+        );
+        // Not given up at that look; no size change; the agent's screen
+        // drawn for the window's size.
+        s.given_up = false;
+        assert_eq!(up(&mut s), (false, "shell-line-stays".into()));
+        (s.given_up, s.resizes) = (true, 0);
+        assert_eq!(up(&mut s), (false, "shell-line-stays".into()));
+        s.resizes = 2;
+        s.agent.rows = s.term.rows;
+        assert_eq!(up(&mut s), (false, "shell-line-stays".into()));
     }
 
     #[test]
