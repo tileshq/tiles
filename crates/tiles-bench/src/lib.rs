@@ -16,7 +16,6 @@ use std::hint::black_box;
 use std::io::Write as _;
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "compose")]
 pub mod session;
 
 /// How a bench binary measures, from its arguments.

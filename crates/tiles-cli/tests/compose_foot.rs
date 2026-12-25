@@ -1,7 +1,6 @@
 //! `tiles run` composed on foot, through a real pseudo-terminal that
 //! answers as foot does: every picture is a sixel, made on a thread of its
 //! own (ADR-144), and each step of a card's entrance is one.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};

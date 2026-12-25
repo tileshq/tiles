@@ -126,7 +126,7 @@ pub fn text_result(
     let names_file = reader.given_path(draw, companion);
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));
-    #[cfg_attr(feature = "compose", allow(unused_variables))]
+    #[allow(unused_variables)]
     let (cols, rows) = card.cells;
     // First what the person may read: what was drawn, where else to see
     // it, its values and, for a reader given one, its file: a person who
@@ -156,9 +156,6 @@ pub fn text_result(
         said.push_str(&clean(note));
     }
     if draw == Draw::Block {
-        #[cfg(not(feature = "compose"))]
-        let lines = tiles_term::block::lines(&card.id, rows, &card.title, usize::from(cols));
-        #[cfg(feature = "compose")]
         let lines = block_lines(card, &|k| std::env::var(k).ok());
         let _ = write!(
             said,
@@ -266,7 +263,6 @@ fn seen_at(card: &Card, draw: Draw, companion: bool) -> String {
 /// The block the model copies, as `env` asks for it: a composed run alone
 /// asks for tokens without the title ([`crate::BARE_BLOCK_ENV`]) and for the
 /// short rows ([`crate::SHORT_ROWS_ENV`]).
-#[cfg(feature = "compose")]
 pub(super) fn block_lines(card: &Card, env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     let (cols, rows) = card.cells;
     let lines = if crate::short_rows_from_env(env) {

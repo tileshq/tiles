@@ -136,10 +136,6 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy, warnings as errors
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The invisible screen is a feature, so the step above never compiles
-      # it.
-      - name: clippy with the invisible screen, warnings as errors
-        run: cargo clippy -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
 
   rust-test:
     name: test (${{ matrix.system.name }})
@@ -173,11 +169,6 @@ jobs:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
         run: cargo test --workspace --locked
-      - name: tests with the invisible screen
-        env:
-          PROPTEST_CASES: "256"
-          PROPTEST_RNG_SEED: "20261214"
-        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -215,22 +206,14 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: clippy, warnings as errors
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: clippy with the invisible screen, warnings as errors
-        run: cargo clippy -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
+      # tiles-term has no macOS code (no target_os) and its tests start no
+      # process, so its tests run in test (Linux) alone, about 9 minutes.
+      # It is still built here through tiles-cli, and linted by clippy above.
       - name: tests
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
-        run: cargo test --workspace --locked
-      # tiles-term has no macOS code (no target_os) and its tests start no
-      # process, so its invisible-screen tests run in test (Linux) alone,
-      # about 9 of this pass's minutes. Its compose code is still built here
-      # through tiles-cli/compose, and linted by the clippy step above.
-      - name: tests with the invisible screen
-        env:
-          PROPTEST_CASES: "256"
-          PROPTEST_RNG_SEED: "20261214"
-        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
+        run: cargo test --workspace --exclude tiles-term --locked
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -322,7 +305,7 @@ jobs:
         env:
           TILES_DIFF_OUT: ${{ runner.temp }}/frames-head
         run: |
-          cargo test -p tiles-cli --features compose --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact --nocapture
+          cargo test -p tiles-cli --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact --nocapture
       # Main's tree with this head's harness, over this head's recordings.
       - name: Main's frames
         id: main
@@ -339,9 +322,14 @@ jobs:
           git worktree add --detach "$MAIN" HEAD^1
           wrap="$MAIN/crates/tiles-cli/src/wrap"
           cp crates/tiles-cli/src/wrap/differential.rs crates/tiles-cli/src/wrap/differential_tests.rs "$wrap/"
-          grep -q '^mod differential;$' "$wrap/mod.rs" || printf '\n#[cfg(all(test, feature = "compose"))]\nmod differential;\n' >> "$wrap/mod.rs"
+          grep -q '^mod differential;$' "$wrap/mod.rs" || printf '\n#[cfg(test)]\nmod differential;\n' >> "$wrap/mod.rs"
           cd "$MAIN"
-          cargo test -p tiles-cli --features compose --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact
+          # A main from before the composed screen was in every build has it
+          # behind a feature.
+          features=""
+          if grep -q '^compose = ' crates/tiles-cli/Cargo.toml; then features="--features compose"; fi
+          # shellcheck disable=SC2086 # Empty or one flag.
+          cargo test -p tiles-cli $features --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact
       - name: Every frame this head draws against main's
         env:
           MAIN_BUILT: ${{ steps.main.outcome }}
@@ -386,7 +374,7 @@ jobs:
       # A release stamps its tag's version; any version but 0.0.0 turns on
       # the daily update check (ADR-032), which the no-network job needs live.
       - name: Build as the release job does
-        run: TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --features compose
+        run: TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli
       - name: The binary carries no source path and no readable form, token or colour
         run: python3 scripts/check-release-binary.py target/release/tiles --forbid "$GITHUB_WORKSPACE" --forbid "$HOME" ${TILES_DESIGN_PACK:+--pack "$TILES_DESIGN_PACK"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -587,7 +575,7 @@ jobs:
           if grep 'anomalyco/tear' Cargo.lock | grep -v "anomalyco/tear?rev=$TEAR_REV#$TEAR_REV\""; then exit 1; fi
       - name: Build the hosts
         run: |
-          cargo build --locked -p tiles-term --features compose --example tear-models
+          cargo build --locked -p tiles-term --example tear-models
           cargo build --locked -p tiles-cli --example tear-mcp
       - name: Every pinned replay token passes
         run: |

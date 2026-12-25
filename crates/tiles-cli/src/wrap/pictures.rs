@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-#[cfg(feature = "compose")]
 use tiles_term::compose::types::{Source, Work};
 use tiles_term::image::Rgba;
 
@@ -510,7 +509,6 @@ impl Pictures for CachePictures {
 
     /// The card's pixels as decoded once; where they are not yet, its PNG
     /// decoded by the source's caller and kept.
-    #[cfg(feature = "compose")]
     fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<Source> {
         let card = self.card(id)?;
         let rows = card.rows;
@@ -531,7 +529,6 @@ impl Pictures for CachePictures {
 
     /// The frame's file read, decoded and cut by the source's caller. None
     /// where it is not there, as [`Pictures::frame_band_png`].
-    #[cfg(feature = "compose")]
     fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Source> {
         let card = self.card(id)?;
         if n >= card.frames {
@@ -561,7 +558,6 @@ impl Pictures for CachePictures {
     /// file read by the work, under the same limits. Only the card's
     /// geometry, had already, and whether the frame's file is there are
     /// looked at now.
-    #[cfg(feature = "compose")]
     fn png_work(&mut self, id: &str, frame: Option<u16>, first: u16, count: u16) -> Option<Work> {
         let card = self.card(id)?;
         let rows = card.rows;
@@ -1010,7 +1006,6 @@ mod tests {
     /// The sources the maker reads give the pixels `band` and
     /// `frame_band_png` give, had on the maker's thread (ADR-144); a frame
     /// not there has none, so the settled card is taken instead.
-    #[cfg(feature = "compose")]
     #[test]
     fn a_cards_sources_give_its_bands_pixels_on_another_thread() {
         let (dir, mut pictures) = folder("sources");
@@ -1040,7 +1035,6 @@ mod tests {
 
     /// A picture `w` by `h` pixels whose every pixel row is a colour of its
     /// own, so that no two cuts of it are the same bytes.
-    #[cfg(feature = "compose")]
     fn striped(w: u32, h: u32, shade: u8) -> Vec<u8> {
         let rgba = (0..h)
             .flat_map(|y| {
@@ -1062,7 +1056,6 @@ mod tests {
     /// and a frame's own file where all of it shows. Asking reads and
     /// decodes nothing: a frame written again before the work runs is cut
     /// as written then.
-    #[cfg(feature = "compose")]
     #[test]
     fn a_bands_png_made_on_another_thread_is_the_png_made_here() {
         let (dir, mut pictures) = folder("png-away");

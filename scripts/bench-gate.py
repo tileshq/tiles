@@ -152,9 +152,13 @@ def build(tree: Path, target: Path) -> dict[str, Path] | None:
     if not (tree / CRATE).is_file():
         return None
     command = [
-        "cargo", "build", "--release", "--locked", "-p", "tiles-bench", "--features", "compose",
+        "cargo", "build", "--release", "--locked", "-p", "tiles-bench",
         "--bins", "--message-format=json-render-diagnostics",
     ]
+    # A tree from before the composed screen was in every build has its
+    # benches behind a feature.
+    if any(line.startswith("compose = ") for line in (tree / CRATE).read_text().splitlines()):
+        command += ["--features", "compose"]
     done = subprocess.run(
         command, cwd=tree, env={**os.environ, "CARGO_TARGET_DIR": str(target)},
         stdout=subprocess.PIPE, text=True, check=False,

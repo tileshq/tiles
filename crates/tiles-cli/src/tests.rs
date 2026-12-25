@@ -569,13 +569,10 @@ fn licence_prints_the_code_design_and_font_licences() {
 fn every_command() -> Vec<&'static str> {
     let mut names = vec![
         "setup", "run", "check", "doctor", "update", "theme", "open", "cache", "install", "shell",
-        "omni", "render", "forms", "card", "mcp",
+        "omni", "render", "forms", "card", "mcp", "replay",
     ];
     if cfg!(debug_assertions) {
         names.push("pane");
-    }
-    if cfg!(feature = "compose") {
-        names.push("replay");
     }
     names
 }

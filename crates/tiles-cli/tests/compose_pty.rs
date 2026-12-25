@@ -1,6 +1,5 @@
 //! The compositor prototype through a real pseudo-terminal: what reaches
 //! the terminal is composed, and the terminal comes back on every exit.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};

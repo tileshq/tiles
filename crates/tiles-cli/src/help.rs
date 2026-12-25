@@ -304,7 +304,6 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                 "write the memory and CPU time it used to <file>",
             )],
         },
-        #[cfg(feature = "compose")]
         "replay" => Help {
             summary: "play a recorded session log again",
             about: "tiles replay plays a recorded session log through the invisible screen \

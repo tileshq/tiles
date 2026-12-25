@@ -345,56 +345,7 @@ fn print_plan(detected: &detect::Detected, plan: &harness::Plan) {
     }
 }
 
-#[cfg(feature = "compose")]
 use crate::asked::Asked;
-
-/// What `tiles run` asks while the terminal is queried and the engine
-/// loads: which `OpenCode` command line it is (ADR-029), the harness's
-/// version, and, unless this is a dry run, the daily update check (ADR-032).
-#[cfg(not(feature = "compose"))]
-struct Asked {
-    opencode: Option<std::thread::JoinHandle<Option<crate::opencode::Cli>>>,
-    version: std::thread::JoinHandle<Option<String>>,
-    update: Option<crate::update::Pending>,
-}
-
-#[cfg(not(feature = "compose"))]
-impl Asked {
-    fn start(harness: Harness, dry_run: bool) -> Self {
-        let program = std::path::Path::new(harness.name());
-        Self {
-            opencode: (harness == Harness::OpenCode)
-                .then(|| std::thread::spawn(move || crate::opencode::read_cli(program))),
-            version: std::thread::spawn(move || crate::proved::read(program)),
-            update: (!dry_run).then(crate::update::Pending::start),
-        }
-    }
-
-    /// The `OpenCode` command line, once its `--help` answered.
-    fn opencode(&mut self) -> Option<crate::opencode::Cli> {
-        self.opencode.take().and_then(|t| t.join().ok().flatten())
-    }
-
-    /// The lines for the user before the harness starts and again after it
-    /// exits: a version Tiles was not proved on, and the update notice.
-    /// With `wait` false, as from the shell, only the answers already in:
-    /// a harness typed at a prompt starts without waiting on either.
-    fn lines(self, harness: Harness, cli: Option<crate::opencode::Cli>, wait: bool) -> Vec<String> {
-        let version = if wait || self.version.is_finished() {
-            self.version.join().ok().flatten()
-        } else {
-            None
-        };
-        let mut out: Vec<String> = crate::proved::run_line(harness, cli, version.as_deref())
-            .into_iter()
-            .collect();
-        out.extend(
-            self.update
-                .and_then(|u| if wait { u.notice() } else { u.ready() }),
-        );
-        out
-    }
-}
 
 /// Prints [`Asked::lines`] on stderr; with the terminal in raw mode a line
 /// ends `\r\n`.
@@ -575,7 +526,6 @@ fn launch_direct(launch: &wrap::Launch) -> Result<i32, String> {
 }
 
 /// What `TILES_COMPOSE` asks for.
-#[cfg(feature = "compose")]
 fn switch() -> tiles_term::compose::route::Switch {
     tiles_term::compose::route::Switch::read(std::env::var_os("TILES_COMPOSE").as_deref())
 }
@@ -583,7 +533,6 @@ fn switch() -> tiles_term::compose::route::Switch {
 /// Whether the session will likely be composed, told before the terminal
 /// answers: by the switch, and by the terminal and route its environment
 /// names.
-#[cfg(feature = "compose")]
 fn composed_likely(harness: Harness, env: &dyn Fn(&str) -> Option<String>) -> bool {
     use tiles_term::compose::{facts::Facts, route::route};
     let name = harness.name();
@@ -631,7 +580,6 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
     {
         return code;
     }
-    #[cfg(feature = "compose")]
     if let Some((first, rest)) = args.split_first()
         && let Some(code) = wrap::compose::helper(first, rest)
     {
@@ -708,14 +656,12 @@ enum Early {
 /// `env` for the chart server, with how a composed run's blocks are written
 /// ([`tiles_mcp::block_env`]). The server of any other run is told nothing
 /// new.
-#[cfg(feature = "compose")]
 fn block_env(mut env: Vec<(String, String)>, composed: bool) -> Vec<(String, String)> {
     env.extend(tiles_mcp::block_env(composed, &|k| std::env::var(k).ok()));
     env
 }
 
 /// Runs the harness on the invisible screen `composed` says how to draw.
-#[cfg(feature = "compose")]
 fn run_composed(
     session: Session,
     composed: Option<wrap::compose::Composed>,
@@ -758,14 +704,11 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
     let env = overridden(&args);
-    #[cfg(feature = "compose")]
     let mut asked = Asked::start(
         args.harness,
         args.dry_run,
         composed_likely(args.harness, &env),
     );
-    #[cfg(not(feature = "compose"))]
-    let mut asked = Asked::start(args.harness, args.dry_run);
     // Read while the terminal is asked, and waited for at the setup below
     // no longer than its deadline from here (ADR-182).
     let reduce_motion = crate::motion::Read::unless_chosen(&env);
@@ -795,20 +738,16 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             args.harness.name()
         )));
     }
-    #[cfg(feature = "compose")]
     let composed = session.as_mut().filter(|_| !args.dry_run).and_then(|s| {
         wrap::compose::choose(s, args.harness, &detected, replies.as_ref(), &env, switch())
     });
     // The invisible screen draws a terminal Tiles does not know by what it
     // answered; main's path draws it no picture (ADR-196).
-    #[cfg(feature = "compose")]
     let detected = if composed.is_some() {
         detected
     } else {
         detected.on_main_path()
     };
-    #[cfg(not(feature = "compose"))]
-    let detected = detected.on_main_path();
     let look_env = look_env(
         replies.as_ref(),
         &env,
@@ -817,12 +756,9 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         &detected,
         Screen::now(),
     );
-    #[cfg(feature = "compose")]
     let look_env = block_env(look_env, composed.is_some());
     let setup = Setup {
-        #[cfg(feature = "compose")]
         composed: composed.is_some(),
-        #[cfg(feature = "compose")]
         split: composed.as_ref().map_or(1, wrap::compose::Composed::split),
         tiles: tiles.clone(),
         addons: addons.clone(),
@@ -857,11 +793,8 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         forms,
     };
     let allowed = args.allow.iter().any(|source| source == "omni");
-    #[cfg(not(feature = "compose"))]
-    let mut said = asked.lines(args.harness, setup.opencode, !from_shell);
     // On the invisible screen the version's and the update's lines come once
     // the session is over.
-    #[cfg(feature = "compose")]
     let mut said = if composed.is_some() {
         Vec::new()
     } else {
@@ -884,7 +817,6 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     say(&said, session.is_some());
     LAUNCHED.store(true, std::sync::atomic::Ordering::SeqCst);
     let code = match (plan.wrap, session) {
-        #[cfg(feature = "compose")]
         (_, Some(session)) if composed.is_some() => run_composed(
             session,
             composed,
@@ -927,7 +859,6 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             launch_direct(&plan.launch)
         }
     };
-    #[cfg(feature = "compose")]
     if setup.composed {
         said.extend(asked.lines(false));
     }

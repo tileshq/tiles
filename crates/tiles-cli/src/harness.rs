@@ -197,12 +197,10 @@ pub struct Setup {
     pub force_wrapper: bool,
     /// Tiles draws the whole screen: every harness writes blocks, and each
     /// card's entrance is drawn for it.
-    #[cfg(feature = "compose")]
     pub composed: bool,
     /// The entrance's frames drawn to each of main's 50 ms on the composed
     /// screen: 3 for 60 fps where the terminal keeps up, else 1 (ADR-104,
     /// [`tiles_term::compose::sink::split`]).
-    #[cfg(feature = "compose")]
     pub split: u8,
     /// This run's token: the server writes it into each card's geometry, so
     /// the wrapper draws and sends ahead only the cards its own session made.
@@ -297,7 +295,6 @@ fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
         env.push(("TILES_FRAMES".to_string(), frames.to_string()));
         // Where the composed screen keeps up, three frames to each of
         // main's (ADR-104).
-        #[cfg(feature = "compose")]
         if setup.composed && setup.split == 3 {
             env.push((tiles_mcp::FPS_ENV.to_string(), "60".to_string()));
         }
@@ -745,7 +742,6 @@ pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Pla
 /// or the invisible screen's every agent writes blocks.
 #[inline]
 fn forced(setup: &Setup) -> bool {
-    #[cfg(feature = "compose")]
     if setup.composed {
         return true;
     }
@@ -755,7 +751,6 @@ fn forced(setup: &Setup) -> bool {
 /// Whether cards are sent with their entrance frames.
 #[inline]
 fn enters(setup: &Setup) -> bool {
-    #[cfg(feature = "compose")]
     if setup.composed {
         return plays_frames(&setup.detected);
     }
@@ -767,7 +762,6 @@ fn enters(setup: &Setup) -> bool {
 /// animation, Ghostty and iTerm2 by a picture a frame named by the cells,
 /// the cut pictures by frames sent ahead and placed by the clock, and sixel
 /// by each frame a whole picture drawn by the clock (ADR-105).
-#[cfg(feature = "compose")]
 fn plays_frames(detected: &Detected) -> bool {
     matches!(
         detected.route,
@@ -828,9 +822,7 @@ mod tests {
             look_env: vec![("TILES_COLS".into(), "100".into())],
             opener_env: Vec::new(),
             force_wrapper: false,
-            #[cfg(feature = "compose")]
             composed: false,
-            #[cfg(feature = "compose")]
             split: 1,
             session: 0xabc,
             opencode: None,
@@ -1232,7 +1224,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "compose")]
     #[test]
     fn a_composed_sessions_server_draws_mains_frames_on_every_picture_route() {
         for (terminal, route, frames) in [
@@ -1265,7 +1256,6 @@ mod tests {
 
     /// Where the composed screen keeps up, the server draws the entrance at
     /// 60 fps (ADR-104); everywhere else it is told nothing new.
-    #[cfg(feature = "compose")]
     #[test]
     fn a_composed_session_at_60_fps_asks_the_server_for_it() {
         let fps = |s: &Setup, harness| {

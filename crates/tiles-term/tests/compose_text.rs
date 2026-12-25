@@ -1,7 +1,6 @@
 //! The text sink, for a terminal that answered neither kitty graphics nor
 //! sixel: a block that shows anyway leaves no token on the screen in any
 //! frame, and no picture byte is written.
-#![cfg(feature = "compose")]
 
 use std::fmt::Write;
 use std::time::Duration;

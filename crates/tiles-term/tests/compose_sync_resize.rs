@@ -1,6 +1,5 @@
 //! A resize that comes while the agent is inside its own synchronized
 //! update: no frame shows a screen the agent has not finished.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::time::Duration;

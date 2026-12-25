@@ -1,7 +1,6 @@
 //! A window dragged with a card on screen: the card follows at once, a
 //! fresh picture replaces it once the size stands, and the window as it was
 //! restores it.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;

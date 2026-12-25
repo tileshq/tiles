@@ -81,15 +81,13 @@ jobs:
         run: |
           if [ "$TARGET" = "$(rustc -vV | sed -n 's/^host: //p')" ]; then
             cargo test --workspace --locked
-            cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
           else
             cargo test --workspace --locked --target "$TARGET" --no-run
-            cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked --target "$TARGET" --no-run
           fi
       - name: Build, with every source path remapped and the tag as the version
         env:
           TARGET: ${{ matrix.target }}
-        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --features compose --target "$TARGET"
+        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --target "$TARGET"
       - name: The binary is its target's architecture, by lipo -info and file
         env:
           TARGET: ${{ matrix.target }}

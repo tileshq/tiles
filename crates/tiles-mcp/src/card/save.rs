@@ -81,10 +81,7 @@ pub(super) fn save(
             })
         };
     }
-    #[cfg(not(feature = "compose"))]
-    cache.write_call(&id, &saved!()).map_err(Refusal::Cache)?;
     // Drawn again by whoever reads it, it is drawn the same way.
-    #[cfg(feature = "compose")]
     cache
         .write_call(&id, &beside(saved!(), look))
         .map_err(Refusal::Cache)?;
@@ -125,7 +122,6 @@ pub(super) fn save(
 
 /// `saved` with that its charts stand beside each other, where they do: it is
 /// drawn the same way by whoever reads it.
-#[cfg(feature = "compose")]
 fn beside(mut saved: serde_json::Value, look: &Look) -> serde_json::Value {
     if look.beside {
         saved["look"]["beside"] = true.into();

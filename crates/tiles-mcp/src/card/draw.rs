@@ -144,14 +144,7 @@ fn picture(
     painter: &dyn Painter,
     look: &Look,
 ) -> Result<(board::Plan, Painted, Option<u16>), Refusal> {
-    let asks = asks(
-        intents,
-        keys,
-        shape,
-        painter,
-        #[cfg(feature = "compose")]
-        look,
-    )?;
+    let asks = asks(intents, keys, shape, painter, look)?;
     let plan = board::plan(&asks, look);
     let rows: Vec<Vec<Tile<'_>>> = plan
         .rows

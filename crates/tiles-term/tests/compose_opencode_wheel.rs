@@ -13,7 +13,6 @@
 //! its first showing, every step of main's entrance in order and whole in
 //! each. Every card's row stands on its own row of its block, at the
 //! token's column, and a whole card stays shown while a block is held.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::time::Duration;

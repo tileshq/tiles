@@ -31,7 +31,7 @@ serde = { version = "=1.0.230", features = ["derive"] }
 # build locks.
 serde_json = "=1.0.157"
 tiles-intent = { path = "../crates/tiles-intent" }
-tiles-term = { path = "../crates/tiles-term", features = ["compose"] }
+tiles-term = { path = "../crates/tiles-term" }
 # Cell widths for the painter's text runs, at the version tiles-cli locks.
 unicode-width = "=0.2.2"
 # The wrapper's screen model, at the version tiles-cli locks.

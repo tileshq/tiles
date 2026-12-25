@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-#[cfg(feature = "compose")]
 use tiles_term::compose::types::{Source, Work};
 use tiles_term::image::Rgba;
 
@@ -46,17 +45,14 @@ pub trait Pictures {
     fn band_png(&mut self, id: &str, first: u16, count: u16) -> Option<Vec<u8>>;
     fn frames(&mut self, id: &str) -> Vec<Vec<u8>>;
     fn frame_band_png(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>>;
-    #[cfg(feature = "compose")]
     fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<Source> {
         let band = self.band(id, first, count)?;
         Some(Box::new(move || Some(band)))
     }
-    #[cfg(feature = "compose")]
     fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Source> {
         let png = self.frame_band_png(id, n, first, count)?;
         Some(Box::new(move || crate::pictures::decode(&png)))
     }
-    #[cfg(feature = "compose")]
     fn png_work(&mut self, id: &str, frame: Option<u16>, first: u16, count: u16) -> Option<Work> {
         let png = match frame {
             Some(n) => self.frame_band_png(id, n, first, count)?,

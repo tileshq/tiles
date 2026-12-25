@@ -3,7 +3,6 @@
 //! the cell, so its card is the one an answer in time draws (ADR-108,
 //! ADR-140), unless the person set `TILES_SCALE`, and the scale is worked
 //! out once.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;

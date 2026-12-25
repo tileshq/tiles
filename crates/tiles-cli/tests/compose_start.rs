@@ -1,7 +1,6 @@
 //! A build with the invisible screen starts the agent at once: nothing waits
 //! for the agent's own `--version`, nor for its `--help` once that was
 //! answered.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt;

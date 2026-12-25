@@ -818,7 +818,6 @@ pub(crate) fn judge(frames: &[Rgba], moments: &[Moment], px: f64) -> Vec<String>
 /// entrance frame and the crisp card, decoded, and its rows. The crisp card
 /// and the rows name the pictures the composed screen's routes are sent.
 #[derive(Clone)]
-#[cfg_attr(not(feature = "compose"), allow(dead_code))]
 pub(crate) struct Painted {
     pub frames: Vec<Rgba>,
     pub crisp: Rgba,
@@ -892,13 +891,7 @@ pub(crate) fn frame_px(scale: f32) -> f64 {
 /// `motion` at `scale`, `split` frames to each of main's.
 fn env(scale: &str, motion: crate::motion::Motion, split: u8) -> BTreeMap<String, String> {
     let (frames, _) = motion.frames().unwrap();
-    #[cfg(feature = "compose")]
     let fps = (split == 3).then(|| (tiles_mcp::FPS_ENV, "60".to_string()));
-    #[cfg(not(feature = "compose"))]
-    let fps = {
-        assert_eq!(split, 1, "60 fps is the composed screen's");
-        None
-    };
     [
         ("TILES_COLS", "80".to_string()),
         ("TILES_SCALE", scale.to_string()),
@@ -911,13 +904,9 @@ fn env(scale: &str, motion: crate::motion::Motion, split: u8) -> BTreeMap<String
     .collect()
 }
 
-/// The splits the build draws: 60 fps only with the composed screen.
+/// The splits the composed screen draws: 50 ms and 60 fps.
 fn splits() -> &'static [u8] {
-    if cfg!(feature = "compose") {
-        &[1, 3]
-    } else {
-        &[1]
-    }
+    &[1, 3]
 }
 
 /// The server's painter draws main's entrance, frame for frame, at 1x and

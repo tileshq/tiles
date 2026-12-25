@@ -2068,7 +2068,6 @@ fn fake_default() -> Vec<u8> {
     fake_in(crate::card::Theme::default().name())
 }
 
-#[cfg(feature = "compose")]
 #[test]
 fn the_tool_says_when_several_charts_are_one_call() {
     with_theme_server("beside", None, 0, |server, _| {

@@ -37,7 +37,6 @@ pub struct Ask {
     pub scorecard: bool,
     /// Whether it stands in a row of its own: a before or an after that
     /// cannot share its scale with the other.
-    #[cfg(feature = "compose")]
     pub alone: bool,
 }
 
@@ -207,16 +206,13 @@ fn arrange(rows: &[Vec<Ask>]) -> Vec<Vec<usize>> {
 }
 
 /// Most charts side by side in the invisible screen.
-#[cfg(feature = "compose")]
 const ABREAST: usize = 3;
 
 /// Narrowest chart among others there, a scorecard's width, so two stand
 /// side by side in 80 columns and three in 120.
-#[cfg(feature = "compose")]
 const CLOSE: u16 = 35;
 
 /// `rows` with each card that stands alone in a row of its own.
-#[cfg(feature = "compose")]
 fn alone(rows: Vec<Vec<usize>>, asks: &[Ask]) -> Vec<Vec<usize>> {
     rows.into_iter()
         .flat_map(|row| {
@@ -228,7 +224,6 @@ fn alone(rows: Vec<Vec<usize>>, asks: &[Ask]) -> Vec<Vec<usize>> {
 }
 
 /// [`widths`] of card `i`, a chart among others as narrow as [`CLOSE`].
-#[cfg(feature = "compose")]
 fn close(asks: &[Ask], i: usize, look: &Look) -> Widths {
     let (min, ideal, cap) = widths(asks[i].fit, look, false);
     let min = if asks.len() > 1 && !asks[i].scorecard {
@@ -241,7 +236,6 @@ fn close(asks: &[Ask], i: usize, look: &Look) -> Widths {
 
 /// Whether a row is one chart that asks for the whole width, such as a line
 /// over months, under charts that do not: it keeps its row.
-#[cfg(feature = "compose")]
 fn apart(row: &[usize], over: Option<&[usize]>, asks: &[Ask]) -> bool {
     let wide = |i: &usize| asks[*i].fit.ideal >= CARD_COLS.1;
     matches!(row, [i] if wide(i)) && !over.is_some_and(|o| o.len() > 1 && o.iter().all(wide))
@@ -251,7 +245,6 @@ fn apart(row: &[usize], over: Option<&[usize]>, asks: &[Ask]) -> bool {
 /// row where three do not fit. Rows that fit as they were asked for stay as
 /// they are; where one does not, its neighbours are packed with it, so two
 /// rows of three become three of two and not four of two and one.
-#[cfg(feature = "compose")]
 fn repack(
     rows: &[Vec<usize>],
     asks: &[Ask],
@@ -319,11 +312,8 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
     }
     let moved = arranged != asked;
     // The invisible screen's way; the pane fits every line to its width.
-    #[cfg(feature = "compose")]
     let grid = look.beside && !full;
-    #[cfg(feature = "compose")]
     let arranged = alone(arranged, &asks);
-    #[cfg(feature = "compose")]
     let arranged = if grid {
         let min = |i: usize| close(&asks, i, look).0;
         repack(&arranged, &asks, &min, room)
@@ -337,7 +327,6 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
             .iter()
             .map(|i| (*i, widths(asks[*i].fit, look, full)))
             .collect();
-        #[cfg(feature = "compose")]
         let cards = if grid {
             row.iter().map(|i| (*i, close(&asks, *i, look))).collect()
         } else {
@@ -363,14 +352,12 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
     } else {
         lines.iter().map(|l| ideal(l)).max().unwrap_or(0).min(room)
     };
-    #[cfg(feature = "compose")]
     let width = if grid {
         even(&lines, &asks, width)
     } else {
         width
     };
     // No line asks for more than that.
-    #[cfg(feature = "compose")]
     let ideal = |line: &[(usize, Widths)]| {
         let ideal = ideal(line);
         if grid { ideal.min(width) } else { ideal }
@@ -385,7 +372,6 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
                 .collect()
         })
         .collect();
-    #[cfg(feature = "compose")]
     let rows = if grid { in_column(rows, &asks) } else { rows };
     Plan { rows, split, moved }
 }
@@ -393,7 +379,6 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
 /// `width`, or a few columns less, so that the cards of each line of charts
 /// are equally wide and the lines' edges meet: a chart a column narrower
 /// than its neighbours names other labels on its axis.
-#[cfg(feature = "compose")]
 fn even(lines: &[Vec<(usize, Widths)>], asks: &[Ask], width: u16) -> u16 {
     let alike = |line: &&Vec<(usize, Widths)>| {
         line.len() > 1
@@ -425,7 +410,6 @@ fn even(lines: &[Vec<(usize, Widths)>], asks: &[Ask], width: u16) -> u16 {
 
 /// `rows` with a chart left alone in the last line as wide as the chart
 /// over it: stretched under three it reads as a chart of another kind.
-#[cfg(feature = "compose")]
 fn in_column(mut rows: Vec<Vec<(usize, u16)>>, asks: &[Ask]) -> Vec<Vec<(usize, u16)>> {
     if let [.., over, last] = &mut rows[..]
         && let ([(first, width), _, ..], [(i, own)]) = (&over[..], &mut last[..])
@@ -478,7 +462,6 @@ mod tests {
     }
 
     /// A composed session's look.
-    #[cfg(feature = "compose")]
     fn beside(cols: u16) -> Look {
         Look {
             beside: true,
@@ -531,7 +514,6 @@ mod tests {
                     .map(|f| Ask {
                         fit: *f,
                         scorecard: *f == KPI,
-                        #[cfg(feature = "compose")]
                         alone: false,
                     })
                     .collect()
@@ -549,7 +531,6 @@ mod tests {
                     .map(|f| Ask {
                         fit: *f,
                         scorecard: *f == KPI,
-                        #[cfg(feature = "compose")]
                         alone: false,
                     })
                     .collect()
@@ -559,7 +540,6 @@ mod tests {
     }
 
     /// A column chart of five bars.
-    #[cfg(feature = "compose")]
     const COLUMN: Fit = Fit {
         min: 40,
         ideal: 58,
@@ -567,7 +547,6 @@ mod tests {
         wide: false,
     };
 
-    #[cfg(feature = "compose")]
     #[test]
     fn charts_stand_three_in_a_row_and_the_rest_beneath() {
         // (asked rows, columns of the terminal, cards a line)
@@ -611,7 +590,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "compose")]
     #[test]
     fn a_chart_alone_in_the_last_row_is_as_wide_as_the_one_over_it() {
         for cols in [120, 160, 200] {

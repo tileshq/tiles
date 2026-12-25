@@ -9182,7 +9182,6 @@ fn opencode_card_never_leaves_a_typed_row_blank_once_it_shows() {
 /// The composed screen against main's painter, over the same card cache:
 /// the engine frame each shows at each moment, read back from their bytes,
 /// is the same (ADR-030).
-#[cfg(feature = "compose")]
 mod composed {
     use std::collections::HashMap;
     use std::time::Duration;

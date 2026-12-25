@@ -108,13 +108,11 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     if env("TILES_MOTION").as_deref() == Some("reduce") {
         look.entrance = tiles_engine::Entrance::Reduced;
     }
-    #[cfg(feature = "compose")]
     if env("TILES_ENTRANCE").as_deref() == Some("whole")
         && look.entrance == tiles_engine::Entrance::Full
     {
         look.entrance = tiles_engine::Entrance::Whole;
     }
-    #[cfg(feature = "compose")]
     {
         look.beside = env(BESIDE_ENV).as_deref() == Some("1");
         if env(FPS_ENV).as_deref() == Some("60") {
@@ -139,7 +137,6 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
 /// The variable with which `tiles run` asks for the entrance at 60 fps,
 /// `60`, where the terminal keeps up (ADR-104): three frames drawn to each
 /// of main's 50 ms. Any other value, or none, is main's.
-#[cfg(feature = "compose")]
 pub const FPS_ENV: &str = "TILES_FPS";
 
 /// The variable `tiles run` sets to `1`, beside `TILES_SESSION`, when its
@@ -163,11 +160,9 @@ pub fn reader_from_env(env: &dyn Fn(&str) -> Option<String>) -> Reader {
 /// The variable with which `tiles run` asks for the short block
 /// ([`tiles_term::block::short_lines`]), set only where the invisible screen
 /// draws: no other route finds its rows.
-#[cfg(feature = "compose")]
 pub const SHORT_ROWS_ENV: &str = "TILES_SHORT_ROWS";
 
 /// Whether [`SHORT_ROWS_ENV`] asks for the short block.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn short_rows_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env(SHORT_ROWS_ENV).as_deref() == Some("1")
@@ -177,11 +172,9 @@ pub fn short_rows_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
 /// with no title on its first row. The title is the model's own words, and
 /// the invisible screen covers the block's rows: beside a token they could
 /// be half of a command the person is asked to allow.
-#[cfg(feature = "compose")]
 pub const BARE_BLOCK_ENV: &str = "TILES_BARE_BLOCK";
 
 /// Whether [`BARE_BLOCK_ENV`] asks for the block without its title.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn bare_block_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env(BARE_BLOCK_ENV).as_deref() == Some("1")
@@ -191,13 +184,11 @@ pub fn bare_block_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
 /// call beside each other, on one scale where they show one measure
 /// ([`card::Look::beside`]). A server that is told nothing draws and
 /// describes its tool as it would without the invisible screen.
-#[cfg(feature = "compose")]
 pub const BESIDE_ENV: &str = "TILES_BESIDE";
 
 /// The variables that tell this run's server how to write its blocks and
 /// draw its cards: only a composed run asks for anything. One that `env` holds already, from an
 /// agent this run was started in, is taken back.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn block_env(composed: bool, env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
     let short = composed && env("TILES_COMPOSE_SHORT").as_deref() == Some("1");
@@ -288,7 +279,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "compose")]
     #[test]
     fn sixty_fps_draws_three_frames_to_each_of_mains() {
         let fps = |v: &'static str| move |k: &str| (k == super::FPS_ENV).then(|| v.to_string());
@@ -312,7 +302,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "compose")]
     #[test]
     fn the_whole_entrance_is_asked_for_by_the_invisible_screen_alone() {
         use tiles_engine::Entrance;

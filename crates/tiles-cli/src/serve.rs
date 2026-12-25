@@ -66,7 +66,6 @@ pub(crate) fn look() -> Look {
     else {
         return look;
     };
-    #[cfg(feature = "compose")]
     let size = late_cell(size, &mut look);
     let mut parts = size.split_whitespace().map(|p| p.parse::<u16>().ok());
     if let Some(cols) = parts.next().flatten().filter(|c| (10..=1000).contains(c)) {
@@ -81,13 +80,11 @@ pub(crate) fn look() -> Look {
 }
 
 /// Longest the first card waits for the terminal to answer its cell's size.
-#[cfg(feature = "compose")]
 const CELL_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// The session's file `size` with the cell's size, where a composed session
 /// notes one, taken into `look`. `?` is a terminal that has not answered:
 /// the first card, and no other, waits for it a moment.
-#[cfg(feature = "compose")]
 fn late_cell(size: String, look: &mut Look) -> String {
     use std::sync::atomic::{AtomicBool, Ordering};
     static WAITED: AtomicBool = AtomicBool::new(false);
@@ -118,21 +115,19 @@ fn late_cell(size: String, look: &mut Look) -> String {
 
 /// The display's scale in the session's file, after the cell: a whole
 /// number from 1 to 4.
-#[cfg(feature = "compose")]
 fn scale_in(size: &str) -> Option<u8> {
     let scale = size.split_whitespace().nth(3)?.parse().ok()?;
     (1..=4).contains(&scale).then_some(scale)
 }
 
 /// The cell's size in the session's file, width first.
-#[cfg(feature = "compose")]
 fn cell_in(size: &str) -> Option<(u16, u16)> {
     let (w, h) = size.split_whitespace().nth(2)?.split_once('x')?;
     let (w, h) = (w.parse().ok()?, h.parse().ok()?);
     ((4..=1000).contains(&w) && (8..=1000).contains(&h)).then_some((w, h))
 }
 
-#[cfg(all(test, feature = "compose"))]
+#[cfg(test)]
 #[test]
 fn a_late_cell_size_is_read_and_anything_else_is_not() {
     assert_eq!(cell_in("84 42 9x18"), Some((9, 18)));
@@ -149,7 +144,7 @@ fn a_late_cell_size_is_read_and_anything_else_is_not() {
     }
 }
 
-#[cfg(all(test, feature = "compose"))]
+#[cfg(test)]
 #[test]
 fn a_late_scale_is_read_and_anything_else_is_not() {
     assert_eq!(scale_in("84 42 9x18 1"), Some(1));

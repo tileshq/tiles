@@ -3,7 +3,6 @@
 //! the device pixels, the same rows as in a terminal that answers them,
 //! whether the answer comes with the first round, late, or after the font
 //! changed.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;

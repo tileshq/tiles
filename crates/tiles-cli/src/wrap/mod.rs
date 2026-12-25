@@ -10,7 +10,7 @@
 
 pub mod answers;
 pub(crate) mod cutter;
-#[cfg(all(test, feature = "compose"))]
+#[cfg(test)]
 mod differential;
 pub mod escape;
 pub mod job;
@@ -27,7 +27,6 @@ use tiles_term::detect::{Replies, Route};
 
 /// How long the second round of questions waits for the terminal's answers
 /// (the invisible screen's): a terminal asked it answered the first round.
-#[cfg(feature = "compose")]
 pub const QUERY_WAIT: Duration = Duration::from_millis(600);
 
 /// How long the first round of questions waits for the device attributes
@@ -154,7 +153,6 @@ impl RawGuard {
     }
 
     /// Leaves the line settings as they are now.
-    #[cfg(feature = "compose")]
     fn disarm(mut self) {
         self.0 = None;
     }
@@ -1163,7 +1161,6 @@ pub fn exit_code(status: std::process::ExitStatus) -> i32 {
         .unwrap_or(1)
 }
 
-#[cfg(feature = "compose")]
 pub mod compose;
 
 #[cfg(test)]

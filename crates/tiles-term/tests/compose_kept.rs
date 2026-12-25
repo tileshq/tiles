@@ -1,6 +1,5 @@
 //! What the pipe keeps to itself and gives back, by its bytes alone: each
 //! line here is one a mutant of the code lived through.
-#![cfg(feature = "compose")]
 
 use std::time::Duration;
 

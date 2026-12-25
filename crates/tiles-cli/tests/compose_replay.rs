@@ -1,6 +1,5 @@
 //! The invisible screen's whole pipe, sink by sink: the hostile corpus, and
 //! `tiles replay` on a log, and the log a session writes.
-#![cfg(feature = "compose")]
 
 use std::fmt::Write as _;
 use std::process::Command;

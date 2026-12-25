@@ -269,7 +269,6 @@ fn annotations(fetches: bool, title: &str) -> Value {
 }
 
 /// When a model makes one call for several charts.
-#[cfg(feature = "compose")]
 const BESIDE: &str = "\nTwo or more charts asked for together, or a before and an after \
      (title them Before and After): one call, the others under row, past four under rows. \
      Charts of separate calls never share a row.";
@@ -518,22 +517,6 @@ impl Server<'_> {
 
     /// The tools this server offers.
     #[must_use]
-    #[cfg(not(feature = "compose"))]
-    pub fn tools(&self) -> Value {
-        #[allow(unused_mut)] // Only a build with the pane adds to it.
-        let mut listed = tools(&self.painter.forms(), &self.reach());
-        #[cfg(debug_assertions)]
-        if self.panes.is_some()
-            && let Some(list) = listed["tools"].as_array_mut()
-        {
-            list.extend(crate::pane::tools(self.reach().fetches()));
-        }
-        listed
-    }
-
-    /// The tools this server offers.
-    #[must_use]
-    #[cfg(feature = "compose")]
     pub fn tools(&self) -> Value {
         let mut tools = tools(&self.painter.forms(), &self.reach());
         if (self.look)().beside

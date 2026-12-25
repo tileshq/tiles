@@ -7,7 +7,6 @@
 //! change without touching a surface. The data sources sit behind [`Fetch`],
 //! injected by the binary, so this crate never reaches the network (ADR-005).
 
-#[cfg(feature = "compose")]
 mod compare;
 mod draw;
 mod painter;
@@ -32,7 +31,6 @@ use crate::failure::Failure;
 pub use tiles_engine::Theme;
 
 pub use painter::{EnginePainter, Laid, LaidCard};
-#[cfg(feature = "compose")]
 pub use redraw::refit;
 pub use redraw::{
     Rethemed, Shown, needs_its_session, needs_its_session_note, redraw, reopen, retheme,
@@ -73,11 +71,9 @@ pub struct Look {
     /// Several charts stand three in a row and share a scale where they show
     /// one measure, as the invisible screen draws them
     /// ([`crate::BESIDE_ENV`]).
-    #[cfg(feature = "compose")]
     pub beside: bool,
     /// The entrance's frames drawn to each of main's 50 ms (ADR-104): 3
     /// where `tiles run` asks for 60 fps ([`crate::FPS_ENV`]), else 1.
-    #[cfg(feature = "compose")]
     pub split: u8,
 }
 
@@ -105,9 +101,7 @@ impl Default for Look {
             frames: 0,
             entrance: tiles_engine::Entrance::Full,
             session: None,
-            #[cfg(feature = "compose")]
             beside: false,
-            #[cfg(feature = "compose")]
             split: 1,
         }
     }
@@ -413,14 +407,7 @@ impl Call {
         painter: &EnginePainter,
         look: &Look,
     ) -> Result<(Laid, Vec<usize>), Refusal> {
-        let asks = request::asks(
-            intents,
-            &self.keys,
-            &self.shape,
-            painter,
-            #[cfg(feature = "compose")]
-            look,
-        )?;
+        let asks = request::asks(intents, &self.keys, &self.shape, painter, look)?;
         let plan = crate::board::plan(&asks, look);
         let rows: Vec<Vec<Tile<'_>>> = plan
             .rows
@@ -456,14 +443,7 @@ impl Call {
         painter: &EnginePainter,
         look: &Look,
     ) -> Result<(Laid, Vec<usize>), Refusal> {
-        let asks = request::asks(
-            intents,
-            &self.keys,
-            &self.shape,
-            painter,
-            #[cfg(feature = "compose")]
-            look,
-        )?;
+        let asks = request::asks(intents, &self.keys, &self.shape, painter, look)?;
         let room = look.term_cols.saturating_sub(2 * PANE_MARGIN).max(1);
         let plan = crate::board::plan_full(&asks, look, room);
         let rows: Vec<Vec<Tile<'_>>> = plan

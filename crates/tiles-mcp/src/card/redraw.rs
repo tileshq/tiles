@@ -145,10 +145,8 @@ fn draw_saved(
             frames: 0,
             entrance: tiles_engine::Entrance::Full,
             session: None,
-            #[cfg(feature = "compose")]
             beside: geometry["beside"] == true,
             // Drawn anew without an entrance.
-            #[cfg(feature = "compose")]
             split: 1,
         })
     };
@@ -322,7 +320,6 @@ pub fn redraw(id: &str, painter: &dyn Painter, cache: &Cache, theme: Theme) -> R
 /// When the card was saved without its call or geometry, was drawn from
 /// fetched rows this process does not hold (ADR-027), no longer draws, or
 /// does not fit `cols` and `rows`.
-#[cfg(feature = "compose")]
 pub fn refit(
     id: &str,
     painter: &dyn Painter,

@@ -5,7 +5,6 @@
 //! Tiles moves no line the agent leaves where it is, hides none the agent
 //! shows, and keeps the card: Claude Code's input box and status line stay
 //! where the card's room put them.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::time::Duration;

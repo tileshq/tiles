@@ -736,7 +736,6 @@ fn every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not
     }
 }
 
-#[cfg(feature = "compose")]
 #[test]
 fn a_harness_not_on_the_path_is_said_before_the_invisible_screen_asks_the_terminal_more() {
     // `claude` is not on the path. Keys typed during the first round are

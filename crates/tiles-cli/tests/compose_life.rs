@@ -1,6 +1,6 @@
 //! Input and life of a composed session through a real pseudo-terminal: the
 //! wheel, the size, the signals, the exit codes and `kill -9`.
-#![cfg(all(feature = "compose", unix))]
+#![cfg(unix)]
 
 use std::collections::BTreeSet;
 use std::io::{Read as _, Write as _};

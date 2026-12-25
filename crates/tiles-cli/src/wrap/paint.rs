@@ -180,7 +180,6 @@ use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use tiles_term::block::{self, Token};
-#[cfg(feature = "compose")]
 use tiles_term::compose::types::{Source, Work};
 use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
@@ -245,14 +244,12 @@ pub trait Pictures {
     /// [`Pictures::band`] for another thread to have: what is cheap had
     /// now, the reading and decoding left to whoever calls it (ADR-144).
     /// Here all had now.
-    #[cfg(feature = "compose")]
     fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<Source> {
         let band = self.band(id, first, count)?;
         Some(Box::new(move || Some(band)))
     }
     /// [`Pictures::frame_band_png`]'s pixels as [`Pictures::band_source`]
     /// has the card's. Here the PNG had now.
-    #[cfg(feature = "compose")]
     fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Source> {
         let png = self.frame_band_png(id, n, first, count)?;
         Some(Box::new(move || crate::wrap::pictures::decode(&png)))
@@ -261,7 +258,6 @@ pub trait Pictures {
     /// [`Pictures::frame_band_png`], for another thread to make, the same
     /// bytes: what is cheap had now, the reading, decoding, cutting and
     /// encoding left to the work (ADR-199). Here all had now.
-    #[cfg(feature = "compose")]
     fn png_work(&mut self, id: &str, frame: Option<u16>, first: u16, count: u16) -> Option<Work> {
         let png = match frame {
             Some(n) => self.frame_band_png(id, n, first, count),

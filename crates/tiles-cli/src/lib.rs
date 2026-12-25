@@ -41,7 +41,6 @@ use tiles_mcp::source::Source;
 use help::Misuse;
 
 mod addons;
-#[cfg(feature = "compose")]
 mod asked;
 mod check;
 mod companion;
@@ -59,7 +58,6 @@ mod opencode;
 #[cfg(debug_assertions)]
 mod pane;
 mod proved;
-#[cfg(feature = "compose")]
 mod replay;
 mod run;
 mod serve;
@@ -130,7 +128,6 @@ enum Command {
     #[cfg(debug_assertions)]
     Pane(Vec<String>),
     /// A log of the invisible screen played again, only in a build with it.
-    #[cfg(feature = "compose")]
     Replay(Vec<String>),
     Version,
     Licence,
@@ -227,7 +224,6 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
         },
         #[cfg(debug_assertions)]
         "pane" => Ok(Command::Pane(rest.to_vec())),
-        #[cfg(feature = "compose")]
         "replay" => Ok(Command::Replay(rest.to_vec())),
         other => {
             if let Some(i) = sources.iter().position(|name| *name == other) {
@@ -873,7 +869,6 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
         Ok(Command::Render(r)) => render(&r, sources),
         Ok(Command::Omni(rest)) => return omni::main(&rest),
         Ok(Command::Run(rest)) => return run::main(&rest, sources),
-        #[cfg(feature = "compose")]
         Ok(Command::Replay(rest)) => return replay::main(&rest),
         Ok(Command::Install(rest)) => return install_main(&rest, sources),
         Ok(Command::Setup(rest)) => return setup::main(&rest, sources),

@@ -1,7 +1,6 @@
 //! A terminal that answers the question for its cell size late, or never:
 //! the next card is drawn for it, the agent is told nothing and waits for
 //! nothing.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;

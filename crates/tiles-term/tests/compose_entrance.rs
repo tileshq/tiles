@@ -5,7 +5,6 @@
 //! before the card's first showing, so the first showing is frame 1, each
 //! later frame 50 ms after the one before, and the settled card once the
 //! entrance's moving frames have each had their 50 ms; frame 0 never shows.
-#![cfg(feature = "compose")]
 
 use std::collections::HashMap;
 use std::time::Duration;
