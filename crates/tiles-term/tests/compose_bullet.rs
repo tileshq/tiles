@@ -1007,3 +1007,23 @@ fn a_question_over_a_bulleted_block_leaves_every_row_where_it_stands() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// A sign cut after its first byte, then a space and a combining accent
+/// before the token: drawn as a terminal draws it, the accent on the space,
+/// every row where it stands (seed 277 of the hostile sweep).
+#[test]
+fn a_character_cut_between_two_reads_is_drawn_whole() {
+    let mut lab = Lab::new();
+    lab.feed(b"\x1b[?1049h\x1b[2J\x1b[Hline 0\r\n");
+    lab.run(200);
+    let body = "· \u{301}[tile:a1b2c3 01/09] tail x\r\n  [tile:a1b2c3 02/09]\r\n";
+    let (a, b) = body.as_bytes().split_at(1);
+    lab.feed(a);
+    lab.run(20);
+    lab.feed(b);
+    lab.run(7500);
+    let cell = |p: &vt100::Parser, x| p.screen().cell(1, x).map(|c| c.contents().to_owned());
+    assert_eq!(cell(&lab.seen, 1).as_deref(), Some(" \u{301}"));
+    let h = holes(&lab, true);
+    assert!(h.is_empty(), "{h:?}\n{}", lab.seen.screen().contents());
+}
