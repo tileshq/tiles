@@ -6950,43 +6950,64 @@ fn settle_after_a_resize(at: Option<u16>) {
 fn a_settle_long_after_a_resize_and_its_redraw_holds_as_with_none() {
     let last = usize::from(N) - 1;
     for (at, quiet) in [(4, 45), (last, 2000)] {
-        let mut seen = Vec::new();
-        for resize in [false, true] {
-            let mut lab = Lab::new(40, 60);
-            lab.scene.early(When::ByDefault);
-            lab.scene.settle = SETTLE;
-            for k in 0..usize::from(N) {
-                if resize && k == at {
-                    lab.scene.resized();
-                    lab.rows = 41;
-                }
-                let (s, cursor) = claude_inline(k, &[]);
-                lab.cursor = (cursor, true);
-                lab.at(lab.now + 250 * MS, &s);
-            }
-            let t0 = lab.now + quiet * MS;
-            let (mut held, mut moves, mut was) = (false, 0, None);
-            let mut under = Vec::new();
-            let mut more = [(0, "  ⎿  one."), (37, "  two."), (80, "  three.")]
-                .into_iter()
-                .peekable();
-            for ms in (0..=420u32).step_by(8) {
-                while let Some((_, add)) = more.next_if(|(t, _)| *t <= ms) {
-                    under.push(add.to_owned());
-                }
-                let (s, cursor) = claude_inline(usize::from(N), &under);
-                lab.cursor = (cursor, true);
-                let f = lab.at(t0 + MS * ms, &s);
-                held |= lab.scene.settles();
-                let row = row_of(&f.text, CLAUDE_STATUS);
-                moves += usize::from(was.is_some_and(|y| y != row));
-                was = Some(row);
-            }
-            seen.push((held, moves));
-        }
-        assert_eq!(seen[0], (true, 1), "at {at}: held, and the box moved once");
-        assert_eq!(seen[1], seen[0], "at {at}: a resize long before as none");
+        claude_settle_after_a_resize(at, quiet);
     }
+}
+
+/// The same with the resize at the block's last row but one and the block
+/// ending 45, 200 or 400 ms after the agent's quiet, within [`REDRAW`] of
+/// the first look after it: Claude Code's screen is drawn for the new size
+/// by then, and its box follows the lines, so the settle holds as with no
+/// resize, the box moving once.
+#[test]
+fn a_settle_soon_after_a_resize_over_claude_codes_box_holds_as_with_none() {
+    let last = usize::from(N) - 1;
+    for quiet in [45, 200, 400] {
+        claude_settle_after_a_resize(last, quiet);
+    }
+}
+
+/// Claude Code's block typed with its card in its own place, the window a
+/// row taller at its row `at`, quiet for `quiet` ms, then three lines under
+/// it: with a resize as with none, the settle holds and the box moves once.
+fn claude_settle_after_a_resize(at: usize, quiet: u32) {
+    let mut seen = Vec::new();
+    for resize in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        lab.scene.settle = SETTLE;
+        for k in 0..usize::from(N) {
+            if resize && k == at {
+                lab.scene.resized();
+                lab.rows = 41;
+            }
+            let (s, cursor) = claude_inline(k, &[]);
+            lab.cursor = (cursor, true);
+            lab.at(lab.now + 250 * MS, &s);
+        }
+        let t0 = lab.now + quiet * MS;
+        let (mut held, mut moves, mut was) = (false, 0, None);
+        let mut under = Vec::new();
+        let mut more = [(0, "  ⎿  one."), (37, "  two."), (80, "  three.")]
+            .into_iter()
+            .peekable();
+        for ms in (0..=420u32).step_by(8) {
+            while let Some((_, add)) = more.next_if(|(t, _)| *t <= ms) {
+                under.push(add.to_owned());
+            }
+            let (s, cursor) = claude_inline(usize::from(N), &under);
+            lab.cursor = (cursor, true);
+            let f = lab.at(t0 + MS * ms, &s);
+            held |= lab.scene.settles();
+            let row = row_of(&f.text, CLAUDE_STATUS);
+            moves += usize::from(was.is_some_and(|y| y != row));
+            was = Some(row);
+        }
+        seen.push((held, moves));
+    }
+    let case = format!("resize at {at}, quiet {quiet} ms");
+    assert_eq!(seen[0], (true, 1), "{case}: held, and the box moved once");
+    assert_eq!(seen[1], seen[0], "{case}: a resize as none");
 }
 
 /// However the lines under a block keep coming, none of them is held past
