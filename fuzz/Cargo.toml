@@ -26,7 +26,7 @@ members = ["."]
 libfuzzer-sys = "0.4.13"
 # The pane line's messages derive their readers and writers, at the
 # version the fuzz lock holds.
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 # Reads an intent apart from the parser under test, at the version the main
 # build locks.
 serde_json = "=1.0.157"
