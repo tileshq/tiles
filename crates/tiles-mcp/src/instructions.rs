@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 use tiles_intent::schema::FormEntry;
 use tiles_intent::{ClaimKind, Tone, Unit};
 
+#[cfg(debug_assertions)]
 use crate::pane::OPEN_TOOL;
 use crate::{OMNI_FIELDS_TOOL, OMNI_TOPICS_TOOL, TOOL_NAME};
 
@@ -87,9 +88,16 @@ impl Reader {
 /// where the harness is offered the pane tools ([`crate::PANE_TOOLS`], never
 /// Pi's), it asks for a dashboard to be opened in the pane once drawn
 /// (ADR-202): the sentence names the tool, since a harness that loads tool
-/// descriptions only on a search never reads the tool's own.
+/// descriptions only on a search never reads the tool's own. A build
+/// without the pane (ADR-070) ignores `pane` and never names it.
 #[must_use]
-pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach, pane: bool) -> String {
+pub fn session(
+    draw: Draw,
+    companion: bool,
+    reader: Reader,
+    reach: &Reach,
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))] pane: bool,
+) -> String {
     let mut text = format!(
         "This terminal session runs with Tiles, which draws chart cards inline in the user's \
          terminal. Answer with Tiles' {TOOL_NAME} tool whenever your answer would show figures \
@@ -122,6 +130,7 @@ pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach, pane:
          unless the user asks for a link, a shareable page or a file. If the tool refuses the call, fix the key it names and call \
          it again."
     );
+    #[cfg(debug_assertions)]
     if pane {
         let _ = write!(
             text,
@@ -186,15 +195,20 @@ pub const OPENCODE_SERVER: &str = "tiles";
 /// it and gives what the description and schema would: the claim's kinds
 /// and tones, the units, the other keys by name and each of `forms` with
 /// its roles. With `pane`, it writes the pane's call too, as a call form
-/// alone: when to open the pane is said only by [`session`].
+/// alone: when to open the pane is said only by [`session`]. A build
+/// without the pane (ADR-070) ignores `pane` and never names it.
 #[must_use]
-pub fn code_mode(forms: &[FormEntry], pane: bool) -> String {
+pub fn code_mode(
+    forms: &[FormEntry],
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))] pane: bool,
+) -> String {
     let server = OPENCODE_SERVER;
     let mut text = format!(
         " Where you call tools from code in an execute tool, the {TOOL_NAME} call is `await \
          tools.{server}.{TOOL_NAME}({{title, form, claim, fields, data}})`, its keys the \
          object's own"
     );
+    #[cfg(debug_assertions)]
     if pane {
         let _ = write!(
             text,
@@ -289,7 +303,8 @@ mod tests {
     }
 
     /// ADR-202: the pane's sentence names its tool, and only where the
-    /// harness has the pane tools; every other word stays the same.
+    /// harness has the pane tools; every other word stays the same. A build
+    /// without the pane (ADR-070) never names it.
     #[test]
     fn the_pane_is_named_only_where_its_tools_are() {
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
@@ -298,6 +313,10 @@ mod tests {
                     let without = session_for(draw, true, reader, &reach, false);
                     let with = session_for(draw, true, reader, &reach, true);
                     assert!(!without.contains("pane"), "{without}");
+                    if !cfg!(debug_assertions) {
+                        assert_eq!(with, without);
+                        continue;
+                    }
                     assert_eq!(with.matches(PANE).count(), 1, "{with}");
                     assert_eq!(with.replacen(PANE, "", 1), without);
                     assert!(with.contains("call it again. When the user asks for a dashboard"));
@@ -310,7 +329,7 @@ mod tests {
     /// holds what a search of the tool would give, every form with its
     /// roles, every claim kind, tone and unit and every other key by name,
     /// so it can say to make the call without a search; the pane's call is
-    /// there only with the pane.
+    /// there only with the pane, and never in a build without it (ADR-070).
     #[test]
     fn opencode_is_given_the_call_and_its_forms_so_it_need_not_search() {
         use tiles_intent::schema::{FormEntry, RoleEntry};
@@ -367,8 +386,12 @@ mod tests {
         }
         assert!(!without.contains("pane"), "{without}");
         let pane = ", and the pane's is `await tools.tiles.pane_open({card})`";
-        assert_eq!(with.matches(pane).count(), 1, "{with}");
-        assert_eq!(with.replacen(pane, "", 1), without);
+        if cfg!(debug_assertions) {
+            assert_eq!(with.matches(pane).count(), 1, "{with}");
+            assert_eq!(with.replacen(pane, "", 1), without);
+        } else {
+            assert_eq!(with, without);
+        }
         for text in [&with, &without] {
             assert!(!text.to_lowercase().contains("intent"), "{text}");
             // No form's summary: the file is read on every turn.
