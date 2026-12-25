@@ -87,7 +87,8 @@ pub const ENTRANCE: Duration = Duration::from_millis(400);
 /// screen for the new size, and nothing it writes on its old screen moves
 /// the card: it stays until the agent draws, or until the stall: [`MOST`]
 /// after the block's last row it is given up as any block that stops.
-/// `OpenCode` draws its own in about 110 ms.
+/// `OpenCode` draws its own in about 110 ms. A held screen is made
+/// again from the agent's for as long after a resize ([`Scene::redrawn`]).
 pub const REDRAW: Duration = Duration::from_millis(500);
 /// Blank stretches looked at for the space an agent opened.
 const RUNS: usize = 4;
@@ -247,6 +248,8 @@ struct Still {
     wheeled: bool,
     /// The window changed size: fewer rows are no wheel.
     resized: bool,
+    /// Whether the agent may be drawing its screen for a new size.
+    drawing: Drawing,
     /// Its card, once its block was in view.
     card: Option<CardId>,
     /// The line right under the block that is the agent's new text, by its
@@ -262,6 +265,22 @@ struct Still {
     rows: u16,
     /// When the hold ends, as the last held grid had it.
     until: Option<Duration>,
+}
+
+/// Whether the agent may be drawing its screen for the window's new size
+/// while a block is held ([`Scene::redrawn`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drawing {
+    /// The hold has not looked since the window changed size.
+    Sized,
+    /// The block as the last look had it: its rows, half a row and its last
+    /// row's text (a width alone changes none of it); [`REDRAW`] after the
+    /// first look at the new size, before which its growth may be the
+    /// agent's old screen's; and whether the agent was on its alternate
+    /// screen at that first look.
+    As((u16, bool, u64), Duration, bool),
+    /// The block has changed since, or the window never changed size.
+    Done,
 }
 
 /// A block the person wheeled in its hold ([`Still::wheel`]): the agent's
@@ -1179,7 +1198,7 @@ impl Scene {
     pub fn resized(&mut self) {
         self.room = None;
         if let Some(s) = &mut self.still {
-            s.resized = true;
+            (s.resized, s.drawing) = (true, Drawing::Sized);
             self.note("hold: resized");
         }
         if let Some(a) = &mut self.ahead {
@@ -2324,7 +2343,8 @@ impl Scene {
         }
     }
 
-    /// Begins a hold for `g`, or goes on with it. Whether there is something
+    /// Begins a hold for `g`, or goes on with it, the kept screen made again
+    /// after a resize as [`Scene::redrawn`] says. Whether there is something
     /// to stand still on.
     fn begin(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) -> bool {
         let same = self
@@ -2364,6 +2384,7 @@ impl Scene {
                 fewer: None,
                 wheeled: false,
                 resized: false,
+                drawing: Drawing::Done,
                 card: None,
                 under: None,
                 whole: None,
@@ -2377,6 +2398,7 @@ impl Scene {
             self.before = Some(without(grid, g, edge, self.scrolled(g)));
             self.keys = None;
         }
+        self.redrawn(grid, g, edge, now);
         true
     }
 
@@ -2420,6 +2442,52 @@ impl Scene {
             return;
         }
         remember(&mut self.reserved, g.id.clone());
+    }
+
+    /// After a resize the screen kept is the agent's own as the hold first
+    /// saw it, as at the hold's first frame. Until [`REDRAW`] after that
+    /// first look, as the early card's place is kept ([`Scene::keep_place`]),
+    /// and after it until the block `g` changes, the agent may still be
+    /// drawing its screen for the new size, with more of the block or with
+    /// its old screen's more first. When the agent was on its alternate
+    /// screen at that first look, what is kept is made again from each of
+    /// its screens that has its box on another row than what is kept, and
+    /// the hold goes on from the last. There a block that outgrows the blank
+    /// rows under it moves no box: the conversation it pushes down or off the
+    /// screen is the block's growth the hold keeps still, and so is a row
+    /// that turns by itself over the box. On the main screen a box that
+    /// follows the conversation moves with the block's growth, and what is
+    /// kept stays as it would without a resize. A width alone moves no box
+    /// either: the harness's new wrap shows, but lines it pushed off its
+    /// screen stay at the top until the hold ends. Rows the block pushed off
+    /// the screen are not in it to make again: a place that would open blank
+    /// over half of the view or more is given up as typed ([`Scene::hold`]).
+    fn redrawn(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) {
+        let Some(still) = self.still.as_mut() else {
+            return;
+        };
+        let mark = (g.typed, g.half, g.text);
+        let (drawing, alternate) = match still.drawing {
+            Drawing::Done => return,
+            Drawing::Sized => (
+                Drawing::As(mark, now + REDRAW, grid.alternate),
+                grid.alternate,
+            ),
+            Drawing::As(m, bound, alt) if m == mark || now < bound => {
+                (Drawing::As(mark, bound, alt), alt)
+            }
+            Drawing::As(.., alt) => (Drawing::Done, alt),
+        };
+        still.drawing = drawing;
+        if !alternate {
+            return;
+        }
+        let made = without(grid, g, edge, None);
+        let kept = self.before.as_ref().map(|b| boxed(b, g.from, edge));
+        if kept.is_none_or(|k| boxed(&made, g.from, edge) != k) {
+            self.before = Some(made);
+            self.keys = None;
+        }
     }
 
     /// The still grid while `g` is typed; `None` when the agent's own shows.
