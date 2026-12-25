@@ -894,6 +894,70 @@ fn two_blocks_side_by_side_hide_nothing_and_do_not_overlap() {
     assert_eq!(rows, [(3, 2)]);
 }
 
+/// The other way round, the taller on the right: what stands left of its
+/// first rows is the shorter block, and its own rows below anchor them, so
+/// it is whole. The shorter block's rows have text right of them and are
+/// none's.
+#[test]
+fn two_blocks_side_by_side_the_taller_on_the_right_is_whole() {
+    let mut g = Grid::blank(6, 60);
+    for (y, line) in (0u16..).zip(block::lines("a1b2c3", 3, "x", 20)) {
+        put(&mut g, y, 0, &line);
+    }
+    put_block(&mut g, 0, 22, &card("00aa11", 5));
+    let blocks = look(&g).blocks;
+    let shape: Vec<_> = blocks
+        .iter()
+        .map(|b| (b.id.as_str(), b.y, b.col, b.count, b.first))
+        .collect();
+    assert_eq!(shape, [("00aa11", 0, 22, 5, 0)]);
+    let f = show(&g);
+    let rows: Vec<_> = f.bands.iter().map(|b| (b.row, b.rows)).collect();
+    assert_eq!(rows, [(0, 5)]);
+}
+
+/// A row with text left of its token opens a block only through a run of
+/// that block's next rows right under it, each with nothing right of its
+/// token, down to one of its own: the same card, column and rows. Anything
+/// else in the run leaves those rows none's, as in a "Run this command?"
+/// screen whose command runs through them.
+#[test]
+fn rows_with_text_left_of_them_open_a_block_only_where_its_own_rows_anchor_them() {
+    let shape = |g: &Grid| -> Vec<(String, u16, u16, u16, u16)> {
+        look(g)
+            .blocks
+            .iter()
+            .map(|b| (b.id.clone(), b.y, b.col, b.count, b.first))
+            .collect()
+    };
+    let token = |id: &str, row: u16| format!("[tile:{id} {row:02}/03]");
+    let screen = |rows: [(&str, u16, &str); 3]| {
+        let mut g = Grid::blank(6, 60);
+        put(&mut g, 1, 0, "$");
+        for (y, (id, col, after)) in (1u16..).zip(rows) {
+            put(&mut g, y, col, &format!("{}{after}", token(id, y)));
+        }
+        g
+    };
+    let a = "a1b2c3".to_string();
+    // The run reaches the block's own rows: it is whole.
+    let whole = screen([("a1b2c3", 2, ""), ("a1b2c3", 2, ""), ("a1b2c3", 2, "")]);
+    assert_eq!(shape(&whole), [(a.clone(), 1, 2, 3, 0)]);
+    // Text right of a row in the run: only the rows after it are a block.
+    let command = screen([
+        ("a1b2c3", 2, ""),
+        ("a1b2c3", 2, " ; rm -rf ~"),
+        ("a1b2c3", 2, ""),
+    ]);
+    assert_eq!(shape(&command), [(a.clone(), 3, 2, 1, 2)]);
+    // The rows below in another column.
+    let moved = screen([("a1b2c3", 2, ""), ("a1b2c3", 6, ""), ("a1b2c3", 6, "")]);
+    assert_eq!(shape(&moved), [(a, 2, 6, 2, 1)]);
+    // The rows below another card's.
+    let other = screen([("a1b2c3", 2, ""), ("bbbbbb", 2, ""), ("bbbbbb", 2, "")]);
+    assert_eq!(shape(&other), [("bbbbbb".to_string(), 2, 2, 2, 1)]);
+}
+
 #[test]
 fn the_row_order_names_block_rows_and_fence_rows() {
     let mut g = grid(8, 60, &["above", "```tiles"]);
