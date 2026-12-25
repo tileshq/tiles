@@ -18,6 +18,10 @@ fn found(pairs: &[(&str, &str)]) -> Detected {
     detect(&env(pairs), None).unwrap()
 }
 
+fn found_with(pairs: &[(&str, &str)], r: &Replies) -> Detected {
+    detect(&env(pairs), Some(r)).unwrap()
+}
+
 fn choose(pairs: &[(&str, &str)]) -> Choice {
     route("opencode", &found(pairs), &Facts::default())
 }
@@ -453,5 +457,12 @@ fn each_terminal_draws_a_card_as_the_documentation_says() {
                 assert_eq!(ask(harness, &d, Some(&r)), None, "{env:?}");
             }
         }
+        // VS Code opened from a shell in kitty keeps KITTY_WINDOW_ID; its
+        // xterm.js answers kitty graphics, so it draws cut pictures.
+        let vscode = [("TERM_PROGRAM", "vscode"), ("KITTY_WINDOW_ID", "1")];
+        let r = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|xterm.js(5.5.0)\x1b\\\x1b[?62;22c");
+        let d = found_with(&vscode, &r);
+        let got = route(harness, &d, &Facts::from_replies(&r));
+        assert_eq!(drawn(got), Drawn::Cut, "{harness} VS Code in kitty: {got:?}");
     }
 }

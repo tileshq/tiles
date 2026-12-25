@@ -1029,7 +1029,7 @@ const NAMES: [(&str, Terminal); 7] = [
     ("iterm2", Terminal::Iterm2),
     ("wezterm", Terminal::Wezterm),
     ("foot", Terminal::Foot),
-    ("xterm", Terminal::Xterm),
+    ("xterm(", Terminal::Xterm),
     ("rex ", Terminal::Rex),
 ];
 
@@ -1521,13 +1521,21 @@ mod tests {
             ),
             (b"\x1bP>|mlterm 3.9.3\x1b\\\x1b[?63;1;4c", Route::Sixel),
             (b"\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1c", Route::Text),
+            // VS Code's xterm.js, opened from kitty, is not xterm.
+            (
+                b"\x1b_Gi=31;OK\x1b\\\x1bP>|xterm.js(5.5.0)\x1b\\\x1b[?62;22c",
+                Route::KittyPrecut,
+            ),
         ] {
             let r = Replies::parse(bytes);
             let d = detect(&env(&kitty_shell), Some(&r)).unwrap();
             assert_eq!((d.terminal, d.route), (Terminal::Unknown, route), "{r:?}");
             assert!(d.reason.contains("is not kitty's"), "{}", d.reason);
         }
-        // One Tiles knows by its answer is that one.
+        // One Tiles knows by its answer is that one: xterm by its own form.
+        let xterm = Replies::parse(b"\x1bP>|XTerm(390)\x1b\\\x1b[?64;1;2;4c");
+        let d = detect(&env(&kitty_shell), Some(&xterm)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Xterm, Route::Text));
         let ghostty = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22c");
         let d = detect(&env(&kitty_shell), Some(&ghostty)).unwrap();
         assert_eq!(
