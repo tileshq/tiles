@@ -14,7 +14,8 @@
 - `big-number-sparkline` covers sparkline.
 - `big-number-highlight-ignored` draws a card with a highlight the same as one without: the big number has nothing to colour, so it ignores the highlight rather than refusing it.
 - `big-number-compact` draws a big number among other cards of a `chart` row compact: the one-line title, the number, its change line and a 26 px sparkline under them, no period labels and no default subtitle. A lone big number is the gallery card above. Driven through `mcp-server`'s row.
-- `big-number-thousands` writes a headline between 1,000 and a million with a K step: 262000 reads 262K.
+- `big-number-thousands` writes a headline between 10,000 and a million with a K step: 262000 reads 262K.
+- `big-number-count` writes a headline under 10,000 in full: 1284 reads 1,284, not 1.28K.
 
 ## How a user gets there
 
@@ -36,6 +37,7 @@ Preconditions:
 - **Entrance.** Run the light command with name `big-number-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
 - **Highlight ignored.** Add `"highlight": ["Q3 26"]` to the fixture and render it with name `big-number-highlight-ignored`. Exit 0, and `card.png` is byte for byte the light card. Through the MCP server the result text adds `Form big-number has no category to colour, so Tiles ignored highlight.`
 - **Thousands.** Change the fixture's `arr` values to 249000 and 262000 (two rows) with `"unit": "usd"`, name `big-number-thousands`. Exit 0; the card reads $262K, with no change line. With 999600 as the last value it reads $1M, not $1,000K.
+- **Count.** Run `verify/cli/scripts/drive.sh <run> big-number-count render crates/tiles-engine/tests/intents/big-number-count.json -o '$OUT/card.png' --theme light`. Exit 0; the card reads 1,284 over a sparkline that starts at `11 months ago`, with no K and no change line. With 9999 as the last value it reads 9,999, and with 10000 it reads 10K.
 
 ## Gotchas
 

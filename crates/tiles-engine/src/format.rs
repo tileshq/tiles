@@ -1,7 +1,8 @@
 //! Number formats (playbook T6): thousands separators, a true minus sign,
 //! one decimal count per chart, compact millions and billions (and
-//! thousands on a headline), and the intent's unit (ADR-012), times and
-//! sizes on the step that reads best (ADR-164).
+//! thousands on a headline, from 10,000 on a big number, ADR-206), and
+//! the intent's unit (ADR-012), times and sizes on the step that reads
+//! best (ADR-164).
 
 use tiles_intent::Unit;
 
@@ -29,7 +30,15 @@ pub struct NumberFormat {
     /// The divisor and suffix the values take with no unit, which a unit
     /// that has no steps of its own keeps.
     count_step: (f64, &'static str),
+    /// A big number under [`FULL_BELOW`] and the numbers beside it: each
+    /// under it is written in full, and one from it on its own step
+    /// (ADR-206).
+    full: bool,
 }
+
+/// From here a big number takes a thousands step; under it the number is
+/// written in full, since a count this small is read whole.
+const FULL_BELOW: f64 = 10_000.0;
 
 /// The steps a time or a size is written on: a divisor and its name. A
 /// size steps by 1,000, so the ticks of a value axis stay round.
@@ -88,6 +97,37 @@ impl NumberFormat {
         }
     }
 
+    /// For a big number, `headline`, and the numbers beside it, its rows
+    /// `values` among them: the headline format ([`Self::for_headline`]),
+    /// but a headline that rounds to under 10,000 is written in full, 1,284
+    /// and not 1.28K, since a count this small is read whole (ADR-206).
+    /// The numbers beside it follow it: a change of 53 reads +53, and one
+    /// that reaches 10,000 takes its own step, so no line grows long. The
+    /// headline decides, not the largest row: rows that fell from 12,000 to
+    /// 9,800 read 9,800. A time and a size keep their own steps
+    /// ([`Self::with_unit`]).
+    #[must_use]
+    pub fn for_big_number(values: &[f64], headline: f64) -> Self {
+        let all = Self::for_headline(values);
+        if headline.abs().round() >= FULL_BELOW {
+            return all;
+        }
+        Self {
+            divisor: 1.0,
+            suffix: "",
+            decimals: all.places[0],
+            count_step: (1.0, ""),
+            full: true,
+            ..all
+        }
+    }
+
+    /// Whether a time's or a size's step writes the values, not a count's.
+    fn on_a_unit_step(&self) -> bool {
+        self.unit
+            .is_some_and(|unit| unit_step(unit, self.max).is_some())
+    }
+
     fn stepped(values: &[f64], thousands: bool) -> Self {
         let max = values.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
         let (divisor, suffix) = if max >= 1e9 {
@@ -123,6 +163,7 @@ impl NumberFormat {
             places,
             measure: "",
             count_step: (divisor, suffix),
+            full: false,
         }
     }
 
@@ -230,6 +271,15 @@ impl NumberFormat {
     /// Writes one value.
     #[must_use]
     pub fn format(&self, v: f64) -> String {
+        // Beside a big number in full, a number that reaches 10,000 takes
+        // its own step: a target of 12K, a change of −2M.
+        if self.full && !self.on_a_unit_step() && v.abs().round() >= FULL_BELOW {
+            let own = Self {
+                figures: self.figures,
+                ..Self::for_headline(&[v])
+            };
+            return own.with_unit(self.unit).format(v);
+        }
         // A value far smaller than the chart's step takes its own, so no
         // number people compare reads as zero: 1,284 beside 1.28M, not
         // 0.00M, and a headline's change +$27K beside $1.03M, not +$0.027M.
@@ -402,6 +452,67 @@ mod tests {
             "4.82M"
         );
         assert_eq!(f(&[262_000.0], 262_000.0), "262,000");
+    }
+
+    // A count under 10,000 is read whole, so the big number writes it in
+    // full; the review of a live dashboard found 1.28K for 1,284 customers.
+    #[test]
+    fn a_big_number_under_ten_thousand_is_written_in_full() {
+        use tiles_intent::Unit;
+        let big = |v: f64| NumberFormat::for_big_number(&[v], v).format(v);
+        assert_eq!(big(999.0), "999");
+        assert_eq!(big(1_284.0), "1,284");
+        assert_eq!(big(9_999.0), "9,999");
+        assert_eq!(big(10_000.0), "10K");
+        assert_eq!(big(-1_284.0), "\u{2212}1,284");
+        assert_eq!(big(-9_999.0), "\u{2212}9,999");
+        assert_eq!(big(-10_000.0), "\u{2212}10K");
+        // One that rounds to 10,000 takes the step, and never reads 10,000.
+        assert_eq!(big(9_999.4), "9,999");
+        assert_eq!(big(9_999.6), "10K");
+        // In full is every whole digit: from 1,000 no decimals are written,
+        // and under 1,000 the three figures a headline has always had.
+        assert_eq!(big(1_284.56), "1,285");
+        assert_eq!(big(12.345), "12.3");
+        assert_eq!(big(0.042), "0.042");
+        assert_eq!(big(0.0), "0");
+        // From 10,000 it is the headline format, change and all.
+        let users = NumberFormat::for_big_number(&[22_900.0, 23_600.0], 23_600.0);
+        assert_eq!(users.format(23_600.0), "23.6K");
+        assert_eq!(users.signed(700.0), "+0.7K");
+        // The headline decides, not a larger row before it: the numbers
+        // beside it are in full under 10,000 and on their own step from it.
+        let fell = NumberFormat::for_big_number(&[12_000.0, 9_800.0], 9_800.0);
+        assert_eq!(fell.format(9_800.0), "9,800");
+        assert_eq!(fell.signed(-2_200.0), "\u{2212}2,200");
+        assert_eq!(fell.format(12_000.0), "12K");
+        let far = NumberFormat::for_big_number(&[2_000_000.0, 1_500.0], 1_500.0);
+        assert_eq!(far.format(1_500.0), "1,500");
+        assert_eq!(far.signed(-1_998_500.0), "\u{2212}2M");
+        let grew = NumberFormat::for_big_number(&[9_800.0, 12_000.0], 12_000.0);
+        assert_eq!(grew.format(12_000.0), "12K");
+        assert_eq!(grew.signed(2_200.0), "+2.2K");
+        // Money and a share follow; a time and a size keep their own steps.
+        let usd =
+            NumberFormat::for_big_number(&[8_410.0, 9_240.0], 9_240.0).with_unit(Some(Unit::Usd));
+        assert_eq!(usd.format(9_240.0), "$9,240");
+        assert_eq!(usd.signed(830.0), "+$830");
+        assert_eq!(usd.format(10_000.0), "$10K");
+        assert_eq!(usd.format(-1_284.0), "\u{2212}$1,284");
+        let eur = NumberFormat::for_big_number(&[1_284.25], 1_284.25).with_unit(Some(Unit::Eur));
+        assert_eq!(eur.format(1_284.25), "\u{20ac}1,284");
+        let pct = NumberFormat::for_big_number(&[1_284.0], 1_284.0).with_unit(Some(Unit::Percent));
+        assert_eq!(pct.format(1_284.0), "1,284%");
+        let ms = NumberFormat::for_big_number(&[1_284.0], 1_284.0).with_unit(Some(Unit::Ms));
+        assert_eq!(ms.format(1_284.0), "1.28 s");
+        assert_eq!(ms.format(12_000.0), "12 s");
+        let bytes = NumberFormat::for_big_number(&[1_840.0], 1_840.0).with_unit(Some(Unit::Bytes));
+        assert_eq!(bytes.format(1_840.0), "1.84 KB");
+        // The other headlines keep their step: a value over a column.
+        assert_eq!(
+            NumberFormat::for_headline(&[1_284.0]).format(1_284.0),
+            "1.28K"
+        );
     }
 
     #[test]
