@@ -68,6 +68,7 @@ enum Event {
 
 /// What the wrapper knows of the terminal beyond the route.
 #[derive(Debug, Clone, Default)]
+#[allow(clippy::struct_excessive_bools)] // Independent switches and facts, not a state machine.
 pub struct Motion {
     /// Play entrances: in kitty, place cards early too.
     pub on: bool,
