@@ -945,7 +945,9 @@ fn waited_ms(trace: &str) -> f64 {
 // take up to some 85 ms more than the sleep between them, so a 60 ms window
 // cannot be judged there. A try whose steps still came 290 ms or more apart
 // told two sizes, and the pane rightly drew the first: such a try proves
-// nothing and is made again.
+// nothing and is made again. So does a try whose second step came as the
+// pane's 600 ms wait for its size ran out: the pane rightly drew what it had
+// been told by then, and the cap, not the window, decided the frame.
 #[cfg(debug_assertions)]
 #[test]
 fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
@@ -953,7 +955,12 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
     const QUIET: &str = "300";
     /// That window, less what a signal may take to arrive.
     const APART: Duration = Duration::from_millis(290);
-    let mut gaps = Vec::new();
+    /// The pane's longest wait for its size. It mirrors `size::WAIT` in
+    /// src/pane/size.rs, which this test cannot reach, and must change with it.
+    const CAP: Duration = Duration::from_millis(600);
+    /// The cap, less what a signal may take to arrive.
+    const BEFORE_CAP: Duration = CAP.saturating_sub(Duration::from_millis(10));
+    let mut void = Vec::new();
     for _ in 0..5 {
         let line = Line::new();
         let mut pane = Pane::start(
@@ -966,6 +973,7 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
             ],
         );
         pane.answer();
+        let answered = Instant::now();
         std::thread::sleep(Duration::from_millis(300));
         while let Ok(chunk) = pane.chunks.try_recv() {
             pane.seen.extend_from_slice(&chunk);
@@ -979,12 +987,13 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
         std::thread::sleep(Duration::from_millis(20));
         pane.pty.resize(size(ROWS, 120)).unwrap();
         let gap = told.elapsed();
+        let last = answered.elapsed();
         pane.first_frame();
         pane.send(b"q");
         let (status, out, trace) = pane.finish();
         assert!(status.success(), "{status:?}");
-        if gap >= APART {
-            gaps.push(gap);
+        if gap >= APART || last >= BEFORE_CAP {
+            void.push((gap, last));
             continue;
         }
         assert!(has(&out, b"\x1b[60;1H\x1b[2K"), "the status line's row");
@@ -998,7 +1007,10 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
         assert!(updates(&trace, "resize").is_empty(), "{trace}");
         return;
     }
-    panic!("no try told both sizes within {APART:?}: {gaps:?}");
+    panic!(
+        "no try told both sizes within {APART:?} of each other and the last \
+         within {BEFORE_CAP:?} of the answer; (apart, last after the answer): {void:?}"
+    );
 }
 
 // A terminal that never says another size is drawn at once, unless the pane
