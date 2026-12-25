@@ -40,12 +40,13 @@ pub fn kept(macos: bool, route: Route, env: &dyn Fn(&str) -> Option<String>) -> 
     macos && route == Route::Text && crate::window::on(env)
 }
 
-/// The terminals that draw cards inline, for [`text_route_line`].
+/// The terminals that draw cards as pictures, for [`text_route_line`].
 const INLINE: &str = "Warp, Ghostty, kitty, iTerm2, WezTerm and Rex";
 
 /// The line `tiles doctor` and `tiles setup --verbose` print on the text
-/// route: cards will not draw inline in this terminal, which terminals draw
-/// them, and how they open here. `None` on a route that draws pictures.
+/// route: the terminal shows no pictures, so `tiles run` draws each card as
+/// text in its place; which terminals draw them as pictures; and where else
+/// they show here. `None` on a route that draws pictures.
 #[must_use]
 pub fn text_route_line(
     detected: &tiles_term::detect::Detected,
@@ -55,7 +56,7 @@ pub fn text_route_line(
         return None;
     }
     let here = if wanted(detected.route, env) {
-        "tiles run shows each session's cards in one window beside this terminal \
+        "tiles run also shows each session's cards in one window beside this terminal \
          (TILES_WINDOW=off keeps it closed)"
     } else if cfg!(target_os = "macos") {
         "TILES_WINDOW is off, so each reply gives the card's PNG path and tiles open <id> shows it"
@@ -63,8 +64,8 @@ pub fn text_route_line(
         "each reply gives the card's PNG path"
     };
     Some(format!(
-        "pictures: none in this terminal, so cards will not draw inline here; \
-         {INLINE} draw them inline. Here {here}."
+        "pictures: none in this terminal, so tiles run draws each card as text in its place; \
+         {INLINE} draw them as pictures. Here {here}."
     ))
 }
 
@@ -564,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn the_text_route_says_cards_will_not_draw_inline_and_where_they_open() {
+    fn the_text_route_says_cards_are_drawn_as_text_and_where_else_they_show() {
         use tiles_term::detect::{Detected, Terminal};
         let d = |terminal, route| Detected {
             terminal,
@@ -575,9 +576,9 @@ mod tests {
         };
         let none = |_: &str| None;
         let line = super::text_route_line(&d(Terminal::AppleTerminal, Route::Text), &none).unwrap();
-        assert!(line.starts_with("pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here "), "{line}");
+        assert!(line.starts_with("pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here "), "{line}");
         if cfg!(target_os = "macos") {
-            assert!(line.ends_with("Here tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed)."), "{line}");
+            assert!(line.ends_with("Here tiles run also shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed)."), "{line}");
             let off = super::text_route_line(&d(Terminal::AppleTerminal, Route::Text), &|k| {
                 (k == "TILES_WINDOW").then(|| "off".into())
             })

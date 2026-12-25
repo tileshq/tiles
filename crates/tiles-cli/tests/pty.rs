@@ -1432,7 +1432,10 @@ fn a_dry_run_reports_the_route_tiles_run_draws_with() {
     let said = String::from_utf8_lossy(&out);
     assert!(
         has(&out, b"terminal: unknown inside herdr, route text (")
-            && has(&out, b"drawn as text: herdr is between Tiles and the terminal"),
+            && has(
+                &out,
+                b"drawn as text: herdr is between Tiles and the terminal"
+            ),
         "{said}"
     );
     done(&lab);

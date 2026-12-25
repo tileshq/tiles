@@ -13,8 +13,9 @@
 //! `setup:` line names the harnesses `tiles setup` would set up (ADR-035),
 //! and a `shell:` line says whether a harness typed at a zsh, bash or fish
 //! prompt starts through `tiles run`, and through which files (ADR-069). On
-//! the text route a `pictures:` line says cards will not draw inline there
-//! and how they open instead (ADR-046).
+//! the text route a `pictures:` line says the terminal shows no pictures, so
+//! `tiles run` draws each card as text in its place, and where else they
+//! show (ADR-046).
 
 use std::path::PathBuf;
 
@@ -856,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn on_the_text_route_a_line_says_cards_will_not_draw_inline() {
+    fn on_the_text_route_a_line_says_cards_are_drawn_as_text() {
         let text = run(&[("TERM_PROGRAM", "Apple_Terminal")], &Store(None));
         let lines: Vec<&str> = text.lines().collect();
         let at = lines
@@ -868,7 +869,7 @@ mod tests {
             .find(|l| l.starts_with("  pictures: "))
             .unwrap_or_else(|| panic!("{text}"));
         assert!(
-            pictures.starts_with("  pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here "),
+            pictures.starts_with("  pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here "),
             "{pictures}"
         );
         assert_eq!(text.matches("  pictures: ").count(), 1, "{text}");

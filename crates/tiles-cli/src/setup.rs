@@ -837,7 +837,7 @@ const OTHER: &str = "Other tiles";
 pub struct Report {
     /// The terminal's step.
     pub terminal: Row,
-    /// The step saying cards will not draw inline here, on the text route.
+    /// The step saying `tiles run` draws cards as text here, on the text route.
     pub pictures: Option<Row>,
     /// Each harness with its plan.
     pub plans: Vec<(Harness, Plan)>,
@@ -2087,7 +2087,7 @@ fn add_cards(report: &mut Report, env: &dyn Fn(&str) -> Option<String>) {
         Row::new(
             Mark::Attention,
             "Pictures",
-            "cards will not draw inline here; tiles doctor says how they open",
+            "no pictures here, so tiles run draws cards as text; tiles doctor says more",
         )
         .with([line])
     });
