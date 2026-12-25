@@ -615,6 +615,11 @@ struct Room {
     pin: u16,
     /// Whether it is on the alternate screen.
     alternate: bool,
+    /// The blank rows under the agent's box when the block stalled, where a
+    /// layout kept at a resize showed the box lower than they let it go (a
+    /// shrink cut it at the screen's foot): while the agent's screen keeps
+    /// that many, the box stays there, cut as it stood.
+    under: Option<u16>,
 }
 
 /// A card's entrance.
@@ -1959,10 +1964,16 @@ impl Scene {
             });
             self.give_up(&g.id);
             // The box the room put lower stays there.
+            let under = blank_up(grid, edge);
+            let cut = |pin: u16| {
+                let foot = boxed(grid, g.to, edge)?;
+                (ahead.kept.is_some() && pin.saturating_sub(foot) > under).then_some(under)
+            };
             self.room = ahead.pin.map(|pin| Room {
                 id: g.id.clone(),
                 pin,
                 alternate: grid.alternate,
+                under: cut(pin),
             });
             return None;
         }
@@ -2405,7 +2416,14 @@ impl Scene {
         let at = order.iter().position(|r| *r == Some(foot))?;
         let at = u16::try_from(at).ok()?;
         let want = room.pin.saturating_sub(at);
-        let by = want.min(blank_up(shown, edge));
+        let blanks = blank_up(shown, edge);
+        // Cut at the foot as the kept layout showed it, while the agent's
+        // screen is the one it was at the stall.
+        let by = if room.under == Some(blanks) {
+            want
+        } else {
+            want.min(blanks)
+        };
         if by == 0 || by < want {
             // The room is taken, or the box grows down into the blank rows
             // it stood on (a list, a dialog, more lines typed): the agent's

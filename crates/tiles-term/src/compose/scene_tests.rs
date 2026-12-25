@@ -5774,68 +5774,84 @@ fn pis_box_kept_through_a_wider_window_keeps_its_room_at_the_stall() {
 /// default. The window grows to 23 rows and says so before the block begins;
 /// the agent draws nothing for it, so 7 blank rows stand under its screen.
 /// Rows typed show the card ahead, which lays the box out lower, with room
-/// over it for the block's rows to come. The window then shrinks to 20 rows
-/// without a word, and the agent draws nothing more: the layout kept at that
-/// resize shows the box where it was. When the block stalls, the box stays
-/// on the row that room put it on, the cursor in it.
+/// over it for the block's rows to come. The window then shrinks to 20 rows,
+/// with a word or without, and the agent draws nothing more: the layout kept
+/// at that resize shows the box where it was, under a 10-row card cut at the
+/// screen's foot. When the block stalls, the box stays on the row that room
+/// put it on, the cursor in it, cut there as before; until the agent draws
+/// its screen for the new size, where it moves once, to the agent's row.
 #[test]
 fn opencodes_box_kept_through_a_shrink_keeps_its_room_at_the_stall() {
-    // The agent's 16-row screen with the reply typed `typed` characters on.
-    let draw = |typed: usize| {
-        let reply = (1..=6)
-            .map(|r| format!("  [tile:a1b2c3 {r:02}/06]"))
-            .collect::<Vec<_>>()
-            .concat();
-        let mut talk = vec!["  line 1".to_owned()];
-        talk.extend(
-            reply.as_bytes()[..typed]
-                .chunks(21)
-                .map(|c| String::from_utf8_lossy(c).into_owned()),
+    for (n, said) in [(6, false), (10, true)] {
+        let at = format!("{n} rows, said: {said}");
+        // The agent's screen of `rows` rows with the reply typed `typed`
+        // characters on.
+        let sized = |rows: usize, typed: usize| {
+            let reply = (1..=n)
+                .map(|r| format!("  [tile:a1b2c3 {r:02}/{n:02}]"))
+                .collect::<Vec<_>>()
+                .concat();
+            let mut talk = vec!["  line 1".to_owned()];
+            talk.extend(
+                reply.as_bytes()[..typed]
+                    .chunks(21)
+                    .map(|c| String::from_utf8_lossy(c).into_owned()),
+            );
+            let mut s = talk[talk.len().saturating_sub(rows - 6)..].to_vec();
+            s.resize(rows - 5, String::new());
+            s.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 2"].map(String::from));
+            s
+        };
+        let draw = |typed: usize| sized(16, typed);
+        let boxed = |s: &Shown| s.text.iter().position(|l| l == "  ┃ + box");
+        let mut lab = Lab::new(16, 58);
+        lab.card_rows = n;
+        lab.scene.early(When::ByDefault);
+        lab.cursor = (12, true);
+        lab.step(&draw(0));
+        lab.scene.resized();
+        lab.rows = 23;
+        lab.step(&draw(0));
+        let s = lab.step(&draw(60));
+        assert_eq!(s.bands.len(), 1, "{at}: {s:#?}");
+        let row = boxed(&s).unwrap_or_else(|| panic!("{at}: no box in {:#?}", s.text));
+        assert!(row > 12, "{at}: the box at {row}, the agent's at 12");
+        assert_eq!(s.cursor, Some(row as u16), "{at}");
+        if said {
+            lab.scene.resized();
+        }
+        lab.rows = 20;
+        let s = lab.step(&draw(60));
+        assert!(
+            lab.scene.notes().contains(&"early: kept at a resize"),
+            "{at}: {:?}",
+            lab.scene.notes()
         );
-        let mut s = talk[talk.len().saturating_sub(10)..].to_vec();
-        s.resize(11, String::new());
-        s.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 2"].map(String::from));
-        s
-    };
-    let boxed = |s: &Shown| s.text.iter().position(|l| l == "  ┃ + box");
-    let mut lab = Lab::new(16, 58);
-    lab.card_rows = 6;
-    lab.scene.early(When::ByDefault);
-    lab.cursor = (12, true);
-    lab.step(&draw(0));
-    lab.scene.resized();
-    lab.rows = 23;
-    lab.step(&draw(0));
-    let s = lab.step(&draw(60));
-    assert_eq!(s.bands.len(), 1, "{s:#?}");
-    let at = boxed(&s).unwrap_or_else(|| panic!("no box in {:#?}", s.text));
-    assert!(at > 12, "the box at {at}, the agent's at 12");
-    assert_eq!(s.cursor, Some(at as u16));
-    lab.rows = 20;
-    let s = lab.step(&draw(60));
-    assert!(
-        lab.scene.notes().contains(&"early: kept at a resize"),
-        "{:?}",
-        lab.scene.notes()
-    );
-    assert_eq!(
-        (boxed(&s), s.cursor),
-        (Some(at), Some(at as u16)),
-        "{:#?}",
-        s.text
-    );
-    let s = lab.at(grew(&lab) + MOST, &draw(60));
-    assert!(
-        lab.scene.notes().contains(&"early: stalled"),
-        "{:?}",
-        lab.scene.notes()
-    );
-    assert_eq!(
-        (boxed(&s), s.cursor),
-        (Some(at), Some(at as u16)),
-        "{:#?}",
-        s.text
-    );
+        let kept = (boxed(&s), s.cursor, s.text[row - 1].clone());
+        assert_eq!(
+            kept,
+            (Some(row), Some(row as u16), "  ┃".to_owned()),
+            "{at}: {:#?}",
+            s.text
+        );
+        let s = lab.at(grew(&lab) + MOST, &draw(60));
+        assert!(
+            lab.scene.notes().contains(&"early: stalled"),
+            "{at}: {:?}",
+            lab.scene.notes()
+        );
+        let stalled = (boxed(&s), s.cursor, s.text[row - 1].clone());
+        assert_eq!(stalled, kept, "{at}: {:#?}", s.text);
+        lab.cursor = (16, true);
+        let s = lab.step(&sized(20, 60));
+        assert_eq!(
+            (boxed(&s), s.cursor),
+            (Some(16), Some(16)),
+            "{at}: {:#?}",
+            s.text
+        );
+        assert!(lab.scene.room.is_none(), "{at}");
+    }
 }
 
 /// Pi's 16-row screen over blank rows, with no resize: the card shown ahead
