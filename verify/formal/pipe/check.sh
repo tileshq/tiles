@@ -10,8 +10,8 @@
 #   sh check.sh full     the full bounds (Pipe, Two, Early): hours, run
 #                        outside CI; README.md has what each gave
 #   sh check.sh liveness the four liveness properties in the Live*.cfg
-#                        bounds, about two and a quarter hours on a
-#                        4-core machine, LiveWheel.cfg most of it
+#                        bounds, about two hours,
+#                        LiveWheel.cfg most of it
 #   sh check.sh mutants  breaks the model the way a code bug would, one
 #                        variant at a time, safety and liveness, and checks
 #                        that TLC names the property each one breaks
