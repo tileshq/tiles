@@ -769,6 +769,12 @@ const HEADING_WEIGHT: u16 = 500;
 /// A dashboard heading's tracking in em, a hair tight at its size (ADR-117).
 const HEADING_TRACKING_EM: f32 = -0.01;
 
+/// The style of a dashboard heading's title (ADR-117), for the pane's
+/// heading to measure its title with.
+pub(crate) fn heading_title_style() -> Style {
+    heading_style()
+}
+
 /// The style of a dashboard heading's title (ADR-117).
 fn heading_style() -> Style {
     Style {
@@ -799,7 +805,7 @@ const WHOLE: Keep = Keep {
 const LEAST: Keep = Keep { text: 60, bar: 20 };
 /// Space under the pane heading's last line, above the first row's own
 /// margin.
-const HEADING_GAP: f32 = 4.0;
+pub(crate) const HEADING_GAP: f32 = 4.0;
 
 /// Space above and below a dashboard heading's text, inside its bar.
 const HEADING_PAD: f32 = 10.0;
@@ -944,16 +950,42 @@ pub(crate) fn short_heading(
         .unwrap_or_else(|| short(LEAST))
 }
 
+/// Where the interactive pane's heading puts its lines ([`heading_in`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HeadingRoom {
+    /// CSS pixels the title wraps at.
+    pub title_width: f32,
+    /// CSS pixels the heading keeps under the title's last line at the
+    /// least, whatever its note takes: the room of a chip that stands
+    /// there, none where the chip stands beside the title.
+    pub foot: f32,
+    /// Whether the note is drawn; a chip under the title stands in its
+    /// place.
+    pub note: bool,
+}
+
+/// CSS pixels the pane's heading leaves empty above its title: one row of
+/// the pane's cells, so the title stands clear of the window's edge
+/// (ADR-204), or the card's top margin where that is more or no cell is
+/// given.
+pub(crate) fn heading_air(tokens: &Tokens, opts: &Options) -> f32 {
+    opts.cell_height
+        .filter(|c| *c > 0.0)
+        .map_or(tokens.card.margin_top, |c| c.max(tokens.card.margin_top))
+}
+
 /// The interactive pane's heading, text with no box on the page colour the
-/// pane fills its window with: the title wrapped at `title_width` CSS
-/// pixels, then `after_title` CSS pixels left empty, and the note at the
-/// full width.
+/// pane fills its window with (ADR-070, ADR-204): a row of air
+/// ([`heading_air`]), the title in the theme's ink wrapped at
+/// `room.title_width` CSS pixels, and the note directly under it at the
+/// full width. Its height is the same whether the note is drawn or not,
+/// and never less than `room.foot` under the title.
 pub(crate) fn heading_in(
     tokens: &Tokens,
     fonts: &Fonts,
     title: &str,
     note: Option<&str>,
-    (title_width, after_title): (f32, f32),
+    room: HeadingRoom,
     opts: &Options,
 ) -> Scene {
     let t = tokens;
@@ -964,8 +996,9 @@ pub(crate) fn heading_in(
     let line = HEADING_LINE;
     let title_style = heading_style();
     let mut items = Vec::new();
-    let mut y = t.card.margin_top;
-    for text in fonts.wrap_balanced(title, title_style, title_width) {
+    let top = heading_air(tokens, opts);
+    let mut y = top;
+    for text in fonts.wrap_balanced(title, title_style, room.title_width) {
         let baseline = y + fonts.baseline_in_line(size, line);
         items.push(text_item(
             Part::Title,
@@ -979,7 +1012,7 @@ pub(crate) fn heading_in(
         ));
         y += line;
     }
-    y += after_title;
+    let under_title = y;
     let note_style = Style::new(t.text.subtitle_size, 400);
     let note_lines = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
     if !note_lines.is_empty() {
@@ -987,18 +1020,21 @@ pub(crate) fn heading_in(
     }
     for text in note_lines {
         let baseline = y + fonts.baseline_in_line(t.text.subtitle_size, t.text.subtitle_line);
-        items.push(text_item(
-            Part::Subtitle,
-            text,
-            left,
-            baseline,
-            note_style,
-            Anchor::Start,
-            Emphasis::Muted,
-            pal.muted,
-        ));
+        if room.note {
+            items.push(text_item(
+                Part::Subtitle,
+                text,
+                left,
+                baseline,
+                note_style,
+                Anchor::Start,
+                Emphasis::Muted,
+                pal.muted,
+            ));
+        }
         y += t.text.subtitle_line;
     }
+    let y = y.max(under_title + room.foot);
     let mut height = (y + HEADING_GAP).ceil();
     if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
         height = (height / cell - 0.01).ceil() * cell;
@@ -1008,7 +1044,7 @@ pub(crate) fn heading_in(
         theme: opts.theme,
         width: opts.width,
         height,
-        card: Rect::from_xywh(left, t.card.margin_top, width, y - t.card.margin_top),
+        card: Rect::from_xywh(left, top, width, y - top),
         boxed: false,
         plot: Rect::from_xywh(left, y, width, 0.0),
         y_axis: false,

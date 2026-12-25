@@ -11516,10 +11516,25 @@ fn t10_the_drawn_heading_has_inter_mediums_measure() {
 /// line of its own it moves down by exactly the title's line step for each
 /// line the title wraps to, so it stays centred in the room left under the
 /// title however the heading's type is set.
+/// The top and bottom of a text item: its line, by its size.
+fn text_rows(item: &Item) -> (f32, f32) {
+    match &item.shape {
+        Shape::Text { y, style, .. } => (y - style.size, *y),
+        _ => panic!("not text"),
+    }
+}
+
+/// The box of the pane's chip on a heading: the one 24 px tall.
+fn chip_box(s: &Scene) -> Option<skia_safe::Rect> {
+    s.items
+        .iter()
+        .map(Item::bounds)
+        .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
+}
+
 #[test]
 fn the_panes_chip_keeps_to_the_titles_lines() {
     let e = engine();
-    let top = e.tokens().card.margin_top;
     let chip = tiles_engine::pane::Chip {
         column: "region",
         value: "France",
@@ -11541,29 +11556,24 @@ fn the_panes_chip_keeps_to_the_titles_lines() {
                 _ => None,
             })
             .collect();
-        let b = s
-            .items
-            .iter()
-            .map(Item::bounds)
-            .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
-            .expect("the chip's box");
-        (f32::midpoint(b.top, b.bottom), ys)
+        let b = chip_box(&s).expect("the chip's box");
+        (f32::midpoint(b.top, b.bottom), ys, s.card.top)
     };
     // Beside the title: centred on the first of two lines.
-    let (mid, ys) = place(long, 1000.0);
+    let (mid, ys, top) = place(long, 1000.0);
     assert!(ys.len() > 1, "the title should wrap at 1000");
     let step = ys[1] - ys[0];
     assert!(
         (mid - (top + step / 2.0)).abs() < 0.01,
-        "the chip beside the title is centred {} px under the card's top, not on its first line's middle, {}",
+        "the chip beside the title is centred {} px under the title's top, not on its first line's middle, {}",
         mid - top,
         step / 2.0
     );
-    // On its own line: one title line, then more.
+    // Under the title: one title line, then more.
     for width in [280.0, 320.0] {
-        let (one, ys) = place("Shop", width);
+        let (one, ys, _) = place("Shop", width);
         assert_eq!(ys.len(), 1, "a short title is one line at {width}");
-        let (mid, ys) = place(long, width);
+        let (mid, ys, top) = place(long, width);
         assert!(
             ys.len() > 2,
             "the long title should wrap to three lines or more at {width}"
@@ -11573,7 +11583,7 @@ fn the_panes_chip_keeps_to_the_titles_lines() {
         let want = one + (ys.len() - 1) as f32 * step;
         assert!(
             (mid - want).abs() < 0.01,
-            "under {} title lines {step} px apart at {width}, the chip's middle is {} px under the card's top, not {}",
+            "under {} title lines {step} px apart at {width}, the chip's middle is {} px under the title's top, not {}",
             ys.len(),
             mid - top,
             want - top
@@ -11581,16 +11591,91 @@ fn the_panes_chip_keeps_to_the_titles_lines() {
     }
 }
 
-/// On a pane too narrow for the chip beside the title, the heading leaves
-/// a room of its own under the title's last line whether a value is focused
-/// or not (ADR-070), and the chip sits centred in that room, not at a fixed
-/// distance that only matches one type's line (ADR-117). Without a note the
-/// heading's text ends where the room ends, so the room runs from the end of
-/// the title's lines to the bottom of the heading's text box.
+/// The pane's heading keeps no line empty for the chip (ADR-204): the note
+/// stands directly under the title, as close as under a title in a card's
+/// bar, at every width, and above the title is one row of the pane's
+/// cells, so the title is clear of the window's edge. The title is in the
+/// theme's ink.
 #[test]
-fn the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it() {
+fn the_panes_note_stands_directly_under_its_title_below_a_row_of_air() {
     let e = engine();
-    let top = e.tokens().card.margin_top;
+    let t = &e.tokens().text;
+    let long = "Payments by region and method, second quarter 2026 (EUR)";
+    // A text's baseline.
+    let base = |i: &Item| text_rows(i).1;
+    // From a title's last baseline to its note's, where the note is under
+    // it: a wrapped title in a card's bar.
+    let bar = e.heading(
+        long,
+        Some("Example data"),
+        &Options {
+            width: 320.0,
+            ..Options::default()
+        },
+    );
+    assert!(bar.part(Part::Title).count() > 1, "the bar's title wraps");
+    let under = base(bar.part(Part::Subtitle).next().unwrap())
+        - base(bar.part(Part::Title).last().unwrap());
+    for &theme in Theme::all() {
+        let ink = e.tokens().palette(theme).ink;
+        for width in [280.0, 320.0, 470.0, 632.0, 1000.0, 1600.0] {
+            for cell in [16.0, 19.0, 22.5] {
+                for title in ["Acme Cloud · Q4 2026", long] {
+                    let at = format!("{title:?} at {width} on {cell} px rows, {}", theme.name());
+                    let opts = Options {
+                        width,
+                        theme,
+                        cell_height: Some(cell),
+                    };
+                    let s = e.pane_heading(title, Some("Example data"), None, &opts);
+                    let titles: Vec<&Item> = s.part(Part::Title).collect();
+                    assert!(
+                        (s.card.top - cell).abs() < 0.01,
+                        "{at}: the title's lines begin {} px down, not one row",
+                        s.card.top
+                    );
+                    let first = text_rows(titles[0]);
+                    assert!(
+                        first.0 >= cell && first.1 <= cell + HEADING_LINE,
+                        "{at}: the title's first line ({}..{}) leaves its line under the air",
+                        first.0,
+                        first.1
+                    );
+                    let note = s.part(Part::Subtitle).next().expect("the note");
+                    let gap = base(note) - base(titles[titles.len() - 1]);
+                    assert!(
+                        (gap - under).abs() < 0.01,
+                        "{at}: the note's baseline is {gap} px under the title's, not {under}"
+                    );
+                    for title in &titles {
+                        assert_eq!(title.color, ink, "{at}: the title is in ink");
+                    }
+                    // What the heading takes: air, title, gap, note, and
+                    // less than a row, the heading's gap and the 3 px a
+                    // chip under the title is taller than the note over.
+                    #[allow(clippy::cast_precision_loss)]
+                    let text = cell
+                        + titles.len() as f32 * HEADING_LINE
+                        + t.subtitle_gap
+                        + s.part(Part::Subtitle).count() as f32 * t.subtitle_line;
+                    assert!(
+                        s.height >= text && s.height < text + 4.0 + 3.0 + cell,
+                        "{at}: {} px tall around {text} px of lines",
+                        s.height
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Where the chip has no room beside the title, it stands under it in the
+/// note's place while a value is focused (ADR-204): the note is not drawn,
+/// the chip sits inside the heading's text box, and the heading is as tall
+/// with the chip as without, so a focus moves no card.
+#[test]
+fn the_panes_chip_under_its_title_stands_in_the_notes_place() {
+    let e = engine();
     let chip = tiles_engine::pane::Chip {
         column: "region",
         value: "France",
@@ -11599,59 +11684,103 @@ fn the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it() {
                 (EUR), before refunds and chargebacks";
     for width in [280.0, 320.0] {
         for title in ["Shop", "Payments by region and method", long] {
-            let opts = Options {
-                width,
-                theme: light(),
-                cell_height: Some(19.0),
-            };
-            let s = e.pane_heading(title, None, Some(chip), &opts);
-            let bare = e.pane_heading(title, None, None, &opts);
-            assert_eq!(
-                s.card, bare.card,
-                "focusing a value moves the heading's text box at {width}"
-            );
-            let ys: Vec<f32> = s
-                .part(Part::Title)
-                .filter_map(|i| match &i.shape {
-                    Shape::Text { y, .. } => Some(*y),
-                    _ => None,
-                })
-                .collect();
-            let lines = ys.len();
-            // The title's line step, measured on the long title, which
-            // wraps at both widths.
-            let wrapped: Vec<f32> = e
-                .pane_heading(long, None, None, &opts)
-                .part(Part::Title)
-                .filter_map(|i| match &i.shape {
-                    Shape::Text { y, .. } => Some(*y),
-                    _ => None,
-                })
-                .collect();
-            assert!(wrapped.len() > 2, "the long title should wrap at {width}");
-            let step = wrapped[1] - wrapped[0];
-            #[allow(clippy::cast_precision_loss)]
-            let room_top = top + lines as f32 * step;
-            let room_bottom = s.card.bottom;
-            let b = s
-                .items
-                .iter()
-                .map(Item::bounds)
-                .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
-                .expect("the chip's box");
-            assert!(
-                b.top >= room_top - 0.01 && b.bottom <= room_bottom + 0.01,
-                "at {width} under {lines} title lines the chip ({}..{}) leaves its room ({room_top}..{room_bottom})",
-                b.top,
-                b.bottom
-            );
-            let mid = f32::midpoint(b.top, b.bottom);
-            let want = f32::midpoint(room_top, room_bottom);
-            assert!(
-                (mid - want).abs() < 0.01,
-                "at {width} under {lines} title lines the chip's middle is {mid}, not its room's middle {want}"
-            );
+            for note in [None, Some("Read from the dev build")] {
+                let opts = Options {
+                    width,
+                    theme: light(),
+                    cell_height: Some(19.0),
+                };
+                let at = format!("{title:?} with {note:?} at {width}");
+                let s = e.pane_heading(title, note, Some(chip), &opts);
+                let bare = e.pane_heading(title, note, None, &opts);
+                assert_eq!(s.card, bare.card, "{at}: a focus moves the text box");
+                assert_eq!(s.height, bare.height, "{at}: a focus changes the height");
+                assert_eq!(texts(&s, Part::Subtitle), [""; 0], "{at}");
+                assert_eq!(
+                    texts(&bare, Part::Subtitle).is_empty(),
+                    note.is_none(),
+                    "{at}: the note without a focus"
+                );
+                #[allow(clippy::cast_precision_loss)]
+                let under = s.card.top + s.part(Part::Title).count() as f32 * HEADING_LINE;
+                let b = chip_box(&s).expect("the chip's box");
+                assert!(
+                    b.top >= under - 0.01 && b.bottom <= s.height + 0.01,
+                    "{at}: the chip ({}..{}) leaves the room under the title ({under}..{})",
+                    b.top,
+                    b.bottom,
+                    s.height
+                );
+                assert!(
+                    b.top - under < 4.0,
+                    "{at}: the chip stands {} px under the title",
+                    b.top - under
+                );
+                // With a note the heading is no taller for the chip than
+                // the rows its lines take anyway.
+                if note.is_some() {
+                    let t = &e.tokens().text;
+                    #[allow(clippy::cast_precision_loss)]
+                    let lines = 19.0
+                        + s.part(Part::Title).count() as f32 * HEADING_LINE
+                        + t.subtitle_gap
+                        + t.subtitle_line;
+                    assert!(
+                        s.height < lines + 4.0 + 3.0 + 19.0,
+                        "{at}: {} px tall around {lines} px of lines",
+                        s.height
+                    );
+                }
+            }
         }
+    }
+}
+
+/// A title that is whole on one line keeps the chip beside it wherever
+/// that line leaves the chip's words room (ADR-204), as a dashboard's title
+/// does in half a window: no card moves, the note stays, and nothing of
+/// the chip meets the title.
+#[test]
+fn a_short_title_keeps_the_panes_chip_beside_it_in_half_a_window() {
+    let e = engine();
+    let chip = tiles_engine::pane::Chip {
+        column: "plan",
+        value: "Enterprise",
+    };
+    for width in [470.0, 632.0, 800.0] {
+        let opts = Options {
+            width,
+            theme: dark(),
+            cell_height: Some(16.0),
+        };
+        let title = "Acme Cloud · Q4 2026";
+        let s = e.pane_heading(title, Some("Example data"), Some(chip), &opts);
+        let bare = e.pane_heading(title, Some("Example data"), None, &opts);
+        assert_eq!(s.height, bare.height, "at {width}");
+        assert_eq!(texts(&s, Part::Subtitle), ["Example data"], "at {width}");
+        assert_eq!(texts(&s, Part::Title), [title], "at {width}");
+        let seen: Vec<&str> = s.items.iter().filter_map(Item::text).collect();
+        assert!(
+            seen.contains(&"plan") && seen.contains(&"Enterprise"),
+            "at {width} the chip is cut: {seen:?}"
+        );
+        let line = s.part(Part::Title).next().unwrap();
+        let Shape::Text { text, x, style, .. } = &line.shape else {
+            panic!("the title is text")
+        };
+        let b = chip_box(&s).expect("the chip's box");
+        assert!(
+            b.left >= x + e.text_width(text, *style) + 23.9,
+            "at {width} the chip begins at {}, {} px after the title",
+            b.left,
+            b.left - x - e.text_width(text, *style)
+        );
+        let mid = s.card.top + HEADING_LINE / 2.0;
+        assert!(
+            (f32::midpoint(b.top, b.bottom) - mid).abs() < 0.01,
+            "at {width} the chip is off the title's line"
+        );
+        assert!(b.right <= width, "at {width}");
     }
 }
 
