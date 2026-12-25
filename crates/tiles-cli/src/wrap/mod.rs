@@ -317,11 +317,18 @@ impl Drop for Session {
 }
 
 impl Session {
+    /// Whether standard input and output are a terminal, which
+    /// [`Session::start`] takes.
+    #[must_use]
+    pub fn terminal() -> bool {
+        let tty = |fd| rustix::termios::isatty(fd);
+        tty(rustix::stdio::stdin()) && tty(rustix::stdio::stdout())
+    }
+
     /// Takes the terminal, when standard input and output are one.
     #[must_use]
     pub fn start() -> Option<Self> {
-        let tty = |fd| rustix::termios::isatty(fd);
-        if !tty(rustix::stdio::stdin()) || !tty(rustix::stdio::stdout()) {
+        if !Self::terminal() {
             return None;
         }
         Some(Self {
@@ -769,14 +776,37 @@ pub fn trace_header(
 /// What [`trace_header`] starts with, before the session's token.
 pub const TRACE_SESSION: &str = "tiles session ";
 
+/// The `TILES_TRACE` file opened for appending; `None` when unset or it
+/// cannot be opened ([`append_private`]).
+pub(crate) fn trace_file() -> Option<std::fs::File> {
+    append_private(std::path::Path::new(&std::env::var_os("TILES_TRACE")?))
+}
+
+/// The file at `path` opened for appending, made when it is not there. The
+/// trace holds the session's token ([`trace_header`]), which is what lets a
+/// card file be drawn by this session, so a file made here is readable and
+/// writable by its owner alone whatever the umask, as the card cache is.
+/// One already there keeps the mode its owner gave it. A link at `path` is
+/// not followed, and only a regular file is written to: `None` for
+/// anything else there, a FIFO nobody reads included, which is not waited
+/// for.
+fn append_private(path: &std::path::Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .custom_flags(flags.bits().cast_signed())
+        .open(path)
+        .ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
 /// The `TILES_TRACE` file opened for appending, with this session's
 /// [`trace_header`] written; `None` when unset or it cannot be opened.
 fn open_trace(motion: &Motion, route: Route, size: (u16, u16)) -> Option<std::fs::File> {
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(std::env::var_os("TILES_TRACE")?)
-        .ok()?;
+    let mut file = trace_file()?;
     let _ = writeln!(
         file,
         "{}",
@@ -807,6 +837,55 @@ mod tests {
     use std::os::fd::AsFd as _;
 
     use super::collect_replies;
+
+    /// Measured on the branch before this: a new trace file was made with
+    /// the umask's mode (0664 here) and through a link at its name, and its
+    /// second line is the session's token.
+    #[test]
+    fn a_new_trace_file_is_its_owners_alone_and_no_link_is_followed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("tiles-trace-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        // Whatever the umask leaves on: a file made the usual way here.
+        let usual = dir.join("usual");
+        std::fs::write(&usual, "").unwrap();
+        let new = dir.join("trace.txt");
+        let mut file = super::append_private(&new).expect("a new file opens");
+        writeln!(file, "one").unwrap();
+        assert_eq!(
+            mode(&new),
+            0o600,
+            "the usual mode here is {:o}",
+            mode(&usual)
+        );
+        // Opened again, it is added to.
+        let mut file = super::append_private(&new).expect("an old file opens");
+        writeln!(file, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "one\ntwo\n");
+        // One its owner made wider stays as it is.
+        std::fs::set_permissions(&usual, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(super::append_private(&usual).is_some());
+        assert_eq!(mode(&usual), 0o644);
+        // A link is not followed, to a file that is there or to none.
+        let target = dir.join("target");
+        std::fs::write(&target, "theirs\n").unwrap();
+        for (name, to) in [("to-file", &target), ("to-none", &dir.join("none"))] {
+            let link = dir.join(name);
+            std::os::unix::fs::symlink(to, &link).unwrap();
+            assert!(super::append_private(&link).is_none(), "{name}");
+        }
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "theirs\n");
+        assert!(!dir.join("none").exists());
+        // Nor is a folder, or a FIFO nobody reads, which is not waited for.
+        assert!(super::append_private(&dir).is_none());
+        let fifo = dir.join("fifo");
+        let mkfifo = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(mkfifo.is_ok_and(|s| s.success()), "mkfifo");
+        assert!(super::append_private(&fifo).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_session_line_says_what_detection_ignored() {

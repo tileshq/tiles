@@ -148,6 +148,8 @@ fn draw_saved(
             beside: geometry["beside"] == true,
             // Drawn anew without an entrance.
             split: 1,
+            // The picture is drawn again, whatever block its text has.
+            text: false,
         })
     };
     let look = match look {

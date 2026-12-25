@@ -93,7 +93,7 @@ fn screen(p: &vt100::Parser) -> Vec<String> {
 }
 
 /// The card's rows once it settles: its lines from the top, cut at its
-/// columns, a character no terminal is sure to give one column written as
+/// columns, the card's own signs kept and a control character written as
 /// `?`, and where the lines do not all fit, the picture's path on its last
 /// row.
 #[test]
@@ -133,7 +133,7 @@ fn a_card_on_the_text_sink_is_drawn_as_its_text_in_its_blocks_place() {
         rows[..6],
         [
             "Here is the chart.",
-            "| Signups dipped in W3",
+            "▍ Signups dipped in W3",
             "  W1: 120",
             "  W2: 118 ?[2J?",
             "  PNG: /c/cards/a1b2c3.png",

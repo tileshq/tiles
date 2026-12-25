@@ -210,7 +210,8 @@ impl<P: Pictures> Art for Cards<P> {
         let Some(id) = self.ids.get(&card).cloned() else {
             return Vec::new();
         };
-        self.pictures.card(&id).map(|c| c.text).unwrap_or_default()
+        let card = self.pictures.card(&id);
+        card.map(|c| c.text.to_vec()).unwrap_or_default()
     }
 
     /// The settled card's rows from its pixels as decoded once; an entrance
@@ -312,7 +313,7 @@ mod tests {
                 rows: 22,
                 png: Arc::new(b"settled".to_vec()),
                 frames: self.0,
-                text: vec!["▍ Signups".into(), "  PNG: /c/5fab86.png".into()],
+                text: ["▍ Signups".into(), "  PNG: /c/5fab86.png".into()].into(),
             })
         }
         fn band(&mut self, _: &str, first: u16, count: u16) -> Option<Rgba> {

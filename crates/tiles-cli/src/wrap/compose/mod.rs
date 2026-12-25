@@ -157,11 +157,7 @@ pub fn choose(
         choice = route(harness.name(), detected, &facts);
     }
     if let Choice::Text(why) = choice
-        && let Some(path) = std::env::var_os("TILES_TRACE")
-        && let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
+        && let Some(mut file) = super::trace_file()
     {
         let _ = writeln!(file, "compose: as text, {why}");
     }
@@ -521,7 +517,12 @@ fn watch(
 ///
 /// When the pseudo-terminal cannot be opened or the harness cannot start.
 #[allow(clippy::too_many_lines)] // One loop, read in one go.
-pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i32> {
+pub fn run(
+    session: Session,
+    standby: job::Held,
+    composed: &Composed,
+    run: &Run<'_>,
+) -> io::Result<i32> {
     let (raw, kept) = session.into_parts();
     let Run {
         launch,
@@ -535,30 +536,23 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     // two of them (ADR-104).
     let frames = frames.map(|(n, ms)| (sink::drawn(n, split), ms));
     let mut at = life::fit(size());
-    let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
-    pty.resize(pty_process::Size::new(at.0, at.1))
-        .map_err(io::Error::other)?;
-    super::keys_input(&pts, !kept.is_empty())?;
-    // First, so that it stands by the time the harness has something to show.
-    let scroll_off = composed.facts.alternate_scroll == Some(false);
-    let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));
     // Before the harness starts, so every card it makes counts as this run's.
     let mut cards = Cards::new(
-        CachePictures::new(cache, motion.session),
+        CachePictures::new(cache, motion.session).for_text(composed.as_text()),
         cache,
         motion.session,
     );
-    let child = pty_process::blocking::Command::new(std::env::current_exe()?)
-        .args(["run", job::JOB, &launch.program])
-        .args(&launch.args)
-        .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .spawn(pts)
-        .map_err(|e| {
-            io::Error::other(format!(
-                "cannot start {}: {e}",
-                tiles_term::sanitize::line(&launch.program, 80)
-            ))
-        })?;
+    // The harness first: its job leader has stood by since the terminal
+    // was asked, and it starts while the guard does.
+    let (pty, child) = standby.launch(launch, at, !kept.is_empty()).map_err(|e| {
+        io::Error::other(format!(
+            "cannot start {}: {e}",
+            tiles_term::sanitize::line(&launch.program, 80)
+        ))
+    })?;
+    // Nothing is set on the terminal before it stands.
+    let scroll_off = composed.facts.alternate_scroll == Some(false);
+    let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));
     let recorder = Recorder::open();
     recorder.write(&Rec::Facts(&composed.facts.to_json()));
     recorder.write(&Rec::Resize {
@@ -597,7 +591,8 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let sink = sink::make_paced(composed.sink, steps, split, motion.session, &composed.facts);
     if let Some(file) = &mut trace {
         let _ = writeln!(file, "compose: drawn by the {} sink", sink.name());
-        if let Some((n, ms)) = frames {
+        // The text sink plays no frame, so it says nothing of an entrance.
+        if let Some((n, ms)) = frames.filter(|_| sink.name() != "text") {
             let fps = if split > 1 { 60 } else { 20 };
             let _ = writeln!(
                 file,
@@ -874,6 +869,14 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
                 if let Some(file) = &mut trace {
                     for note in pipe.scene.notes() {
                         let _ = writeln!(file, "{:9.1} {note}", now.as_secs_f64() * 1000.0);
+                    }
+                    // What `tiles check` reads to say a card was seen.
+                    for id in pipe.scene.wholes() {
+                        let _ = writeln!(
+                            file,
+                            "{:9.1} {id} whole: its block is on screen with its card",
+                            now.as_secs_f64() * 1000.0
+                        );
                     }
                     let took = started.elapsed().saturating_sub(wrote);
                     if took >= Duration::from_millis(20) {

@@ -207,12 +207,7 @@ fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
 
 /// A line for the `TILES_TRACE` file, when it is set.
 fn trace(line: &str) {
-    if let Some(path) = std::env::var_os("TILES_TRACE")
-        && let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-    {
+    if let Some(mut f) = crate::wrap::trace_file() {
         let _ = writeln!(f, "window: {line}");
     }
 }

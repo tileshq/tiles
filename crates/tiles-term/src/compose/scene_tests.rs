@@ -8126,3 +8126,24 @@ fn after_a_key_ends_a_hold_nothing_open_on_that_screen_is_held() {
     let s = lab.step(&screen(l, &talk, 1));
     assert!(s.held && s.text == before.text, "{s:#?}");
 }
+
+/// The trace's line for a card, which `tiles check` reads: a block is told
+/// once, when its last row is in and its card is known, not before, and not
+/// again while it stands.
+#[test]
+fn a_block_is_told_whole_once_when_its_last_row_is_in() {
+    let mut lab = Lab::new(FULL.rows, 60);
+    lab.card_rows = N;
+    let states = typed(FULL, N);
+    let (last, before) = states.split_last().expect("states");
+    for s in before {
+        lab.step(s);
+        assert_eq!(lab.scene.wholes(), Vec::<String>::new());
+    }
+    lab.step(last);
+    let whole = lab.scene.wholes();
+    assert_eq!(whole.len(), 1, "{whole:?}");
+    assert!(crate::block::is_card_id(&whole[0]), "{whole:?}");
+    lab.step(last);
+    assert_eq!(lab.scene.wholes(), Vec::<String>::new());
+}

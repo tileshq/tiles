@@ -41,6 +41,20 @@ fn lab_on(name: &str, prefix: &str) -> Lab {
 /// [`lab_on`], with `suffix` written after each block line, as a harness
 /// with a side panel writes the panel's lines on the same rows.
 fn lab_beside(name: &str, prefix: &str, suffix: &str) -> Lab {
+    lab_made(name, prefix, suffix, &[])
+}
+
+/// [`lab`], its card made by a server of a session that draws each card as
+/// text: the block is the text's (`TILES_TEXT_BLOCK`) and holds tokens
+/// alone (`TILES_BARE_BLOCK`), as `tiles run` asks of its server in a
+/// terminal that shows no picture.
+fn text_lab(name: &str) -> Lab {
+    let vars = [("TILES_TEXT_BLOCK", "1"), ("TILES_BARE_BLOCK", "1")];
+    lab_made(name, "", "", &vars)
+}
+
+/// [`lab_beside`], the card's server told `vars` too.
+fn lab_made(name: &str, prefix: &str, suffix: &str, vars: &[(&str, &str)]) -> Lab {
     let dir = std::env::temp_dir().join(format!("tiles-pty-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let cache = dir.join("cache");
@@ -54,6 +68,8 @@ fn lab_beside(name: &str, prefix: &str, suffix: &str) -> Lab {
         .env("TILES_COLS", "50")
         .env("TILES_CELL_PX", "16x32")
         .env("TILES_DRAW", "block")
+        .env_remove("TILES_TEXT_BLOCK")
+        .envs(vars.iter().copied())
         .output()
         .unwrap();
     assert!(
@@ -64,10 +80,12 @@ fn lab_beside(name: &str, prefix: &str, suffix: &str) -> Lab {
     let card: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let text = card["text"].as_str().unwrap();
     let block: Vec<&str> = text.lines().filter(|l| l.starts_with("[tile:")).collect();
-    assert_eq!(
-        block.len(),
-        usize::try_from(card["rows"].as_u64().unwrap()).unwrap()
-    );
+    if vars.is_empty() {
+        assert_eq!(
+            block.len(),
+            usize::try_from(card["rows"].as_u64().unwrap()).unwrap()
+        );
+    }
     let card_meta = cache.join(format!("cards/{}.json", card["card"].as_str().unwrap()));
     let block_file = dir.join("block.txt");
     std::fs::write(
@@ -463,6 +481,104 @@ fn a_terminal_without_images_draws_each_card_as_its_text() {
         "the path of the card's picture: {}",
         String::from_utf8_lossy(&out)
     );
+    done(&lab);
+}
+
+/// Seen in tmux and as Terminal.app on 25 December 2026: a six-value card
+/// drawn as text took its picture's rows, eight of text and then fifteen
+/// blank before the reply went on, its values' dot was written `?`, their
+/// indent was gone and the picture's path was cut at the card's width. The
+/// block of a session that draws text is the text's: the reply goes on on
+/// the row under the card's last line, each line is whole, and the path
+/// can be read to its end.
+#[test]
+fn a_card_drawn_as_text_takes_the_rows_of_its_text_and_no_more() {
+    let lab = text_lab("text-rows");
+    let out = run(&lab, "apple-terminal");
+    // The last frame before the terminal's own screen comes back.
+    let leave = b"\x1b[?1049l";
+    let end = out
+        .windows(leave.len())
+        .rposition(|w| w == leave)
+        .expect("the session left its screen");
+    let mut term = vt100::Parser::new(40, 120, 0);
+    term.process(&out[..end]);
+    let rows: Vec<String> = term.screen().rows(0, 120).collect();
+    let shown = rows.join("\n");
+    let at = |what: &str| {
+        rows.iter()
+            .position(|r| r.trim_end() == what)
+            .unwrap_or_else(|| panic!("no row {what:?} in:\n{shown}"))
+    };
+    let title = at("\u{258d} Signups dipped in W3");
+    for (n, value) in ["W1 \u{b7} signups: 412", "W6 \u{b7} signups: 489"]
+        .iter()
+        .enumerate()
+    {
+        let row = &rows[title + 1 + n * 5];
+        assert_eq!(row.trim_end(), format!("  week: {value}"), "{shown}");
+    }
+    let path = rows[title + 7..]
+        .iter()
+        .take_while(|r| r.starts_with("  "))
+        .map(|r| r.trim())
+        .collect::<String>();
+    // The folder may be written by another of its names (macOS).
+    let id = lab.card.file_stem().unwrap().to_str().unwrap();
+    assert!(
+        path.starts_with("PNG: /") && path.ends_with(&format!("/cache/cards/{id}.png")),
+        "{path:?} in:\n{shown}"
+    );
+    // The reply goes on under the card: no blank row of a picture's height.
+    let after = at("done");
+    let last = rows[..after].iter().rposition(|r| !r.trim().is_empty());
+    assert_eq!(last, Some(after - 1), "{shown}");
+    assert!(
+        after - title <= 12,
+        "{} rows for a card of text:\n{shown}",
+        after - title
+    );
+    assert!(!shown.contains("[tile:") && !shown.contains('?'), "{shown}");
+    done(&lab);
+}
+
+/// `tiles check` with the session's trace says the session saw its card
+/// whole: it reported "never saw it whole, so it stayed blank" after every
+/// composed session, since only the painter this screen replaced wrote the
+/// line it reads.
+#[test]
+fn tiles_check_reads_a_composed_sessions_trace_as_its_card_seen_whole() {
+    let lab = lab("check-trace");
+    let trace = lab.dir.join("trace.txt");
+    let out = run_with(&lab, "kitty", &[("TILES_TRACE", &trace)]);
+    assert!(has(&out, b"\x1b_G"), "the card was drawn");
+    let said = std::fs::read_to_string(&trace).unwrap();
+    // It holds the session's token: its owner's alone, whatever the umask.
+    let mode =
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&trace).unwrap().permissions());
+    assert_eq!(mode & 0o777, 0o600, "the trace file's mode");
+    let id = lab.card.file_stem().unwrap().to_str().unwrap().to_string();
+    assert_eq!(
+        said.lines()
+            .filter(|l| l.contains(&format!(" {id} whole: ")))
+            .count(),
+        1,
+        "{said}"
+    );
+    let check = Command::new(TILES)
+        .arg("check")
+        .env("TILES_TRACE", &trace)
+        .env("TILES_CACHE_DIR", &lab.cache)
+        .env("TILES_DISPLAYS", "off")
+        .env("TILES_UPDATE_CHECK", "off")
+        .output()
+        .unwrap();
+    let report = String::from_utf8_lossy(&check.stdout).into_owned();
+    let want = format!(
+        "pass trace: the last session in {} saw its 1 card whole: {id}",
+        trace.display()
+    );
+    assert!(report.lines().any(|l| l == want), "{report}\n{said}");
     done(&lab);
 }
 

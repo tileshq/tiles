@@ -73,8 +73,9 @@ pub fn accepted_schema() -> u32 {
 /// `TILES_CELL_PX` (`WxH` device pixels), `TILES_SCALE`, `TILES_FRAMES`
 /// (draw the entrance: one card's frames, 2 to 60), `TILES_FPS` (`60` draws
 /// three frames to each of main's, ADR-104), `TILES_MOTION`
-/// (`reduce` draws the reduced entrance) and `TILES_SESSION` (the `tiles
-/// run` session's hex token), each ignored when absent or out of range.
+/// (`reduce` draws the reduced entrance), `TILES_TEXT_BLOCK` (`1` sizes a
+/// card's block to its text, [`TEXT_BLOCK_ENV`]) and `TILES_SESSION` (the
+/// `tiles run` session's hex token), each ignored when absent or out of range.
 #[must_use]
 pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     let mut look = Look {
@@ -112,6 +113,7 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     {
         look.entrance = tiles_engine::Entrance::Whole;
     }
+    look.text = env(TEXT_BLOCK_ENV).as_deref() == Some("1");
     {
         look.beside = env(BESIDE_ENV).as_deref() == Some("1");
         if env(FPS_ENV).as_deref() == Some("60") {
@@ -193,16 +195,28 @@ pub fn bare_block_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
 /// describes its tool as it would without the invisible screen.
 pub const BESIDE_ENV: &str = "TILES_BESIDE";
 
+/// The variable with which a composed run that draws each card as text
+/// asks for a block of the card's text: as many rows as its lines take,
+/// not the rows of its picture, which no one sees there
+/// ([`card::Look::text`], ADR-201).
+pub const TEXT_BLOCK_ENV: &str = "TILES_TEXT_BLOCK";
+
 /// The variables that tell this run's server how to write its blocks and
-/// draw its cards: only a composed run asks for anything. One that `env` holds already, from an
-/// agent this run was started in, is taken back.
+/// draw its cards: only a composed run asks for anything, and only one
+/// that draws each card as `text` for the text's block. One that `env`
+/// holds already, from an agent this run was started in, is taken back.
 #[must_use]
-pub fn block_env(composed: bool, env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+pub fn block_env(
+    composed: bool,
+    text: bool,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
     let short = composed && env("TILES_COMPOSE_SHORT").as_deref() == Some("1");
     [
         (BARE_BLOCK_ENV, composed),
         (BESIDE_ENV, composed),
         (SHORT_ROWS_ENV, short),
+        (TEXT_BLOCK_ENV, composed && text),
     ]
     .into_iter()
     .filter(|(name, on)| *on || env(name).is_some())

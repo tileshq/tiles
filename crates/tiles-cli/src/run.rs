@@ -1,7 +1,8 @@
 //! `tiles run [options] <harness> [harness arguments]`: the front door. It
 //! asks the terminal what it is, picks the route, writes this session's
 //! add-ons, and launches the harness with Tiles loaded through the harness's
-//! own options, under the wrapper only where no hook draws the card.
+//! own options. In a terminal the harness runs on the composed screen
+//! (ADR-201); with no terminal its bytes pass through unchanged.
 //!
 //! `tiles run --from-shell <harness> [harness arguments]` is what the shell
 //! wiring runs for a harness typed at a prompt ([`crate::shell`], ADR-069).
@@ -18,7 +19,6 @@ use std::process::ExitCode;
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use tiles_mcp::card::Painter as _;
 use tiles_mcp::source::{Reach, Source};
 use tiles_omni::Login;
 use tiles_term::compose::facts::Facts;
@@ -399,11 +399,12 @@ fn write_addons(
 
 /// The user's own Claude Code settings, from a `--settings` among the
 /// harness arguments ([`harness::settings_value`]). Read first, before the
-/// terminal is asked anything and before the engine: a value that cannot be
-/// read or parsed then refuses the launch with one line and nothing else on
-/// stderr. The engine's font manager wakes CoreFoundation, which reads the
-/// process's own `-key value` arguments as defaults and, on macOS 15, logs
-/// a value that is not a property list, such as `{oops`.
+/// terminal is asked anything and before anything wakes CoreFoundation: a
+/// value that cannot be read or parsed then refuses the launch with one
+/// line and nothing else on stderr. A font manager wakes CoreFoundation,
+/// which reads the process's own `-key value` arguments as defaults and,
+/// on macOS 15, logs a value that is not a property list, such as `{oops`.
+/// `tiles run` makes none itself any more ([`tiles_mcp::card::forms`]).
 fn user_settings(args: &Args) -> Result<Option<serde_json::Value>, String> {
     if args.harness != Harness::Claude {
         return Ok(None);
@@ -578,8 +579,8 @@ fn plain(harness: Harness, rest: &[String]) -> ExitCode {
 
 /// Runs `tiles run` with the registered `sources`.
 pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
-    if let Some((first, rest)) = args.split_first()
-        && let Some(code) = wrap::job::helper(first, rest)
+    if let Some(first) = args.first()
+        && let Some(code) = wrap::job::helper(first)
     {
         return code;
     }
@@ -635,6 +636,9 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
         }
         default(info);
         if early {
+            // Nothing is dropped on this way: the job leader that stood
+            // by is let go here, or the harness would have it for a child.
+            wrap::job::let_go();
             plain(harness, &shown);
         }
     }));
@@ -657,22 +661,27 @@ enum Early {
 }
 
 /// `env` for the chart server, with how a composed run's blocks are written
-/// ([`tiles_mcp::block_env`]). The server of any other run is told nothing
+/// ([`tiles_mcp::block_env`]): one that draws each card as `text` asks for
+/// blocks of the text's size. The server of any other run is told nothing
 /// new.
-fn block_env(mut env: Vec<(String, String)>, composed: bool) -> Vec<(String, String)> {
-    env.extend(tiles_mcp::block_env(composed, &|k| std::env::var(k).ok()));
+fn block_env(mut env: Vec<(String, String)>, composed: bool, text: bool) -> Vec<(String, String)> {
+    env.extend(tiles_mcp::block_env(composed, text, &|k| {
+        std::env::var(k).ok()
+    }));
     env
 }
 
 /// Runs the harness on the invisible screen `composed` says how to draw.
 fn run_composed(
     session: Session,
+    standby: Option<wrap::job::Held>,
     composed: Option<wrap::compose::Composed>,
     plan: &harness::Plan,
     setup: &Setup,
     harness: Harness,
 ) -> Result<i32, String> {
     let composed = composed.ok_or_else(|| "the invisible screen was not chosen".to_string())?;
+    let standby = standby.ok_or_else(|| "no job leader was started".to_string())?;
     let run = wrap::compose::Run {
         launch: &plan.launch,
         route: setup.detected.route,
@@ -685,7 +694,7 @@ fn run_composed(
         frames: setup.motion.frames(),
         split: setup.split,
     };
-    wrap::compose::run(session, &composed, &run).map_err(|e| e.to_string())
+    wrap::compose::run(session, standby, &composed, &run).map_err(|e| e.to_string())
 }
 
 /// Launches the harness [`main`] names, returning its exit code once it
@@ -696,16 +705,31 @@ fn run_composed(
 // Splitting the rest would change the code a release is compared by.
 #[allow(clippy::too_many_lines)]
 fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<ExitCode, Early> {
-    // Asked while the terminal is, and waited for at `look_env` (ADR-179).
-    crate::displays::start();
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
+    // The harness's terminal and the pipe of its orders, opened before any
+    // thread below starts a program that could inherit either (ADR-202).
+    let opened = (!args.dry_run && Session::terminal())
+        .then(wrap::job::Standby::open)
+        .transpose()
+        .map_err(|e| Early::Failed(format!("cannot open the harness's terminal: {e}")))?;
+    // Asked while the terminal is, and waited for at `look_env` (ADR-179).
+    crate::displays::start();
     let env = overridden(&args);
     let mut asked = Asked::start(args.harness, args.dry_run);
     // Read while the terminal is asked, and waited for at the setup below
     // no longer than its deadline from here (ADR-182).
     let reduce_motion = crate::motion::Read::unless_chosen(&env);
     let mut session = Session::start();
+    // The harness's job leader and the agent on its way are two starts of
+    // Tiles: they start now, while the terminal is asked, and the agent is
+    // sent what to run once that is known. Dropped at any stop before
+    // then, it starts nothing.
+    let standby = opened
+        .filter(|_| session.is_some())
+        .map(wrap::job::Opened::hold)
+        .transpose()
+        .map_err(|e| Early::Failed(format!("cannot start the harness's job leader: {e}")))?;
     let knows = detect::names(&env, None);
     let questions = detect::questions(&env);
     let replies = session.as_mut().map(|s| s.query(questions, knows));
@@ -718,9 +742,8 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         .map_err(Early::Failed)?;
     let tiles = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tiles"));
     let addons = cache.join("run").join(std::process::id().to_string());
-    let forms = tiles_mcp::card::EnginePainter::new()
-        .map_err(Early::Failed)?
-        .forms();
+    // Listed without an engine: making one loads the system's fonts.
+    let forms = tiles_mcp::card::forms().map_err(Early::Failed)?;
     let (reach, login, in_settings) = reach(args.harness, sources, serve::session_source());
     // Not there: said before the terminal is asked anything more or any
     // screen of Tiles' opens for it, and the keys kept for it said to be
@@ -757,7 +780,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         &detected,
         Screen::now(),
     );
-    let look_env = block_env(look_env, in_terminal);
+    let look_env = block_env(look_env, in_terminal, detected.route == detect::Route::Text);
     let setup = Setup {
         composed: in_terminal,
         split: composed.as_ref().map_or(1, wrap::compose::Composed::split),
@@ -825,7 +848,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             // A terminal that shows no picture, on macOS, has the cards in a
             // window beside it too (ADR-046).
             let _window = companion(&setup, &env);
-            run_composed(session, composed, &plan, &setup, args.harness)
+            run_composed(session, standby, composed, &plan, &setup, args.harness)
         }
         // No terminal: the harness's bytes pass through untouched.
         None => launch_direct(&plan.launch),

@@ -30,7 +30,7 @@ use crate::failure::Failure;
 
 pub use tiles_engine::Theme;
 
-pub use painter::{EnginePainter, Laid, LaidCard};
+pub use painter::{EnginePainter, Laid, LaidCard, forms};
 pub use redraw::refit;
 pub use redraw::{
     Rethemed, Shown, needs_its_session, needs_its_session_note, redraw, reopen, retheme,
@@ -75,6 +75,9 @@ pub struct Look {
     /// The entrance's frames drawn to each of main's 50 ms (ADR-104): 3
     /// where `tiles run` asks for 60 fps ([`crate::FPS_ENV`]), else 1.
     pub split: u8,
+    /// The session draws each card as its text, so a card's block is its
+    /// text's rows and not its picture's ([`crate::TEXT_BLOCK_ENV`]).
+    pub text: bool,
 }
 
 impl Look {
@@ -103,6 +106,7 @@ impl Default for Look {
             session: None,
             beside: false,
             split: 1,
+            text: false,
         }
     }
 }
@@ -597,6 +601,10 @@ pub struct Card {
     pub title: String,
     /// Columns and rows the picture covers.
     pub cells: (u16, u16),
+    /// Columns and rows of the block the model copies: the picture's, or
+    /// in a session that draws each card as text ([`Look::text`]) those of
+    /// its text.
+    pub block: (u16, u16),
     /// Pixel size.
     pub size_px: (u32, u32),
     /// Each card on the picture.

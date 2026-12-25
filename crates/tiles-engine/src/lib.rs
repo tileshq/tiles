@@ -796,6 +796,18 @@ fn check_board(board: &Board) -> Result<(), RenderError> {
     Ok(())
 }
 
+/// The forms alone, as [`Engine::new`] loads them and in its order, with no
+/// token read and no font loaded: for a caller that only lists them, such as
+/// `tiles run` before it starts a harness, where the system's font manager
+/// (fontconfig, Core Text) costs more than everything else it does.
+///
+/// # Errors
+///
+/// When a form fails to parse or check.
+pub fn listed_forms() -> Result<Vec<Form>, RenderError> {
+    forms::load(dev_dir().as_deref()).map_err(RenderError::Engine)
+}
+
 #[cfg(debug_assertions)]
 fn dev_dir() -> Option<std::path::PathBuf> {
     std::env::var_os(DEV_ASSETS_VAR).map(std::path::PathBuf::from)

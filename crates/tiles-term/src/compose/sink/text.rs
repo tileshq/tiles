@@ -1,9 +1,11 @@
 //! The text sink: for a terminal that answered neither kitty graphics nor
 //! sixel, and one behind a multiplexer that passes no picture on. Each card
-//! is drawn as text in its block's place, the same cells a picture would
-//! take, with the same entrance and hold: its title, its values and where
-//! its picture was saved, a line a row. It writes no picture command; the
-//! encoder writes its rows as text.
+//! is drawn as text in its block's place, with the same hold: its title, its
+//! values and where its picture was saved, a line a row. The block is the
+//! text's, as many rows as its lines, where the session's server was told
+//! it draws text (ADR-201); a card of an older server is drawn in its
+//! picture's rows, its lines from the top. It writes no picture command;
+//! the encoder writes its rows as text.
 
 use std::collections::HashMap;
 
@@ -37,70 +39,44 @@ impl Text {
     }
 }
 
-/// Writes `c` to `out` as a text card shows it, in characters every
-/// terminal gives one column: printable ASCII and the letters and signs of
-/// Latin-1 and Latin Extended-A and B that Unicode does not list as East
-/// Asian Ambiguous, which a terminal set to draw those two columns wide
-/// would; for a card's own punctuation, the ASCII it stands for, the
-/// ellipsis its three dots; and for anything else, a control above all, `?`.
-pub fn narrow(c: char, out: &mut String) {
-    let ascii = match c {
+/// `c` as a text card shows it, always one character in one column: itself
+/// where every terminal draws it one column wide, else `?`. Kept are
+/// printable ASCII, Latin-1 and Latin Extended-A and B, Greek, Cyrillic, and
+/// the dashes, quotes, bullets, currency signs, arrows, mathematical signs,
+/// box lines and blocks; none of them is wide, combining or without width.
+/// Some are East Asian Ambiguous, which a terminal set to draw those two
+/// columns wide would: so it would the agent's own text around the card and
+/// every coding tool's box lines, which the screen also counts as one column
+/// (ADR-201). A space that does not break is a space. Anything else, a
+/// control above all, is `?`.
+#[must_use]
+pub fn narrow(c: char) -> char {
+    match c {
         ' '..='~'
-        | '\u{a2}'..='\u{a3}'
-        | '\u{a5}'..='\u{a6}'
-        | '\u{a9}'
-        | '\u{ab}'..='\u{ac}'
-        | '\u{af}'
-        | '\u{b5}'
-        | '\u{bb}'
-        | '\u{c0}'..='\u{c5}'
-        | '\u{c7}'..='\u{cf}'
-        | '\u{d1}'..='\u{d6}'
-        | '\u{d9}'..='\u{dd}'
-        | '\u{e2}'..='\u{e5}'
-        | '\u{e7}'
-        | '\u{eb}'
-        | '\u{ee}'..='\u{ef}'
-        | '\u{f1}'
-        | '\u{f4}'..='\u{f6}'
-        | '\u{fb}'
-        | '\u{fd}'
-        | '\u{ff}'..='\u{100}'
-        | '\u{102}'..='\u{110}'
-        | '\u{112}'
-        | '\u{114}'..='\u{11a}'
-        | '\u{11c}'..='\u{125}'
-        | '\u{128}'..='\u{12a}'
-        | '\u{12c}'..='\u{130}'
-        | '\u{134}'..='\u{137}'
-        | '\u{139}'..='\u{13e}'
-        | '\u{143}'
-        | '\u{145}'..='\u{147}'
-        | '\u{14c}'
-        | '\u{14e}'..='\u{151}'
-        | '\u{154}'..='\u{165}'
-        | '\u{168}'..='\u{16a}'
-        | '\u{16c}'..='\u{1cd}'
-        | '\u{1cf}'
-        | '\u{1d1}'
-        | '\u{1d3}'
-        | '\u{1d5}'
-        | '\u{1d7}'
-        | '\u{1d9}'
-        | '\u{1db}'
-        | '\u{1dd}'..='\u{24f}' => {
-            out.push(c);
-            return;
-        }
-        '\u{258d}' => "|",
-        '\u{2013}' | '\u{2014}' | '\u{2212}' => "-",
-        '\u{2018}'..='\u{201b}' => "'",
-        '\u{201c}'..='\u{201f}' => "\"",
-        '\u{2022}' => "*",
-        '\u{2026}' => "...",
-        _ => "?",
-    };
-    out.push_str(ascii);
+        | '\u{a1}'..='\u{ac}'
+        | '\u{ae}'..='\u{24f}'
+        | '\u{370}'..='\u{377}'
+        | '\u{37b}'..='\u{37f}'
+        | '\u{384}'..='\u{38a}'
+        | '\u{38c}'
+        | '\u{38e}'..='\u{3a1}'
+        | '\u{3a3}'..='\u{3ff}'
+        | '\u{400}'..='\u{482}'
+        | '\u{48a}'..='\u{4ff}'
+        | '\u{2010}'..='\u{2027}'
+        | '\u{2030}'..='\u{203a}'
+        | '\u{20a0}'..='\u{20bf}'
+        | '\u{2116}'
+        | '\u{2122}'
+        | '\u{2190}'..='\u{21ff}'
+        | '\u{2200}'..='\u{22ff}'
+        | '\u{2500}'..='\u{25fc}'
+        | '\u{2713}'
+        | '\u{2717}' => c,
+        // A space that does not break is a space.
+        '\u{a0}' | '\u{202f}' => ' ',
+        _ => '?',
+    }
 }
 
 impl BandSink for Text {
@@ -117,11 +93,7 @@ impl BandSink for Text {
             .text(card)
             .into_iter()
             .take(MOST_LINES)
-            .map(|l| {
-                let mut out = String::new();
-                l.chars().take(MOST_CHARS).for_each(|c| narrow(c, &mut out));
-                out
-            })
+            .map(|l| l.chars().take(MOST_CHARS).map(narrow).collect())
             .collect();
         self.lines.insert(card, lines);
     }
@@ -146,51 +118,32 @@ mod tests {
     use crate::compose::types::{Art, Band, CardId, Colour};
 
     fn narrowed(text: &str) -> String {
-        let mut out = String::new();
-        text.chars().for_each(|c| narrow(c, &mut out));
-        out
+        text.chars().map(narrow).collect()
     }
 
-    /// Each sign a card's text uses that Unicode lists as East Asian
-    /// Ambiguous (UAX #11), drawn two columns wide by iTerm2 and VTE set to
-    /// do so, and the ASCII written for it.
+    /// What a card's own lines hold: the title's mark, the dot between a
+    /// value's parts, the count of lines left out, and what people write in
+    /// a title in Latin, Greek and Cyrillic letters, with their signs.
     #[test]
-    fn an_ambiguous_sign_is_written_as_the_ascii_it_stands_for() {
-        for (sign, ascii) in [
-            ("\u{258d}", "|"),
-            ("\u{2013}", "-"),
-            ("\u{2014}", "-"),
-            ("\u{2018}", "'"),
-            ("\u{2019}", "'"),
-            ("\u{201c}", "\""),
-            ("\u{201d}", "\""),
-            ("\u{2022}", "*"),
-            ("\u{2026}", "..."),
-            ("\u{2212}", "-"),
-        ] {
-            assert_eq!(narrowed(sign), ascii, "{sign:?}");
-        }
-    }
-
-    #[test]
-    fn any_other_ambiguous_or_wide_character_is_a_question_mark() {
-        // The degree sign, plus-minus, times, e grave and acute, the euro and
-        // per mille signs are East Asian Ambiguous; the ideograph and the
-        // emoji are wide; the escape is a control.
-        for c in
-            "\u{b0}\u{b1}\u{d7}\u{e8}\u{e9}\u{20ac}\u{2030}\u{6f22}\u{1f600}\u{1b}\u{ad}".chars()
-        {
-            assert_eq!(narrowed(&c.to_string()), "?", "{c:?}");
-        }
-    }
-
-    #[test]
-    fn ascii_and_the_latin_letters_no_terminal_draws_wide_are_kept() {
-        // Neutral or narrow in UAX #11: E acute, the pound and yen signs,
-        // o umlaut, c cedilla, o with a double acute and the Latin
-        // Extended-B letters past U+01DC.
-        let kept = "Signups: 120 (W1) \u{c9}\u{a3}\u{a5}\u{f6}\u{e7}\u{151}\u{1f4}~";
+    fn a_cards_own_signs_and_letters_are_kept() {
+        let kept = "\u{258d} Caf\u{e9} \u{b7} 20\u{b0}C \u{b1}5% \u{d7}2 \u{20ac}9 \u{2026} 3 more \u{2013} \u{201c}dip\u{201d} \u{2192} \u{2264} \u{3a3}\u{3b1} \u{416}\u{438}\u{437}\u{43d}\u{44c} \u{2713}";
         assert_eq!(narrowed(kept), kept);
+        let plain = "Signups: 120 (W1) \u{c9}\u{a3}\u{a5}\u{f6}\u{e7}\u{151}\u{1f4}~";
+        assert_eq!(narrowed(plain), plain);
+        assert_eq!(narrowed("1\u{a0}000\u{202f}km"), "1 000 km");
+    }
+
+    /// One character out for each in, so a line's columns are its
+    /// characters: a wide one (an ideograph, an emoji, a fullwidth letter),
+    /// one without width (a combining mark, a joiner, the soft hyphen) and a
+    /// control are each one `?`.
+    #[test]
+    fn a_wide_widthless_or_control_character_is_one_question_mark() {
+        for c in "\u{6f22}\u{1f600}\u{ff21}\u{25fd}\u{301}\u{483}\u{200d}\u{ad}\u{1b}\u{7f}\u{9b}\u{2028}\u{202e}\u{e0041}"
+            .chars()
+        {
+            assert_eq!(narrow(c), '?', "{c:?}");
+        }
     }
 
     struct Lines(Vec<String>);
@@ -207,16 +160,16 @@ mod tests {
         }
     }
 
-    /// A line as wide as the card, full of signs written in ASCII, the
-    /// ellipsis three columns of it, fills the card's columns and no more.
+    /// A line as wide as the card fills the card's columns and no more,
+    /// its signs each one column.
     #[test]
     fn a_line_that_fills_the_card_spills_no_column() {
         let card: CardId = 1;
-        let line = "\u{258d} W3 \u{2013} 96\u{2026} \u{201c}dip\u{201d}";
+        let line = "\u{258d} W3 \u{2013} 96\u{2026} \u{201c}dip\u{201d} \u{6f22}";
         let mut sink = Text::default();
         sink.prepare(card, &mut Lines(vec![line.to_string()]), &mut Vec::new());
-        let written = "| W3 - 96... \"dip\"";
-        let cols = u16::try_from(written.len()).unwrap();
+        let written = "\u{258d} W3 \u{2013} 96\u{2026} \u{201c}dip\u{201d} ?";
+        let cols = u16::try_from(written.chars().count()).unwrap();
         let band = Band {
             card,
             row: 0,
@@ -235,11 +188,11 @@ mod tests {
             Some((Colour::Default, written.to_string()))
         );
         let narrower = Band {
-            cols: cols - 1,
+            cols: cols - 2,
             ..band
         };
         let (_, cut) = sink.cells(&narrower, 0).unwrap();
-        assert_eq!(cut, written[..written.len() - 1]);
-        assert!(cut.is_ascii() && cut.len() == usize::from(cols - 1));
+        assert_eq!(cut.chars().count(), usize::from(cols - 2));
+        assert!(written.starts_with(&cut));
     }
 }

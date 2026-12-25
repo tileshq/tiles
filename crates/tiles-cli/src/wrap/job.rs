@@ -1,16 +1,24 @@
 //! The harness's job leader: Tiles leads the harness's pseudo-terminal
 //! session, as a shell leads a window's, so that the harness's process
 //! group has a parent in its session and a Ctrl-Z stops it (ADR-118).
-//! The invisible screen and the relay start every harness under it.
+//! The invisible screen starts every harness under it.
+//!
+//! The leader and the agent on its way are two starts of Tiles itself, one
+//! after the other. They are started while the terminal is asked its
+//! questions ([`Standby`]), before Tiles knows what the agent is to run,
+//! and the agent is sent that once it is known: a start waits for neither.
 
-use std::io::{self, Read};
+use std::io::{self, BufRead as _, Read, Write as _};
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt as _;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{
     Pid, Signal, WaitOptions, getpid, kill_current_process_group, kill_process, kill_process_group,
     waitpid,
@@ -30,9 +38,331 @@ pub fn signal_code(signal: i32) -> i32 {
 pub const JOB: &str = "__job";
 
 /// The argument of `tiles run` that the job leader starts the agent with:
-/// Tiles itself, in the agent's process group, until that group has the
-/// terminal, and then the agent's program in its place.
+/// Tiles itself, in the agent's process group, until it has been sent what
+/// to run and that group has the terminal, and then the agent's program in
+/// its place.
 pub const AGENT: &str = "__agent";
+
+/// Most bytes of the line that tells the agent what to run: more than any
+/// system takes as one program's arguments and environment, written out
+/// as the line writes them.
+const MAX_ORDERS: u64 = 16 * 1024 * 1024;
+
+/// How long a job leader that was sent nothing has to leave once its
+/// terminal is gone, before it is killed.
+const GONE: Duration = Duration::from_millis(500);
+
+/// What the agent on its way is sent, as one line: the program to become,
+/// its arguments, and the variables added to its environment.
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Orders {
+    program: String,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+}
+
+impl Orders {
+    /// The orders as the line they are sent as.
+    ///
+    /// # Errors
+    ///
+    /// When the line is past [`MAX_ORDERS`], which the agent would not
+    /// read: nothing is sent, and the caller says why.
+    fn line(&self) -> io::Result<Vec<u8>> {
+        let mut line = serde_json::to_vec(self).map_err(io::Error::other)?;
+        line.push(b'\n');
+        if u64::try_from(line.len()).map_or(true, |n| n > MAX_ORDERS) {
+            return Err(io::Error::other(
+                "its arguments and environment are too long",
+            ));
+        }
+        Ok(line)
+    }
+
+    /// The orders `from` holds: its first line, whole. `None` when the
+    /// line was cut, as when Tiles went before it sent any, is not one, or
+    /// is past [`MAX_ORDERS`].
+    fn read(from: impl io::BufRead) -> Option<Self> {
+        let mut line = Vec::new();
+        from.take(MAX_ORDERS).read_until(b'\n', &mut line).ok()?;
+        serde_json::from_slice(line.strip_suffix(b"\n")?).ok()
+    }
+}
+
+/// The agent's job leader and the agent on its way, on a pseudo-terminal
+/// of their own, started before Tiles knows what the agent is to run: while
+/// the terminal is asked its questions, on a thread of its own, so that a
+/// start waits for neither of the two starts of Tiles they are.
+///
+/// The agent runs nothing until [`Held::launch`] sends it its orders.
+/// One dropped instead was sent none: the agent on its way ends, its
+/// leader with it, and both are waited for, so that no process of a run
+/// that never started is left behind.
+pub struct Standby(Option<std::thread::JoinHandle<io::Result<Waiting>>>);
+
+/// The pseudo-terminal the agent will run on and the pipe its orders come
+/// on, opened and nothing started on them yet ([`Standby::open`]).
+pub struct Opened {
+    pty: pty_process::blocking::Pty,
+    pts: pty_process::blocking::Pts,
+    /// The agent's terminal, to set before the agent runs.
+    own: OwnedFd,
+    read: io::PipeReader,
+    write: io::PipeWriter,
+}
+
+/// This process's standby, where a stop that unwinds nothing can let it go
+/// ([`let_go`]).
+static HELD: Mutex<Option<Standby>> = Mutex::new(None);
+
+/// This process's standby ([`Opened::hold`]): launched, or let go when
+/// dropped.
+pub struct Held(());
+
+impl Standby {
+    /// Opens the agent's pseudo-terminal and the pipe of its orders, on
+    /// the caller's thread. Called before this process has a thread that
+    /// starts a program: some systems open each without the mark that
+    /// keeps it out of a program started meanwhile, and one that held the
+    /// terminal's other end would keep a leader let go from its hangup.
+    ///
+    /// # Errors
+    ///
+    /// When either cannot be opened.
+    pub fn open() -> io::Result<Opened> {
+        let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
+        let own = pts.as_fd().try_clone_to_owned()?;
+        let (read, write) = io::pipe()?;
+        Ok(Opened {
+            pty,
+            pts,
+            own,
+            read,
+            write,
+        })
+    }
+
+    /// Starts `leader` on `opened`, on a thread of its own.
+    fn of(opened: Opened, leader: pty_process::blocking::Command) -> io::Result<Self> {
+        std::thread::Builder::new()
+            .name("standby".into())
+            .spawn(move || opened.start(leader))
+            .map(|thread| Self(Some(thread)))
+    }
+
+    /// This standby as the process's own. One held before it is let go.
+    fn held(self) -> Held {
+        let before = HELD
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(self);
+        drop(before);
+        Held(())
+    }
+
+    /// Sends the agent what to run ([`Held::launch`]).
+    fn launch(
+        mut self,
+        launch: &super::Launch,
+        size: (u16, u16),
+        kept: bool,
+    ) -> io::Result<(pty_process::blocking::Pty, std::process::Child)> {
+        let waiting = self.0.take().map(std::thread::JoinHandle::join);
+        let Some(Ok(waiting)) = waiting else {
+            return Err(io::Error::other("its job leader's thread ended"));
+        };
+        waiting?.launch(launch, size, kept)
+    }
+}
+
+impl Drop for Standby {
+    fn drop(&mut self) {
+        // Joined, so that what the thread started is let go here and not
+        // left to a process that takes this one's place.
+        drop(self.0.take().map(std::thread::JoinHandle::join));
+    }
+}
+
+impl Opened {
+    /// Starts the job leader, which starts the agent on its way, on a
+    /// thread of its own, and holds the two as this process's standby.
+    ///
+    /// # Errors
+    ///
+    /// When no thread can be started for it. A leader that cannot be
+    /// started is [`Held::launch`]'s error.
+    pub fn hold(self) -> io::Result<Held> {
+        let tiles = std::env::current_exe()?;
+        let leader = pty_process::blocking::Command::new(tiles).args(["run", JOB]);
+        Ok(Standby::of(self, leader)?.held())
+    }
+
+    /// Starts `leader` on the pseudo-terminal, its input the pipe the
+    /// orders come on: the agent it starts inherits that.
+    fn start(self, leader: pty_process::blocking::Command) -> io::Result<Waiting> {
+        let child = leader
+            .stdin(self.read)
+            .spawn(self.pts)
+            .map_err(io::Error::other)?;
+        Ok(Waiting {
+            pty: Some(self.pty),
+            pts: Some(self.own),
+            child: Some(child),
+            orders: Some(self.write),
+            gone: GONE,
+        })
+    }
+}
+
+impl Held {
+    /// Sends the agent what to run, on a terminal of `size` rows and
+    /// columns, its input as [`super::keys_input`] leaves it for `kept`
+    /// keys. Gives the pseudo-terminal and the job leader.
+    ///
+    /// # Errors
+    ///
+    /// When the job leader could not be started, cannot be sent to, or
+    /// left first: then with what it said of why.
+    #[allow(clippy::unused_self)] // Taken: a standby is launched once.
+    pub fn launch(
+        self,
+        launch: &super::Launch,
+        size: (u16, u16),
+        kept: bool,
+    ) -> io::Result<(pty_process::blocking::Pty, std::process::Child)> {
+        let standby = HELD.lock().unwrap_or_else(PoisonError::into_inner).take();
+        standby
+            .ok_or_else(|| io::Error::other("its job leader was let go"))?
+            .launch(launch, size, kept)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let_go();
+    }
+}
+
+/// Lets this process's standby go, when it holds one: the agent on its way
+/// was sent nothing and ends, its leader with it, and both are waited for.
+/// For a stop that drops nothing, as a panic's hook that puts the harness
+/// in this process's place: the harness would have the leader for a child
+/// it never started. It waits on no lock, and so does nothing where the
+/// thread it is called on is the one that holds it.
+pub fn let_go() {
+    let held = match HELD.try_lock() {
+        Ok(mut held) => held.take(),
+        Err(TryLockError::Poisoned(held)) => held.into_inner().take(),
+        Err(TryLockError::WouldBlock) => None,
+    };
+    drop(held);
+}
+
+/// A job leader started, its agent sent nothing yet.
+struct Waiting {
+    pty: Option<pty_process::blocking::Pty>,
+    /// The agent's terminal, to set before the agent runs.
+    pts: Option<OwnedFd>,
+    child: Option<std::process::Child>,
+    /// Where the agent's orders are written.
+    orders: Option<io::PipeWriter>,
+    /// How long the leader has to leave once it is let go ([`GONE`]).
+    gone: Duration,
+}
+
+impl Waiting {
+    fn launch(
+        mut self,
+        launch: &super::Launch,
+        size: (u16, u16),
+        kept: bool,
+    ) -> io::Result<(pty_process::blocking::Pty, std::process::Child)> {
+        let gone = || io::Error::other("its job leader is gone");
+        let pty = self.pty.as_ref().ok_or_else(gone)?;
+        pty.resize(pty_process::Size::new(size.0, size.1))
+            .map_err(io::Error::other)?;
+        // Before the agent runs and before a key is written to it.
+        let pts = self.pts.take().ok_or_else(gone)?;
+        super::keys_input(&pts, kept)?;
+        let line = Orders {
+            program: launch.program.clone(),
+            args: launch.args.clone(),
+            env: launch.env.clone(),
+        }
+        .line()?;
+        // The agent reads as it comes; an agent that is gone ends the
+        // write with an error, and never with a signal: Rust ignores the
+        // broken pipe's. Its leader then said why, on the terminal still
+        // held open here, and left.
+        let mut orders = self.orders.take().ok_or_else(gone)?;
+        if let Err(e) = orders.write_all(&line) {
+            return Err(self.said().map_or(e, io::Error::other));
+        }
+        // This process holds the agent's terminal open no longer: its end
+        // is the agent's alone to tell.
+        drop((orders, pts));
+        self.pty.take().zip(self.child.take()).ok_or_else(gone)
+    }
+
+    /// The last line a leader that left wrote on its terminal: why it
+    /// left. `None` while it runs on, and when it wrote none.
+    fn said(&mut self) -> Option<String> {
+        let child = self.child.as_mut()?;
+        let until = Instant::now() + self.gone;
+        while matches!(child.try_wait(), Ok(None)) {
+            if Instant::now() >= until {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // What a process that is gone wrote is there to read at once, and
+        // a few hundred bytes hold its line.
+        let pty = self.pty.as_mut()?;
+        let now = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        let mut text = Vec::new();
+        let mut some = [0u8; 256];
+        while text.len() < 1024
+            && matches!(
+                poll(&mut [PollFd::new(&*pty, PollFlags::IN)], Some(&now)),
+                Ok(n) if n > 0
+            )
+        {
+            match pty.read(&mut some) {
+                Ok(n) if n > 0 => text.extend_from_slice(&some[..n]),
+                _ => break,
+            }
+        }
+        let text = String::from_utf8_lossy(&text);
+        let line = text.lines().map(str::trim).rfind(|l| !l.is_empty())?;
+        let line = line.strip_prefix("tiles: ").unwrap_or(line);
+        Some(tiles_term::sanitize::line(line, 200))
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        // No orders: the agent on its way ends. Its terminal gone too, the
+        // leader is hung up, and leaves when the agent has.
+        self.orders = None;
+        self.pts = None;
+        self.pty = None;
+        let until = Instant::now() + self.gone;
+        while matches!(child.try_wait(), Ok(None)) {
+            if Instant::now() >= until {
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
 
 /// How often [`agent`] looks whether its group has the terminal yet.
 const LOOK: Duration = Duration::from_millis(2);
@@ -40,17 +370,18 @@ const LOOK: Duration = Duration::from_millis(2);
 /// What `tiles run <first>` does when Tiles started it as a harness's job
 /// leader, or as the harness on its way.
 #[must_use]
-pub fn helper(first: &str, rest: &[String]) -> Option<ExitCode> {
+pub fn helper(first: &str) -> Option<ExitCode> {
     match first {
-        JOB => Some(job(rest)),
-        AGENT => Some(agent(rest)),
+        JOB => Some(job()),
+        AGENT => Some(agent()),
         _ => None,
     }
 }
 
-/// What the job leader does with its arguments after [`JOB`], the agent's
-/// program and its own: starts it in a process group of its own, gives
-/// that group the terminal, and goes the way the agent goes.
+/// What the job leader does: starts the agent on its way in a process
+/// group of its own, gives that group the terminal, and goes the way the
+/// agent goes. Its input is the pipe the agent's orders come on, which the
+/// agent inherits; its own is its terminal again once the agent has it.
 ///
 /// It leads the pseudo-terminal's session, as a shell leads a window's.
 /// Without it the agent would, and the kernel ignores Ctrl-Z in a group
@@ -58,34 +389,31 @@ pub fn helper(first: &str, rest: &[String]) -> Option<ExitCode> {
 /// a SIGCONT that never comes, on a screen it has given up.
 ///
 /// The agent never runs without the terminal: it starts as [`AGENT`],
-/// which becomes the agent's program only once its group has it. A resize,
-/// a Ctrl-Z or a Ctrl-C from then on is the agent's group's.
+/// which becomes the agent's program only once its group has it, and it
+/// has been sent what to run. A resize, a Ctrl-Z or a Ctrl-C from then on
+/// is the agent's group's.
 ///
 /// The session's end reaches the agent through it: the hangup and any
 /// other end it is sent, and a stop typed before the agent's group has the
 /// terminal, go on to the agent's group, and it leaves when the agent does.
 #[must_use]
-pub fn job(args: &[String]) -> ExitCode {
-    let Some(program) = args.first() else {
-        return ExitCode::from(2);
-    };
+pub fn job() -> ExitCode {
     // Before the agent starts: an end in between would take this process
     // by its default and leave the agent untold.
     let ends = Ends::caught();
     let child = std::env::current_exe().and_then(|tiles| {
         std::process::Command::new(tiles)
             .args(["run", AGENT])
-            .args(args)
             .process_group(0)
             .spawn()
     });
+    // The orders are the agent's to read: this process holds the pipe no
+    // longer, and its input is its terminal, as its output is.
+    let _ = rustix::stdio::dup2_stdin(rustix::stdio::stdout());
     let child = match child {
         Ok(child) => child,
         Err(e) => {
-            eprintln!(
-                "tiles: cannot start {}: {e}",
-                tiles_term::sanitize::line(program, 80)
-            );
+            eprintln!("tiles: cannot start the harness: {e}");
             return ExitCode::from(127);
         }
     };
@@ -115,28 +443,42 @@ pub fn job(args: &[String]) -> ExitCode {
     ExitCode::from(u8::try_from(code & 0xff).unwrap_or(1))
 }
 
-/// What [`AGENT`] does with the agent's program and its arguments: waits
-/// until its process group has the terminal, or there is no terminal, and
-/// then becomes that program. It ends instead if its job leader is gone:
-/// an agent never runs on with no session.
+/// What [`AGENT`] does: reads its orders from its input, the agent's
+/// program with its arguments and environment ([`Held::launch`]), makes
+/// its terminal its input again, waits until its process group has the
+/// terminal, or there is no terminal, and then becomes that program. It
+/// ends instead if it was sent no orders, as when Tiles stopped before it
+/// had any, or if its job leader is gone: an agent never runs on with no
+/// session.
 #[must_use]
-pub fn agent(args: &[String]) -> ExitCode {
-    use std::os::unix::process::CommandExt as _;
-    let Some((program, rest)) = args.split_first() else {
-        return ExitCode::from(2);
-    };
+pub fn agent() -> ExitCode {
+    let hung_up = || ExitCode::from(u8::try_from(signal_code(SIGHUP)).unwrap_or(1));
     let leader = rustix::process::getppid();
     let own = rustix::process::getpgrp();
+    let Some(orders) = Orders::read(io::stdin().lock()) else {
+        return hung_up();
+    };
+    // The agent's input is its terminal, as its output is: the pipe its
+    // orders came on is closed with this, and the agent inherits none.
+    if rustix::stdio::dup2_stdin(rustix::stdio::stdout()).is_err() {
+        return hung_up();
+    }
     while !may_start(rustix::termios::tcgetpgrp(rustix::stdio::stdin()), own) {
         if rustix::process::getppid() != leader {
-            return ExitCode::from(u8::try_from(signal_code(SIGHUP)).unwrap_or(1));
+            return hung_up();
         }
         std::thread::sleep(LOOK);
     }
-    let e = std::process::Command::new(program).args(rest).exec();
+    if rustix::process::getppid() != leader {
+        return hung_up();
+    }
+    let e = std::process::Command::new(&orders.program)
+        .args(&orders.args)
+        .envs(orders.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .exec();
     eprintln!(
         "tiles: cannot start {}: {e}",
-        tiles_term::sanitize::line(program, 80)
+        tiles_term::sanitize::line(&orders.program, 80)
     );
     ExitCode::from(127)
 }
@@ -256,6 +598,181 @@ mod tests {
         assert!(may_start(Ok(own), own));
         assert!(!may_start(Ok(leader), own));
         assert!(may_start(Err(rustix::io::Errno::NOTTY), own));
+    }
+
+    fn orders() -> Orders {
+        Orders {
+            program: "codex".into(),
+            args: vec!["-c".into(), "a=\"b\"\nc".into()],
+            env: vec![("TILES_COLS".into(), "80".into())],
+        }
+    }
+
+    #[test]
+    fn orders_are_one_whole_line_or_none() {
+        let line = orders().line().unwrap();
+        assert_eq!(line.iter().position(|&b| b == b'\n'), Some(line.len() - 1));
+        assert_eq!(Orders::read(&line[..]), Some(orders()));
+        // What follows the line is not the agent's to read.
+        let mut more = line.clone();
+        more.extend_from_slice(b"{\"program\":\"other\"}\n");
+        assert_eq!(Orders::read(&more[..]), Some(orders()));
+        // Tiles went before it sent any, or all of it.
+        assert_eq!(Orders::read(&b""[..]), None);
+        assert_eq!(Orders::read(&line[..line.len() - 1]), None);
+        assert_eq!(Orders::read(&line[..line.len() / 2]), None);
+        // Not orders.
+        assert_eq!(Orders::read(&b"\n"[..]), None);
+        assert_eq!(Orders::read(&b"{\"program\":7}\n"[..]), None);
+    }
+
+    #[test]
+    fn orders_past_the_most_are_not_sent_and_not_read() {
+        let mut long = orders();
+        long.args = vec!["x".repeat(usize::try_from(MAX_ORDERS).unwrap())];
+        assert_eq!(
+            long.line().unwrap_err().to_string(),
+            "its arguments and environment are too long"
+        );
+        let mut line = serde_json::to_vec(&long).unwrap();
+        line.push(b'\n');
+        assert_eq!(Orders::read(&line[..]), None);
+    }
+
+    /// A folder of this test's own.
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("tiles-job-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A stand-in for the job leader and its agent: `script`, its input the
+    /// orders' pipe.
+    fn stand_in(script: &str) -> Waiting {
+        Standby::open().unwrap().start(leader(script)).unwrap()
+    }
+
+    fn leader(script: &str) -> pty_process::blocking::Command {
+        pty_process::blocking::Command::new("/bin/sh").args(["-c", script])
+    }
+
+    fn launch() -> crate::wrap::Launch {
+        crate::wrap::Launch {
+            program: "codex".into(),
+            args: vec!["-c".into(), "a=\"b\"\nc".into()],
+            env: vec![("TILES_COLS".into(), "80".into())],
+        }
+    }
+
+    /// [`stand_in`] that takes no hangup, once it says so in `dir`: one
+    /// that came before would end it by the signal's default.
+    fn deaf_stand_in(dir: &std::path::Path, script: &str) -> Waiting {
+        let waiting = stand_in(&format!(
+            "trap '' HUP; : >'{}/deaf'; {script}",
+            dir.display()
+        ));
+        let at = Instant::now();
+        while !dir.join("deaf").exists() {
+            assert!(at.elapsed() < Duration::from_secs(20), "no stand-in");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        waiting
+    }
+
+    #[test]
+    fn a_launch_sends_the_orders_on_a_terminal_of_the_size_given() {
+        let dir = folder("launch");
+        let waiting = stand_in(&format!(
+            "IFS= read -r line; printf '%s\\n' \"$line\" >'{0}/line'; stty size <&1 >'{0}/size'",
+            dir.display()
+        ));
+        let (pty, mut child) = waiting.launch(&launch(), (31, 97), false).unwrap();
+        assert!(child.wait().unwrap().success());
+        drop(pty);
+        let line = std::fs::read(dir.join("line")).unwrap();
+        assert_eq!(Orders::read(&line[..]), Some(orders()));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("size")).unwrap().trim(),
+            "31 97"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_leader_let_go_is_sent_nothing_and_is_waited_for() {
+        let dir = folder("let-go");
+        // It reads to the end of what it is sent, and says what that was.
+        let script = format!("cat >'{0}/sent'; : >'{0}/ended'", dir.display());
+        let mut waiting = deaf_stand_in(&dir, &script);
+        // Long enough for a loaded machine: it is left to end, not killed.
+        waiting.gone = Duration::from_secs(60);
+        let pid = Pid::from_child(waiting.child.as_ref().unwrap());
+        drop(waiting);
+        assert_eq!(std::fs::read(dir.join("sent")).unwrap(), b"");
+        assert!(dir.join("ended").exists(), "it was killed, not left to end");
+        // Waited for: no process of that id is this one's child any more.
+        assert!(waitpid(Some(pid), WaitOptions::NOHANG).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_leader_that_left_before_its_orders_says_why() {
+        let mut waiting = stand_in("echo 'tiles: cannot start the harness: none left'; exit 127");
+        let at = Instant::now();
+        while waiting
+            .child
+            .as_mut()
+            .unwrap()
+            .try_wait()
+            .unwrap()
+            .is_none()
+        {
+            assert!(at.elapsed() < Duration::from_secs(20), "it stays");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let e = waiting.launch(&launch(), (24, 80), false).err().unwrap();
+        assert_eq!(e.to_string(), "cannot start the harness: none left");
+    }
+
+    #[test]
+    fn a_standby_held_is_let_go_with_nothing_dropped() {
+        let dir = folder("held");
+        let script = format!(
+            "trap '' HUP; echo $$ >'{0}/pid'; : >'{0}/deaf'; cat",
+            dir.display()
+        );
+        let held = Standby::of(Standby::open().unwrap(), leader(&script))
+            .unwrap()
+            .held();
+        let at = Instant::now();
+        while !dir.join("deaf").exists() {
+            assert!(at.elapsed() < Duration::from_secs(20), "no stand-in");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+        let pid = Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
+        // As a panic's hook does, with `held` still standing.
+        let_go();
+        assert!(HELD.lock().unwrap().is_none());
+        // Waited for: there is no such process any more.
+        assert!(rustix::process::test_kill_process(pid).is_err());
+        // Nothing is left to launch.
+        let e = held.launch(&launch(), (24, 80), false).err().unwrap();
+        assert_eq!(e.to_string(), "its job leader was let go");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_leader_that_does_not_leave_is_killed() {
+        let dir = folder("stays");
+        let waiting = deaf_stand_in(&dir, "while :; do sleep 1; done");
+        let pid = Pid::from_child(waiting.child.as_ref().unwrap());
+        let at = Instant::now();
+        drop(waiting);
+        assert!(at.elapsed() >= GONE);
+        assert!(waitpid(Some(pid), WaitOptions::NOHANG).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

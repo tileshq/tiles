@@ -40,7 +40,7 @@ Quit the harness and run the check again with the same trace:
 TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles check --tag v0.1.1
 ```
 
-Its `trace:` line says whether the wrapper saw every card of that session whole; a card it never saw whole is one that stayed blank, and a card whose last placement, loss or scroll was `copy lost at screen row N` is one whose tokens left the screen while its block was still there ([ADR-053](adr/ADR-053-precut-entrance-waits-for-a-still-card.md)). The trace itself says why an entrance was dropped. A session that made no card but saw others whole was answered by another session's tiles server, and the line names those cards. If a card looks stretched or too tall, the `cell size` line shows both candidates, and `TILES_CELL_PX=16x32 tiles run claude` tries a measured size for one session.
+Its `trace:` line says whether the composed screen saw every card of that session whole, its block's last row in and its card known, which the trace records as `<id> whole:`; a card it never saw whole is one that stayed blank. A session that made no card but saw others whole was answered by another session's tiles server, and the line names those cards. If a card looks stretched or too tall, the `cell size` line shows both candidates, and `TILES_CELL_PX=16x32 tiles run claude` tries a measured size for one session.
 
 ## Apple Terminal
 

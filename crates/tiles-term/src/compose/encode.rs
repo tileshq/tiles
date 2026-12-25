@@ -201,11 +201,11 @@ impl Mark {
     /// `text` as one-column characters, at most `cols` of them, for the
     /// text sink, as [`super::sink::text::narrow`] writes them.
     fn plain(col: usize, cols: usize, pen: Pen, text: &str) -> Self {
-        let mut narrowed = String::new();
-        text.chars()
+        let kept: String = text
+            .chars()
             .take(cols)
-            .for_each(|c| super::sink::text::narrow(c, &mut narrowed));
-        let kept: String = narrowed.chars().take(cols).collect();
+            .map(super::sink::text::narrow)
+            .collect();
         Self {
             col,
             cols,

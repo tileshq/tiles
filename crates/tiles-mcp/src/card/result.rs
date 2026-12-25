@@ -125,8 +125,7 @@ pub fn text_result(
     let names_file = reader.given_path(draw);
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));
-    #[allow(unused_variables)]
-    let (cols, rows) = card.cells;
+    let rows = card.block.1;
     // First what the person may read: what was drawn, where else to see
     // it, its values and, for a reader given one, its file: a person who
     // opens Claude Code's full transcript reads a result's first lines
@@ -254,7 +253,7 @@ fn seen_at(card: &Card, companion: bool) -> String {
 /// asks for tokens without the title ([`crate::BARE_BLOCK_ENV`]) and for the
 /// short rows ([`crate::SHORT_ROWS_ENV`]).
 pub(super) fn block_lines(card: &Card, env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
-    let (cols, rows) = card.cells;
+    let (cols, rows) = card.block;
     let lines = if crate::short_rows_from_env(env) {
         tiles_term::block::short_lines
     } else {

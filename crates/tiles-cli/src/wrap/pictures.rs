@@ -11,22 +11,26 @@ use tiles_term::image::Rgba;
 /// A card the composed screen can draw.
 #[derive(Debug, Clone)]
 pub struct CardInfo {
-    /// Columns the card covers.
+    /// Columns the card covers: its picture's, or in a session that draws
+    /// each card as text its text's (the geometry's `block`).
     pub cols: u16,
-    /// Rows the card covers.
+    /// Rows the card covers, likewise.
     pub rows: u16,
-    /// The whole card as PNG.
+    /// The whole card as PNG; empty in a session that draws each card as
+    /// text, which never sends one.
     pub png: Arc<Vec<u8>>,
     /// Entrance frames in the cache beside it
     /// ([`Pictures::frame_band_png`]).
     pub frames: u16,
     /// The card as lines of text, for a terminal that shows no picture: the
-    /// geometry's `text`, at most [`MAX_TEXT_LINES`] lines.
-    pub text: Vec<String>,
+    /// geometry's `text`, at most [`MAX_TEXT_LINES`] lines, shared by
+    /// every copy of this.
+    pub text: Arc<[String]>,
 }
 
-/// Most lines of a card's text read from its geometry.
-pub const MAX_TEXT_LINES: usize = 64;
+/// Most lines of a card's text read from its geometry: as many as the
+/// server writes.
+pub const MAX_TEXT_LINES: usize = tiles_term::fallback::MAX_TEXT_LINES;
 
 /// Where the composed screen gets cards.
 pub trait Pictures {
@@ -214,6 +218,39 @@ fn read_file(path: &std::path::Path, max: u64) -> std::io::Result<Option<Vec<u8>
     Ok((read as u64 <= max).then_some(bytes))
 }
 
+/// The first `most` bytes of the regular file at `path`, or as many as it
+/// has, read as [`read_file`] reads: `None` when it is no regular file or is
+/// larger than a card may be.
+///
+/// # Errors
+///
+/// When it cannot be read now.
+fn read_head(path: &std::path::Path, most: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    if !std::fs::metadata(path)?.is_file() {
+        return Ok(None);
+    }
+    let file = std::fs::File::options()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits().cast_signed())
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() > MAX_CARD_BYTES {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.take(most).read_to_end(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
+/// One line of a card's text as read from its geometry: printable, at
+/// most 300 characters, the spaces it starts with kept, since they set a
+/// value under its title.
+fn text_line(line: &str) -> String {
+    tiles_term::sanitize::run(line.trim_end(), 300)
+}
+
 /// The geometry file of card `id` in `cards`; `None` when what is there can
 /// be none.
 ///
@@ -351,9 +388,22 @@ pub struct CachePictures {
     /// new theme.
     redrawn: Vec<String>,
     session: u64,
+    /// The session draws each card as text: a card covers its text's
+    /// cells and its picture is never read whole.
+    text: bool,
 }
 
 impl CachePictures {
+    /// These cards for a session that draws each as text: each covers the
+    /// cells of its text (the geometry's `block`, where the server wrote
+    /// one), and of its picture only the header is read, since none is
+    /// sent.
+    #[must_use]
+    pub fn for_text(mut self, text: bool) -> Self {
+        self.text = text;
+        self
+    }
+
     /// Cards under `cache_dir`, drawing and sending ahead only those made
     /// for `session`, which has made none yet: a card in the folder now is
     /// known by this listing, not by its time against a clock, which can be
@@ -393,6 +443,7 @@ impl CachePictures {
             seen,
             redrawn: Vec::new(),
             session,
+            text: false,
         }
     }
 
@@ -409,6 +460,11 @@ impl CachePictures {
 
     fn read(&self, name: &str) -> Option<Vec<u8>> {
         read_file(&self.folder.cards.join(name), MAX_CARD_BYTES).ok()?
+    }
+
+    /// The first bytes of file `name`, enough to tell a PNG by.
+    fn head(&self, name: &str) -> Option<Vec<u8>> {
+        read_head(&self.folder.cards.join(name), 24).ok()?
     }
 
     fn rgba(&mut self, id: &str) -> Option<Arc<Rgba>> {
@@ -563,18 +619,42 @@ impl Pictures for CachePictures {
                     .and_then(|n| u16::try_from(n).ok())
                     .filter(|n| (1..=300).contains(n))
             };
-            let png = self.read(&format!("{id}.png"))?;
-            // Only a PNG is drawn.
-            tiles_term::image::png_size(&png)?;
+            // Only a PNG is drawn, and a session that draws text holds
+            // none: it sends none.
+            let png = if self.text {
+                tiles_term::image::png_size(&self.head(&format!("{id}.png"))?)?;
+                Vec::new()
+            } else {
+                let png = self.read(&format!("{id}.png"))?;
+                tiles_term::image::png_size(&png)?;
+                png
+            };
+            // The cells of the card's text, where the server wrote them
+            // for a session that draws text.
+            let block = meta
+                .get("block")
+                .and_then(serde_json::Value::as_array)
+                .filter(|b| self.text && b.len() == 2);
+            let part = |n: usize| {
+                block?
+                    .get(n)?
+                    .as_u64()
+                    .and_then(|n| u16::try_from(n).ok())
+                    .filter(|n| (1..=300).contains(n))
+            };
             let small = |k: &str| {
                 meta.get(k)
                     .and_then(serde_json::Value::as_u64)
                     .and_then(|n| u16::try_from(n).ok())
                     .unwrap_or(0)
             };
+            let (cols, rows) = match (part(0), part(1)) {
+                (Some(cols), Some(rows)) => (cols, rows),
+                _ => (num("cols")?, num("rows")?),
+            };
             Some(CardInfo {
-                cols: num("cols")?,
-                rows: num("rows")?.min(tiles_term::block::MAX_ROWS),
+                cols,
+                rows: rows.min(tiles_term::block::MAX_ROWS),
                 png: Arc::new(png),
                 frames: small("frames").min(MAX_FRAMES),
                 text: meta
@@ -585,7 +665,7 @@ impl Pictures for CachePictures {
                             .iter()
                             .filter_map(serde_json::Value::as_str)
                             .take(MAX_TEXT_LINES)
-                            .map(|l| tiles_term::sanitize::line(l, 300))
+                            .map(text_line)
                             .collect()
                     })
                     .unwrap_or_default(),
@@ -1061,6 +1141,58 @@ mod tests {
         assert_eq!(pictures.fresh(), ["a1b2c3"]);
         set_time(&cards, step);
         assert_eq!(pictures.fresh(), Vec::<String>::new(), "listed once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A session that draws each card as text covers the cells of the
+    /// card's text, as the server wrote them, keeps each line's indent and
+    /// holds no picture: seen live, a text card took its picture's 23 rows
+    /// for 8 lines, its values' indent was gone, and every card's PNG was
+    /// read and kept though none is ever sent.
+    #[test]
+    fn a_text_session_covers_the_cards_text_and_holds_no_picture() {
+        let (dir, pictures) = folder("text-block");
+        let cards = dir.join("cards");
+        let geometry = |block: &str| {
+            format!(
+                r#"{{"cols": 61, "rows": 23{block}, "session": "0000000000000007",
+                    "text": ["▍ Signups", "  W1: 120  ", "  PNG: /c/cards/a1b2c3.png"]}}"#
+            )
+        };
+        for (id, block) in [
+            ("a1b2c3", r#", "block": [26, 3]"#),
+            // An older card: its server wrote no block.
+            ("b2c3d4", ""),
+            // Not two numbers within a screen: not taken.
+            ("c3d4e5", r#", "block": [0, 3]"#),
+            ("d4e5f6", r#", "block": [26, 3, 1]"#),
+            ("e5f6a7", r#", "block": "26x3""#),
+        ] {
+            std::fs::write(cards.join(format!("{id}.png")), png(64, 32)).unwrap();
+            std::fs::write(cards.join(format!("{id}.json")), geometry(block)).unwrap();
+        }
+        let mut text = pictures.for_text(true);
+        let card = text.card("a1b2c3").unwrap();
+        assert_eq!((card.cols, card.rows), (26, 3));
+        assert!(card.png.is_empty(), "{} bytes held", card.png.len());
+        assert_eq!(
+            &card.text[..],
+            ["▍ Signups", "  W1: 120", "  PNG: /c/cards/a1b2c3.png"]
+        );
+        for id in ["b2c3d4", "c3d4e5", "d4e5f6", "e5f6a7"] {
+            let card = text.card(id).unwrap();
+            assert_eq!((card.cols, card.rows), (61, 23), "{id}");
+            assert!(card.png.is_empty());
+        }
+        // What is no PNG is no card there either.
+        std::fs::write(cards.join("f6a7b8.png"), b"not a picture, but long enough").unwrap();
+        std::fs::write(cards.join("f6a7b8.json"), geometry("")).unwrap();
+        assert!(text.card("f6a7b8").is_none());
+        // A session that draws pictures covers the picture's cells.
+        let mut picture = CachePictures::new(&dir, 7);
+        let card = picture.card("a1b2c3").unwrap();
+        assert_eq!((card.cols, card.rows), (61, 23));
+        assert_eq!(size_of(&card), (64, 32));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

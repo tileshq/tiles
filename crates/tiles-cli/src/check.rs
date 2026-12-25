@@ -627,9 +627,9 @@ fn newest(cards: &Path, theme: Theme) -> Vec<String> {
 }
 
 /// When `TILES_TRACE` names a file: whether the last session in it saw every
-/// card it made whole on screen, which the wrapper needs before it draws one,
-/// and whether any card's last placement, loss or scroll was its copy lost
-/// on screen and its pictures deleted.
+/// card it made whole on screen, its block's last row in and its card
+/// known, which the composed screen needs before it draws one and says in
+/// the trace when it does (`<id> whole:`).
 fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
     let path = PathBuf::from(env("TILES_TRACE")?);
     if !path.is_file() {
@@ -665,25 +665,26 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
                 .unwrap_or(false)
         })
         .collect();
-    if made.is_empty() {
-        // Cards the session saw whole that another session's server made:
-        // the harness called a tiles server that was not this session's.
-        let others: Vec<String> = saved(cards)
-            .into_iter()
-            .rev()
-            .filter(|id| after.lines().any(|l| l.contains(&format!("{id} whole:"))))
-            .collect();
-        let why = if others.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "; it saw {} whole, made by another session's tiles server, so the coding tool did not call this session's",
-                others.join(", ")
-            )
-        };
+    // A session that gave up drew no card from then on, whatever it saw
+    // whole before.
+    if let Some(why) = after
+        .lines()
+        .find_map(|l| l.strip_prefix("compose: gave up, "))
+    {
         return Some(line(
             false,
-            &format!("trace: the last session in {shown} made no card{why}"),
+            &format!(
+                "trace: the last session in {shown} gave up the invisible screen ({}), so it showed no card from then on",
+                tiles_term::sanitize::line(why, 80)
+            ),
+        ));
+    }
+    if made.is_empty() {
+        // A card another session's tiles server made is none of this
+        // session's: its block is never said whole.
+        return Some(line(
+            false,
+            &format!("trace: the last session in {shown} made no card"),
         ));
     }
     let blank: Vec<&str> = made
@@ -691,7 +692,6 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
         .filter(|id| !after.lines().any(|l| l.contains(&format!("{id} whole:"))))
         .map(String::as_str)
         .collect();
-    let lost = lost_on_screen(&made, after);
     let cards = |n: usize| {
         if n == 1 {
             "1 card".to_string()
@@ -700,23 +700,13 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
         }
     };
     let saw = if made.len() == 1 { "its" } else { "all" };
-    Some(if blank.is_empty() && lost.is_empty() {
+    Some(if blank.is_empty() {
         line(
             true,
             &format!(
                 "trace: the last session in {shown} saw {saw} {} whole: {}",
                 cards(made.len()),
                 made.join(", ")
-            ),
-        )
-    } else if blank.is_empty() {
-        let their = if lost.len() == 1 { "its" } else { "their" };
-        line(
-            false,
-            &format!(
-                "trace: the last session in {shown} saw {saw} {} whole, then lost {} on screen and deleted {their} pictures",
-                cards(made.len()),
-                lost.join(", ")
             ),
         )
     } else {
@@ -730,27 +720,6 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
             ),
         )
     })
-}
-
-/// The cards of `made` whose last placement, loss or scroll in the trace
-/// text `after` deleted their pictures with their block still on screen:
-/// its tokens went, as when `OpenCode` drew them again as links.
-fn lost_on_screen<'a>(made: &'a [String], after: &str) -> Vec<&'a str> {
-    made.iter()
-        .filter(|id| {
-            let lost = format!(" {id} copy lost");
-            after
-                .lines()
-                .rev()
-                .find(|l| {
-                    l.contains(&lost)
-                        || l.contains(&format!(" {id} scrolled away"))
-                        || (l.contains(&format!(" {id} ")) && l.contains(" placed "))
-                })
-                .is_some_and(|l| l.contains(&lost))
-        })
-        .map(String::as_str)
-        .collect()
 }
 
 #[cfg(test)]
@@ -1350,7 +1319,7 @@ mod tests {
             )
         };
         let first = format!(
-            "{}\n   10.0 aaaaaa whole: rows 1 to 20 from screen row 3\n",
+            "{}\n   10.0 aaaaaa whole: its block is on screen with its card\n",
             header(0xaa)
         );
         let path = trace.display().to_string();
@@ -1370,7 +1339,7 @@ mod tests {
         std::fs::write(
             &trace,
             format!(
-                "{first}{}\n   12.0 bbbbbb whole: rows 1 to 20 from screen row 3\n",
+                "{first}{}\n   12.0 bbbbbb whole: its block is on screen with its card\n",
                 header(0xbb)
             ),
         )
@@ -1388,64 +1357,9 @@ mod tests {
         std::fs::write(
             &trace,
             format!(
-                "{first}{}\n   12.0 bbbbbb whole: rows 1 to 20 from screen row 3\n   13.0 cccccc whole: rows 1 to 20 from screen row 30\n",
+                "{first}{}\n   12.0 bbbbbb whole: its block is on screen with its card\n   13.0 cccccc whole: its block is on screen with its card\n",
                 header(0xbb)
             ),
-        )
-        .unwrap();
-        let lines = run(&vars, &dir, None);
-        assert!(
-            has(
-                &lines,
-                &format!(
-                    "pass trace: the last session in {path} saw all 2 cards whole: bbbbbb, cccccc"
-                )
-            ),
-            "{lines:#?}"
-        );
-        // OpenCode drew cccccc's rows again as links: its last event deleted
-        // it while its block was on screen. A card that scrolled away, or one
-        // placed again after its copy was lost, passes.
-        let lost = |last: &str| {
-            format!(
-                "{first}{}\n   12.0 bbbbbb whole: rows 1 to 20 from screen row 3\n   13.0 cccccc whole: rows 1 to 20 from screen row 30\n   14.0 bbbbbb scrolled away; pictures deleted\n   15.0 cccccc copy lost at screen row 30; pictures deleted\n{last}",
-                header(0xbb)
-            )
-        };
-        std::fs::write(
-            &trace,
-            lost("   16.0 row 30 written back from column 0 over 20 columns\n"),
-        )
-        .unwrap();
-        let lines = run(&vars, &dir, None);
-        assert!(
-            has(
-                &lines,
-                &format!(
-                    "fail trace: the last session in {path} saw all 2 cards whole, then lost cccccc on screen and deleted its pictures"
-                )
-            ),
-            "{lines:#?}"
-        );
-        // The entrance's own later lines about cccccc do not hide the loss.
-        std::fs::write(
-            &trace,
-            lost("   16.0 cccccc entrance in the terminal\n   17.0 cccccc entrance over\n"),
-        )
-        .unwrap();
-        let lines = run(&vars, &dir, None);
-        assert!(
-            has(
-                &lines,
-                &format!(
-                    "fail trace: the last session in {path} saw all 2 cards whole, then lost cccccc on screen and deleted its pictures"
-                )
-            ),
-            "{lines:#?}"
-        );
-        std::fs::write(
-            &trace,
-            lost("   16.0 cccccc rows 1 to 20 placed settled at screen row 30\n"),
         )
         .unwrap();
         let lines = run(&vars, &dir, None);
@@ -1469,13 +1383,12 @@ mod tests {
             ),
             "{lines:#?}"
         );
-        // A launcher build of OpenCode, 2026-10-19: the session saw cards a
-        // background service's tiles server made for another session.
+        // A session that gave up, after its card was seen whole or before.
         std::fs::write(
             &trace,
             format!(
-                "{first}{}\n   14.0 bbbbbb whole: rows 1 to 20 from screen row 3\n",
-                header(0xcc)
+                "{first}{}\n   12.0 bbbbbb whole: its block is on screen with its card\ncompose: gave up, the screen model kept failing\n",
+                header(0xbb)
             ),
         )
         .unwrap();
@@ -1484,7 +1397,7 @@ mod tests {
             has(
                 &lines,
                 &format!(
-                    "fail trace: the last session in {path} made no card; it saw bbbbbb whole, made by another session's tiles server, so the coding tool did not call this session's"
+                    "fail trace: the last session in {path} gave up the invisible screen (the screen model kept failing), so it showed no card from then on"
                 )
             ),
             "{lines:#?}"

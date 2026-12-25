@@ -66,6 +66,14 @@ pub(super) fn save(
     });
     let cells = cells_of(&art);
     let text = text_of(&art.faces, &path.display().to_string());
+    // Where the session draws the card as text, its block is its text's.
+    let (text, block) = if look.text {
+        let rows = tiles_term::fallback::block(&text, usize::from(look.room().max(10)));
+        let size = text_cells(&rows);
+        (rows, size)
+    } else {
+        (text, cells)
+    };
     macro_rules! saved {
         () => {
             serde_json::json!({
@@ -92,26 +100,28 @@ pub(super) fn save(
             tables.into_iter().map(|t| t.map(|f| f.table)).collect(),
         );
     }
-    cache
-        .write_meta(
-            &id,
-            &serde_json::json!({
-                "cols": cells.0,
-                "rows": cells.1,
-                "title": title,
-                "frames": art.frames.len(),
-                "frame_ms": art.frame_ms,
-                "session": look.session.map(|s| format!("{s:016x}")),
-                "theme": look.theme.name(),
-                "text": text,
-            }),
-        )
-        .map_err(Refusal::Cache)?;
+    let mut meta = serde_json::json!({
+        "cols": cells.0,
+        "rows": cells.1,
+        "title": title,
+        "frames": art.frames.len(),
+        "frame_ms": art.frame_ms,
+        "session": look.session.map(|s| format!("{s:016x}")),
+        "theme": look.theme.name(),
+        "text": text,
+    });
+    if look.text {
+        // What a session that draws text covers: `cols` and `rows` stay
+        // the picture's, for whoever shows the picture.
+        meta["block"] = serde_json::json!([block.0, block.1]);
+    }
+    cache.write_meta(&id, &meta).map_err(Refusal::Cache)?;
     Ok(Card {
         id,
         path,
         title,
         cells,
+        block,
         size_px: (art.width_px, art.height_px),
         png: art.png,
         faces: art.faces,
@@ -142,6 +152,14 @@ fn text_of(faces: &[super::Face], png: &str) -> Vec<String> {
     out
 }
 
+/// The columns and rows a block of `rows` takes, a character a column: its
+/// widest row and their count, at least one by one.
+fn text_cells(rows: &[String]) -> (u16, u16) {
+    let wide = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0);
+    let small = |n: usize| u16::try_from(n.max(1)).unwrap_or(u16::MAX);
+    (small(wide), small(rows.len()))
+}
+
 /// `saved` with that its charts stand beside each other, where they do: it is
 /// drawn the same way by whoever reads it.
 fn beside(mut saved: serde_json::Value, look: &Look) -> serde_json::Value {
@@ -163,6 +181,13 @@ mod tests {
             notes: Vec::new(),
             fetched: fetched.map(String::from),
         }
+    }
+
+    #[test]
+    fn a_text_blocks_cells_are_its_widest_row_and_its_rows() {
+        let rows = ["▍ Signups", "  W1: 120"].map(String::from);
+        assert_eq!(super::text_cells(&rows), (9, 2));
+        assert_eq!(super::text_cells(&[]), (1, 1));
     }
 
     /// Each face's title and values, then the picture's path once; a face

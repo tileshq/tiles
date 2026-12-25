@@ -118,6 +118,7 @@ fn card() -> Card {
         png: vec![],
         title: "Signups dipped in W3".into(),
         cells: (40, 3),
+        block: (40, 3),
         size_px: (640, 90),
         faces: vec![face()],
         heading: None,
@@ -773,6 +774,7 @@ fn names_a_file(text: &str) -> bool {
 fn the_short_block_is_written_only_where_it_is_asked_for() {
     let mut card = card();
     card.cells = (40, 10);
+    card.block = (40, 10);
     let none = |_: &str| None;
     let short = |k: &str| (k == crate::SHORT_ROWS_ENV).then(|| "1".to_string());
     let long = super::result::block_lines(&card, &none);
@@ -801,6 +803,7 @@ fn a_composed_sessions_block_holds_tokens_and_nothing_else() {
         for short in [false, true] {
             let mut card = card();
             card.cells = (60, rows);
+            card.block = (60, rows);
             card.title = hostile.to_string();
             let env = |k: &str| {
                 let on = k == crate::BARE_BLOCK_ENV || (short && k == crate::SHORT_ROWS_ENV);
@@ -835,6 +838,87 @@ fn a_composed_sessions_block_holds_tokens_and_nothing_else() {
     assert!(!told.contains("title"), "{told}");
 }
 
+/// Seen in tmux at 100 columns: a six-value card drawn as text took its
+/// picture's 23 rows, eight of text and fifteen blank. In a session that
+/// draws each card as text the block is the text's: as many rows as its
+/// lines, as wide as its widest, each wrapped to the room the terminal
+/// leaves, with the picture's own size kept for whoever shows the picture.
+#[test]
+fn a_text_sessions_block_is_as_tall_as_the_cards_text() {
+    let painter = EnginePainter::new().unwrap();
+    let json = column_card().to_string();
+    let cache = cache();
+    let picture = make(&json, &painter, &no_omni, &cache, &Look::default()).unwrap();
+    assert_eq!(picture.block, picture.cells);
+    assert!(cache.read_meta(&picture.id).unwrap().get("block").is_none());
+    let look = Look {
+        text: true,
+        term_cols: 60,
+        ..Look::default()
+    };
+    let card = make(&json, &painter, &no_omni, &cache, &look).unwrap();
+    let meta = cache.read_meta(&card.id).unwrap();
+    let text: Vec<&str> = meta["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap())
+        .collect();
+    let wide = |l: &&str| l.chars().count();
+    // Its title, its six values and where its picture is.
+    assert!(text.len() >= 8, "{text:?}");
+    assert_eq!(text[0], "▍ Signups dipped in W3");
+    assert!(
+        card.block.1 < card.cells.1,
+        "{:?} {:?}",
+        card.block,
+        card.cells
+    );
+    assert_eq!(usize::from(card.block.1), text.len());
+    assert_eq!(
+        usize::from(card.block.0),
+        text.iter().map(wide).max().unwrap()
+    );
+    assert!(card.block.0 <= look.room());
+    assert_eq!(
+        meta["block"],
+        serde_json::json!([card.block.0, card.block.1])
+    );
+    assert_eq!(
+        (meta["cols"].as_u64(), meta["rows"].as_u64()),
+        (Some(u64::from(card.cells.0)), Some(u64::from(card.cells.1)))
+    );
+    // The path reads whole when its rows are joined.
+    let joined: String = text
+        .iter()
+        .skip_while(|l| !l.starts_with("  PNG: "))
+        .enumerate()
+        .map(|(n, l)| if n == 0 { *l } else { &l[4..] })
+        .collect();
+    assert_eq!(joined, format!("  PNG: {}", card.path.display()));
+    // The model copies that many lines.
+    assert_eq!(
+        super::result::block_lines(&card, &|_| None).len(),
+        text.len()
+    );
+    let told = text_result(&card, Draw::Block, &[]);
+    assert!(
+        told.contains(&format!("Put all {} lines of this block", text.len())),
+        "{told}"
+    );
+}
+
+/// `tiles run` lists the forms before it starts a harness, and made an
+/// engine for it, which loads the system's fonts (56 ms of a start under a
+/// system-call trace on Linux). The list read without one is the same.
+#[test]
+fn the_forms_listed_without_an_engine_are_the_engines() {
+    let painter = EnginePainter::new().unwrap();
+    let listed = super::forms().unwrap();
+    assert!(listed.iter().any(|form| form.name == "bar"));
+    assert_eq!(listed, painter.forms());
+}
+
 #[test]
 fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
     let has = |set: &'static [(&'static str, &'static str)]| {
@@ -845,7 +929,7 @@ fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
         }
     };
     let names = |composed, set: &'static [(&'static str, &'static str)]| -> Vec<(String, String)> {
-        crate::block_env(composed, &has(set))
+        crate::block_env(composed, false, &has(set))
     };
     let pair = |n: &str, v: &str| (n.to_string(), v.to_string());
     assert_eq!(
@@ -864,6 +948,37 @@ fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
     // an agent it was started in is not meant for it.
     assert_eq!(names(false, &[]), []);
     assert_eq!(names(false, &[("TILES_COMPOSE_SHORT", "1")]), []);
+    // Only a composed run that draws each card as text asks for the text's
+    // block, and one that draws pictures takes an inherited ask back.
+    let text = |composed, set: &'static [(&'static str, &'static str)]| {
+        crate::block_env(composed, true, &has(set))
+    };
+    assert_eq!(
+        text(true, &[]),
+        [
+            pair("TILES_BARE_BLOCK", "1"),
+            pair("TILES_BESIDE", "1"),
+            pair("TILES_TEXT_BLOCK", "1")
+        ]
+    );
+    assert_eq!(text(false, &[]), []);
+    assert_eq!(
+        names(true, &[("TILES_TEXT_BLOCK", "1")]),
+        [
+            pair("TILES_BARE_BLOCK", "1"),
+            pair("TILES_BESIDE", "1"),
+            pair("TILES_TEXT_BLOCK", "0")
+        ]
+    );
+    let asked = |v: Option<&str>| {
+        crate::look_from_env(&|k| {
+            (k == "TILES_TEXT_BLOCK")
+                .then(|| v.map(String::from))
+                .flatten()
+        })
+        .text
+    };
+    assert!(asked(Some("1")) && !asked(Some("0")) && !asked(None));
     assert_eq!(
         names(
             false,

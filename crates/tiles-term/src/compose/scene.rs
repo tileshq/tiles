@@ -760,6 +760,9 @@ pub struct Scene {
     /// The blocks on the agent's own screen while the view is up.
     live: Vec<String>,
     notes: Vec<&'static str>,
+    /// The blocks first seen whole with their card since
+    /// [`Scene::wholes`] was last asked.
+    wholes: Vec<String>,
 }
 
 impl Default for Scene {
@@ -809,6 +812,7 @@ impl Default for Scene {
             typing: None,
             live: Vec::new(),
             notes: Vec::new(),
+            wholes: Vec::new(),
         }
     }
 }
@@ -1361,6 +1365,13 @@ impl Scene {
         std::mem::take(&mut self.notes)
     }
 
+    /// The ids of the blocks first seen whole, last row in, with a card of
+    /// this session to draw in their place, since the last call: what the
+    /// trace says of a card, and `tiles check` reads.
+    pub fn wholes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.wholes)
+    }
+
     fn note(&mut self, line: &'static str) {
         if self.notes.len() < 64 {
             self.notes.push(line);
@@ -1841,6 +1852,9 @@ impl Scene {
             let cut = self.cut.contains(&id);
             self.cut.retain(|c| *c != id);
             self.reserved.retain(|c| *c != id);
+            if !self.done.contains(&id) && self.wholes.len() < 64 {
+                self.wholes.push(id.clone());
+            }
             remember(&mut self.done, id);
             revealed |= was_held;
             if self.entered.contains(&card) {

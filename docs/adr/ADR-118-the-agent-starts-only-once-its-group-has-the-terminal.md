@@ -1,6 +1,6 @@
 # ADR-118: The agent starts only once its process group has the terminal
 
-- Status: Accepted
+- Status: Accepted; its "`tiles run __agent <program> <args>`" and its "one more `exec` of Tiles' own binary per session" before the agent's are amended by [ADR-202](ADR-202-the-job-leader-starts-while-the-terminal-is-asked.md), which starts the leader and `__agent` while the terminal is asked and sends `__agent` its program on a pipe
 - Date: 2026-12-03
 - Decision: The job leader of a composed session starts the agent as `tiles run __agent`, Tiles itself in the agent's own process group, which becomes the agent's program by `exec` only once that group is the terminal's foreground group; the leader gives it the terminal with no SIGCONT after, and passes on a Ctrl-Z typed while its own group still has the terminal
 

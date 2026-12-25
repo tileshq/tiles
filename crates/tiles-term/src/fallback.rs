@@ -19,9 +19,126 @@ pub fn summary(title: &str, values: &[String], png: &str) -> Vec<String> {
     out
 }
 
+/// Most lines of a card drawn as text in a terminal that shows no picture.
+pub const MAX_TEXT_LINES: usize = 64;
+
+/// `line` on rows of `cols` columns, a character a column: one that fits is
+/// itself; a longer one goes on on the next rows, after four spaces where
+/// the rows are 16 columns or more. It breaks at a space in a row's second
+/// half, which is dropped, else at the row's end, as a path does.
+#[must_use]
+pub fn wrapped(line: &str, cols: usize) -> Vec<String> {
+    let cols = cols.max(1);
+    let chars: Vec<char> = line.chars().collect();
+    if chars.len() <= cols {
+        return vec![line.to_string()];
+    }
+    let indent = if cols >= 16 { "    " } else { "" };
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = &chars[..];
+    let mut room = cols;
+    while rest.len() > room {
+        let space = (room / 2..=room).rev().find(|i| rest[*i] == ' ');
+        let (piece, next) = match space {
+            Some(at) => (&rest[..at], &rest[at + 1..]),
+            None => rest.split_at(room),
+        };
+        let lead = if out.is_empty() { "" } else { indent };
+        out.push(lead.chars().chain(piece.iter().copied()).collect());
+        rest = next;
+        room = cols - indent.len();
+    }
+    if !rest.is_empty() {
+        out.push(indent.chars().chain(rest.iter().copied()).collect());
+    }
+    out
+}
+
+/// A card's `text`, its last line where its picture was saved, as the rows
+/// of a block `cols` columns wide: each line [`wrapped`], and of more than
+/// [`MAX_TEXT_LINES`] rows the first, a count of those left out, and the
+/// picture's.
+#[must_use]
+pub fn block(text: &[String], cols: usize) -> Vec<String> {
+    let Some((png, body)) = text.split_last() else {
+        return Vec::new();
+    };
+    let mut png = wrapped(png, cols);
+    png.truncate(MAX_TEXT_LINES / 2);
+    let mut out: Vec<String> = body.iter().flat_map(|l| wrapped(l, cols)).collect();
+    let room = MAX_TEXT_LINES - png.len();
+    if out.len() > room {
+        let more = out.len() - (room - 1);
+        out.truncate(room - 1);
+        // As wide as a row at most, as every other row is.
+        let left_out = format!("  … {more} more lines");
+        out.push(left_out.chars().take(cols.max(1)).collect());
+    }
+    out.extend(png);
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{MAX_VALUE_LINES, summary};
+    use super::{MAX_TEXT_LINES, MAX_VALUE_LINES, block, summary, wrapped};
+
+    #[test]
+    fn a_line_that_fits_is_itself_and_a_longer_one_goes_on_whole() {
+        assert_eq!(
+            wrapped("  week: W1 · signups: 412", 30),
+            ["  week: W1 · signups: 412"]
+        );
+        // A path has no space: it breaks at the row's end, and reads whole
+        // when its rows are joined without the four spaces.
+        let path = "  PNG: /home/someone/.cache/tiles/cards/a1b2c3.png";
+        let rows = wrapped(path, 20);
+        assert!(rows.iter().all(|r| r.chars().count() <= 20), "{rows:?}");
+        let joined: String = rows
+            .iter()
+            .enumerate()
+            .map(|(n, r)| if n == 0 { r.as_str() } else { &r[4..] })
+            .collect();
+        assert_eq!(joined, path);
+        assert!(rows[1..].iter().all(|r| r.starts_with("    ")));
+        // A title breaks between its words.
+        assert_eq!(
+            wrapped("▍ Signups dipped in the third week", 24),
+            ["▍ Signups dipped in the", "    third week"]
+        );
+        // A narrow block's rows go on with no spaces before them.
+        assert_eq!(wrapped("abcdefghijkl", 5), ["abcde", "fghij", "kl"]);
+        assert_eq!(wrapped("", 5), [""]);
+        assert_eq!(wrapped("abc", 0), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_block_is_every_line_wrapped_and_never_loses_the_pictures_path() {
+        let text: Vec<String> = ["▍ Signups", "  W1: 120", "  PNG: /c/cards/a1b2c3.png"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(block(&text, 40), text);
+        assert_eq!(
+            block(&text, 16),
+            [
+                "▍ Signups",
+                "  W1: 120",
+                "  PNG: /c/cards/",
+                "    a1b2c3.png"
+            ]
+        );
+        assert_eq!(block(&[], 40), Vec::<String>::new());
+        let mut long: Vec<String> = (0..200).map(|n| format!("  W{n}: {n}")).collect();
+        long.push("  PNG: /c/cards/a1b2c3.png".into());
+        let rows = block(&long, 40);
+        assert_eq!(rows.len(), MAX_TEXT_LINES);
+        assert_eq!(rows[MAX_TEXT_LINES - 2], "  … 138 more lines");
+        assert_eq!(rows[MAX_TEXT_LINES - 1], "  PNG: /c/cards/a1b2c3.png");
+        assert_eq!(rows[MAX_TEXT_LINES - 3], "  W61: 61");
+        // No row is wider than the block, the count of those left out
+        // included.
+        let narrow = block(&long, 10);
+        assert!(narrow.iter().all(|r| r.chars().count() <= 10), "{narrow:?}");
+    }
 
     #[test]
     fn summary_caps_values_and_names_the_png() {

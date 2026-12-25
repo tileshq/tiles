@@ -833,8 +833,7 @@ fn install_done(harness: harness::Harness) -> String {
 
 /// The engine's forms, which the add-ons list.
 fn engine_forms() -> Result<Vec<tiles_intent::schema::FormEntry>, String> {
-    use tiles_mcp::card::Painter as _;
-    tiles_mcp::card::EnginePainter::new().map(|p| p.forms())
+    tiles_mcp::card::forms()
 }
 
 /// Where `name` is on `PATH`.

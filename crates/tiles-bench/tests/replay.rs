@@ -35,7 +35,7 @@ fn benches(lines: &[String]) -> Vec<(String, usize)> {
 #[test]
 fn the_stream_splits_and_pipes_every_session_on_every_sink() {
     let got = benches(&once("bench-stream"));
-    assert_eq!(got.len(), 5 + 5 * 3, "{got:?}");
+    assert_eq!(got.len(), 5 + 5 * 4, "{got:?}");
     for (name, bytes) in &got {
         assert!(name.starts_with("stream/"), "{name}");
         assert!(*bytes > 0, "{name} wrote nothing");

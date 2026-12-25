@@ -587,6 +587,55 @@ fn kill_9_is_undone_though_the_guard_was_slow_to_start() {
     s.is_restored("slow guard");
 }
 
+// The agent's job leader and the agent on its way are two starts of Tiles
+// itself, one after the other, and came only after the terminal's answers:
+// a start waited for both with nothing else left to do. They start while
+// the terminal is asked, and the agent runs once Tiles knows what to run.
+// The first round is left unanswered here, which Tiles waits seconds for:
+// the agent is on its way before Tiles has written anything more.
+#[test]
+fn the_agent_is_on_its_way_while_the_terminal_is_asked_and_runs_once_it_has_answered() {
+    let mut s = Session::answered(
+        "standby",
+        "echo $$ >\"$D/started\"\nprintf ' ready'\nexit 0",
+        false,
+        "exec \"$T\" run --terminal kitty codex",
+        &[],
+    );
+    let first = s.child.id();
+    let mut pty = s.pty.try_clone().unwrap();
+    let mut seen = asked::first_questions(&mut pty);
+    s.wait("the agent on its way", || below(first, "__agent").is_some());
+    // What Tiles wrote meanwhile, a moment given for it.
+    let mut buf = [0u8; 4096];
+    let moment = Timespec {
+        tv_sec: 0,
+        tv_nsec: 100_000_000,
+    };
+    while matches!(
+        poll(&mut [PollFd::new(&pty, PollFlags::IN)], Some(&moment)),
+        Ok(1)
+    ) {
+        match pty.read(&mut buf) {
+            Ok(n) if n > 0 => seen.extend_from_slice(&buf[..n]),
+            // The session is over already.
+            _ => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&seen).into_owned();
+    assert!(
+        !text.contains("\x1b[?1049h") && !text.contains("\x1b[?u"),
+        "the agent was on its way only once the terminal's answers were waited out: {text:?}"
+    );
+    assert_eq!(s.file("started"), "", "the agent ran before it was told to");
+    s.out.lock().unwrap().extend_from_slice(&seen);
+    pty.write_all(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c\x1b[?0u\x1b[?62;4c")
+        .unwrap();
+    s.read();
+    s.wait("the agent", || !s.file("started").is_empty());
+    assert_eq!(s.exit().code(), Some(0), "{:?}", s.text());
+}
+
 // The job leader gives the terminal to the agent's group, and a session
 // that ends before then hangs up the leader's own group: the agent heard
 // nothing, ran on with no terminal, and kept its MCP server.
