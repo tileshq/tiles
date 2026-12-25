@@ -11757,7 +11757,10 @@ fn a_short_title_gives_the_panes_chip_the_notes_place_in_half_a_window() {
         let title = "Acme Cloud · Q4 2026";
         let s = e.pane_heading(title, Some("Example data"), Some(chip), &opts);
         let bare = e.pane_heading(title, Some("Example data"), None, &opts);
-        assert_eq!(s.height, bare.height, "a focus changes the height at {width}");
+        assert_eq!(
+            s.height, bare.height,
+            "a focus changes the height at {width}"
+        );
         assert_eq!(s.card, bare.card, "a focus moves the text box at {width}");
         assert_eq!(texts(&bare, Part::Subtitle), ["Example data"], "at {width}");
         assert_eq!(texts(&s, Part::Subtitle), [""; 0], "the note at {width}");
