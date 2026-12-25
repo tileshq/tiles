@@ -515,6 +515,10 @@ struct Kept {
     /// The agent's box was told at the foot of its screen before: until it
     /// is at the new size's, the agent's screen is its old one.
     boxed: bool,
+    /// The row the agent's box stood on at the foot of its screen at the
+    /// first look at the new size, if it did: the box at the foot on another
+    /// row since is the agent's screen drawn for the new size.
+    foot: Option<u16>,
 }
 
 /// A block shown ahead that has just ended, while the lines the agent adds
@@ -1197,6 +1201,7 @@ impl Scene {
                 order: std::mem::take(&mut self.order),
                 since: None,
                 boxed,
+                foot: None,
             });
         }
         self.before = None;
@@ -2071,10 +2076,11 @@ impl Scene {
     /// size: while the agent has not drawn its screen for the new size,
     /// which is no screen to lay the card out from. The card moves once a
     /// plan is made; and, with the agent's box at the new size's foot (not
-    /// `old`), once the agent moves the block or the block grows [`REDRAW`]
-    /// or more after the first look at it. On its `old` screen, cut or with
-    /// room under it, neither does: the agent's rows scroll and grow there
-    /// as for the old size, and the card would move again at its redraw.
+    /// `old`), once the agent moves the block or its box, or the block grows
+    /// [`REDRAW`] or more after the first look at it. On its `old` screen,
+    /// cut or with room under it, none of that does: the agent's rows scroll
+    /// and grow there as for the old size, and the card would move again at
+    /// its redraw.
     /// [`REDRAW`] passing alone never moves it. The one time that ends it is
     /// the stall, [`MOST`] after the block last grew, which `show_ahead`
     /// reads before this: the block is given up there as any that stops,
@@ -2087,18 +2093,20 @@ impl Scene {
         now: Duration,
     ) -> Option<Grid> {
         let kept = ahead.kept.as_mut()?;
+        let at = region::region(grid);
+        let foot = at.as_ref().ok().map(|r| r.foot);
         if kept.since.is_none() {
             self.note("early: kept at a resize");
+            kept.foot = foot;
         }
         let bound = *kept.since.get_or_insert(now) + REDRAW;
         // The agent's screen is its old one: what the agent writes there
         // tells nothing of where the block ends.
-        let old = kept.boxed
-            && matches!(
-                region::region(grid),
-                Err(region::Refuse::NoFoot | region::Refuse::Loose)
-            );
-        let drawn = !old && (top != ahead.top || ahead.grew >= bound);
+        let old = kept.boxed && matches!(at, Err(region::Refuse::NoFoot | region::Refuse::Loose));
+        // The agent has drawn its screen for the new size: its box stands at
+        // the foot, on another row than the resize left it on.
+        let redrawn = foot.is_some() && foot != kept.foot;
+        let drawn = !old && (redrawn || top != ahead.top || ahead.grew >= bound);
         if ahead.plan.is_some() || drawn {
             ahead.kept = None;
             return None;

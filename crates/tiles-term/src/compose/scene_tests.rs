@@ -5768,6 +5768,52 @@ fn an_early_card_kept_at_two_resizes_stays_while_the_agent_types_on_its_old_scre
     assert_eq!(kept(&lab), (true, false));
 }
 
+/// A card shown ahead from an agent's screen drawn for another size (no
+/// plan: its box not at the foot), kept at a resize. The agent then draws
+/// its screen for the new size, its box at the foot a row lower than the
+/// resize left it, the block where it stood and grown by no row: the frame
+/// of that drawing shows the box where the agent has it (before, the box
+/// stood where the old size had it until the card's stall, and a frame the
+/// clock alone brought moved it then).
+#[test]
+fn an_early_card_kept_at_a_resize_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.loose));
+    lab.scene.resized();
+    lab.rows = 41;
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &all[34]);
+    assert_eq!((&s.bands, box_row(&s)), (&before.bands, Some(36)));
+    assert_eq!(kept(&lab), (true, false));
+    // The agent's screen for 41 rows, 110 ms on: the box a row lower.
+    let new = typed(Layout { rows: 41, ..l }, N);
+    lab.cursor.0 = INPUT + 1;
+    let s = lab.at(t + 110 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(37)));
+    assert_eq!(kept(&lab), (false, false));
+    // It stays there, through the stall.
+    let s = lab.at(t + 300 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+    assert_eq!(
+        lab.scene.notes(),
+        ["early: region", "early: kept at a resize", "early: stalled"]
+    );
+}
+
 /// `OpenCode`'s screen at `rows` rows, and the row of its input.
 fn opencode(rows: u16) -> (Layout, u16) {
     (Layout { rows, ..OPENCODE }, rows - 4)
