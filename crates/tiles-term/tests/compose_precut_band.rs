@@ -1,0 +1,359 @@
+//! A card that stands in its block from the block's second row on the
+//! cut-picture route (Warp, Rex, `WezTerm`, Konsole): its band is a picture
+//! of its own, the card's PNG decoded, cut and encoded again (ADR-137). No
+//! frame waits on that make (ADR-199): the band is made away from the loop
+//! from the moment the card exists, an entrance's steps ahead of their
+//! frames, and a band not made yet has its text written at once and its
+//! picture placed by a later frame, the bytes the frame would have made.
+#![cfg(feature = "compose")]
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use tiles_term::compose::facts::Facts;
+use tiles_term::compose::frame::Card;
+use tiles_term::compose::pipe::{Deck, Pipe};
+use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::When;
+use tiles_term::compose::sink;
+use tiles_term::compose::types::{Art, CardId};
+use tiles_term::kitty;
+
+const CARD_COLS: u16 = 40;
+const CARD_ROWS: u16 = 9;
+const ID: &str = "a1b2c3";
+/// The engine's frames of an entrance: the blank first, 8 moving, the
+/// settled last.
+const FRAMES: u16 = 10;
+const SETTLED: u8 = u8::MAX;
+
+fn image(id: &str) -> CardId {
+    kitty::image_id(u64::from_str_radix(id, 16).unwrap_or(1))
+}
+
+/// A picture made of a band, its card's rows `first` to `first + count` of
+/// entrance step `step`, and whether a frame was being made then.
+type Made = (u8, u16, u16, bool);
+
+/// One card whose every picture names its step and rows, and the bands of
+/// it made: a band that is not the whole card is decoded, cut and encoded
+/// again, so it is the make a frame must not wait on.
+struct Cards {
+    fresh: Vec<CardId>,
+    made: Rc<RefCell<Vec<Made>>>,
+    /// A frame is being made.
+    framing: Rc<Cell<bool>>,
+}
+
+impl Art for Cards {
+    fn png(&mut self, _: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
+        if (first, count) != (0, CARD_ROWS) {
+            let framing = self.framing.get();
+            self.made.borrow_mut().push((step, first, count, framing));
+        }
+        Some(format!("{step}:{first}+{count}").into_bytes())
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        Some((CARD_COLS, CARD_ROWS))
+    }
+}
+
+impl Deck for Cards {
+    fn card(&mut self, id: &str) -> Option<Card> {
+        (id == ID).then(|| Card {
+            id: image(id),
+            cols: CARD_COLS,
+            rows: CARD_ROWS,
+        })
+    }
+    fn missing(&mut self) -> bool {
+        false
+    }
+    fn fresh(&mut self) -> Vec<CardId> {
+        std::mem::take(&mut self.fresh)
+    }
+}
+
+/// The agent's reply: a line, the card's block, whose first row keeps the
+/// marker with the title as text so that the card stands from the second,
+/// and a line under it, typed in one read.
+fn reply() -> Vec<u8> {
+    let mut out = b"READY\r\n".to_vec();
+    for row in 1..=CARD_ROWS {
+        let title = if row == 1 { " Monthly signups" } else { "" };
+        out.extend(format!("[tile:{ID} {row:02}/{CARD_ROWS:02}]{title}\r\n").into_bytes());
+    }
+    out.extend(b"BLOCKEND\r\n");
+    out
+}
+
+/// A composed session on the cut-picture route, as `tiles run` sets it up,
+/// with a thread that makes pictures when `owing`.
+struct Lab {
+    pipe: Pipe,
+    cards: Cards,
+    made: Rc<RefCell<Vec<Made>>>,
+    framing: Rc<Cell<bool>>,
+}
+
+impl Lab {
+    fn new(owing: bool) -> Self {
+        let facts = Facts::default();
+        let count = u8::try_from(FRAMES).unwrap();
+        let sink = sink::make_for(Sink::Precut, count, 0, &facts);
+        let (entrance, steps) = sink::entrance(sink.as_ref(), Some((FRAMES, 50)));
+        let mut pipe = Pipe::new((24, 80), facts, sink, None);
+        pipe.scene.entrance(entrance, steps);
+        pipe.scene.early(When::ByDefault);
+        pipe.owing(owing);
+        let made = Rc::new(RefCell::new(Vec::new()));
+        let framing = Rc::new(Cell::new(false));
+        let cards = Cards {
+            fresh: vec![image(ID)],
+            made: Rc::clone(&made),
+            framing: Rc::clone(&framing),
+        };
+        Self {
+            pipe,
+            cards,
+            made,
+            framing,
+        }
+    }
+
+    /// The frame at `now`.
+    fn frame(&mut self, now: Duration) -> String {
+        self.framing.set(true);
+        let bytes = self.pipe.frame(&mut self.cards, now);
+        self.framing.set(false);
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    /// What the maker makes, one picture after another, as long as there
+    /// is one to make, between frames.
+    fn make_all(&mut self) {
+        while self.pipe.making().is_some() {
+            if let Some(job) = self.pipe.ahead(&mut self.cards) {
+                self.pipe.made(job.run());
+            }
+        }
+    }
+
+    /// The card exists: the tool returned. Its pictures sent ahead go to
+    /// the terminal.
+    fn card(&mut self) -> String {
+        let mut out = self.frame(Duration::ZERO);
+        while let Some(picture) = self.pipe.upload() {
+            out.push_str(&String::from_utf8_lossy(&picture));
+        }
+        out
+    }
+
+    /// Bands made while a frame was being made.
+    fn made_in_frames(&self) -> Vec<Made> {
+        self.made.borrow().iter().filter(|m| m.3).copied().collect()
+    }
+}
+
+/// The pictures a frame sends and places, by their payloads, as base64.
+fn placed(frame: &str) -> Vec<String> {
+    frame
+        .split("\x1b_G")
+        .skip(1)
+        .filter(|cmd| cmd.starts_with("a=T"))
+        .filter_map(|cmd| {
+            let data = cmd.split_once(';')?.1;
+            Some(data[..data.find('\x1b')?].to_string())
+        })
+        .collect()
+}
+
+/// The pictures of the steps of the entrance a band of the second row
+/// shows, then the settled card's, as the art names them, as base64.
+fn steps() -> Vec<String> {
+    let last = CARD_ROWS - 1;
+    let mut out: Vec<String> = (1..FRAMES - 1).map(|s| format!("{s}:1+{last}")).collect();
+    out.push(format!("{SETTLED}:1+{last}"));
+    out.iter()
+        .map(|s| tiles_term::b64::encode(s.as_bytes()))
+        .collect()
+}
+
+/// The card's block comes before the maker has made anything: the frame
+/// that shows it writes the agent's text and makes no picture; the band
+/// comes in a later frame, once made, and every step of the entrance after
+/// it was made ahead of its frame, each its own picture, in order.
+#[test]
+fn the_first_frame_of_a_card_at_its_second_row_waits_on_no_picture() {
+    let mut lab = Lab::new(true);
+    lab.card();
+    lab.pipe.feed(&reply(), Duration::from_millis(1));
+    let mut shown = Vec::new();
+    let mut first = None;
+    for ms in 1..1500u64 {
+        let now = Duration::from_millis(ms);
+        if lab.pipe.due().is_some_and(|d| d <= now) {
+            let frame = lab.frame(now);
+            if frame.contains("BLOCKEND") {
+                first.get_or_insert_with(|| frame.clone());
+            }
+            shown.extend(placed(&frame));
+        }
+        // A make takes longer than the reply took to come.
+        if first.is_some() {
+            lab.make_all();
+        }
+    }
+    let first = first.expect("the frame that shows the reply");
+    assert!(first.contains("READY"), "the agent's text at once");
+    assert!(
+        placed(&first).is_empty(),
+        "no picture in it, none made: {first:?}"
+    );
+    assert_eq!(lab.made_in_frames(), [], "no band made in a frame");
+    assert_eq!(shown, steps(), "every step, then the settled card");
+}
+
+/// With every picture made before its frame, as when the card exists well
+/// before its block, each frame writes the very bytes it wrote when it made
+/// its pictures itself: same pictures, same ids, same places.
+#[test]
+fn pictures_made_ahead_are_the_bytes_frames_made() {
+    let mut ahead = Lab::new(true);
+    let mut inline = Lab::new(false);
+    assert_eq!(ahead.card(), inline.card());
+    ahead.make_all();
+    ahead.pipe.feed(&reply(), Duration::from_millis(1));
+    inline.pipe.feed(&reply(), Duration::from_millis(1));
+    let mut frames = 0;
+    for ms in 1..1500u64 {
+        let now = Duration::from_millis(ms);
+        let due = ahead.pipe.due();
+        assert_eq!(due, inline.pipe.due(), "{ms} ms");
+        if due.is_some_and(|d| d <= now) {
+            assert_eq!(ahead.frame(now), inline.frame(now), "{ms} ms");
+            frames += 1;
+        }
+        ahead.make_all();
+    }
+    assert!(frames > 9, "{frames} frames");
+    assert_eq!(ahead.made_in_frames(), [], "none made in a frame");
+    assert_eq!(
+        inline.made_in_frames().len(),
+        steps().len(),
+        "each made in its frame"
+    );
+}
+
+/// A band whose making the maker never begins, as when it is busy, waits
+/// for it one make of its own at most, the frame tick before any make is
+/// measured: then its frame makes it, and the card does not stay empty.
+#[test]
+fn a_band_the_maker_never_begins_is_made_in_its_frame_after_one_make() {
+    let mut lab = Lab::new(true);
+    lab.card();
+    lab.pipe.feed(&reply(), Duration::from_millis(1));
+    let mut owed_at = None;
+    let mut placed_at = None;
+    for ms in 1..400u64 {
+        let now = Duration::from_millis(ms);
+        if lab.pipe.due().is_some_and(|d| d <= now) {
+            let frame = lab.frame(now);
+            if frame.contains("BLOCKEND") {
+                owed_at.get_or_insert(ms);
+            }
+            if !placed(&frame).is_empty() {
+                placed_at = Some(ms);
+                break;
+            }
+        }
+    }
+    let (owed, placed) = (owed_at.expect("the reply"), placed_at.expect("its band"));
+    assert!(
+        placed - owed <= 50 + 8,
+        "owed at {owed} ms, placed at {placed}"
+    );
+    let last = CARD_ROWS - 1;
+    assert_eq!(
+        lab.made_in_frames(),
+        [(1, 1, last, true)],
+        "made in its frame"
+    );
+}
+
+/// The image ids a frame places and deletes, in order: `true` for a
+/// placement.
+fn placements(frame: &str) -> Vec<(u32, bool)> {
+    frame
+        .split("\x1b_G")
+        .skip(1)
+        .filter_map(|cmd| {
+            let keys = &cmd[..cmd.find([';', '\x1b'])?];
+            let id = keys
+                .split(',')
+                .find_map(|k| k.strip_prefix("i="))?
+                .parse()
+                .ok()?;
+            let place = keys.starts_with("a=T") || keys.starts_with("a=p");
+            let delete = keys.starts_with("a=d");
+            (place || delete).then_some((id, place))
+        })
+        .collect()
+}
+
+/// A step whose picture is not made by its time leaves the step before
+/// where it stands, never the card's cells empty: from the first picture
+/// placed on, a picture of the card is always on screen, and every step is
+/// placed once made, in order.
+#[test]
+fn an_owed_step_leaves_the_step_before_in_place() {
+    let mut lab = Lab::new(true);
+    lab.card();
+    lab.pipe.feed(&reply(), Duration::from_millis(1));
+    let mut on = std::collections::BTreeSet::new();
+    let mut shown = Vec::new();
+    let mut owed = 0;
+    // The maker's picture under way, and when it is done.
+    let mut making = None;
+    for ms in 1..1500u64 {
+        let now = Duration::from_millis(ms);
+        // The maker takes 80 ms a picture, longer than a step: it begins
+        // the next as soon as it is free.
+        if let Some((job, done)) = making.take() {
+            if ms >= done {
+                lab.pipe.made(tiles_term::compose::pipe::Job::run(job));
+            } else {
+                making = Some((job, done));
+            }
+        }
+        if making.is_none()
+            && lab.pipe.making().is_some()
+            && let Some(job) = lab.pipe.ahead(&mut lab.cards)
+        {
+            making = Some((job, ms + 80));
+        }
+        if lab.pipe.due().is_some_and(|d| d <= now) {
+            let frame = lab.frame(now);
+            let placed_now = placed(&frame);
+            if placed_now.is_empty() && !on.is_empty() && shown.len() < steps().len() {
+                owed += 1;
+            }
+            shown.extend(placed_now);
+            for (id, place) in placements(&frame) {
+                if place {
+                    on.insert(id);
+                } else {
+                    on.remove(&id);
+                }
+            }
+            assert!(
+                shown.is_empty() || !on.is_empty(),
+                "{ms} ms: the card's cells left empty"
+            );
+        }
+    }
+    assert!(owed > 0, "a step waited for its picture");
+    assert_eq!(shown, steps(), "every step, in order");
+    assert_eq!(lab.made_in_frames(), [], "none made in a frame");
+}

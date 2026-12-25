@@ -31,12 +31,22 @@
 //! picks is placed over the whole card once; a frame placed once is never
 //! placed again, so a card moved or clipped mid-entrance gets its frame's
 //! rows cut fresh, and the settled card ends it.
+//!
+//! A band that is not the whole card, as a card standing in its block from
+//! the block's second row (ADR-137), is a picture of its own, decoded, cut
+//! and encoded again. With a thread that makes pictures (ADR-199), none is
+//! made on the loop but where a card has waited one make of its own: the
+//! card's second-row band is made from the moment the card exists, the
+//! steps of an entrance under way ahead of their frames, and a band shown
+//! in place whose picture is not made yet has its text written at once and
+//! its picture placed by the frame after it was made, the copy at its spot
+//! standing meanwhile.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use super::{Ids, SETTLED, cup, frame_of, moving, order, picture};
-use crate::compose::types::{Art, Band, BandSink, CardId, Colour};
+use super::{Ids, MAX_PICTURE, SETTLED, cup, frame_of, moving, order, picture};
+use crate::compose::types::{Art, Band, BandSink, CardId, Colour, Work};
 use crate::{image, kitty};
 
 /// First image id a session may take, above every card's (24 bits).
@@ -51,6 +61,18 @@ const TICK: Duration = Duration::from_millis(50);
 /// changes at every frame, as it moves past the screen's edge, goes up then
 /// with a picture not sent ahead.
 const LATE: Duration = Duration::from_millis(150);
+/// Longest a band waits for its picture made away before its frame makes
+/// it (ADR-199, as ADR-144's): the frame tick, main's 50 ms. A card waits
+/// one make of its own, as measured, and no longer than this before any is
+/// measured or where a make is slower: a card cut anew faster than a make
+/// would otherwise show none for as long as the agent writes.
+const OWED_MOST: Duration = Duration::from_millis(50);
+/// Most bytes of pictures made away held at once: a card's entrance at its
+/// second row is 9 pictures of 30 KB or so, a dashboard's more.
+const MOST_BYTES: usize = 8 << 20;
+/// Most cards not shown yet whose second-row band is made ahead: the
+/// newest first.
+const MOST_UNSHOWN: usize = 4;
 
 /// The first image id of session `session`: Warp keeps a picture by its id
 /// across the sessions of one tab, and an id sent again repaints every
@@ -75,6 +97,10 @@ struct Placed {
     up: Duration,
     /// The loop said so.
     landed: bool,
+    /// The band a frame drew here whose picture is not made yet: a later
+    /// frame places it once made (ADR-199). Meanwhile this stands for its
+    /// card: the copy that was at its spot, or none.
+    want: Option<Band>,
 }
 
 impl Placed {
@@ -87,6 +113,16 @@ impl Placed {
             waits: None,
             up: now,
             landed: false,
+            want: None,
+        }
+    }
+
+    /// `band`, drawn by the draw at `now` where no copy of its card stood,
+    /// its picture not made yet.
+    fn owed(band: Band, now: Duration) -> Self {
+        Self {
+            want: Some(band),
+            ..Self::new(band, None, now)
         }
     }
 
@@ -162,6 +198,21 @@ struct Spare {
 /// What a band's picture is cut from: step, first row, rows.
 type Cut = (u8, u16, u16);
 
+/// A picture made away from the loop (ADR-199), by its cut: none where
+/// none could be made.
+type MadeAway = (Cut, Option<Vec<u8>>);
+
+/// `band`'s cut.
+fn cut_of(band: &Band) -> Cut {
+    (frame_of(band).unwrap_or(SETTLED), band.first, band.rows)
+}
+
+/// Whether `band` shows the whole card's rows: its picture is the card's
+/// own, read and sent as it is, and nothing is made.
+fn whole_rows(band: &Band) -> bool {
+    band.first == 0 && band.rows >= band.card_rows
+}
+
 /// A card's entrance sent ahead: engine frame n+1 as `images[n]`, and
 /// whether it has been placed.
 struct Reel {
@@ -203,6 +254,26 @@ pub struct Precut {
     /// What the last prepare left to send after it: entrance frames
     /// between main's.
     later: Vec<u8>,
+    /// A band whose picture is not made yet is owed, not made in its frame
+    /// (ADR-199): a thread makes pictures away from the loop.
+    owing: bool,
+    /// Pictures made away, each card's by cut; `None` where none could be.
+    made: BTreeMap<CardId, Vec<MadeAway>>,
+    /// The pictures to make ahead, in order: a card not shown yet its
+    /// second-row band's first, an entrance under way its coming steps'.
+    ahead: Vec<(CardId, Cut)>,
+    /// The pictures being made away, by key.
+    asked: Vec<(u64, CardId, Cut)>,
+    /// The last key given.
+    key: u64,
+    /// The cards made ahead that have not shown yet, oldest first.
+    unshown: Vec<CardId>,
+    /// Since when each card a band of which is owed has been, frame after
+    /// frame.
+    owed_since: BTreeMap<CardId, Duration>,
+    /// How long each card's last make away took, and the last of any card.
+    makes: BTreeMap<CardId, Duration>,
+    last_make: Option<Duration>,
 }
 
 impl Precut {
@@ -230,6 +301,15 @@ impl Precut {
             trapped: Vec::new(),
             split: 1,
             later: Vec::new(),
+            owing: false,
+            made: BTreeMap::new(),
+            ahead: Vec::new(),
+            asked: Vec::new(),
+            key: 0,
+            unshown: Vec::new(),
+            owed_since: BTreeMap::new(),
+            makes: BTreeMap::new(),
+            last_make: None,
         }
     }
 
@@ -327,6 +407,12 @@ impl Precut {
         {
             return Some(png.clone());
         }
+        // Made away from the loop (ADR-199): the same bytes.
+        if self.is_made(band.card, cut) {
+            let png = self.take_made(band.card, cut)?;
+            self.cuts.insert(band.card, (cut, png.clone()));
+            return Some(png);
+        }
         let png = picture(art, band.card, step, band.first, band.rows)
             .or_else(|| picture(art, band.card, SETTLED, band.first, band.rows))?;
         self.cuts.insert(band.card, (cut, png.clone()));
@@ -376,6 +462,8 @@ impl Precut {
     ) -> Placed {
         let cut = (frame_of(&band).unwrap_or(SETTLED), band.first, band.rows);
         let now = self.now;
+        // A copy that moves stands for its card as the spares say.
+        was.want = None;
         let fits = |s: &Spare| s.cut == cut && s.cols == band.cols;
         let ready = |s: &Spare| s.sent.is_some_and(|t| t.saturating_add(TICK) <= now);
         let late = was.waits.is_some_and(|w| w.saturating_add(LATE) <= now);
@@ -461,6 +549,21 @@ impl Precut {
             }) {
                 let was = gone.remove(at);
                 let stands = self.moved(band, was, alone, art, out);
+                self.placed.push(stands);
+                continue;
+            }
+            if self.owes(&band) {
+                // Its text goes now, its picture once made (ADR-199): the
+                // copy at its spot, a step before or a shorter cut, stands
+                // meanwhile, and none is made on the loop.
+                let stands = match old {
+                    Some(at) => {
+                        let mut copy = gone.remove(at);
+                        copy.want = Some(band);
+                        copy
+                    }
+                    None => Placed::owed(band, now),
+                };
                 self.placed.push(stands);
                 continue;
             }
@@ -579,6 +682,10 @@ impl Precut {
             .min();
         let late = waits.is_some_and(|w| w.saturating_add(LATE) <= now);
         let mut set = self.sets.remove(&card).unwrap_or_default();
+        // Its copies stand for it as the set says.
+        for p in gone.iter_mut().filter(|p| mine(p)) {
+            p.want = None;
+        }
         let all = bands
             .iter()
             .all(|b| set.iter().any(|s| fits(s, b) && ready(s)));
@@ -648,6 +755,165 @@ impl Precut {
             p.waits.get_or_insert(now);
         }
         self.placed.extend(was);
+    }
+    /// Whether `band`'s picture is owed: a thread makes pictures, the
+    /// band is a cut of its card not made yet, and its card has not waited
+    /// one make of its own for it (ADR-199).
+    fn owes(&self, band: &Band) -> bool {
+        if !self.owing || band.rows == 0 || band.cols == 0 || whole_rows(band) {
+            return false;
+        }
+        !self.had(band.card, cut_of(band)) && self.overdue(band).is_none_or(|t| t > self.now)
+    }
+
+    /// Whether card `card`'s picture cut so is had: the last one placed,
+    /// or one made away.
+    fn had(&self, card: CardId, cut: Cut) -> bool {
+        self.cuts.get(&card).is_some_and(|(at, _)| *at == cut) || self.is_made(card, cut)
+    }
+
+    /// Whether card `card`'s picture cut so was made away.
+    fn is_made(&self, card: CardId, cut: Cut) -> bool {
+        self.made
+            .get(&card)
+            .is_some_and(|m| m.iter().any(|(at, _)| *at == cut))
+    }
+
+    /// Whether card `card`'s picture cut so is being made away.
+    fn asked(&self, card: CardId, cut: Cut) -> bool {
+        self.asked.iter().any(|(_, c, at)| *c == card && *at == cut)
+    }
+
+    /// Card `card`'s picture cut so, made away, for its frame: none where
+    /// none could be made, which stays known as made. Taken: the frame
+    /// keeps it as the card's last picture.
+    fn take_made(&mut self, card: CardId, cut: Cut) -> Option<Vec<u8>> {
+        let made = self.made.get_mut(&card)?;
+        let at = made
+            .iter()
+            .position(|(c, png)| *c == cut && png.is_some())?;
+        made.remove(at).1
+    }
+
+    /// How long card `card`'s picture takes to make: its last make, or any
+    /// card's, at most [`OWED_MOST`].
+    fn expected(&self, card: CardId) -> Duration {
+        let make = self.makes.get(&card).copied().or(self.last_make);
+        make.unwrap_or(OWED_MOST).min(OWED_MOST)
+    }
+
+    /// When `band`'s card, owed, has waited one make of its own since it
+    /// was first owed, unless its picture cut as `band` shows it is being
+    /// made: its frame makes it.
+    fn overdue(&self, band: &Band) -> Option<Duration> {
+        let since = self.owed_since.get(&band.card)?;
+        (!self.asked(band.card, cut_of(band))).then(|| *since + self.expected(band.card))
+    }
+
+    /// The first band on screen whose picture is owed, not made, nor
+    /// being made: its card and cut.
+    fn first_owed(&self) -> Option<(CardId, Cut)> {
+        self.placed
+            .iter()
+            .filter_map(|p| p.want)
+            .map(|b| (b.card, cut_of(&b)))
+            .find(|(card, cut)| !self.had(*card, *cut) && !self.asked(*card, *cut))
+    }
+
+    /// The next picture to make ahead, not made nor being made.
+    fn next_ahead(&self) -> Option<(CardId, Cut)> {
+        self.ahead
+            .iter()
+            .find(|(card, cut)| !self.had(*card, *cut) && !self.asked(*card, *cut))
+            .copied()
+    }
+
+    /// Whether the pictures made away hold [`MOST_BYTES`]: none more is
+    /// made ahead until one is placed.
+    fn full(&self) -> bool {
+        let held: usize = self
+            .made
+            .values()
+            .flatten()
+            .filter_map(|(_, png)| png.as_ref().map(Vec::len))
+            .sum();
+        held >= MOST_BYTES
+    }
+
+    /// The making of card `card`'s picture cut so, as [`Precut::png`] makes
+    /// it in a frame: its step's, else the settled card's, past
+    /// [`MAX_PICTURE`] none. `None` where there is none to make.
+    fn work(card: CardId, (step, first, rows): Cut, art: &mut dyn Art) -> Option<Work> {
+        let own = art.png_work(card, step, first, rows);
+        let settled = if step == SETTLED {
+            None
+        } else {
+            art.png_work(card, SETTLED, first, rows)
+        };
+        if own.is_none() && settled.is_none() {
+            return None;
+        }
+        Some(Box::new(move || {
+            let fits = |png: &Vec<u8>| png.len() <= MAX_PICTURE;
+            own.and_then(|w| w())
+                .filter(fits)
+                .or_else(|| settled.and_then(|w| w()).filter(fits))
+        }))
+    }
+
+    /// Keeps what the making of card `card`'s picture cut so gave, for a
+    /// card on screen or still to show.
+    fn keep_made(&mut self, card: CardId, cut: Cut, png: Option<Vec<u8>>) {
+        let ours = self.unshown.contains(&card) || self.placed.iter().any(|p| p.band.card == card);
+        if !ours {
+            return;
+        }
+        let made = self.made.entry(card).or_default();
+        made.retain(|(at, _)| *at != cut);
+        made.push((cut, png));
+    }
+
+    /// The pictures the coming steps of each entrance under way in `shown`
+    /// show, at the cut it is shown at, in order: those made already are
+    /// kept, those of cuts no longer to come go. A card not shown yet keeps
+    /// its second-row band's.
+    fn queue(&mut self, shown: &[Band]) {
+        let mut next: Vec<(CardId, Cut)> = Vec::new();
+        for band in shown {
+            if whole_rows(band) || band.rows == 0 || band.cols == 0 || frame_of(band).is_none() {
+                continue;
+            }
+            for step in band.step.saturating_add(1)..=band.steps {
+                let cut = cut_of(&Band { step, ..*band });
+                if !next.contains(&(band.card, cut)) {
+                    next.push((band.card, cut));
+                }
+            }
+        }
+        let unshown = &self.unshown;
+        next.extend(
+            self.ahead
+                .iter()
+                .filter(|(card, _)| unshown.contains(card))
+                .copied(),
+        );
+        self.ahead = next;
+        // A picture made away no step and no owed band will show goes.
+        let (ahead, placed) = (&self.ahead, &self.placed);
+        let wanted = |card: CardId, cut: &Cut| {
+            ahead.contains(&(card, *cut))
+                || placed
+                    .iter()
+                    .filter_map(|p| p.want)
+                    .any(|b| b.card == card && cut_of(&b) == *cut)
+        };
+        for (card, made) in &mut self.made {
+            made.retain(|(cut, png)| png.is_none() || wanted(*card, cut));
+        }
+        let cards: Vec<CardId> = shown.iter().map(|b| b.card).collect();
+        self.made.retain(|card, made| {
+            !made.is_empty() && (cards.contains(card) || unshown.contains(card))
+        });
     }
 }
 
@@ -720,10 +986,19 @@ impl BandSink for Precut {
         std::mem::take(&mut self.later)
     }
 
+    /// A card not shown yet has its second-row band made ahead, away from
+    /// the loop (ADR-199): where nothing is told ahead its card stands in
+    /// its block from the block's second row, a band of its own (ADR-137),
+    /// its entrance's first step's or, with none, the settled card's.
     fn prepare(&mut self, card: CardId, art: &mut dyn Art, out: &mut Vec<u8>) {
         self.later.clear();
         self.cuts.remove(&card);
         self.unspare(card, out);
+        // What is made or being made was made of the card as it was.
+        self.made.remove(&card);
+        self.asked.retain(|(_, c, _)| *c != card);
+        self.ahead.retain(|(c, _)| *c != card);
+        self.unshown.retain(|c| *c != card);
         let shown = self.placed.iter().any(|p| p.band.card == card);
         for placed in self.placed.iter_mut().filter(|p| p.band.card == card) {
             placed.stale = true;
@@ -731,7 +1006,94 @@ impl BandSink for Precut {
         self.drop_entrance(card, out);
         if !shown {
             self.send_entrance(card, art, out);
+            let step = if moving(art, card, self.steps) > 0 {
+                1
+            } else {
+                SETTLED
+            };
+            if let Some((_, rows)) = art.size(card).filter(|(_, rows)| *rows >= 2) {
+                // The newest card first.
+                if self.unshown.len() >= MOST_UNSHOWN {
+                    let old = self.unshown.remove(0);
+                    self.ahead.retain(|(c, _)| *c != old);
+                    self.made.remove(&old);
+                }
+                self.unshown.push(card);
+                self.ahead.push((card, (step, 1, rows - 1)));
+            }
         }
+    }
+
+    /// A band owed first, then the next picture ahead; none ahead past
+    /// [`MOST_BYTES`] held, and none at all without a thread to make them.
+    fn making(&self) -> Option<bool> {
+        if !self.owing {
+            return None;
+        }
+        if self.first_owed().is_some() {
+            return Some(true);
+        }
+        if self.full() {
+            return None;
+        }
+        let (card, cut) = self.next_ahead()?;
+        let first = self.ahead.iter().find(|(c, _)| *c == card);
+        Some(first == Some(&(card, cut)))
+    }
+
+    fn ahead(&mut self, art: &mut dyn Art, _ground: Colour) -> Option<(u64, Work)> {
+        if !self.owing {
+            return None;
+        }
+        let (card, cut) = match self.first_owed() {
+            Some(owed) => owed,
+            None if self.full() => return None,
+            None => self.next_ahead()?,
+        };
+        let Some(work) = Self::work(card, cut, art) else {
+            // There is none to make: it shows as it would have.
+            self.keep_made(card, cut, None);
+            self.ahead.retain(|a| *a != (card, cut));
+            return None;
+        };
+        self.key += 1;
+        self.asked.push((self.key, card, cut));
+        Some((self.key, work))
+    }
+
+    fn took(&mut self, key: u64, make: Duration) {
+        if let Some((_, card, _)) = self.asked.iter().find(|(k, ..)| *k == key) {
+            self.makes.insert(*card, make);
+            self.last_make = Some(make);
+        }
+    }
+
+    /// Kept for its frame; `true` where a band on screen owes it.
+    fn made(&mut self, key: u64, bytes: Option<Vec<u8>>) -> bool {
+        let Some(at) = self.asked.iter().position(|(k, ..)| *k == key) else {
+            // Made of a card drawn anew since, or after the screen went.
+            return false;
+        };
+        let (_, card, cut) = self.asked.remove(at);
+        self.keep_made(card, cut, bytes);
+        self.placed
+            .iter()
+            .filter_map(|p| p.want)
+            .any(|b| b.card == card && cut_of(&b) == cut)
+    }
+
+    fn owing(&mut self, on: bool) {
+        self.owing = on;
+    }
+
+    fn owed(&self) -> Vec<CardId> {
+        let mut out: Vec<CardId> = Vec::new();
+        for b in self.placed.iter().filter_map(|p| p.want) {
+            if !out.contains(&b.card) {
+                out.push(b.card);
+            }
+        }
+        out
     }
 
     fn at(&mut self, now: Duration) {
@@ -808,12 +1170,17 @@ impl BandSink for Precut {
         let mut gone = std::mem::take(&mut self.placed);
         let mut fresh = Vec::new();
         for band in next {
-            let same = gone.iter().position(|p| p.band == *band && !p.stale);
+            // A band owed with no copy under it is drawn again until its
+            // picture is placed.
+            let same = gone.iter().position(|p| {
+                p.band == *band && !p.stale && (p.image.is_some() || p.want.is_none())
+            });
             match same {
                 Some(at) => {
                     let mut kept = gone.remove(at);
                     // Its card came back to it.
                     kept.waits = None;
+                    kept.want = None;
                     self.placed.push(kept);
                 }
                 None => fresh.push(*band),
@@ -882,6 +1249,17 @@ impl BandSink for Precut {
         for card in settled {
             self.drop_entrance(card, out);
         }
+        let owed = self.owed();
+        self.owed_since.retain(|card, _| owed.contains(card));
+        for card in owed {
+            self.owed_since.entry(card).or_insert(now);
+        }
+        self.unshown.retain(|card| !cards.contains(card));
+        self.queue(next);
+        let (ahead, unshown) = (&self.ahead, &self.unshown);
+        self.makes.retain(|card, _| {
+            cards.contains(card) || unshown.contains(card) || ahead.iter().any(|a| a.0 == *card)
+        });
     }
 
     /// A replaced picture waits for its delete, a card drawn anew to go up,
@@ -893,7 +1271,16 @@ impl BandSink for Precut {
     /// A card drawn anew, or a copy waiting for its spare, at the tick; a
     /// replaced picture once the copy over it has been in the terminal a
     /// tick, which a slow terminal puts after the tick.
+    /// A band owed whose picture is not being made, once its card has
+    /// waited one make of its own: that frame makes it (ADR-199).
     fn wake(&self, tick: Duration) -> Option<Duration> {
+        let owed = self
+            .placed
+            .iter()
+            .filter_map(|p| p.want)
+            .filter(|b| !self.had(b.card, cut_of(b)))
+            .filter_map(|b| self.overdue(&b))
+            .min();
         let drawn = self.placed.iter().any(|p| p.stale || p.waits.is_some());
         let doomed = self.doomed.iter().map(|d| {
             let over = self.placed.iter().filter(|p| p.covers(d));
@@ -901,7 +1288,12 @@ impl BandSink for Precut {
                 .min()
                 .unwrap_or(tick)
         });
-        drawn.then_some(tick).into_iter().chain(doomed).min()
+        drawn
+            .then_some(tick)
+            .into_iter()
+            .chain(doomed)
+            .chain(owed)
+            .min()
     }
 
     fn going(&self) -> bool {
@@ -954,5 +1346,15 @@ impl BandSink for Precut {
         for card in cards {
             self.drop_entrance(card, out);
         }
+        self.made.clear();
+        self.ahead.clear();
+        self.asked.clear();
+        self.unshown.clear();
+        self.owed_since.clear();
+        self.makes.clear();
     }
 }
+
+#[cfg(test)]
+#[path = "precut_tests.rs"]
+mod tests;

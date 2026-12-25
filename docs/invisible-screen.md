@@ -16,7 +16,7 @@ Without `TILES_COMPOSE=1` that build runs as a release does, and so does every s
 | kitty | Placeholder cells; the entrance's frames are one picture's, and each shows by the clock, at 60 fps |
 | Ghostty | Placeholder cells, each frame of the entrance a picture of its own, sent ahead and named by the cells by the clock, at 60 fps |
 | iTerm2 | As Ghostty, at main's 50 ms frames |
-| Warp, WezTerm, VS Code, Rex | Cut pictures; the entrance's frames are sent ahead, each placed once by the clock, at main's 50 ms frames |
+| Warp, WezTerm, VS Code, Rex | Cut pictures; the entrance's frames are sent ahead, each placed once by the clock, at main's 50 ms frames; a card shown from its block's second row has each band made on a thread of its own, ahead of its frame ([ADR-199](adr/ADR-199-on-the-cut-route-a-band-is-made-off-the-loop.md)) |
 | foot | Sixel pictures at cells; each frame of the entrance a whole picture, drawn by the clock, at main's 50 ms frames |
 | Windows Terminal | Refused: sixel pictures are not tried there yet |
 | Terminal.app, Alacritty, GNOME Terminal, any terminal Tiles knows that shows no pictures | Refused |

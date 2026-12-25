@@ -1153,13 +1153,20 @@ fn foots_steps_are_on_time_however_long_a_picture_takes_to_make() {
     assert!(bad.is_empty(), "foot off main's time:\n{}", bad.join("\n"));
 }
 
-/// Only foot makes pictures ahead between frames (ADR-114): every other
-/// route sends its pictures ahead as before, and its loop has nothing to
-/// make, so its bytes are as they were.
+/// Foot makes its pictures ahead between frames (ADR-114), and the cut
+/// route the bands that are not a whole card (ADR-199): a card not shown
+/// yet has its second-row band made, in case it shows from there. Shown
+/// whole from its first row, it is the cached picture as it is, sent ahead
+/// as before, so the band made goes unused; every other route makes
+/// nothing, and on every route the bytes are as they were.
 #[test]
 fn only_foot_makes_pictures_ahead() {
     for (name, which, facts) in routes() {
         let mut pipe = pipe(which, &facts, 10, 50);
+        // A thread makes pictures, though none runs while the frames play:
+        // foot's would be owed each frame, which the tests of its own below
+        // play.
+        pipe.owing(!matches!(which, Sink::Sixel));
         let mut deck = Frames {
             ids: vec!["a1b2c3"],
             fresh: vec![image("a1b2c3")],
@@ -1167,10 +1174,10 @@ fn only_foot_makes_pictures_ahead() {
         };
         let mut reader = Reader::new(&deck.ids);
         reader.read(&pipe.frame(&mut deck, Duration::ZERO));
-        let foot = matches!(which, Sink::Sixel);
+        let ahead = matches!(which, Sink::Sixel | Sink::Precut);
         assert_eq!(
             pipe.making().is_some(),
-            foot,
+            ahead,
             "{name}: once the card exists"
         );
         while pipe.making().is_some() {

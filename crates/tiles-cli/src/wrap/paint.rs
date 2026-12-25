@@ -176,7 +176,7 @@ use std::time::Duration;
 
 use tiles_term::block::{self, Token};
 #[cfg(feature = "compose")]
-use tiles_term::compose::types::Source;
+use tiles_term::compose::types::{Source, Work};
 use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
 use tiles_term::{kitty, sixel};
@@ -251,6 +251,18 @@ pub trait Pictures {
     fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Source> {
         let png = self.frame_band_png(id, n, first, count)?;
         Some(Box::new(move || crate::wrap::pictures::decode(&png)))
+    }
+    /// [`Pictures::band_png`], or of entrance frame `frame`
+    /// [`Pictures::frame_band_png`], for another thread to make, the same
+    /// bytes: what is cheap had now, the reading, decoding, cutting and
+    /// encoding left to the work (ADR-199). Here all had now.
+    #[cfg(feature = "compose")]
+    fn png_work(&mut self, id: &str, frame: Option<u16>, first: u16, count: u16) -> Option<Work> {
+        let png = match frame {
+            Some(n) => self.frame_band_png(id, n, first, count),
+            None => self.band_png(id, first, count),
+        }?;
+        Some(Box::new(move || Some(png)))
     }
     /// `cut` for the cutter's thread to make: what is cheap had now (which
     /// file, which rows), the reading, decoding, cutting and encoding left
