@@ -88,7 +88,8 @@ pub const ENTRANCE: Duration = Duration::from_millis(400);
 /// the card: it stays until the agent draws, or until the stall: [`MOST`]
 /// after the block's last row it is given up as any block that stops.
 /// `OpenCode` draws its own in about 110 ms. A held screen is made
-/// again from the agent's for as long after a resize ([`Scene::redrawn`]).
+/// again from the agent's for as long after a resize ([`Scene::redrawn`]),
+/// and a hold begun as long after one is held as one it came in.
 pub const REDRAW: Duration = Duration::from_millis(500);
 /// Blank stretches looked at for the space an agent opened.
 const RUNS: usize = 4;
@@ -676,6 +677,12 @@ pub struct Scene {
     settles: bool,
     /// The last arrangement was a held grid: the snapshot is what it shows.
     standing: bool,
+    /// The window changed size since the last look ([`Scene::resized`]).
+    sized: bool,
+    /// Until when the agent may be drawing its screen for the window's last
+    /// size: [`REDRAW`] after the first look at it. A hold begun before then
+    /// is one the window changed size in ([`Scene::begin`]).
+    redraw: Duration,
     /// Each step writes a whole picture, as on foot: a step later than the
     /// whole entrance is no loop away but a busy host's ([`Scene::keep_pace`]).
     whole_steps: bool,
@@ -728,6 +735,8 @@ impl Default for Scene {
             wheeled: None,
             settles: false,
             standing: false,
+            sized: false,
+            redraw: Duration::ZERO,
             whole_steps: false,
             suspended: false,
             up: 0,
@@ -986,6 +995,9 @@ impl Scene {
         {
             self.resized();
         }
+        if std::mem::take(&mut self.sized) {
+            self.redraw = now + REDRAW;
+        }
         self.copies(look);
         self.seen(look);
         self.turn_over(grid, look, now);
@@ -1184,6 +1196,7 @@ impl Scene {
     /// The terminal changed size: what is kept does not fit any more.
     pub fn resized(&mut self) {
         self.room = None;
+        self.sized = true;
         if let Some(s) = &mut self.still {
             (s.resized, s.drawing) = (true, Drawing::Sized);
             self.note("hold: resized");
@@ -2317,7 +2330,9 @@ impl Scene {
 
     /// Begins a hold for `g`, or goes on with it, the kept screen made again
     /// after a resize as [`Scene::redrawn`] says. Whether there is something
-    /// to stand still on.
+    /// to stand still on. A hold begun [`REDRAW`] after the first look at a
+    /// resize or sooner may stand on the agent's screen for the old size, as
+    /// one the resize came in ([`Scene::redrawn`]).
     fn begin(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) -> bool {
         let same = self
             .still
@@ -2342,6 +2357,7 @@ impl Scene {
             } else {
                 g.typed
             };
+            let sized = now < self.redraw;
             self.still = Some(Still {
                 id: g.id.clone(),
                 typed: g.typed,
@@ -2355,8 +2371,8 @@ impl Scene {
                 peak,
                 fewer: None,
                 wheeled: false,
-                resized: false,
-                drawing: Drawing::Done,
+                resized: sized,
+                drawing: if sized { Drawing::Sized } else { Drawing::Done },
                 card: None,
                 under: None,
                 whole: None,

@@ -7723,3 +7723,100 @@ fn a_hold_after_a_window_back_to_16_rows_lays_the_box_out_from_the_agent_s_scree
         "given up as typed"
     );
 }
+
+/// `OpenCode`'s screen is 16 rows by 58, one line said, and nothing held:
+/// the window grows to 17 rows before the reply's block begins. Within the
+/// agent's redraw latency it begins the block on its 16-row screen, box at
+/// row 12, then draws for 17 rows, box at row 13. A hold begun so soon after
+/// a resize is one the resize came in: every held frame from the redraw on
+/// shows the box and cursor where the agent has them, not on the old row
+/// until the hold's 4 s.
+#[test]
+fn a_hold_begun_on_the_old_screen_after_a_resize_lays_the_box_out_from_the_redraw() {
+    let mut s = Redrawn::new(16);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    assert!(!s.shots.last().unwrap().held, "nothing held yet");
+    s.resize(17);
+    s.type_on(40, 2);
+    let old = s.shots.last().unwrap();
+    assert_eq!((old.held, old.agent.0), (true, Some(12)), "the old screen");
+    s.redraw(0);
+    let from = s.shots.len() - 1;
+    assert_eq!(s.shots[from].agent, (Some(13), (13, true)), "the agent's");
+    s.type_on(4000, 1);
+    s.as_drawn(from, "16 to 17, a block begun on the old screen");
+}
+
+/// The same with the block begun 450 ms after the resize, still within
+/// [`REDRAW`] of the first look at the new size, and a character more typed
+/// on the old screen before the agent draws for 17 rows.
+#[test]
+fn a_hold_begun_late_on_the_old_screen_after_a_resize_lays_the_box_out_from_the_redraw() {
+    let mut s = Redrawn::new(16);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.resize(17);
+    s.type_on(450, 2);
+    s.type_on(40, 1);
+    let old = s.shots.last().unwrap();
+    assert_eq!((old.held, old.agent.0), (true, Some(12)), "the old screen");
+    s.redraw(0);
+    let from = s.shots.len() - 1;
+    assert_eq!(s.shots[from].agent, (Some(13), (13, true)), "the agent's");
+    s.type_on(4000, 1);
+    s.as_drawn(from, "16 to 17, a block begun late on the old screen");
+}
+
+/// The same with the window at 20 rows, then back to 16: the block begins
+/// on the agent's 16-row screen right after the window grows, the agent
+/// draws for 20 rows, and the window shrinks back to 16 while the block is
+/// held, the agent typing on its 20-row screen before it draws for 16.
+#[test]
+fn a_hold_begun_on_the_old_screen_lays_the_box_out_from_the_last_redraw() {
+    let mut s = Redrawn::new(16);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.resize(20);
+    s.type_on(40, 2);
+    s.redraw(0);
+    let from = s.shots.len() - 1;
+    assert_eq!(s.shots[from].agent, (Some(16), (16, true)), "the agent's");
+    s.resize(16);
+    s.type_on(40, 1);
+    s.redraw(0);
+    assert_eq!(s.shots.last().unwrap().agent, (Some(12), (12, true)));
+    s.type_on(4000, 1);
+    s.as_drawn(from, "16 to 20 to 16, a block begun on the old screen");
+}
+
+/// No early cards: `OpenCode`'s 17 rows by 58, one line said, and nothing
+/// held when the window shrinks to 16 rows. Before the agent draws for 16
+/// rows it begins the reply's block on its 17-row screen and types five of
+/// its rows there. Its screen for 16 rows has its box at row 12 and the
+/// block's rows over every blank row above it, so the block's place would
+/// open the view blank over half of it: the hold, begun so soon after the
+/// resize, gives the block up as typed as one the resize came in
+/// (docs/invisible-screen.md). Every frame from the redraw on shows the box
+/// and cursor where the agent has them.
+#[test]
+fn a_hold_begun_on_the_old_screen_after_a_shorter_window_shows_the_agent_s_redraw() {
+    let mut s = Redrawn::with(17, &["  line 1"], When::Never);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.resize(16);
+    s.type_on(10, 2);
+    for _ in 0..4 {
+        s.type_on(40, 22);
+    }
+    assert!(s.shots.last().unwrap().held, "the fifth row begun is held");
+    s.redraw(0);
+    let from = s.shots.len() - 1;
+    assert_eq!(s.shots[from].agent, (Some(12), (12, true)), "the agent's");
+    s.type_on(4000, 1);
+    s.boxed_as_drawn(from, "17 to 16, five rows begun on the old screen");
+    assert!(
+        s.scene.notes().contains(&"hold: resized, as typed"),
+        "given up as typed"
+    );
+}
