@@ -7,17 +7,18 @@
 #                        4-core machine, 21 to 41 on GitHub's runners),
 #                        which CI's frame model job runs, then the one broken
 #                        variant CI_two.cfg must catch (room-keeps-old)
-#   sh check.sh full     the full bounds (Pipe, Two, Early, Liveness): hours,
-#                        run outside CI; README.md has what each gave
+#   sh check.sh full     the full bounds (Pipe, Two, Early): hours, run
+#                        outside CI; README.md has what each gave
+#   sh check.sh liveness the four liveness properties in the Live*.cfg
+#                        bounds, about two hours,
+#                        LiveWheel.cfg most of it
 #   sh check.sh mutants  breaks the model the way a code bug would, one
-#                        safety variant at a time, and checks that TLC names
-#                        the property each one breaks; it lists the four
-#                        liveness variants as unjudged, since Liveness.cfg
-#                        gives no verdict (README.md)
+#                        variant at a time, safety and liveness, and checks
+#                        that TLC names the property each one breaks
 #
 # Each broken variant's run stops after $limit. A variant TLC gives no
 # verdict on in that time is reported as such, not as one that does not
-# break its property, and it fails the script as that would: a safety
+# break its property, and it fails the script as that would: every
 # variant must be shown to break.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -40,15 +41,16 @@ failed=0
 case "${1:-}" in
   "") configs="CI_hold.cfg CI_wheel.cfg CI_two.cfg CI_ends.cfg CI_resize.cfg CI_early.cfg"
       only="room-keeps-old" ;;
-  full) configs="Pipe.cfg Two.cfg Early.cfg Liveness.cfg" ;;
+  full) configs="Pipe.cfg Two.cfg Early.cfg" ;;
+  liveness) configs="LiveKeys.cfg LiveEsc.cfg LiveWheel.cfg LiveEarly.cfg LiveResize.cfg" ;;
   mutants) configs="" only="" ;;
-  *) echo "usage: sh check.sh [full|mutants]" >&2; exit 2 ;;
+  *) echo "usage: sh check.sh [full|liveness|mutants]" >&2; exit 2 ;;
 esac
 for cfg in $configs; do
   echo "== $cfg"
   tlc "${cfg%.cfg}" "$cfg" || failed=1
 done
-[ "${1:-}" != full ] || exit "$failed"
+case "${1:-}" in full | liveness) exit "$failed" ;; esac
 # Each line: the broken variant, the config whose bounds it runs in, and the
 # property it must break; that property alone is checked.
 while read -r bug base kind prop; do
@@ -85,17 +87,12 @@ up-shows-held Two.cfg invariant CardStays
 room-keeps-old CI_two.cfg invariant CardStays
 enter-twice Early.cfg action EntersOnce
 no-uploads-of Pipe.cfg invariant PlacedPicturesExist
-leave-keeps-kept Pipe.cfg invariant PlacedPicturesExist
+leave-keeps-kept CI_ends.cfg invariant PlacedPicturesExist
 handover-keeps-pictures Pipe.cfg invariant GaveUpCleanly
 suspend-keeps-pictures Pipe.cfg invariant TerminalGivenBack
+hold-without-end LiveKeys.cfg property HoldEnds
+entrance-without-end LiveKeys.cfg property EntranceEnds
+settle-without-end LiveKeys.cfg property LinesShow
+keys-wait-holding LiveKeys.cfg property KeysGo
 LIST
-# The liveness variants, kept in Pipe.tla, which no run here judges.
-[ -n "$only" ] || while read -r bug prop; do
-  echo "== $bug: unjudged, $prop (Liveness.cfg gives no verdict)"
-done <<'UNJUDGED'
-hold-without-end HoldEnds
-entrance-without-end EntranceEnds
-settle-without-end LinesShow
-keys-wait-holding KeysGo
-UNJUDGED
 exit "$failed"
