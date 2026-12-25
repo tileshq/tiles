@@ -569,6 +569,35 @@ fn a_terminal_that_answers_as_another_is_not_composed_by_default() {
 }
 
 #[test]
+fn a_terminal_that_answers_without_its_name_is_not_composed_by_default() {
+    // urxvt and st opened from a shell in kitty keep its KITTY_WINDOW_ID and
+    // answer device attributes but never XTVERSION; kitty and foot name
+    // themselves, so complete answers with no name are not theirs.
+    let urxvt: &[(&str, &str)] = &[("KITTY_WINDOW_ID", "1"), ("TERM", "rxvt-unicode-256color")];
+    let st: &[(&str, &str)] = &[("KITTY_WINDOW_ID", "1"), ("TERM", "st-256color")];
+    let foot: &[(&str, &str)] = &[("TERM", "foot")];
+    for (pairs, answer, terminal) in [
+        (urxvt, &b"\x1b[?1;2c"[..], Terminal::Kitty),
+        (st, b"\x1b[?6c", Terminal::Kitty),
+        (foot, b"\x1b[?62;4;22c", Terminal::Foot),
+    ] {
+        let r = Replies::parse(answer);
+        assert!(r.complete && r.xtversion.is_none(), "{r:?}");
+        let d = detect(&env(pairs), Some(&r)).unwrap();
+        assert_eq!(d.terminal, terminal, "{d}");
+        assert!(
+            matches!(
+                route("claude", &d, &Facts::from_replies(&r)),
+                Choice::Compose(_)
+            ),
+            "{d}"
+        );
+        assert!(!on_linux(Switch::Default, "claude", pairs, answer), "{d}");
+        assert!(on_linux(Switch::On, "claude", pairs, answer), "{d}");
+    }
+}
+
+#[test]
 fn over_ssh_nothing_is_composed_by_default() {
     // kitty or foot on another machine: the pair was proved here.
     for (terminal, answer) in [
@@ -608,8 +637,6 @@ fn kitty_and_foot_found_here_are_composed_by_default_answered_or_not() {
             &[("TERM", "foot")],
             b"\x1bP>|foot(1.16.2)\x1b\\\x1b[?62;4;22c",
         ),
-        // Answered with no XTVERSION: nothing says it is another terminal.
-        (&[("TERM", "foot")], b"\x1b[?62;4;22c"),
         (&[("TERM", "foot"), ("SSH_TTY", "")], b""),
     ] {
         assert!(

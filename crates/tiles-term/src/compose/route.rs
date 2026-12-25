@@ -96,9 +96,10 @@ impl Switch {
 /// terminal's answers `replies` and the environment `env`, is a pair in
 /// [`PROVED`] drawn by the sink it was proved with: in a terminal Tiles
 /// found, not one named by `--terminal` or `TILES_TERMINAL`; one whose own
-/// XTVERSION answer, when it gives one, names that terminal, not a terminal
-/// that only inherited its variables; and not over SSH, where the terminal
-/// is on another machine.
+/// XTVERSION answer names that terminal, not a terminal that only inherited
+/// its variables, once its answers are complete (before then, an answer it
+/// gives must name it); and not over SSH, where the terminal is on another
+/// machine.
 #[must_use]
 pub fn proved(
     harness: &str,
@@ -109,7 +110,8 @@ pub fn proved(
     os: &str,
 ) -> bool {
     let itself = replies.is_none_or(|r| {
-        r.xtversion.is_none() || terminal_from_replies(r) == Some(detected.terminal)
+        terminal_from_replies(r) == Some(detected.terminal)
+            || (!r.complete && r.xtversion.is_none())
     });
     itself
         && !named(detected)

@@ -7,7 +7,7 @@ cargo build --release -p tiles-cli --features compose
 TILES_COMPOSE=1 target/release/tiles run opencode
 ```
 
-With `TILES_COMPOSE=0`, for a pair not yet proved, for a route forced to another picture protocol than the one its pair was proved with (`--route kitty-precut` in kitty), for a terminal named by `--terminal` or `TILES_TERMINAL` rather than found by Tiles, for one whose own XTVERSION answer names another terminal than the one its environment names (Konsole opened from a shell in kitty), over SSH, and for every session the next section refuses, Tiles takes the older path of [surfaces.md](surfaces.md).
+With `TILES_COMPOSE=0`, for a pair not yet proved, for a route forced to another picture protocol than the one its pair was proved with (`--route kitty-precut` in kitty), for a terminal named by `--terminal` or `TILES_TERMINAL` rather than found by Tiles, for one whose own XTVERSION answer names another terminal than the one its environment names (Konsole opened from a shell in kitty) or that gives none (urxvt or st opened from one), over SSH, and for every session the next section refuses, Tiles takes the older path of [surfaces.md](surfaces.md).
 
 ## Where it draws
 
@@ -47,7 +47,7 @@ Each is read when the session starts, in a build with the feature.
 
 | Variable | Read by | Values |
 |---|---|---|
-| `TILES_COMPOSE` | `tiles run` | `1` turns it on wherever the terminal can show it. `0`, and any other value, turns it off. Unset, it is on for the harness, terminal and operating system proved live with a real model, on the route it was proved on (`route::PROVED`: Claude Code in kitty and in foot, on Linux), in a terminal Tiles found rather than one named by `--terminal` or `TILES_TERMINAL`, whose own XTVERSION answer, when it gives one, names that terminal, and not over SSH; off for the rest, every macOS terminal included |
+| `TILES_COMPOSE` | `tiles run` | `1` turns it on wherever the terminal can show it. `0`, and any other value, turns it off. Unset, it is on for the harness, terminal and operating system proved live with a real model, on the route it was proved on (`route::PROVED`: Claude Code in kitty and in foot, on Linux), in a terminal Tiles found rather than one named by `--terminal` or `TILES_TERMINAL`, whose own XTVERSION answer names that terminal once its first answers are complete (urxvt or st opened from a shell in kitty, which give none, is not composed), and not over SSH; off for the rest, every macOS terminal included |
 | `TILES_COMPOSE_EARLY` | `tiles run` | Unset, Claude Code's, Codex's and Pi's cards show in the block's own place from its second row ([ADR-137](adr/ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md)), and OpenCode's blocks are held to their last row until its early card is proved for Escape and a drag. `1` tells every agent's screen ahead where it can be told, and shows the rest in the block's own place; `0` holds every block to its last row |
 | `TILES_COMPOSE_SHORT` | `tiles run` | `1` asks the chart server for the short block: a whole token on every eighth row and `[t02]` on the others, so the model types less. Anything else, and unset, is off |
 | `TILES_COMPOSE_RECORD` | `tiles run` | A file to record the session to. The file must not exist. It holds everything shown and typed, passwords included, and only you can read it. `tiles replay <file>` plays it |
