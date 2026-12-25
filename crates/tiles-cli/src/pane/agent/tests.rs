@@ -1476,6 +1476,60 @@ fn unanswered(starts: bool, held: &RefCell<Option<Guest>>, cmd: &Cmd) -> Result<
     Err("osascript did not answer".into())
 }
 
+// ADR-203: a chart call made for the pane is drawn inline instead unless a
+// pane is up beside the terminal on its card. A split that opened is; a
+// command the user has yet to run, and a split that started no pane, are
+// not, until the pane says hello.
+#[test]
+fn a_pane_shows_a_card_only_once_it_is_up_beside_the_terminal() {
+    let panes = RefCell::new(Vec::new());
+    let start = |cmd: &Cmd| {
+        if let Some(said) = sits(cmd) {
+            return Ok(said);
+        }
+        panes
+            .borrow_mut()
+            .push(pane(cmd.args.last().unwrap(), focus()));
+        Ok(String::new())
+    };
+    let agent = Agent::new(&herdr, &start, tiles(), None);
+    assert!(!agent.shows(ID), "nothing was opened");
+    agent.open(ID, ROWS, &[]).unwrap();
+    assert!(agent.shows(ID));
+    assert!(!agent.shows("ffffff"), "another card");
+    drop(agent);
+    // Nothing splits: the result is a command, and no pane is up until the
+    // user runs it.
+    let never = |_: &Cmd| -> Result<String, String> { panic!("ran") };
+    let agent = Agent::new(&vscode, &never, tiles(), None);
+    let said = agent.open(ID, ROWS, &[]).unwrap();
+    assert!(!agent.shows(ID), "{said}");
+    let line = said
+        .lines()
+        .find(|l| l.starts_with("/opt/tiles pane a1b2c3 --agent /dev/"))
+        .unwrap();
+    let user = pane(line, focus());
+    let start = Instant::now();
+    while agent
+        .state(None, &[])
+        .unwrap()
+        .0
+        .contains("has not started")
+    {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(agent.shows(ID));
+    drop(agent);
+    user.join().unwrap();
+    // A split asked for that started no pane.
+    let held = RefCell::new(None);
+    let start = |cmd: &Cmd| unanswered(false, &held, cmd);
+    let agent = Agent::new(&iterm2, &start, tiles(), None);
+    agent.open(ID, ROWS, &[]).unwrap();
+    assert!(!agent.shows(ID));
+}
+
 // Grok b27: iTerm2 opened the split behind a sheet of its own and answered
 // only after `run` gave up on it. A terminal that does not answer may have
 // split all the same, so the pane that starts is what says it did, and the

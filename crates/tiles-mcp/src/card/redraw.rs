@@ -140,6 +140,7 @@ fn draw_saved(
             term_rows: num(geometry, "term_rows")
                 .filter(|r| (2.0..=1000.0).contains(r))
                 .map(|r| r as u16),
+            screen_rows: None,
             cell_px: (w as f32, h as f32),
             scale: scale as f32,
             frames: 0,

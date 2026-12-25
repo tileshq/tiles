@@ -74,6 +74,16 @@ impl Reader {
     }
 }
 
+/// The exception to the block sentence in a build that has the pane: a
+/// chart call that opened there returns no block (ADR-203), so a model told
+/// to copy one does not look for it or make one up.
+#[cfg(debug_assertions)]
+pub const PANE_HAS_NO_BLOCK: &str = " A call that opened in the pane beside the terminal returns \
+    no block: put none in your reply for it.";
+/// A build without the pane opens nothing there, and says nothing of it.
+#[cfg(not(debug_assertions))]
+pub const PANE_HAS_NO_BLOCK: &str = "";
+
 /// The instruction text, with a sentence for Omni and each configured
 /// source in `reach`. Under [`Draw::Text`] with `companion`, where `tiles
 /// run`'s companion window shows the cards ([`crate::companion_from_env`],
@@ -123,11 +133,14 @@ pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach) -> St
         text.push_str(offer.instruction.trim());
     }
     match draw {
-        Draw::Block => text.push_str(
-            " The tool returns a block of [tile:] lines inside a ```tiles code fence: put the \
-             fenced block in your reply exactly as written, fence lines included. The chart \
-             shows in place of the block, so do not tell the user it might not appear.",
-        ),
+        Draw::Block => {
+            text.push_str(
+                " The tool returns a block of [tile:] lines inside a ```tiles code fence: put the \
+                 fenced block in your reply exactly as written, fence lines included. The chart \
+                 shows in place of the block, so do not tell the user it might not appear.",
+            );
+            text.push_str(PANE_HAS_NO_BLOCK);
+        }
         Draw::Text if companion => {
             text.push_str(
                 " This terminal shows no pictures, but the Tiles window beside it shows each \
@@ -160,6 +173,29 @@ mod tests {
     /// The instruction a reader given no path gets.
     fn session(draw: Draw, companion: bool, reach: &Reach) -> String {
         session_for(draw, companion, Reader::ById, reach)
+    }
+
+    // ADR-203: where a reply is told to carry the tool's block, a build
+    // with the pane says a call that opened there has none. No other route
+    // is told to copy anything, and a build without the pane says nothing.
+    #[test]
+    fn the_block_sentence_excepts_a_call_that_opened_in_the_pane() {
+        const EXCEPT: &str = "returns no block: put none in your reply for it.";
+        let block = session(Draw::Block, false, &Reach::default());
+        assert_eq!(block.contains(EXCEPT), cfg!(debug_assertions), "{block}");
+        if cfg!(debug_assertions) {
+            assert!(
+                block.find("put the fenced block in your reply") < block.find(EXCEPT),
+                "{block}"
+            );
+        }
+        for (draw, companion) in [
+            (Draw::Image, false),
+            (Draw::Text, false),
+            (Draw::Text, true),
+        ] {
+            assert!(!session(draw, companion, &Reach::default()).contains("no block"));
+        }
     }
 
     /// ADR-084: Claude Code's result keeps the path, so its instruction still

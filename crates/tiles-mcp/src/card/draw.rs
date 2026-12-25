@@ -61,6 +61,7 @@ pub(super) fn draw(
     };
     let (mut plan, mut art, dropped) = lay(&intents, asked.heading.as_ref())?;
     let mut heading = asked.heading;
+    let mut unheaded = None;
     if let Some(tall) = dropped {
         let mut moved = false;
         if let Some(build) = heading.take().and_then(|h| h.note).filter(|_| !noted) {
@@ -77,7 +78,7 @@ pub(super) fn draw(
             }
             (plan, art, _) = lay(&intents, None)?;
         }
-        asked.notes.push(format!(
+        unheaded = Some(format!(
             "The dashboard's heading took it over the {} rows a picture may cover in this \
              terminal, so Tiles drew its cards without it{}.",
             tiles_term::block::MAX_ROWS,
@@ -111,6 +112,7 @@ pub(super) fn draw(
         art,
         stacked,
         notes: asked.notes,
+        unheaded,
         tables,
         heading: heading.map(|h| h.title),
         lines: plan.rows.len(),

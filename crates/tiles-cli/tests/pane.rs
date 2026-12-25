@@ -1976,6 +1976,212 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What `tiles run` sets for its server, so the card of a chart call is the
+/// session's and has an entrance: what the wrapper sends ahead and draws.
+#[cfg(debug_assertions)]
+const RUN: [(&str, &str); 3] = [
+    ("TILES_SESSION", "0000000000000007"),
+    ("TILES_FRAMES", "10"),
+    ("TILES_DRAW", "block"),
+];
+
+/// The dashboard fixture as a chart call that asks for the pane (ADR-203).
+#[cfg(debug_assertions)]
+fn dashboard_for_the_pane() -> serde_json::Value {
+    let mut chart: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
+    chart["pane"] = true.into();
+    chart
+}
+
+/// The files in `cache` that hold an entrance frame of a card.
+#[cfg(debug_assertions)]
+fn frames_in(cache: &Path) -> Vec<String> {
+    let mut found: Vec<String> = std::fs::read_dir(cache.join("cards"))
+        .unwrap()
+        .filter_map(|e| e.unwrap().file_name().into_string().ok())
+        .filter(|n| n.contains("-anim-"))
+        .collect();
+    found.sort();
+    found
+}
+
+// ADR-203: a dashboard asked for the pane is drawn there and nowhere in the
+// conversation. Its result gives the model no block to copy and no surface
+// a picture to draw, and its card is not the session's, so the wrapper
+// sends nothing ahead. The pane's tools still take its id.
+#[cfg(debug_assertions)]
+#[test]
+fn a_dashboard_asked_for_the_pane_opens_there_with_nothing_drawn_inline() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = std::env::temp_dir().join(format!("tiles-chart-pane-opens-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (bin, cache) = (dir.join("bin"), dir.join("cache"));
+    std::fs::create_dir_all(&bin).unwrap();
+    let asked = dir.join("asked");
+    // Rex, which splits, says what it was asked to run in the split.
+    let rex = bin.join("rex");
+    std::fs::write(
+        &rex,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'\nexec sleep 60\n",
+            asked.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut env = vec![
+        ("PATH", "/usr/bin:/bin"),
+        ("TERM_PROGRAM", "rex"),
+        ("REX_BLOCK", "b1"),
+        ("REX_BIN_DIR", bin.to_str().unwrap()),
+    ];
+    env.extend(RUN);
+    let mut session = Session::start_with(&cache, &env);
+    // The tool waits for the pane to start: the turn is taken first, so the
+    // pane does not wait for other tests' panes meanwhile.
+    let turn = turn();
+    session.ask("chart", &dashboard_for_the_pane());
+    let start = Instant::now();
+    let words = loop {
+        if let Ok(words) = std::fs::read_to_string(&asked) {
+            break words;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "rex was never run"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let words: Vec<&str> = words.lines().collect();
+    let [.., "pane", id, "--agent", agent] = words[..] else {
+        panic!("{words:?}");
+    };
+    let mut pane = Pane::start_on(
+        turn,
+        "direct",
+        Path::new(id),
+        &[
+            ("TILES_CACHE_DIR", cache.to_str().unwrap()),
+            ("TILES_TEST_AGENT", agent),
+            ("TILES_TEST_CWD", dir.to_str().unwrap()),
+        ],
+        (ROWS, COLS),
+        None,
+    );
+    pane.first_frame();
+    let said = session.reply();
+    assert!(
+        said.starts_with(&format!(
+            "Tiles opened the dashboard \"Payments, Q2 2026\" of 8 cards in the pane beside \
+             this terminal (card {id}): "
+        )),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "\nThe pane is open on card {id}, in a split to the right in Rex.\n"
+        )),
+        "{said}"
+    );
+    // Nothing a surface draws a card from, and nothing for the model to
+    // copy into its reply.
+    for drawn in ["[tile:", "```", "PNG: ", " cells)", "(id "] {
+        assert!(!said.contains(drawn), "{drawn:?} in {said}");
+    }
+    assert!(
+        said.ends_with("in the pane.\nIt is beside this terminal."),
+        "{said}"
+    );
+    // The one card in the cache is no session's and has no entrance: the
+    // wrapper draws and sends ahead only its own session's cards.
+    let cards = tiles_mcp::cache::Cache::open(&cache).unwrap();
+    let meta = cards.read_meta(id).unwrap();
+    assert_eq!(meta["session"], serde_json::Value::Null, "{meta}");
+    assert_eq!(meta["frames"], 0, "{meta}");
+    assert_eq!(cards.session_cards(7), Vec::<String>::new());
+    assert_eq!(frames_in(&cache), Vec::<String>::new());
+    // The pane's tools take the card as one this session drew.
+    let again = session.call("pane_open", &serde_json::json!({ "card": id }));
+    assert!(again.contains(&format!("card {id}")), "{again}");
+    let state = session.call("pane_state", &serde_json::json!({}));
+    assert!(state.contains(&format!("card {id}")), "{state}");
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-203: where nothing can be split, the dashboard asked for the pane is
+// drawn in the conversation once, as the session's card, and its result
+// says why with the command that opens the pane by hand. That command
+// still opens it.
+#[cfg(debug_assertions)]
+#[test]
+fn a_dashboard_asked_for_the_pane_where_nothing_splits_is_drawn_inline_with_the_command() {
+    let dir = std::env::temp_dir().join(format!("tiles-chart-pane-inline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = dir.join("cache");
+    // VS Code's terminal, which Tiles cannot split.
+    let mut session = Session::start_with(&cache, &RUN);
+    let said = session.call("chart", &dashboard_for_the_pane());
+    assert!(
+        said.starts_with("Tiles drew a dashboard \"Payments, Q2 2026\" of 8 cards"),
+        "{said}"
+    );
+    let id = said.split("(id ").nth(1).unwrap()[..6].to_string();
+    // One block, whole, and the reason in a paragraph of its own before
+    // the reply note.
+    let cells = said.split(&format!("(id {id}, ")).nth(1).unwrap();
+    let rows: usize = cells[..cells.find(" cells)").unwrap()]
+        .split('x')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(said.matches("[tile:").count(), rows, "{said}");
+    let why = "\n\nNo pane came up beside this terminal, so Tiles drew this here instead.\n\
+               Tiles could not split VS Code";
+    assert_eq!(said.matches(why).count(), 1, "{said}");
+    assert!(
+        said.find(why) < said.find("\n\nReply after the chart"),
+        "{said}"
+    );
+    let line = said
+        .lines()
+        .find(|l| l.contains(&format!(" pane {id} --agent ")))
+        .unwrap_or_else(|| panic!("no command in {said}"));
+    let agent = line.rsplit(' ').next().unwrap();
+    // The card is the session's, so the wrapper draws it, and it is the
+    // only one: the call was not drawn twice.
+    let cards = tiles_mcp::cache::Cache::open(&cache).unwrap();
+    let meta = cards.read_meta(&id).unwrap();
+    assert_eq!(meta["session"], "0000000000000007", "{meta}");
+    assert_eq!(meta["frames"], 0, "{meta}");
+    assert_eq!(cards.session_cards(7), std::slice::from_ref(&id));
+    assert_eq!(frames_in(&cache), Vec::<String>::new());
+    // Asked before the pane starts: from then on this test is its
+    // terminal and owes it an answer to its probe.
+    let state = session.call("pane_state", &serde_json::json!({}));
+    assert!(state.contains("has not started"), "{state}");
+    let mut pane = Pane::start(
+        "fallback",
+        Path::new(&id),
+        &[
+            ("TILES_CACHE_DIR", cache.to_str().unwrap()),
+            ("TILES_TEST_AGENT", agent),
+            ("TILES_TEST_CWD", dir.to_str().unwrap()),
+        ],
+    );
+    pane.first_frame();
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ADR-073: the pane shows the card the session drew, whatever stands under
 // that card's id in the directory the split starts in.
 #[cfg(debug_assertions)]

@@ -123,6 +123,124 @@ pub fn text_result(
     shared: &[String],
     reader: Reader,
 ) -> String {
+    result(card, draw, companion, shared, reader, None)
+}
+
+/// [`text_result`] for a card that was asked for the pane and drawn inline
+/// instead, since no pane came up (ADR-203): the same result, with `why` as
+/// a paragraph of its own before the reply note, so it is read as a note to
+/// the model and the last two lines stay the person's. `why` says that the
+/// pane is not up and holds the pane's own words, the command the user may
+/// run among them on a line of its own.
+#[must_use]
+pub fn inline_instead(
+    card: &Card,
+    draw: Draw,
+    companion: bool,
+    shared: &[String],
+    reader: Reader,
+    why: &str,
+) -> String {
+    result(card, draw, companion, shared, reader, Some(why))
+}
+
+/// The text result of a card opened in the pane beside the terminal and
+/// drawn nowhere in the conversation (ADR-203). It holds nothing a surface
+/// draws a card from: no placeholder block, no `PNG:` line and no cells
+/// clause, which `adapters/claude/hooks/card.ts` reads. It opens with what
+/// was opened and `said`, the pane's own words on where it is; lists the
+/// values as [`text_result`] does, under the same rule for fetched rows;
+/// gives the notes that are true of the call, not those of the picture's
+/// layout, which the pane does not use; and ends with the reply note and
+/// two lines for the person (ADR-121). Only a build with the pane writes
+/// one, and only it holds the name of the tool that reads the pane
+/// (ADR-070).
+#[cfg(debug_assertions)]
+#[must_use]
+pub fn pane_result(card: &Card, said: &str, shared: &[String]) -> String {
+    let clean = |s: &str| tiles_term::sanitize::line(s, 200);
+    let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));
+    let id = &card.id;
+    let (what, short) = match (card.faces.as_slice(), &card.heading) {
+        ([face], _) => {
+            let one = format!("\"{}\" as a {} card", clean(&face.title), face.form);
+            (one.clone(), one)
+        }
+        (faces, Some(heading)) => (
+            format!(
+                "the dashboard \"{}\" of {} cards",
+                clean(heading),
+                faces.len()
+            ),
+            format!(
+                "the dashboard \"{}\", {} cards,",
+                clean(heading),
+                faces.len()
+            ),
+        ),
+        (faces, None) => (
+            format!("{} cards", faces.len()),
+            format!("{} cards", faces.len()),
+        ),
+    };
+    let mut out = format!("Tiles opened {what} in the pane beside this terminal (card {id})");
+    if card.faces.len() > 1 {
+        let list: Vec<String> = card
+            .faces
+            .iter()
+            .map(|f| format!("\"{}\" ({})", clean(&f.title), f.form))
+            .collect();
+        let _ = write!(out, ": {}", list.join(", "));
+    }
+    out.push_str(".\n");
+    if !said.trim().is_empty() {
+        out.push_str(said.trim_end());
+        out.push('\n');
+    }
+    list_values(&mut out, card, "", &shared, false);
+    out.push('\n');
+    let faces = card.faces.iter().flat_map(|f| &f.notes);
+    let mut notes: Vec<&str> = Vec::new();
+    for note in card.notes.iter().chain(faces) {
+        if !notes.contains(&note.as_str()) {
+            notes.push(note);
+        }
+    }
+    for note in notes {
+        out.push_str(&clean(note));
+        out.push(' ');
+    }
+    let _ = writeln!(
+        out,
+        "The user sees it in the pane and not in this conversation, so put no block, picture \
+         or file path in your reply. {} reads what the user picks there.",
+        crate::pane::STATE_TOOL
+    );
+    if card.faces.iter().all(shared) {
+        out.push_str("\nReply: 1 own line that says it is open in the pane, none of its numbers\n");
+    } else {
+        out.push_str(
+            "\nReply: 1 own line that says it is open in the pane, none of its numbers, none \
+             guessed\n",
+        );
+    }
+    let _ = write!(
+        out,
+        "\nTiles opened {short} in the pane.\nIt is beside this terminal."
+    );
+    out
+}
+
+/// [`text_result`], with `aside` as a paragraph of its own before the reply
+/// note ([`inline_instead`]).
+fn result(
+    card: &Card,
+    draw: Draw,
+    companion: bool,
+    shared: &[String],
+    reader: Reader,
+    aside: Option<&str>,
+) -> String {
     let names_file = reader.given_path(draw, companion);
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));
@@ -146,7 +264,7 @@ pub fn text_result(
     let mut said = String::new();
     let mut notes: Vec<&str> = card.stacked.iter().map(String::as_str).collect();
     let faces = card.faces.iter().flat_map(|f| &f.notes);
-    for note in card.notes.iter().chain(faces) {
+    for note in card.notes.iter().chain(&card.unheaded).chain(faces) {
         if !notes.contains(&note.as_str()) {
             notes.push(note);
         }
@@ -202,6 +320,9 @@ pub fn text_result(
              the path.",
             card.id
         );
+    }
+    if let Some(aside) = aside {
+        let _ = writeln!(out, "\n{}", aside.trim_end());
     }
     // On the plain text route the person sees no chart, so the reply
     // carries what it would have shown them (ADR-155).
