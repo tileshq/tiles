@@ -65,6 +65,9 @@ struct Lab {
     pipe: Pipe,
     seen: vt100::Parser,
     plain: vt100::Parser,
+    /// A character the last bytes cut: `vt100` drops the space after one
+    /// read in two parts, which a terminal does not.
+    cut: Vec<u8>,
     now: Duration,
     deck: Deck1,
 }
@@ -83,13 +86,24 @@ impl Lab {
             pipe,
             seen: vt100::Parser::new(ROWS, COLS, 0),
             plain: vt100::Parser::new(ROWS, COLS, 0),
+            cut: Vec::new(),
             now: Duration::ZERO,
             deck: Deck1(true),
         }
     }
 
     fn feed(&mut self, bytes: &[u8]) {
-        self.plain.process(bytes);
+        self.cut.extend_from_slice(bytes);
+        let all = std::mem::take(&mut self.cut);
+        let from = all.len().saturating_sub(3);
+        let cut = (from..all.len())
+            .find(|&at| {
+                std::str::from_utf8(&all[at..])
+                    .is_err_and(|e| e.valid_up_to() == 0 && e.error_len().is_none())
+            })
+            .unwrap_or(all.len());
+        self.plain.process(&all[..cut]);
+        self.cut = all[cut..].to_vec();
         self.pipe.feed(bytes, self.now);
     }
 
