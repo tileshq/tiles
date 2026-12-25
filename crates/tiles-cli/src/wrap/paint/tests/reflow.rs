@@ -532,3 +532,166 @@ fn a_card_whose_picture_comes_after_a_change_of_width_waits_for_its_block_writte
         assert_eq!(term.in_pieces(), [] as [u32; 0], "{cols} columns");
     }
 }
+
+/// The title on the first row of [`tall_block`]: that row, 56 columns,
+/// wraps at 49 ("…rose ever" / "y month") and fits 59.
+const TITLE: &str = "Weekly paid signups rose every month";
+
+/// The block of card `a1b2c3`, 23 rows, its title on its first.
+fn tall_block() -> Vec<u8> {
+    let mut out = String::new();
+    for row in 1..=23 {
+        let _ = write!(out, "[tile:a1b2c3 {row:02}/23]");
+        if row == 1 {
+            let _ = write!(out, " {TITLE}");
+        }
+        out.push_str("\r\n");
+    }
+    out.into_bytes()
+}
+
+/// A quiet harness's card, `card` columns by 23 rows, in a window 40 rows
+/// by `window` columns, which a split opened beside it narrows to `pane`
+/// (the card's picture goes), and its block written again into the pane,
+/// as the Mac pass of 24 Dec printed it on a key; with the paint's bytes.
+fn written_again(window: u16, card: u16, pane: u16) -> (Painter<Fake>, Term, Vec<u8>) {
+    let fake = Fake {
+        cols: card,
+        rows: 23,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(40, window, Route::KittyPlaceholders, fake);
+    let mut term = Term::new(40, window);
+    let first = [
+        b"stand-in reply\r\n".as_slice(),
+        &tall_block(),
+        b"after the block\r\n",
+    ]
+    .concat();
+    term.process(&p.feed(&first));
+    assert_eq!(term.shown()[&FIRST_CARD].len(), usize::from(card) * 23);
+    let out = resized(&mut p, &mut term, 40, pane);
+    assert!(
+        contains(&out, &kitty::delete(FIRST_CARD)),
+        "cut by the split"
+    );
+    let again = [b"\r\nthe block again:\r\n".as_slice(), &tall_block()].concat();
+    let out = p.feed(&again);
+    term.process(&out);
+    (p, term, out)
+}
+
+/// The screen's rows as text: the cells of a held picture as `#`, those of
+/// a deleted one blank, as the terminal shows them.
+fn screen_text(term: &Term) -> String {
+    let held: HashSet<(u16, u16)> = term
+        .shown()
+        .values()
+        .flatten()
+        .map(|&(y, x, ..)| (y, x))
+        .collect();
+    let screen = term.cells.screen();
+    let (rows, cols) = screen.size();
+    (0..rows)
+        .map(|y| {
+            let row: String = (0..cols)
+                .map(|x| match screen.cell(y, x).map(vt100::Cell::contents) {
+                    _ if held.contains(&(y, x)) => '#',
+                    Some(c) if !c.starts_with('\u{10EEEE}') => c.chars().next().unwrap_or(' '),
+                    _ => ' ',
+                })
+                .collect();
+            row.trim_end().to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The window, card and pane widths of the Mac pass of 24 Dec: a
+/// 100-column window, an 82x23 card and a 49-column pane, where the
+/// block's first row wraps; a 120-column one, an 88x23 card and a
+/// 59-column pane, where it fits.
+const PANES: [(u16, u16, u16); 2] = [(100, 82, 49), (120, 88, 59)];
+
+#[test]
+fn a_block_written_again_into_a_pane_narrower_than_its_card_keeps_its_title_on_one_row() {
+    // The block's first row, longer than the pane, goes on over the row
+    // under it; the card's first row is drawn there, over the title's
+    // end, so the title shows on one row, cut at the pane's edge, and the
+    // card stands whole over its block, its left part as wide as the pane.
+    let mut faults = Vec::new();
+    for (window, card, pane) in PANES {
+        let (_, term, _) = written_again(window, card, pane);
+        let text = screen_text(&term);
+        let line = format!("[tile:a1b2c3 01/23] {TITLE}");
+        if let Some(end) = line.get(usize::from(pane)..)
+            && text.lines().any(|row| row.starts_with(end))
+        {
+            faults.push(format!(
+                "{window}: the title wraps, \"{end}\" on a row of its own"
+            ));
+        }
+        let shown = term.shown();
+        let mut rows: Vec<u16> = shown
+            .values()
+            .flatten()
+            .map(|&(_, _, row, _)| row + 1)
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        if shown.len() != 1 || rows.len() != 23 || !term.in_pieces().is_empty() {
+            faults.push(format!(
+                "{window}: not one card whole over its block: {} images, card rows {rows:?}",
+                shown.len(),
+            ));
+        } else if shown.values().flatten().count() != usize::from(pane) * 23 {
+            faults.push(format!("{window}: the card is not its left {pane} columns"));
+        }
+        if !faults.is_empty() {
+            faults.push(text);
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn a_card_cut_at_a_narrow_panes_edge_leaves_nothing_once_the_split_closes() {
+    // The split closes: the terminal puts the wrapped rows back together
+    // and the card's cells move with them. Its picture goes, so the cut
+    // card does not stay, and the harness's next write draws it nowhere:
+    // it shows again only where the harness writes its block again.
+    let mut faults = Vec::new();
+    for (window, card, pane) in PANES {
+        let (mut p, mut term, _) = written_again(window, card, pane);
+        let _ = resized(&mut p, &mut term, 40, window);
+        let out = p.feed(b"\x1b[14t");
+        term.process(&out);
+        if !term.shown().is_empty() || contains(&out, b"a=T") {
+            faults.push(format!(
+                "{window}: the card cut at {pane} columns stays once the split closes\n{}",
+                screen_text(&term)
+            ));
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn a_cut_card_deleted_once_the_split_closes_is_no_longer_counted_as_cut() {
+    // Its picture is gone, and the card goes up again under a new id: the
+    // painter keeps no note that the old id was cut at a pane's edge, so
+    // the set of cut pictures holds only pictures that still stand.
+    for (window, card, pane) in PANES {
+        let (mut p, mut term, _) = written_again(window, card, pane);
+        assert_eq!(p.edge_cut.len(), 1, "{window}: cut at {pane} columns");
+        let _ = resized(&mut p, &mut term, 40, window);
+        let out = p.feed(b"\x1b[14t");
+        term.process(&out);
+        assert!(term.shown().is_empty(), "{window}: the cut card went");
+        assert!(
+            p.edge_cut.iter().all(|image| p.wide.contains_key(image)),
+            "{window}: cut pictures {:?} that no longer stand",
+            p.edge_cut
+        );
+    }
+}

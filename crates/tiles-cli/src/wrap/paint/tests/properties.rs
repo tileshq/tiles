@@ -250,3 +250,39 @@ fn a_paint_keeps_a_cursor_waiting_past_the_last_column_to_wrap() {
         "the shell's next character overwrote the last cell"
     );
 }
+
+/// The smallest session the property found with a new seed once a block's
+/// wrapped first row was drawn on the row its title goes on to: the
+/// harness writes on from the end of the block's first row, so that row
+/// wraps and its own line covers the block's second row. The wrapped row
+/// is the harness's, not the title's, so the card's first row stays on its
+/// token's row and the harness's line shows. Which copy of the card the
+/// paint picks follows a map's order, so the session runs on many painters.
+#[test]
+fn a_line_written_on_from_the_end_of_a_blocks_first_row_stays_the_harnesss() {
+    let (rows, cols) = (6, 40);
+    let block: String = BLOCK_ROWS.iter().flat_map(|row| [*row, "\r\n"]).collect();
+    let first = format!("$ ls\r\n{block}");
+    for run in 0..32 {
+        let mut p = painter(Way::Placeholders, rows, cols);
+        let mut term = vt100::Parser::new(rows, cols, 0);
+        let mut alone = vt100::Parser::new(rows, cols, 0);
+        let mut now = 10;
+        for harness in [first.as_bytes(), b"\x1b[2;72H"] {
+            p.set_now(Duration::from_millis(now));
+            term.process(&p.feed(harness));
+            alone.process(harness);
+            now += 10;
+        }
+        p.pictures.png = Some(b"\x89PNG drawn again 1".to_vec());
+        p.pictures.redrawn = vec!["a1b2c3".into()];
+        now += 50;
+        term.process(&p.tick(Duration::from_millis(now)));
+        now += 10;
+        p.set_now(Duration::from_millis(now));
+        let line = b"  Here is the chart.\r\n";
+        term.process(&p.feed(line));
+        alone.process(line);
+        assert_eq!(differs(&p, &term, &alone), None, "run {run}");
+    }
+}
