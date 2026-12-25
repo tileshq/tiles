@@ -307,6 +307,22 @@ fn network_line(update: bool, omni: Option<&str>, sources: &[String]) -> String 
     }
 }
 
+/// The update check's line, cut at 600 characters rather than the 200 of
+/// the others: on the nightly track it runs past 200 and must keep its
+/// track.
+fn update_line(
+    env: &dyn Fn(&str) -> Option<String>,
+    current: &str,
+    state: Option<&crate::update::State>,
+    now: u64,
+    track: crate::update::Track,
+) -> String {
+    tiles_term::sanitize::line(
+        &crate::update::doctor_line(env, current, state, now, track),
+        600,
+    )
+}
+
 /// The report, line by line.
 #[must_use]
 pub fn report(i: &Inputs<'_>) -> Vec<String> {
@@ -325,8 +341,9 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
         )
     }));
     let current = tiles_intent::TILES_VERSION;
+    let track = crate::update::track_here(i.env);
     out.extend(i.update.and_then(|state| {
-        crate::update::notice(current, state, crate::update::installed_here(i.env))
+        crate::update::notice(current, state, crate::update::installed_here(i.env), track)
     }));
     out.extend(terminal_lines(i));
     out.push(format!(
@@ -359,12 +376,13 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     }
     out.push(line);
     out.extend(stale_lines(i, &data_tools));
-    out.push(clean(&crate::update::doctor_line(
+    out.push(update_line(
         i.env,
         current,
         i.update,
         crate::update::now(),
-    )));
+        track,
+    ));
     let sources: Vec<String> = i.network.iter().map(|h| clean(h)).collect();
     out.push(network_line(
         i.update.is_some(),
@@ -580,6 +598,28 @@ mod tests {
         assert_eq!(
             text[network],
             "network: only the daily update check (api.github.com)"
+        );
+    }
+
+    /// verify/cli/features/install-doctor.md: on the nightly track the
+    /// update-check line ends with the whole way back to releases, though
+    /// the line is longer than the 200 characters other lines are cut at.
+    #[test]
+    fn the_nightly_update_line_keeps_its_track_whole() {
+        use crate::update::{State, Track, Version};
+        let env = |_: &str| None;
+        let t = 1_792_436_886;
+        let state = State {
+            checked: Some(t),
+            latest: Version::parse_release("9.9.9-nightly.20260102.7"),
+        };
+        let line = super::update_line(&env, "0.1.4", Some(&state), t + 60, Track::Nightly);
+        assert!(line.chars().count() > 200, "{line}");
+        assert!(
+            line.ends_with(
+                "seen v9.9.9-nightly.20260102.7; track: nightly (tiles update --channel stable goes back to releases)"
+            ),
+            "{line}"
         );
     }
 
@@ -1425,7 +1465,7 @@ motion: on, from default (TILES_MOTION=on|reduce|off)
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
 omni: connected to acme.omniapp.co, API key set in the Keychain, every shared model
-update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles; track: stable
 network: only Omni queries to acme.omniapp.co",
                 snapshot_head(),
                 home = root.join("home").display(),
@@ -1457,7 +1497,7 @@ network: only Omni queries to acme.omniapp.co",
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
 omni: connected to acme.omniapp.co, API key set in the Keychain, every shared model
-update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles; track: stable
 network: only Omni queries to acme.omniapp.co",
                 snapshot_head(),
                 home = root.join("home").display(),
@@ -1483,7 +1523,7 @@ network: only Omni queries to acme.omniapp.co",
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
 omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
-update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles; track: stable
 network: none",
                 snapshot_head(),
                 home = root.join("home").display(),
