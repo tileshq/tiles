@@ -1,34 +1,26 @@
-//! Differential replay (ADR-150): a recorded session through two drawing
-//! paths that are defined to draw the same, and each path's drawing written
-//! down frame by frame so a run on main and a run on a pull request's head
-//! can be compared.
+//! Differential replay (ADR-150): a recorded session through drawing paths
+//! that are defined to draw the same, and each path's drawing written down
+//! frame by frame so a run on main and a run on a pull request's head can be
+//! compared.
 //!
-//! The paths are the composed screen (`tiles_term::compose::pipe::Pipe`, one
-//! per sink) and the older painter ([`super::paint::Painter`], one per
-//! route). Each one's bytes go to a terminal held in memory; a frame is that
-//! terminal after one write. Pictures are stand-ins of one colour, so a frame
-//! says where each picture went and what it showed, never its pixels.
+//! The paths are the composed screen's sinks (`tiles_term::compose::pipe::Pipe`,
+//! one per sink). Each one's bytes go to a terminal held in memory; a frame
+//! is that terminal after one write. Pictures are stand-ins of one colour, so
+//! a frame says where each picture went and what it showed, never its
+//! pixels.
 //!
-//! Where two paths agree, eleven pairs in all:
-//!
-//! - the composed screen and the painter, on the same picture protocol: the
-//!   terminal's text outside the cards' rows (ADR-100, its gate's fifth
-//!   point);
-//! - the text route and each picture route of one path: the text outside the
-//!   cards' rows, since the route changes how a card is drawn and never
-//!   where the conversation stands.
+//! The text sink and each picture sink agree, four pairs in all: the text
+//! outside the cards' rows, since the sink changes how a card is drawn and
+//! never where the conversation stands.
 //!
 //! They are compared at the session's quiet points, when no record came for
 //! [`QUIET`] and the composed screen holds nothing back: between two of
 //! them each path draws at its own pace. The keys a log recorded are not
 //! played; neither is `tiles replay`.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
 use tiles_term::block;
@@ -38,10 +30,7 @@ use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::types::{Art, CardId, LOG_HEAD, Rec};
 use tiles_term::compose::{contained, log, logged_ids, sink};
-use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
-
-use super::paint::{CardInfo, Painter, Pictures, TICK};
 
 /// An entrance's engine frames, the blank first and the settled last
 /// included, and milliseconds between two: main's.
@@ -58,22 +47,16 @@ const CELL: (u16, u16) = (9, 18);
 pub enum Way {
     /// The composed screen on this sink.
     Composed(Sink),
-    /// The painter on this route, with motion where the route plays it.
-    Painter(Route),
 }
 
 impl Way {
     /// Every path the harness plays.
-    pub const ALL: [Way; 9] = [
+    pub const ALL: [Way; 5] = [
         Way::Composed(Sink::Text),
         Way::Composed(Sink::PlaceholderKitty),
         Way::Composed(Sink::PlaceholderSteps),
         Way::Composed(Sink::Precut),
         Way::Composed(Sink::Sixel),
-        Way::Painter(Route::Text),
-        Way::Painter(Route::KittyPlaceholders),
-        Way::Painter(Route::KittyPrecut),
-        Way::Painter(Route::Sixel),
     ];
 
     /// Its name in a file name and a report.
@@ -85,28 +68,13 @@ impl Way {
             Way::Composed(Sink::PlaceholderSteps) => "composed-steps",
             Way::Composed(Sink::Precut) => "composed-precut",
             Way::Composed(Sink::Sixel) => "composed-sixel",
-            Way::Painter(Route::Text) => "painter-text",
-            Way::Painter(Route::KittyPlaceholders) => "painter-kitty",
-            Way::Painter(Route::KittyPrecut) => "painter-precut",
-            Way::Painter(Route::Sixel) => "painter-sixel",
         }
     }
 }
 
-/// The pairs of paths defined to agree outside the cards' rows.
-pub const AGREE: [(Way, Way); 11] = [
-    // The composed screen and the painter, protocol by protocol (ADR-100).
-    (Way::Painter(Route::Text), Way::Composed(Sink::Text)),
-    (
-        Way::Painter(Route::KittyPlaceholders),
-        Way::Composed(Sink::PlaceholderKitty),
-    ),
-    (
-        Way::Painter(Route::KittyPrecut),
-        Way::Composed(Sink::Precut),
-    ),
-    (Way::Painter(Route::Sixel), Way::Composed(Sink::Sixel)),
-    // The text route and each picture route, on each path.
+/// The pairs of paths defined to agree outside the cards' rows: the text
+/// sink and each picture sink.
+pub const AGREE: [(Way, Way); 4] = [
     (
         Way::Composed(Sink::Text),
         Way::Composed(Sink::PlaceholderKitty),
@@ -117,12 +85,6 @@ pub const AGREE: [(Way, Way); 11] = [
     ),
     (Way::Composed(Sink::Text), Way::Composed(Sink::Precut)),
     (Way::Composed(Sink::Text), Way::Composed(Sink::Sixel)),
-    (
-        Way::Painter(Route::Text),
-        Way::Painter(Route::KittyPlaceholders),
-    ),
-    (Way::Painter(Route::Text), Way::Painter(Route::KittyPrecut)),
-    (Way::Painter(Route::Text), Way::Painter(Route::Sixel)),
 ];
 
 /// A recorded session.
@@ -565,63 +527,6 @@ impl Deck for Cards {
     }
 }
 
-/// [`Cards`] as the painter asks for them, by the id a block names.
-struct Painted {
-    cards: Cards,
-    named: Rc<RefCell<Vec<String>>>,
-}
-
-impl Pictures for Painted {
-    fn card(&mut self, id: &str) -> Option<CardInfo> {
-        let c = self.cards.find(id)?;
-        let (w, h) = self.cards.cell;
-        Some(CardInfo {
-            cols: c.cols,
-            rows: c.rows,
-            png: Arc::new(format!("card {id}").into_bytes()),
-            size_px: (
-                u32::from(c.cols) * u32::from(w),
-                u32::from(c.rows) * u32::from(h),
-            ),
-            frames: ENTRANCE.0,
-            frame_ms: ENTRANCE.1,
-        })
-    }
-
-    fn band(&mut self, id: &str, first: u16, count: u16) -> Option<Rgba> {
-        let c = self.cards.find(id)?;
-        self.cards.rgba(c.id, u8::MAX, first, count)
-    }
-
-    fn band_png(&mut self, id: &str, first: u16, count: u16) -> Option<Vec<u8>> {
-        self.cards.find(id)?;
-        Some(format!("card {id} rows {first}+{count}").into_bytes())
-    }
-
-    fn frames(&mut self, id: &str) -> Vec<Vec<u8>> {
-        (0..ENTRANCE.0)
-            .map(|n| format!("card {id} frame {n}").into_bytes())
-            .collect()
-    }
-
-    fn frame_band_png(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>> {
-        self.cards.find(id)?;
-        Some(format!("card {id} frame {n} rows {first}+{count}").into_bytes())
-    }
-
-    fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>> {
-        Some(format!("flat {w} {h} {rgb:?}").into_bytes())
-    }
-
-    fn fresh(&mut self) -> Vec<String> {
-        std::mem::take(&mut *self.named.borrow_mut())
-    }
-
-    fn redrawn(&mut self) -> Vec<String> {
-        Vec::new()
-    }
-}
-
 /// What a log holds before it is played.
 struct Setup<'a> {
     recs: Vec<(Duration, Rec<'a>)>,
@@ -800,72 +705,6 @@ fn composed(session: &Session, which: Sink, keep: Keep) -> Result<Drawn, String>
     Ok(out.drawn)
 }
 
-/// The log through the painter on `route`.
-fn painted(session: &Session, route: Route, keep: Keep) -> Result<Drawn, String> {
-    let Setup {
-        recs,
-        facts,
-        size,
-        cards,
-        quiet,
-    } = setup(session)?;
-    let names = Rc::new(RefCell::new(Vec::new()));
-    let pictures = Painted {
-        cards,
-        named: Rc::clone(&names),
-    };
-    let mut painter = Painter::new(size.0, size.1, route, pictures).with_session(0);
-    if matches!(route, Route::KittyPlaceholders | Route::KittyPrecut) {
-        painter = painter.with_motion(facts.colours[1]);
-    }
-    let mut out = Recorder::new(size.0, size.1, keep);
-    let mut agent = vt100::Parser::new(size.0, size.1, 0);
-    let mut told = BTreeSet::new();
-    let mut tick = TICK;
-    let mut quiet = quiet.into_iter().peekable();
-    let mut first = true;
-    let end = recs.last().map_or(Duration::ZERO, |r| r.0) + AFTER;
-    let records = recs.iter().map(|(t, r)| (*t, Some(r)));
-    for (at, rec) in records.chain([(end, None)]) {
-        loop {
-            let mark = quiet.peek().copied().filter(|q| *q <= at);
-            if tick < at && mark.is_none_or(|m| tick < m) {
-                let bytes = painter.tick(tick);
-                out.write(&bytes, tick);
-                tick += TICK;
-            } else if let Some(m) = mark {
-                quiet.next();
-                out.quiet(m, block_rows(agent.screen()));
-            } else {
-                break;
-            }
-        }
-        let Some(rec) = rec else { break };
-        painter.set_now(at);
-        let bytes = match *rec {
-            Rec::Out(chunk) => {
-                names.borrow_mut().extend(named(chunk, &mut told));
-                if contained(|| agent.process(chunk)).is_none() {
-                    let (rows, cols) = agent.screen().size();
-                    agent = vt100::Parser::new(rows, cols, 0);
-                }
-                painter.feed(chunk)
-            }
-            Rec::Resize { .. } if std::mem::take(&mut first) => continue,
-            Rec::Resize { rows, cols } => {
-                out.resize(rows, cols);
-                if contained(|| agent.screen_mut().set_size(rows, cols)).is_none() {
-                    agent = vt100::Parser::new(rows, cols, 0);
-                }
-                painter.resize(rows, cols)
-            }
-            _ => continue,
-        };
-        out.write(&bytes, at);
-    }
-    Ok(out.drawn)
-}
-
 /// The log through `way`.
 ///
 /// # Errors
@@ -874,7 +713,6 @@ fn painted(session: &Session, route: Route, keep: Keep) -> Result<Drawn, String>
 pub fn draw(session: &Session, way: Way, keep: Keep) -> Result<Drawn, String> {
     match way {
         Way::Composed(which) => composed(session, which, keep),
-        Way::Painter(route) => painted(session, route, keep),
     }
 }
 

@@ -1,7 +1,6 @@
 # The property tests (proptest) with many more generated cases than a pull
 # request's test job tries, from a new seed each night: the pane's input and
-# interaction state, the painter around a card drawn again, and the intent
-# round trip. A failure prints the smallest case and the line to add to the
+# interaction state and the intent round trip. A failure prints the smallest case and the line to add to the
 # property's regressions file, and keeps the files it wrote. The nightly run
 # waits for the repository variable PUBLIC to be "true" (ADR-101).
 name: Properties
@@ -50,8 +49,8 @@ jobs:
         run: cargo test --locked -p tiles-term --test pane_input_properties
       - name: The intent round trip
         run: cargo test --locked -p tiles-intent --test round_trip
-      - name: The pane's state and the painter
-        run: cargo test --locked -p tiles-cli --lib -- pane::state_properties wrap::paint::tests::properties
+      - name: The pane's state
+        run: cargo test --locked -p tiles-cli --lib -- pane::state_properties
       - name: Keep the failing cases
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

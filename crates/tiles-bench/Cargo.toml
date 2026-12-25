@@ -1,6 +1,6 @@
 [package]
 name = "tiles-bench"
-description = "Benchmarks of the paint and stream paths on the repository's recorded sessions, which CI compares between a pull request and its base."
+description = "Benchmarks of the composed screen's stream path on the repository's recorded sessions, which CI compares between a pull request and its base."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,23 +10,11 @@ publish.workspace = true
 [dependencies]
 tiles-term.workspace = true
 
-# The wrapper's screen model, at the version tiles-cli locks: `bench-paint`
-# compiles the painter from `crates/tiles-cli/src/wrap/`.
-vt100 = "0.16.2"
-# The painter measures a cell's width with it, at the version tiles-cli locks.
-unicode-width = "0.2.2"
-
-# Binaries rather than `[[bench]]` targets: `cargo check --all-targets`
-# compiles a bench target with `--cfg test`, which would pull the painter's
-# own test module into a crate it was not written for. Not built as tests
-# either, for the same reason; tests/replay.rs runs each once. CI's bench job
+# A binary rather than a `[[bench]]` target, so `cargo check --all-targets`
+# does not compile it with `--cfg test`. Not built as a test either;
+# tests/replay.rs runs it once. CI's bench job
 # runs them through scripts/bench-gate.py (ADR-181):
 # `cargo build --release -p tiles-bench --bins`.
-[[bin]]
-name = "bench-paint"
-test = false
-bench = false
-
 [[bin]]
 name = "bench-stream"
 test = false

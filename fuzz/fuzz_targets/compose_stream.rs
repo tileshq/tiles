@@ -1,5 +1,5 @@
 //! An agent's output through the whole invisible screen, the code a session
-//! runs (`tiles_term::compose::pipe`), with `terminal_stream`'s input: one
+//! runs (`tiles_term::compose::pipe`): one
 //! byte that picks the picture protocol, rows, columns, then chunks split at
 //! 0xFF; 0xFE resizes, 0xFD moves the clock and 0xFC scrolls. It fails on a
 //! panic, one caught inside included, an output byte outside the closed set,

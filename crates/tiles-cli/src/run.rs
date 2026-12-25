@@ -268,7 +268,7 @@ pub fn look_env(
     let mut out = vec![
         (
             "TILES_COLS".to_string(),
-            wrap::paint::conversation_cols(harness.side_panel(), cols)
+            wrap::conversation_cols(harness.side_panel(), cols)
                 .max(20)
                 .to_string(),
         ),
@@ -651,21 +651,15 @@ fn run_composed(
     plan: &harness::Plan,
     setup: &Setup,
     harness: Harness,
-    replies: Option<&detect::Replies>,
 ) -> Result<i32, String> {
     let composed = composed.ok_or_else(|| "the invisible screen was not chosen".to_string())?;
     let run = wrap::compose::Run {
         launch: &plan.launch,
         route: setup.detected.route,
         motion: wrap::Motion {
-            on: harness::animates(&setup.detected),
-            each_tick: false,
-            background: replies.and_then(|r| r.background),
             session: setup.session,
             panel: harness.side_panel(),
             ignored: setup.detected.ignored,
-            cursor: None,
-            pull: wrap::pulls_back(&setup.detected),
         },
         cache: &setup.cache,
         frames: setup.motion.frames(),
@@ -796,48 +790,15 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     write_addons(&cache, &addons, &spec, &plan, args.harness).map_err(Early::Failed)?;
     say(&said, session.is_some());
     LAUNCHED.store(true, std::sync::atomic::Ordering::SeqCst);
-    let code = match (plan.wrap, session) {
-        (_, Some(session)) if composed.is_some() => run_composed(
-            session,
-            composed,
-            &plan,
-            &setup,
-            args.harness,
-            replies.as_ref(),
-        ),
-        (true, Some(mut session)) => {
-            // Asked once Tiles' own lines are on the screen, and only of a
-            // terminal that answered the first round: one that did not is
-            // not waited for again. Without a report the screen model starts
-            // at the top left.
-            let cursor = replies
-                .as_ref()
-                .filter(|r| r.complete)
-                .and_then(|r| session.cursor(detect::names(&env, Some(r))));
-            let motion = wrap::Motion {
-                on: harness::animates(&detected),
-                each_tick: env("TILES_PRECUT_SEND").as_deref() == Some("tick"),
-                background: replies.as_ref().and_then(|r| r.background),
-                session: setup.session,
-                panel: args.harness.side_panel(),
-                ignored: detected.ignored,
-                cursor,
-                pull: wrap::pulls_back(&detected),
-            };
-            wrap::run(session, &plan.launch, detected.route, motion, &cache)
-                .map_err(|e| e.to_string())
-        }
-        // Keys typed while the terminal answered reach the harness first
-        // (ADR-109); with none, it has the terminal to itself.
-        (_, Some(session)) if session.kept_keys() => {
+    let code = match session {
+        Some(session) => {
+            // A terminal that shows no picture, on macOS, has the cards in a
+            // window beside it too (ADR-046).
             let _window = companion(&setup, &env);
-            wrap::relay::run(session, &plan.launch).map_err(|e| e.to_string())
+            run_composed(session, composed, &plan, &setup, args.harness)
         }
-        (_, session) => {
-            drop(session);
-            let _window = companion(&setup, &env);
-            launch_direct(&plan.launch)
-        }
+        // No terminal: the harness's bytes pass through untouched.
+        None => launch_direct(&plan.launch),
     };
     if setup.composed {
         said.extend(asked.lines(false));

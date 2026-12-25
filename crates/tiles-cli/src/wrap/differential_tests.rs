@@ -13,24 +13,7 @@ use super::*;
 /// under `fixtures/compose/`: the session and the two paths. Each is a
 /// fault of its own to mend; its fix removes its line here, and a line
 /// whose fault no longer shows fails [`recorded_sessions`].
-const KNOWN: &[(&str, &str, &str)] = &[
-    // After a wheel scroll `OpenCode` writes only the digits that changed in
-    // each token row; the painter's placeholder route leaves each such digit
-    // over its card and the card's cells on the two conversation rows it
-    // left, and the composed screen draws them right.
-    (
-        "konsole/opencode-wheel.txt",
-        "painter-kitty",
-        "composed-kitty",
-    ),
-    // The same fault against the painter's own text route: the card's
-    // placeholder cells stay on a conversation row the card left.
-    (
-        "konsole/opencode-wheel.txt",
-        "painter-text",
-        "painter-kitty",
-    ),
-];
+const KNOWN: &[(&str, &str, &str)] = &[];
 
 /// The terminal a synthetic log names.
 const FACTS: &[u8] = br#"{"da1":"62;","da2":"1;4000;32","version":"kitty(0.32.2)","keyboard":true,"colours":[[216,222,233],[16,20,24],[216,222,233]],"cell_px":[9,18],"sync":true,"answered":true}"#;
@@ -128,8 +111,8 @@ fn a_picture_is_named_by_where_it_went_and_the_order_of_its_ids() {
 #[test]
 fn deletes_sent_back_to_back_draw_the_same_in_any_order() {
     // Deleting one image never changes another, so the order of deletes
-    // sent together is no part of the drawing; the painter sends them in
-    // the order its maps hold them, which varies from run to run.
+    // sent together is no part of the drawing; a sink may send them in the
+    // order its maps hold them, which varies from run to run.
     let shown = b"\x1b_Ga=T,i=32,f=100;QUJD\x1b\\\x1b_Ga=T,i=35,f=100;QUJD\x1b\\";
     let frame = |deletes: &[u8]| {
         let mut term = Terminal::new(5, 20);
@@ -255,7 +238,7 @@ fn a_planted_difference_is_found_at_its_first_frame() {
 /// A difference on a card's rows is the cards', never the conversation's.
 #[test]
 fn a_difference_under_a_card_is_not_one() {
-    let way = Way::Painter(Route::Text);
+    let way = Way::Composed(Sink::Text);
     let drawn = draw(&session(b"more words\r\n"), way, Keep::default()).unwrap();
     let mut other = draw(&session(b"more words\r\n"), way, Keep::default()).unwrap();
     let point = other
@@ -300,10 +283,8 @@ fn each_row_is_written_once_and_each_frame_by_its_rows() {
 /// but for [`KNOWN`], and, with `TILES_DIFF_OUT` set, each path's frames
 /// are written there for `scripts/differential.py`. `TILES_DIFF_LOGS`
 /// names other logs; `TILES_DIFF_WRITE_ONLY` writes and judges nothing.
-/// Frames repeat only with `TILES_CUT_INLINE=1`, which has the painter's
-/// cutter cut each part where it is asked.
 #[test]
-#[ignore = "every recorded session through nine paths, some minutes: CI's differential job runs it"]
+#[ignore = "every recorded session through five paths, some minutes: CI's differential job runs it"]
 fn recorded_sessions() {
     let out = std::env::var_os("TILES_DIFF_OUT").map(PathBuf::from);
     let judge = std::env::var_os("TILES_DIFF_WRITE_ONLY").is_none();
@@ -384,8 +365,6 @@ fn recorded_sessions() {
 /// One path's frames over a time span, with the rows its cards take at
 /// each quiet point, for a person reading a difference:
 /// `TILES_DIFF_SHOW='<log>|<path name>|<from ms>|<to ms>'`.
-/// Frames repeat only with `TILES_CUT_INLINE=1`, which has the painter's
-/// cutter cut each part where it is asked.
 #[test]
 #[ignore = "prints a span of frames for a person"]
 fn show() {

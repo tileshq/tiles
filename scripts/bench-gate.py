@@ -42,7 +42,7 @@ from pathlib import Path
 # The noise bound: a bench 10% slower than its base fails (ADR-181).
 BOUND = 0.10
 ROUNDS = 5
-BINARIES = ("bench-paint", "bench-stream")
+BINARIES = ("bench-stream",)
 CRATE = Path("crates/tiles-bench/Cargo.toml")
 
 # side -> bench -> one parsed run per round: its samples (ns) and bytes.

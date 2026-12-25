@@ -2,7 +2,7 @@
 //! repository's recorded sessions, and one line of JSON per bench, which
 //! `scripts/bench-gate.py` compares between a pull request and its base.
 //!
-//! The benches are the binaries `bench-paint` and `bench-stream`. Run with
+//! The bench is the binary `bench-stream`. Run with
 //! `--bench`, as the gate runs them, a binary times each bench: a warm-up
 //! replay sets how many replays one sample holds, so a sample lasts at least
 //! 40 ms, and ten samples follow. Each sample's time per replay is written in

@@ -996,7 +996,7 @@ fn give(pipe: &mut Pipe, deck: &mut dyn Deck, maker: Option<&mpsc::Sender<Job>>,
 /// Writes the conversation's size and what is known of the cell's for the
 /// MCP server, as `note_size` does for main's wrapper.
 fn note(run: &Run<'_>, (rows, cols): (u16, u16), cell: CellSize) {
-    let width = super::paint::conversation_cols(run.motion.panel, cols);
+    let width = super::conversation_cols(run.motion.panel, cols);
     let file = super::conversation_file(run.cache, run.motion.session);
     let _ = std::fs::write(file, cell.text(width, rows));
 }

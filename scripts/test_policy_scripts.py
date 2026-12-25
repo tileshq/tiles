@@ -4206,8 +4206,8 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(rows[0], "| paint/b/kitty | 0.000 ms | 0.000 ms | 1.300 | 1/1 over | 7 | 7 | slower |")
 
     def test_builds_both_sides_and_runs_them_in_turns_the_order_swapped_each_round(self):
-        # A cargo on PATH that "builds" each side's two bench binaries: each
-        # writes its side to a log and prints one bench, the head 30% slower.
+        # A cargo on PATH that "builds" each side's bench binary: it writes
+        # its side to a log and prints one bench, the head 30% slower.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = self.fake_cargo(root, {side: {b: (ns, 1) for b in bench_gate.BINARIES} for side, ns in (("base", 100), ("head", 130))})
@@ -4220,20 +4220,19 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             order = (root / "order.log").read_text().split()
             sides = order[0::2]
-            self.assertEqual(sides, ["base", "base", "head", "head", "head", "head", "base", "base"])
+            self.assertEqual(sides, ["base", "head", "head", "base"])
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
-                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+                             [("bench-stream/x", 1.3, "slower")])
 
     def test_a_faster_head_that_writes_fewer_bytes_passes_and_is_flagged(self):
-        # The paint bench's head is 40% faster but writes half the base's
-        # bytes, as a head that skipped half its work would; the stream
-        # bench's head writes what its base does. Time alone is judged.
+        # The head is 40% faster but writes half the base's bytes, as a head
+        # that skipped half its work would. Time alone is judged.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = self.fake_cargo(root, {
-                "base": {"bench-paint": (100, 4096), "bench-stream": (100, 512)},
-                "head": {"bench-paint": (60, 2048), "bench-stream": (100, 512)},
+                "base": {"bench-stream": (100, 4096)},
+                "head": {"bench-stream": (60, 2048)},
             })
             saved = root / "run.json"
             done = subprocess.run(
@@ -4243,11 +4242,10 @@ class BenchGate(unittest.TestCase):
             )
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             lines = done.stdout.splitlines()
-            self.assertIn("| bench-paint/x | 0.000 ms | 0.000 ms | 0.600 | 0/2 over | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
-            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 1.000 | 0/2 over | 512 | 512 | ok |", lines)
+            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 0.600 | 0/2 over | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], r["base_out"], r["head_out"], r["verdict"]) for r in rows],
-                             [("bench-paint/x", [4096, 4096], [2048, 2048], "ok"), ("bench-stream/x", [512, 512], [512, 512], "ok")])
+                             [("bench-stream/x", [4096, 4096], [2048, 2048], "ok")])
 
     def test_bytes_that_vary_across_rounds_show_a_range_and_are_never_flagged(self):
         # The pre-cut route's cutter thread takes jobs by scheduling, so its
@@ -4306,7 +4304,7 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
-                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+                             [("bench-stream/x", 1.3, "slower")])
 
     def test_a_base_without_benches_passes_without_building(self):
         with tempfile.TemporaryDirectory() as tmp:

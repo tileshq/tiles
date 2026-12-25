@@ -272,13 +272,14 @@ jobs:
           path: ${{ runner.temp }}/bench.json
           if-no-files-found: ignore
 
-  # Recorded sessions drawn two ways that must draw the same (ADR-150): the
-  # composed screen and the older painter, and the text and picture routes,
-  # outside the cards' rows; then every frame this head draws against what
-  # main draws, with this head's harness on both. A pull request that means
-  # to draw otherwise is passed by a maintainer's draws-differently label,
-  # which keeps the report. TILES_CUT_INLINE has the painter's cutter cut
-  # each part where it is asked, so both sides draw the same every run.
+  # Recorded sessions drawn by every sink of the composed screen (ADR-150):
+  # the text sink and each picture sink must draw the same outside the cards'
+  # rows; then every frame this head draws against what main draws, with
+  # this head's harness on both. A pull request that means to draw otherwise
+  # is passed by a maintainer's draws-differently label, which keeps the
+  # report. TILES_CUT_INLINE keeps main's older painter, where main still
+  # has it, cutting each part where it is asked, so main draws the same
+  # every run.
   differential:
     name: recorded sessions
     needs: [plan]
@@ -491,7 +492,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [block, compose_stream, file_rows, intent, pane_input, pane_line, terminal_replies, terminal_stream, update_release, warehouse_rows, warehouse_source, wrap_input]
+        target: [block, compose_stream, file_rows, intent, pane_input, pane_line, terminal_replies, update_release, warehouse_rows, warehouse_source, wrap_input]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -592,9 +593,9 @@ jobs:
           tear test --host "$TEAR_HOST" --runs 1000000 --time 20m --seed "$GITHUB_RUN_ID"
           tear test --host "$TEAR_MCP_HOST" --runs 1000000 --time 15m --seed "$GITHUB_RUN_ID"
 
-  # The formal proofs (ADR-026): the painter's TLA+ model under TLC, which
-  # fails the job on a counterexample, and the Kani proofs of the kitty
-  # payload encoder, which fail it on a failed proof or a failed install.
+  # The formal proofs (ADR-026): the Kani proofs of the kitty payload
+  # encoder, which fail the job on a failed proof or a failed install. The
+  # composed screen's TLA+ model runs in the frame model job.
   formal:
     name: proofs
     needs: [main-gate, plan]
@@ -652,8 +653,6 @@ jobs:
             ~/.cargo/bin/kani
             ~/.cargo/bin/cargo-kani
           key: kani-${{ env.KANI_VERSION }}-${{ runner.os }}
-      - name: Model-check the painter (TLC)
-        run: sh verify/formal/painter/check.sh
       - name: Prove the kitty payload encoder (Kani)
         run: sh verify/formal/kitty/check.sh
 

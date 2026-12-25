@@ -783,7 +783,7 @@ mod tests {
         pre_approved, settings_value, take_settings, toml_string,
     };
     use crate::motion::Motion;
-    use crate::wrap::paint::conversation_cols;
+    use crate::wrap::conversation_cols;
 
     fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Plan {
         super::plan(harness, setup, user_args).unwrap()

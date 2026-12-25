@@ -38,13 +38,6 @@ unicode-width = "=0.2.2"
 vt100 = "=0.16.2"
 
 [[bin]]
-name = "terminal_stream"
-path = "fuzz_targets/terminal_stream.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "terminal_replies"
 path = "fuzz_targets/terminal_replies.rs"
 test = false
