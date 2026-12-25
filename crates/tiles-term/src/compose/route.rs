@@ -20,8 +20,8 @@ pub enum Sink {
     Precut,
     /// Sixel.
     Sixel,
-    /// No picture: the agent writes each card as text, the summary and the
-    /// saved file's path, as on main's text route.
+    /// No picture: each card's title, values and saved picture's path,
+    /// a line a row, drawn in the cells its picture would take.
     Text,
 }
 
