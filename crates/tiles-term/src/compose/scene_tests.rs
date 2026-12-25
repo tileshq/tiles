@@ -7479,9 +7479,16 @@ fn a_line_that_only_turns_under_a_held_block_is_no_question() {
     }
 }
 
-/// What the person types shows in the agent's box, on a row whose first
-/// word stood: that is no question, so no frame is drawn for the next key
-/// and it ends no hold.
+/// `rows` with the agent's box drawn as `with`.
+fn in_box(rows: Vec<String>, with: &str) -> Vec<String> {
+    let mine = |row: String| if row == "+ box" { with.to_owned() } else { row };
+    rows.into_iter().map(mine).collect()
+}
+
+/// What the person types shows in the agent's box, as Claude Code's (`❯ `)
+/// and Codex's (`› Ask`, its placeholder, which what is typed replaces)
+/// echo it, with no word of the box's own beside it: that is no question,
+/// so no frame is drawn for the next key and it ends no hold.
 #[test]
 fn typing_echoed_in_the_box_under_a_held_block_is_no_question() {
     let low = Layout {
@@ -7489,23 +7496,61 @@ fn typing_echoed_in_the_box_under_a_held_block_is_no_question() {
         pinned: false,
         ..FULL
     };
+    let boxes = [("❯ ", "❯ "), ("› Ask Codex to do anything", "› ")];
     for l in [FULL, low] {
-        let (mut lab, talk) = held_open(l);
-        let mut typed = String::new();
-        for c in "answer".chars() {
-            lab.scene.touched(lab.now + 45 * MS);
-            typed.push(c);
-            let echo = |row: String| match row.as_str() {
-                "+ box" => format!("+ box {typed}"),
-                _ => row,
-            };
-            let rows: Vec<String> = screen(l, &talk, 1).into_iter().map(echo).collect();
-            let s = lab.step(&rows);
-            assert!(s.held, "{typed:?}: {s:#?}");
-            assert!(s.text.contains(&format!("+ box {typed}")), "{typed:?}");
-            assert!(!lab.scene.settles(), "{typed:?}");
+        for (empty, prompt) in boxes {
+            let mut lab = Lab::new(40, 60);
+            let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+            lab.step(&in_box(screen(l, &talk, 1), empty));
+            for r in 1..=3 {
+                talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+                assert!(lab.step(&in_box(screen(l, &talk, 1), empty)).held);
+            }
+            let _ = lab.scene.notes();
+            let mut typed = String::new();
+            for c in "hello you".chars() {
+                lab.scene.sent(c.to_string().as_bytes());
+                lab.scene.touched(lab.now + 45 * MS);
+                typed.push(c);
+                let echo = format!("{prompt}{typed}");
+                let s = lab.step(&in_box(screen(l, &talk, 1), &echo));
+                assert!(s.held, "{empty:?} {typed:?}: {s:#?}");
+                assert!(s.text.iter().any(|r| r == echo.trim_end()), "{empty:?} {typed:?}");
+                assert!(!lab.scene.settles(), "{empty:?} {typed:?}");
+            }
+            assert!(lab.scene.notes().is_empty(), "{empty:?}");
         }
     }
+}
+
+/// Claude Code's permission dialog under a held block leads its option with
+/// the same glyph as its box: it is no echo of what the person typed, so it
+/// is a question, a frame is drawn for the next key, and the key ends the
+/// hold.
+#[test]
+fn a_dialog_led_by_the_boxs_glyph_under_a_held_block_is_a_question() {
+    let mut lab = Lab::new(40, 60);
+    let mut talk: Vec<String> = (1..=4).map(|i| format!("  line {i}")).collect();
+    let l = Layout { said: 4, ..FULL };
+    lab.step(&in_box(screen(l, &talk, 1), "❯ "));
+    for r in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert!(lab.step(&in_box(screen(l, &talk, 1), "❯ ")).held);
+    }
+    lab.scene.sent(b"yes");
+    lab.scene.touched(lab.now + 20 * MS);
+    assert!(lab.step(&in_box(screen(l, &talk, 1), "❯ yes")).held);
+    assert!(!lab.scene.settles());
+    talk.extend([String::new(), "❯ 1. Yes".to_owned()]);
+    let asked = in_box(screen(l, &talk, 1), "❯ yes");
+    assert!(lab.step(&asked).held);
+    assert!(lab.scene.settles(), "a frame goes before a key");
+    let _ = lab.scene.notes();
+    lab.scene.sent(b"1");
+    lab.scene.touched(lab.now + 20 * MS);
+    let s = lab.at(lab.now + 20 * MS, &asked);
+    assert_eq!((s.held, s.text), (false, own(&asked)));
+    assert_eq!(lab.scene.notes(), ["hold: a key"]);
 }
 
 /// A key after a question under a held block while the agent's synchronized

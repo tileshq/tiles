@@ -121,6 +121,7 @@ impl Lab {
     /// A key of the person's, as `tiles run` passes it: lines a settle
     /// holds are drawn before it goes on.
     fn key(&mut self) {
+        self.pipe.scene.sent(b"y");
         if self.pipe.touched(self.now) {
             let bytes = self.pipe.frame(&mut self.deck, self.now);
             self.seen.process(&bytes);

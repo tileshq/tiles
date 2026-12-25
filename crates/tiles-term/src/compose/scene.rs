@@ -99,6 +99,8 @@ pub const SPACE: Duration = Duration::from_millis(250);
 /// Most card ids remembered as shown: the oldest is forgotten, and at worst
 /// its card enters once more.
 const REMEMBERED: usize = 512;
+/// Most characters of the person's line kept: the box echoes its end.
+const LINE: usize = 512;
 
 /// Whose cards are shown at their block's first row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -354,14 +356,16 @@ impl Still {
     /// ([`Still::under`]), and whether the hold is asked. It is when a row
     /// from `from` down holds text the snapshot has nowhere, by its key or
     /// its first word: the agent drew it in this hold, and a spinner that
-    /// turns or a number that counts is none. The snapshot holds new text
-    /// from its second frame on, so the mark stays for the rest of the hold.
-    fn ask(&mut self, word: &Words, keys: (&Keys, &Keys), from: u16, now: Duration) {
+    /// turns, a number that counts, or the person's `line` as the agent's
+    /// box echoes it is none. The snapshot holds new text from its second
+    /// frame on, so the mark stays for the rest of the hold.
+    fn ask(&mut self, word: &Words, keys: (&Keys, &Keys), from: u16, line: &[char], now: Duration) {
         self.under = match (self.under, keys.0.at(from)) {
             (Some((k, since)), Some(key)) if k == key => Some((k, since)),
             _ => keys.0.new_text(from, keys.1).map(|key| (key, now)),
         };
-        let new = |y: u16| keys.0.at(y).is_some() && !word.stood(keys, y, 0);
+        let new =
+            |y: u16| keys.0.at(y).is_some() && !word.stood(keys, y, 0) && !word.echoes(y, line);
         if self.asked.is_none() && (from..word.grid.rows).any(new) {
             self.asked = Some(now);
         }
@@ -700,6 +704,9 @@ pub struct Scene {
     touched: Option<Duration>,
     /// When the person's wheel last went to the agent.
     wheel: Option<Duration>,
+    /// The line the person types for the agent, which its box echoes
+    /// ([`Scene::sent`]).
+    line: Vec<char>,
     /// The last block the person wheeled in its hold.
     wheeled: Option<Wheeled>,
     /// The last frame held lines under a block that has just ended, or a
@@ -760,6 +767,7 @@ impl Default for Scene {
             hidden: None,
             touched: None,
             wheel: None,
+            line: Vec::new(),
             wheeled: None,
             settles: false,
             keyed: false,
@@ -964,6 +972,39 @@ impl Scene {
     /// as far as it is typed.
     pub fn touched(&mut self, now: Duration) {
         self.touched = Some(now);
+    }
+
+    /// The person's `bytes` for the agent: the line they type, which the
+    /// agent's box echoes under a held block, and which is no question
+    /// ([`Words::echoes`]). Enter, Ctrl-C and Ctrl-U begin it anew, a
+    /// backspace takes its last character off, and an escape sequence, as
+    /// an arrow's, is none of it.
+    pub fn sent(&mut self, bytes: &[u8]) {
+        let mut esc = None;
+        for c in String::from_utf8_lossy(bytes).chars() {
+            esc = match (esc, c) {
+                (None, '\x1b') => Some(false),
+                (Some(false), '[' | 'O') => Some(true),
+                (Some(true), c) if !('@'..='~').contains(&c) => Some(true),
+                (Some(_), _) => None,
+                (None, '\r' | '\n' | '\x03' | '\x15') => {
+                    self.line.clear();
+                    None
+                }
+                (None, '\x7f' | '\x08') => {
+                    self.line.pop();
+                    None
+                }
+                (None, c) => {
+                    if !c.is_control() {
+                        self.line.push(c);
+                    }
+                    None
+                }
+            };
+        }
+        let over = self.line.len().saturating_sub(LINE);
+        self.line.drain(..over);
     }
 
     /// When the person last pressed a key, pasted or clicked. Their wheel,
@@ -2506,7 +2547,7 @@ impl Scene {
             before: &before,
             edge,
         };
-        still.ask(&word, (&keys.0, &keys.1), g.to, now);
+        still.ask(&word, (&keys.0, &keys.1), g.to, &self.line, now);
         let (most, long) = still.end(g, grid.rows);
         let mut w = still.wheel(g.typed, now, wheel);
         // The earliest of the other ways a block is given up; a wheel is
@@ -2848,6 +2889,23 @@ impl Words<'_> {
                 then.at(z) == key
                     || (word.is_some() && word == first_word(&self.before.row(z)[..self.edge]))
             })
+    }
+
+    /// Whether row `y` is the person's `line` as the agent's box echoes it:
+    /// within the box's border and after its prompt, a run of what they
+    /// typed, spaces aside, as a wide character's right half is one.
+    fn echoes(&self, y: u16, line: &[char]) -> bool {
+        let border = |c: &char| matches!(c, '│' | '┃' | '|');
+        let row = chars(&self.grid.row(y)[..self.edge]);
+        let row: Vec<char> = row.into_iter().filter(|c| *c != ' ').collect();
+        let end = row.iter().rposition(|c| !border(c)).map_or(0, |e| e + 1);
+        let at = row[..end].iter().position(|c| !border(c)).unwrap_or(end);
+        let text = match &row[at..end] {
+            ['>' | '❯' | '›', rest @ ..] => rest,
+            text => text,
+        };
+        let line: Vec<char> = line.iter().filter(|c| **c != ' ').copied().collect();
+        !text.is_empty() && line.windows(text.len()).any(|w| w == text)
     }
 
     /// The rows with the blank ones of `run` taken out, when that is the
