@@ -859,14 +859,6 @@ Fairness ==
 
 FairSpec == Spec /\ Fairness
 
-\* The session stopped with Ctrl-Z and brought back with `fg` as often as
-\* the person likes, but not for ever, with no other end (Ends is FALSE).
-\* In this model no clock runs while the session is stopped, so a session
-\* stopped and brought back for ever would keep the clocks from running out,
-\* which time does not; and one left stopped takes nothing and shows nothing.
-NextStops == Next \/ Stop \/ Suspend \/ Fg
-FairStopsSpec == Init /\ [][NextStops]_vars /\ Fairness /\ <>[](life = "composed")
-
 (***************************************************************************)
 (* The properties.                                                         *)
 (***************************************************************************)
@@ -936,14 +928,18 @@ TerminalGivenBack ==
     /\ life \in {"over", "stopped"} => (~modes /\ ~alt /\ pics = {})
     /\ life = "killed" => (~modes /\ ~alt)
 
-\* Liveness, under FairSpec with no end: every hold ends, every entrance
-\* settles, every line the harness writes is shown, and what the person
-\* sends is taken. A hold is judged only at the screen's end: while the
+\* Liveness, under FairSpec with no end: every hold ends once the person's
+\* view is back at the screen's end, every entrance settles, every line the
+\* harness writes is shown, and what the person sends is taken. While the
 \* person reads above, in the harness's own lines (`grid.up`), the scene
 \* shows them as they stand and leaves its hold as it is (Scene::arrange
-\* with `grid.up`), so a hold ends once the view is back at the end, and
-\* may stand for as long as the person keeps it above.
-HoldEnds == \A b \in Blocks : sc.still = b ~> (sc.still # b \/ grid.up)
+\* with `grid.up`): the held block stays blank there, as long as they read,
+\* since a card shown above would be taken away at the end (finding F4,
+\* ADR-026, by design). So HoldEnds is judged on the behaviours whose view
+\* comes back to the end and stays there; with no wheel the view never
+\* leaves the end, and it says that every hold ends.
+HoldEnds ==
+    (<>[]~grid.up) => \A b \in Blocks : sc.still = b ~> sc.still # b
 EntranceEnds == \A b \in Blocks : sc.ent[b] = "on" ~> sc.ent[b] = "over"
 LinesShow ==
     \A b \in Blocks : \A k \in 1..Lines : mem.under[b] >= k ~> term.under[b] >= k

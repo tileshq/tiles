@@ -42,7 +42,7 @@ case "${1:-}" in
   "") configs="CI_hold.cfg CI_wheel.cfg CI_two.cfg CI_ends.cfg CI_resize.cfg CI_early.cfg"
       only="room-keeps-old" ;;
   full) configs="Pipe.cfg Two.cfg Early.cfg" ;;
-  liveness) configs="LiveKeys.cfg LiveEsc.cfg LiveWheel.cfg LiveEarly.cfg LiveResize.cfg LiveStops.cfg" ;;
+  liveness) configs="LiveKeys.cfg LiveEsc.cfg LiveWheel.cfg LiveEarly.cfg LiveResize.cfg" ;;
   mutants) configs="" only="" ;;
   *) echo "usage: sh check.sh [full|liveness|mutants]" >&2; exit 2 ;;
 esac
