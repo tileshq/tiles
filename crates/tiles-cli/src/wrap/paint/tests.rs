@@ -476,6 +476,36 @@ fn precut_places_the_whole_card_then_a_cut_under_a_new_id() {
     assert!(contains(&paint, &kitty::delete(FIRST_IMAGE + 8)));
 }
 
+/// The harness clears its screen (`CSI 2J`) and draws it again with the
+/// block where it stood, as Claude Code does at a resize: the clear took
+/// the card's pictures off the terminal's screen (the kitty graphics
+/// protocol has the clear take every image off), so the paint that draws
+/// the block again places the card again, and the old pictures go. Placed
+/// only at the next move, a recorded session's card stood blank 2.3 s.
+#[test]
+fn precut_a_card_is_placed_again_when_the_harness_clears_and_draws_its_screen() {
+    let mut p = painter(Route::KittyPrecut);
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    assert!(sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1));
+    let old = row_images(&p, "a1b2c3");
+    let again = [SYNC_ON, b"\x1b[2J\x1b[H", BLOCK, b"\x1b[?2026l"].concat();
+    let out = p.feed(&again);
+    assert!(
+        sends_card(&out, FIRST_IMAGE + 6, 1..=3, 20),
+        "placed again in the frame that draws its block again: {}",
+        String::from_utf8_lossy(&out)
+    );
+    // The pictures the clear took off go once the new ones stand.
+    let mut gone = deleted(&out);
+    gone.extend(deleted(&p.tick(Duration::from_millis(50))));
+    gone.sort_unstable();
+    assert_eq!(gone, old);
+    assert_eq!(
+        row_images(&p, "a1b2c3"),
+        [FIRST_IMAGE + 6, FIRST_IMAGE + 8, FIRST_IMAGE + 10]
+    );
+}
+
 #[test]
 fn sixel_draws_a_picture_and_never_reaches_the_last_row() {
     let mut p = Painter::new(4, 40, Route::Sixel, Fake::default());
@@ -2009,6 +2039,32 @@ fn an_early_card_whose_block_leaves_the_screen_is_removed() {
     assert!(contains(&paint, &kitty::delete_placement(id, 2)));
     // The backing: the card's queued entrance took the first id.
     assert!(contains(&paint, &kitty::delete(FIRST_IMAGE + 2)));
+}
+
+/// The harness clears its screen and draws it again with the block, still
+/// being typed, where it stood: the clear took the early card and its
+/// backing off kitty's screen, so the paint places them again.
+#[test]
+fn an_early_card_is_placed_again_when_the_harness_clears_and_draws_its_screen() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups\r\n";
+    let placed = format!("a=p,q=2,C=1,i={id},p=2,");
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, placed.as_bytes()));
+    let again = [SYNC_ON, b"\x1b[2J\x1b[H", first, b"\x1b[?2026l"].concat();
+    let out = p.feed(&again);
+    assert!(
+        contains(&out, placed.as_bytes()),
+        "placed again in the frame that draws its block again: {}",
+        String::from_utf8_lossy(&out)
+    );
+    // On a new backing, the old one gone.
+    assert!(contains(&out, &kitty::delete(FIRST_IMAGE + 2)));
+    assert!(contains(
+        &out,
+        &kitty::transmit_png(FIRST_IMAGE + 4, b"flat 40 18 (30, 30, 30)")
+    ));
 }
 
 // A resize that comes while the harness's read ended inside a sequence: the
