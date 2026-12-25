@@ -558,7 +558,8 @@ impl Precut {
             // a picture, and the replaced one would go with nothing over
             // it, the card blank for a make (ADR-199).
             let bare = old.is_none() && self.doomed.iter().any(|d| d.card == band.card);
-            if !bare && self.owes(&band) {
+            let same = old.is_none_or(|at| gone[at].band.first == band.first);
+            if !bare && same && self.owes(&band) {
                 // Its text goes now, its picture once made (ADR-199): the
                 // copy at its spot, a step before or a shorter cut, stands
                 // meanwhile, and none is made on the loop.

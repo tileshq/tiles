@@ -443,3 +443,115 @@ fn a_resize_that_cuts_the_card_anew_never_leaves_it_without_a_picture() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// The step, first row and rows of the picture an art's name names.
+fn cut_named(payload: &str) -> Option<(u8, u16, u16)> {
+    let steps = (1..FRAMES - 1).map(|s| u8::try_from(s).unwrap());
+    steps.chain([SETTLED]).find_map(|step| {
+        (0..CARD_ROWS).find_map(|first| {
+            (1..=CARD_ROWS - first).find_map(|count| {
+                let name = format!("{step}:{first}+{count}");
+                (tiles_term::b64::encode(name.as_bytes()) == payload)
+                    .then_some((step, first, count))
+            })
+        })
+    })
+}
+
+/// The cuts of the card's pictures sent, by image id, and the screen row
+/// and cut of each the frames place, in order.
+#[derive(Default)]
+struct Screen {
+    sent: std::collections::HashMap<u32, (u8, u16, u16)>,
+    placed: Vec<(u16, (u8, u16, u16))>,
+}
+
+impl Screen {
+    /// Reads `frame`: the pictures it sends and the ones it places, each at
+    /// the row the cursor was moved to before it.
+    fn read(&mut self, frame: &str) {
+        let mut row = 0;
+        for (at, _) in frame.match_indices('\x1b') {
+            let rest = &frame[at + 1..];
+            if let Some(cup) = rest.strip_prefix('[') {
+                if let Some((r, _)) = cup.split_once(';')
+                    && let Ok(r) = r.parse::<u16>()
+                {
+                    row = r - 1;
+                }
+                continue;
+            }
+            let Some(cmd) = rest.strip_prefix("_G") else {
+                continue;
+            };
+            let cmd = &cmd[..cmd.find('\x1b').unwrap_or(cmd.len())];
+            let (keys, data) = cmd.split_once(';').unwrap_or((cmd, ""));
+            let Some(id) = keys
+                .split(',')
+                .find_map(|k| k.strip_prefix("i="))
+                .and_then(|i| i.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if (keys.starts_with("a=T") || keys.starts_with("a=t"))
+                && let Some(cut) = cut_named(data)
+            {
+                self.sent.insert(id, cut);
+            }
+            if (keys.starts_with("a=T") || keys.starts_with("a=p"))
+                && let Some(cut) = self.sent.get(&id)
+            {
+                self.placed.push((row, *cut));
+            }
+        }
+    }
+}
+
+/// A settled card cut by the screen's top edge, the view scrolled back a
+/// line with Tiles' own wheel: it stays at the screen's top row, its cut a
+/// row taller from a row higher in the card. The copy there shows the card
+/// from another row, so it never stands for the new cut: the frame that
+/// shows the new cut places it at once, made in that frame, though the
+/// maker has not made it yet.
+#[test]
+fn a_cut_that_gains_a_row_at_its_spot_is_placed_in_its_frame() {
+    /// The frames from `from` ms to `to`, the maker making all between
+    /// them when `make`, read onto `screen`.
+    fn frames(lab: &mut Lab, screen: &mut Screen, from: u64, to: u64, make: bool) {
+        for ms in from..to {
+            let now = Duration::from_millis(ms);
+            if lab.pipe.due().is_some_and(|d| d <= now) {
+                screen.read(&lab.frame(now));
+            }
+            if make {
+                lab.make_all();
+            }
+        }
+    }
+    let mut lab = Lab::new(true);
+    let mut screen = Screen::default();
+    screen.read(&lab.card());
+    lab.pipe.feed(&reply(), Duration::from_millis(1));
+    frames(&mut lab, &mut screen, 1, 1500, true);
+    // The agent writes on until the screen's top edge cuts the card.
+    lab.pipe
+        .feed(&b"line\r\n".repeat(16), Duration::from_millis(1500));
+    frames(&mut lab, &mut screen, 1500, 1700, true);
+    let (row, (step, first, rows)) = *screen.placed.last().expect("the cut card");
+    assert_eq!((row, step), (0, SETTLED), "at the screen's top row");
+    assert!(first > 1 && rows < CARD_ROWS - 1, "cut by the top edge");
+    let before = screen.placed.len();
+    lab.pipe.scroll(1);
+    for ms in 1700..1800u64 {
+        let now = Duration::from_millis(ms);
+        if lab.pipe.due().is_some_and(|d| d <= now) {
+            screen.read(&lab.frame(now));
+            break;
+        }
+    }
+    assert_eq!(
+        screen.placed[before..],
+        [(0, (SETTLED, first - 1, rows + 1))],
+        "the new cut placed in the frame that shows it, and no other"
+    );
+}
