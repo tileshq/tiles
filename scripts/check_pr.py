@@ -7,6 +7,7 @@ comment, added file name or added document.
     python3 check_pr.py --name docs/adr/ADR-1-a-record.md [--deny words.txt]
     python3 check_pr.py --doc record.md [--deny words.txt]
     python3 check_pr.py --kind docs/adr/ADR-1-a-record.md
+    python3 check_pr.py --tree --deny words.txt
 
 --visual   the change is visible in a terminal, so a picture is required.
 --deny     one regular expression a line: private words to refuse (names, hosts,
@@ -19,18 +20,23 @@ comment, added file name or added document.
            may name a path, so P1 is left out of both.
 --kind     print "document" when the path names a document, whose text --doc checks,
            and "file" otherwise.
+--tree     check the path and text of every file git tracks in the current folder for
+           the review pipeline's name: P7. The name comes from the --deny list, and a
+           match counts only when its sha256 is one KEPT_OUT holds, so the repository
+           never spells it and other denied words are left to the rules above.
 Exit status 0 when every line passes. The rules are in docs/commit-and-title-rules.md.
 
 The review pipeline ends a description with its own block between appendix markers,
-and the author may not edit inside it. Style rules skip that block; the LEAK rules
-(local paths, internal words, denied words, words for who asked for, wrote or ran a
-change, a choice told as who made it, and pasted instruction text) judge the whole
-text, the block included.
+"<!-- NAME-pr-appendix:v1 sha256=... -->" and "<!-- /NAME-pr-appendix:v1 -->", where
+NAME is the pipeline's own, and the author may not edit inside it. Style rules skip
+that block; the LEAK rules (local paths, internal words, denied words, words for who
+asked for, wrote or ran a change, a choice told as who made it, and pasted
+instruction text) judge the whole text, the block included.
 Only one block is skipped: it must end the description and match its own sha256, so
-markers that are malformed, repeated, unmatched, followed by text or edited are judged
-as plain text.
+markers that are malformed, repeated, unmatched, named apart, followed by text or edited
+are judged as plain text.
 """
-import argparse, hashlib, re, sys
+import argparse, hashlib, os, re, subprocess, sys
 
 TYPES = "feat|fix|perf|refactor|docs|test|build|ci|chore|revert"
 SCOPES = "engine|intent|term|cli|mcp|net|omni|claude|codex|opencode|pi|install|release|docs|deps|adr|ci"
@@ -73,16 +79,25 @@ PASTED = re.compile(r"^#{1,6}[ \t]+(?:user[ \t]+)?intent[ \t]*:?[ \t]*$|^(?:user
                     re.I | re.M)
 # Rules that refuse a leak run on the whole description; every other rule is a style rule.
 LEAK = {"T5", "P1", "P3", "P4", "P5", "P6"}
-MARK = "no-mistakes-pr-appendix:v1"
-APPENDIX = re.compile(rf"^<!-- {MARK} sha256=([0-9a-f]{{64}}) -->\r?\n(.*?)\r?\n<!-- /{MARK} -->\s*\Z", re.S | re.M)
+# The appendix markers, which carry the pipeline's name: matched by their shape, so the
+# repository does not spell it. The closing marker repeats the opening one's name.
+MARK = r"[a-z][a-z0-9-]*-pr-appendix:v1"
+APPENDIX = re.compile(rf"^<!-- ({MARK}) sha256=([0-9a-f]{{64}}) -->\r?\n(.*?)\r?\n<!-- /\1 -->\s*\Z", re.S | re.M)
+# The sha256 of each spelling, lowercased, of the review pipeline's name, which no
+# tracked file or file name may hold: hyphenated, run together and with an underscore.
+KEPT_OUT = frozenset({
+    "7c54ce7909371ad25942beb9605e46e93e72635a7b6b3b53c9f6a458e942424c",
+    "057ade03340cb8b82134a61fe9f0b887e66aec3c0c18fac2901b1ec29e078036",
+    "6019a035187e12db29617fdf634452d16bf261911b3fb3aa33ae5438d1dafd04",
+})
 
 def authored(body):
     """The description without the pipeline's appendix, or all of it when there is none."""
     m = APPENDIX.search(body)
-    if not m or body.count(MARK) != 2:
+    if not m or len(re.findall(MARK, body)) != 2:
         return body
-    inner = m.group(2).replace("\r\n", "\n").strip()
-    return body[:m.start()] if hashlib.sha256(inner.encode()).hexdigest() == m.group(1) else body
+    inner = m.group(3).replace("\r\n", "\n").strip()
+    return body[:m.start()] if hashlib.sha256(inner.encode()).hexdigest() == m.group(2) else body
 
 def prose(body):
     b = re.sub(r"<!--.*?-->", "", body, flags=re.S)
@@ -130,6 +145,33 @@ def named(path, deny):
 def document(text, deny):
     """The leak rules the text of a document the pull request adds is held to: P3 to P6."""
     return [x for x in leaks(text, deny) if x[0][:2] != "P1"]
+
+def kept_out(text, deny):
+    """The spans of `text` where a --deny word matches a name KEPT_OUT holds."""
+    return sorted({m.span() for d in deny for m in re.finditer(d, text, re.I)
+                   if hashlib.sha256(m.group(0).lower().encode()).hexdigest() in KEPT_OUT})
+
+def tree(root, deny):
+    """P7: no file git tracks under `root` holds a name KEPT_OUT holds, in its path or its
+    text. A link is read as its target; a file with a NUL byte by its path alone. A path
+    is reported with the name written as <name>, so a public log does not spell it."""
+    listed = subprocess.run(["git", "-C", root, "ls-files", "-z"], check=True, capture_output=True).stdout
+    bad = []
+    for path in (p.decode("utf-8", "surrogateescape") for p in listed.split(b"\0") if p):
+        full, data = os.path.join(root, path), b""
+        if os.path.islink(full):
+            data = os.readlink(full).encode("utf-8", "surrogateescape")
+        elif os.path.isfile(full):
+            with open(full, "rb") as f:
+                data = f.read()
+        text = "" if b"\0" in data else data.decode("utf-8", "replace")
+        named_in, n = kept_out(path, deny), len(kept_out(text, deny))
+        if named_in or n:
+            shown = path
+            for start, end in reversed(named_in):
+                shown = shown[:start] + "<name>" + shown[end:]
+            bad.append(f"{shown}: {len(named_in) + n}")
+    return [("P7 no tracked file names the review pipeline", not bad, "; ".join(bad[:20]))]
 
 def check(title, body, visual=False, deny=()):
     whole, kept = rules(title, body, visual, deny), authored(body)
@@ -180,16 +222,19 @@ def rules(title, body, visual, deny):
 if __name__ == "__main__":
     a = argparse.ArgumentParser(); a.add_argument("--title"); a.add_argument("--body"); a.add_argument("--text")
     a.add_argument("--name"); a.add_argument("--doc"); a.add_argument("--kind"); a.add_argument("--visual", action="store_true"); a.add_argument("--deny")
+    a.add_argument("--tree", action="store_true")
     o = a.parse_args()
     pr = o.title is not None or o.body is not None
-    if [o.text is not None, o.name is not None, o.doc is not None, o.kind is not None, pr].count(True) != 1 \
+    if [o.text is not None, o.name is not None, o.doc is not None, o.kind is not None, o.tree, pr].count(True) != 1 \
             or pr and (o.title is None or o.body is None):
-        a.error("give --title and --body, --text, --name, --doc or --kind")
+        a.error("give --title and --body, --text, --name, --doc, --kind or --tree")
     if o.kind is not None:
         print("document" if is_document(o.kind) else "file")
         sys.exit(0)
     deny = [l.strip() for l in open(o.deny) if l.strip()] if o.deny else []
-    if o.text is not None:
+    if o.tree:
+        res = tree(".", deny)
+    elif o.text is not None:
         res = leaks(open(o.text).read(), deny)
     elif o.name is not None:
         res = named(o.name, deny)

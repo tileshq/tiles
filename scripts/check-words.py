@@ -46,7 +46,7 @@ TOLD = re.compile(r"(?:\b[Rr]un(?:ning)? `?|!|finish: )tiles ([a-z][\w-]*(?: [a-
 PROSE = re.compile(r"[A-Za-z]{2,}[,:;]? [A-Za-z]{2,}")
 INTERNAL = re.compile(
     check_pr.INTERNAL
-    + r"|\bcrates/[\w/.-]*|\bsrc/[\w/]+\.rs\b|\bno-mistakes\b"
+    + r"|\bcrates/[\w/.-]*|\bsrc/[\w/]+\.rs\b"
 )
 # Words that go on with the sentence after a command, not an argument to it.
 FILLER = {"", "again", "first", "then", "once", "to", "with", "and", "or"}

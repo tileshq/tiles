@@ -38,4 +38,10 @@ python3 scripts/check_pr.py --name docs/adr/ADR-163-a-blue-to-violet-palette.md
 python3 scripts/check_pr.py --doc docs/adr/ADR-163-a-blue-to-violet-palette.md
 ```
 
+No file the repository tracks names the review pipeline that checks a change before it is pushed, in its path or its text, and its settings live on each machine that runs it, not in the repository. The name is on the private word list alone: the script holds the sha256 of each way it is spelled, and counts a match of a listed word only when its digest is one of those, so other private words are left to the rules above. CI reads every tracked file of the merged tree:
+
+```sh
+python3 scripts/check_pr.py --tree --deny words.txt
+```
+
 The words in backticks or code blocks are left alone, and so are their code senses: a file owner, an owner-only file, GitHub's author association values (`OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `NONE`), a file only its owner can read, a network endpoint's documented owner, a worker thread or worker request, a chart's lanes.
