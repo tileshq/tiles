@@ -532,9 +532,6 @@ struct Tail {
     /// What stood under it, and since when.
     mark: u64,
     at: Duration,
-    /// Its card kept at a resize: the row the kept layout showed the
-    /// agent's box on ([`Kept::foot`]).
-    kept: Option<Option<u16>>,
 }
 
 /// The room a card shown in its own place kept for its rows to come, after
@@ -1906,7 +1903,6 @@ impl Scene {
                 since: now,
                 mark: 0,
                 at: now,
-                kept: a.kept.filter(|k| k.since.is_some()).map(|k| k.foot),
             });
         }
     }
@@ -2134,13 +2130,6 @@ impl Scene {
         let ended = |b: &&Block| b.id == tail.id && b.ends() && !b.folded;
         let b = look.blocks.iter().rfind(ended)?;
         let before = self.before.as_ref().filter(|b| b.rows == grid.rows)?;
-        // Its card kept at a resize: the agent's box at the foot on another
-        // row than the kept layout shows it is its screen drawn for the new
-        // size, which shows at once, as in [`Self::keep_place`].
-        let foot = region::region(grid).ok().map(|r| r.foot);
-        if tail.kept.is_some_and(|kept| foot.is_some() && foot != kept) {
-            return None;
-        }
         let then = Keys::of(before, edge);
         let own = Keys::of(grid, edge);
         // Below the card, in the layout and in the grid.
