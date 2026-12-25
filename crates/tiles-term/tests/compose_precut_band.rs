@@ -357,3 +357,89 @@ fn an_owed_step_leaves_the_step_before_in_place() {
     assert_eq!(shown, steps(), "every step, in order");
     assert_eq!(lab.made_in_frames(), [], "none made in a frame");
 }
+
+/// The frames, from the first picture placed on, whose update leaves no
+/// picture of the card on screen, with a maker that takes `make` ms a
+/// picture and the screen resized to `rows` rows at each `(ms, rows)`.
+fn blank_frames(owing: bool, make: u64, resizes: &[(u64, u16)]) -> Vec<u64> {
+    let mut lab = Lab::new(owing);
+    lab.card();
+    lab.pipe.feed(&reply(), Duration::from_millis(1));
+    let mut making = None;
+    let mut on = std::collections::BTreeSet::new();
+    let mut ever = false;
+    let mut blank = Vec::new();
+    for ms in 1..2000u64 {
+        let now = Duration::from_millis(ms);
+        if let Some((job, done)) = making.take() {
+            if ms >= done {
+                lab.pipe.made(tiles_term::compose::pipe::Job::run(job));
+            } else {
+                making = Some((job, done));
+            }
+        }
+        if owing
+            && making.is_none()
+            && lab.pipe.making().is_some()
+            && let Some(job) = lab.pipe.ahead(&mut lab.cards)
+        {
+            making = Some((job, ms + make));
+        }
+        for (at, rows) in resizes {
+            if *at == ms {
+                lab.pipe.resize(*rows, 80, now);
+            }
+        }
+        if lab.pipe.due().is_some_and(|d| d <= now) {
+            let frame = lab.frame(now);
+            for (id, place) in placements(&frame) {
+                if place {
+                    on.insert(id);
+                    ever = true;
+                } else {
+                    on.remove(&id);
+                }
+            }
+            if ever && on.is_empty() {
+                blank.push(ms);
+            }
+        }
+    }
+    blank
+}
+
+/// A resize that cuts the card anew, as a window shrunk until the screen's
+/// edge cuts it, mid-entrance or settled, once or in a drag: the copy that
+/// stood stays on screen until the new cut is placed, as where every
+/// picture is made in its frame. A band whose card has no copy left at its
+/// spot while one replaced still stands is made in its frame (ADR-199).
+#[test]
+fn a_resize_that_cuts_the_card_anew_never_leaves_it_without_a_picture() {
+    let drag: Vec<(u64, u16)> = (0..20)
+        .map(|i| (600 + i * 16, [9, 8, 7, 6][usize::try_from(i % 4).unwrap()]))
+        .collect();
+    let cases: Vec<(&str, Vec<(u64, u16)>)> = vec![
+        ("to 6 rows mid-entrance", vec![(130, 6)]),
+        ("to 8 rows mid-entrance", vec![(260, 8)]),
+        ("to 7 rows settled", vec![(600, 7)]),
+        ("to 30 rows settled", vec![(600, 30)]),
+        ("a drag between 9 and 6 rows", drag),
+    ];
+    let mut bad = Vec::new();
+    for (name, resizes) in &cases {
+        assert_eq!(
+            blank_frames(false, 0, resizes),
+            [] as [u64; 0],
+            "{name}, in-frame"
+        );
+        for make in [10, 27, 50, 80] {
+            let blank = blank_frames(true, make, resizes);
+            if !blank.is_empty() {
+                bad.push(format!(
+                    "{name}, {make} ms a make: no picture at {blank:?} ms"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
