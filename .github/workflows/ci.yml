@@ -206,14 +206,17 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: clippy, warnings as errors
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # tiles-term has no macOS code (no target_os) and its tests start no
-      # process, so its tests run in test (Linux) alone, about 9 minutes.
-      # It is still built here through tiles-cli, and linted by clippy above.
+      # tiles-term's compose integration tests, about 9 minutes, run in
+      # test (Linux) alone: the composed screen has no macOS code (no
+      # target_os). Its unit tests (detection, sanitizing, kitty, and the
+      # shell quoting proved through /bin/sh) run here too, below.
       - name: tests
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
         run: cargo test --workspace --exclude tiles-term --locked
+      - name: tiles-term unit tests
+        run: cargo test -p tiles-term --lib --locked
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
