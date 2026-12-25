@@ -3319,12 +3319,17 @@ impl Keys {
 /// those rows, so the conversation stays as many rows under the agent's, on
 /// the page's colour over it, and what is under the block moves up by the
 /// rest. A blank foot alone tells nothing: Claude Code keeps its cursor's
-/// row blank there once its conversation scrolls too.
+/// row blank there once its conversation scrolls too. Nor does `up` count
+/// where more blank rows stand right under the block than it has rows: the
+/// block took blank rows and moved nothing, so the blank rows close up
+/// under the conversation and what stands under them, as a box pinned to
+/// the foot over a blank row, stays where the agent has it.
 fn without(grid: &Grid, g: &Growing, edge: usize, up: Option<u16>) -> Grid {
     let out = g.to - g.from;
     let blank_at = |y: &u16| blank(&grid.row(*y)[..edge]);
     let bare = (g.to..grid.rows).next_back().is_some_and(|y| blank_at(&y));
-    if let Some(up) = up.filter(|_| !grid.alternate && bare) {
+    let free = (g.to..grid.rows).take_while(blank_at).count();
+    if let Some(up) = up.filter(|_| !grid.alternate && bare && free <= usize::from(out)) {
         let up = usize::from(up.min(out));
         let mut order = vec![From::Page; up];
         order.extend((0..g.from).map(From::Live));

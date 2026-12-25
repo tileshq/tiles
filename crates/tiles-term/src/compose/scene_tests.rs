@@ -2139,6 +2139,121 @@ fn a_reveal_while_the_next_is_typed_keeps_a_conversation_the_rows_between_scroll
     }
 }
 
+/// The row of the box on a screen.
+fn box_row(rows: &[String]) -> Option<usize> {
+    rows.iter().position(|r| r == "+ box")
+}
+
+/// A harness that pins its box to the foot of the main screen, a blank row
+/// under it, its conversation short: a block revealed while the next is
+/// typed leaves the box where the agent has it, and the conversation where
+/// the first hold had it.
+#[test]
+fn a_reveal_while_the_next_is_typed_keeps_a_box_pinned_over_a_blank_row_where_the_agent_has_it() {
+    for said in [4usize, 12, 20] {
+        let l = Layout {
+            said,
+            head: 0,
+            status: false,
+            pinned: true,
+            rows: 39,
+            ..FULL
+        };
+        let pinned = |talk: &[String], tick: usize| -> Vec<String> {
+            let mut s = screen(l, talk, tick);
+            s.push(String::new());
+            s
+        };
+        let mut lab = Lab::new(40, 60);
+        lab.card_rows = 4;
+        let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        talk.push("  Here is the chart.".into());
+        lab.step(&pinned(&talk, 0));
+        talk.push("  ```tiles".into());
+        let mut stood = None;
+        for k in 1..=3 {
+            talk.push(format!("  [tile:a1b2c3 {k:02}/04]"));
+            stood = Some(lab.step(&pinned(&talk, k)));
+        }
+        let stood = stood.expect("a frame");
+        assert!(stood.held, "said {said}: {stood:#?}");
+        assert_eq!(box_row(&stood.text), Some(37), "said {said}: {stood:#?}");
+        talk.push("  [tile:a1b2c3 04/04]".into());
+        talk.push("  And another.".into());
+        talk.push("  ```tiles".into());
+        for k in 1..=3 {
+            talk.push(format!("  [tile:d4e5f6 {k:02}/04]"));
+            let s = lab.step(&pinned(&talk, 3 + k));
+            assert!(s.held, "said {said}, row {k}: {s:#?}");
+            assert_eq!(
+                box_row(&s.text),
+                box_row(&s.live),
+                "said {said}, row {k}\n{s:#?}"
+            );
+            for y in 0..=said {
+                assert_eq!(
+                    s.text[y], stood.text[y],
+                    "said {said}, row {k}, line {y}\n{s:#?}"
+                );
+            }
+        }
+    }
+}
+
+/// The same box through a resize in a hold: at the new size the box stands
+/// where the agent has it, and the short conversation where it stood.
+#[test]
+fn a_resize_in_a_hold_keeps_a_box_pinned_over_a_blank_row_where_the_agent_has_it() {
+    for said in [4, 20] {
+        for (k, to) in [(1, 41), (3, 41), (3, 36)] {
+            let l = Layout {
+                said,
+                head: 0,
+                status: false,
+                pinned: true,
+                ..FULL
+            };
+            // The agent's screen with its box pinned a row over the foot.
+            let pinned = |l: Layout| -> Vec<Vec<String>> {
+                let mut all = typed(
+                    Layout {
+                        rows: l.rows - 1,
+                        ..l
+                    },
+                    N,
+                );
+                for s in &mut all {
+                    s.push(String::new());
+                }
+                all
+            };
+            let at = format!("said {said}, row {k}, 40 to {to}");
+            let mut lab = Lab::new(40, 60);
+            let all = pinned(l);
+            let mut stood = None;
+            for s in &all[..5 + 3 * k] {
+                stood = Some(lab.step(s));
+            }
+            let stood = stood.expect("a frame");
+            assert!(stood.held, "{at}: {stood:#?}");
+            assert_eq!(box_row(&stood.text), Some(37), "{at}: {stood:#?}");
+            lab.scene.resized();
+            assert_eq!(lab.scene.notes(), ["hold: resized"], "{at}");
+            lab.rows = to;
+            let all = pinned(Layout { rows: to, ..l });
+            for s in &all[4 + 3 * k..all.len() - 1] {
+                let s = lab.step(s);
+                assert!(s.held, "{at}: {s:#?}");
+                assert_eq!(box_row(&s.text), box_row(&s.live), "{at}\n{s:#?}");
+                assert_eq!(box_row(&s.live), Some(usize::from(to) - 3), "{at}");
+                for y in 0..=said {
+                    assert_eq!(s.text[y], stood.text[y], "{at}, line {y}\n{s:#?}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_view_scrolled_up_is_the_agents_own_and_the_hold_goes_on_after() {
     let mut lab = Lab::new(40, 60);
