@@ -263,9 +263,9 @@ pub fn server_env(draw: Draw, look_env: &[(String, String)]) -> Vec<(String, Str
 /// own cards, ADR-046), and for a session with no terminal;
 /// `TILES_COMPANION` where that window is open, so a result sends the person
 /// to no `tiles open` window (ADR-201); and where the wrapper plays the
-/// entrance with motion not off, one card's frame count (`TILES_FRAMES`, which makes the server draw them),
-/// `TILES_FPS` where the composed screen plays it at 60 fps (ADR-104) and
-/// `TILES_MOTION` under reduce motion.
+/// entrance with motion not off, one card's frame count (`TILES_FRAMES`,
+/// which makes the server draw them), `TILES_FPS` where the composed screen
+/// plays it at 60 fps (ADR-104) and `TILES_MOTION` under reduce motion.
 fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
     let mut env = server_env(draw, &setup.look_env);
     if wrap || draw == Draw::Text {
@@ -1051,26 +1051,35 @@ mod tests {
                 .find(|(k, _)| k == "TILES_COMPANION")
                 .map(|(_, v)| v.clone())
         };
-        let plain = detected(Terminal::AppleTerminal, None, Route::Text);
-        let mut on = setup(plain.clone());
-        on.companion = true;
+        let off = |k: &str| (k == "TILES_WINDOW").then(|| "off".to_string());
+        let none = |_: &str| None;
+        let session =
+            |in_terminal: bool, macos: bool, route: Route, env: &dyn Fn(&str) -> Option<String>| {
+                let mut s = setup(detected(Terminal::AppleTerminal, None, route));
+                s.composed = in_terminal;
+                s.companion = crate::companion::opens(in_terminal, macos, route, env);
+                s
+            };
+        let open = session(true, true, Route::Text, &none);
         for h in Harness::ALL {
-            let p = plan(h, &on, &[]);
+            let p = plan(h, &open, &[]);
             assert_eq!(p.draw, Draw::Block, "{h:?}");
             assert_eq!(told(&p).as_deref(), Some("1"), "{h:?}");
         }
-        let p = plan(Harness::Claude, &on, &[]);
+        let p = plan(Harness::Claude, &open, &[]);
         let config: serde_json::Value = serde_json::from_str(&p.launch.args[1]).unwrap();
         assert_eq!(config["mcpServers"]["tiles"]["env"]["TILES_COMPANION"], "1");
-        let mut alone = setup(plain);
-        alone.composed = false;
-        for d in [
-            setup(warp()),
-            setup(detected(Terminal::AppleTerminal, None, Route::Text)),
-            alone,
+        for (case, s) in [
+            ("no terminal", session(false, true, Route::Text, &none)),
+            ("TILES_WINDOW off", session(true, true, Route::Text, &off)),
+            (
+                "a picture route",
+                session(true, true, Route::KittyPrecut, &none),
+            ),
+            ("off macOS", session(true, false, Route::Text, &none)),
         ] {
             for h in Harness::ALL {
-                assert_eq!(told(&plan(h, &d, &[])), None, "{h:?}");
+                assert_eq!(told(&plan(h, &s, &[])), None, "{case}, {h:?}");
             }
         }
     }

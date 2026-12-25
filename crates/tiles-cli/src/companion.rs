@@ -40,6 +40,17 @@ pub fn kept(macos: bool, route: Route, env: &dyn Fn(&str) -> Option<String>) -> 
     macos && route == Route::Text && crate::window::on(env)
 }
 
+/// Whether `tiles run` opens the companion window for a session: in a
+/// terminal (`in_terminal`), and where [`kept`] keeps one.
+pub fn opens(
+    in_terminal: bool,
+    macos: bool,
+    route: Route,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> bool {
+    in_terminal && kept(macos, route, env)
+}
+
 /// The terminals that draw cards as pictures, for [`text_route_line`].
 const INLINE: &str = "Warp, Ghostty, kitty, iTerm2, WezTerm and Rex";
 

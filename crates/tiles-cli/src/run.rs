@@ -777,7 +777,12 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         session: session_token(),
         opencode: asked.opencode(),
         motion: crate::motion::setting(&env, || reduce_motion.answer()).0,
-        companion: in_terminal && crate::companion::wanted(detected.route, &env),
+        companion: crate::companion::opens(
+            in_terminal,
+            cfg!(target_os = "macos"),
+            detected.route,
+            &env,
+        ),
     };
     let plan = harness::plan(args.harness, &setup, &args.rest).map_err(Early::Failed)?;
     let mut spec_env = harness::server_env(plan.draw, &setup.look_env);
