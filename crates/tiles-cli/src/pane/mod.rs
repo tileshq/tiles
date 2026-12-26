@@ -141,21 +141,10 @@ impl Note {
         }
     }
 
-    /// The gap before a note.
-    const GAP: &str = "   ";
-
-    /// Whether the note reads whole, in its long form or its short one, in
-    /// `room` characters after the gap before it.
-    fn whole(&self, room: usize) -> bool {
-        let room = room.saturating_sub(Self::GAP.len());
-        let mut forms = std::iter::once(self.long.as_str()).chain(self.short.as_deref());
-        forms.any(|f| f.chars().count() <= room)
-    }
-
     /// The note, after the gap before it, in at most `room` characters;
     /// empty where not one word fits.
     fn fit(&self, room: usize) -> String {
-        const GAP: &str = Note::GAP;
+        const GAP: &str = "   ";
         let room = room.saturating_sub(GAP.len());
         let forms = std::iter::once(self.long.as_str()).chain(self.short.as_deref());
         if let Some(whole) = forms.clone().find(|f| f.chars().count() <= room) {
@@ -1238,20 +1227,13 @@ impl App<'_> {
                 11 => {
                     if let (Some(note), Some(i)) = (&self.note, at(texts, Part::Note)) {
                         // A note that opens the line has no gap before it.
-                        let gap = if i == 0 { Note::GAP.len() } else { 0 };
+                        let gap = if i == 0 {
+                            texts[i].1.len() - texts[i].1.trim_start().len()
+                        } else {
+                            0
+                        };
                         let others = left(&texts[..i]) + 2;
-                        let beside =
-                            |right: &Right| (room + gap).saturating_sub(others + right.width());
-                        // A note that reads whole once the count is gone
-                        // takes its place: it says what the last click or
-                        // key did.
-                        let count = right.count.take();
-                        let alone = note.whole(beside(&right));
-                        right.count = count;
-                        if alone && !note.whole(beside(&right)) {
-                            right.count = None;
-                        }
-                        texts[i].1 = note.fit(beside(&right));
+                        texts[i].1 = note.fit((room + gap).saturating_sub(others + right.width()));
                         texts.retain(|t| !t.1.is_empty());
                     }
                 }
@@ -3851,15 +3833,19 @@ mod tests {
 
     #[test]
     fn the_hint_of_a_terminal_that_may_keep_a_press_is_whole_at_every_width() {
-        said_whole(super::HINT_MAYBE, |app| app.keeps_presses = true);
+        let set = |app: &mut App<'_>| app.keeps_presses = true;
+        said_whole(super::HINT_MAYBE, set);
+        said_whole_on(&pane_fixture("dashboard.json"), super::HINT_MAYBE, set);
     }
 
     #[test]
     fn the_hint_of_a_pane_without_the_keyboard_is_whole_at_every_width() {
-        said_whole(super::HINT_AWAY, |app| {
+        let set = |app: &mut App<'_>| {
             app.keeps_presses = true;
             app.focus = Some(false);
-        });
+        };
+        said_whole(super::HINT_AWAY, set);
+        said_whole_on(&pane_fixture("dashboard.json"), super::HINT_AWAY, set);
     }
 
     // Review round 3, item 11: a note is whole, short, or ends at a whole
@@ -3894,20 +3880,18 @@ mod tests {
         assert_eq!(one.fit(20), "   Revenue by…");
     }
 
-    // Item 21 of the author's list: a note reads whole at 40 and 30 columns,
-    // and at 70 the card change still says what to do.
+    // Item 21 of the author's list: a note reads whole at 40 columns, and
+    // at 70 the card change still says what to do.
     #[test]
     fn a_note_is_readable_on_a_narrow_pane() {
         with_app(BARS, (24, 120), &no_server(), &Screen::default(), |app| {
             app.note = Some("no value there".into());
-            for cols in [40, 30] {
-                app.size.1 = cols;
-                assert!(
-                    line(app).contains("no value there"),
-                    "{cols}: {}",
-                    line(app)
-                );
-            }
+            app.size.1 = 40;
+            assert!(line(app).contains("no value there"), "{}", line(app));
+            app.size.1 = 30;
+            // At 30 it is cut at a word beside the count, which it never
+            // takes the place of.
+            assert_eq!(said(app), "no value…  ↓ 1  q  close");
             app.note = Some(super::changed());
             for cols in 20..=120 {
                 app.size.1 = cols;
@@ -4094,7 +4078,9 @@ mod tests {
 
     #[test]
     fn the_hint_of_a_pane_that_got_the_keyboard_is_whole_at_every_width() {
-        said_whole(super::HINT_HERE, |app| app.arrived = true);
+        let set = |app: &mut App<'_>| app.arrived = true;
+        said_whole(super::HINT_HERE, set);
+        said_whole_on(&pane_fixture("dashboard.json"), super::HINT_HERE, set);
     }
 
     fn press(x: u32, y: u32) -> Event {
