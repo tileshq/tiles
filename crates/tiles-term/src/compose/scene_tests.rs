@@ -11,7 +11,7 @@ use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
     ENTRANCE, FOLLOWS, Fit, Growing, IDLE, INTERRUPTED, Keys, LONGEST, MOST, REDRAW, Rise,
-    SCROLLED, SETTLE, SPACE, STALL, STEADY, Scene, TEXT_UNDER, TURN, When,
+    SCROLLED, SETTLE, SPACE, STALL, STEADY, Scene, Stand, TEXT_UNDER, TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -7739,57 +7739,384 @@ fn a_settle_after_a_resize_shows_the_box_where_the_agent_draws_it() {
     settle_after_a_resize(Some(15));
 }
 
+/// The same with the window a row taller just before the card's first
+/// frame, at the block's first row: the resize counts as one under the
+/// card, though the block ends more than [`REDRAW`] after it.
+#[test]
+fn a_settle_after_a_resize_before_a_cards_first_frame_shows_the_box_where_the_agent_draws_it() {
+    settle_after_a_resize(Some(1));
+}
+
 /// The window a row taller while Pi's block is typed with its card in its
 /// own place, over Pi's box pinned to the foot, Pi typing on its old screen,
 /// a line typed under the block's end, then Pi's screen drawn for the
 /// window's size: the box stands where Pi has it from that drawing, and no
-/// frame the clock alone brings in the settle moves it: fault F's known
-/// open bug for a card in its own place.
+/// frame the clock alone brings in the settle moves it.
 #[test]
-#[ignore = "fault F known open bug: a card in its own place over a box pinned to the foot is not marked (docs/invisible-screen.md)"]
 fn a_settle_after_a_resize_over_pis_box_in_its_own_place_shows_it_where_pi_draws_it() {
-    let boxed = |rows: &[String]| rows.iter().position(|r| r == "~/work");
     let pi = Layout { pi: true, ..FULL };
     for at in [None, Some(15), Some(21)] {
-        let mut lab = Lab::new(40, 60);
-        lab.scene.early(When::ByDefault);
-        lab.scene.settle = SETTLE;
-        lab.cursor = (INPUT, true);
-        let mut talk: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
-        lab.step(&screen(pi, &talk, 1));
-        for r in 1..N {
-            if at == Some(r) {
-                // Pi types on its old screen, a blank row under it.
-                lab.scene.resized();
-                lab.rows = 41;
-            }
-            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
-            lab.step(&screen(pi, &talk, 1));
-        }
-        let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
-        assert_eq!(rise, Some(Rise::WithAgent), "resize at {at:?}: own place");
-        talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
-        lab.step(&screen(pi, &talk, 1));
-        talk.extend([String::new(), "  T".to_owned()]);
-        let s = lab.step(&screen(pi, &talk, 1));
-        assert_eq!(boxed(&s.text), boxed(&s.live), "resize at {at:?}");
-        assert!(lab.scene.settles(), "resize at {at:?}: the line is held");
-        // Pi's screen for the window's size.
-        let l = Layout {
-            rows: lab.rows,
-            ..pi
-        };
-        lab.cursor.0 = lab.rows - 4;
-        let drawn = screen(l, &talk, 1);
-        let s = lab.step(&drawn);
-        let row = boxed(&s.live);
-        assert_eq!(boxed(&s.text), row, "resize at {at:?}: at the drawing");
-        let t0 = lab.now;
-        for ms in (8..=300).step_by(8) {
-            let s = lab.at(t0 + MS * ms, &drawn);
-            assert_eq!(boxed(&s.text), row, "resize at {at:?}, {ms} ms on");
+        own_place_settle_after_a_resize((pi, "~/work"), (30, N), at, 41, &["", "  T"]);
+    }
+}
+
+/// The same over a plain box pinned to the foot: one line under the block
+/// or two, the window one row taller or two.
+#[test]
+fn a_settle_after_a_resize_over_a_box_pinned_to_the_foot_in_its_own_place_shows_it_where_it_is_drawn()
+ {
+    for at in [None, Some(15), Some(21)] {
+        own_place_settle_after_a_resize((FULL, "+ box"), (30, N), at, 41, &["", "  T"]);
+        own_place_settle_after_a_resize((FULL, "+ box"), (30, N), at, 41, &["  T"]);
+        own_place_settle_after_a_resize((FULL, "+ box"), (30, N), at, 42, &["", "  T"]);
+    }
+}
+
+/// The same with a conversation too short to scroll: the box goes down by
+/// every row the window gained, the lines over it where they were.
+#[test]
+fn a_settle_after_a_resize_over_a_pinned_box_and_a_short_conversation_shows_it_where_it_is_drawn() {
+    let pi = Layout { pi: true, ..FULL };
+    for to in [41, 44, 48] {
+        for at in [None, Some(15), Some(21)] {
+            own_place_settle_after_a_resize((pi, "~/work"), (5, N), at, to, &["", "  T"]);
+            own_place_settle_after_a_resize((FULL, "+ box"), (5, N), at, to, &["  T"]);
         }
     }
+}
+
+/// The same over a box pinned to the foot with a blank row under it, as
+/// under `OpenCode`'s spinner: the agent's screen for the window's size has
+/// that row blank again.
+#[test]
+fn a_settle_after_a_resize_over_a_pinned_box_with_a_blank_row_under_it_shows_it_where_it_is_drawn()
+{
+    let over = Layout { rows: 39, ..FULL };
+    for said in [30, 5] {
+        for at in [None, Some(15), Some(21)] {
+            own_place_settle_after_a_resize((over, "+ box"), (said, N), at, 41, &["", "  T"]);
+        }
+    }
+}
+
+/// The same where the block's last row is the only one it takes after its
+/// card's first frame, the window taller before that row: the box stayed on
+/// its row at that one.
+#[test]
+fn a_settle_after_a_resize_before_the_only_row_under_a_cards_first_frame_shows_the_box_where_it_is_drawn()
+ {
+    let pi = Layout { pi: true, ..FULL };
+    for at in [None, Some(3)] {
+        own_place_settle_after_a_resize((pi, "~/work"), (30, 3), at, 41, &["", "  T"]);
+        own_place_settle_after_a_resize((FULL, "+ box"), (30, 3), at, 42, &["  T"]);
+        own_place_settle_after_a_resize((FULL, "+ box"), (5, 3), at, 41, &["  T"]);
+    }
+}
+
+/// The same with the window taller before the card's first frame, which a
+/// card in its own place has at its block's second row: before the block's
+/// first row, and between its first and its second.
+#[test]
+fn a_settle_after_a_resize_before_a_cards_first_frame_in_its_own_place_shows_the_box_where_it_is_drawn()
+ {
+    let pi = Layout { pi: true, ..FULL };
+    for at in [None, Some(1), Some(2)] {
+        for n in [4, 6, 8] {
+            own_place_settle_after_a_resize((pi, "~/work"), (30, n), at, 41, &["", "  T"]);
+            own_place_settle_after_a_resize((pi, "~/work"), (5, n), at, 44, &["", "  T"]);
+            own_place_settle_after_a_resize((FULL, "+ box"), (30, n), at, 42, &["  T"]);
+        }
+    }
+}
+
+/// A block of three rows over Pi's box pinned to the foot, its second row
+/// whole and its third half typed in one look, its card's first frame: the
+/// block takes no row after that frame. The window a row taller, Pi on its
+/// old screen as the third row ends, a line typed under the block, then
+/// Pi's screen drawn for the window's size: the box stands where Pi has it
+/// from that drawing, and no frame the clock alone brings moves it.
+#[test]
+fn a_settle_after_a_resize_over_a_block_that_takes_no_row_under_its_card_shows_the_box_where_pi_draws_it()
+ {
+    let pi = Layout { pi: true, ..FULL };
+    let looks = [(1, 0), (2, 10)];
+    no_row_under_a_card_settle_after_a_resize((pi, "~/work"), (30, 3), &looks, Some(2), 41);
+}
+
+/// The same for a block of any height whose rows from the second to the
+/// last but one come in one look with the last half typed, its card's first
+/// frame: over Pi's box and a plain one pinned to the foot, the
+/// conversation full or too short to scroll, the window taller before the
+/// block's first row, before that frame or after it, or not at all.
+#[test]
+fn a_settle_after_a_resize_over_a_block_whose_rows_come_with_its_cards_first_frame_shows_the_box_where_it_is_drawn()
+ {
+    for at in [None, Some(0), Some(1), Some(2)] {
+        for n in [3, 4, 6, N] {
+            for (over, said, to) in PINNED {
+                let looks = [(1, 0), (n - 1, 10)];
+                no_row_under_a_card_settle_after_a_resize(over, (said, n), &looks, at, to);
+            }
+        }
+    }
+}
+
+/// The same where no look shows a whole row of the block before its card's
+/// first frame: all its rows but the last come in one look with the last
+/// half typed, after half its first token or after none of it. Where the
+/// box stood before the block's first row tells that it stands.
+#[test]
+fn a_settle_after_a_resize_over_a_block_first_seen_at_its_cards_first_frame_shows_the_box_where_it_is_drawn()
+ {
+    for n in [3, 4, 6, N] {
+        for (over, said, to) in PINNED {
+            for looks in [&[(n - 1, 10)][..], &[(0, 10), (n - 1, 10)]] {
+                for at in std::iter::once(None).chain((0..=looks.len()).map(Some)) {
+                    no_row_under_a_card_settle_after_a_resize(over, (said, n), looks, at, to);
+                }
+            }
+        }
+    }
+}
+
+/// Boxes pinned to the foot, each with its line, the lines of conversation
+/// over it, full or too short to scroll, and the rows the window is made:
+/// Pi's and a plain one.
+const PINNED: [((Layout, &str), usize, u16); 6] = {
+    let pi = Layout { pi: true, ..FULL };
+    [
+        ((pi, "~/work"), 30, 41),
+        ((pi, "~/work"), 30, 44),
+        ((pi, "~/work"), 5, 41),
+        ((pi, "~/work"), 5, 44),
+        ((FULL, "+ box"), 30, 42),
+        ((FULL, "+ box"), 5, 42),
+    ]
+};
+
+/// A block of `n` rows typed with its card in its own place over the box of
+/// `l`, pinned to the foot, its line `shell`, after `said` lines of
+/// conversation: one look for each of `looks`, the block's whole rows in it
+/// and the characters of the next, the last of them its card's first frame
+/// with every row but the last, then the last row whole, so the block takes
+/// no row after that frame. The window `to` rows before look `at` of those
+/// (as it was with `None`), the agent typing on its old screen, a line
+/// typed under the block's end, then the agent's screen drawn for the
+/// window's size. The box stands where the agent has it from that drawing,
+/// and no frame the clock alone brings moves it; with no resize, the settle
+/// holds the line as before.
+fn no_row_under_a_card_settle_after_a_resize(
+    (l, shell): (Layout, &str),
+    (said, n): (usize, u16),
+    looks: &[(u16, usize)],
+    at: Option<usize>,
+    to: u16,
+) {
+    let boxed = |rows: &[String]| rows.iter().position(|r| r == shell);
+    let case = format!("{shell:?}, {said} said, {n} rows as {looks:?}, resize at {at:?} to {to}");
+    let row = |r: u16| format!("  [tile:a1b2c3 {r:02}/{n:02}]");
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = n;
+    lab.scene.early(When::ByDefault);
+    lab.scene.settle = SETTLE;
+    lab.cursor = (INPUT, true);
+    let said: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &said, 1));
+    let typed = |(rows, half): (u16, usize)| {
+        let mut talk = said.clone();
+        talk.extend((1..=rows).map(row));
+        talk.extend((half > 0).then(|| row(rows + 1)[..half].to_owned()));
+        talk
+    };
+    let looks: Vec<_> = looks.iter().copied().chain([(n, 0)]).map(typed).collect();
+    let mut was = &said;
+    for (i, talk) in looks.iter().enumerate() {
+        if at == Some(i) {
+            // The agent types on its old screen, blank rows under it.
+            lab.scene.resized();
+            lab.rows = to;
+            lab.step(&screen(l, was, 1));
+        }
+        // Its card's first frame is the look before the last.
+        let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
+        let own = (i + 1 == looks.len()).then_some(Rise::WithAgent);
+        assert_eq!(rise, own, "{case}: own place, look {i}");
+        lab.step(&screen(l, talk, 1));
+        was = talk;
+    }
+    let mut talk = was.clone();
+    talk.extend([String::new(), "  T".to_owned()]);
+    let s = lab.step(&screen(l, &talk, 1));
+    assert_eq!(boxed(&s.text), boxed(&s.live), "{case}");
+    assert!(lab.scene.settles(), "{case}: the line is held");
+    // The agent's screen for the window's size.
+    let grown = lab.rows - 40;
+    let l = Layout {
+        rows: l.rows + grown,
+        ..l
+    };
+    lab.cursor.0 += grown;
+    let drawn = screen(l, &talk, 1);
+    let s = lab.step(&drawn);
+    let row = boxed(&s.live);
+    assert_eq!(boxed(&s.text), row, "{case}: at the drawing");
+    assert_eq!(lab.scene.settles(), at.is_none(), "{case}: at the drawing");
+    let t0 = lab.now;
+    for ms in (8..=300).step_by(8) {
+        let s = lab.at(t0 + MS * ms, &drawn);
+        assert_eq!(boxed(&s.text), row, "{case}, {ms} ms on");
+    }
+}
+
+/// A block of `n` rows typed with its card in its own place over the box of
+/// `l`, pinned to the foot, its line `shell`, after `said` lines of
+/// conversation: the window `to` rows at the block's row `at` (as it was
+/// with `None`), the agent typing on its old screen, the lines `under` typed
+/// under the block's end, then the agent's screen drawn for the window's
+/// size. The box stands where the agent has it from that drawing, and no
+/// frame the clock alone brings moves it; with no resize, the settle holds
+/// the lines as before.
+fn own_place_settle_after_a_resize(
+    (l, shell): (Layout, &str),
+    (said, n): (usize, u16),
+    at: Option<u16>,
+    to: u16,
+    under: &[&str],
+) {
+    let boxed = |rows: &[String]| rows.iter().position(|r| r == shell);
+    let case = format!("{shell:?}, {said} said, {n} rows, resize at {at:?} to {to}, {under:?}");
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = n;
+    lab.scene.early(When::ByDefault);
+    lab.scene.settle = SETTLE;
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &talk, 1));
+    for r in 1..=n {
+        if at == Some(r) {
+            // The agent types on its old screen, blank rows under it.
+            lab.scene.resized();
+            lab.rows = to;
+            if r == n || lab.scene.ahead.is_none() {
+                // A frame of the window's size before the block's last row,
+                // or before its card's first frame.
+                lab.step(&screen(l, &talk, 1));
+            }
+        }
+        if r == n {
+            let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
+            assert_eq!(rise, Some(Rise::WithAgent), "{case}: own place");
+        }
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{n:02}]"));
+        lab.step(&screen(l, &talk, 1));
+    }
+    talk.extend(under.iter().map(|u| (*u).to_owned()));
+    let s = lab.step(&screen(l, &talk, 1));
+    assert_eq!(boxed(&s.text), boxed(&s.live), "{case}");
+    assert!(lab.scene.settles(), "{case}: the line is held");
+    // The agent's screen for the window's size.
+    let grown = lab.rows - 40;
+    let l = Layout {
+        rows: l.rows + grown,
+        ..l
+    };
+    lab.cursor.0 += grown;
+    let drawn = screen(l, &talk, 1);
+    let s = lab.step(&drawn);
+    let row = boxed(&s.live);
+    assert_eq!(boxed(&s.text), row, "{case}: at the drawing");
+    assert_eq!(lab.scene.settles(), at.is_none(), "{case}: at the drawing");
+    let t0 = lab.now;
+    for ms in (8..=300).step_by(8) {
+        let s = lab.at(t0 + MS * ms, &drawn);
+        assert_eq!(boxed(&s.text), row, "{case}, {ms} ms on");
+    }
+}
+
+/// What tells a box that stands on its row from one that follows the text,
+/// look by look, while a block is typed after `said` lines of conversation.
+#[test]
+fn a_box_stands_where_it_stayed_when_its_block_last_took_a_row() {
+    type Look = (Grid, i32, u16);
+    fn talk(said: usize, k: usize) -> Vec<String> {
+        let mut s: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        s
+    }
+    fn look(rows: u16, s: &[String], k: usize) -> Look {
+        let to = s.iter().rposition(|l| l.contains("[tile:"));
+        let to = to.map_or(0, |y| y + 1);
+        let (to, k) = (to as u16, k as u16);
+        (grid(rows, 60, s), i32::from(to - k), to)
+    }
+    // The agent's screen drawn for `drawn` rows of a window of `rows`, its
+    // box pinned to that foot under the last lines of the conversation.
+    fn pinned(rows: u16, drawn: usize, said: usize, k: usize) -> Look {
+        let mut s = talk(said, k);
+        let s = &mut s.split_off(s.len().saturating_sub(drawn - 3));
+        s.resize(drawn - 2, String::new());
+        s.extend(["+ box".into(), "status".into()]);
+        look(rows, s, k)
+    }
+    // Its box right under the text, `cut` lines gone over the top.
+    fn inline(rows: u16, cut: usize, said: usize, k: usize) -> Look {
+        let mut s = talk(said, k).split_off(cut);
+        s.extend([String::new(), "+ box".into(), "status".into()]);
+        look(rows, &s, k)
+    }
+    let first = |(grid, top, to): Look| Stand::at(&grid, top, to, 60);
+    let read = |stand: &mut Stand, (grid, top, to): Look| {
+        stand.read(&grid, top, to, 60);
+        stand.still
+    };
+    // Pinned to the foot: the block's row scrolls the lines up.
+    let mut stand = first(pinned(40, 40, 36, 3));
+    assert!(!stand.still, "nothing told at the first frame");
+    assert!(!read(&mut stand, pinned(40, 40, 36, 3)), "nor with no row");
+    assert!(read(&mut stand, pinned(40, 40, 36, 4)));
+    assert!(
+        read(&mut stand, pinned(40, 40, 36, 4)),
+        "as told, with no row"
+    );
+    // The window a row taller, the agent on its old screen, a blank row
+    // under its box.
+    assert!(read(&mut stand, pinned(41, 40, 36, 5)));
+    // Its screen drawn for the window's size, a row of the block with it:
+    // its box went a row down, and stays there from the next row on.
+    assert!(!read(&mut stand, pinned(41, 41, 36, 6)));
+    assert!(read(&mut stand, pinned(41, 41, 36, 7)));
+    // Pinned with rows free over it: the block's row takes one. First seen
+    // on its old screen in a taller window, the same.
+    for rows in [40, 41] {
+        let mut stand = first(pinned(rows, 40, 5, 3));
+        assert!(read(&mut stand, pinned(rows, 40, 5, 4)), "{rows} rows");
+    }
+    // Right under the text: the box goes down with each row.
+    let mut stand = first(inline(40, 0, 5, 3));
+    assert!(!read(&mut stand, inline(40, 0, 5, 4)));
+    // On the foot of a full screen it stays, as one pinned there; the
+    // window four rows taller, it goes down with the block's row.
+    let mut stand = first(inline(40, 0, 34, 3));
+    assert!(read(&mut stand, inline(40, 1, 34, 4)));
+    assert!(
+        read(&mut stand, inline(44, 1, 34, 4)),
+        "as told, with no row"
+    );
+    assert!(!read(&mut stand, inline(44, 1, 34, 5)));
+    // Cut off under the foot, nothing under the block: nothing stays.
+    let cut = |k: usize| look(40, &talk(40, k).split_off(k), k);
+    let mut stand = first(cut(3));
+    assert!(!read(&mut stand, cut(4)));
+    // From a look with no row of the block, its first rows are rows it
+    // takes: pinned to the foot the box stayed, over a full conversation
+    // or a short one; right under the text it went down with them.
+    for said in [36, 5] {
+        let mut stand = first(pinned(40, 40, said, 0));
+        assert!(!stand.still, "nothing told with no row");
+        assert!(read(&mut stand, pinned(40, 40, said, 2)), "{said} said");
+    }
+    let mut stand = first(inline(40, 0, 5, 0));
+    assert!(!read(&mut stand, inline(40, 0, 5, 2)));
 }
 
 /// The same with the resize 800 ms before the block ends, past [`REDRAW`],
@@ -7945,6 +8272,69 @@ fn a_settle_soon_after_a_resize_over_claude_codes_box_holds_as_with_none() {
     let last = usize::from(N) - 1;
     for quiet in [45, 200, 400] {
         claude_settle_after_a_resize(last, quiet);
+    }
+}
+
+/// The same with the block's rows coming at once, all but the last and
+/// half of that in one look, its card's first frame, after its first row,
+/// half its first token or none of it, the window a row taller before any
+/// of those looks: Claude Code's box went down with the rows, so the
+/// settle holds as with no resize, the box moving once.
+#[test]
+fn a_settle_soon_after_a_resize_over_claude_codes_box_holds_as_with_none_when_its_rows_come_at_once()
+ {
+    let most = usize::from(N) - 1;
+    for looks in [
+        &[(most, 10)][..],
+        &[(0, 10), (most, 10)],
+        &[(1, 0), (most, 10)],
+    ] {
+        let mut seen = Vec::new();
+        for at in std::iter::once(None).chain((0..=looks.len()).map(Some)) {
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(When::ByDefault);
+            lab.scene.settle = SETTLE;
+            let mut was = claude_inline(0, &[]);
+            lab.cursor = (was.1, true);
+            lab.step(&was.0);
+            for (i, (rows, half)) in looks.iter().chain([&(most + 1, 0)]).enumerate() {
+                if at == Some(i) {
+                    lab.scene.resized();
+                    lab.rows = 41;
+                    lab.step(&was.0);
+                }
+                // Whole rows, and the next as far as it is typed.
+                was = claude_inline(rows + usize::from(*half > 0), &[]);
+                if *half > 0 {
+                    was.0[6 + rows].truncate(*half);
+                }
+                lab.cursor = (was.1, true);
+                lab.step(&was.0);
+            }
+            let t0 = lab.now + 45 * MS;
+            let (mut held, mut moves, mut row) = (false, 0, None);
+            let mut under = Vec::new();
+            for ms in (0..=420u32).step_by(8) {
+                under.extend((ms == 0).then(|| "  ⎿  one.".to_owned()));
+                under.extend((ms == 40).then(|| "  two.".to_owned()));
+                let (s, cursor) = claude_inline(usize::from(N), &under);
+                lab.cursor = (cursor, true);
+                let f = lab.at(t0 + MS * ms, &s);
+                held |= lab.scene.settles();
+                let now = row_of(&f.text, CLAUDE_STATUS);
+                moves += usize::from(row.is_some_and(|y| y != now));
+                row = Some(now);
+            }
+            seen.push((held, moves));
+        }
+        assert_eq!(
+            seen[0],
+            (true, 1),
+            "{looks:?}: held, and the box moved once"
+        );
+        for (at, with) in seen.iter().enumerate().skip(1) {
+            assert_eq!(*with, seen[0], "{looks:?}, resize at {}: as none", at - 1);
+        }
     }
 }
 
