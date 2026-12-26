@@ -930,6 +930,12 @@ impl Vt100Memory {
         self.kept.gone + self.kept.lines.len() as u64
     }
 
+    /// How many lines are kept above the main screen now: [`KEPT`] at most.
+    #[must_use]
+    pub fn kept(&self) -> usize {
+        self.kept.lines.len()
+    }
+
     /// The `count` lines that left the main screen before line `end`, by
     /// [`lines`](Self::lines)' count, as rows of the screen's width: blank
     /// where a line is no longer kept.
