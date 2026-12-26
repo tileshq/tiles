@@ -23,7 +23,7 @@ Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they 
 
 ## What TLC gave
 
-ADR-100's gate item 2, a frame model of the pipe beside the painter's, is not met yet. Safety is checked at the CI bounds only. `Pipe.cfg`, `Two.cfg` and `Early.cfg`, the full bounds, have no verdict on the corrected model: each was cut at two hours with nothing broken. Each cut to finish, by leaving out the wheel, a resize or Esc, passes: [The full bounds](#the-full-bounds) has which. The four liveness properties, `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, hold in five small configs, each of which adds one thing to a base where the person sends only keys, and each of their four broken variants breaks its own: in those bounds, the keys the loop withholds (`Pipe::withholds`, `Input::wait`) go in the end. [Liveness](#liveness) has what the small configs keep and leave out.
+ADR-100's gate item 2, a frame model of the pipe beside the painter's, is not met yet. Safety is checked at the CI bounds only. `Pipe.cfg`, `Two.cfg` and `Early.cfg`, the full bounds, have no verdict on the corrected model: each was cut at two hours with nothing broken. Each cut to finish, by leaving out the wheel, and in Two and Early a resize (Two also Esc), passes: [The full bounds](#the-full-bounds) has which. The four liveness properties, `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, hold in five small configs, each of which adds one thing to a base where the person sends only keys, and each of their four broken variants breaks its own: in those bounds, the keys the loop withholds (`Pipe::withholds`, `Input::wait`) go in the end. [Liveness](#liveness) has what the small configs keep and leave out.
 
 Every count below is from TLC (`tla2tools.jar` 1.7.4, `-workers auto`) on a 4-core machine. On GitHub's runners the rate varies by runner, so the same bounds take 21 to 41 minutes there; on the same config one found 238,000 distinct states a minute against 252,000.
 
@@ -63,7 +63,7 @@ Run once, outside CI, on this model:
 | `CutTwo.cfg` | `Two.cfg` | `Resizes` 1 to 0, `CONSTRAINT OnlyKeys` | two blocks with a line under each: one revealed while the next is typed, a hold over a card already shown; keys at any point | a resize, Esc or the wheel with two blocks | 10,130,448 | 41 | 1 h 53 min |
 | `CutEarly.cfg` | `Early.cfg` | `Resizes` 1 to 0, `CONSTRAINT NoWheel` | the card shown ahead of its block's last row with a line under it, its plan, its stop and its tail; keys and Esc at any point | a resize or the wheel while the card is shown ahead | 688,351 | 31 | 16 min 39 s |
 
-The wheel alone, with no end and no resize, is covered by the finished one-block run above (7,149,621 distinct states). The wheel with the card shown ahead is not: `Early.cfg` with no resize, the wheel and Esc kept, was stopped after 4 h 11 min with 7,110,058 distinct states, depth 22, 1,603,799 still to explore and growing, nothing broken. Nor is a resize in any of the three.
+The wheel alone, with no end and no resize, is covered by the finished one-block run above (7,149,621 distinct states). The wheel with the card shown ahead is not: `Early.cfg` with no resize, the wheel and Esc kept, was stopped after 4 h 11 min with 7,110,058 distinct states, depth 22, 1,603,799 still to explore and growing, nothing broken. Nor is the wheel with a resize.
 
 ### Liveness
 
