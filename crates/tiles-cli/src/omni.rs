@@ -35,13 +35,14 @@ pub const USAGE: [&str; 4] = [
 /// made under `dirs` the approval settings an install with Omni writes
 /// ([`install::make_ask`]). Returns what to tell the user, each line once.
 /// The key is checked before any of it, a store that can hold nothing
-/// changes no install, and while an install may still run a tool unasked
-/// nothing is stored.
+/// changes no install, and while an install Tiles could not set may still
+/// run a tool unasked nothing is stored. A setting of the user's own is
+/// named and left.
 ///
 /// # Errors
 ///
-/// A refused URL or key, a refused write, or an install that may still run
-/// a tool unasked, named; never holding the key.
+/// A refused URL or key, a refused write, or an install Tiles could not set
+/// that may still run a tool unasked, named; never holding the key.
 pub fn set_key(
     url: &str,
     key_input: &mut dyn Read,
@@ -131,7 +132,8 @@ struct Asked {
     said: Vec<String>,
     /// The installs that were set to ask.
     set: Vec<Harness>,
-    /// Whether an install may still run a Tiles tool unasked.
+    /// Whether an install Tiles could not set may still run a Tiles tool
+    /// unasked.
     unasked: bool,
 }
 
@@ -161,7 +163,7 @@ impl Asked {
             if asking.set.is_some() && !self.set.contains(&harness) {
                 self.set.push(harness);
             }
-            self.unasked |= asking.problem.is_some();
+            self.unasked |= asking.problem.is_some() && !asking.theirs;
             let problem = asking.problem.map(|problem| {
                 format!(
                     "Tiles' tools in {} may run without asking: {problem}",
@@ -911,7 +913,8 @@ mod tests {
     }
 
     /// A data tool the user allowed is theirs and stays: the tools Tiles sets
-    /// are said, and the one it leaves, and no login is stored to reach it.
+    /// are said, and the one it leaves, and the login is stored, as beside a
+    /// mode the user set in Codex.
     #[test]
     fn set_key_says_what_it_set_and_what_it_left() {
         let (root, dirs) = unasked("set-key-left");
@@ -927,7 +930,8 @@ mod tests {
             &store,
             Some(&dirs),
         )
-        .unwrap_err();
+        .unwrap()
+        .join("\n");
         for once in [
             "set the Tiles tools to ask in",
             "Tiles' tools in opencode may run without asking: ",
@@ -936,8 +940,39 @@ mod tests {
             assert!(said.contains(once), "{said}");
         }
         assert_eq!(said.matches("by hand").count(), 1, "{said}");
-        assert!(said.ends_with(super::NOT_STORED), "{said}");
-        assert!(store.0.borrow().is_empty(), "nothing stored");
+        assert!(!said.contains(super::NOT_STORED), "{said}");
+        assert_eq!(store.0.borrow().len(), 2, "stored: {said}");
+        let config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(config["permission"]["tiles_omni_topics"], "allow");
+        assert_eq!(config["permission"]["tiles_chart"], "ask");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// F5: an install whose Tiles settings cannot be written is left
+    /// running unasked, so nothing is stored and the command fails.
+    #[test]
+    fn set_key_stores_nothing_where_a_tiles_setting_cannot_be_written() {
+        let (root, dirs) = unasked("set-key-unwritable");
+        let file = dirs.opencode_file();
+        let before = std::fs::read(&file).unwrap();
+        let tmp = file.with_extension(format!("tmp{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let e = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            Some(&dirs),
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("Tiles' tools in opencode may run without asking: cannot write"),
+            "{e}"
+        );
+        assert!(e.ends_with(super::NOT_STORED), "{e}");
+        assert!(store.0.borrow().is_empty(), "nothing stored: {e}");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1116,22 +1151,26 @@ mod tests {
     }
 
     /// A file Tiles wrote and the user commented is theirs now: it is named,
-    /// once, rather than left running unasked in silence.
+    /// once, rather than left running unasked in silence, and the login is
+    /// stored.
     #[test]
     fn set_key_names_an_install_it_leaves_unasked() {
         let (root, dirs) = unasked("set-key-commented");
         let file = dirs.opencode_file();
         let config = std::fs::read_to_string(&file).unwrap();
         std::fs::write(&file, format!("// mine\n{config}")).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
         let said = super::set_key(
             "https://acme.omniapp.co",
             &mut format!("{KEY}\n").as_bytes(),
-            &Store(std::cell::RefCell::new(Vec::new())),
+            &store,
             Some(&dirs),
         )
-        .unwrap_err();
+        .unwrap()
+        .join("\n");
         let by_hand = "set the Tiles tools to ask in it by hand";
         assert_eq!(said.matches(by_hand).count(), 1, "{said}");
+        assert_eq!(store.0.borrow().len(), 2, "stored: {said}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
