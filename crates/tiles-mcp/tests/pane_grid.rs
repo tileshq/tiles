@@ -144,20 +144,23 @@ fn half_a_window_sets_three_scorecards_in_a_line() {
             }
         }
     }
-    // The narrowest pane that keeps two charts side by side, and one
-    // column under it, where each chart has its line and the scorecards
-    // still share theirs.
-    let (laid, _) = lay(&painter, 75);
-    assert_eq!(lines(&laid)[3], [card("bar", 2, 35), card("line", 38, 35)]);
-    let (laid, _) = lay(&painter, 74);
+    // The narrowest pane that keeps two charts side by side and three
+    // scorecards on a line: 72 usable columns. One column under it the
+    // pane is narrow: two scorecards to a line and each chart on its own.
+    let (laid, _) = lay(&painter, 76);
     let page = lines(&laid);
     assert_eq!(page[1].len(), 3, "{page:?}");
-    assert!(page[2..].iter().all(|l| l.len() == 1), "{page:?}");
+    assert_eq!(page[3].len(), 2, "{page:?}");
+    let (laid, _) = lay(&painter, 75);
+    let page = lines(&laid);
+    assert_eq!(page[1].len(), 2, "{page:?}");
+    assert!(page[3..].iter().all(|l| l.len() == 1), "{page:?}");
 }
 
 // ADR-204: scorecards share their lines evenly, on the fewest lines that
-// write every number in full, at most four to a line. These three share a
-// line from a pane of 74 columns, so in half a window, and these four from
+// write every number in full, at most four to a line, and at most two in a
+// pane under 76 columns. These three share a line from a pane of 76
+// columns, so in half a window, and these four from
 // 97, where a quarter of the line holds the widest tile's 23 columns; once
 // a width holds them every wider one does.
 #[test]
@@ -196,12 +199,69 @@ fn scorecards_share_a_line_from_the_width_that_writes_them_in_full() {
     let three = fixture("seven-cards.json");
     let four = four_scorecards();
     let (three_from, four_from) = (from(&three, 3), from(&four, 4));
-    assert_eq!((three_from, four_from), (74, 97));
+    assert_eq!((three_from, four_from), (76, 97));
     // Under those widths the lines are as even as can be: two and one,
     // two and two, never three and one.
     assert_eq!(tiles(&three, three_from - 1), [2, 1]);
     assert_eq!(tiles(&four, four_from - 1), [2, 2]);
     assert_eq!(tiles(&four, 83), [2, 2]);
+}
+
+// ADR-204: a tile narrower than a card (280 px, 35 columns of 8 px) writes
+// what its change is against under the change, and every tile of its line
+// does alike. Equal spans round to tiles a column apart: three on 106
+// usable columns are 35, 34 and 35 wide, and four two and two on 70 are
+// halves of 35 and 34.
+#[test]
+fn a_line_of_scorecards_writes_what_each_change_is_against_alike() {
+    let painter = EnginePainter::new().unwrap();
+    // Each scorecard's width in columns, and the line saying what its
+    // change is against with its baseline from the tile's top.
+    let against = |json: &str, cols: u16| -> Vec<Vec<(u16, String, f32)>> {
+        let laid = lay_json(&painter, json, cols, None)
+            .0
+            .expect("the dashboard should lay out");
+        let mut out: Vec<Vec<(u16, String, f32)>> = Vec::new();
+        let mut row = None;
+        for c in laid.cards.iter().filter(|c| c.scene.form == "big-number") {
+            let vs = c
+                .scene
+                .items
+                .iter()
+                .find_map(|i| match &i.shape {
+                    tiles_engine::scene::Shape::Text { text, y, .. }
+                        if text.trim_start().starts_with("vs ") =>
+                    {
+                        Some((c.cells.0, text.clone(), *y))
+                    }
+                    _ => None,
+                })
+                .expect("a scorecard of several months says what it is against");
+            match out.last_mut() {
+                Some(line) if row == Some(c.at.1) => line.push(vs),
+                _ => out.push(vec![vs]),
+            }
+            row = Some(c.at.1);
+        }
+        out
+    };
+    let three = against(&fixture("seven-cards.json"), 110);
+    let widths: Vec<u16> = three[0].iter().map(|t| t.0).collect();
+    assert_eq!(widths, [35, 34, 35]);
+    let four = against(&four_scorecards(), 74);
+    assert_eq!(four.len(), 2, "{four:?}");
+    for line in three.iter().chain(&four) {
+        assert!(
+            line.iter().any(|t| t.0 < 35),
+            "a tile under 35 columns: {line:?}"
+        );
+        for t in line {
+            assert!(
+                t.1.starts_with("vs ") && (t.2 - line[0].2).abs() < 0.01,
+                "under the change, on one line in every tile: {line:?}"
+            );
+        }
+    }
 }
 
 #[test]

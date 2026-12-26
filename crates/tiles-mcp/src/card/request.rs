@@ -463,7 +463,7 @@ pub(super) fn asks(
             scorecard: painter.scorecard(i),
             table: painter.table(i),
             trend: painter.trend(i),
-            tile: painter.tile(i),
+            tile: 0,
             #[cfg(feature = "compose")]
             alone: at.next().is_some_and(|n| unlike.contains(&n)) && !painter.scorecard(i),
         })

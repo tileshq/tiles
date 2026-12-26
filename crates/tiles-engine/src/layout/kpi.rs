@@ -327,7 +327,7 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         let muted = (Emphasis::Muted, c.pal.muted);
         // A tile narrower than a card stands alone sets what the change is
         // against on a line of its own, in every tile of its row alike.
-        let under = c.width + 2.0 * c.left < crate::MIN_WIDTH;
+        let under = c.under || c.width + 2.0 * c.left < crate::MIN_WIDTH;
         let (vs, x, base) = if under {
             y += ds.size * 1.3;
             (

@@ -142,14 +142,25 @@ impl EnginePainter {
         shorter: f32,
         #[cfg(feature = "compose")] shared: &[super::compare::Shared],
     ) -> Result<Line, Refusal> {
-        let mut align: Vec<tiles_engine::Align> = row
+        let compact: Vec<bool> = row
             .iter()
-            .map(|t| tiles_engine::Align {
-                compact: among
+            .map(|t| {
+                among
                     && self
                         .engine
                         .form(&t.intent.form)
-                        .is_ok_and(tiles_engine::Form::is_scorecard),
+                        .is_ok_and(tiles_engine::Form::is_scorecard)
+            })
+            .collect();
+        let under = row
+            .iter()
+            .zip(&compact)
+            .any(|(t, c)| *c && look.width_css(t.cols) < tiles_engine::MIN_WIDTH);
+        let mut align: Vec<tiles_engine::Align> = compact
+            .iter()
+            .map(|compact| tiles_engine::Align {
+                compact: *compact,
+                under,
                 among,
                 shorter,
                 ..tiles_engine::Align::default()

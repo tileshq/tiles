@@ -485,6 +485,7 @@ pub(crate) fn scene(
         compact: align.compact,
         ask: None,
         flex: None,
+        under: align.under,
         #[cfg(feature = "compose")]
         reach: align.reach,
         #[cfg(feature = "compose")]
@@ -3121,7 +3122,7 @@ impl Flex {
     }
 }
 
-#[cfg_attr(feature = "compose", allow(clippy::struct_excessive_bools))] // One answer each.
+#[allow(clippy::struct_excessive_bools)] // One answer each.
 #[derive(Clone)]
 struct Ctx<'a> {
     t: &'a Tokens,
@@ -3149,6 +3150,9 @@ struct Ctx<'a> {
     ask: Option<f32>,
     /// What an asked height changes in this layout, once it has said.
     flex: Option<Flex>,
+    /// What a scorecard's change is against goes under it
+    /// ([`crate::Align::under`]).
+    under: bool,
     /// The scale shared with another card ([`crate::Align::reach`]).
     #[cfg(feature = "compose")]
     reach: Option<(f64, f64)>,

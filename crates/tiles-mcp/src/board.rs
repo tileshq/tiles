@@ -43,7 +43,8 @@ pub struct Ask {
     /// puts the widest such chart under its scorecards.
     pub trend: bool,
     /// The narrowest tile it can be as a scorecard among others, in CSS
-    /// pixels; 0 where the painter did not measure one.
+    /// pixels, measured for the pane only; 0 where the painter did not
+    /// measure one.
     pub tile: u16,
     /// Whether it stands in a row of its own: a before or an after that
     /// cannot share its scale with the other.
@@ -408,17 +409,23 @@ pub struct Spot {
 /// [`crate::grid::WIDE`] columns: two thirds and a third.
 const LEAD: [u16; 2] = [8, 4];
 
+/// Usable columns from which the pane sets more than two scorecards, or
+/// more than one chart or table, on a line (ADR-204): a pane of 76
+/// columns. A narrower pane puts its scorecards two to a line and every
+/// chart and table on a line of its own.
+const NARROW: u16 = 72;
+
 /// The pane's own arrangement of a dashboard's cards over `room` columns
 /// (ADR-204), whatever rows were asked for. By kind: the scorecards first,
 /// each a tile of its own, as many to a line as write their numbers in
-/// full, at most [`MAX_CARDS`]; then the main trend, the trend that asks
+/// full, at most [`MAX_CARDS`], or two under [`NARROW`] columns; then the main trend, the trend that asks
 /// for the most width, the whole line to itself, or from
 /// [`crate::grid::WIDE`] columns beside the next chart; then the other
 /// charts and then the tables, in the order asked within each kind: three
 /// to a line where a third of the line keeps each at its form's own least
 /// width, else two wherever two fit on whole tracks at their narrowest, a
 /// chart among others as narrow as [`CLOSE`] and a table never under its
-/// form's own least.
+/// form's own least; one to a line under [`NARROW`] columns.
 #[must_use]
 pub fn arrange_pane(rows: &[Vec<Ask>], look: &Look, room: u16) -> Vec<Spot> {
     let asks: Vec<Ask> = rows.iter().flatten().copied().collect();
@@ -426,6 +433,7 @@ pub fn arrange_pane(rows: &[Vec<Ask>], look: &Look, room: u16) -> Vec<Spot> {
         (0..asks.len()).filter(|i| pick(&asks[*i])).collect()
     };
     let numbers = of(|a| a.scorecard);
+    let narrow = room < NARROW;
     let mut charts = of(|a| !a.scorecard && !a.table);
     let tables = of(|a| a.table && !a.scorecard);
     // The trend that asks for the most width leads, the first of equals.
@@ -472,7 +480,8 @@ pub fn arrange_pane(rows: &[Vec<Ask>], look: &Look, room: u16) -> Vec<Spot> {
         line += 1;
     };
     let whole = [crate::grid::UNITS];
-    for l in tile_lines(&numbers, &fits) {
+    let most = if narrow { 2 } else { MAX_CARDS };
+    for l in tile_lines(&numbers, most, &fits) {
         put(l, &equal(l.len()));
     }
     let mut rest: std::collections::VecDeque<usize> = charts.into_iter().chain(tables).collect();
@@ -501,7 +510,7 @@ pub fn arrange_pane(rows: &[Vec<Ask>], look: &Look, room: u16) -> Vec<Spot> {
             .all(|(i, w)| !single(*i) && w >= widths(asks[*i].fit, look).0)
     };
     while let Some(card) = rest.pop_front() {
-        if rest.len() >= 2 && rest.len() != 3 && third(&[card, rest[0], rest[1]]) {
+        if !narrow && rest.len() >= 2 && rest.len() != 3 && third(&[card, rest[0], rest[1]]) {
             let line = [card, rest[0], rest[1]];
             rest.drain(..2);
             put(&line, &thirds);
@@ -510,7 +519,7 @@ pub fn arrange_pane(rows: &[Vec<Ask>], look: &Look, room: u16) -> Vec<Spot> {
         let pair = rest
             .front()
             .copied()
-            .filter(|next| !single(card) && !single(*next))
+            .filter(|next| !narrow && !single(card) && !single(*next))
             .and_then(|next| {
                 crate::grid::spans(&[asked(card), asked(next)], room).map(|t| (next, t))
             });
@@ -530,10 +539,11 @@ fn equal(len: usize) -> Vec<u16> {
 }
 
 /// The scorecards `numbers` over the fewest lines that hold them as equal
-/// tiles (`fits`), as even as can be, at most [`MAX_CARDS`] to a line; a
+/// tiles (`fits`), as even as can be, at most `most` to a line; a
 /// scorecard alone on its line always holds.
 fn tile_lines<'a>(
     numbers: &'a [usize],
+    most: usize,
     fits: &dyn Fn(&[usize], &[u16]) -> bool,
 ) -> Vec<&'a [usize]> {
     let n = numbers.len();
@@ -548,7 +558,7 @@ fn tile_lines<'a>(
             })
             .collect()
     };
-    (n.div_ceil(MAX_CARDS).max(1)..=n)
+    (n.div_ceil(most).max(1)..=n)
         .map(split)
         .find(|ls| ls.iter().all(|l| l.len() == 1 || fits(l, &equal(l.len()))))
         .unwrap_or_default()
@@ -1017,6 +1027,16 @@ mod tests {
             cards(&plan_pane(&seven_cards(), &look(60), 56))[..2],
             [vec![0, 1], vec![2]]
         );
+        // Three share a line from 72 usable columns, and under that the
+        // pane is narrow, though three tiles of 21 columns would fit.
+        assert_eq!(
+            cards(&plan_pane(&seven_cards(), &look(76), 72))[0],
+            [0, 1, 2]
+        );
+        assert_eq!(
+            cards(&plan_pane(&seven_cards(), &look(75), 71))[..2],
+            [vec![0, 1], vec![2]]
+        );
         // The inline plan is unchanged: cards of 35 columns, two and one.
         let inline = plan(&seven_cards(), &look(83));
         assert_eq!(cards(&inline)[..2], [vec![0, 1], vec![2]]);
@@ -1124,14 +1144,14 @@ mod tests {
             for line in widths(&p) {
                 assert_eq!(super::span(&line), room, "{line:?} at {room}");
             }
-            // Two charts need 71 columns side by side; under that every
-            // chart has its line.
+            // A narrow pane, under 72 usable columns, gives every chart
+            // its line, though two charts fit side by side in 71.
             let charts: Vec<usize> = cards(&p)
                 .iter()
                 .filter(|l| l[0] > 2)
                 .map(Vec::len)
                 .collect();
-            if room < 71 {
+            if room < 72 {
                 assert_eq!(charts, [1, 1, 1, 1], "at {room}");
             } else if room < 108 {
                 assert_eq!(charts, [1, 2, 1], "at {room}");

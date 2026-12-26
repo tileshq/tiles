@@ -206,11 +206,17 @@ pub struct Options {
 /// How a card lines up with the other cards of its row, so their titles,
 /// headline numbers, change lines and sparklines sit on the same lines.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[cfg_attr(feature = "compose", allow(clippy::struct_excessive_bools))] // One answer each.
 pub struct Align {
     /// A scorecard among others ([`Form::is_scorecard`]): no default
     /// subtitle, a tighter gap under the header, a short sparkline and no
     /// period labels under it, about half the height of a lone card.
     pub compact: bool,
+    /// A scorecard among others writes what its change is against on a
+    /// line of its own, under the change, as it does in a tile narrower
+    /// than [`MIN_WIDTH`]: set in every tile of a row where any is that
+    /// narrow, so the row writes it alike (ADR-204).
+    pub under: bool,
     /// One of several cards on a board: no default subtitle, since the
     /// board's title and note are written once, above every card.
     pub among: bool,

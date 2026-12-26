@@ -477,7 +477,7 @@ impl Call {
         look: &Look,
         view: Option<u16>,
     ) -> Result<(Laid, Vec<usize>), Refusal> {
-        let asks = request::asks(
+        let mut asks = request::asks(
             intents,
             &self.keys,
             &self.shape,
@@ -485,6 +485,9 @@ impl Call {
             #[cfg(feature = "compose")]
             look,
         )?;
+        for (ask, intent) in asks.iter_mut().flatten().zip(intents) {
+            ask.tile = painter.tile(intent);
+        }
         let room = look.term_cols.saturating_sub(2 * PANE_MARGIN).max(1);
         let plan = crate::board::plan_pane(&asks, look, room);
         let rows: Vec<Vec<Tile<'_>>> = plan
