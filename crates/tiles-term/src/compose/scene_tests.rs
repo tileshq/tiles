@@ -6111,46 +6111,45 @@ fn opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall() {
     assert!(lab.scene.room.is_none());
 }
 
-/// As [`opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall`],
-/// but after the stall the agent draws nothing for 14 rows: the person
-/// types, and the agent echoes each key in its input row on its old screen.
-/// The stall keeps the box cut where the room put it, its input row out of
-/// view; the first key echoed moves the box once, to the agent's row, so the
-/// input row and the cursor show while the person types.
-#[test]
-fn a_key_echoed_under_a_box_cut_by_a_shrink_moves_it_to_the_agents_row() {
-    let n = 5;
-    // The agent's screen of `rows` rows with the reply typed `typed`
-    // characters on, and `input` in its input row.
-    let sized = |rows: usize, typed: usize, input: &str| {
-        let reply = (1..=n)
-            .map(|r| format!("  [tile:a1b2c3 {r:02}/{n:02}]"))
-            .collect::<Vec<_>>()
-            .concat();
-        let mut talk = vec!["  line 1".to_owned()];
-        talk.extend(
-            reply.as_bytes()[..typed]
-                .chunks(21)
-                .map(|c| String::from_utf8_lossy(c).into_owned()),
-        );
-        let mut s = talk[talk.len().saturating_sub(rows - 6)..].to_vec();
-        s.resize(rows - 5, String::new());
-        s.extend([
-            "  ┃".to_owned(),
-            format!("  ┃ {input}"),
-            "  ┃".to_owned(),
-            "  ╹▀▀▀▀▀▀▀".to_owned(),
-            "spin 2".to_owned(),
-        ]);
-        s
-    };
-    let draw = |typed: usize| sized(16, typed, "+ box");
-    let row_of = |s: &Shown, input: &str| s.text.iter().position(|l| *l == format!("  ┃ {input}"));
+/// `OpenCode`'s screen of `rows` rows over a block of `n` rows, as in
+/// [`opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall`]:
+/// the reply typed `typed` characters on, `input` in its input row, and
+/// `spin` in the working row under its box.
+fn opencode_cut(n: u16, rows: usize, typed: usize, input: &str, spin: &str) -> Vec<String> {
+    let reply = (1..=n)
+        .map(|r| format!("  [tile:a1b2c3 {r:02}/{n:02}]"))
+        .collect::<Vec<_>>()
+        .concat();
+    let mut talk = vec!["  line 1".to_owned()];
+    talk.extend(
+        reply.as_bytes()[..typed]
+            .chunks(21)
+            .map(|c| String::from_utf8_lossy(c).into_owned()),
+    );
+    let mut s = talk[talk.len().saturating_sub(rows - 6)..].to_vec();
+    s.resize(rows - 5, String::new());
+    s.extend([
+        "  ┃".to_owned(),
+        format!("  ┃ {input}"),
+        "  ┃".to_owned(),
+        "  ╹▀▀▀▀▀▀▀".to_owned(),
+        spin.to_owned(),
+    ]);
+    s
+}
+
+/// [`opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall`]
+/// up to its stall: the window grows from 16 rows to 23, a 5-row card is
+/// shown ahead, then the window shrinks to 14 rows, which cuts the agent's
+/// old screen at its box's foot. Its input row and the cursor are out of
+/// view, and the room is kept for a box cut at the foot.
+fn opencodes_box_cut_at_the_stall() -> Lab {
     let mut lab = Lab::new(16, 58);
-    lab.card_rows = n;
+    lab.card_rows = 5;
     lab.scene.early(When::ByDefault);
     // The input row, where the agent keeps the cursor.
     lab.cursor = (12, true);
+    let draw = |typed: usize| opencode_cut(5, 16, typed, "+ box", "spin 2");
     lab.step(&draw(0));
     lab.scene.resized();
     lab.rows = 23;
@@ -6168,30 +6167,142 @@ fn a_key_echoed_under_a_box_cut_by_a_shrink_moves_it_to_the_agents_row() {
     );
     // The stall moves nothing: the box stays cut where the room put it.
     assert_eq!(
-        (row_of(&s, "+ box"), s.cursor),
+        (typed_row(&s, "+ box"), s.cursor),
         (None, None),
         "{:#?}",
         s.text
     );
-    assert!(lab.scene.room.is_some());
+    assert!(lab.scene.room.as_ref().is_some_and(|r| r.under.is_some()));
+    lab
+}
+
+/// The row that shows `OpenCode`'s input row with `input` in it.
+fn typed_row(s: &Shown, input: &str) -> Option<usize> {
+    s.text.iter().position(|l| *l == format!("  ┃ {input}"))
+}
+
+/// As [`opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall`],
+/// but after the stall the agent draws nothing for 14 rows: the person
+/// types, and the agent echoes each key in its input row on its old screen.
+/// The stall keeps the box cut where the room put it, its input row out of
+/// view; the first key echoed moves the box once, to the agent's row, so the
+/// input row and the cursor show while the person types.
+#[test]
+fn a_key_echoed_under_a_box_cut_by_a_shrink_moves_it_to_the_agents_row() {
+    let mut lab = opencodes_box_cut_at_the_stall();
+    let draw = |input: &str| opencode_cut(5, 16, 60, input, "spin 2")[..14].to_vec();
     for input in ["+ boxh", "+ boxhi", "+ boxhi there"] {
         lab.scene.touched(lab.now + 10 * MS);
-        let s = lab.step(&sized(16, 60, input)[..14]);
+        let s = lab.step(&draw(input));
         assert_eq!(
-            (row_of(&s, input), s.cursor),
+            (typed_row(&s, input), s.cursor),
             (Some(12), Some(12)),
             "{input}: {:#?}",
             s.text
         );
         assert!(lab.scene.room.is_none(), "{input}");
     }
-    let s = lab.at(lab.now + 10 * MOST, &sized(16, 60, "+ boxhi there")[..14]);
+    let s = lab.at(lab.now + 10 * MOST, &draw("+ boxhi there"));
     assert_eq!(
-        (row_of(&s, "+ boxhi there"), s.cursor),
+        (typed_row(&s, "+ boxhi there"), s.cursor),
         (Some(12), Some(12)),
         "{:#?}",
         s.text
     );
+}
+
+/// As [`a_key_echoed_under_a_box_cut_by_a_shrink_moves_it_to_the_agents_row`],
+/// but the agent has not echoed the key yet: the key alone moves nothing,
+/// and the box stays cut until the echo, which moves it once.
+#[test]
+fn a_box_cut_by_a_shrink_moves_at_the_keys_echo_not_at_the_key() {
+    let mut lab = opencodes_box_cut_at_the_stall();
+    let draw = |input: &str| opencode_cut(5, 16, 60, input, "spin 2")[..14].to_vec();
+    lab.scene.touched(lab.now + 10 * MS);
+    let s = lab.step(&draw("+ box"));
+    assert_eq!(
+        (typed_row(&s, "+ box"), s.cursor),
+        (None, None),
+        "{:#?}",
+        s.text
+    );
+    assert!(lab.scene.room.is_some());
+    let s = lab.at(lab.now + 2 * MOST, &draw("+ box"));
+    assert_eq!(
+        (typed_row(&s, "+ box"), s.cursor),
+        (None, None),
+        "{:#?}",
+        s.text
+    );
+    let s = lab.step(&draw("+ boxh"));
+    assert_eq!(
+        (typed_row(&s, "+ boxh"), s.cursor),
+        (Some(12), Some(12)),
+        "{:#?}",
+        s.text
+    );
+    assert!(lab.scene.room.is_none());
+}
+
+/// As [`a_key_echoed_under_a_box_cut_by_a_shrink_moves_it_to_the_agents_row`],
+/// but nothing comes after the stall: frames of the same screen a second
+/// apart for 12 s. The clock alone moves nothing; the box stays cut.
+#[test]
+fn the_clock_alone_keeps_a_box_cut_by_a_shrink() {
+    let mut lab = opencodes_box_cut_at_the_stall();
+    let draw = opencode_cut(5, 16, 60, "+ box", "spin 2")[..14].to_vec();
+    for k in 1..=12 {
+        let s = lab.at(lab.now + 1000 * MS, &draw);
+        assert_eq!(
+            (typed_row(&s, "+ box"), s.cursor),
+            (None, None),
+            "clock {k} s: {:#?}",
+            s.text
+        );
+    }
+    assert!(lab.scene.room.as_ref().is_some_and(|r| r.under.is_some()));
+}
+
+/// `OpenCode`'s box cut at the foot by a shrink to 20 rows, the working row
+/// under it still on the agent's grid: as the block stalls, the box stays
+/// cut where the room put it. The agent's working row then turns by itself
+/// (its spinner), with no key and no drawing for the new size: the box stays
+/// cut, as with the clock alone.
+#[test]
+fn a_box_cut_by_a_shrink_stays_through_the_working_row_turning() {
+    let n = 10;
+    let mut lab = Lab::new(16, 58);
+    lab.card_rows = n;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (12, true);
+    let draw = |typed: usize, spin: &str| opencode_cut(n, 16, typed, "+ box", spin);
+    lab.step(&draw(0, "spin 2"));
+    lab.scene.resized();
+    lab.rows = 23;
+    lab.step(&draw(0, "spin 2"));
+    lab.step(&draw(60, "spin 2"));
+    lab.scene.resized();
+    lab.rows = 20;
+    let s = lab.step(&draw(60, "spin 2"));
+    let kept = (typed_row(&s, "+ box"), s.cursor);
+    let s = lab.at(grew(&lab) + MOST, &draw(60, "spin 2"));
+    assert!(
+        lab.scene.notes().contains(&"early: stalled"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!((typed_row(&s, "+ box"), s.cursor), kept, "{:#?}", s.text);
+    assert!(lab.scene.room.as_ref().is_some_and(|r| r.under.is_some()));
+    for k in 3..8 {
+        let s = lab.step(&draw(60, &format!("spin {k}")));
+        assert_eq!(
+            (typed_row(&s, "+ box"), s.cursor),
+            kept,
+            "spin {k}: {:#?}",
+            s.text
+        );
+    }
+    assert!(lab.scene.room.is_some());
 }
 
 /// Pi's 16-row screen over blank rows, with no resize: the card shown ahead

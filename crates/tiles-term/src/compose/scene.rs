@@ -691,14 +691,14 @@ struct Room {
     /// Whether it is on the alternate screen.
     alternate: bool,
     /// The blank rows under the agent's box when the block stalled, the row
-    /// the agent had the box on, and what its rows from there down read
+    /// the agent had the box on, and what its box's rows from there down read
     /// ([`read_from`]), where a layout kept at a resize showed the box lower
     /// than those rows let it go (a shrink cut it at the screen's foot):
     /// while the agent's screen is that one, its box on that row with as
-    /// many blank rows under it and the same text in it, the box stays
-    /// there, cut as it stood. A key the agent echoes in its input row
+    /// many blank rows under it and the same text in its box's rows, the box
+    /// stays there, cut as it stood. A key the agent echoes in its input row
     /// changes that text, so the box moves to where the agent has it, its
-    /// input row in view.
+    /// input row in view; a row it turns by itself under the box does not.
     under: Option<(u16, u16, u64)>,
 }
 
@@ -3056,10 +3056,16 @@ fn stalled_room(ahead: &Ahead, grid: &Grid, g: &Growing, edge: usize) -> Option<
     })
 }
 
-/// What `grid`'s rows from row `y` down read, left of `edge`.
+/// What `grid`'s rows from row `y` down read, left of `edge`: to the end of
+/// the agent's input box ([`region::input`]) where `y` is in it, so a row
+/// the harness turns by itself under the box (`OpenCode`'s working row) is
+/// not read.
 fn read_from(grid: &Grid, y: u16, edge: usize) -> u64 {
     let mut hash = DefaultHasher::new();
-    for y in y..grid.rows {
+    let last = region::input(grid)
+        .filter(|(top, end)| *top <= y && y <= *end)
+        .map_or(grid.rows, |(_, end)| end + 1);
+    for y in y..last {
         grid.chars(y).get(..edge).hash(&mut hash);
     }
     hash.finish()
