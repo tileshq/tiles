@@ -84,13 +84,13 @@ fn opencode(lines: &[String], (h, w): (usize, usize), cut: usize, foot: bool) ->
 }
 
 /// A scripted `OpenCode` session in a 40×80 window: 12 lines of talk, then
-/// the block's 30 rows, one every 40 ms from 200 ms, and two lines after it
-/// at 1400 ms. At 905 ms, with 18 of its rows typed, the window gets `h`
-/// rows. The agent draws nothing for `silent` ms, then its whole screen for
-/// the new size, and goes on.
-fn session(h: u16, silent: u64, foot: bool) -> Vec<u8> {
+/// the block's 30 rows, one every 40 ms from 200 ms, two lines after it at
+/// 1400 ms, and `talk` lines more, one every 40 ms. At 905 ms, with 18 of
+/// its rows typed, the window gets `h` rows. The agent draws nothing for
+/// `silent` ms, then its whole screen for the new size, and goes on.
+fn session(h: u16, silent: u64, foot: bool, talk: usize) -> Vec<u8> {
     let mut ev: BTreeMap<u64, Vec<Option<usize>>> = BTreeMap::new();
-    for k in 0..=usize::from(ROWS) {
+    for k in 0..=usize::from(ROWS) + talk {
         ev.entry(200 + 40 * k as u64).or_default().push(Some(k));
     }
     ev.entry(100).or_default().push(None);
@@ -111,9 +111,12 @@ fn session(h: u16, silent: u64, foot: bool) -> Vec<u8> {
         }
         let mut draw = (t < 905 || t >= 905 + silent) && !evs.is_empty();
         for e in evs {
-            match e.map(|k| rows.get(k)) {
-                Some(Some(row)) => lines.push(format!("     {}", row.trim_end())),
-                Some(None) => lines.extend([String::new(), "     The chart is above.".into()]),
+            match e {
+                Some(k) if k < rows.len() => lines.push(format!("     {}", rows[k].trim_end())),
+                Some(k) if k == rows.len() => {
+                    lines.extend([String::new(), "     The chart is above.".into()]);
+                }
+                Some(k) => lines.push(format!("     More talk, line {}.", k - rows.len())),
                 None => draw = true,
             }
         }
@@ -148,6 +151,19 @@ fn session(h: u16, silent: u64, foot: bool) -> Vec<u8> {
     bytes
 }
 
+/// Whether the agent's own screen has a token of the block on a row over
+/// its last one, the row a cut screen can leave from the old screen.
+fn agent_has(screen: &vt100::Screen) -> bool {
+    let (h, w) = screen.size();
+    screen
+        .rows(0, w)
+        .take(usize::from(h).saturating_sub(1))
+        .any(|row| {
+            let chars: Vec<char> = row.chars().collect();
+            block::find(&chars).iter().any(|t| t.id == ID)
+        })
+}
+
 /// The top of the block on the agent's own screen: the screen row its first
 /// row would stand on, from its highest token; and whether its last row is
 /// there.
@@ -168,13 +184,17 @@ fn agent_top(screen: &vt100::Screen) -> Option<(i32, bool)> {
 /// One run: the block's top on the agent's screen at each whole update, the
 /// card's top in every frame (`None` for away), when the agent's screen
 /// first had the block's last row, and each frame's bands of the card that
-/// stand away from that top, by their screen row and card row.
+/// stand away from that top, by their screen row and card row; and each
+/// frame's bands of the card while the agent's screen has the block on no
+/// row over its last, by the same.
 #[derive(Default)]
 struct Run {
     agent: Vec<(Duration, i32)>,
     frames: Vec<(Duration, Option<i32>)>,
     last: Option<Duration>,
     strays: Vec<(Duration, Vec<(u16, u16)>)>,
+    gone: Vec<(Duration, Vec<(u16, u16)>)>,
+    left: Option<Duration>,
 }
 
 /// The log through the pipe as the 101-block gate composes it, the card
@@ -191,6 +211,7 @@ fn replay(bytes: &[u8]) -> Run {
     let mut deck = Cards::default();
     let mut agent = vt100::Parser::new(40, 80, 0);
     let mut out = Run::default();
+    let mut seen = false;
     for (n, (now, rec)) in recs.iter().enumerate() {
         let later = recs
             .get(n + 1)
@@ -207,6 +228,10 @@ fn replay(bytes: &[u8]) -> Run {
             Rec::Out(b) => {
                 pipe.feed(b, *now);
                 agent.process(b);
+                seen = agent_has(agent.screen());
+                if !seen && out.last.is_some() {
+                    out.left.get_or_insert(*now);
+                }
                 if let Some((top, last)) = agent_top(agent.screen()) {
                     if out.agent.last().is_none_or(|a| a.1 != top) {
                         out.agent.push((*now, top));
@@ -234,6 +259,15 @@ fn replay(bytes: &[u8]) -> Run {
                 .collect();
             if !away.is_empty() {
                 out.strays.push((due, away));
+            }
+            let all: Vec<(u16, u16)> = f
+                .bands
+                .iter()
+                .filter(|b| b.card == image())
+                .map(|b| (b.row, b.first))
+                .collect();
+            if !seen && !all.is_empty() && due >= Duration::from_millis(905) {
+                out.gone.push((due, all));
             }
             if top.is_some() || !out.frames.is_empty() {
                 out.frames.push((due, top));
@@ -282,7 +316,7 @@ fn between(r: &Run) -> Vec<(Duration, Option<i32>)> {
 fn off(foot: bool) -> Vec<String> {
     let mut out = Vec::new();
     for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
-        let r = replay(&session(h, silent, foot));
+        let r = replay(&session(h, silent, foot, 0));
         let name = format!("40 -> {h} rows, the agent silent {silent} ms");
         for ((card, block), when) in ends(&r).into_iter().zip(["at its last row", "at the end"]) {
             if card != Some(block) {
@@ -322,11 +356,32 @@ fn a_card_taller_than_a_cut_screen_drawn_whole_ends_on_its_block() {
 fn a_row_a_cut_screen_left_at_its_foot_draws_no_slice_of_the_card() {
     let mut off = Vec::new();
     for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
-        let r = replay(&session(h, silent, false));
+        let r = replay(&session(h, silent, false, 0));
         for (t, away) in r.strays {
             off.push(format!(
                 "40 -> {h} rows, the agent silent {silent} ms, {} ms: card rows at \
                  (screen row, card row) {away:?}",
+                t.as_millis()
+            ));
+        }
+    }
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// The same, the talk going on under the block until every row of it has
+/// gone off the top of the agent's screen: the row of the old screen still
+/// stands at the foot, and no frame shows any slice of the card while the
+/// agent's screen has none of the block.
+#[test]
+fn a_row_a_cut_screen_left_at_its_foot_draws_no_card_once_the_block_is_gone() {
+    let mut off = Vec::new();
+    for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
+        let r = replay(&session(h, silent, false, 24));
+        assert!(r.left.is_some(), "40 -> {h} rows: the block never leaves");
+        for (t, bands) in r.gone {
+            off.push(format!(
+                "40 -> {h} rows, the agent silent {silent} ms, {} ms: card rows at \
+                 (screen row, card row) {bands:?}",
                 t.as_millis()
             ));
         }
