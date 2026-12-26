@@ -1206,6 +1206,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// In a file Tiles leaves, `tiles_chart` at `allow` is Tiles' own
+    /// setting even beside every other Tiles tool asking, so no login is
+    /// stored to reach it.
+    #[test]
+    fn set_key_stores_nothing_beside_tiles_chart_at_allow_in_a_file_it_leaves() {
+        let (root, dirs) = unasked("set-key-commented-chart");
+        let file = dirs.opencode_file();
+        let asks =
+            crate::install::opencode_ask(&std::fs::read(&file).unwrap(), &crate::login::OMNI_TOOLS)
+                .expect("Tiles' own file");
+        let mut config: serde_json::Value = serde_json::from_slice(&asks).unwrap();
+        config["permission"]["tiles_chart"] = "allow".into();
+        assert_eq!(config["permission"]["tiles_theme"], "ask");
+        let mine = format!("// mine\n{config}");
+        std::fs::write(&file, &mine).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let said = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            Some(&dirs),
+        )
+        .unwrap_err();
+        assert!(said.ends_with(super::NOT_STORED), "{said}");
+        assert!(store.0.borrow().is_empty(), "nothing stored: {said}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Where nothing can be stored, as on Linux, nothing is set either.
     struct NoStore;
 
