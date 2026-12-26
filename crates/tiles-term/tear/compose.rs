@@ -1338,9 +1338,8 @@ mod tests {
     /// Pi's block of ten rows typed with its card in its own place, the
     /// window taller before each row, those before the card's first frame
     /// included, the rest typed on Pi's old screen within [`REDRAW`], a line
-    /// under it, then
-    /// Pi's screen for the window's size: every look passes, no known bug
-    /// hit, and the settle gave the layout of the old size up.
+    /// under it, then Pi's screen for the window's size: every look passes,
+    /// no known bug hit, and the settle gave the layout of the old size up.
     #[test]
     fn a_resize_while_pi_types_its_block_in_its_own_place_hits_no_known_bug() {
         let row = |ms| ScreenAction::Type {
