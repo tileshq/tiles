@@ -1325,7 +1325,7 @@ const CLAUDE_COMMANDS: &[&str] = &[
 ];
 
 /// Codex's subcommands but `resume` and `fork`, which open a conversation
-/// (codex-cli 0.179.0's `--help`).
+/// (codex-cli 0.180.0's `--help`).
 const CODEX_COMMANDS: &[&str] = &[
     "a",
     "agents",
