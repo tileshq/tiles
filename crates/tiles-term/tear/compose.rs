@@ -1334,4 +1334,50 @@ mod tests {
             (false, "shell-line-stays".into())
         );
     }
+
+    /// Pi's block of ten rows typed with its card in its own place, the
+    /// window taller from each row after the card's first frame, the rest
+    /// typed on Pi's old screen within [`REDRAW`], a line under it, then
+    /// Pi's screen for the window's size: every look passes, no known bug
+    /// hit, and the settle gave the layout of the old size up.
+    #[test]
+    fn a_resize_while_pi_types_its_block_in_its_own_place_hits_no_known_bug() {
+        let row = |ms| ScreenAction::Type {
+            ms,
+            chars: token(1, 10).len(),
+        };
+        for (said, to) in [(40, 31), (40, 34), (4, 31), (4, 34)] {
+            for before in 2..10 {
+                let mut acts = vec![ScreenAction::Start {
+                    layout: 1,
+                    when: 0,
+                    n: 10,
+                    said,
+                    intro: 0,
+                    rows: 30,
+                    cols: 60,
+                }];
+                acts.extend((0..before).map(|_| row(45)));
+                acts.push(ScreenAction::Resize {
+                    ms: 20,
+                    rows: to,
+                    cols: 60,
+                    word: true,
+                });
+                acts.extend((before..10).map(|_| row(20)));
+                acts.extend([
+                    ScreenAction::Type { ms: 20, chars: 1 },
+                    ScreenAction::Type { ms: 20, chars: 60 },
+                    ScreenAction::Redraw { ms: 20 },
+                ]);
+                acts.extend((0..25).map(|_| ScreenAction::Look { ms: 16 }));
+                let s = trial(&acts);
+                assert!(
+                    s.notes.contains(&"settle: resized"),
+                    "{said} said, to {to} at {before}: {:?}",
+                    s.notes
+                );
+            }
+        }
+    }
 }

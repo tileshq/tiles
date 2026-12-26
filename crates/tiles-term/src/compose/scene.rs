@@ -476,6 +476,47 @@ struct Ahead {
     /// The agent has scrolled its view since: its own grid shows, the card
     /// cut in it, until the block ends.
     scrolled: bool,
+    /// Whether the agent's box stands while the block takes its rows.
+    stand: Stand,
+}
+
+/// Whether the agent's box under a block stands on its row while the block
+/// is typed, as one the agent pins to the foot, or follows the text.
+#[derive(Debug, Clone, Copy)]
+struct Stand {
+    /// The block's top and the row under its rows on the agent's grid at
+    /// the last look, and the row under the last with text there: the foot
+    /// of the agent's box, where it is under `to`.
+    top: i32,
+    to: u16,
+    foot: u16,
+    /// The box stayed on its row when the block last took one, so a line
+    /// typed under the block does not move it either. Not so before the
+    /// block takes a row, nor where the box went down with it onto rows
+    /// free under it: there it follows the text, as Claude Code's does.
+    still: bool,
+}
+
+impl Stand {
+    /// At a card's first frame: nothing is told yet.
+    fn at(grid: &Grid, top: i32, to: u16, edge: usize) -> Self {
+        Self {
+            top,
+            to,
+            foot: grid.rows - blank_up(grid, edge),
+            still: false,
+        }
+    }
+
+    /// A look at the block, its top on row `top` and the row under its rows
+    /// `to`. Where the block took a row since the last look, further down
+    /// or by the conversation going up, the box stayed or went with it.
+    fn read(&mut self, grid: &Grid, top: i32, to: u16, edge: usize) {
+        let was = std::mem::replace(self, Self::at(grid, top, to, edge));
+        let took = to > was.to || top < was.top;
+        let stayed = self.foot > to && self.foot == was.foot;
+        self.still = if took { stayed } else { was.still };
+    }
 }
 
 /// The agent's view of a block: its input box, the screen row of the
@@ -605,8 +646,12 @@ struct Tail {
     /// marked, blank rows under the box or not: over a box pinned to the
     /// foot, the settle keeps it on its row; over a box that follows the
     /// text, as Codex's on a screen that is not full, or Claude Code's, each
-    /// line under the block moves the box. A card in its own place is never
-    /// marked.
+    /// line under the block moves the box. A card in its own place is
+    /// marked only over a box that stays on its row ([`Stand::still`]), as
+    /// one the agent pins to the foot, when its block ends within
+    /// [`REDRAW`] of the first look after a resize ([`Ahead::redraw`]): over
+    /// a box that follows the text, as Claude Code's, each line under the
+    /// block moves the box on a screen already drawn for the new size.
     sized: bool,
 }
 
@@ -1135,7 +1180,7 @@ impl Scene {
             .or_else(|| self.settling(grid, look, edge, now));
         let mut revealed = self.reveal((grid, look, edge), growing.as_ref(), now);
         self.locate(look);
-        self.ahead_over(grid, look, growing.as_ref(), now);
+        self.ahead_over((grid, look, edge), growing.as_ref(), now);
         self.ahead_away(grid, look);
         if growing.is_none()
             && let Some(shown) = self.hold_tail((grid, look, edge), now)
@@ -1978,6 +2023,7 @@ impl Scene {
             return None;
         }
         let top = top_of(block, block.y);
+        ahead.stand.read(grid, top, g.to, edge);
         if !ahead.loose && ahead.plan.is_none() {
             // After a resize: a plan anew from the agent's new screen, once
             // it is drawn for the new size.
@@ -2044,12 +2090,23 @@ impl Scene {
     /// marked ([`Tail::sized`]) where the window changed size under it and
     /// the agent's screen is still its old one: its box cut off at the foot,
     /// or still on the row it stood on at the resize, blank rows under it or
-    /// not.
-    fn ahead_over(&mut self, grid: &Grid, look: &Look, growing: Option<&Growing>, now: Duration) {
-        let over = self.ahead.as_ref().is_some_and(|a| {
-            let ended = |b: &Block| b.id == a.id && b.ends();
+    /// not. In its own place, where the box stands ([`Stand::still`]) and
+    /// the block ends soon after a resize.
+    fn ahead_over(
+        &mut self,
+        (grid, look, edge): (&Grid, &Look, usize),
+        growing: Option<&Growing>,
+        now: Duration,
+    ) {
+        let over = self.ahead.as_mut().is_some_and(|a| {
+            let ended = |b: &&Block| b.id == a.id && b.ends();
             let other = |g: &Growing| !g.id.is_empty() && g.id != a.id;
-            look.blocks.iter().any(ended) || growing.is_some_and(other)
+            let ended = look.blocks.iter().find(ended);
+            if let Some(b) = ended {
+                // Its last row took a row as any other.
+                a.stand.read(grid, top_of(b, b.y), b.y + b.count, edge);
+            }
+            ended.is_some() || growing.is_some_and(other)
         });
         if over {
             let a = self.ahead.take();
@@ -2062,12 +2119,17 @@ impl Scene {
                     }
                     Err(why) => why == region::Refuse::NoFoot,
                 });
+                let sized = if a.rise == Rise::Ahead {
+                    old
+                } else {
+                    a.stand.still && (a.resized || now < a.redraw)
+                };
                 Tail {
                     id: a.id,
                     since: now,
                     mark: 0,
                     at: now,
-                    sized: a.rise == Rise::Ahead && old,
+                    sized,
                 }
             });
         }
@@ -2159,6 +2221,7 @@ impl Scene {
             redraw: now,
             view: view(grid, block, g.to),
             scrolled: false,
+            stand: Stand::at(grid, top, g.to, usize::from(col)),
         });
         let due = now + MOST;
         Some(Arranged {
@@ -2205,6 +2268,7 @@ impl Scene {
             // never read, so a scroll leaves it as it is.
             view: None,
             scrolled: false,
+            stand: Stand::at(grid, top_of(block, block.y), g.to, edge),
         };
         // Where the rows to come would move a notice of the agent's, the card
         // grows with its typed rows alone from this frame, over the agent's
