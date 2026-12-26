@@ -484,7 +484,10 @@ pub(crate) fn scene(
     let (ctx, chart_height, fit) = if let Some(foot) = foot {
         let natural = lay(base.clone(), None, opts.width)?;
         let room = foot - inset - INLINE_GAP - top;
-        let (ctx, chart_height, fit) = meet(&base, natural, room, opts.width)?;
+        let flex = natural.0.flex;
+        let (ctx, chart_height, fit) = meet(flex, natural, room, |ask| {
+            lay(base.clone(), ask, opts.width)
+        })?;
         (ctx, chart_height, Some(fit))
     } else {
         let (ctx, chart_height) = lay(base, None, opts.width)?;
@@ -578,16 +581,18 @@ fn lay(mut ctx: Ctx, ask: Option<f32>, card_width: f32) -> Result<(Ctx, f32), In
 /// and laid out again while that misses, since a plot's surroundings can
 /// change with its height. A height the form cannot draw at (a note that no
 /// longer fits beside its mark) is passed over for the nearest it can.
-fn meet<'a>(
-    base: &Ctx<'a>,
-    natural: (Ctx<'a>, f32),
+/// `flex` is what the form says of its measure, and `lay_at` lays the card
+/// out at a measure, or at its own with none.
+fn meet<T>(
+    flex: Option<Flex>,
+    natural: (T, f32),
     room: f32,
-    card_width: f32,
-) -> Result<(Ctx<'a>, f32, Fit), IntentError> {
+    mut lay_at: impl FnMut(Option<f32>) -> Result<(T, f32), IntentError>,
+) -> Result<(T, f32, Fit), IntentError> {
     // A chart lands on the height asked for when it is under it by less
     // than the pixel the card's foot is rounded up over.
     let lands = |chart: f32| (0.0..1.0).contains(&(room - chart));
-    let Some(flex) = natural.0.flex else {
+    let Some(flex) = flex else {
         let fit = if lands(natural.1) {
             Fit::Met
         } else if natural.1 > room {
@@ -600,18 +605,16 @@ fn meet<'a>(
     let mut at = flex.natural;
     // The tallest chart at or under the room, and the shortest over it,
     // each with the measure it was laid out at.
-    let mut under: Option<(Ctx<'a>, f32, f32)> = None;
-    let mut over: Option<(Ctx<'a>, f32, f32)> = None;
-    // The nearest measures the form refused, under the charts it drew and
-    // over them.
+    let mut under: Option<(T, f32, f32)> = None;
+    let mut over: Option<(T, f32, f32)> = None;
+    // The nearest measures the form refused, under the tallest chart under
+    // the room and over it.
     let mut refused_low: Option<f32> = None;
     let mut refused_high: Option<f32> = None;
-    let mut drawn = at;
     let mut last = Some(natural);
     let mut before = None;
     for _ in 0..FIT_PASSES {
         let mut next = if let Some((ctx, chart)) = last.take() {
-            drawn = at;
             let gap = room - chart;
             let landed = lands(chart);
             if gap >= 0.0 {
@@ -639,15 +642,16 @@ fn meet<'a>(
             };
             (at + by).clamp(flex.least, flex.most)
         } else {
-            // Refused: the answer lies between this measure and the last
-            // one that drew.
-            if at > drawn {
+            // Refused over the tallest chart under the room, the answer
+            // lies between the two; refused with none under it, between
+            // this measure and the shortest chart over it. Either way the
+            // span is halved below.
+            if under.as_ref().is_some_and(|(_, _, low)| at > *low) {
                 refused_high = Some(at);
             } else {
                 refused_low = Some(at);
             }
-            let mid = f32::midpoint(drawn, at);
-            if flex.whole { mid.floor() } else { mid }
+            at
         };
         // Between a chart under the room, or a refused measure, and one
         // over it the answer lies between their measures: a step that
@@ -678,7 +682,7 @@ fn meet<'a>(
             break;
         }
         at = next;
-        last = lay(base.clone(), Some(at), card_width).ok();
+        last = lay_at(Some(at)).ok();
     }
     let Some((ctx, chart, at)) = under else {
         // Every chart was over the room. The natural one is always under
@@ -686,10 +690,10 @@ fn meet<'a>(
         let shortest = if let Some(shortest) = over {
             shortest
         } else {
-            let (ctx, chart) = lay(base.clone(), None, card_width)?;
+            let (ctx, chart) = lay_at(None)?;
             (ctx, chart, flex.natural)
         };
-        let (ctx, chart) = settle(base, &flex, shortest, card_width);
+        let (ctx, chart) = settle(&flex, shortest, &mut lay_at);
         return Ok((ctx, chart, Fit::Least));
     };
     // A plot that stopped short of the room at its limit, or under a
@@ -710,12 +714,11 @@ fn meet<'a>(
 /// shrinking before its measure does (the names that hold a flow's nodes
 /// apart), what is on the card is then no smaller than it has to be, and
 /// every height under the form's least draws the same card.
-fn settle<'a>(
-    base: &Ctx<'a>,
+fn settle<T>(
     flex: &Flex,
-    shortest: (Ctx<'a>, f32, f32),
-    card_width: f32,
-) -> (Ctx<'a>, f32) {
+    shortest: (T, f32, f32),
+    lay_at: &mut impl FnMut(Option<f32>) -> Result<(T, f32), IntentError>,
+) -> (T, f32) {
     let (mut ctx, chart, mut low) = shortest;
     let mut high = flex.natural;
     for _ in 0..FIT_PASSES {
@@ -724,7 +727,7 @@ fn settle<'a>(
         if !(mid > low && mid < high) || high - low < FIT_SAME {
             break;
         }
-        match lay(base.clone(), Some(mid), card_width) {
+        match lay_at(Some(mid)) {
             Ok((next, c)) if c <= chart + FIT_SAME => {
                 ctx = next;
                 low = mid;
@@ -4867,5 +4870,51 @@ mod words {
                 form.summary
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod asked_height {
+    use super::{Fit, Flex, IntentError, meet};
+
+    /// A plot of a set height, 100 px at its own height, whose chart is its
+    /// plot and 100 px around it, 20 px more from a plot of 130 px on (a
+    /// tick more), and whose note fits beside its mark at every height but
+    /// 125 to 129 px.
+    #[allow(clippy::unnecessary_wraps)] // A layout's answer, refusals and all.
+    fn chart(plot: Option<f32>) -> Result<((), f32), IntentError> {
+        let plot = plot.unwrap_or(100.0);
+        if (125.0..130.0).contains(&plot) {
+            return Err(IntentError::new(
+                "note",
+                "the note does not fit beside its mark",
+                "shorten the note",
+            ));
+        }
+        let tick = if plot >= 130.0 { 20.0 } else { 0.0 };
+        Ok(((), plot + 100.0 + tick))
+    }
+
+    /// Asked for 240 px, the first step overshoots to a chart over the room
+    /// and the step back lands on a refused plot between the two. The card
+    /// is the tallest chart that draws under the room, found by trying every
+    /// plot the form draws, and says it stopped short.
+    #[test]
+    fn a_refusal_between_a_chart_under_the_room_and_one_over_it_bounds_the_search_from_above() {
+        let flex = Flex::plot(100.0, 1.0);
+        let room = 240.0;
+        let tallest = (50..=400u16)
+            .filter_map(|plot| chart(Some(f32::from(plot))).ok())
+            .map(|((), c)| c)
+            .filter(|c| *c <= room)
+            .fold(f32::MIN, f32::max);
+        assert!((tallest - 224.0).abs() < f32::EPSILON);
+        let natural = chart(None).unwrap();
+        let ((), drawn, fit) = meet(Some(flex), natural, room, chart).unwrap();
+        assert!(
+            (drawn - tallest).abs() < f32::EPSILON,
+            "{drawn} px drawn, {tallest} px the tallest under {room}"
+        );
+        assert_eq!(fit, Fit::Most);
     }
 }

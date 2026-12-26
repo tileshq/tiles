@@ -434,11 +434,15 @@ impl Item {
 pub enum Fit {
     /// The card is the height asked for, rounded as any card's height is.
     Met,
-    /// The form draws its plot no shorter, at its least or over a height it
-    /// cannot draw at: the card is the shortest it draws, taller than asked.
+    /// The card is taller than asked: its plot is at the form's least, or
+    /// the shortest the search found over a plot the form refuses (a note
+    /// that no longer fits beside its mark). In that case a plot shorter
+    /// than the refused one may still draw.
     Least,
-    /// The form draws its plot no taller, at its most or under a height it
-    /// cannot draw at: the card is the tallest it draws, shorter than asked.
+    /// The card is shorter than asked: its plot is at the form's most, or
+    /// the tallest the search found under a plot the form refuses. In that
+    /// case a plot taller than the refused one may still draw, the card's
+    /// own among them where it was asked to be shorter.
     Most,
 }
 
