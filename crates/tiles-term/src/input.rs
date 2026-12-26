@@ -457,11 +457,14 @@ impl Parser {
                 if b == b'~' && params == PASTE_START {
                     self.cut = false;
                     self.state = State::Paste { end: 0 };
-                } else if let Some(event) = interpret(params, b) {
-                    if owed && !matches!(event, Event::Key(_)) {
+                } else {
+                    let event = interpret(params, b);
+                    let report = sgr_report(params, b)
+                        || event.as_ref().is_some_and(|e| !matches!(e, Event::Key(_)));
+                    if owed && report {
                         out.push(Event::Key(Key::Escape));
                     }
-                    out.push(event);
+                    out.extend(event);
                 }
             }
             0x1b => self.state = State::Escape { owed: false },
@@ -541,6 +544,15 @@ fn interpret(params: &[u8], last: u8) -> Option<Event> {
         },
         _ => None,
     }
+}
+
+/// Whether `params` and `last` are a well-formed SGR mouse report, kept by
+/// the pane or not.
+fn sgr_report(params: &[u8], last: u8) -> bool {
+    matches!(last, b'M' | b'm')
+        && params.split_first().is_some_and(|(&first, rest)| {
+            first == b'<' && matches!(numbers::<3>(rest), Some((_, 3)))
+        })
 }
 
 /// An SGR mouse report's `Cb ; Cx ; Cy`, ended by `M` or (`release`) `m`.
@@ -891,14 +903,28 @@ mod tests {
         p.feed(b"\x1b[<35;400;300M", &mut out);
         assert!(!p.escape_waits());
         p.quiet(&mut out);
-        assert_eq!(out, [escape, mouse(HOVER, 399, 299)]);
-        // A malformed report, one the pane has no use for and one cut short
-        // by another sequence give no Escape.
+        assert_eq!(out, [escape.clone(), mouse(HOVER, 399, 299)]);
+        // A well-formed mouse report the pane does not keep (a sideways
+        // wheel step, an extra button) is still the terminal's: Escape alone.
+        for report in [
+            &b"\x1b[<66;400;300M"[..],
+            b"\x1b[<67;400;300M",
+            b"\x1b[<128;1;1M",
+            b"\x1b[<129;1;1m",
+        ] {
+            reads(report, &[]);
+            reads(&[b"\x1b", report].concat(), &[escape.clone()]);
+        }
+        // A malformed mouse report, a reply the pane has no use for and one
+        // cut short by another sequence give no Escape.
         for bytes in [
             &b"\x1b\x1b[<35;10M"[..],
+            b"\x1b\x1b[<35;10;4;1M",
+            b"\x1b\x1b[<35;;4M",
+            b"\x1b\x1b[<3:1;1;1M",
+            b"\x1b\x1b[<35;99999999999;4M",
             b"\x1b\x1b[?2026;2$y",
             b"\x1b\x1b[4;900;1600t",
-            b"\x1b\x1b[<128;1;1M",
         ] {
             reads(bytes, &[]);
         }
