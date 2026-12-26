@@ -3648,7 +3648,8 @@ mod tests {
     fn the_status_line_counts_the_cards_below_the_view() {
         let tty = Screen::default();
         let tall = pane_fixture("tall-dashboard.json");
-        with_app(&tall, (40, 160), &no_server(), &tty, |app| {
+        // In 30 rows the page's three lines of tiles (ADR-204) leave one at a time.
+        with_app(&tall, (30, 160), &no_server(), &tty, |app| {
             let cards = app.slots.iter().filter(|s| s.intent.is_some()).count();
             let mut screen = first_line(app, &tty);
             let top = more(&screen).expect("cards below the first screen");
@@ -3715,7 +3716,9 @@ mod tests {
         let two = format!("{},\"rows\":[[{OTHER}]]}}", BARS.strip_suffix('}').unwrap());
         let mut counts = std::collections::BTreeSet::new();
         for rows in 8..=80 {
-            with_app(&two, (rows, 120), &no_server(), &Screen::default(), |app| {
+            with_app(&two, (rows, 60), &no_server(), &Screen::default(), |app| {
+                // Laid out at 60 columns, where each chart takes a line (ADR-204).
+                app.size.1 = 120;
                 let text = line(app);
                 let count = more(&text).unwrap_or(0);
                 assert_eq!(count, ends_below(app), "{rows}: {text}");
@@ -4085,7 +4088,8 @@ mod tests {
     // at 70 the card change still says what to do.
     #[test]
     fn a_note_is_readable_on_a_narrow_pane() {
-        with_app(BARS, (24, 120), &no_server(), &Screen::default(), |app| {
+        // In 20 rows the card is not fitted to the pane (ADR-204) and ends below it.
+        with_app(BARS, (20, 120), &no_server(), &Screen::default(), |app| {
             app.note = Some("no value there".into());
             app.size.1 = 40;
             assert!(line(app).contains("no value there"), "{}", line(app));
