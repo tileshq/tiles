@@ -328,7 +328,7 @@ pub trait SecretStore {
 
 /// Stores the Omni URL and key for `tiles omni set-key`: the key under
 /// [`keychain_key_account`], then the URL under [`KEYCHAIN_URL`]. The key
-/// goes first, so a refused write for another host leaves the URL, and the
+/// goes first, so a refused key write for another host leaves the URL, and the
 /// login it names, as they were; the URL is the one item that moves a login
 /// to the new host.
 ///

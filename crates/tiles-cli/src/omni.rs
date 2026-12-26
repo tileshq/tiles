@@ -67,15 +67,19 @@ pub fn set_key(
     asked.ask(dirs);
     if asked.unasked {
         // A login stored now would reach a tool that runs unasked.
+        let open = asked.open_sessions();
         let mut said = asked.said;
+        said.extend(open);
         said.push(NOT_STORED.to_string());
         return Err(said.join("; "));
     }
     let stored = tiles_omni::store_settings(store, &base, &key);
     asked.ask(dirs);
     if let Err(e) = stored {
+        let open = asked.open_sessions();
         let mut said = vec![e.to_string()];
         said.extend(asked.said);
+        said.extend(open);
         // With the key stored, or an older item, half a login is there.
         let first = tiles_omni::keychain_key_account(&base);
         let half = !matches!(&e, ConfigError::KeychainWrite { account, .. } if *account == first);
@@ -92,6 +96,7 @@ pub fn set_key(
         );
         return Err(said.join("; "));
     }
+    let open = asked.open_sessions();
     let host = base.authority();
     let mut said = vec![format!(
         "stored the Omni URL and API key for {host} in the login Keychain; only this tiles binary reads them without a macOS prompt. \
@@ -100,20 +105,15 @@ pub fn set_key(
     said.extend(asked.said);
     // Another host's key stays, unused, until the user removes it.
     for other in store.key_hosts().unwrap_or_default() {
-        if other != host {
-            let other = sanitize(&other);
+        let plain =
+            BaseUrl::parse(&format!("https://{other}")).is_ok_and(|b| b.authority() == other);
+        if plain && other != host {
             said.push(format!(
                 "the API key for {other} is still in the login Keychain, and Tiles no longer uses it; to remove it, run: security delete-generic-password -s tiles.omni -a api-key@{other}"
             ));
         }
     }
-    if !asked.set.is_empty() {
-        let names: Vec<&str> = asked.set.iter().map(|h| h.name()).collect();
-        said.push(format!(
-            "{} sessions already open keep the settings they started with and may run Tiles' tools without asking; start them again",
-            names.join(" and ")
-        ));
-    }
+    said.extend(open);
     if asked.unasked {
         // An install made while the login was stored that cannot be set.
         return Err(said.join("; "));
@@ -136,6 +136,19 @@ struct Asked {
 }
 
 impl Asked {
+    /// That sessions already open with an install this run set to ask keep
+    /// the settings they started with, when it set one.
+    fn open_sessions(&self) -> Option<String> {
+        if self.set.is_empty() {
+            return None;
+        }
+        let names: Vec<&str> = self.set.iter().map(|h| h.name()).collect();
+        Some(format!(
+            "{} sessions already open keep the settings they started with and may run Tiles' tools without asking; start them again",
+            names.join(" and ")
+        ))
+    }
+
     /// Sets each install under `dirs` that may run a Tiles tool unasked to
     /// ask.
     fn ask(&mut self, dirs: Option<&Dirs>) {
@@ -180,8 +193,8 @@ fn hidden_key(host: &str) -> io::Result<String> {
             }
         };
     };
-    eprint!("Omni API key for {} (input hidden): ", sanitize(host));
     let _ = tcsetattr(stdin, OptionalActions::Now, &quiet(&saved));
+    eprint!("Omni API key for {} (input hidden): ", sanitize(host));
     let read = typed_line(stdin);
     let _ = tcsetattr(stdin, OptionalActions::Now, &saved);
     eprintln!();
@@ -809,6 +822,7 @@ mod tests {
         .unwrap_err();
         assert!(e.starts_with("the Keychain refused to store"), "{e}");
         assert!(e.contains("set the Tiles tools to ask in"), "{e}");
+        assert!(e.contains(OPEN), "{e}");
         assert!(
             e.ends_with("; to have no Omni login, remove the tiles.omni items in Keychain Access and run tiles install opencode again"),
             "{e}"
@@ -987,11 +1001,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    const OPEN: &str = "opencode sessions already open keep the settings they started with and may run Tiles' tools without asking; start them again";
+
     /// F3: a session opened before the login was stored keeps the settings
     /// it read as it started, so set-key says to start it again.
     #[test]
     fn set_key_says_open_sessions_keep_their_settings() {
-        let open = "opencode sessions already open keep the settings they started with and may run Tiles' tools without asking; start them again";
+        let open = OPEN;
         let (root, dirs) = unasked("set-key-open");
         let store = Store(std::cell::RefCell::new(Vec::new()));
         let set = |dirs| {
@@ -1010,6 +1026,32 @@ mod tests {
             !again.iter().any(|l| l.contains("already open")),
             "{again:?}"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A run that sets an install to ask and stores nothing says so of the
+    /// sessions open, since the run that stores the login later finds that
+    /// install asking already and names it no more.
+    #[test]
+    fn set_key_that_stores_nothing_says_open_sessions_keep_their_settings() {
+        let (root, dirs) = unasked("set-key-open-unstored");
+        std::fs::create_dir_all(dirs.codex_file()).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let set = || {
+            super::set_key(
+                "https://acme.omniapp.co",
+                &mut format!("{KEY}\n").as_bytes(),
+                &store,
+                Some(&dirs),
+            )
+        };
+        let e = set().unwrap_err();
+        assert!(e.contains(OPEN), "{e}");
+        assert!(e.ends_with(super::NOT_STORED), "{e}");
+        assert!(store.0.borrow().is_empty(), "nothing stored: {e}");
+        std::fs::remove_dir_all(dirs.codex_file()).unwrap();
+        let said = set().unwrap();
+        assert!(!said.iter().any(|l| l == OPEN), "{said:?}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1067,6 +1109,7 @@ mod tests {
             e.ends_with("; with no Omni login, run tiles install opencode again"),
             "{e}"
         );
+        assert!(e.contains(OPEN), "{e}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1180,6 +1223,49 @@ mod tests {
         assert_eq!(
             accounts,
             ["api-key@old.omniapp.co", "api-key@new.omniapp.co", "url"]
+        );
+    }
+
+    /// An account any process can add is pasted by no one: one that names no
+    /// plain host gets no command to remove it.
+    #[test]
+    fn set_key_names_no_planted_account() {
+        let planted = [
+            "api-key@x.omniapp.co;touch /tmp/tiles-planted",
+            "api-key@x.omniapp.co$(touch /tmp/tiles-planted)",
+            "api-key@x.omniapp.co/api",
+            "api-key@X.omniapp.co",
+        ];
+        let store = Store(std::cell::RefCell::new(
+            planted
+                .iter()
+                .chain(&["api-key@old.omniapp.co:8443"])
+                .map(|a| ((*a).to_owned(), KEY.to_owned()))
+                .collect(),
+        ));
+        let said = super::set_key(
+            "https://new.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            None,
+        )
+        .unwrap();
+        let old: Vec<&String> = said
+            .iter()
+            .filter(|l| l.contains("still in the login Keychain"))
+            .collect();
+        assert_eq!(
+            old,
+            [
+                "the API key for old.omniapp.co:8443 is still in the login Keychain, and Tiles no longer uses it; to remove it, run: security delete-generic-password -s tiles.omni -a api-key@old.omniapp.co:8443"
+            ],
+            "{said:?}"
+        );
+        assert!(
+            !said
+                .iter()
+                .any(|l| l.to_ascii_lowercase().contains("x.omniapp.co")),
+            "{said:?}"
         );
     }
 
