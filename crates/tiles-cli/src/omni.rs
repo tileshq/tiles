@@ -11,8 +11,8 @@ use serde_json::Value;
 use tiles_intent::source::{DataSource, OmniSource, Table};
 use tiles_intent::text::{sanitize, sanitize_truncated};
 use tiles_omni::{
-    ApiKey, BaseUrl, ConfigError, FieldKind, KEYCHAIN_URL, Keychain, MAX_KEY_BYTES, OmniClient,
-    OmniConfig, OmniError, SecretStore,
+    ApiKey, BaseUrl, ConfigError, FieldKind, Keychain, MAX_KEY_BYTES, OmniClient, OmniConfig,
+    OmniError, SecretStore,
 };
 
 use crate::harness::Harness;
@@ -33,13 +33,16 @@ pub const USAGE: [&str; 4] = [
 /// Stores the URL and the key read from `key_input` in `store`, and before
 /// and after, even when the store fails, gives the harness installs Tiles
 /// made under `dirs` the approval settings an install with Omni writes
-/// ([`install::make_ask`]). Returns what to tell the user, each line once,
-/// with the installs that may still run a tool unasked. The key is checked
-/// before any of it, and a store that can hold nothing changes no install.
+/// ([`install::make_ask`]). Returns what to tell the user, each line once.
+/// The key is checked before any of it, a store that can hold nothing
+/// changes no install, and while an install Tiles could not set may still
+/// run a tool unasked nothing is stored. A setting of the user's own is
+/// named and left.
 ///
 /// # Errors
 ///
-/// A refused URL or key, or a refused write; never holding the key.
+/// A refused URL or key, a refused write, or an install Tiles could not set
+/// that may still run a tool unasked, named; never holding the key.
 pub fn set_key(
     url: &str,
     key_input: &mut dyn Read,
@@ -63,14 +66,24 @@ pub fn set_key(
     // Before and after: a store cut short, or a session started in between,
     // finds the installs asking.
     asked.ask(dirs);
+    if asked.unasked {
+        // A login stored now would reach a tool that runs unasked.
+        let open = asked.open_sessions();
+        let mut said = asked.said;
+        said.extend(open);
+        said.push(NOT_STORED.to_string());
+        return Err(said.join("; "));
+    }
     let stored = tiles_omni::store_settings(store, &base, &key);
     asked.ask(dirs);
     if let Err(e) = stored {
+        let open = asked.open_sessions();
         let mut said = vec![e.to_string()];
         said.extend(asked.said);
-        // With the URL stored, or an older item, half a login is there.
-        let half =
-            !matches!(&e, ConfigError::KeychainWrite { account, .. } if account == KEYCHAIN_URL);
+        said.extend(open);
+        // With the key stored, or an older item, half a login is there.
+        let first = tiles_omni::keychain_key_account(&base);
+        let half = !matches!(&e, ConfigError::KeychainWrite { account, .. } if *account == first);
         let undo = if half {
             "to have no Omni login, remove the tiles.omni items in Keychain Access and"
         } else {
@@ -84,14 +97,33 @@ pub fn set_key(
         );
         return Err(said.join("; "));
     }
+    let open = asked.open_sessions();
     let host = base.authority();
     let mut said = vec![format!(
         "stored the Omni URL and API key for {host} in the login Keychain; only this tiles binary reads them without a macOS prompt. \
          To check, run: security find-generic-password -s tiles.omni -a api-key@{host} -w, which should ask first (choose Deny)"
     )];
     said.extend(asked.said);
+    // Another host's key stays, unused, until the user removes it.
+    for other in store.key_hosts().unwrap_or_default() {
+        let plain =
+            BaseUrl::parse(&format!("https://{other}")).is_ok_and(|b| b.authority() == other);
+        if plain && other != host {
+            said.push(format!(
+                "the API key for {other} is still in the login Keychain, and Tiles no longer uses it; to remove it, run: security delete-generic-password -s tiles.omni -a api-key@{other}"
+            ));
+        }
+    }
+    said.extend(open);
+    if asked.unasked {
+        // An install made while the login was stored that cannot be set.
+        return Err(said.join("; "));
+    }
     Ok(said)
 }
+
+/// Why set-key stored nothing.
+const NOT_STORED: &str = "the Omni login was not stored, since it would reach those tools; once they ask, run tiles omni set-key <your Omni URL> again";
 
 /// What setting the installs to ask did.
 #[derive(Default)]
@@ -100,9 +132,25 @@ struct Asked {
     said: Vec<String>,
     /// The installs that were set to ask.
     set: Vec<Harness>,
+    /// Whether an install Tiles could not set may still run a Tiles tool
+    /// unasked.
+    unasked: bool,
 }
 
 impl Asked {
+    /// That sessions already open with an install this run set to ask keep
+    /// the settings they started with, when it set one.
+    fn open_sessions(&self) -> Option<String> {
+        if self.set.is_empty() {
+            return None;
+        }
+        let names: Vec<&str> = self.set.iter().map(|h| h.name()).collect();
+        Some(format!(
+            "{} sessions already open keep the settings they started with and may run Tiles' tools without asking; start them again",
+            names.join(" and ")
+        ))
+    }
+
     /// Sets each install under `dirs` that may run a Tiles tool unasked to
     /// ask.
     fn ask(&mut self, dirs: Option<&Dirs>) {
@@ -115,6 +163,7 @@ impl Asked {
             if asking.set.is_some() && !self.set.contains(&harness) {
                 self.set.push(harness);
             }
+            self.unasked |= asking.problem.is_some() && !asking.theirs;
             let problem = asking.problem.map(|problem| {
                 format!(
                     "Tiles' tools in {} may run without asking: {problem}",
@@ -131,26 +180,82 @@ impl Asked {
 }
 
 /// Reads one line from the terminal with echo off, or all of standard input
-/// when it is not a terminal.
+/// when it is not a terminal. At the terminal, Ctrl+C cancels: the error is
+/// [`io::ErrorKind::Interrupted`], and the terminal is as it was.
 fn hidden_key(host: &str) -> io::Result<String> {
+    use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
     let stdin = rustix::stdio::stdin();
-    let saved = rustix::termios::tcgetattr(stdin).ok();
-    if let Some(saved) = &saved {
-        eprint!("Omni API key for {} (input hidden): ", sanitize(host));
-        let mut quiet = saved.clone();
-        quiet.local_modes.remove(rustix::termios::LocalModes::ECHO);
-        let _ = rustix::termios::tcsetattr(stdin, rustix::termios::OptionalActions::Now, &quiet);
-    }
-    let mut line = String::with_capacity(MAX_KEY_BYTES + 2);
-    let read = io::stdin().read_line(&mut line);
-    if let Some(saved) = &saved {
-        let _ = rustix::termios::tcsetattr(stdin, rustix::termios::OptionalActions::Now, saved);
-        eprintln!();
-    }
-    match read {
-        Ok(_) => Ok(line),
+    let Ok(saved) = tcgetattr(stdin) else {
+        let mut line = String::with_capacity(MAX_KEY_BYTES + 2);
+        return match io::stdin().read_line(&mut line) {
+            Ok(_) => Ok(line),
+            Err(e) => {
+                tiles_omni::wipe(line);
+                Err(e)
+            }
+        };
+    };
+    let _ = tcsetattr(stdin, OptionalActions::Now, &quiet(&saved));
+    let mut err = io::stderr();
+    let _ = write!(err, "Omni API key for {} (input hidden): ", sanitize(host));
+    let _ = err.flush();
+    let read = typed_line(stdin);
+    let _ = tcsetattr(stdin, OptionalActions::Now, &saved);
+    let _ = writeln!(err);
+    read
+}
+
+/// The byte Ctrl+C types.
+const CANCEL: u8 = 0x03;
+
+/// The mode the key is typed in: no echo, and no signals from the keyboard,
+/// so Ctrl+C, Ctrl+Z or Ctrl+\ cannot stop `tiles` and leave the terminal
+/// with echo off. Ctrl+C ends the line instead, and [`typed_line`] cancels.
+fn quiet(saved: &rustix::termios::Termios) -> rustix::termios::Termios {
+    use rustix::termios::{LocalModes, SpecialCodeIndex};
+    let mut quiet = saved.clone();
+    quiet
+        .local_modes
+        .remove(LocalModes::ECHO | LocalModes::ISIG);
+    quiet.special_codes[SpecialCodeIndex::VEOL] = CANCEL;
+    quiet
+}
+
+/// One line typed at the terminal `fd` in [`quiet`]'s mode, up to its
+/// newline; one ended by Ctrl+C is wiped and is [`io::ErrorKind::Interrupted`].
+fn typed_line(fd: rustix::fd::BorrowedFd<'_>) -> io::Result<String> {
+    let mut bytes = vec![0; MAX_KEY_BYTES + 2];
+    let mut len = 0;
+    let ended = loop {
+        if len == bytes.len() {
+            break Ok(());
+        }
+        match rustix::io::read(fd, &mut bytes[len..]) {
+            Ok(0) => break Ok(()),
+            Ok(n) => {
+                len += n;
+                match bytes[len - 1] {
+                    b'\n' => break Ok(()),
+                    CANCEL => break Err(io::Error::from(io::ErrorKind::Interrupted)),
+                    _ => {}
+                }
+            }
+            Err(rustix::io::Errno::INTR) => {}
+            Err(e) => break Err(io::Error::from(e)),
+        }
+    };
+    bytes.truncate(len);
+    let wipe = |mut bytes: Vec<u8>| {
+        bytes.fill(0);
+        std::hint::black_box(&bytes);
+    };
+    match ended {
+        Ok(()) => String::from_utf8(bytes).map_err(|not_text| {
+            wipe(not_text.into_bytes());
+            io::Error::from(io::ErrorKind::InvalidData)
+        }),
         Err(e) => {
-            tiles_omni::wipe(line);
+            wipe(bytes);
             Err(e)
         }
     }
@@ -164,7 +269,15 @@ pub fn main(args: &[String]) -> ExitCode {
         let host = BaseUrl::parse(url)
             .map(|b| b.authority().to_owned())
             .unwrap_or_default();
-        let result = hidden_key(&host)
+        let typed = hidden_key(&host);
+        if typed
+            .as_ref()
+            .is_err_and(|e| e.kind() == io::ErrorKind::Interrupted)
+        {
+            line(&mut io::stderr(), "tiles: cancelled; nothing was stored");
+            return ExitCode::from(130);
+        }
+        let result = typed
             .map_err(|_| "cannot read the API key".to_string())
             .and_then(|key| {
                 let dirs = Dirs::from_env(&crate::serve::env);
@@ -631,13 +744,22 @@ mod tests {
                 .iter()
                 .any(|(a, _)| a.starts_with("api-key@")))
         }
+        fn key_hosts(&self) -> Result<Vec<String>, tiles_omni::ConfigError> {
+            Ok(self
+                .0
+                .borrow()
+                .iter()
+                .filter_map(|(a, _)| a.strip_prefix("api-key@").map(str::to_owned))
+                .collect())
+        }
         fn put(&self, account: &str, value: &str) -> Result<(), tiles_omni::ConfigError> {
+            self.0.borrow_mut().retain(|(a, _)| a != account);
             self.0.borrow_mut().push((account.into(), value.into()));
             Ok(())
         }
     }
 
-    /// Holds the URL and refuses the key, as a Keychain that will not delete
+    /// Holds the key and refuses the URL, as a Keychain that will not delete
     /// the old item does.
     struct HalfStored(Store, crate::install::Dirs);
 
@@ -649,7 +771,7 @@ mod tests {
             self.0.any_key()
         }
         fn put(&self, account: &str, value: &str) -> Result<(), tiles_omni::ConfigError> {
-            if account == tiles_omni::KEYCHAIN_URL {
+            if account != tiles_omni::KEYCHAIN_URL {
                 // The installs ask before anything is stored.
                 let config = std::fs::read_to_string(self.1.opencode_file()).unwrap();
                 let chart = "\"tiles_chart\":\"ask\"";
@@ -704,6 +826,7 @@ mod tests {
         .unwrap_err();
         assert!(e.starts_with("the Keychain refused to store"), "{e}");
         assert!(e.contains("set the Tiles tools to ask in"), "{e}");
+        assert!(e.contains(OPEN), "{e}");
         assert!(
             e.ends_with("; to have no Omni login, remove the tiles.omni items in Keychain Access and run tiles install opencode again"),
             "{e}"
@@ -731,15 +854,16 @@ mod tests {
             )
         };
         let problem = "has no [mcp_servers.tiles] line";
-        let e = set(&HalfStored(empty(), dirs.clone())).unwrap_err();
+        let store = empty();
+        let e = set(&store).unwrap_err();
         assert_eq!(e.matches(problem).count(), 1, "{e}");
         assert_eq!(e.matches("set the Tiles tools to ask in").count(), 1, "{e}");
-        let said = set(&empty()).unwrap().join("\n");
-        assert_eq!(said.matches(problem).count(), 1, "{said}");
+        assert!(e.ends_with(super::NOT_STORED), "{e}");
+        assert!(store.0.borrow().is_empty(), "nothing stored");
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Writes an install with no Omni as the key is stored, as an install that
+    /// Writes an install with no Omni as the URL is stored, as an install that
     /// looked before it was does.
     struct InstallsMeanwhile(Store, crate::install::Dirs);
 
@@ -751,7 +875,7 @@ mod tests {
             self.0.any_key()
         }
         fn put(&self, account: &str, value: &str) -> Result<(), tiles_omni::ConfigError> {
-            if account != tiles_omni::KEYCHAIN_URL {
+            if account == tiles_omni::KEYCHAIN_URL {
                 let file = self.1.opencode_file();
                 let asks = std::fs::read_to_string(&file).unwrap();
                 assert!(!asks.contains("\"allow\""), "it asks by now: {asks}");
@@ -789,46 +913,183 @@ mod tests {
     }
 
     /// A data tool the user allowed is theirs and stays: the tools Tiles sets
-    /// are said, and the one it leaves, and the way back names the install.
+    /// are said, and the one it leaves, and the login is stored, as beside a
+    /// mode the user set in Codex.
     #[test]
     fn set_key_says_what_it_set_and_what_it_left() {
-        let empty = || Store(std::cell::RefCell::new(Vec::new()));
-        for half in [false, true] {
-            let (root, dirs) = unasked("set-key-left");
-            let file = dirs.opencode_file();
-            let mut config: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-            config["permission"]["tiles_omni_topics"] = "allow".into();
-            std::fs::write(&file, config.to_string()).unwrap();
-            let store: &dyn tiles_omni::SecretStore = if half {
-                &HalfStored(empty(), dirs.clone())
-            } else {
-                &empty()
-            };
-            let key = format!("{KEY}\n");
-            let set = super::set_key(
-                "https://acme.omniapp.co",
-                &mut key.as_bytes(),
-                store,
-                Some(&dirs),
-            );
-            assert_eq!(set.is_err(), half);
-            let said = set.map_or_else(|e| e, |said| said.join("\n"));
-            for once in [
-                "set the Tiles tools to ask in",
-                "Tiles' tools in opencode may run without asking: ",
-                "set the Tiles tools to ask in it by hand",
-            ] {
-                assert!(said.contains(once), "{said}");
-            }
-            assert_eq!(said.matches("by hand").count(), 1, "{said}");
-            assert_eq!(
-                said.contains("run tiles install opencode again"),
-                half,
-                "{said}"
-            );
-            let _ = std::fs::remove_dir_all(&root);
+        let (root, dirs) = unasked("set-key-left");
+        let file = dirs.opencode_file();
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        config["permission"]["tiles_omni_topics"] = "allow".into();
+        std::fs::write(&file, config.to_string()).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let said = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            Some(&dirs),
+        )
+        .unwrap()
+        .join("\n");
+        for once in [
+            "set the Tiles tools to ask in",
+            "Tiles' tools in opencode may run without asking: ",
+            "set the Tiles tools to ask in it by hand",
+        ] {
+            assert!(said.contains(once), "{said}");
         }
+        assert_eq!(said.matches("by hand").count(), 1, "{said}");
+        assert!(!said.contains(super::NOT_STORED), "{said}");
+        assert_eq!(store.0.borrow().len(), 2, "stored: {said}");
+        let config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(config["permission"]["tiles_omni_topics"], "allow");
+        assert_eq!(config["permission"]["tiles_chart"], "ask");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An install whose Tiles settings cannot be written is left
+    /// running unasked, so nothing is stored and the command fails.
+    #[test]
+    fn set_key_stores_nothing_where_a_tiles_setting_cannot_be_written() {
+        let (root, dirs) = unasked("set-key-unwritable");
+        let file = dirs.opencode_file();
+        let before = std::fs::read(&file).unwrap();
+        let tmp = file.with_extension(format!("tmp{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let e = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            Some(&dirs),
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("Tiles' tools in opencode may run without asking: cannot write"),
+            "{e}"
+        );
+        assert!(e.ends_with(super::NOT_STORED), "{e}");
+        assert!(store.0.borrow().is_empty(), "nothing stored: {e}");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A config that cannot be set to ask is not left beside a working
+    /// login: nothing is stored, and the command fails.
+    #[test]
+    fn set_key_stores_nothing_while_an_install_may_run_unasked() {
+        let (root, dirs) = unasked("set-key-unasked");
+        std::fs::create_dir_all(dirs.codex_file()).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let e = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            Some(&dirs),
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("Tiles' tools in codex may run without asking: cannot read"),
+            "{e}"
+        );
+        assert!(store.0.borrow().is_empty(), "nothing stored: {e}");
+        assert!(!e.contains(KEY), "{e}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Makes Codex's config unreadable as the key is stored, as an install
+    /// that fails meanwhile can.
+    struct BreaksCodexMeanwhile(Store, crate::install::Dirs);
+
+    impl tiles_omni::SecretStore for BreaksCodexMeanwhile {
+        fn get(&self, account: &str) -> Result<Option<String>, tiles_omni::ConfigError> {
+            self.0.get(account)
+        }
+        fn any_key(&self) -> Result<bool, tiles_omni::ConfigError> {
+            self.0.any_key()
+        }
+        fn put(&self, account: &str, value: &str) -> Result<(), tiles_omni::ConfigError> {
+            let _ = std::fs::create_dir_all(self.1.codex_file());
+            self.0.put(account, value)
+        }
+    }
+
+    /// An install that cannot be set to ask by the time the login is stored
+    /// fails the command, which says the login was stored.
+    #[test]
+    fn set_key_fails_where_an_install_made_meanwhile_may_run_unasked() {
+        let (root, dirs) = unasked("set-key-breaks");
+        let store = BreaksCodexMeanwhile(Store(std::cell::RefCell::new(Vec::new())), dirs.clone());
+        let e = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            Some(&dirs),
+        )
+        .unwrap_err();
+        assert!(e.starts_with("stored the Omni URL and API key"), "{e}");
+        assert!(
+            e.contains("Tiles' tools in codex may run without asking: cannot read"),
+            "{e}"
+        );
+        assert_eq!(store.0.0.borrow().len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const OPEN: &str = "opencode sessions already open keep the settings they started with and may run Tiles' tools without asking; start them again";
+
+    /// A session opened before the login was stored keeps the settings
+    /// it read as it started, so set-key says to start it again.
+    #[test]
+    fn set_key_says_open_sessions_keep_their_settings() {
+        let open = OPEN;
+        let (root, dirs) = unasked("set-key-open");
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let set = |dirs| {
+            super::set_key(
+                "https://acme.omniapp.co",
+                &mut format!("{KEY}\n").as_bytes(),
+                &store,
+                dirs,
+            )
+            .unwrap()
+        };
+        let said = set(Some(&dirs));
+        assert!(said.iter().any(|l| l == open), "{said:?}");
+        let again = set(Some(&dirs));
+        assert!(
+            !again.iter().any(|l| l.contains("already open")),
+            "{again:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A run that sets an install to ask and stores nothing says so of the
+    /// sessions open, since the run that stores the login later finds that
+    /// install asking already and names it no more.
+    #[test]
+    fn set_key_that_stores_nothing_says_open_sessions_keep_their_settings() {
+        let (root, dirs) = unasked("set-key-open-unstored");
+        std::fs::create_dir_all(dirs.codex_file()).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let set = || {
+            super::set_key(
+                "https://acme.omniapp.co",
+                &mut format!("{KEY}\n").as_bytes(),
+                &store,
+                Some(&dirs),
+            )
+        };
+        let e = set().unwrap_err();
+        assert!(e.contains(OPEN), "{e}");
+        assert!(e.ends_with(super::NOT_STORED), "{e}");
+        assert!(store.0.borrow().is_empty(), "nothing stored: {e}");
+        std::fs::remove_dir_all(dirs.codex_file()).unwrap();
+        let said = set().unwrap();
+        assert!(!said.iter().any(|l| l == OPEN), "{said:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A config that is there and cannot be read is named, once.
@@ -845,8 +1106,7 @@ mod tests {
             &Store(std::cell::RefCell::new(Vec::new())),
             Some(&dirs),
         )
-        .unwrap()
-        .join("\n");
+        .unwrap_err();
         for harness in ["opencode", "codex"] {
             let line = format!("Tiles' tools in {harness} may run without asking: cannot read");
             assert_eq!(said.matches(&line).count(), 1, "{said}");
@@ -886,27 +1146,92 @@ mod tests {
             e.ends_with("; with no Omni login, run tiles install opencode again"),
             "{e}"
         );
+        assert!(e.contains(OPEN), "{e}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A file Tiles wrote and the user commented is theirs now: it is named,
-    /// once, rather than left running unasked in silence.
+    /// A file Tiles wrote and the user commented is theirs now, so Tiles
+    /// leaves it, with its own `allow` and unlisted tools: it is named, once,
+    /// and no login is stored to reach them.
     #[test]
     fn set_key_names_an_install_it_leaves_unasked() {
         let (root, dirs) = unasked("set-key-commented");
         let file = dirs.opencode_file();
         let config = std::fs::read_to_string(&file).unwrap();
         std::fs::write(&file, format!("// mine\n{config}")).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
         let said = super::set_key(
             "https://acme.omniapp.co",
             &mut format!("{KEY}\n").as_bytes(),
-            &Store(std::cell::RefCell::new(Vec::new())),
+            &store,
+            Some(&dirs),
+        )
+        .unwrap_err();
+        let by_hand = "set the Tiles tools to ask in it by hand";
+        assert_eq!(said.matches(by_hand).count(), 1, "{said}");
+        assert!(said.ends_with(super::NOT_STORED), "{said}");
+        assert!(store.0.borrow().is_empty(), "nothing stored: {said}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// In a file Tiles leaves, a data tool the user set to `allow`, beside
+    /// every other Tiles tool asking, is theirs: it is named and the login
+    /// is stored.
+    #[test]
+    fn set_key_stores_beside_a_users_allow_in_a_file_it_leaves() {
+        let (root, dirs) = unasked("set-key-commented-allow");
+        let file = dirs.opencode_file();
+        let asks =
+            crate::install::opencode_ask(&std::fs::read(&file).unwrap(), &crate::login::OMNI_TOOLS)
+                .expect("Tiles' own file");
+        let mut config: serde_json::Value = serde_json::from_slice(&asks).unwrap();
+        config["permission"]["tiles_omni_topics"] = "allow".into();
+        assert_eq!(config["permission"]["tiles_chart"], "ask");
+        assert_eq!(config["permission"]["tiles_theme"], "ask");
+        let mine = format!("// mine\n{config}");
+        std::fs::write(&file, &mine).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let said = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
             Some(&dirs),
         )
         .unwrap()
         .join("\n");
         let by_hand = "set the Tiles tools to ask in it by hand";
         assert_eq!(said.matches(by_hand).count(), 1, "{said}");
+        assert_eq!(store.0.borrow().len(), 2, "stored: {said}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// In a file Tiles leaves, `tiles_chart` at `allow` is Tiles' own
+    /// setting even beside every other Tiles tool asking, so no login is
+    /// stored to reach it.
+    #[test]
+    fn set_key_stores_nothing_beside_tiles_chart_at_allow_in_a_file_it_leaves() {
+        let (root, dirs) = unasked("set-key-commented-chart");
+        let file = dirs.opencode_file();
+        let asks =
+            crate::install::opencode_ask(&std::fs::read(&file).unwrap(), &crate::login::OMNI_TOOLS)
+                .expect("Tiles' own file");
+        let mut config: serde_json::Value = serde_json::from_slice(&asks).unwrap();
+        config["permission"]["tiles_chart"] = "allow".into();
+        assert_eq!(config["permission"]["tiles_theme"], "ask");
+        let mine = format!("// mine\n{config}");
+        std::fs::write(&file, &mine).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let said = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            Some(&dirs),
+        )
+        .unwrap_err();
+        assert!(said.ends_with(super::NOT_STORED), "{said}");
+        assert!(store.0.borrow().is_empty(), "nothing stored: {said}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -957,8 +1282,8 @@ mod tests {
         assert_eq!(
             *store.0.borrow(),
             [
-                ("url".to_string(), "https://acme.omniapp.co/api".to_string()),
-                ("api-key@acme.omniapp.co".to_string(), KEY.to_string())
+                ("api-key@acme.omniapp.co".to_string(), KEY.to_string()),
+                ("url".to_string(), "https://acme.omniapp.co/api".to_string())
             ]
         );
         let empty = Store(std::cell::RefCell::new(Vec::new()));
@@ -974,6 +1299,76 @@ mod tests {
         .expect_err("a key with a space");
         assert!(!bad.contains("a b"));
         assert!(empty.0.borrow().is_empty(), "nothing stored on a refusal");
+    }
+
+    /// The key of the host a login moves away from stays in the Keychain,
+    /// unused: it is said, with the command that removes it, and not deleted.
+    #[test]
+    fn set_key_names_the_old_hosts_key_and_leaves_it() {
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let set = |url| {
+            super::set_key(url, &mut format!("{KEY}\n").as_bytes(), &store, None)
+                .unwrap()
+                .join("\n")
+        };
+        let first = set("https://old.omniapp.co");
+        assert!(!first.contains("still in the login Keychain"), "{first}");
+        let again = set("https://old.omniapp.co");
+        assert!(!again.contains("still in the login Keychain"), "{again}");
+        let moved = set("https://new.omniapp.co");
+        assert!(
+            moved.contains("the API key for old.omniapp.co is still in the login Keychain, and Tiles no longer uses it; to remove it, run: security delete-generic-password -s tiles.omni -a api-key@old.omniapp.co"),
+            "{moved}"
+        );
+        assert!(!moved.contains(KEY), "{moved}");
+        let accounts: Vec<String> = store.0.borrow().iter().map(|(a, _)| a.clone()).collect();
+        assert_eq!(
+            accounts,
+            ["api-key@old.omniapp.co", "api-key@new.omniapp.co", "url"]
+        );
+    }
+
+    /// An account any process can add is pasted by no one: one that names no
+    /// plain host gets no command to remove it.
+    #[test]
+    fn set_key_names_no_planted_account() {
+        let planted = [
+            "api-key@x.omniapp.co;touch /tmp/tiles-planted",
+            "api-key@x.omniapp.co$(touch /tmp/tiles-planted)",
+            "api-key@x.omniapp.co/api",
+            "api-key@X.omniapp.co",
+        ];
+        let store = Store(std::cell::RefCell::new(
+            planted
+                .iter()
+                .chain(&["api-key@old.omniapp.co:8443"])
+                .map(|a| ((*a).to_owned(), KEY.to_owned()))
+                .collect(),
+        ));
+        let said = super::set_key(
+            "https://new.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            None,
+        )
+        .unwrap();
+        let old: Vec<&String> = said
+            .iter()
+            .filter(|l| l.contains("still in the login Keychain"))
+            .collect();
+        assert_eq!(
+            old,
+            [
+                "the API key for old.omniapp.co:8443 is still in the login Keychain, and Tiles no longer uses it; to remove it, run: security delete-generic-password -s tiles.omni -a api-key@old.omniapp.co:8443"
+            ],
+            "{said:?}"
+        );
+        assert!(
+            !said
+                .iter()
+                .any(|l| l.to_ascii_lowercase().contains("x.omniapp.co")),
+            "{said:?}"
+        );
     }
 
     #[test]

@@ -377,6 +377,27 @@ fn every_tool<'a>(tools: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
 /// `OpenCode` allows) has a tiles server and leaves a tool of [`every_tool`]
 /// at `allow` or unlisted.
 fn opencode_runs_unasked(existing: &[u8], tools: &[&str]) -> Result<bool, String> {
+    opencode_any_tool(existing, tools, |_, value| {
+        value.is_null() || *value == "allow"
+    })
+}
+
+/// Whether the `OpenCode` config holding `existing` has a tiles server and
+/// leaves a tool of [`every_tool`] at a value [`opencode_ask`] takes for
+/// Tiles' own: unlisted, or `chart` or `theme` at `allow`.
+fn opencode_leaves_tiles_own(existing: &[u8], tools: &[&str]) -> Result<bool, String> {
+    opencode_any_tool(existing, tools, |tool, value| {
+        value.is_null() || ((tool == TOOL_NAME || tool == THEME_TOOL) && *value == "allow")
+    })
+}
+
+/// Whether the `OpenCode` config holding `existing` has a tiles server and
+/// a tool of [`every_tool`] whose permission `matches`.
+fn opencode_any_tool(
+    existing: &[u8],
+    tools: &[&str],
+    matches: impl Fn(&str, &serde_json::Value) -> bool,
+) -> Result<bool, String> {
     let config = parse_opencode_jsonc(existing)?;
     let permission = &config["permission"];
     Ok(!config["mcp"]["tiles"].is_null()
@@ -386,7 +407,7 @@ fn opencode_runs_unasked(existing: &[u8], tools: &[&str]) -> Result<bool, String
             } else {
                 permission
             };
-            value.is_null() || *value == "allow"
+            matches(tool, value)
         }))
 }
 
@@ -906,6 +927,9 @@ pub struct Asking {
     pub set: Option<String>,
     /// Why a Tiles tool may still run unasked.
     pub problem: Option<String>,
+    /// Whether that is a setting of the user's own, which no Tiles command
+    /// edits, rather than one Tiles could not set.
+    pub theirs: bool,
 }
 
 impl Asking {
@@ -932,11 +956,15 @@ impl Asking {
 pub fn make_ask(harness: Harness, dirs: &Dirs, tools: &[&str]) -> Asking {
     match harness {
         Harness::OpenCode => {
-            let (set, problem) = match reapply_opencode(dirs, tools).transpose() {
+            let (set, (problem, theirs)) = match reapply_opencode(dirs, tools).transpose() {
                 Ok(set) => (set, opencode_problem(&dirs.opencode_file(), tools)),
-                Err(e) => (None, Some(e)),
+                Err(e) => (None, (Some(e), false)),
             };
-            Asking { set, problem }
+            Asking {
+                set,
+                problem,
+                theirs,
+            }
         }
         Harness::Codex => {
             let file = dirs.codex_file();
@@ -946,22 +974,31 @@ pub fn make_ask(harness: Harness, dirs: &Dirs, tools: &[&str]) -> Asking {
             Asking {
                 set: changed.then(|| codex_asks(&file)),
                 problem,
+                theirs: false,
             }
         }
         Harness::Pi | Harness::Claude => Asking::default(),
     }
 }
 
-/// Why the `OpenCode` config at `file` may run a tool unasked.
-fn opencode_problem(file: &Path, tools: &[&str]) -> Option<String> {
+/// Why the `OpenCode` config at `file` may run a tool unasked, and whether
+/// what does is the user's own setting, with no value of Tiles' own left
+/// ([`opencode_leaves_tiles_own`]).
+fn opencode_problem(file: &Path, tools: &[&str]) -> (Option<String>, bool) {
     let path = tiles_term::sanitize::line(&file.display().to_string(), 200);
-    match fs::read(file).map(|now| opencode_runs_unasked(&now, tools)) {
-        Ok(Ok(false)) => None,
-        Ok(Ok(true)) => Some(format!(
-            "{path} holds settings of yours; set the Tiles tools to ask in it by hand"
-        )),
-        Ok(Err(e)) => Some(format!("{path} could not be parsed ({e})")),
-        Err(e) => Some(format!("cannot read {path}: {e}")),
+    let now = match fs::read(file) {
+        Ok(now) => now,
+        Err(e) => return (Some(format!("cannot read {path}: {e}")), false),
+    };
+    match opencode_runs_unasked(&now, tools) {
+        Ok(false) => (None, false),
+        Ok(true) => (
+            Some(format!(
+                "{path} holds settings of yours; set the Tiles tools to ask in it by hand"
+            )),
+            opencode_leaves_tiles_own(&now, tools) == Ok(false),
+        ),
+        Err(e) => (Some(format!("{path} could not be parsed ({e})")), false),
     }
 }
 
@@ -1869,7 +1906,7 @@ mod tests {
             Some(&dirs),
         )
         .unwrap();
-        assert_eq!(said.len(), 3, "{said:?}");
+        assert_eq!(said.len(), 4, "{said:?}");
         assert!(
             said[1].starts_with("set the Tiles tools to ask in "),
             "{said:?}"
@@ -1878,6 +1915,10 @@ mod tests {
             said[2].starts_with(
                 "set default_tools_approval_mode = \"prompt\" for Codex's tiles server in "
             ),
+            "{said:?}"
+        );
+        assert!(
+            said[3].starts_with("opencode and codex sessions already open keep the settings"),
             "{said:?}"
         );
         assert!(said.iter().all(|l| !l.contains(KEY) && !l.contains("7Yq2")));

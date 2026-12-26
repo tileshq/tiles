@@ -269,6 +269,8 @@ fn omni_on<T>(set_up: Option<bool>, login: Login<T>) -> (bool, Result<T, String>
 }
 
 /// `login`, or why a session's server refuses Omni until it is started again.
+/// A server looks for the login only as it starts, so each refusal says to
+/// start the session again.
 fn standing<T>(set_up: Option<bool>, login: Login<T>) -> Result<T, String> {
     match login {
         Login::Found(found) => Ok(found),
@@ -276,9 +278,14 @@ fn standing<T>(set_up: Option<bool>, login: Login<T>) -> Result<T, String> {
             "{}; start the session again once this is fixed",
             session_refusal(&e, absent(set_up))
         )),
-        Login::Absent => Err(absent(set_up).to_string()),
+        Login::Absent if set_up == Some(true) => Err(LOGIN_ABSENT.to_string()),
+        Login::Absent => Err(format!("{NO_LOGIN}; {NO_LOGIN_YET}")),
     }
 }
+
+/// What a server that found no login as it started adds: one stored later
+/// reaches the next session only.
+const NO_LOGIN_YET: &str = "this session's server found no login as it started, so start the session again once one is set";
 
 /// Why a session's server has no login, `absent` where none is stored. It
 /// reaches the model, so it names no host, which a Keychain account does.
@@ -939,6 +946,20 @@ mod tests {
             assert_eq!(super::omni_on(set_up, Login::Found(())), (true, Ok(())));
             let (offers, refused) = super::omni_on(set_up, Login::<()>::Absent);
             assert!(!offers && refused.is_err());
+        }
+    }
+
+    /// A server that found no login as it started keeps refusing Omni, so a
+    /// login stored meanwhile is told to wait for the next session, not to
+    /// be stored again.
+    #[test]
+    fn a_server_that_found_no_login_says_to_start_the_session_again() {
+        for set_up in [Some(true), None] {
+            let (offers, refused) = super::omni_on(set_up, Login::<()>::Absent);
+            let refused = refused.unwrap_err();
+            assert!(!offers);
+            assert!(refused.contains("run tiles omni set-key"), "{refused}");
+            assert!(refused.contains("start the session again"), "{refused}");
         }
     }
 
