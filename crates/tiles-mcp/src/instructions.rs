@@ -302,6 +302,48 @@ mod tests {
         }
     }
 
+    /// A guard kept since the owner's look 1b (26 Dec 2026). Asked "What
+    /// were our monthly revenue numbers by region over the past year?", a
+    /// build without these two points mostly answered with a plain table
+    /// and no chart, or drew the chart and then repeated every number as a
+    /// table; with them, every run charted and none repeated a table. So on
+    /// the composed block route the instruction Codex gets (its
+    /// `developer_instructions`) and the one `OpenCode` gets (its
+    /// `instructions.md`, the same text and then [`super::code_mode`]) must
+    /// still send a plain ask for numbers to the chart tool, and the chart's
+    /// result must still ask for a reply of the model's own line or two with
+    /// none of the chart's numbers. Only the phrases that carry those points
+    /// are matched, so rewording elsewhere leaves this test alone.
+    #[test]
+    fn a_plain_numbers_ask_is_charted_and_no_table_follows_the_chart() {
+        for pane in [false, true] {
+            let codex = session_for(Draw::Block, false, Reader::ById, &Reach::default(), pane);
+            let opencode = format!("{codex}{}", super::code_mode(&[], pane));
+            for text in [&codex, &opencode] {
+                let ask = text
+                    .split(". ")
+                    .find(|s| s.contains("a plain ask to show, compare or list numbers"));
+                assert!(
+                    ask.is_some_and(|s| s.contains("Answer with Tiles' chart tool")
+                        && s.contains("even when the user names no tool")),
+                    "{text}"
+                );
+            }
+        }
+        let mut kept = crate::card::tests::card();
+        kept.faces[0].fetched = Some("file".into());
+        for card in [crate::card::tests::card(), kept] {
+            let result = crate::card::text_result(&card, Draw::Block, false, &[], Reader::ById);
+            let reply = result
+                .lines()
+                .find(|l| l.starts_with("Reply after the chart:"));
+            assert!(
+                reply.is_some_and(|l| l.contains(" own line") && l.contains("none of its numbers")),
+                "{result}"
+            );
+        }
+    }
+
     /// ADR-202: the pane's sentence names its tool, and only where the
     /// harness has the pane tools; every other word stays the same. A build
     /// without the pane (ADR-070) never names it.

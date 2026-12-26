@@ -112,7 +112,7 @@ fn text_result(card: &Card, draw: Draw, companion: bool, shared: &[String]) -> S
     super::text_result(card, draw, companion, shared, reader)
 }
 
-fn card() -> Card {
+pub(crate) fn card() -> Card {
     Card {
         id: "a1b2c3".into(),
         path: PathBuf::from("/c/a1b2c3.png"),
