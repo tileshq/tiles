@@ -1005,7 +1005,7 @@ mod tests {
         }
     }
 
-    /// F7: a refused write of the key for another host leaves the login
+    /// A refused write of the key for another host leaves the login
     /// that was there whole, since the URL is written last.
     #[test]
     fn a_refused_key_for_another_host_leaves_the_old_login_whole() {

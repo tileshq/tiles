@@ -949,7 +949,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// F5: an install whose Tiles settings cannot be written is left
+    /// An install whose Tiles settings cannot be written is left
     /// running unasked, so nothing is stored and the command fails.
     #[test]
     fn set_key_stores_nothing_where_a_tiles_setting_cannot_be_written() {
@@ -976,7 +976,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// F5: a config that cannot be set to ask is not left beside a working
+    /// A config that cannot be set to ask is not left beside a working
     /// login: nothing is stored, and the command fails.
     #[test]
     fn set_key_stores_nothing_while_an_install_may_run_unasked() {
@@ -1040,7 +1040,7 @@ mod tests {
 
     const OPEN: &str = "opencode sessions already open keep the settings they started with and may run Tiles' tools without asking; start them again";
 
-    /// F3: a session opened before the login was stored keeps the settings
+    /// A session opened before the login was stored keeps the settings
     /// it read as it started, so set-key says to start it again.
     #[test]
     fn set_key_says_open_sessions_keep_their_settings() {
@@ -1150,7 +1150,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// F5: a file Tiles wrote and the user commented is theirs now, so Tiles
+    /// A file Tiles wrote and the user commented is theirs now, so Tiles
     /// leaves it, with its own `allow` and unlisted tools: it is named, once,
     /// and no login is stored to reach them.
     #[test]
