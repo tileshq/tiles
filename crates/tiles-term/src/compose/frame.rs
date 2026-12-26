@@ -83,15 +83,18 @@ impl Block {
 }
 
 /// Whether `b` is a leftover of the piece of the same block nearest over it
-/// in `blocks`: it begins inside the block, and that piece already shows its
-/// rows or later ones, as a row of the old screen that a resize left at the
-/// foot. No card is drawn on it.
-pub(super) fn leftover(blocks: &[Block], b: &Block) -> bool {
+/// in `blocks`, on a grid of `rows` rows: it stands on the grid's last row,
+/// begins inside the block, and that piece already shows its rows or later
+/// ones, as a row of the old screen that a resize left at the foot. No card
+/// is drawn on it.
+pub(super) fn leftover(blocks: &[Block], rows: usize, b: &Block) -> bool {
     let over = blocks
         .iter()
         .filter(|o| o.id == b.id && o.y < b.y)
         .max_by_key(|o| o.y);
-    b.first > 0 && over.is_some_and(|o| o.first + o.count > b.first)
+    usize::from(b.end()) == rows
+        && b.first > 0
+        && over.is_some_and(|o| o.first + o.count > b.first)
 }
 
 /// What a grid row is.
@@ -188,7 +191,7 @@ fn put(grid: &Grid, read: &Read, show: &mut dyn FnMut(&Block) -> Show) -> Frame 
         .map(|(y, x, len)| (y, x, len, surround(&frame, y, x, len, page)))
         .collect();
     let mut bands: Vec<Band> = Vec::new();
-    let drawn = |b: &&Block| !b.folded && !leftover(&read.blocks, b);
+    let drawn = |b: &&Block| !b.folded && !leftover(&read.blocks, usize::from(grid.rows), b);
     for b in read.blocks.iter().filter(drawn) {
         let Some(card) = b.card else { continue };
         let Show::Band { step, steps } = show(b) else {
