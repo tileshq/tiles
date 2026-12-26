@@ -25,7 +25,7 @@ A pinned token guards the fault it found, replayed step for step. The pull reque
 
 Each share required is about half what the pull request's budget reaches; a shape it reaches in a few trials is required once.
 
-`composed-screen` also collects every note the scene gives (category `scene`) and how each trial started (category `start`), for the report only. The labels change no choice, so the trials a seed draws are the ones it drew before them.
+Each model collects only the labels its cover names; a `settled-with-a-card` settle is one whose check had a card of this session due to be listed. The labels change no choice, so the trials a seed draws are the ones it drew before them.
 
 ## Consequences
 
