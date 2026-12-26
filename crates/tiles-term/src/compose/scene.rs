@@ -690,13 +690,16 @@ struct Room {
     pin: u16,
     /// Whether it is on the alternate screen.
     alternate: bool,
-    /// The blank rows under the agent's box when the block stalled, and the
-    /// row the agent had the box on, where a layout kept at a resize showed
-    /// the box lower than those rows let it go (a shrink cut it at the
-    /// screen's foot): while the agent's screen is that one, its box on that
-    /// row with as many blank rows under it, the box stays there, cut as it
-    /// stood.
-    under: Option<(u16, u16)>,
+    /// The blank rows under the agent's box when the block stalled, the row
+    /// the agent had the box on, and what its rows from there down read
+    /// ([`read_from`]), where a layout kept at a resize showed the box lower
+    /// than those rows let it go (a shrink cut it at the screen's foot):
+    /// while the agent's screen is that one, its box on that row with as
+    /// many blank rows under it and the same text in it, the box stays
+    /// there, cut as it stood. A key the agent echoes in its input row
+    /// changes that text, so the box moves to where the agent has it, its
+    /// input row in view.
+    under: Option<(u16, u16, u64)>,
 }
 
 /// A card's entrance.
@@ -2545,7 +2548,10 @@ impl Scene {
         let want = room.pin.saturating_sub(at);
         // Cut at the foot as the kept layout showed it, while the agent's
         // screen is the one it was at the stall.
-        let by = if room.under == Some((blank_up(grid, edge), foot)) {
+        let stood = room
+            .under
+            .is_some_and(|cut| cut == (blank_up(grid, edge), foot, read_from(grid, foot, edge)));
+        let by = if stood {
             want
         } else {
             want.min(blank_up(shown, edge))
@@ -3035,8 +3041,8 @@ fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<
 
 /// The room a card shown ahead keeps for its block's rows at its stall
 /// ([`Room`]), where its layout put the agent's box lower; with the blank
-/// rows under the box and the agent's row of it, where a layout kept at a
-/// resize put it lower than those rows let it go.
+/// rows under the box, the agent's row of it and what its rows read, where a
+/// layout kept at a resize put it lower than those rows let it go.
 fn stalled_room(ahead: &Ahead, grid: &Grid, g: &Growing, edge: usize) -> Option<Room> {
     let pin = ahead.pin?;
     let under = blank_up(grid, edge);
@@ -3046,8 +3052,17 @@ fn stalled_room(ahead: &Ahead, grid: &Grid, g: &Growing, edge: usize) -> Option<
         id: g.id.clone(),
         pin,
         alternate: grid.alternate,
-        under: cut.map(|foot| (under, foot)),
+        under: cut.map(|foot| (under, foot, read_from(grid, foot, edge))),
     })
+}
+
+/// What `grid`'s rows from row `y` down read, left of `edge`.
+fn read_from(grid: &Grid, y: u16, edge: usize) -> u64 {
+    let mut hash = DefaultHasher::new();
+    for y in y..grid.rows {
+        grid.chars(y).get(..edge).hash(&mut hash);
+    }
+    hash.finish()
 }
 
 /// [`pinned`] for a layout kept from before a resize ([`Scene::keep_place`]):
