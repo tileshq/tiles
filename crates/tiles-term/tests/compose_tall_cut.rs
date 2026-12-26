@@ -61,9 +61,15 @@ impl Deck for Cards {
 
 /// `OpenCode`'s screen of `h` rows and `w` columns, in one synchronized
 /// update: the conversation's last lines over its input box. It draws every
-/// row but the screen's last when `foot` is false, and none past the
-/// terminal's `cut`.
-fn opencode(lines: &[String], (h, w): (usize, usize), cut: usize, foot: bool) -> Vec<u8> {
+/// row but the screen's last when `foot` is false, not the row over the
+/// screen's last when `over` is true, and none past the terminal's `cut`.
+fn opencode(
+    lines: &[String],
+    (h, w): (usize, usize),
+    cut: usize,
+    foot: bool,
+    over: bool,
+) -> Vec<u8> {
     let mut all = lines.to_vec();
     all.extend([String::new(), "     ▣  Build · scripted".into()]);
     let from = all.len().saturating_sub(h - 7);
@@ -77,6 +83,9 @@ fn opencode(lines: &[String], (h, w): (usize, usize), cut: usize, foot: bool) ->
     }
     let mut out = "\x1b[?2026h".to_string();
     for (y, row) in rows.iter().enumerate().take(cut) {
+        if over && y + 2 == h {
+            continue;
+        }
         let _ = write!(out, "\x1b[{};1H\x1b[48;2;10;10;10m\x1b[K{row}", y + 1);
     }
     let _ = write!(out, "\x1b[{};6H\x1b[?2026l", (h - 4).min(cut));
@@ -88,8 +97,9 @@ fn opencode(lines: &[String], (h, w): (usize, usize), cut: usize, foot: bool) ->
 /// 1400 ms, and `talk` lines more, one every 40 ms; then, when `again`, the
 /// same block typed once more the same way. At 905 ms, with 18 of its rows
 /// typed, the window gets `h` rows. The agent draws nothing for `silent`
-/// ms, then its whole screen for the new size, and goes on.
-fn session(h: u16, silent: u64, foot: bool, talk: usize, again: bool) -> Vec<u8> {
+/// ms, then its whole screen for the new size, and goes on; when `over`, it
+/// draws no row over its screen's last from then on.
+fn session(h: u16, silent: u64, foot: bool, over: bool, talk: usize, again: bool) -> Vec<u8> {
     let mut ev: BTreeMap<u64, Vec<Option<usize>>> = BTreeMap::new();
     let more = if again { usize::from(ROWS) } else { 0 };
     for k in 0..=usize::from(ROWS) + talk + more {
@@ -142,7 +152,7 @@ fn session(h: u16, silent: u64, foot: bool, talk: usize, again: bool) -> Vec<u8>
         } else {
             vec![]
         };
-        out.extend(opencode(&lines, size, cut, foot));
+        out.extend(opencode(&lines, size, cut, foot, over && t >= 905));
         w.write(t * 1000, &Rec::Out(&out)).unwrap();
         if first {
             first = false;
@@ -355,13 +365,13 @@ fn between(r: &Run) -> Vec<(Duration, Option<i32>)> {
         .collect()
 }
 
-/// Every case where the card does not end on its block, by `foot`; and
-/// where the agent draws its new screen in time, every frame before the end
-/// that is at a third place.
-fn off(foot: bool) -> Vec<String> {
+/// Every case where the card does not end on its block, by `foot` and
+/// `over`; and where the agent draws its new screen in time, every frame
+/// before the end that is at a third place.
+fn off(foot: bool, over: bool) -> Vec<String> {
     let mut out = Vec::new();
     for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
-        let r = replay(&session(h, silent, foot, 0, false));
+        let r = replay(&session(h, silent, foot, over, 0, false));
         let name = format!("40 -> {h} rows, the agent silent {silent} ms");
         for ((card, block), when) in ends(&r).into_iter().zip(["at its last row", "at the end"]) {
             if card != Some(block) {
@@ -382,7 +392,7 @@ fn off(foot: bool) -> Vec<String> {
 
 #[test]
 fn a_card_taller_than_a_cut_screen_ends_on_its_block() {
-    let off = off(false);
+    let off = off(false, false);
     assert!(off.is_empty(), "{off:#?}");
 }
 
@@ -390,7 +400,17 @@ fn a_card_taller_than_a_cut_screen_ends_on_its_block() {
 /// screen is left.
 #[test]
 fn a_card_taller_than_a_cut_screen_drawn_whole_ends_on_its_block() {
-    let off = off(true);
+    let off = off(true, false);
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// The same, the agent drawing its screen's last row after the resize but
+/// not the row over it: the row of the old screen left there, over the
+/// foot, is no piece of the block being typed, and the card still ends on
+/// its block, not on that row.
+#[test]
+fn a_card_taller_than_a_cut_screen_ends_on_its_block_with_a_row_left_over_the_foot() {
+    let off = off(true, true);
     assert!(off.is_empty(), "{off:#?}");
 }
 
@@ -401,7 +421,7 @@ fn a_card_taller_than_a_cut_screen_drawn_whole_ends_on_its_block() {
 fn a_row_a_cut_screen_left_at_its_foot_draws_no_slice_of_the_card() {
     let mut off = Vec::new();
     for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
-        let r = replay(&session(h, silent, false, 0, false));
+        let r = replay(&session(h, silent, false, false, 0, false));
         for (t, away) in r.strays {
             off.push(format!(
                 "40 -> {h} rows, the agent silent {silent} ms, {} ms: card rows at \
@@ -421,7 +441,7 @@ fn a_row_a_cut_screen_left_at_its_foot_draws_no_slice_of_the_card() {
 fn a_row_a_cut_screen_left_at_its_foot_draws_no_card_once_the_block_is_gone() {
     let mut off = Vec::new();
     for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
-        let r = replay(&session(h, silent, false, 24, false));
+        let r = replay(&session(h, silent, false, false, 24, false));
         assert!(r.left.is_some(), "40 -> {h} rows: the block never leaves");
         for (t, bands) in r.gone {
             off.push(format!(
@@ -442,7 +462,7 @@ fn a_row_a_cut_screen_left_at_its_foot_draws_no_card_once_the_block_is_gone() {
 fn a_row_a_cut_screen_left_at_its_foot_draws_no_card_while_the_block_is_typed_again() {
     let mut off = Vec::new();
     for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
-        let r = replay(&session(h, silent, false, 24, true));
+        let r = replay(&session(h, silent, false, false, 24, true));
         assert!(r.left.is_some(), "40 -> {h} rows: the block never leaves");
         for (t, typed, bands) in r.foot {
             off.push(format!(
