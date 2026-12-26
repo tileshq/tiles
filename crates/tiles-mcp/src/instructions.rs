@@ -111,7 +111,11 @@ pub fn session(
          the claim's kind and tone, and highlight only when the title makes a claim about items it \
          names: \"Berlin leads\" highlights Berlin, while a plain trend or overview such as \
          \"Weekly signups\" gets no highlight, so one series draws every mark in the accent and \
-         several series keep their category colours. Pass small, \
+         several series keep their category colours. One measure over a run of periods, such as \
+         revenue by month for each of a few regions, goes on a line, one per series (multi-line), \
+         so its change shows, even when the user asks for the numbers; a grid of cells (matrix, \
+         calendar-heatmap) is for values where two categories or two time scales meet, such as a \
+         cohort by month since signup. Pass small, \
          already aggregated rows inline as objects under data.rows, in full units (128000, not 128 for a \
          title's $128K). Rows already in a CSV, JSON or JSON lines file inside the working folder \
          go as data.file.path, the file's path, instead of being typed into the call; Tiles reads the file \
@@ -299,6 +303,43 @@ mod tests {
                 "{t}"
             );
             assert!(!t.contains("When the user asks for a chart, graph"), "{t}");
+        }
+    }
+
+    /// One measure over periods for a few series is steered to a line, even
+    /// when the user asks for the numbers: asked for revenue numbers by region
+    /// over 12 months, a model drew a grid of 48 values where four lines would
+    /// show the rise. A grid stays for two categories or two time scales. The
+    /// sentence comes with the form choice, before the rows, and every form
+    /// it names is one the build has.
+    #[test]
+    fn a_measure_over_periods_goes_on_a_line_not_a_grid() {
+        const STEER: &str = " One measure over a run of periods, such as revenue by month for \
+            each of a few regions, goes on a line, one per series (multi-line), so its change \
+            shows, even when the user asks for the numbers; a grid of cells (matrix, \
+            calendar-heatmap) is for values where two categories or two time scales meet, such \
+            as a cohort by month since signup.";
+        for draw in [Draw::Image, Draw::Block, Draw::Text] {
+            for reach in [Reach::default(), Reach::omni(true)] {
+                let t = session(draw, false, &reach);
+                assert_eq!(t.matches(STEER).count(), 1, "{t}");
+                let at = t.find(STEER).unwrap();
+                assert!(
+                    t[..at].contains("pick the form that fits the finding"),
+                    "{t}"
+                );
+                assert!(
+                    t[at..].contains("Pass small, already aggregated rows"),
+                    "{t}"
+                );
+            }
+        }
+        let forms: Vec<&str> = tiles_engine::forms::EMBEDDED
+            .iter()
+            .map(|(name, _)| *name)
+            .collect();
+        for name in ["multi-line", "matrix", "calendar-heatmap"] {
+            assert!(forms.contains(&name), "{name} is not a form");
         }
     }
 
