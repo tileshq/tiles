@@ -58,7 +58,7 @@ Otherwise, on a Mac, store the URL and key in the login Keychain with Tiles itse
 tiles omni set-key https://yourcompany.omniapp.co
 ```
 
-It reads the key with echo off, so it stays out of your shell history. It stores the key as `tiles.omni/api-key@yourcompany.omniapp.co`, then the URL as `tiles.omni/url`, so a write the Keychain refuses for a new host leaves the login you had whole. The key of a host you move away from stays in the Keychain, unused: set-key names it with the `security delete-generic-password` command that removes it. Because `tiles` creates both items, only this `tiles` binary reads them without asking. Any other program, including `/usr/bin/security` run by a model's shell command, gets a macOS prompt first. Check it once:
+It reads the key with echo off, so it stays out of your shell history; Ctrl+C at the question cancels and stores nothing. It stores the key as `tiles.omni/api-key@yourcompany.omniapp.co`, then the URL as `tiles.omni/url`, so a write the Keychain refuses for a new host leaves the login you had whole. The key of a host you move away from stays in the Keychain, unused: set-key names it with the `security delete-generic-password` command that removes it. Because `tiles` creates both items, only this `tiles` binary reads them without asking. Any other program, including `/usr/bin/security` run by a model's shell command, gets a macOS prompt first. Check it once:
 
 ```sh
 security find-generic-password -s tiles.omni -a api-key@yourcompany.omniapp.co -w
