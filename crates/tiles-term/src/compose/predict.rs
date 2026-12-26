@@ -192,7 +192,7 @@ fn clear(grid: &Grid, from: u16, page: Colour) -> bool {
     let mut odd = 0;
     (from..grid.rows).all(|y| {
         let blank = grid.row(y).iter().all(|c| c.text.is_blank());
-        odd = if blank && !empty(grid, y, page) {
+        odd = if blank && !empty(grid.row(y), page) {
             odd + 1
         } else {
             0
@@ -201,17 +201,16 @@ fn clear(grid: &Grid, from: u16, page: Colour) -> bool {
     })
 }
 
-/// Whether row `y` shows nothing but the page: an empty row of an input box
+/// Whether `row` shows nothing but the page: an empty row of an input box
 /// in a colour of its own is the box's.
-fn empty(grid: &Grid, y: u16, page: Colour) -> bool {
-    let row = grid.row(y);
+pub(super) fn empty(row: &[Cell], page: Colour) -> bool {
     let page = |bg: Colour| bg == page || bg == Colour::Default;
     row.iter().all(|c| c.text.is_blank() && page(c.style.bg))
 }
 
 /// How many empty rows stand right over row `end`, down to `from`.
 fn empty_over(grid: &Grid, from: u16, end: u16, page: Colour) -> u16 {
-    let run = (from..end).rev().take_while(|y| empty(grid, *y, page));
+    let run = (from..end).rev().take_while(|y| empty(grid.row(*y), page));
     u16::try_from(run.count()).unwrap_or(u16::MAX)
 }
 
@@ -240,7 +239,7 @@ pub fn plan(grid: &Grid, look: &Look, edge: u16) -> Result<Plan, Refuse> {
     let mut room = None;
     let mut y = t.below;
     while y < foot {
-        let run = (y..foot).take_while(|y| empty(grid, *y, page)).count();
+        let run = (y..foot).take_while(|y| empty(grid.row(*y), page)).count();
         let run = u16::try_from(run).unwrap_or(u16::MAX);
         if run == 2 || (run > 2 && room.is_some()) {
             return Err(Refuse::Region);
@@ -338,7 +337,7 @@ impl Plan {
         self.unchanged(grid, &t, grown - down)?;
         // The room left, and the row under it that the box begins at.
         let (over, left) = match self.room {
-            Some((over, _)) if empty(grid, over, page) => return Err(Refuse::Changed),
+            Some((over, _)) if empty(grid.row(over), page) => return Err(Refuse::Changed),
             Some((over, _)) => (over, empty_over(grid, t.below, over, page)),
             None => (t.below, 1),
         };

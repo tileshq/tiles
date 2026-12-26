@@ -6,7 +6,7 @@
 
 ## Context
 
-On 2026-12-23 the owner updated Tiles on a work Mac with the documented line, `curl -fsSL .../install.sh | sh`, with 0.3.3 already installed by Homebrew. `install.sh` ran `brew upgrade`, moved the older `~/.local/bin/tiles` aside, then ran `tiles setup`, which asked `Set up Tiles for Claude Code and Pi, and add it to zsh and bash? [y/N]`. The owner asked why it asked at all: "isn't this how it should be by default? ... how else would tiles work", and "at install the user shouldn't be asked any questions, the download simply should happen in ms and there you have it, they have tiles."
+On 2026-12-23 Tiles was updated on a work Mac with the documented line, `curl -fsSL .../install.sh | sh`, with 0.3.3 already installed by Homebrew. `install.sh` ran `brew upgrade`, moved the older `~/.local/bin/tiles` aside, then ran `tiles setup`, which asked `Set up Tiles for Claude Code and Pi, and add it to zsh and bash? [y/N]`. The feedback asked why it asked at all: "isn't this how it should be by default? ... how else would tiles work", and "at install the user shouldn't be asked any questions, the download simply should happen in ms and there you have it, they have tiles."
 
 `install.sh` read that answer from `/dev/tty` because its own input is the piped script ([ADR-059](ADR-059-public-cut.md)); without a terminal it set nothing up and printed `Next: run tiles setup`. `tiles update` ran the kept `tiles setup` in a terminal, which asked again, when a coding tool still named a `tiles` the update replaced ([ADR-178](ADR-178-one-command-updates-tiles-however-it-was-installed.md)). The package opened Terminal on `tiles setup`, which asked once ([ADR-035](ADR-035-macos-package-and-tiles-setup.md)).
 

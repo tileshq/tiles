@@ -708,7 +708,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
     // The harness's terminal and the pipe of its orders, opened before any
-    // thread below starts a program that could inherit either (ADR-202).
+    // thread below starts a program that could inherit either (ADR-212).
     let opened = (!args.dry_run && Session::terminal())
         .then(wrap::job::Standby::open)
         .transpose()

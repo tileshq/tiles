@@ -971,11 +971,15 @@ impl Pipe {
     /// Gives the terminal back: every mode undone, every picture freed, and
     /// the agent's main screen printed once, marker text blank, but for the
     /// rows a stop printed that stand as they were. Nothing the second time.
+    /// All in one synchronized update: a terminal that reads it in pieces
+    /// shows the last frame until the print is whole, never a print half
+    /// done, such as a lone rule of the agent's input box.
     pub fn leave(&mut self) -> Vec<u8> {
         if std::mem::replace(&mut self.left, true) {
             return Vec::new();
         }
-        let mut out = self.let_go();
+        let mut out = b"\x1b[?2026h".to_vec();
+        out.extend(self.let_go());
         out.extend_from_slice(mirror::give_back());
         let memory = &mut self.body.memory;
         let size = self.body.size;
@@ -1000,6 +1004,7 @@ impl Pipe {
             printed(&kept, size.1)
         });
         out.extend(tail.unwrap_or_default());
+        out.extend_from_slice(b"\x1b[?2026l");
         out
     }
 

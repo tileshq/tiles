@@ -354,7 +354,7 @@ done
 [ "$(tail -n 1 "$work/hb.txt")" = "Next time: tiles update" ] || { cat "$work/hb.txt"; echo "FAIL: the Homebrew run does not end with the command for next time"; exit 1; }
 [ "$(cat "$work/curl.log" | wc -l)" -eq 1 ] && grep -q "https://github.com/tileshq/tiles/releases/latest\$" "$work/curl.log" && [ ! -e "$work/gh.log" ] || { cat "$work/curl.log"; echo "FAIL: read more than the latest release's tag, or called gh, beside Homebrew"; exit 1; }
 auto "$hb/bin" "$work/hb.txt"
-# The same in a terminal, as the owner's laptop ran it: no question, and
+# The same in a terminal, as ADR-185's laptop ran it: no question, and
 # setup reads neither the terminal nor the piped script.
 rm -f "$hb/bin/tiles.calls" "$work/hbhome/.local/bin/tiles-0.3.1-old"
 : > "$work/brew.log"
@@ -493,7 +493,7 @@ cat "$installer" | PATH="$work/fakebin:$work/hb2home/.local/bin:$hb2/bin:$PATH" 
 [ "$(cat "$work/brew2.log")" = "HOMEBREW_NO_AUTO_UPDATE= upgrade tileshq/tap/tiles" ] || { cat "$work/brew2.log"; echo "FAIL: brew upgrade did not run once for an older Homebrew tiles later on PATH"; exit 1; }
 grep -qF "  Old copy   (moved $work/hb2home/.local/bin/tiles, tiles 5.0.0, aside to $work/hb2home/.local/bin/tiles-5.0.0-old)" "$work/hbstale.txt" || { cat "$work/hbstale.txt"; echo "FAIL: the own copy was not moved aside beside an upgraded Homebrew tiles"; exit 1; }
 mv "$work/hb2home/.local/bin/tiles-5.0.0-old" "$work/hb2home/.local/bin/tiles"
-# The owner's laptop: Homebrew's tiles is the latest release, an older
+# ADR-186's laptop: Homebrew's tiles is the latest release, an older
 # copy of install.sh's first on PATH. No brew runs; the old copy is moved
 # aside.
 printf '#!/bin/sh\necho "tiles 0.3.1 (intent schema 1)"\n' > "$work/hb2home/.local/bin/tiles"

@@ -6,7 +6,7 @@
 
 ## Context
 
-In the owner's trial of 15 December in `OpenCode`, read frame by frame on the Mac, a card's first frames drew over `OpenCode`'s pinned input box for 0.23 s, the card vanished for 0.37 s, and it then drew again above the box and grew a row each ~209 ms as the model typed. ADR-145 says a card stops above a pinned footer.
+In a trial of 15 December in `OpenCode`, read frame by frame on the Mac, a card's first frames drew over `OpenCode`'s pinned input box for 0.23 s, the card vanished for 0.37 s, and it then drew again above the box and grew a row each ~209 ms as the model typed. ADR-145 says a card stops above a pinned footer.
 
 `OpenCode` marks its input box with a left border (`┃` on each row, `╹` on its last) two columns left of the conversation's text, a bottom edge of `▀` (U+2580, outside the box-drawing block `U+2500..=U+257F`), and, under its default theme, a background of its own. The wrapper painter (`crates/tiles-cli/src/wrap/paint.rs`) looked for a footer only within the card's columns: a box-drawing character or a background other than the conversation's. Three gaps followed:
 
@@ -28,5 +28,5 @@ The 0.37 s gap was not reproduced: in the screen model main keeps the card drawn
 
 - On the `OpenCode` screens of the tests below (full and short conversations, with and without the `▣ Build` line, the box with and without a colour of its own), the card is drawn above the input box from its first frame on every route and no typed row is ever left blank: over-box time falls from 2.9 to 3.3 s to 0 on the pre-cut route and in kitty.
 - The 78 recorded gate sessions replay through the changed painter on all four routes without a fault.
-- Only a real terminal can show that the trial's 0.37 s gap is gone with the overlap; the steps are a live check for the owner's final pass.
+- Only a real terminal can show that the trial's 0.37 s gap is gone with the overlap; the steps are a live check for the final pass.
 - Tests in `crates/tiles-cli/src/wrap/paint/tests.rs`: `opencode_card_lands_above_its_input_box_from_its_first_frame` (each of the three gaps planted back fails it) and `opencode_card_never_leaves_a_typed_row_blank_once_it_shows` (a fix that withheld a card reaching the box instead of stopping it there fails it).

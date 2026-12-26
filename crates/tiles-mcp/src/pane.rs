@@ -34,8 +34,10 @@ pub fn tools(fetches: bool) -> Vec<Value> {
             "title": "Open a card in the pane",
             "description": "Opens a card you drew with Tiles' chart tool as an interactive pane beside \
                 this terminal, where the user can hover, focus a value, hide series, sort and \
-                drill. Use it when the user asks to explore, click into or keep a chart or \
-                dashboard open. Draw it with the chart tool first and pass that result's card id. \
+                drill. Call it at once, without asking, right after drawing a dashboard (a chart \
+                call with row or rows) the user asked for, and when the user asks to explore, click \
+                into or keep a chart open. Draw it with the chart tool first and pass that result's \
+                card id. \
                 One pane at a time: another card takes the place of the one in the pane this \
                 session opened before, and the result says what the user had picked there. When \
                 nothing can be opened, the result holds the reason and one command; \

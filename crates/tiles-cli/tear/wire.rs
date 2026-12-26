@@ -159,6 +159,7 @@ fn message(kind: usize, id: u64) -> Vec<u8> {
         "chart-row" => {
             let mut first = column("Signups", 4);
             first["row"] = json!([column("Trials", 4)]);
+            first["dashboard"] = json!({ "title": "Signups and trials" });
             text(call(id, "chart", &first))
         }
         "chart-refused" => {

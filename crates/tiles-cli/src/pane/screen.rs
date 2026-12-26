@@ -8,6 +8,10 @@
 //! screen back from its hook before the message prints. Only SIGKILL leaves
 //! the screen as it was, since nothing can run after it.
 //!
+//! Bracketed paste (mode 2004) is on from the moment the pane takes the
+//! screen, so text pasted into it is never read as keys, and off again on
+//! every way out.
+//!
 //! The settings come back with the input not read yet discarded, so a
 //! mouse report the terminal sent as the pane went does not reach the shell
 //! as text. A report that arrives after that flush still does. SIGTSTP gives
@@ -81,7 +85,11 @@ pub fn take_again(modes: &str) -> Result<(), String> {
             &raw,
         );
     }
-    write([pane::ENTER, pane::FOCUS, modes].concat().as_bytes())
+    write(
+        [pane::ENTER, pane::PASTE, pane::FOCUS, modes]
+            .concat()
+            .as_bytes(),
+    )
 }
 
 /// The terminal, held until dropped.
@@ -103,8 +111,8 @@ pub struct Probed {
 }
 
 impl Screen {
-    /// Takes the terminal: raw mode, the alternate screen, and a panic hook
-    /// that gives both back.
+    /// Takes the terminal: raw mode, the alternate screen with bracketed
+    /// paste on, and a panic hook that gives them back.
     ///
     /// # Errors
     ///
@@ -133,20 +141,20 @@ impl Screen {
                 &raw,
             );
         }
-        write(pane::ENTER.as_bytes())?;
+        write([pane::ENTER, pane::PASTE].concat().as_bytes())?;
         Ok(Self(()))
     }
 
     /// Turns focus reports on, asks the terminal about pixel mouse reports
     /// and its cell size, and reads replies until its device attributes
-    /// arrive or `wait` passes.
+    /// arrive or `wait` passes. `parser` is the one the pane reads with
+    /// afterwards: a paste or a report the wait cut in two ends there.
     #[allow(clippy::unused_self)] // Holding the screen proves raw mode is on.
-    pub fn probe(&self, wait: Duration) -> Probed {
+    pub fn probe(&self, wait: Duration, parser: &mut Parser) -> Probed {
         let mut probed = Probed::default();
         if write([pane::FOCUS, pane::PROBE].concat().as_bytes()).is_err() {
             return probed;
         }
-        let mut parser = Parser::new();
         let start = Instant::now();
         while let Some(left) = wait.checked_sub(start.elapsed()) {
             if !readable(left) {
@@ -306,6 +314,8 @@ pub struct Ready {
     pub stop: bool,
     /// SIGCONT: the pane runs again and takes the screen.
     pub cont: bool,
+    /// The time the wait was given passed with none of the above.
+    pub quiet: bool,
 }
 
 /// The self-pipes SIGINT, SIGTERM, SIGHUP and SIGQUIT (`quit`), SIGWINCH
@@ -357,14 +367,16 @@ impl Signals {
     }
 
     /// Blocks until a signal, input or something on `agent`, the line to
-    /// the MCP server that opened the pane, arrives, or `loading` ends, with
-    /// no timer: an idle pane wakes for nothing.
+    /// the MCP server that opened the pane, arrives, or `loading` ends. With
+    /// no `within` there is no timer: an idle pane wakes for nothing. With
+    /// one, the wait ends after it with nothing ready.
     pub fn wait(
         &self,
         agent: Option<std::os::fd::BorrowedFd<'_>>,
         loading: Option<std::os::fd::BorrowedFd<'_>>,
+        within: Option<Duration>,
     ) -> Ready {
-        use rustix::event::{PollFd, PollFlags, poll};
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
         let stdin = rustix::stdio::stdin();
         let on = |fd| PollFd::from_borrowed_fd(fd, PollFlags::IN);
         // Each descriptor once: macOS gives an event to only the last entry
@@ -378,9 +390,11 @@ impl Signals {
         ];
         fds.extend(agent.map(on));
         fds.extend(loading.map(on));
-        if poll(&mut fds, None).is_err() {
+        // A wait too long to tell the system is no shorter than none.
+        let within = within.and_then(|w| Timespec::try_from(w).ok());
+        let Ok(woken) = poll(&mut fds, within.as_ref()) else {
             return Ready::default();
-        }
+        };
         let hit = |fd: &PollFd<'_>| !fd.revents().is_empty();
         let ready = Ready {
             quit: hit(&fds[0]),
@@ -390,6 +404,7 @@ impl Signals {
             input: hit(&fds[4]),
             agent: agent.is_some() && hit(&fds[5]),
             loaded: loading.is_some() && fds.last().is_some_and(hit),
+            quiet: woken == 0,
         };
         if ready.resize {
             drain(&self.resize);

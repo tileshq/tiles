@@ -628,7 +628,9 @@ fn pi_allowed(reach: &Reach, allowed: &[String]) -> Vec<String> {
 pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Plan, String> {
     let (draw, wrap) = draw_for(setup.composed);
     let mut env = plan_env(setup, draw, wrap);
-    let instruction = instructions::session(draw, &setup.reach);
+    // Pi's extension offers no pane tools (ADR-202).
+    let pane = !tiles_mcp::PANE_TOOLS.is_empty() && harness != Harness::Pi;
+    let instruction = instructions::session(draw, &setup.reach, pane);
     let tiles = path(&setup.tiles);
     let tools = pre_approved(&setup.reach, &setup.allow);
     let mut files = Vec::new();
@@ -1134,7 +1136,11 @@ mod tests {
         for companion in [false, true] {
             let mut s = setup(plain.clone());
             s.companion = companion;
-            let told = tiles_mcp::instructions::session(Draw::Block, &s.reach);
+            let told = tiles_mcp::instructions::session(
+                Draw::Block,
+                &s.reach,
+                !tiles_mcp::PANE_TOOLS.is_empty(),
+            );
             let claude = plan(Harness::Claude, &s, &[]);
             assert_eq!(claude.launch.args[2], "--append-system-prompt");
             assert_eq!(claude.launch.args[3], told, "companion {companion}");

@@ -205,6 +205,10 @@ const PROBE_WAIT: Duration = Duration::from_millis(500);
 /// How long a press may be on its way while the terminal draws another card:
 /// past it, a terminal that answers no [`pane::FENCE`] is taken at its word.
 const FENCE_WAIT: Duration = Duration::from_millis(500);
+/// How long an ESC with nothing after it waits before it is the Escape key:
+/// an arrow, a mouse report and a character typed with Alt held begin with
+/// the same byte, and a terminal sends the rest of those at once.
+const ESCAPE_WAIT: Duration = Duration::from_millis(50);
 /// Most reads of input already there before another card is drawn.
 const DRAIN_READS: usize = 64;
 /// Why a card whose rows come from a source is not shown: the reason itself
@@ -1859,11 +1863,13 @@ impl App<'_> {
                 // A wheel step reports where the pointer is, too.
                 if matches!(
                     m.kind,
-                    MouseKind::Move | MouseKind::ScrollUp | MouseKind::ScrollDown
+                    MouseKind::Move { .. } | MouseKind::ScrollUp | MouseKind::ScrollDown
                 ) {
                     self.pointer = Some(self.pixel(m.x, m.y));
                 }
-                if m.kind == MouseKind::Move {
+                // With a button held or with none: the pointer's place is
+                // all the pane acts on yet.
+                if matches!(m.kind, MouseKind::Move { .. }) {
                     moved = Some((m.x, m.y));
                     continue;
                 }
@@ -1915,6 +1921,18 @@ impl App<'_> {
                 Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
                 Event::Key(Key::End) => self.scroll_page(isize::MAX)?.map(|u| ("scroll", u)),
                 Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput) => return Ok(false),
+                // Pasted text is dropped whole: none of it is a key.
+                Event::Paste(ref paste) => {
+                    self.trace.line(
+                        "paste",
+                        format_args!(
+                            "bytes={} cut={}",
+                            paste.bytes.len(),
+                            if paste.cut { "yes" } else { "no" }
+                        ),
+                    );
+                    None
+                }
                 Event::CellSize { width, height } => {
                     let cell = cell_of(self.terminal, Some((width, height)), self.look.scale)
                         .unwrap_or(self.cell);
@@ -2569,7 +2587,8 @@ fn show(
     let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?.raw_to(raw)?);
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
-    let probed = screen.probe(PROBE_WAIT);
+    let mut parser = Parser::new();
+    let probed = screen.probe(PROBE_WAIT, &mut parser);
     let look = tiles_mcp::look_from_env(&crate::serve::env);
     let env = |k: &str| std::env::var(k).ok();
     let found = tiles_term::detect::detect(&env, None).ok();
@@ -2663,12 +2682,11 @@ fn show(
         std::env::var_os("TILES_PANE_TEST_PANIC").is_none(),
         "TILES_PANE_TEST_PANIC: a panic after the first frame, to prove the screen comes back"
     );
-    serve(&mut app, &signals, probed)?;
+    serve(&mut app, &signals, probed, parser)?;
     drop(screen);
     Ok(())
 }
 
-/// Reads input and signals until the pane ends.
 /// The mouse modes the pane turns on once it has its size.
 fn modes(probed: screen::Probed) -> String {
     let mut modes = pane::MOUSE.to_string();
@@ -2678,16 +2696,29 @@ fn modes(probed: screen::Probed) -> String {
     modes
 }
 
-fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Result<(), String> {
-    let mut parser = Parser::new();
+/// Reads input and signals until the pane ends, with `parser`, which read
+/// the start-up probe's replies.
+fn serve(
+    app: &mut App,
+    signals: &screen::Signals,
+    probed: screen::Probed,
+    mut parser: Parser,
+) -> Result<(), String> {
     let mut events = Vec::new();
     let modes = modes(probed);
+    // When the ESC that began nothing yet was read.
+    let mut lone: Option<Instant> = None;
     loop {
+        lone = parser
+            .escape_waits()
+            .then(|| lone.unwrap_or_else(Instant::now));
         let ready = {
             use std::os::fd::AsFd as _;
             let agent = app.agent.borrow();
             let loading = app.loading.as_ref().map(|l| l.wake.as_fd());
-            signals.wait(agent.as_ref().map(|a| a.as_fd()), loading)
+            // The only timer: while an ESC waits to be the Escape key.
+            let within = lone.map(|at| ESCAPE_WAIT.saturating_sub(at.elapsed()));
+            signals.wait(agent.as_ref().map(|a| a.as_fd()), loading, within)
         };
         if ready.quit {
             break;
@@ -2702,6 +2733,10 @@ fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Re
             // The screen is the shell's until SIGCONT takes it again, which
             // draws every card and reads what waits.
             signals.stop();
+            // What the terminal sent as the screen went back was thrown
+            // away, so a report or a paste cut there never ends: the pane
+            // reads from the start again.
+            parser = Parser::new();
             continue;
         }
         // Drawn again even at the same size: a terminal may have dropped
@@ -2749,6 +2784,18 @@ fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Re
             app.trace.line(
                 "read",
                 format_args!("bytes={} reports={reports}", bytes.len()),
+            );
+            if !app.handle(&events)? {
+                break;
+            }
+        } else if let (true, Some(waited)) = (ready.quiet, lone.map(|at| at.elapsed())) {
+            // Nothing followed the ESC: it is the Escape key. Input that
+            // came by now was read above instead, and goes on from it.
+            events.clear();
+            parser.quiet(&mut events);
+            app.trace.line(
+                "escape",
+                format_args!("waited_ms={:.1}", waited.as_secs_f64() * 1000.0),
             );
             if !app.handle(&events)? {
                 break;
@@ -2816,7 +2863,7 @@ mod tests {
     use std::cell::RefCell;
     use std::time::{Duration, Instant};
     use tiles_mcp::card::{Call, EnginePainter, Query};
-    use tiles_term::input::{Mouse, MouseKind};
+    use tiles_term::input::{Mouse, MouseKind, Paste};
 
     /// A terminal that keeps what is written to it and sends what it is given.
     #[derive(Default)]
@@ -3395,6 +3442,69 @@ mod tests {
         });
     }
 
+    // What the pane reads and does not act on yet: a paste, the keys that
+    // edit a line, text outside ASCII and a button's release change nothing
+    // and write nothing, and the pane goes on.
+    #[test]
+    fn what_the_pane_does_not_act_on_yet_changes_nothing_and_writes_nothing() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            tty.written.borrow_mut().clear();
+            let paste = Event::Paste(Paste {
+                bytes: b"q quits, r resets, s sorts, d and u drill\x03\x04\r".to_vec(),
+                cut: false,
+            });
+            let up = |button| {
+                let kind = MouseKind::Release(button);
+                Event::Mouse(Mouse { kind, x, y })
+            };
+            let keys = [
+                Key::Enter,
+                Key::Tab,
+                Key::Backspace,
+                Key::Escape,
+                Key::Left,
+                Key::Right,
+                Key::Char('\u{e9}'),
+                Key::Char('\u{fffd}'),
+            ];
+            let mut events = vec![paste, up(0), up(1), up(2)];
+            events.extend(keys.map(Event::Key));
+            assert!(app.handle(&events).unwrap(), "the pane goes on");
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            let written = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
+            assert_eq!(written, "", "nothing is drawn");
+        });
+    }
+
+    // Until the pane acts on a drag, motion with a button held is the hover
+    // it always was: the same bytes as motion with none.
+    #[test]
+    fn motion_with_a_button_held_hovers_as_motion_with_none() {
+        let hover = |held: Option<u8>| {
+            let tty = Screen::default();
+            with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+                let (x, y) = mark(app);
+                tty.written.borrow_mut().clear();
+                let kind = MouseKind::Move { held };
+                app.handle(&[Event::Mouse(Mouse { kind, x, y })]).unwrap();
+                assert!(app.overlay.is_some(), "{held:?}");
+            });
+            tty.written.take()
+        };
+        let plain = hover(None);
+        assert!(
+            plain.starts_with(tiles_term::pane::BEGIN_UPDATE.as_bytes()),
+            "the hover is drawn"
+        );
+        for held in 0..3 {
+            assert!(hover(Some(held)) == plain, "button {held}");
+        }
+    }
+
     // Nor is the answer to one card's fence the answer to the next one's.
     #[test]
     fn a_press_between_two_cards_shown_at_once_is_a_pick_on_neither() {
@@ -3562,7 +3672,7 @@ mod tests {
         with_app(BARS, (40, 120), &no_server(), &tty, |app| {
             let (x, y) = mark(app);
             let hover = Event::Mouse(Mouse {
-                kind: MouseKind::Move,
+                kind: MouseKind::Move { held: None },
                 x,
                 y,
             });

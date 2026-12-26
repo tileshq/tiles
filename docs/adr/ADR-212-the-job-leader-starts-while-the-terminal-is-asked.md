@@ -1,4 +1,4 @@
-# ADR-202: The harness's job leader starts while the terminal is asked
+# ADR-212: The harness's job leader starts while the terminal is asked
 
 - Status: Proposed; amends [ADR-118](ADR-118-the-agent-starts-only-once-its-group-has-the-terminal.md): the leader and `__agent` start before Tiles knows what the agent is to run, and `__agent` is sent its program on a pipe, not in its arguments
 - Date: 2026-12-25
