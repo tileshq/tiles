@@ -207,9 +207,13 @@ pub fn keychain_key_account(base: &BaseUrl) -> String {
 /// Whether `account` is one [`keychain_key_account`] names.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 fn names_key(account: &str) -> bool {
-    account
-        .strip_prefix(KEYCHAIN_API_KEY)
-        .is_some_and(|rest| rest.starts_with('@'))
+    key_host(account).is_some()
+}
+
+/// The host of an account [`keychain_key_account`] names.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn key_host(account: &str) -> Option<&str> {
+    account.strip_prefix(KEYCHAIN_API_KEY)?.strip_prefix('@')
 }
 
 /// Whether the environment variable `name` is set to more than whitespace,
@@ -290,6 +294,18 @@ pub trait SecretStore {
     ///
     /// When the store exists but refuses the search.
     fn any_key(&self) -> Result<bool, ConfigError>;
+
+    /// The hosts an API key is stored for, from the accounts
+    /// [`keychain_key_account`] names, without reading a key. Only what
+    /// `tiles omni set-key` tells the user uses it, so a store that cannot
+    /// say lists none.
+    ///
+    /// # Errors
+    ///
+    /// When the store exists but refuses the search.
+    fn key_hosts(&self) -> Result<Vec<String>, ConfigError> {
+        Ok(Vec::new())
+    }
 
     /// Whether anything can be stored here at all.
     fn can_store(&self) -> bool {
@@ -384,36 +400,30 @@ impl SecretStore for Keychain {
         Ok(false)
     }
 
-    /// Lists the service's items by their attributes and asks for no data,
-    /// so no value is read. It sees the keychains on the search list, as every
-    /// other search does.
     #[cfg(target_os = "macos")]
     fn any_key(&self) -> Result<bool, ConfigError> {
-        use security_framework::item::{ItemClass, ItemSearchOptions, Limit, SearchResult};
-        const NOT_FOUND: i32 = -25_300;
-        match ItemSearchOptions::new()
-            .class(ItemClass::generic_password())
-            .service(KEYCHAIN_SERVICE)
-            .load_attributes(true)
-            .limit(Limit::All)
-            .search()
-        {
-            Ok(items) => Ok(items
-                .iter()
-                .filter_map(SearchResult::simplify_dict)
-                .filter_map(|mut item| item.remove("acct"))
-                .any(|account| names_key(&account))),
-            Err(error) if error.code() == NOT_FOUND => Ok(false),
-            Err(error) => Err(ConfigError::Keychain {
-                account: KEYCHAIN_API_KEY.to_owned(),
-                code: Some(error.code()),
-            }),
-        }
+        Ok(keychain_accounts()?
+            .iter()
+            .any(|account| names_key(account)))
     }
 
     #[cfg(not(target_os = "macos"))]
     fn any_key(&self) -> Result<bool, ConfigError> {
         Ok(false)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn key_hosts(&self) -> Result<Vec<String>, ConfigError> {
+        Ok(keychain_accounts()?
+            .iter()
+            .filter_map(|account| key_host(account))
+            .map(str::to_owned)
+            .collect())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn key_hosts(&self) -> Result<Vec<String>, ConfigError> {
+        Ok(Vec::new())
     }
 
     fn can_store(&self) -> bool {
@@ -441,6 +451,33 @@ impl SecretStore for Keychain {
             value.as_bytes(),
         )
         .map_err(failed)
+    }
+}
+
+/// The accounts of the service's items in the Keychain. Lists the items by
+/// their attributes and asks for no data, so no value is read. It sees the
+/// keychains on the search list, as every other search does.
+#[cfg(target_os = "macos")]
+fn keychain_accounts() -> Result<Vec<String>, ConfigError> {
+    use security_framework::item::{ItemClass, ItemSearchOptions, Limit, SearchResult};
+    const NOT_FOUND: i32 = -25_300;
+    match ItemSearchOptions::new()
+        .class(ItemClass::generic_password())
+        .service(KEYCHAIN_SERVICE)
+        .load_attributes(true)
+        .limit(Limit::All)
+        .search()
+    {
+        Ok(items) => Ok(items
+            .iter()
+            .filter_map(SearchResult::simplify_dict)
+            .filter_map(|mut item| item.remove("acct"))
+            .collect()),
+        Err(error) if error.code() == NOT_FOUND => Ok(Vec::new()),
+        Err(error) => Err(ConfigError::Keychain {
+            account: KEYCHAIN_API_KEY.to_owned(),
+            code: Some(error.code()),
+        }),
     }
 }
 
@@ -981,6 +1018,18 @@ mod tests {
         let config = OmniConfig::resolve(env(&[]), &store).expect("the old login");
         assert_eq!(config.base.authority(), "old.omniapp.co");
         assert_eq!(config.key.expose(), PLANTED);
+    }
+
+    #[test]
+    fn key_hosts_come_from_the_key_accounts_alone() {
+        assert_eq!(
+            super::key_host("api-key@acme.omniapp.co"),
+            Some("acme.omniapp.co")
+        );
+        assert_eq!(super::key_host("api-key@h:8443"), Some("h:8443"));
+        for not_a_key in ["url", "api-key", "api-keyx@h", "model-id"] {
+            assert_eq!(super::key_host(not_a_key), None, "{not_a_key}");
+        }
     }
 
     #[test]
