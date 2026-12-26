@@ -113,8 +113,8 @@ fn the_terminal_receives_the_card_and_none_of_the_harnesss_bytes() {
     assert_eq!(out.matches("\x1b[?1049l").count(), 1, "and given back");
     let (_, after) = out.split_once("\x1b[?1049l").unwrap();
     assert!(
-        after.contains("before\r\n") && after.ends_with("\x1b[?7h"),
-        "the main screen's text stays, autowrap on: {after:?}"
+        after.contains("before\r\n") && after.ends_with("\x1b[?7h\x1b[?2026l"),
+        "the main screen's text stays, autowrap on, in the leave's update: {after:?}"
     );
     for mode in [
         "\x1b[?1003l",
