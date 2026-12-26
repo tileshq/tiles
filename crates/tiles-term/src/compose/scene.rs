@@ -3215,7 +3215,7 @@ fn token_row(grid: &Grid, b: &Block, n: u16) -> Vec<Cell> {
 
 /// Whether `b` is a leftover of the block over it: [`leftover`].
 fn stale(look: &Look, b: &Block) -> bool {
-    leftover(&look.blocks, b)
+    leftover(&look.blocks, look.rows.len(), b)
 }
 
 /// The piece of block `id` that is being typed: the lowest that is no
