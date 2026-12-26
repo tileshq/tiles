@@ -615,6 +615,13 @@ struct Room {
     pin: u16,
     /// Whether it is on the alternate screen.
     alternate: bool,
+    /// The blank rows under the agent's box when the block stalled, and the
+    /// row the agent had the box on, where a layout kept at a resize showed
+    /// the box lower than those rows let it go (a shrink cut it at the
+    /// screen's foot): while the agent's screen is that one, its box on that
+    /// row with as many blank rows under it, the box stays there, cut as it
+    /// stood.
+    under: Option<(u16, u16)>,
 }
 
 /// A card's entrance.
@@ -1083,7 +1090,7 @@ impl Scene {
             return held;
         }
         let edge = usize::from(edge.min(grid.cols));
-        self.order.clear();
+        let order = std::mem::take(&mut self.order);
         self.hidden = None;
         self.settles = false;
         self.standing = false;
@@ -1108,6 +1115,9 @@ impl Scene {
             self.still = None;
         }
         if self.size.is_some_and(|size| size != (grid.rows, grid.cols)) {
+            // Seen by this look alone: the rows of the agent's the last
+            // layout showed are what a card kept at the resize stands on.
+            self.order = order;
             self.resized();
         }
         self.size = Some((grid.rows, grid.cols));
@@ -1956,11 +1966,7 @@ impl Scene {
             });
             self.give_up(&g.id);
             // The box the room put lower stays there.
-            self.room = ahead.pin.map(|pin| Room {
-                id: g.id.clone(),
-                pin,
-                alternate: grid.alternate,
-            });
+            self.room = stalled_room(&ahead, grid, g, edge);
             return None;
         }
         let top = top_of(block, block.y);
@@ -1976,7 +1982,8 @@ impl Scene {
         if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
             // Where the kept layout shows the agent's box as the agent has
             // it, lower: the room over it stays at the stall.
-            ahead.pin = kept_pin(&shown, grid, &self.order, g.to, edge);
+            let cols = ahead.kept.as_ref().map_or(grid.cols, |k| k.grid.cols);
+            ahead.pin = kept_pin((&shown, cols), grid, &self.order, g.to, edge);
             let next = self.step_due(now).map_or(due, |n| n.min(due));
             self.ahead = Some(ahead);
             return Some(Arranged {
@@ -2382,9 +2389,10 @@ impl Scene {
     /// A layout of `grid`, `shown` with each row's row of the agent's, with
     /// the agent's box under the rows that end over row `from` no higher
     /// than the room kept it ([`Room`]): blank rows over it, as many as the
-    /// blank rows under it allow. `None` when the layout is to stand as it
-    /// is: no room is kept, or it does not show the box; and once the box
-    /// stands on that row or under it, the room is gone.
+    /// blank rows under it allow, or as many as the room wants for a box a
+    /// shrink cut at the foot ([`Room::under`]). `None` when the layout is to
+    /// stand as it is: no room is kept, or it does not show the box; and once
+    /// the box stands on that row or under it, the room is gone.
     fn keep_box(
         &mut self,
         grid: &Grid,
@@ -2401,7 +2409,13 @@ impl Scene {
         let at = order.iter().position(|r| *r == Some(foot))?;
         let at = u16::try_from(at).ok()?;
         let want = room.pin.saturating_sub(at);
-        let by = want.min(blank_up(shown, edge));
+        // Cut at the foot as the kept layout showed it, while the agent's
+        // screen is the one it was at the stall.
+        let by = if room.under == Some((blank_up(grid, edge), foot)) {
+            want
+        } else {
+            want.min(blank_up(shown, edge))
+        };
         if by == 0 || by < want {
             // The room is taken, or the box grows down into the blank rows
             // it stood on (a list, a dialog, more lines typed): the agent's
@@ -2885,11 +2899,30 @@ fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<
     (at > top).then_some(at)
 }
 
+/// The room a card shown ahead keeps for its block's rows at its stall
+/// ([`Room`]), where its layout put the agent's box lower; with the blank
+/// rows under the box and the agent's row of it, where a layout kept at a
+/// resize put it lower than those rows let it go.
+fn stalled_room(ahead: &Ahead, grid: &Grid, g: &Growing, edge: usize) -> Option<Room> {
+    let pin = ahead.pin?;
+    let under = blank_up(grid, edge);
+    let cut = boxed(grid, g.to, edge)
+        .filter(|foot| ahead.kept.is_some() && pin.saturating_sub(*foot) > under);
+    Some(Room {
+        id: g.id.clone(),
+        pin,
+        alternate: grid.alternate,
+        under: cut.map(|foot| (under, foot)),
+    })
+}
+
 /// [`pinned`] for a layout kept from before a resize ([`Scene::keep_place`]):
 /// only where `shown` has, on that row, the agent's box row as the agent has
-/// it now. A layout of an old screen may show other rows there.
+/// it now. A layout of an old screen may show other rows there. It was laid
+/// out `cols` wide: where the window is wider now, it shows the agent's rows
+/// as the old width cut them (Pi's rules), so only those columns are read.
 fn kept_pin(
-    shown: &Grid,
+    (shown, cols): (&Grid, u16),
     grid: &Grid,
     order: &[Option<u16>],
     from: u16,
@@ -2898,7 +2931,8 @@ fn kept_pin(
     let at = pinned(grid, order, from, edge)?;
     let (top, first) = boxed_rows(grid, from, edge)?;
     let on = at + (first - top);
-    (on < shown.rows && shown.row(on)[..edge] == grid.row(first)[..edge]).then_some(at)
+    let cut = edge.min(usize::from(cols));
+    (on < shown.rows && shown.row(on)[..cut] == grid.row(first)[..cut]).then_some(at)
 }
 
 /// Whether half the lines over row `end` are the snapshot's, in their place
