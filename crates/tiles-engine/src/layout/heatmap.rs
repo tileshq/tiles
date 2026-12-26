@@ -111,7 +111,8 @@ fn shade(t: f32) -> (f32, f32) {
     (accent, ink)
 }
 
-/// The least share of the accent a cell with data takes.
+/// The least share of the accent a calendar heatmap cell with data takes,
+/// and the lowest top [`matrix_ramp`] stops at.
 const SHADE_FLOOR: f32 = 0.2;
 
 /// The share at which the accent is full, and the most ink laid over it.
