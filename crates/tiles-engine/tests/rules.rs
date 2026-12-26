@@ -10460,6 +10460,91 @@ fn m23_a_matrix_writes_every_cell_leaves_missing_cells_empty_and_rings_the_named
     );
 }
 
+/// CIE lightness L*, 0 to 100, of an opaque colour.
+fn lightness(c: Rgba) -> f32 {
+    // Relative luminance, from its contrast with black.
+    let y = c.contrast(Rgba::black(1.0)) * 0.05 - 0.05;
+    if y > 216.0 / 24_389.0 {
+        116.0 * y.cbrt() - 16.0
+    } else {
+        y * 24_389.0 / 27.0
+    }
+}
+
+#[test]
+fn m23_a_matrix_spreads_its_shades_over_a_tenfold_range_in_every_theme() {
+    // A year of revenue by region, 18,200 to 186,500: the lowest and the
+    // highest cell are as far apart in lightness as a reader sees at a
+    // glance, and every cell between them sits in its value's order.
+    let regions = [
+        ("North", 120_500, 6_000),
+        ("South", 80_000, 3_000),
+        ("East", 40_000, 2_000),
+        ("West", 18_200, 1_000),
+    ];
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .flat_map(|&(r, base, step)| {
+            months.iter().zip(0..).map(move |(m, i)| {
+                serde_json::json!({"month": m, "region": r, "revenue": base + step * i})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "month", "row": "region", "y": "revenue"}),
+        &rows,
+    );
+    v["title"] = "North leads every month, up to 186,500 in Dec".into();
+    let e = engine();
+    let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&parsed, &opts).unwrap();
+        let pal = e.tokens().palette(theme);
+        let track = over(pal.track, pal.card);
+        let mut shades: Vec<(f64, f32)> = s
+            .marks()
+            .map(|c| {
+                let n = tip_value(c.tip.as_deref().unwrap(), "revenue").unwrap();
+                let n: f64 = n.replace(',', "").parse().unwrap();
+                (n, lightness(over(c.color, track)))
+            })
+            .collect();
+        assert_eq!(shades.len(), 48, "M23: a cell per region and month");
+        shades.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let from_track = |l: f32| (l - lightness(track)).abs();
+        assert!(
+            shades
+                .windows(2)
+                .all(|w| from_track(w[0].1) <= from_track(w[1].1)),
+            "M23 {}: a larger value is never nearer the track, {shades:?}",
+            theme.name()
+        );
+        let (lo, hi) = (shades[0], shades[shades.len() - 1]);
+        assert_eq!((lo.0, hi.0), (18_200.0, 186_500.0));
+        let spread = (hi.1 - lo.1).abs();
+        assert!(
+            spread >= 15.0,
+            "M23 {}: 18,200 and 186,500 are only {spread:.1} L* apart",
+            theme.name()
+        );
+        // And the strongest cell still takes ink at the text floor.
+        let strongest = s.marks().map(|c| c.color).max_by_key(|c| c.a).unwrap();
+        assert!(
+            over(strongest, track).contrast(pal.ink) >= 4.5,
+            "M23 {}: ink reads on the strongest cell",
+            theme.name()
+        );
+    }
+}
+
 #[test]
 fn m23_a_matrix_reads_a_row_then_a_column_as_the_one_cell_where_they_meet() {
     let regions = ["North", "South", "East"];
