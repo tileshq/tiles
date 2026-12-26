@@ -201,7 +201,7 @@ fn hidden_key(host: &str) -> io::Result<String> {
     let _ = err.flush();
     let read = typed_line(stdin);
     let _ = tcsetattr(stdin, OptionalActions::Now, &saved);
-    eprintln!();
+    let _ = writeln!(err);
     read
 }
 
