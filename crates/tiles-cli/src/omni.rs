@@ -98,6 +98,15 @@ pub fn set_key(
          To check, run: security find-generic-password -s tiles.omni -a api-key@{host} -w, which should ask first (choose Deny)"
     )];
     said.extend(asked.said);
+    // Another host's key stays, unused, until the user removes it.
+    for other in store.key_hosts().unwrap_or_default() {
+        if other != host {
+            let other = sanitize(&other);
+            said.push(format!(
+                "the API key for {other} is still in the login Keychain, and Tiles no longer uses it; to remove it, run: security delete-generic-password -s tiles.omni -a api-key@{other}"
+            ));
+        }
+    }
     if !asked.set.is_empty() {
         let names: Vec<&str> = asked.set.iter().map(|h| h.name()).collect();
         said.push(format!(
@@ -656,7 +665,16 @@ mod tests {
                 .iter()
                 .any(|(a, _)| a.starts_with("api-key@")))
         }
+        fn key_hosts(&self) -> Result<Vec<String>, tiles_omni::ConfigError> {
+            Ok(self
+                .0
+                .borrow()
+                .iter()
+                .filter_map(|(a, _)| a.strip_prefix("api-key@").map(str::to_owned))
+                .collect())
+        }
         fn put(&self, account: &str, value: &str) -> Result<(), tiles_omni::ConfigError> {
+            self.0.borrow_mut().retain(|(a, _)| a != account);
             self.0.borrow_mut().push((account.into(), value.into()));
             Ok(())
         }
@@ -1074,6 +1092,33 @@ mod tests {
         .expect_err("a key with a space");
         assert!(!bad.contains("a b"));
         assert!(empty.0.borrow().is_empty(), "nothing stored on a refusal");
+    }
+
+    /// The key of the host a login moves away from stays in the Keychain,
+    /// unused: it is said, with the command that removes it, and not deleted.
+    #[test]
+    fn set_key_names_the_old_hosts_key_and_leaves_it() {
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let set = |url| {
+            super::set_key(url, &mut format!("{KEY}\n").as_bytes(), &store, None)
+                .unwrap()
+                .join("\n")
+        };
+        let first = set("https://old.omniapp.co");
+        assert!(!first.contains("still in the login Keychain"), "{first}");
+        let again = set("https://old.omniapp.co");
+        assert!(!again.contains("still in the login Keychain"), "{again}");
+        let moved = set("https://new.omniapp.co");
+        assert!(
+            moved.contains("the API key for old.omniapp.co is still in the login Keychain, and Tiles no longer uses it; to remove it, run: security delete-generic-password -s tiles.omni -a api-key@old.omniapp.co"),
+            "{moved}"
+        );
+        assert!(!moved.contains(KEY), "{moved}");
+        let accounts: Vec<String> = store.0.borrow().iter().map(|(a, _)| a.clone()).collect();
+        assert_eq!(
+            accounts,
+            ["api-key@old.omniapp.co", "api-key@new.omniapp.co", "url"]
+        );
     }
 
     #[test]
