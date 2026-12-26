@@ -92,7 +92,8 @@ pub(super) fn leftover(blocks: &[Block], rows: usize, b: &Block) -> bool {
         .iter()
         .filter(|o| o.id == b.id && o.y < b.y)
         .max_by_key(|o| o.y);
-    usize::from(b.end()) == rows && b.first > 0 && over.is_some_and(|o| o.first + o.count > b.first)
+    let cut = usize::from(b.end()) == rows || !b.ends();
+    cut && b.first > 0 && over.is_some_and(|o| o.first + o.count > b.first)
 }
 
 /// What a grid row is.
