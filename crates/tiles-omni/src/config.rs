@@ -310,8 +310,11 @@ pub trait SecretStore {
     }
 }
 
-/// Stores the Omni URL and key for `tiles omni set-key`: the URL under
-/// [`KEYCHAIN_URL`] and the key under [`keychain_key_account`].
+/// Stores the Omni URL and key for `tiles omni set-key`: the key under
+/// [`keychain_key_account`], then the URL under [`KEYCHAIN_URL`]. The key
+/// goes first, so a refused write for another host leaves the URL, and the
+/// login it names, as they were; the URL is the one item that moves a login
+/// to the new host.
 ///
 /// # Errors
 ///
@@ -321,8 +324,8 @@ pub fn store_settings(
     base: &BaseUrl,
     key: &ApiKey,
 ) -> Result<(), ConfigError> {
-    store.put(KEYCHAIN_URL, &base.to_string())?;
-    store.put(&keychain_key_account(base), key.expose())
+    store.put(&keychain_key_account(base), key.expose())?;
+    store.put(KEYCHAIN_URL, &base.to_string())
 }
 
 /// The login Keychain on macOS; empty everywhere else.
@@ -927,7 +930,7 @@ mod tests {
         store_settings(&store, &base, &ApiKey::new(PLANTED).expect("key")).expect("stored");
         assert_eq!(keychain_key_account(&base), "api-key@acme.omniapp.co");
         assert_eq!(
-            store.0.borrow()[0],
+            store.0.borrow()[1],
             ("url".to_string(), "https://acme.omniapp.co/api".to_string())
         );
         let config = OmniConfig::resolve(env(&[]), &store).expect("config");
@@ -940,6 +943,44 @@ mod tests {
         )
         .expect_err("a read-only store");
         assert!(!refused.to_string().contains(PLANTED));
+    }
+
+    /// A Keychain whose items are replaced, as `put` does, and that refuses
+    /// any write to `refused`.
+    struct Replacing(RefCell<HashMap<String, String>>, &'static str);
+
+    impl SecretStore for Replacing {
+        fn get(&self, account: &str) -> Result<Option<String>, ConfigError> {
+            Ok(self.0.borrow().get(account).cloned())
+        }
+        fn any_key(&self) -> Result<bool, ConfigError> {
+            Ok(self.0.borrow().keys().any(|a| names_key(a)))
+        }
+        fn put(&self, account: &str, value: &str) -> Result<(), ConfigError> {
+            if account == self.1 {
+                return Err(ConfigError::KeychainWrite {
+                    account: account.to_owned(),
+                    code: Some(-25_244),
+                });
+            }
+            self.0.borrow_mut().insert(account.into(), value.into());
+            Ok(())
+        }
+    }
+
+    /// F7: a refused write of the key for another host leaves the login
+    /// that was there whole, since the URL is written last.
+    #[test]
+    fn a_refused_key_for_another_host_leaves_the_old_login_whole() {
+        let old = BaseUrl::parse("https://old.omniapp.co").expect("url");
+        let new = BaseUrl::parse("https://new.omniapp.co").expect("url");
+        let store = Replacing(RefCell::default(), "api-key@new.omniapp.co");
+        store_settings(&store, &old, &ApiKey::new(PLANTED).expect("key")).expect("stored");
+        let refused = store_settings(&store, &new, &ApiKey::new("other_key_1").expect("key"));
+        assert!(refused.is_err());
+        let config = OmniConfig::resolve(env(&[]), &store).expect("the old login");
+        assert_eq!(config.base.authority(), "old.omniapp.co");
+        assert_eq!(config.key.expose(), PLANTED);
     }
 
     #[test]
