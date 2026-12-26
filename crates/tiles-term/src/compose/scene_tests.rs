@@ -5854,6 +5854,76 @@ fn opencodes_box_kept_through_a_shrink_keeps_its_room_at_the_stall() {
     }
 }
 
+/// `OpenCode`'s box under a block on a 16-row screen, cards shown ahead by
+/// default. The window grows to 23 rows and says so before the block begins;
+/// the agent draws nothing for it. Rows typed show a 5-row card ahead, which
+/// lays the box out lower, with room over it for the block's rows to come.
+/// The window then shrinks to 14 rows and says so, which cuts the agent's
+/// old screen at its box's foot: no blank row stands under it. When the
+/// block stalls, the box stays on the row that room put it on, cut there.
+/// The agent then draws its screen for 14 rows, its box at the foot with no
+/// blank row under it either: the box moves once, to the agent's row, whole.
+#[test]
+fn opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall() {
+    let n = 5;
+    // The agent's screen of `rows` rows with the reply typed `typed`
+    // characters on.
+    let sized = |rows: usize, typed: usize| {
+        let reply = (1..=n)
+            .map(|r| format!("  [tile:a1b2c3 {r:02}/{n:02}]"))
+            .collect::<Vec<_>>()
+            .concat();
+        let mut talk = vec!["  line 1".to_owned()];
+        talk.extend(
+            reply.as_bytes()[..typed]
+                .chunks(21)
+                .map(|c| String::from_utf8_lossy(c).into_owned()),
+        );
+        let mut s = talk[talk.len().saturating_sub(rows - 6)..].to_vec();
+        s.resize(rows - 5, String::new());
+        s.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 2"].map(String::from));
+        s
+    };
+    let draw = |typed: usize| sized(16, typed);
+    let boxed = |s: &Shown| s.text.iter().position(|l| l == "  ┃ + box");
+    let mut lab = Lab::new(16, 58);
+    lab.card_rows = n;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (12, true);
+    lab.step(&draw(0));
+    lab.scene.resized();
+    lab.rows = 23;
+    lab.step(&draw(0));
+    let s = lab.step(&draw(60));
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    let row = boxed(&s).unwrap_or_else(|| panic!("no box in {:#?}", s.text));
+    assert_eq!(row, 14, "{:#?}", s.text);
+    lab.scene.resized();
+    lab.rows = 14;
+    // The agent's old screen, its last rows cut: the box's top rows at the
+    // foot, no blank row under them.
+    let s = lab.step(&draw(60)[..14]);
+    assert!(
+        lab.scene.notes().contains(&"early: kept at a resize"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    let kept = (boxed(&s), s.text[row - 1].clone());
+    assert_eq!(kept, (None, "  ┃".to_owned()), "{:#?}", s.text);
+    let s = lab.at(grew(&lab) + MOST, &draw(60)[..14]);
+    assert!(
+        lab.scene.notes().contains(&"early: stalled"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!((boxed(&s), s.text[row - 1].clone()), kept, "{:#?}", s.text);
+    // Its drawing for 14 rows: the box at the foot, its input row on 10.
+    lab.cursor = (10, true);
+    let s = lab.step(&sized(14, 60));
+    assert_eq!((boxed(&s), s.cursor), (Some(10), Some(10)), "{:#?}", s.text);
+    assert!(lab.scene.room.is_none());
+}
+
 /// Pi's 16-row screen over blank rows, with no resize: the card shown ahead
 /// puts its box lower, with room over it for the block's rows to come. When
 /// the block stalls, the whole box stays on the row the room put it on, its

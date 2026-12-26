@@ -615,11 +615,13 @@ struct Room {
     pin: u16,
     /// Whether it is on the alternate screen.
     alternate: bool,
-    /// The blank rows under the agent's box when the block stalled, where a
-    /// layout kept at a resize showed the box lower than they let it go (a
-    /// shrink cut it at the screen's foot): while the agent's screen keeps
-    /// that many, the box stays there, cut as it stood.
-    under: Option<u16>,
+    /// The blank rows under the agent's box when the block stalled, and the
+    /// row the agent had the box on, where a layout kept at a resize showed
+    /// the box lower than those rows let it go (a shrink cut it at the
+    /// screen's foot): while the agent's screen is that one, its box on that
+    /// row with as many blank rows under it, the box stays there, cut as it
+    /// stood.
+    under: Option<(u16, u16)>,
 }
 
 /// A card's entrance.
@@ -2406,13 +2408,12 @@ impl Scene {
         let at = order.iter().position(|r| *r == Some(foot))?;
         let at = u16::try_from(at).ok()?;
         let want = room.pin.saturating_sub(at);
-        let blanks = blank_up(shown, edge);
         // Cut at the foot as the kept layout showed it, while the agent's
         // screen is the one it was at the stall.
-        let by = if room.under == Some(blanks) {
+        let by = if room.under == Some((blank_up(grid, edge), foot)) {
             want
         } else {
-            want.min(blanks)
+            want.min(blank_up(shown, edge))
         };
         if by == 0 || by < want {
             // The room is taken, or the box grows down into the blank rows
@@ -2899,18 +2900,18 @@ fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<
 
 /// The room a card shown ahead keeps for its block's rows at its stall
 /// ([`Room`]), where its layout put the agent's box lower; with the blank
-/// rows under the box, where a layout kept at a resize put it lower than
-/// they let it go.
+/// rows under the box and the agent's row of it, where a layout kept at a
+/// resize put it lower than those rows let it go.
 fn stalled_room(ahead: &Ahead, grid: &Grid, g: &Growing, edge: usize) -> Option<Room> {
     let pin = ahead.pin?;
     let under = blank_up(grid, edge);
     let cut = boxed(grid, g.to, edge)
-        .is_some_and(|foot| ahead.kept.is_some() && pin.saturating_sub(foot) > under);
+        .filter(|foot| ahead.kept.is_some() && pin.saturating_sub(*foot) > under);
     Some(Room {
         id: g.id.clone(),
         pin,
         alternate: grid.alternate,
-        under: cut.then_some(under),
+        under: cut.map(|foot| (under, foot)),
     })
 }
 
