@@ -21,7 +21,7 @@ A pinned token guards the fault it found, replayed step for step. The pull reque
 | `terminal-stream` | `read-inside-a-piece` 100%, 50%; `agreed-after-a-cut` 99%, 50%; `theme-told` 15%, 5% |
 | `composed-screen` | `shown-ahead` 71%, 35%; `resized-while-ahead` 51%, 25%; `kept-at-a-resize` 38%, 15%; `given-up-at-the-stall` 56%, 25%; `redrawn-for-a-new-size` 99.7%, 50%; `wheeled` 100%, 50% |
 | `mcp-wire` | `servers-at-once` 39%, 20%; `theme-sets-at-once` 1%, once; `cut-off-with-replies-owed` 20%, 10%; `card-answered` 29%, 15% |
-| `card-relay` | `stamped-set-back` 44%, 20%; `told-new` 47%, 20%; `told-drawn-again` 2.7%, once; `settled-with-a-card` 30%, 15% |
+| `card-relay` | `stamped-set-back` 44%, 20%; `told-new` 47%, 20%; `told-drawn-again` 2.7%, once; `settled-with-a-card` 30%, 15% (measured on the narrowed label, a card of this session `Due::Now`, at v0.4.0, seed 1, 300 trials) |
 
 Each share required is about half what the pull request's budget reaches; a shape it reaches in a few trials is required once.
 
