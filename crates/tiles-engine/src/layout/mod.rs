@@ -4871,6 +4871,31 @@ mod words {
             );
         }
     }
+
+    /// The matrix's summary, which the chart tool's description prints,
+    /// sends one measure over periods for a few series to the multi-line
+    /// form, a form the build has: asked for revenue numbers by region over
+    /// 12 months, a model read "every number matters" and drew a grid of
+    /// 48 values where four lines would show the rise.
+    #[test]
+    fn the_matrix_summary_sends_a_measure_over_periods_to_a_line() {
+        let forms = load(None).unwrap();
+        let summary = |name: &str| {
+            forms
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.summary.as_str())
+        };
+        let matrix = summary("matrix").unwrap();
+        assert!(
+            matrix.ends_with(
+                " One measure over a run of periods for a few series, such as revenue by month \
+                 for each region, goes on a line (multi-line) rather than this grid."
+            ),
+            "{matrix}"
+        );
+        assert!(summary("multi-line").is_some_and(|s| s.contains("one per series")));
+    }
 }
 
 #[cfg(test)]
