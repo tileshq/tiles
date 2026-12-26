@@ -8,7 +8,7 @@
 
 The 1 January plan's gap list named the Gantt chart: the jobs of a CI run, or the work to a release, each a span from a start to an end. No form drew one. A dumbbell joins two values per row but sorts its rows by the gap between them and marks each end with a dot, so it reads as a change, not a span of time. A floating bar from `range-bands` has no length written and no place for progress.
 
-The owner's scope for the release keeps status colours out ([ADR-047](ADR-047-context-greys-and-no-red-category.md)'s colour rules): the reference app colours each task by its state (done, late, at risk), which would give red a second meaning beside a bad finding (K2) and the accent to rows the title does not name (K1).
+The release's scope keeps status colours out ([ADR-047](ADR-047-context-greys-and-no-red-category.md)'s colour rules): the reference app colours each task by its state (done, late, at risk), which would give red a second meaning beside a bad finding (K2) and the accent to rows the title does not name (K1).
 
 ## Decision
 

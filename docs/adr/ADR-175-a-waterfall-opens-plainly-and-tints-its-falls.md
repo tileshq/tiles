@@ -8,7 +8,7 @@
 
 The plan for the 1 January release drew a bundle-size waterfall written as a bridge, opening size, four changes, closing size, as the model writes one (ADR-135). Its opening value read `+1,840`, a rise of 1,840 KB from nothing, in the rise's colour. And every waterfall drew every fall in red, whatever the claim, so a bundle that shrank, or churn that expansion more than covered, read as a bad finding, against K2's "red means nothing else".
 
-The owner's pick for the release (22 December): the opening value read plainly, decreases in a lighter accent tint, red only on a bad claim.
+The pick for the release (22 December): the opening value read plainly, decreases in a lighter accent tint, red only on a bad claim.
 
 ## Decision
 
@@ -19,6 +19,6 @@ The owner's pick for the release (22 December): the opening value read plainly, 
 
 - The waterfall fixture's falls, Contraction and Churn, and its worst case's falls draw in the tint, not red: the fixture's light and dark goldens and the worst case's golden change, and no other golden here does. No fixture or worst case is a bridge. The design repository's own waterfall goldens change as well, and the 3:1 check on its themes runs there when its pinned version moves past this change (ADR-143).
 - Rule tests: `a_waterfall_reads_its_opening_value_plainly_and_tints_its_falls` checks the bundle bridge with its total named and read in each tone, the ARR movements to a closing row named and read, and steps with no closing row; `a_waterfalls_named_step_alone_takes_the_accent` checks a named step on the model's route; `a_waterfalls_fall_tint_keeps_three_to_one_on_the_card_in_every_theme` checks the floor, and that the tint sits nearer the card than the accent, in every theme the build carries. The bridge tests of ADR-135 now expect an unsigned first figure on a muted bar.
-- A first row that is itself a change, such as New in an ARR waterfall that ends on a closing row, also reads as the muted opening, not a rise; this is a known consequence for the owner to revisit.
+- A first row that is itself a change, such as New in an ARR waterfall that ends on a closing row, also reads as the muted opening, not a rise; this is a known consequence to revisit.
 - The waterfall's form summary, which the model reads, says falls are a lighter tint of the accent, red only on a bad claim; what it says of `total` is unchanged.
 - Related: [ADR-047](ADR-047-context-greys-and-no-red-category.md), [ADR-135](ADR-135-a-waterfall-draws-its-closing-total-row-once.md).

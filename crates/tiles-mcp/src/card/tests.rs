@@ -4654,7 +4654,7 @@ fn written(json: &serde_json::Value, look: &Look) -> Written {
     }
 }
 
-/// The owner's card in iTerm2, 21 December 2026 (100 columns, a 7x17 px
+/// The bar-line card in iTerm2, 21 December 2026 (100 columns, a 7x17 px
 /// cell at scale 1): 92 columns at 7 px each laid it out 644 CSS px wide,
 /// where ADR-159's floor counted 736, so the `contacts` values found no room
 /// between the `orders` columns and the card drew a left axis 0-12k and
@@ -4785,7 +4785,7 @@ fn saved_card(json: &str) -> (serde_json::Value, Look) {
     (saved["call"].clone(), look)
 }
 
-/// Three more of the owner's kind of card at 100 columns from Mac release
+/// Three more bar-line cards at 100 columns from Mac release
 /// runs on 21 December 2026, all drawn below ADR-159's floor before the
 /// amendment: in Ghostty (an 8x17 px cell at scale 2, 4 CSS px a column)
 /// every second month went unlabelled; in iTerm2 (7x17 at scale 1), with

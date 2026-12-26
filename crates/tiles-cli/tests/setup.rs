@@ -413,7 +413,7 @@ fn auto_sets_up_nothing_for_a_harness_that_is_not_there() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// ADR-185, the owner's laptop: Claude Code set up with a `tiles` the
+/// ADR-185's laptop: Claude Code set up with a `tiles` the
 /// update moved aside, and Pi not set up. `--auto` points Claude Code at
 /// this `tiles` and sets Pi and the shell up, in one line, asking nothing.
 #[test]

@@ -1,12 +1,12 @@
 # ADR-168: A table shows up to 12 rows and 6 columns, sorted by the measure its title names, with a bar, a trend line, a plain chip and a total row
 
-- Status: Accepted (the owner's pick of the 1 January plan, 22 December 2026); amends [ADR-003](ADR-003-chart-intent.md)'s `fields`, where `columns` and `trend` take a list of columns, and its `total`, which may name a table's total row; is the card in the conversation for step 4 of [ADR-063](ADR-063-interactive-pane-in-the-skia-engine.md)'s list, a table form, whose virtual rows wait for the pane
+- Status: Accepted (the 1 January plan as picked on 22 December 2026); amends [ADR-003](ADR-003-chart-intent.md)'s `fields`, where `columns` and `trend` take a list of columns, and its `total`, which may name a table's total row; is the card in the conversation for step 4 of [ADR-063](ADR-063-interactive-pane-in-the-skia-engine.md)'s list, a table form, whose virtual rows wait for the pane
 - Date: 2026-12-22
 - Decision: A new form, `table`, draws up to 12 rows and 6 columns: each row's name, the measure its title is about with a bar beside each value, the other columns `fields.columns` lists in its order, an optional small trend line from the columns `fields.trend` lists, oldest first, and a plain chip; the rows are sorted by the measure, largest first, with the rows the title names leading in the accent or red; a total row the intent names sits last under a rule; the card is static, with no search and no rows that open
 
 ## Context
 
-The plan for the 1 January release (v0.4.0) adds a table: developers ask for one more than any form Tiles lacked, such as flaky tests with their failure counts, rates, recent weeks and status. The owner picked the plan on 22 December with status colours left out under the colour rules (K1, K2, ADR-047), and search and expanding rows left out for now. Mockup 16 of the plan shows the look.
+The plan for the 1 January release (v0.4.0) adds a table: developers ask for one more than any form Tiles lacked, such as flaky tests with their failure counts, rates, recent weeks and status. The plan was picked on 22 December with status colours left out under the colour rules (K1, K2, ADR-047), and search and expanding rows left out for now. Mockup 16 of the plan shows the look.
 
 Rows reach Tiles as JSON objects, whose keys Tiles reads in name order, not as sent, so a table that showed every column of its rows would show them alphabetically, with any column sent by the way.
 

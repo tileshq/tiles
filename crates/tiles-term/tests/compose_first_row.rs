@@ -19,7 +19,7 @@ use tiles_term::compose::{log, sink};
 use tiles_term::kitty;
 
 /// The longest a stretch of two or more blank block rows may last: the
-/// owner's limit as recommended (red over 0.3 s).
+/// limit as recommended (red over 0.3 s).
 const MOST: Duration = Duration::from_millis(300);
 
 #[derive(Default)]

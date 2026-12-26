@@ -6,7 +6,7 @@
 
 ## Context
 
-[ADR-185](ADR-185-install-and-update-set-tiles-up-without-asking.md) made every full install and update run `tiles setup --auto`, which wires zsh, bash and fish as `tiles setup --yes` does, and recorded no opt-out. `tiles shell off` ([ADR-069](ADR-069-shell-starts-a-typed-harness-through-tiles-run.md)) took the two lines out of each startup file, and the next `tiles update` that installed a release, the next run of the documented `install.sh` line that installed or upgraded Tiles, or the package's first run put them back. The owner removes them so that removing them sticks. The owner's standing rule of 23 Dec 2026 holds too: install and update never ask anything.
+[ADR-185](ADR-185-install-and-update-set-tiles-up-without-asking.md) made every full install and update run `tiles setup --auto`, which wires zsh, bash and fish as `tiles setup --yes` does, and recorded no opt-out. `tiles shell off` ([ADR-069](ADR-069-shell-starts-a-typed-harness-through-tiles-run.md)) took the two lines out of each startup file, and the next `tiles update` that installed a release, the next run of the documented `install.sh` line that installed or upgraded Tiles, or the package's first run put them back. A user removes them so that removing them sticks. The standing rule of 23 Dec 2026 holds too: install and update never ask anything.
 
 ## Decision
 

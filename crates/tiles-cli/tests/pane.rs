@@ -1887,7 +1887,7 @@ fn in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// ADR-073, Grok b27: a terminal whose split command does not answer in time
+// ADR-073: a terminal whose split command does not answer in time
 // may have split all the same (iTerm2 did, behind a sheet of its own). The
 // pane that starts in that split is what says so: the agent is told it is
 // open, and is not given a command for a second one.
