@@ -4500,6 +4500,42 @@ fn a_resize_ends_the_room_kept_over_claude_codes_box() {
     }
 }
 
+/// Once the agent's own lines have taken the room a stopped block kept over
+/// Claude Code's box, the room is gone: when a line over the box then goes,
+/// as its spinner's does when the turn ends, the box goes up with the
+/// agent's, and is never put back on the row the room kept it on.
+#[test]
+fn claude_codes_box_goes_up_with_the_agents_once_the_room_is_taken() {
+    const SPINNER: &str = "✻ Churning…";
+    for esc in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        let kept = claude_stopped_short(&mut lab, esc, 8);
+        let mut under = vec!["  ⎿  Interrupted · What should Claude do instead?".to_owned()];
+        loop {
+            let mut with = under.clone();
+            with.push(SPINNER.into());
+            let (s, cursor) = claude_inline(8, &with);
+            lab.cursor = (cursor, true);
+            let f = lab.step(&s);
+            if row_of(&f.live, CLAUDE_STATUS).expect("the agent's") >= kept {
+                assert_eq!(row_of(&f.text, CLAUDE_STATUS), Some(kept), "{esc}");
+                break;
+            }
+            under.push(format!("  reply line {}", under.len()));
+        }
+        // The turn ends: the spinner's line goes, the box one row higher.
+        for i in 0..20 {
+            let (s, cursor) = claude_inline(8, &under);
+            lab.cursor = (cursor, true);
+            let f = lab.step(&s);
+            assert_eq!(row_of(&f.live, CLAUDE_STATUS), Some(kept - 1), "{esc} {i}");
+            let own: Vec<_> = f.live.iter().map(|l| agents(l)).collect();
+            assert_eq!(f.text, own, "{esc} {i}: the agent's own screen");
+            assert_eq!(f.cursor, Some(cursor), "{esc} {i}");
+        }
+    }
+}
+
 /// Claude Code's first chart stopped short at its `k`th row, the person's
 /// Escape (`esc`) or the agent's stall, and its next chart of `n` rows typed
 /// under the lines the agent adds: the box stays on the row the first chart's
