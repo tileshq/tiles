@@ -147,5 +147,5 @@ A change goes to the default only with these run (ADR-100's gate):
 - foot and Konsole with the composed path and a harness, beyond one recorded `OpenCode` session each on main's path replayed through the pipe; and a terminal that answers sixel and no kitty graphics other than foot
 - Ghostty with the whole path (its fade alone was run on a Mac)
 - the fuzz target under a coverage-guided fuzzer
-- the pipe's frame model at its full bounds (`Pipe.cfg`, `Two.cfg` and `Early.cfg`), each cut at two hours with no verdict: CI checks it at narrowed bounds only, and its liveness properties in small configs outside CI ([verify/formal/pipe/README.md](../verify/formal/pipe/README.md#what-tlc-gave))
+- the pipe's frame model at its full bounds (`Pipe.cfg`, `Two.cfg` and `Early.cfg`), each cut at two hours with no verdict, though each passes cut to finish without the wheel, a resize or Esc: CI checks it at narrowed bounds only, and its liveness properties in small configs outside CI ([verify/formal/pipe/README.md](../verify/formal/pipe/README.md#what-tlc-gave))
 - a quiet machine for the timings, which were taken beside other builds
