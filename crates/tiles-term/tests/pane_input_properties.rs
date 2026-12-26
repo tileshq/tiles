@@ -72,8 +72,9 @@ fn pasted() -> impl Strategy<Value = Vec<u8>> {
 }
 
 /// One thing a person or the terminal does, as the pane should read it.
-/// The Escape key is not among them: it is read from a silence, not from
-/// bytes ([`a_lone_esc_is_escape_only_after_a_silence`]).
+/// The Escape key is not among them: it is read from a silence or from the
+/// report after it, not from its own bytes
+/// ([`a_lone_esc_is_escape_only_after_a_silence`]).
 fn event() -> impl Strategy<Value = Event> {
     let kind = prop_oneof![
         Just(MouseKind::Move { held: None }),
@@ -320,8 +321,9 @@ proptest! {
     }
 
     /// A lone ESC is the Escape key once the terminal is quiet, and only
-    /// then: with a sequence, a character or a paste after it, it is no
-    /// key, and a silence anywhere else in the stream says nothing.
+    /// then of what follows it with no silence: with a key sequence, a
+    /// character or a paste after it, it is no key, and a silence anywhere
+    /// else in the stream says nothing.
     #[test]
     fn a_lone_esc_is_escape_only_after_a_silence(
         before in prop::collection::vec((event(), any::<bool>()), 0..4),
@@ -358,6 +360,61 @@ proptest! {
             want.extend(events(&after));
             prop_assert_eq!(&read, &want, "quiet at {}", at);
         }
+    }
+
+    /// Escape pressed just before the terminal sends an ESC-led sequence,
+    /// with no silence between them (a mouse report within 5 ms of it): a
+    /// report the terminal sends never carries Alt as an ESC before it, so
+    /// the ESC is Escape and then the report. Before a key sequence or a
+    /// paste the ESC is Alt held, and no key.
+    #[test]
+    fn an_esc_before_a_report_is_escape_and_before_a_key_is_none(
+        before in prop::collection::vec((event(), any::<bool>()), 0..4),
+        next in (event(), any::<bool>()),
+        after in prop::collection::vec((event(), any::<bool>()), 0..4),
+        cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..6),
+    ) {
+        let all = |events: &[(Event, bool)]| -> Vec<u8> {
+            events.iter().flat_map(|(e, alt)| sent(e, *alt)).collect()
+        };
+        let led = sent(&next.0, next.1);
+        prop_assume!(led.first() == Some(&0x1b));
+        let bytes = [&all(&before)[..], b"\x1b", &led, &all(&after)].concat();
+        let mut want: Vec<Event> = before.iter().map(|(e, _)| e.clone()).collect();
+        if !matches!(next.0, Event::Key(_) | Event::Paste(_)) {
+            want.push(Event::Key(Key::Escape));
+        }
+        want.push(next.0.clone());
+        want.extend(after.iter().map(|(e, _)| e.clone()));
+        prop_assert_eq!(&read_cut(&bytes, &cuts), &want);
+        // The same with the ESC still waiting when the next read comes.
+        let mut parser = Parser::new();
+        let mut read = parser.parse(&[&all(&before)[..], b"\x1b"].concat());
+        prop_assert!(parser.escape_waits());
+        parser.feed(&[&led[..], &all(&after)].concat(), &mut read);
+        prop_assert_eq!(&read, &want);
+    }
+
+    /// Escape and then a mouse report with no silence between them read as
+    /// Escape and then the report, wherever the reads are cut.
+    #[test]
+    fn escape_then_a_mouse_report_with_no_silence_is_escape_then_the_report(
+        kind in prop_oneof![
+            Just(MouseKind::Move { held: None }),
+            (0u8..3).prop_map(|b| MouseKind::Move { held: Some(b) }),
+            (0u8..3).prop_map(MouseKind::Press),
+            (0u8..3).prop_map(MouseKind::Release),
+            Just(MouseKind::ScrollUp),
+            Just(MouseKind::ScrollDown),
+        ],
+        x in 0u32..5000,
+        y in 0u32..5000,
+        alt in any::<bool>(),
+        cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..6),
+    ) {
+        let report = Event::Mouse(Mouse { kind, x, y });
+        let bytes = [&b"\x1b"[..], &sent(&report, alt)].concat();
+        prop_assert_eq!(&read_cut(&bytes, &cuts), &vec![Event::Key(Key::Escape), report]);
     }
 }
 

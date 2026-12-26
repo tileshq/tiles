@@ -20,7 +20,9 @@
 //!
 //! A lone ESC is the Escape key only once nothing follows it, which bytes
 //! alone cannot say: the reader calls [`Parser::quiet`] when the terminal
-//! has sent nothing more for a moment.
+//! has sent nothing more for a moment. An ESC followed by a report the
+//! terminal sends (a mouse or focus report, a reply), which never carries
+//! Alt as an ESC before it, is the Escape key too, read before the report.
 
 /// Most parameter and intermediate bytes one control sequence keeps; a
 /// longer one is read to its end and dropped.
@@ -124,7 +126,8 @@ pub enum Key {
     Tab,
     /// Backspace, as DEL or as Control-H.
     Backspace,
-    /// Escape: a lone ESC with nothing after it ([`Parser::quiet`]).
+    /// Escape: a lone ESC with nothing after it ([`Parser::quiet`]), or
+    /// with a report the terminal sends after it.
     Escape,
     /// The up arrow.
     Up,
@@ -147,8 +150,15 @@ pub enum Key {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Ground,
-    Escape,
-    Csi,
+    /// After an ESC that began nothing yet; `owed` when an ESC came before
+    /// it, which is the Escape key if a report follows.
+    Escape {
+        owed: bool,
+    },
+    /// Inside a control sequence; `owed` as for [`State::Escape`].
+    Csi {
+        owed: bool,
+    },
     Ss3,
     /// Inside an OSC, DCS, APC, PM or SOS string; `escape` when the last
     /// byte was ESC, which a `\` makes the string's end.
@@ -219,7 +229,7 @@ impl Parser {
     /// sequence or a character typed with Alt held if it does.
     #[must_use]
     pub fn escape_waits(&self) -> bool {
-        self.state == State::Escape
+        matches!(self.state, State::Escape { .. })
     }
 
     /// The terminal sent nothing more for a moment: an ESC that
@@ -296,8 +306,8 @@ impl Parser {
         }
         match self.state {
             State::Ground => self.ground(b, out),
-            State::Escape => match b {
-                b'[' => self.start_sequence(State::Csi),
+            State::Escape { owed } => match b {
+                b'[' => self.start_sequence(State::Csi { owed }),
                 b'O' => self.start_sequence(State::Ss3),
                 b']' | b'P' | b'_' | b'^' | b'X' => {
                     self.state = State::Text {
@@ -305,13 +315,13 @@ impl Parser {
                         seen: 0,
                     };
                 }
-                0x1b => {}
+                0x1b => self.state = State::Escape { owed: true },
                 // A character typed with Alt held, which the pane has no
                 // use for: dropped whole, as an ASCII one is.
                 0x80..=0xff => self.lead(b, true, out),
                 _ => self.state = State::Ground,
             },
-            State::Csi => self.csi(b, out),
+            State::Csi { owed } => self.csi(b, owed, out),
             State::Ss3 => {
                 self.state = State::Ground;
                 let key = match b {
@@ -322,7 +332,7 @@ impl Parser {
                     b'H' => Key::Home,
                     b'F' => Key::End,
                     0x1b => {
-                        self.state = State::Escape;
+                        self.state = State::Escape { owed: false };
                         return;
                     }
                     // No key ends in a byte outside ASCII: it is text.
@@ -350,7 +360,7 @@ impl Parser {
     fn ground(&mut self, b: u8, out: &mut Vec<Event>) {
         let key = match b {
             0x1b => {
-                self.state = State::Escape;
+                self.state = State::Escape { owed: false };
                 return;
             }
             0x04 => Key::EndOfInput,
@@ -428,7 +438,7 @@ impl Parser {
         self.cut |= kept < bytes.len();
     }
 
-    fn csi(&mut self, b: u8, out: &mut Vec<Event>) {
+    fn csi(&mut self, b: u8, owed: bool, out: &mut Vec<Event>) {
         match b {
             0x20..=0x3f => {
                 if self.len < MAX_PARAMS {
@@ -448,10 +458,13 @@ impl Parser {
                     self.cut = false;
                     self.state = State::Paste { end: 0 };
                 } else if let Some(event) = interpret(params, b) {
+                    if owed && !matches!(event, Event::Key(_)) {
+                        out.push(Event::Key(Key::Escape));
+                    }
                     out.push(event);
                 }
             }
-            0x1b => self.state = State::Escape,
+            0x1b => self.state = State::Escape { owed: false },
             0x18 | 0x1a => self.state = State::Ground,
             // A byte outside ASCII ends the sequence, which is dropped,
             // and is itself text.
@@ -797,15 +810,19 @@ mod tests {
     }
 
     #[test]
-    fn an_esc_before_a_sequence_or_a_character_is_not_escape() {
+    fn an_esc_before_a_key_sequence_or_a_character_is_not_escape() {
         // An arrow, an ESC that cut a report short, two ESCs before an
-        // arrow (Alt held, as some terminals send it).
+        // arrow, an application mode arrow and a page key (Alt held, as
+        // some terminals send it).
         for (bytes, want) in [
             (&b"\x1b[A"[..], Key::Up),
             (b"\x1b[<0;1\x1b[B", Key::Down),
             (b"\x1b\x1b[A", Key::Up),
+            (b"\x1b\x1bOC", Key::Right),
+            (b"\x1b\x1b[5~", Key::PageUp),
             (b"\x1bO\x1b[D", Key::Left),
         ] {
+            reads(bytes, &keys(&[want]));
             let mut p = Parser::new();
             let mut out = p.parse(bytes);
             assert!(!p.escape_waits(), "{bytes:?}");
@@ -825,6 +842,84 @@ mod tests {
         let mut out = p.parse(b"\x1b\x1b");
         p.quiet(&mut out);
         assert_eq!(out, keys(&[Key::Escape]));
+        // Two ESCs before a string or a paste are no Escape.
+        reads(b"\x1b\x1b]0;t\x07q", &typed("q"));
+        reads(b"\x1b\x1b\x1b[200~q\x1b[201~", &[paste(b"q")]);
+    }
+
+    #[test]
+    fn an_esc_before_a_report_the_terminal_sends_is_escape() {
+        // A report never carries Alt as an ESC before it: Escape pressed as
+        // the terminal sends one is Escape, then the report, with no quiet.
+        let escape = Event::Key(Key::Escape);
+        for (report, event) in [
+            (&b"\x1b[<35;400;300M"[..], mouse(HOVER, 399, 299)),
+            (
+                b"\x1b[<32;5;6M",
+                mouse(MouseKind::Move { held: Some(0) }, 4, 5),
+            ),
+            (b"\x1b[<0;1;1M", mouse(MouseKind::Press(0), 0, 0)),
+            (b"\x1b[<0;1;1m", mouse(MouseKind::Release(0), 0, 0)),
+            (b"\x1b[<65;3;3M", mouse(MouseKind::ScrollDown, 2, 2)),
+            (b"\x1b[I", Event::Focus(true)),
+            (b"\x1b[O", Event::Focus(false)),
+            (b"\x1b[?62;22c", Event::DeviceAttributes),
+            (
+                b"\x1b[6;32;16t",
+                Event::CellSize {
+                    width: 16,
+                    height: 32,
+                },
+            ),
+            (b"\x1b[?1016;2$y", Event::PixelMouse(true)),
+        ] {
+            // One ESC before it is just the report.
+            reads(report, &[event.clone()]);
+            let bytes = [b"\x1b", report, b"q"].concat();
+            reads(
+                &bytes,
+                &[escape.clone(), event.clone(), Event::Key(Key::Char('q'))],
+            );
+            // However many ESCs came first, one Escape.
+            reads(&[b"\x1b\x1b", report].concat(), &[escape.clone(), event]);
+        }
+        // Escape while the pointer moves: the ESC waits, and a report comes
+        // before the terminal is quiet.
+        let mut p = Parser::new();
+        let mut out = p.parse(b"\x1b");
+        assert!(p.escape_waits());
+        p.feed(b"\x1b[<35;400;300M", &mut out);
+        assert!(!p.escape_waits());
+        p.quiet(&mut out);
+        assert_eq!(out, [escape, mouse(HOVER, 399, 299)]);
+        // A malformed report, one the pane has no use for and one cut short
+        // by another sequence give no Escape.
+        for bytes in [
+            &b"\x1b\x1b[<35;10M"[..],
+            b"\x1b\x1b[?2026;2$y",
+            b"\x1b\x1b[4;900;1600t",
+            b"\x1b\x1b[<128;1;1M",
+        ] {
+            reads(bytes, &[]);
+        }
+        reads(
+            b"\x1b\x1b[<0;1\x1b[<0;1;1M",
+            &[mouse(MouseKind::Press(0), 0, 0)],
+        );
+        // Control-C ends the report, and the Escape owed with it.
+        reads(
+            b"\x1b\x1b[<0;1\x03;1M",
+            &[
+                Event::Key(Key::Interrupt),
+                Event::Key(Key::Char(';')),
+                Event::Key(Key::Char('1')),
+                Event::Key(Key::Char('M')),
+            ],
+        );
+        reads(
+            b"\x1b\x1b\x03\x1b[I",
+            &[Event::Key(Key::Interrupt), Event::Focus(true)],
+        );
     }
 
     #[test]
