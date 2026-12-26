@@ -550,7 +550,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      TEAR_REV: d1cb093381c114b1cdd38c99385efd85478fdabc
+      TEAR_REV: 5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434
       TEAR_HOST: target/debug/examples/tear-models
       TEAR_MCP_HOST: target/debug/examples/tear-mcp
     steps:

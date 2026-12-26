@@ -33,6 +33,8 @@ use tiles_term::compose::memory::Vt100Memory;
 use tiles_term::compose::table::{self, Now, Router};
 use tiles_term::compose::types::Grid;
 
+use crate::cover;
+
 /// The host's name in the test.
 const HOST: &str = "stream";
 /// The memory terminals' rows and columns: small, so text wraps and
@@ -82,6 +84,16 @@ const MAYBE: &[&[u8]] = &[
 ];
 /// The bell, alone.
 const BELL: &[u8] = b"\x07";
+/// The shapes the pinned faults of this model need, each required of a
+/// share of the passing trials (tear's `cover`): a read that ends inside a
+/// piece, the two sides compared after one, and a theme switch told. Each
+/// share is about half what the pull request's 300 trials from seed 1 reach
+/// (ADR-208).
+const COVER: &[(&str, f64)] = &[
+    ("read-inside-a-piece", 50.0),
+    ("agreed-after-a-cut", 50.0),
+    ("theme-told", 5.0),
+];
 
 /// What the terminal may send Tiles: theme reports, the colours it asks
 /// for at a switch, and the status answer that ends them.
@@ -240,6 +252,10 @@ pub struct Stream {
     told: usize,
     /// Backgrounds the terminal gave: at the start and in replies since.
     given: Vec<(u8, u8, u8)>,
+    /// A read ended inside a piece since the two sides last agreed.
+    cut: bool,
+    /// What this step reached, as labels for tear's coverage report.
+    labels: Vec<&'static str>,
 }
 
 impl Stream {
@@ -258,6 +274,8 @@ impl Stream {
             taken: Vec::new(),
             told: 0,
             given: background,
+            cut: false,
+            labels: Vec::new(),
         }
     }
 
@@ -292,6 +310,13 @@ impl Stream {
             self.maybe += usize::from(MAYBE.contains(&bytes));
             reply.bell_read |= bytes == BELL;
         }
+        // The next piece began before this read's end: the read cut it.
+        if let Some(&(end, piece)) = self.ends.front()
+            && end - PIECES[piece].len() < self.read
+        {
+            self.cut = true;
+            self.labels.push("read-inside-a-piece");
+        }
         reply.bells = self.split.screen.terminal[sent..]
             .iter()
             .filter(|p| p.as_slice() == BELL)
@@ -301,6 +326,9 @@ impl Stream {
         }
         if self.pending.is_empty() {
             self.agree()?;
+            if std::mem::take(&mut self.cut) {
+                self.labels.push("agreed-after-a-cut");
+            }
         }
         Ok(reply)
     }
@@ -350,6 +378,9 @@ impl Stream {
             rest = &rest[at + 7..];
         }
         self.told += reply.told.len();
+        if !reply.told.is_empty() {
+            self.labels.push("theme-told");
+        }
         Ok(reply)
     }
 
@@ -449,6 +480,7 @@ impl Host for StreamHost {
         action: StreamAction,
         _ctx: &HostCtx,
     ) -> Result<StreamReply, Failure> {
+        app.labels.clear();
         match action {
             StreamAction::Write { piece } => app.write(piece),
             StreamAction::Read { len } => app.read(len),
@@ -488,6 +520,7 @@ impl Test for StreamTest {
             concurrency: None,
             allow_pending: None,
             processes: None,
+            cover: Some(cover(COVER)),
         }
     }
 
@@ -573,6 +606,9 @@ impl Test for StreamTest {
 
     fn check(&self, w: &World<'_, ()>) -> Result<(), Failure> {
         let app = w.app::<Stream>(HOST);
+        for tag in &app.labels {
+            w.collect(*tag);
+        }
         let answers = app.split.screen.answers.len();
         if answers < app.always || answers > app.always + app.maybe {
             return Err(Failure::assert(

@@ -45,7 +45,7 @@ use tiles_term::compose::frame::{self, Card};
 use tiles_term::compose::scene::{MOST, REDRAW, Scene, When};
 use tiles_term::compose::types::{Grid, Text, chars};
 
-use crate::seeds;
+use crate::{cover, seeds};
 
 /// The host's name in the test.
 const HOST: &str = "screen";
@@ -76,6 +76,19 @@ const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
 /// Token: `tpbt1_VFBCVAEBPPlOi3EzMRENAAAkAAcAAwAAAwABAgAABAAAIQABBAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAMSAAADAACtAgADAAAEAwACAwICAAAABgAEAQMABRIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAHEgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgADIQAAAgAEAAAFAwABAwECAwQBAAAABwAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAIHAAUBAwAAAwAArQIAAyEAAAIABAAABQMAAQMBAgMEAQAAAAcABAADAAAGAAIDAMQTlSMAAwAABAMAAgMCAgAMb6Ux`
 /// Token: `tpbt1_VFBCVAEBgK4SHWkkhXsFAAAkAAcAAwAAAwAAAgAABAAAIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAACBgAFAAMAAAMAAK0CAAchAAACAAQAAAUDAAEDAQIDBAEAAAAHAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAgcABQADAAADAACtAgAEIQABAgAEAAAFAwABAwECAwQBAAAABwADAgMAAgMAxBOVIwADAAADAwABAwECAPCbK_I`
 const GIVEN_UP_LOOSE_AFTER_RESIZE: &str = "box-moves-at-the-stall-after-a-resize-on-a-loose-screen";
+/// The shapes every pinned fault of this model needs, each required of a
+/// share of the passing trials (tear's `cover`), so that a change to the
+/// actions that stops reaching one fails the run instead of passing it.
+/// Each share is about half what the pull request's 300 trials from seed 1
+/// reach (ADR-208).
+const COVER: &[(&str, f64)] = &[
+    ("shown-ahead", 35.0),
+    ("resized-while-ahead", 25.0),
+    ("kept-at-a-resize", 15.0),
+    ("given-up-at-the-stall", 25.0),
+    ("redrawn-for-a-new-size", 50.0),
+    ("wheeled", 50.0),
+];
 
 /// Most frames the scene may ask for between two steps.
 const MOST_WAKES: usize = 2000;
@@ -143,6 +156,14 @@ impl Layout {
     #[allow(clippy::unused_self)] // Each layout keeps it four rows over its foot.
     pub fn input(self, rows: u16) -> u16 {
         rows.saturating_sub(4)
+    }
+
+    /// The layout's name, as the coverage report labels a trial's start.
+    fn name(self) -> &'static str {
+        match self {
+            Self::OpenCode => "opencode",
+            Self::Pi => "pi",
+        }
     }
 }
 
@@ -495,6 +516,10 @@ pub struct Screen {
     given_up: bool,
     looks: usize,
     notes: Vec<&'static str>,
+    /// What this step reached, as `(category, tag)` labels for tear's
+    /// coverage report: the scene's notes, the trial's start, and the
+    /// shapes the pinned faults need ([`COVER`]).
+    labels: Vec<(&'static str, &'static str)>,
 }
 
 impl Screen {
@@ -528,6 +553,7 @@ impl Screen {
             old_shell: None,
             looks: 0,
             notes: Vec::new(),
+            labels: Vec::new(),
         }
     }
 
@@ -651,6 +677,19 @@ impl Screen {
         self.given_up = notes
             .iter()
             .any(|n| *n == "early: stalled" || *n == "early: stopped");
+        // The window changed size under a card shown ahead: the scene keeps
+        // where it stood (it says so when it lays a frame out from it).
+        if resized && matches!(self.early, Early::Ahead(_)) {
+            self.labels.push(("events", "resized-while-ahead"));
+        }
+        for note in &notes {
+            self.labels.push(("scene", note));
+            match *note {
+                "early: kept at a resize" => self.labels.push(("events", "kept-at-a-resize")),
+                "early: stalled" => self.labels.push(("events", "given-up-at-the-stall")),
+                _ => {}
+            }
+        }
         let result = self
             .twice(&shot, &rows)
             .and_then(|()| self.still(&shot, quiet))
@@ -859,6 +898,9 @@ impl Screen {
                     } else {
                         Early::Over
                     };
+                    if matches!(self.early, Early::Ahead(_)) {
+                        self.labels.push(("events", "shown-ahead"));
+                    }
                 }
                 Ok(())
             }
@@ -950,6 +992,7 @@ impl Screen {
                 "a trial begins with start or a seed",
             ));
         }
+        self.labels.clear();
         match *action {
             ScreenAction::Start {
                 layout,
@@ -972,10 +1015,15 @@ impl Screen {
                 };
                 let agent = Agent::new(layout, usize::from(said), intro, n, rows);
                 self.begin(when, agent, cols);
+                self.labels.push(("start", layout.name()));
                 self.draw();
                 self.look()
             }
-            ScreenAction::Seed { seed } => seeds::run(self, seed),
+            ScreenAction::Seed { seed } => {
+                self.labels
+                    .push(("start", seeds::NAMES.get(seed).copied().unwrap_or("seed")));
+                seeds::run(self, seed)
+            }
             ScreenAction::Type { ms, chars } => {
                 self.advance(ms)?;
                 self.agent.type_on(chars);
@@ -1007,12 +1055,14 @@ impl Screen {
             }
             ScreenAction::Redraw { ms } => {
                 self.advance(ms)?;
+                self.labels.push(("events", "redrawn-for-a-new-size"));
                 self.agent.rows = self.term.rows;
                 self.draw();
                 self.look()
             }
             ScreenAction::Wheel { ms, by } => {
                 self.advance(ms)?;
+                self.labels.push(("events", "wheeled"));
                 self.scene.wheel(self.now);
                 self.agent.wheel(by);
                 self.wheeled = true;
@@ -1137,6 +1187,7 @@ impl Test for ScreenTest {
             concurrency: None,
             allow_pending: None,
             processes: None,
+            cover: Some(cover(COVER)),
         }
     }
 
@@ -1242,6 +1293,15 @@ impl Test for ScreenTest {
 
     fn act(&self, w: &mut World<'_, ()>, action: ScreenAction) -> Result<(), Failure> {
         w.send(HOST, action);
+        Ok(())
+    }
+
+    /// The properties are held in the host's step; the check only reports
+    /// what the step reached.
+    fn check(&self, w: &World<'_, ()>) -> Result<(), Failure> {
+        for (category, tag) in &w.app::<Screen>(HOST).labels {
+            w.collect_in(category, *tag);
+        }
         Ok(())
     }
 }

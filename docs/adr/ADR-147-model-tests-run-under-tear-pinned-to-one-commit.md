@@ -1,8 +1,8 @@
 # ADR-147: Model tests run under tear, pinned to one commit, and a bug they find is fixed with its replay token
 
-- Status: Accepted; amended by [ADR-184](ADR-184-the-tear-models-host-runs-its-own-unit-tests.md): the `tear-models` example builds with `test = true`, so `cargo test` with the `compose` feature runs its modules' unit tests
+- Status: Accepted; amended by [ADR-184](ADR-184-the-tear-models-host-runs-its-own-unit-tests.md): the `tear-models` example builds with `test = true`, so `cargo test` with the `compose` feature runs its modules' unit tests; amended by [ADR-208](ADR-208-tear-model-tests-move-to-v0-4-0-and-require-cover.md): the pin moves to tear's v0.4.0 release, and each model declares cover of the shapes its pinned faults need
 - Date: 2026-12-14
-- Decision: model tests of state that lives across steps run under tear, whose `tear-host` crate is a dev-dependency of tiles-term and tiles-cli pinned to commit `d1cb093381c114b1cdd38c99385efd85478fdabc` in Cargo.lock and allowed alone as a git source in deny.toml; CI replays every pinned token and runs the tests on each pull request at a fixed budget and daily at a larger one, and a bug they find is fixed in a pull request of its own that pins the token that found it
+- Decision: model tests of state that lives across steps run under tear, whose `tear-host` crate is a dev-dependency of tiles-term and tiles-cli pinned to commit `5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434` (v0.4.0, since [ADR-208](ADR-208-tear-model-tests-move-to-v0-4-0-and-require-cover.md)) in Cargo.lock and allowed alone as a git source in deny.toml; CI replays every pinned token and runs the tests on each pull request at a fixed budget and daily at a larger one, and a bug they find is fixed in a pull request of its own that pins the token that found it
 
 ## Context
 
@@ -18,7 +18,7 @@ A property test checks a function of one generated input and shrinks it, and run
 
 **What tear is for.** A tear model is written for state that carries from one step to the next and for steps whose order matters: a stream read in pieces with replies and a clock between reads, and next a person's clicks on the pane's one interaction state, the relay between the agent and the terminal, the MCP session and the one writer to the terminal. A fact about a function of its input, however the input is generated (a parser fed one cut input, the painter's output for one frame, a round trip), is a property test, not a tear model.
 
-**The dependency.** `crates/tiles-term/Cargo.toml` and `crates/tiles-cli/Cargo.toml` take `tear-host` from `https://github.com/anomalyco/tear` at `rev = "d1cb093381c114b1cdd38c99385efd85478fdabc"`, the `dev` head on 2026-12-14, chosen over the v0.3.1 tag for the protocol fixes above. It is a dev-dependency: no release build links it, and `cargo tree -e normal,build -p tiles-cli --features compose` names no tear crate. Cargo.lock gains `tear-host` and `tear-protocol` alone; what they use (serde, serde_json, libc) was locked already. deny.toml's `allow-git` lists that one repository, and its MIT licence is on the allowed list.
+**The dependency.** `crates/tiles-term/Cargo.toml` and `crates/tiles-cli/Cargo.toml` take `tear-host` from `https://github.com/anomalyco/tear` at `rev = "5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434"`, the v0.4.0 release tag ([ADR-208](ADR-208-tear-model-tests-move-to-v0-4-0-and-require-cover.md); until then `d1cb093381c114b1cdd38c99385efd85478fdabc`, the `dev` head on 2026-12-14, chosen over the v0.3.1 tag for the protocol fixes above). It is a dev-dependency: no release build links it, and `cargo tree -e normal,build -p tiles-cli --features compose` names no tear crate. Cargo.lock gains `tear-host` and `tear-protocol` alone; what they use (serde, serde_json, libc) was locked already. deny.toml's `allow-git` lists that one repository, and its MIT licence is on the allowed list.
 
 **The host.** One binary serves every model test of tiles-term: the `tear-models` example (`crates/tiles-term/tear/main.rs`), which needs the `compose` feature. An example may use dev-dependencies, and `cargo test` and clippy's `--all-targets` compile it but never run it. Each model is a module beside `main.rs` whose `Test` joins the list `main` serves. Later models build on this one, on the same pinned tear: a crate's first model adds its host the same way, with its own list of tokens. tiles-cli's host is the `tear-mcp` example (`crates/tiles-cli/tear/mcp.rs`), serving `mcp-wire` (the MCP server on a network tear runs) and `card-relay` (its cards' way to the wrapper), with its tokens in `crates/tiles-cli/tear/mcp-replays.txt`.
 
@@ -32,7 +32,7 @@ A property test checks a function of one generated input and shrinks it, and run
 
 ### Running the model tests and their tokens
 
-1. Install the command at the pinned commit: `cargo install --locked --git https://github.com/anomalyco/tear --rev d1cb093381c114b1cdd38c99385efd85478fdabc tear-cli`.
+1. Install the command at the pinned commit: `cargo install --locked --git https://github.com/anomalyco/tear --rev 5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434 tear-cli`.
 2. Build the host: `cargo build -p tiles-term --features compose --example tear-models`, or `cargo build -p tiles-cli --example tear-mcp` for the MCP models.
 3. Run them: `tear test --host target/debug/examples/tear-models --runs 300`. `--test terminal-stream` picks one, `--seed N` another tape, `--max-steps N` longer trials, `--time 5m` a budget in time.
 4. A failure names the assertion, lists the shrunk steps with each reply, and ends with `replay: tear test --host … --test terminal-stream --replay tpbt1_…`. That line reproduces it; `--twice` checks that it replays the same twice; `--record DIR` then `tear view DIR` steps through it.
