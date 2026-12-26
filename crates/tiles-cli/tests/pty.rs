@@ -1436,8 +1436,11 @@ fn every_harness_starts_on_a_plain_terminal_with_its_arguments() {
             let line = format!("\"$TILES\" {start} {harness} last-words");
             let out = typed(&lab, &line, PLAIN[0].1);
             let shown = printed(&out);
+            // Where its rows break depends on how long this checkout's
+            // paths are, so the words are looked for with the breaks out.
+            let words: String = shown.split_whitespace().collect();
             assert!(
-                shown.contains(&format!("{harness} here [")) && shown.contains("last-words"),
+                words.contains(&format!("{harness}here[")) && words.contains("last-words"),
                 "{line}: {shown}"
             );
             assert!(!shown.contains("Gi=31"), "{line}: {shown}");

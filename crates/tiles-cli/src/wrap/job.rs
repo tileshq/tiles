@@ -307,33 +307,41 @@ impl Waiting {
     /// The last line a leader that left wrote on its terminal: why it
     /// left. `None` while it runs on, and when it wrote none.
     fn said(&mut self) -> Option<String> {
+        /// The most of its words kept: a few hundred bytes hold its line.
+        const MOST: usize = 1024;
         let child = self.child.as_mut()?;
-        let until = Instant::now() + self.gone;
-        while matches!(child.try_wait(), Ok(None)) {
-            if Instant::now() >= until {
-                return None;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        // What a process that is gone wrote is there to read at once, and
-        // a few hundred bytes hold its line.
         let pty = self.pty.as_mut()?;
+        let until = Instant::now() + self.gone;
         let now = Timespec {
             tv_sec: 0,
             tv_nsec: 0,
         };
         let mut text = Vec::new();
         let mut some = [0u8; 256];
-        while text.len() < 1024
-            && matches!(
+        // Read while it leaves, and once more when it has: on macOS a
+        // session's leader does not finish leaving while what it wrote on
+        // its terminal is unread.
+        loop {
+            let left = !matches!(child.try_wait(), Ok(None));
+            while matches!(
                 poll(&mut [PollFd::new(&*pty, PollFlags::IN)], Some(&now)),
                 Ok(n) if n > 0
-            )
-        {
-            match pty.read(&mut some) {
-                Ok(n) if n > 0 => text.extend_from_slice(&some[..n]),
-                _ => break,
+            ) {
+                match pty.read(&mut some) {
+                    Ok(n) if n > 0 => text.extend_from_slice(&some[..n]),
+                    _ => break,
+                }
+                // The last of them: its reason is the last line.
+                let over = text.len().saturating_sub(MOST);
+                text.drain(..over);
             }
+            if left {
+                break;
+            }
+            if Instant::now() >= until {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
         let text = String::from_utf8_lossy(&text);
         let line = text.lines().map(str::trim).rfind(|l| !l.is_empty())?;
@@ -716,23 +724,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Orders longer than a pipe holds: their write ends only when the
+    /// agent read them, or when nothing reads the pipe any more, whoever
+    /// held it open till then, as a child of another test not yet run.
+    fn long_orders() -> crate::wrap::Launch {
+        let mut launch = launch();
+        launch.args.push("x".repeat(1 << 20));
+        launch
+    }
+
     #[test]
     fn a_leader_that_left_before_its_orders_says_why() {
-        let mut waiting = stand_in("echo 'tiles: cannot start the harness: none left'; exit 127");
-        let at = Instant::now();
-        while waiting
-            .child
-            .as_mut()
-            .unwrap()
-            .try_wait()
-            .unwrap()
-            .is_none()
-        {
-            assert!(at.elapsed() < Duration::from_secs(20), "it stays");
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        let e = waiting.launch(&launch(), (24, 80), false).err().unwrap();
-        assert_eq!(e.to_string(), "cannot start the harness: none left");
+        // It shuts the pipe of its orders, then says why and leaves. Not
+        // waited for until it is gone, which on macOS it is only once its
+        // words are read.
+        let waiting =
+            stand_in("exec <&-; echo 'tiles: cannot start the harness: none left'; exit 127");
+        let e = waiting.launch(&long_orders(), (24, 80), false);
+        assert_eq!(
+            e.err().map(|e| e.to_string()).as_deref(),
+            Some("cannot start the harness: none left")
+        );
+    }
+
+    #[test]
+    fn a_leader_that_says_much_before_it_leaves_gives_its_last_line() {
+        // More than is kept of its words, and more than a terminal holds
+        // unread: it leaves only as they are read.
+        let waiting = stand_in(
+            "exec <&-; i=0; while [ $i -lt 4000 ]; do \
+             echo 'a line of no use to anybody, as long as a row of the terminal is'; i=$((i+1)); done; \
+             echo 'tiles: cannot start the harness: none left'; exit 127",
+        );
+        let e = waiting.launch(&long_orders(), (24, 80), false);
+        assert_eq!(
+            e.err().map(|e| e.to_string()).as_deref(),
+            Some("cannot start the harness: none left")
+        );
     }
 
     #[test]
