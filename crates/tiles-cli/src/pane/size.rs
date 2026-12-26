@@ -108,6 +108,7 @@ mod tests {
         loaded: false,
         stop: false,
         cont: false,
+        quiet: false,
     };
 
     /// What came of a settle: how it ended, how many blank pages it wrote,

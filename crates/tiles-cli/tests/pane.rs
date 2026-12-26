@@ -16,7 +16,7 @@ const COLS: u16 = 200;
 const CELL: (u16, u16) = (16, 32);
 const PROBE_REPLY: &[u8] = b"\x1b[?1016;2$y\x1b[6;32;16t\x1b[?62;22c";
 const LEAVE: &[u8] =
-    b"\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1004l\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?25h\x1b[?1049l";
+    b"\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1004l\x1b[?2004l\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?25h\x1b[?1049l";
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../fixtures/pane/{name}"))
@@ -217,6 +217,23 @@ impl Pane {
     fn wait_trace(&mut self, what: &str, n: usize) {
         let deadline = Instant::now() + Duration::from_secs(120);
         while self.trace().matches(what).count() < n {
+            assert!(Instant::now() < deadline, "no {what} in:\n{}", self.trace());
+            if let Ok(chunk) = self.chunks.recv_timeout(Duration::from_millis(100)) {
+                self.seen.extend_from_slice(&chunk);
+            }
+        }
+    }
+
+    /// [`Pane::wait_trace`], failing at once when the pane ends first.
+    fn wait_trace_alive(&mut self, what: &str, n: usize) {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while self.trace().matches(what).count() < n {
+            let ended = self.child.try_wait().unwrap();
+            assert!(
+                ended.is_none(),
+                "the pane ended ({ended:?}) before {what}:\n{}",
+                self.trace()
+            );
             assert!(Instant::now() < deadline, "no {what} in:\n{}", self.trace());
             if let Ok(chunk) = self.chunks.recv_timeout(Duration::from_millis(100)) {
                 self.seen.extend_from_slice(&chunk);
@@ -1244,6 +1261,71 @@ fn a_legend_click_hides_its_series_and_r_brings_it_back() {
     );
     assert!(has(&out, b"1 hidden"), "the status line counts it");
     assert!(updates(&trace, "reset")[0].ends_with("cards=1"), "{trace}");
+}
+
+/// The middle of the stacked bars' legend entry for Card, in device pixels
+/// on the pane.
+fn card_entry(board: &Dashboard) -> (u32, u32) {
+    let (_, card) = board.card("stacked-bar");
+    let legend = board.painter.engine().legend(&card.scene, board.look.scale);
+    let entry = legend
+        .iter()
+        .find(|l| l.label == "Card")
+        .unwrap_or_else(|| panic!("a legend entry for Card in {legend:?}"));
+    on_pane(
+        card,
+        i32::midpoint(entry.left, entry.right),
+        i32::midpoint(entry.top, entry.bottom),
+    )
+}
+
+/// The kind of every update the pane wrote, in order.
+fn kinds(trace: &str) -> Vec<&str> {
+    trace
+        .lines()
+        .filter(|l| l.contains(" write update="))
+        .filter_map(|l| l.split("kind=").nth(1)?.split(' ').next())
+        .collect()
+}
+
+// ADR-210: text pasted into the pane comes between the bracketed paste
+// markers (mode 2004) and is no key: a pasted `q` closes nothing, a pasted `r` resets
+// nothing and nothing is drawn for it, whatever it holds; the keys typed
+// after it act as they did.
+#[test]
+fn pasted_text_is_read_as_no_key() {
+    let board = Dashboard::new();
+    let (x, y) = card_entry(&board);
+    let (bar_x, bar_y) = first_mark(&board, "bar");
+    let mut pane = Pane::start("paste", &fixture("dashboard.json"), &[]);
+    let first = pane.first_frame();
+    // Something for a pasted `r` to reset: Card's series hidden.
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 1);
+    // Every key the pane acts on, a line break, Control-C and Control-D.
+    let pasted = b"r resets, s sorts, d drills, u goes up\r\nq quits\x03\x04";
+    pane.send(&[b"\x1b[200~", &pasted[..], b"\x1b[201~"].concat());
+    // The pointer on a bar: only a pane still there draws its hover, and
+    // only once it read the paste.
+    pane.send(&report(35, bar_x, bar_y, 'M'));
+    pane.wait_trace_alive("kind=hover bytes", 1);
+    assert_eq!(kinds(&pane.trace()), ["first", "click", "hover"]);
+    pane.send(b"r");
+    pane.wait_trace_alive("kind=reset bytes", 1);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(kinds(&trace), ["first", "click", "hover", "reset"]);
+    assert!(
+        trace.contains(&format!(" paste bytes={} cut=no", pasted.len())),
+        "one paste, dropped whole: {trace}"
+    );
+    assert!(
+        has(&out[..first], b"\x1b[?2004h"),
+        "bracketed paste is on by the first frame"
+    );
+    assert!(out.ends_with(LEAVE), "the screen comes back last");
+    assert!(has(LEAVE, b"\x1b[?2004l"), "with bracketed paste off");
 }
 
 // ADR-065 and ADR-152: a click on the one series a card shows is refused
@@ -2709,6 +2791,71 @@ fn a_stopped_pane_gives_the_screen_back_and_takes_it_again() {
     assert!(out.ends_with(LEAVE));
     assert_eq!(out.windows(LEAVE.len()).filter(|w| *w == LEAVE).count(), 2);
     assert_eq!(updates(&trace, "resize").len(), 1, "{trace}");
+}
+
+// ADR-210: a stop throws away what the terminal still sends, the end of a
+// paste too. The pane reads from the start once it runs again, so the keys
+// typed then are keys, not more of a paste that never ends.
+#[test]
+fn a_paste_cut_off_by_a_stop_leaves_the_keys_after_it_read() {
+    let mut pane = Pane::start("paste-stopped", &fixture("dashboard.json"), &[]);
+    let first = pane.first_frame();
+    let signal = |pane: &Pane, name: &str| {
+        let sent = std::process::Command::new("kill")
+            .args([format!("-{name}"), pane.child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+    };
+    // A paste begun and not ended, read before the stop: what follows it is
+    // pasted text until its end marker comes.
+    let begun = b"\x1b[200~a paste the stop cuts off, q";
+    pane.send(begun);
+    pane.wait_trace_alive(&format!("read bytes={} reports=0", begun.len()), 1);
+    signal(&pane, "TSTP");
+    let left = pane.wait_from(first, LEAVE);
+    let pid = pane.child.id().to_string();
+    let stopped = Instant::now() + Duration::from_secs(10);
+    while !std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid])
+        .output()
+        .is_ok_and(|ps| String::from_utf8_lossy(&ps.stdout).trim().starts_with('T'))
+    {
+        assert!(Instant::now() < stopped, "the pane did not stop");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    signal(&pane, "CONT");
+    for on in [
+        &b"\x1b[?1049h"[..],
+        b"\x1b[?2004h",
+        b" quit",
+        b"\x1b[?2026l",
+    ] {
+        pane.wait_from(left, on);
+    }
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    assert!(!trace.contains(" paste bytes="), "{trace}");
+}
+
+// ADR-210: an ESC with nothing after it is the Escape key, which does
+// nothing yet, and the key typed after it is itself; `q` with Alt held
+// (ESC and `q` together) is no `q`.
+#[test]
+fn a_key_typed_after_escape_acts_and_alt_q_does_not_quit() {
+    let mut pane = Pane::start("escape", &fixture("dashboard.json"), &[]);
+    pane.first_frame();
+    pane.send(b"\x1bq");
+    pane.send(b"\x1b");
+    pane.wait_trace_alive(" escape waited_ms=", 1);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(kinds(&trace), ["first"], "nothing is drawn for either");
+    assert_eq!(trace.matches(" escape waited_ms=").count(), 1, "{trace}");
+    assert!(out.ends_with(LEAVE));
 }
 
 // ADR-013: a refusal of a fetched card may quote a row, so the server is told

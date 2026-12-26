@@ -18,6 +18,11 @@ pub const FOCUS: &str = "\x1b[?1004h";
 /// Turns on mouse reports: every pointer motion (1003), in SGR form (1006).
 pub const MOUSE: &str = "\x1b[?1003h\x1b[?1006h";
 
+/// Turns on bracketed paste (mode 2004): the terminal sends pasted text
+/// between two markers, so [`crate::input`] reads it as a paste and never
+/// as keys.
+pub const PASTE: &str = "\x1b[?2004h";
+
 /// Asks whether the terminal knows pixel mouse reports (DECRQM for mode
 /// 1016) and how large one cell is (`CSI 16 t`), then for its device
 /// attributes, whose reply every terminal sends and so ends the wait.
@@ -30,10 +35,10 @@ pub const CELL_SIZE: &str = "\x1b[16t";
 pub const PIXEL_MOUSE: &str = "\x1b[?1016h";
 
 /// Gives the screen back: ends any update in progress, turns every mouse
-/// mode and focus reports off, deletes every picture on the pane's screen
-/// with its data, shows the cursor and leaves the alternate screen. Safe to
-/// send twice.
-pub const LEAVE: &str = "\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1004l\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?25h\x1b[?1049l";
+/// mode, focus reports and bracketed paste off, deletes every picture on
+/// the pane's screen with its data, shows the cursor and leaves the
+/// alternate screen. Safe to send twice.
+pub const LEAVE: &str = "\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1004l\x1b[?2004l\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?25h\x1b[?1049l";
 
 /// Starts an update the terminal shows only when [`END_UPDATE`] arrives
 /// (synchronized output, mode 2026), so a picture replaced by another never
@@ -157,7 +162,9 @@ pub fn status_spans(row: u16, cols: u16, left: &[Span<'_>], right: &[Span<'_>]) 
 
 #[cfg(test)]
 mod tests {
-    use super::{LEAVE, Span, blank, move_to, status, status_spans};
+    use super::{
+        ENTER, FOCUS, LEAVE, MOUSE, PASTE, PIXEL_MOUSE, Span, blank, move_to, status, status_spans,
+    };
 
     #[test]
     fn the_cursor_moves_one_based() {
@@ -216,9 +223,19 @@ mod tests {
 
     #[test]
     fn leaving_turns_off_every_mode_entering_turned_on() {
-        for mode in ["1003", "1004", "1006", "1016", "2026", "1049"] {
+        for mode in ["1003", "1004", "1006", "1016", "2004", "2026", "1049"] {
             assert!(LEAVE.contains(&format!("\x1b[?{mode}l")), "{mode}");
         }
         assert!(LEAVE.contains("\x1b[?25h"));
+        // Every mode a constant here turns on, found by its `h`.
+        let on = [ENTER, FOCUS, MOUSE, PASTE, PIXEL_MOUSE].concat();
+        let mut modes = 0;
+        for set in on.split("\x1b[?").skip(1) {
+            if let Some((mode, _)) = set.split_once('h') {
+                assert!(LEAVE.contains(&format!("\x1b[?{mode}l")), "{mode}");
+                modes += 1;
+            }
+        }
+        assert_eq!(modes, 6, "{on:?}");
     }
 }
