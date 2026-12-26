@@ -955,6 +955,12 @@ impl Pipe {
         self.shown.as_ref()
     }
 
+    /// How many lines are kept above the main screen, for checks.
+    #[must_use]
+    pub fn kept_lines(&self) -> usize {
+        self.body.memory.kept()
+    }
+
     /// Attributes the memory terminal cannot hold, with how often each was
     /// asked for.
     #[must_use]

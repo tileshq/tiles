@@ -111,10 +111,14 @@ mod budget {
 }
 
 /// A known fault, masked: a card drawn again at a tile's new width writes
-/// more than [`budget::CARD`] once it is about 84 columns wide or wider
+/// more than [`budget::CARD`] once it is [`WIDE`] columns wide or wider
 /// (the fixture's line chart wrote 132 KB at 84 columns, and a card 120
-/// columns wide 157 KB). The trial ends there; `--masks run` shows it.
+/// columns wide 157 KB). The trial ends there; `--masks run` shows it. A
+/// narrower card over the budget is not this fault, and fails.
 const WIDE_CARD_OVER_BUDGET: &str = "a-wide-card-drawn-again-is-over-its-budget";
+/// The columns from which a card is wide: under it every card of the
+/// fixture is within [`budget::CARD`], the largest 130,592 bytes at 83.
+const WIDE: u16 = 84;
 
 /// KiB the process may hold more than it did after the first frame: one
 /// frame's pixels and their compressed copy while it is drawn, and what
@@ -182,11 +186,12 @@ struct Work {
     unseen: usize,
     /// Pictures placed with no pixels.
     placed: usize,
-    /// Bytes written, those of them that sent pictures, and the most one
-    /// picture took.
+    /// Bytes written, those of them that sent pictures, the most one
+    /// picture took, and the most one took of a card under [`WIDE`] columns.
     bytes: usize,
     pixels: usize,
     largest: usize,
+    narrow: usize,
     /// Cards drawn that were on the screen and whose layout the frame did
     /// not change.
     idle: usize,
@@ -495,6 +500,9 @@ impl Board {
         let sent = kitty::transmit_rgba_zlib(slot.id, width, height, &zlib(&frame.rgba));
         work.pixels += sent.len();
         work.largest = work.largest.max(sent.len());
+        if slot.cells.0 < WIDE {
+            work.narrow = work.narrow.max(sent.len());
+        }
         out.extend(sent);
         Ok(if old == 0 {
             Vec::new()
@@ -611,7 +619,10 @@ impl Board {
         } else {
             budget::PLACEHOLDER_CARD
         };
-        if kind == Kind::Size && work.largest > most && work.largest <= budget::PLACEHOLDER_CARD {
+        // The known fault is a wide card's: the cards under that width are
+        // held to the budget.
+        let wide_alone = work.narrow <= most && work.largest <= budget::PLACEHOLDER_CARD;
+        if kind == Kind::Size && work.largest > most && wide_alone {
             return Err(Failure::known_bug(WIDE_CARD_OVER_BUDGET));
         }
         if work.largest > most {
