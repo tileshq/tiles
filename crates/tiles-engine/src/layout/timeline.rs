@@ -378,7 +378,12 @@ pub(super) fn timeline(c: &mut Ctx) -> f32 {
     // Few rows fill the plot height, as a ranked bar's do; many keep a
     // readable step and the card grows.
     let span_of = |step: f32| step * (f(rows.len()) - inner + 2.0 * outer);
-    let step = c.t.marks.row_step.max(c.t.marks.plot_height / span_of(1.0));
+    let closest = c.t.marks.row_step;
+    let step = c.row_step(
+        closest.max(c.t.marks.plot_height / span_of(1.0)),
+        span_of(1.0),
+        closest,
+    );
     // Room over the rows for today's name.
     let named_room = if today.is_some() {
         (ls.size + 2.0).ceil() + RULE_CLEAR

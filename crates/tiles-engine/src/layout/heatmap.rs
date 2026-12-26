@@ -156,7 +156,12 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     let left = c.left + PAD + label_w + c.t.marks.label_padding;
     let right = c.left + c.width - PAD;
     let cell_w = (right - left) / f(xs.len().max(1));
-    let cell_h = cell_w.clamp(CELL_HEIGHT.0, CELL_HEIGHT.1);
+    // An asked height never makes a cell too short for a named value.
+    let cell_h = c.row_step(
+        cell_w.clamp(CELL_HEIGHT.0, CELL_HEIGHT.1),
+        f(rs.len()),
+        CELL_HEIGHT.0.max(vs.size + 2.0 + CELL_GAP),
+    );
     let top = c.top + PAD;
     let muted = (Emphasis::Muted, c.pal.muted);
     let ink = (Emphasis::Ink, c.pal.ink);
@@ -350,7 +355,13 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
     let left = c.left + PAD + label_w + c.t.marks.label_padding;
     let right = c.left + c.width - PAD;
     let cell_w = (right - left) / f(xs.len().max(1));
-    let cell_h = cell_w.clamp(CELL_HEIGHT.0, MATRIX_CELL_HEIGHT);
+    // An asked height never makes a cell too short for its number
+    // ([`fits`]), which would trade every number for a key.
+    let cell_h = c.row_step(
+        cell_w.clamp(CELL_HEIGHT.0, MATRIX_CELL_HEIGHT),
+        f(rs.len()),
+        CELL_HEIGHT.0.max(vs.size + 2.0 + MATRIX_GAP),
+    );
     let inner = (
         (cell_w - MATRIX_GAP).max(1.0),
         (cell_h - MATRIX_GAP).max(1.0),

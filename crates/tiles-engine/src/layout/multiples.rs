@@ -101,7 +101,8 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
     // The name, then room for the top tick label's upper half.
     let name_h = (name_style.size + NAME_GAP + ls.size * 0.5).ceil();
     let below_h = c.t.marks.label_padding + ls.size + 4.0;
-    let panel_h = name_h + PANEL_HEIGHT + below_h;
+    let plot_h = c.plots_height(PANEL_HEIGHT, f(rows));
+    let panel_h = name_h + plot_h + below_h;
     let hl: Vec<bool> = series.iter().map(|s| c.is_highlight(s)).collect();
     let any = hl.iter().any(|h| *h);
     let x_name = c.column_name("x");
@@ -120,10 +121,10 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
         let y = Linear {
             d0: lo,
             d1: hi,
-            r0: top + PANEL_HEIGHT,
+            r0: top + plot_h,
             r1: top,
         };
-        plot.join(Rect::from_ltrb(left, top, right, top + PANEL_HEIGHT));
+        plot.join(Rect::from_ltrb(left, top, right, top + plot_h));
         let (name_e, name_c) = if hl[si] {
             c.named()
         } else {
@@ -279,7 +280,7 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
         }
         // The first and last periods under the panel, as the gallery's
         // panels name their span.
-        let baseline = top + PANEL_HEIGHT + c.t.marks.label_padding + (TOP * ls.size).round();
+        let baseline = top + plot_h + c.t.marks.label_padding + (TOP * ls.size).round();
         let ends: Vec<usize> = if xs.len() > 1 {
             vec![0, xs.len() - 1]
         } else {

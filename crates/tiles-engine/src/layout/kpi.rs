@@ -117,7 +117,12 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
     // The sparkline fills the chart under and behind the number, its line
     // in the lower half and its fill down to the chart's foot, as the
     // gallery's big number draws it.
-    let bottom = (spark_top + KPI_HEIGHT).max(y + c.t.marks.spark_height);
+    // An asked height moves the chart's foot, and the sparkline with it:
+    // it keeps its top, and never less than its own height under the
+    // number. A number without a sparkline has nothing to give or take.
+    let least = y + c.t.marks.spark_height - top;
+    let own = (spark_top + KPI_HEIGHT - top).max(least);
+    let bottom = top + c.plot_height_over(own, least);
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let range = if max > min { max - min } else { 1.0 };
@@ -377,7 +382,7 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
     }
     if rows.len() >= 3 {
         y += COMPACT_SPARK_GAP;
-        let h = COMPACT_SPARK;
+        let h = c.plot_height(COMPACT_SPARK);
         let min = values.iter().copied().fold(f64::INFINITY, f64::min);
         let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let r = c.t.marks.point_radius;

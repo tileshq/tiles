@@ -103,7 +103,12 @@ pub(super) fn bullet(c: &mut Ctx) -> f32 {
     let inner = c.t.marks.band_padding_inner;
     let outer = c.t.marks.band_padding_outer;
     let span_of = |step: f32| step * (f(rows.len()) - inner + 2.0 * outer);
-    let step = c.t.marks.row_step.max(BULLET_HEIGHT / span_of(1.0));
+    let closest = c.t.marks.row_step;
+    let step = c.row_step(
+        closest.max(BULLET_HEIGHT / span_of(1.0)),
+        span_of(1.0),
+        closest,
+    );
     let top = c.top + PAD;
     let span = span_of(step);
     let band = Band::new(rows.len(), top, top + span, inner, outer);

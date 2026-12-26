@@ -74,7 +74,7 @@ pub(super) fn slope(c: &mut Ctx) -> f32 {
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let (lo, hi) = nice(min, max, 10.0);
-    let h = c.t.marks.plot_height;
+    let h = c.plot_height(c.t.marks.plot_height);
     let top = c.top + PAD + ls.size + 10.0;
     let y = Linear {
         d0: lo,

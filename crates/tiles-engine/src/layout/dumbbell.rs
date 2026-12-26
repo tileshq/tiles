@@ -109,7 +109,12 @@ pub(super) fn dumbbell(c: &mut Ctx) -> f32 {
     };
     let note = c.intent.note.clone();
     let top = c.top + PAD + legend;
-    let step = (c.t.marks.row_step + 4.0).max(DUMBBELL_HEIGHT / f(rows.len()));
+    let closest = c.t.marks.row_step + 4.0;
+    let step = c.row_step(
+        closest.max(DUMBBELL_HEIGHT / f(rows.len())),
+        f(rows.len()),
+        closest,
+    );
     let span = step * f(rows.len());
     let mut note_at = None;
     for i in 0..rows.len() {

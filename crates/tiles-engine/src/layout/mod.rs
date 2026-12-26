@@ -44,7 +44,7 @@ use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
-use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Scene, Shape};
+use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
 use crate::text::{Fonts, Style};
 use crate::tokens::{Palette, Tokens};
 
@@ -119,6 +119,19 @@ const TARGET_DASH_GAP: f32 = 3.0;
 const TARGET_GAP: f32 = 6.0;
 /// The least gap between two labels side by side under the plot (ADR-051).
 const LABEL_GAP: f32 = 8.0;
+/// The shortest and the tallest plot a card asked for a height draws, as a
+/// share of the plot it draws when no height is asked ([`Flex`]).
+const SHORTEST: f32 = 0.5;
+const TALLEST: f32 = 4.0;
+/// How far under the height asked for a plot that is not a whole number of
+/// pixels aims, so rounding never carries the card a pixel past it.
+const FIT_SLACK: f32 = 0.25;
+/// Two chart heights closer than this are one height.
+const FIT_SAME: f32 = 0.01;
+/// Most times a card is laid out again to meet an asked height: the plot's
+/// surroundings can change with it (a tick more, a value's room above), so
+/// the first answer can miss.
+const FIT_PASSES: usize = 10;
 /// The least room a round step of periods leaves between its ticks
 /// (ADR-164): about five across a card, as a value axis spaces its own.
 const POINT_TICK_GAP: f32 = 100.0;
@@ -438,7 +451,7 @@ pub(crate) fn scene(
     #[cfg(feature = "compose")]
     let top = top + align.drop;
 
-    let mut ctx = Ctx {
+    let base = Ctx {
         t,
         pal,
         fonts,
@@ -454,6 +467,8 @@ pub(crate) fn scene(
         note_unplaced: false,
         unfit: None,
         compact: align.compact,
+        ask: None,
+        flex: None,
         #[cfg(feature = "compose")]
         reach: align.reach,
         #[cfg(feature = "compose")]
@@ -461,54 +476,27 @@ pub(crate) fn scene(
         #[cfg(feature = "compose")]
         own: align.own,
     };
-    let chart_height = match form.layout {
-        Layout::Columns => columns(&mut ctx),
-        Layout::Bars => bars(&mut ctx, BarStyle::Bar),
-        Layout::Lollipop => bars(&mut ctx, BarStyle::Lollipop),
-        Layout::Dots => bars(&mut ctx, BarStyle::Dot),
-        Layout::Line => line(&mut ctx),
-        Layout::Kpi => kpi(&mut ctx),
-        Layout::Grouped => grouped(&mut ctx),
-        Layout::Stacked => stacked(&mut ctx),
-        Layout::Shares => shares(&mut ctx),
-        Layout::Slope => slope(&mut ctx),
-        Layout::Dumbbell => dumbbell(&mut ctx),
-        Layout::Bullet => bullet(&mut ctx),
-        Layout::Waterfall => waterfall(&mut ctx),
-        Layout::Scatter => scatter(&mut ctx),
-        Layout::Histogram => histogram(&mut ctx),
-        Layout::Boxes => boxes(&mut ctx),
-        Layout::Bands => bands(&mut ctx),
-        Layout::Funnel => funnel(&mut ctx),
-        Layout::Diverging => diverging(&mut ctx),
-        Layout::Bump => bump(&mut ctx),
-        Layout::Multiples => multiples(&mut ctx),
-        Layout::Heatmap if form.options.matrix => matrix(&mut ctx),
-        Layout::Heatmap => heatmap(&mut ctx),
-        Layout::BarLine => barline(&mut ctx),
-        Layout::Donut => donut(&mut ctx),
-        Layout::Timeline => timeline(&mut ctx),
-        Layout::Table => table(&mut ctx),
-        Layout::BandLine => bandline(&mut ctx),
-        Layout::Flow => flow(&mut ctx),
+    // Where the card's foot stands at the height asked for: whole pixels at
+    // or under it, as a least height lands (below).
+    let foot = align
+        .height
+        .map(|asked| (asked - t.card.margin_bottom).floor());
+    let (ctx, chart_height, fit) = if let Some(foot) = foot {
+        let natural = lay(base.clone(), None, opts.width)?;
+        let room = foot - inset - INLINE_GAP - top;
+        let (ctx, chart_height, fit) = meet(&base, natural, room, opts.width)?;
+        (ctx, chart_height, Some(fit))
+    } else {
+        let (ctx, chart_height) = lay(base, None, opts.width)?;
+        (ctx, chart_height, None)
     };
-    if let Some(e) = ctx.unfit.take() {
-        return Err(e);
-    }
-    if ctx.note_unplaced {
-        return Err(IntentError::new(
-            "note",
-            format!(
-                "the note does not fit beside its mark on a {} px card",
-                opts.width
-            ),
-            "shorten the note, or render the card wider",
-        ));
-    }
 
     let card_top = t.card.margin_top;
     // Whole CSS pixels, so the card's edge lands on a pixel at any scale.
-    let mut card_bottom = (top + chart_height + INLINE_GAP + inset).ceil();
+    let mut card_bottom = match (foot, fit) {
+        (Some(foot), Some(Fit::Met)) => foot,
+        _ => (top + chart_height + INLINE_GAP + inset).ceil(),
+    };
     let mut height = card_bottom + t.card.margin_bottom;
     if align.min_height > height {
         // Whole pixels at or under the height asked for, so snapping to
@@ -530,8 +518,191 @@ pub(crate) fn scene(
         boxed: true,
         plot: ctx.plot,
         y_axis: ctx.y_axis,
+        fit,
         items: ctx.items,
     })
+}
+
+/// The chart under the header `ctx` holds, laid out by its form: the
+/// layout's context and the chart's height. `ask` is the plot height asked
+/// of it, in the layout's own measure ([`Flex`]); `None` is its own.
+fn lay(mut ctx: Ctx, ask: Option<f32>, card_width: f32) -> Result<(Ctx, f32), IntentError> {
+    ctx.ask = ask;
+    let chart_height = match ctx.form.layout {
+        Layout::Columns => columns(&mut ctx),
+        Layout::Bars => bars(&mut ctx, BarStyle::Bar),
+        Layout::Lollipop => bars(&mut ctx, BarStyle::Lollipop),
+        Layout::Dots => bars(&mut ctx, BarStyle::Dot),
+        Layout::Line => line(&mut ctx),
+        Layout::Kpi => kpi(&mut ctx),
+        Layout::Grouped => grouped(&mut ctx),
+        Layout::Stacked => stacked(&mut ctx),
+        Layout::Shares => shares(&mut ctx),
+        Layout::Slope => slope(&mut ctx),
+        Layout::Dumbbell => dumbbell(&mut ctx),
+        Layout::Bullet => bullet(&mut ctx),
+        Layout::Waterfall => waterfall(&mut ctx),
+        Layout::Scatter => scatter(&mut ctx),
+        Layout::Histogram => histogram(&mut ctx),
+        Layout::Boxes => boxes(&mut ctx),
+        Layout::Bands => bands(&mut ctx),
+        Layout::Funnel => funnel(&mut ctx),
+        Layout::Diverging => diverging(&mut ctx),
+        Layout::Bump => bump(&mut ctx),
+        Layout::Multiples => multiples(&mut ctx),
+        Layout::Heatmap if ctx.form.options.matrix => matrix(&mut ctx),
+        Layout::Heatmap => heatmap(&mut ctx),
+        Layout::BarLine => barline(&mut ctx),
+        Layout::Donut => donut(&mut ctx),
+        Layout::Timeline => timeline(&mut ctx),
+        Layout::Table => table(&mut ctx),
+        Layout::BandLine => bandline(&mut ctx),
+        Layout::Flow => flow(&mut ctx),
+    };
+    if let Some(e) = ctx.unfit.take() {
+        return Err(e);
+    }
+    if ctx.note_unplaced {
+        return Err(IntentError::new(
+            "note",
+            format!("the note does not fit beside its mark on a {card_width} px card"),
+            "shorten the note, or render the card wider",
+        ));
+    }
+    Ok((ctx, chart_height))
+}
+
+/// The chart whose height comes nearest `room` from below, with how it met
+/// it: `natural` is the chart at its own height. The plot is asked to grow
+/// or shrink by what the chart is short or over, within the form's limits,
+/// and laid out again while that misses, since a plot's surroundings can
+/// change with its height. A height the form cannot draw at (a note that no
+/// longer fits beside its mark) is passed over for the nearest it can.
+fn meet<'a>(
+    base: &Ctx<'a>,
+    natural: (Ctx<'a>, f32),
+    room: f32,
+    card_width: f32,
+) -> Result<(Ctx<'a>, f32, Fit), IntentError> {
+    // A chart lands on the height asked for when it is under it by less
+    // than the pixel the card's foot is rounded up over.
+    let lands = |chart: f32| (0.0..1.0).contains(&(room - chart));
+    let Some(flex) = natural.0.flex else {
+        let fit = if lands(natural.1) {
+            Fit::Met
+        } else if natural.1 > room {
+            Fit::Least
+        } else {
+            Fit::Most
+        };
+        return Ok((natural.0, natural.1, fit));
+    };
+    let mut at = flex.natural;
+    // The tallest chart at or under the room, and the shortest over it,
+    // each with the measure it was laid out at.
+    let mut under: Option<(Ctx<'a>, f32, f32)> = None;
+    let mut over: Option<(Ctx<'a>, f32, f32)> = None;
+    let mut last = Some(natural);
+    let mut before = None;
+    for _ in 0..FIT_PASSES {
+        let Some((ctx, chart)) = last.take() else {
+            break;
+        };
+        let gap = room - chart;
+        let landed = lands(chart);
+        if gap >= 0.0 {
+            if under.as_ref().is_none_or(|(_, c, _)| chart > *c) {
+                under = Some((ctx, chart, at));
+            }
+        } else if over.as_ref().is_none_or(|(_, c, _)| chart < *c - FIT_SAME) {
+            over = Some((ctx, chart, at));
+        }
+        if landed {
+            break;
+        }
+        // What the last change of the measure added to the chart, where a
+        // layout gives part of it to something else (a scorecard's line
+        // drops as it grows); else what the layout said it adds.
+        let per = before
+            .map(|(was_at, was_chart): (f32, f32)| (chart - was_chart) / (at - was_at))
+            .filter(|per| per.is_finite() && *per > 0.0)
+            .unwrap_or(flex.per);
+        before = Some((at, chart));
+        let by = if flex.whole {
+            (gap / per).floor()
+        } else {
+            (gap - FIT_SLACK) / per
+        };
+        let mut next = (at + by).clamp(flex.least, flex.most);
+        // Between a chart under the room and one over it the answer lies
+        // between their measures: a step that leaves that span, as one does
+        // where the surroundings jump, halves it instead.
+        if let (Some((_, _, low)), Some((_, _, high))) = (&under, &over)
+            && !(next > *low && next < *high)
+        {
+            let mid = (low + high) / 2.0;
+            next = if flex.whole { mid.floor() } else { mid };
+            if !(next > *low && next < *high) {
+                break;
+            }
+        }
+        if next.to_bits() == at.to_bits() {
+            break;
+        }
+        at = next;
+        last = lay(base.clone(), Some(at), card_width).ok();
+    }
+    let Some((ctx, chart, at)) = under else {
+        // Every chart was over the room. The natural one is always under
+        // it or over it, so there is one to settle on.
+        let shortest = if let Some(shortest) = over {
+            shortest
+        } else {
+            let (ctx, chart) = lay(base.clone(), None, card_width)?;
+            (ctx, chart, flex.natural)
+        };
+        let (ctx, chart) = settle(base, &flex, shortest, card_width);
+        return Ok((ctx, chart, Fit::Least));
+    };
+    // A plot that stopped short of the room without reaching its limit
+    // still gives a card of the height asked for, with the rest left empty
+    // under the chart.
+    let fit = if !lands(chart) && at >= flex.most {
+        Fit::Most
+    } else {
+        Fit::Met
+    };
+    Ok((ctx, chart, fit))
+}
+
+/// The shortest chart a form draws, at the largest measure that draws it:
+/// `shortest` is the chart at the least measure tried. Where a plot stops
+/// shrinking before its measure does (the names that hold a flow's nodes
+/// apart), what is on the card is then no smaller than it has to be, and
+/// every height under the form's least draws the same card.
+fn settle<'a>(
+    base: &Ctx<'a>,
+    flex: &Flex,
+    shortest: (Ctx<'a>, f32, f32),
+    card_width: f32,
+) -> (Ctx<'a>, f32) {
+    let (mut ctx, chart, mut low) = shortest;
+    let mut high = flex.natural;
+    for _ in 0..FIT_PASSES {
+        let mid = f32::midpoint(low, high);
+        let mid = if flex.whole { mid.floor() } else { mid };
+        if !(mid > low && mid < high) || high - low < FIT_SAME {
+            break;
+        }
+        match lay(base.clone(), Some(mid), card_width) {
+            Ok((next, c)) if c <= chart + FIT_SAME => {
+                ctx = next;
+                low = mid;
+            }
+            _ => high = mid,
+        }
+    }
+    (ctx, chart)
 }
 
 /// The intent as the call sent it, with no value focused.
@@ -704,6 +875,7 @@ fn heading(
         boxed: true,
         plot: Rect::from_xywh(left, bottom, width, 0.0),
         y_axis: false,
+        fit: None,
         items,
     }
 }
@@ -807,6 +979,7 @@ pub(crate) fn heading_in(
         boxed: false,
         plot: Rect::from_xywh(left, y, width, 0.0),
         y_axis: false,
+        fit: None,
         items,
     }
 }
@@ -2792,7 +2965,40 @@ fn longest(hi: usize, fits: impl Fn(usize) -> bool) -> usize {
     lo
 }
 
+/// The one measure of a layout that an asked card height changes
+/// ([`crate::Align::height`], ADR-211): a plot's height, or the step
+/// between its rows. Each layout names it where it sets it ([`Ctx::flex`]).
+#[derive(Debug, Clone, Copy)]
+struct Flex {
+    /// The measure when no height is asked.
+    natural: f32,
+    /// CSS pixels of chart height each unit of the measure adds: 1 for a
+    /// plot's height, the rows' count for a row step.
+    per: f32,
+    /// The least and the most the form draws the measure at.
+    least: f32,
+    most: f32,
+    /// Whether the measure changes by whole pixels, so a plot that starts
+    /// on a pixel still ends on one.
+    whole: bool,
+}
+
+impl Flex {
+    /// A plot's height, `rows` of them one above another: from half of
+    /// `natural` to four times it, in whole pixels.
+    fn plot(natural: f32, rows: f32) -> Self {
+        Self {
+            natural,
+            per: rows.max(1.0),
+            least: (natural * SHORTEST).ceil().min(natural),
+            most: (natural * TALLEST).floor().max(natural),
+            whole: true,
+        }
+    }
+}
+
 #[cfg_attr(feature = "compose", allow(clippy::struct_excessive_bools))] // One answer each.
+#[derive(Clone)]
 struct Ctx<'a> {
     t: &'a Tokens,
     pal: &'a Palette,
@@ -2814,6 +3020,11 @@ struct Ctx<'a> {
     unfit: Option<IntentError>,
     /// A scorecard among others ([`crate::Align::compact`]).
     compact: bool,
+    /// The plot height asked of the layout, in the measure its [`Flex`]
+    /// names; `None` when it draws its own.
+    ask: Option<f32>,
+    /// What an asked height changes in this layout, once it has said.
+    flex: Option<Flex>,
     /// The scale shared with another card ([`crate::Align::reach`]).
     #[cfg(feature = "compose")]
     reach: Option<(f64, f64)>,
@@ -2841,6 +3052,50 @@ struct Sums {
 }
 
 impl Ctx<'_> {
+    /// The measure `flex` names, as this card draws it: its natural one,
+    /// or the one an asked height gives, within the form's limits.
+    fn flex(&mut self, flex: Flex) -> f32 {
+        self.flex = Some(flex);
+        self.ask
+            .map_or(flex.natural, |ask| ask.clamp(flex.least, flex.most))
+    }
+
+    /// A plot's height where the form sets one: `natural`, or what an asked
+    /// card height leaves it, from half of `natural` to four times it, in
+    /// whole pixels.
+    fn plot_height(&mut self, natural: f32) -> f32 {
+        self.plot_height_over(natural, 0.0)
+    }
+
+    /// [`Ctx::plot_height`] for a plot its marks keep at least `floor`
+    /// tall.
+    fn plot_height_over(&mut self, natural: f32, floor: f32) -> f32 {
+        self.flex(Flex {
+            least: (natural * SHORTEST).ceil().max(floor).min(natural),
+            ..Flex::plot(natural, 1.0)
+        })
+    }
+
+    /// [`Ctx::plot_height`] for each of `rows` plots that stand one above
+    /// another, all the same height.
+    fn plots_height(&mut self, natural: f32, rows: f32) -> f32 {
+        self.flex(Flex::plot(natural, rows))
+    }
+
+    /// The step between a form's rows where its rows set its height:
+    /// `natural`, or what an asked card height leaves each of `rows` steps,
+    /// from `least`, the closest its rows stand, to [`TALLEST`] times
+    /// `natural`.
+    fn row_step(&mut self, natural: f32, rows: f32, least: f32) -> f32 {
+        self.flex(Flex {
+            natural,
+            per: rows.max(1.0),
+            least: least.min(natural),
+            most: natural * TALLEST,
+            whole: false,
+        })
+    }
+
     fn label_style(&self) -> Style {
         Style::new(self.t.text.label_size, self.t.text.label_weight)
     }
