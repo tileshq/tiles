@@ -166,13 +166,15 @@ fn agent_top(screen: &vt100::Screen) -> Option<(i32, bool)> {
 }
 
 /// One run: the block's top on the agent's screen at each whole update, the
-/// card's top in every frame (`None` for away), and when the agent's screen
-/// first had the block's last row.
+/// card's top in every frame (`None` for away), when the agent's screen
+/// first had the block's last row, and each frame's bands of the card that
+/// stand away from that top, by their screen row and card row.
 #[derive(Default)]
 struct Run {
     agent: Vec<(Duration, i32)>,
     frames: Vec<(Duration, Option<i32>)>,
     last: Option<Duration>,
+    strays: Vec<(Duration, Vec<(u16, u16)>)>,
 }
 
 /// The log through the pipe as the 101-block gate composes it, the card
@@ -223,6 +225,16 @@ fn replay(bytes: &[u8]) -> Run {
             // band, the one over the block.
             let band = f.bands.iter().find(|b| b.card == image());
             let top = band.map(|b| i32::from(b.row) - i32::from(b.first));
+            let away: Vec<(u16, u16)> = f
+                .bands
+                .iter()
+                .filter(|b| b.card == image())
+                .filter(|b| Some(i32::from(b.row) - i32::from(b.first)) != top)
+                .map(|b| (b.row, b.first))
+                .collect();
+            if !away.is_empty() {
+                out.strays.push((due, away));
+            }
             if top.is_some() || !out.frames.is_empty() {
                 out.frames.push((due, top));
             }
@@ -300,5 +312,24 @@ fn a_card_taller_than_a_cut_screen_ends_on_its_block() {
 #[test]
 fn a_card_taller_than_a_cut_screen_drawn_whole_ends_on_its_block() {
     let off = off(true);
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// The row of the old screen left at the cut screen's foot holds one of the
+/// block's tokens, but it is no piece of the card to draw: no frame shows a
+/// slice of the card there, under the input box, away from its block.
+#[test]
+fn a_row_a_cut_screen_left_at_its_foot_draws_no_slice_of_the_card() {
+    let mut off = Vec::new();
+    for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
+        let r = replay(&session(h, silent, false));
+        for (t, away) in r.strays {
+            off.push(format!(
+                "40 -> {h} rows, the agent silent {silent} ms, {} ms: card rows at \
+                 (screen row, card row) {away:?}",
+                t.as_millis()
+            ));
+        }
+    }
     assert!(off.is_empty(), "{off:#?}");
 }
