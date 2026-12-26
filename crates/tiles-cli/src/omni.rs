@@ -11,8 +11,8 @@ use serde_json::Value;
 use tiles_intent::source::{DataSource, OmniSource, Table};
 use tiles_intent::text::{sanitize, sanitize_truncated};
 use tiles_omni::{
-    ApiKey, BaseUrl, ConfigError, FieldKind, KEYCHAIN_URL, Keychain, MAX_KEY_BYTES, OmniClient,
-    OmniConfig, OmniError, SecretStore,
+    ApiKey, BaseUrl, ConfigError, FieldKind, Keychain, MAX_KEY_BYTES, OmniClient, OmniConfig,
+    OmniError, SecretStore,
 };
 
 use crate::harness::Harness;
@@ -76,9 +76,9 @@ pub fn set_key(
     if let Err(e) = stored {
         let mut said = vec![e.to_string()];
         said.extend(asked.said);
-        // With the URL stored, or an older item, half a login is there.
-        let half =
-            !matches!(&e, ConfigError::KeychainWrite { account, .. } if account == KEYCHAIN_URL);
+        // With the key stored, or an older item, half a login is there.
+        let first = tiles_omni::keychain_key_account(&base);
+        let half = !matches!(&e, ConfigError::KeychainWrite { account, .. } if *account == first);
         let undo = if half {
             "to have no Omni login, remove the tiles.omni items in Keychain Access and"
         } else {
@@ -662,7 +662,7 @@ mod tests {
         }
     }
 
-    /// Holds the URL and refuses the key, as a Keychain that will not delete
+    /// Holds the key and refuses the URL, as a Keychain that will not delete
     /// the old item does.
     struct HalfStored(Store, crate::install::Dirs);
 
@@ -674,7 +674,7 @@ mod tests {
             self.0.any_key()
         }
         fn put(&self, account: &str, value: &str) -> Result<(), tiles_omni::ConfigError> {
-            if account == tiles_omni::KEYCHAIN_URL {
+            if account != tiles_omni::KEYCHAIN_URL {
                 // The installs ask before anything is stored.
                 let config = std::fs::read_to_string(self.1.opencode_file()).unwrap();
                 let chart = "\"tiles_chart\":\"ask\"";
@@ -765,7 +765,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Writes an install with no Omni as the key is stored, as an install that
+    /// Writes an install with no Omni as the URL is stored, as an install that
     /// looked before it was does.
     struct InstallsMeanwhile(Store, crate::install::Dirs);
 
@@ -777,7 +777,7 @@ mod tests {
             self.0.any_key()
         }
         fn put(&self, account: &str, value: &str) -> Result<(), tiles_omni::ConfigError> {
-            if account != tiles_omni::KEYCHAIN_URL {
+            if account == tiles_omni::KEYCHAIN_URL {
                 let file = self.1.opencode_file();
                 let asks = std::fs::read_to_string(&file).unwrap();
                 assert!(!asks.contains("\"allow\""), "it asks by now: {asks}");
@@ -1057,8 +1057,8 @@ mod tests {
         assert_eq!(
             *store.0.borrow(),
             [
-                ("url".to_string(), "https://acme.omniapp.co/api".to_string()),
-                ("api-key@acme.omniapp.co".to_string(), KEY.to_string())
+                ("api-key@acme.omniapp.co".to_string(), KEY.to_string()),
+                ("url".to_string(), "https://acme.omniapp.co/api".to_string())
             ]
         );
         let empty = Store(std::cell::RefCell::new(Vec::new()));
