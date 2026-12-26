@@ -196,7 +196,10 @@ impl Input {
         };
         for act in acts {
             match act {
-                Act::Agent(bytes) => out.extend(bytes),
+                Act::Agent(bytes) => {
+                    pipe.scene.sent(&bytes);
+                    out.extend(bytes);
+                }
                 Act::Scroll(lines) => pipe.scroll(lines),
                 Act::Live => pipe.typed(),
                 Act::Interrupt => pipe.scene.interrupt(now),

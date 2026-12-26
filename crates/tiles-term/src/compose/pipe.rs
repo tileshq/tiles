@@ -492,8 +492,9 @@ impl Pipe {
 
     /// The person pressed a key, pasted or clicked, and its bytes go to the
     /// agent next. `true` when the frame on screen holds lines a settle
-    /// keeps back: the next frame shows them, and is written first, so that
-    /// no answer is given to text that is not on screen.
+    /// keeps back, or a block under which the agent drew text in its hold:
+    /// the next frame shows them, and is written first, so that no answer
+    /// is given to text that is not on screen.
     pub fn touched(&mut self, now: Duration) -> bool {
         self.scene.touched(now);
         let held = self.scene.settles() || self.reveal == Reveal::Owes;
