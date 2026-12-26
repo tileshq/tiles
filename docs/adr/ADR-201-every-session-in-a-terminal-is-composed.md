@@ -33,6 +33,7 @@ Two ways to draw meant two sets of faults to find and two to fix, and a session'
   - WezTerm's cost, and foot with a harness other than Claude Code
   - the text sink in Terminal.app, under tmux, GNU screen and herdr
   - the pipe's frame model at its full bounds (`Pipe.cfg`, `Two.cfg` and `Early.cfg`)
+  - every fault marked **Before default** in [invisible-screen.md](../invisible-screen.md#what-does-not-work-yet)
 - A card behind herdr is text. Pictures through herdr, by cut pictures, need a herdr lab first; tmux and GNU screen are the same.
 - On macOS a terminal with no pictures still has the window beside it ([ADR-046](ADR-046-companion-window-on-the-text-route.md)); the terminal now shows each card as text too, and the harness is no longer told the window shows it. Where the window is open, `tiles run` still sets `TILES_COMPANION=1` for the server, which then leaves the `tiles open <id>` line and its "Tell them so" out of each chart result and ends with `It is drawn as text in this terminal.`, so no reply sends the person to a second window.
 - The recorded-session comparison ([ADR-150](ADR-150-recorded-sessions-draw-the-same-two-ways-and-on-main.md)) compares the text sink with each picture sink only. Against main, every picture sink draws each recorded session frame for frame as before, and the text sink's drawings differ, since main's text sink drew nothing in a card's place.

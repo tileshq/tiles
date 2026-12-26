@@ -77,7 +77,7 @@ Ask for a chart ("chart our weekly signups: W1 120, W2 180, W3 150"). Look for t
 
 ## What does not work yet
 
-Places are in `crates/`. A line goes when its mend is merged.
+Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits for. A line goes when its mend is merged.
 
 ### What you may see
 
