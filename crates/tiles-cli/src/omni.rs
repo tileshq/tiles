@@ -165,26 +165,80 @@ impl Asked {
 }
 
 /// Reads one line from the terminal with echo off, or all of standard input
-/// when it is not a terminal.
+/// when it is not a terminal. At the terminal, Ctrl+C cancels: the error is
+/// [`io::ErrorKind::Interrupted`], and the terminal is as it was.
 fn hidden_key(host: &str) -> io::Result<String> {
+    use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
     let stdin = rustix::stdio::stdin();
-    let saved = rustix::termios::tcgetattr(stdin).ok();
-    if let Some(saved) = &saved {
-        eprint!("Omni API key for {} (input hidden): ", sanitize(host));
-        let mut quiet = saved.clone();
-        quiet.local_modes.remove(rustix::termios::LocalModes::ECHO);
-        let _ = rustix::termios::tcsetattr(stdin, rustix::termios::OptionalActions::Now, &quiet);
-    }
-    let mut line = String::with_capacity(MAX_KEY_BYTES + 2);
-    let read = io::stdin().read_line(&mut line);
-    if let Some(saved) = &saved {
-        let _ = rustix::termios::tcsetattr(stdin, rustix::termios::OptionalActions::Now, saved);
-        eprintln!();
-    }
-    match read {
-        Ok(_) => Ok(line),
+    let Ok(saved) = tcgetattr(stdin) else {
+        let mut line = String::with_capacity(MAX_KEY_BYTES + 2);
+        return match io::stdin().read_line(&mut line) {
+            Ok(_) => Ok(line),
+            Err(e) => {
+                tiles_omni::wipe(line);
+                Err(e)
+            }
+        };
+    };
+    eprint!("Omni API key for {} (input hidden): ", sanitize(host));
+    let _ = tcsetattr(stdin, OptionalActions::Now, &quiet(&saved));
+    let read = typed_line(stdin);
+    let _ = tcsetattr(stdin, OptionalActions::Now, &saved);
+    eprintln!();
+    read
+}
+
+/// The byte Ctrl+C types.
+const CANCEL: u8 = 0x03;
+
+/// The mode the key is typed in: no echo, and no signals from the keyboard,
+/// so Ctrl+C, Ctrl+Z or Ctrl+\ cannot stop `tiles` and leave the terminal
+/// with echo off. Ctrl+C ends the line instead, and [`typed_line`] cancels.
+fn quiet(saved: &rustix::termios::Termios) -> rustix::termios::Termios {
+    use rustix::termios::{LocalModes, SpecialCodeIndex};
+    let mut quiet = saved.clone();
+    quiet
+        .local_modes
+        .remove(LocalModes::ECHO | LocalModes::ISIG);
+    quiet.special_codes[SpecialCodeIndex::VEOL] = CANCEL;
+    quiet
+}
+
+/// One line typed at the terminal `fd` in [`quiet`]'s mode, up to its
+/// newline; one ended by Ctrl+C is wiped and is [`io::ErrorKind::Interrupted`].
+fn typed_line(fd: rustix::fd::BorrowedFd<'_>) -> io::Result<String> {
+    let mut bytes = vec![0; MAX_KEY_BYTES + 2];
+    let mut len = 0;
+    let ended = loop {
+        if len == bytes.len() {
+            break Ok(());
+        }
+        match rustix::io::read(fd, &mut bytes[len..]) {
+            Ok(0) => break Ok(()),
+            Ok(n) => {
+                len += n;
+                match bytes[len - 1] {
+                    b'\n' => break Ok(()),
+                    CANCEL => break Err(io::Error::from(io::ErrorKind::Interrupted)),
+                    _ => {}
+                }
+            }
+            Err(rustix::io::Errno::INTR) => {}
+            Err(e) => break Err(io::Error::from(e)),
+        }
+    };
+    bytes.truncate(len);
+    let wipe = |mut bytes: Vec<u8>| {
+        bytes.fill(0);
+        std::hint::black_box(&bytes);
+    };
+    match ended {
+        Ok(()) => String::from_utf8(bytes).map_err(|not_text| {
+            wipe(not_text.into_bytes());
+            io::Error::from(io::ErrorKind::InvalidData)
+        }),
         Err(e) => {
-            tiles_omni::wipe(line);
+            wipe(bytes);
             Err(e)
         }
     }
@@ -198,7 +252,15 @@ pub fn main(args: &[String]) -> ExitCode {
         let host = BaseUrl::parse(url)
             .map(|b| b.authority().to_owned())
             .unwrap_or_default();
-        let result = hidden_key(&host)
+        let typed = hidden_key(&host);
+        if typed
+            .as_ref()
+            .is_err_and(|e| e.kind() == io::ErrorKind::Interrupted)
+        {
+            line(&mut io::stderr(), "tiles: cancelled; nothing was stored");
+            return ExitCode::from(130);
+        }
+        let result = typed
             .map_err(|_| "cannot read the API key".to_string())
             .and_then(|key| {
                 let dirs = Dirs::from_env(&crate::serve::env);
