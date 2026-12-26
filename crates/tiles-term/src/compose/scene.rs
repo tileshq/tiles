@@ -601,11 +601,12 @@ struct Tail {
     /// and the agent's screen was still its old one there: the agent may
     /// draw its screen for the new size while the lines settle, its box on
     /// another row. A screen the agent drew for the new size before the
-    /// block ended is not marked, its box where the agent has it: over a box
-    /// pinned to the foot, the settle keeps it on its row; over a box that
-    /// follows the text, as Codex's on a screen that is not full, or Claude
-    /// Code's, each line under the block moves the box. A card in its own
-    /// place is never marked.
+    /// block ended, its box on another row than at the resize, is not
+    /// marked, blank rows under the box or not: over a box pinned to the
+    /// foot, the settle keeps it on its row; over a box that follows the
+    /// text, as Codex's on a screen that is not full, or Claude Code's, each
+    /// line under the block moves the box. A card in its own place is never
+    /// marked.
     sized: bool,
 }
 
@@ -2041,9 +2042,9 @@ impl Scene {
     /// A card shown ahead is so until its block ends or another begins;
     /// out of view for a while, it comes back as it was. Its settle is
     /// marked ([`Tail::sized`]) where the window changed size under it and
-    /// the agent's screen is still its old one: its layout from before the
-    /// resize still shown, or the agent's box cut off at the foot, with
-    /// blank rows under it, or on the row it stood on at the resize.
+    /// the agent's screen is still its old one: its box cut off at the foot,
+    /// or still on the row it stood on at the resize, blank rows under it or
+    /// not.
     fn ahead_over(&mut self, grid: &Grid, look: &Look, growing: Option<&Growing>, now: Duration) {
         let over = self.ahead.as_ref().is_some_and(|a| {
             let ended = |b: &Block| b.id == a.id && b.ends();
@@ -2056,14 +2057,17 @@ impl Scene {
             self.tail = a.filter(|a| a.laid).map(|a| {
                 let old = a.sized.is_some_and(|foot| match region::region(grid) {
                     Ok(r) => r.foot == foot,
-                    Err(why) => matches!(why, region::Refuse::NoFoot | region::Refuse::Loose),
+                    Err(region::Refuse::Loose) => {
+                        region::input(grid).is_some_and(|(top, _)| top == foot)
+                    }
+                    Err(why) => why == region::Refuse::NoFoot,
                 });
                 Tail {
                     id: a.id,
                     since: now,
                     mark: 0,
                     at: now,
-                    sized: a.rise == Rise::Ahead && (a.kept.is_some() || old),
+                    sized: a.rise == Rise::Ahead && old,
                 }
             });
         }

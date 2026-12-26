@@ -7956,15 +7956,20 @@ fn claude_settle_after_a_resize(at: usize, quiet: u32) {
 }
 
 /// Codex's block typed with its card shown ahead (asked for), the window
-/// two rows taller at its row `at`, Codex's box drawn under the text into
-/// them at once, quiet for `quiet` ms, then three lines under the block: its
-/// screen drawn for the new size before the block ends, the settle holds
-/// the lines and the box moves once, to where Codex has it.
+/// `rows` tall at its row `at`, Codex's box drawn under the text into the
+/// rows it adds at once, quiet for `quiet` ms, then three lines under the
+/// block: its screen drawn for the new size before the block ends, its box
+/// on another row than at the resize, the settle is not given up for the
+/// resize. Two rows taller, it holds the lines and the box moves once, to
+/// where Codex has it. Eight rows taller, more blank rows under the box than
+/// stand under one at the foot, the card stays in its layout from before
+/// the resize to the block's end, and the lines show as Codex has them, as
+/// they did before the settle after a resize was marked.
 #[test]
 fn a_settle_long_after_a_resize_codex_drew_for_holds_as_with_none() {
     let last = usize::from(N) - 1;
-    for (at, quiet) in [(last, 800), (last, 2000)] {
-        let case = format!("resize at {at}, quiet {quiet} ms");
+    for (at, quiet, rows) in [(last, 800, 42), (last, 2000, 42), (last, 800, 48)] {
+        let case = format!("resize at {at} to {rows} rows, quiet {quiet} ms");
         let mut lab = Lab::new(40, 60);
         lab.scene.early(When::Always);
         lab.scene.settle = SETTLE;
@@ -7972,7 +7977,7 @@ fn a_settle_long_after_a_resize_codex_drew_for_holds_as_with_none() {
         for k in 0..usize::from(N) {
             if k == at {
                 lab.scene.resized();
-                lab.rows = 42;
+                lab.rows = rows;
             }
             lab.now += 250 * MS;
             lab.show(&codex_inline(lab.rows, k, &[], &mut off));
@@ -7999,9 +8004,20 @@ fn a_settle_long_after_a_resize_codex_drew_for_holds_as_with_none() {
             f = Some(s);
         }
         let f = f.expect("a frame");
+        let notes = lab.scene.notes();
+        assert!(!notes.contains(&"settle: resized"), "{case}: {notes:?}");
+        assert_eq!(
+            row_of(&f.text, CODEX_PROMPT),
+            row_of(&f.live, CODEX_PROMPT),
+            "{case}"
+        );
+        if rows == 48 {
+            assert!(notes.contains(&"early: kept at a resize"), "{case}");
+            assert_eq!((held, moves), (false, 2), "{case}: as Codex has them");
+            continue;
+        }
         assert!(held, "{case}: the lines are held");
         assert_eq!(moves, 1, "{case}: the box moved once");
-        assert_eq!(row_of(&f.text, CODEX_PROMPT), row_of(&f.live, CODEX_PROMPT));
     }
 }
 
