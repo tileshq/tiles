@@ -3677,6 +3677,29 @@ class CiWorkflow(unittest.TestCase):
                          run.stdout + run.stderr)
 
     @unittest.skipUnless(shutil.which("bash"), "needs bash")
+    def test_the_private_list_is_checked_for_the_pipelines_name_by_its_digest(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["pull-request-text"]
+        step = next(step for step in job["steps"] if step.get("name") == "Check the private list names the review pipeline")
+        self.assertEqual(step["if"], "success() || failure()")
+        self.assertEqual(step["env"]["DENY"], "${{ secrets.PR_DENY_WORDS }}")
+        self.assertEqual(step["env"]["FORK"], "${{ github.event.pull_request.head.repo.full_name != github.repository }}")
+        # The digest it wants is the hyphenated name P7 keeps out of the tree.
+        self.assertIn(step["env"]["NAME_SHA256"], check_pr.KEPT_OUT)
+        # A made-up name stands in for the real one, whose digest the step is given here.
+        stand_in = {"FORK": "false", "NAME_SHA256": hashlib.sha256(b"northwind-gate").hexdigest()}
+        for deny, code, said in (
+            ("herdr\n  Northwind-Gate \ncaptain", 0, "PASS the private word list names the review pipeline"),
+            ("herdr\nnorthwind-?gate\nnorthwind-gates", 1, "FAIL the private word list does not name the review pipeline"),
+            ("", 1, "FAIL the private word list does not name the review pipeline"),
+        ):
+            with self.subTest(deny):
+                run = self.run_step(step["run"], {**stand_in, "DENY": deny})
+                # Only the verdict is printed: no line of the list, and no digest.
+                self.assertEqual((run.returncode, run.stdout), (code, said + "\n"), run.stderr)
+        run = self.run_step(step["run"], {**stand_in, "FORK": "true", "DENY": ""})
+        self.assertEqual((run.returncode, run.stdout), (0, "No private word list in a fork's run: not checked.\n"))
+
+    @unittest.skipUnless(shutil.which("bash"), "needs bash")
     def test_a_maintainers_comment_is_held_to_the_leak_rules(self):
         doc = yaml_subset(self.workflow("comment.yml"))
         self.assertEqual(doc["permissions"], {"contents": "read"})

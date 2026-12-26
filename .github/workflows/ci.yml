@@ -796,6 +796,27 @@ jobs:
           fi
           printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
           python3 scripts/check_pr.py --tree --deny "$RUNNER_TEMP/deny.txt"
+      # The private list holds the review pipeline's name itself: one of its lines,
+      # trimmed and lowercased, has this sha256. The step prints only whether one
+      # does, never a line or a digest of one. A fork's run has no list.
+      - name: Check the private list names the review pipeline
+        if: success() || failure()
+        env:
+          DENY: ${{ secrets.PR_DENY_WORDS }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          NAME_SHA256: 7c54ce7909371ad25942beb9605e46e93e72635a7b6b3b53c9f6a458e942424c
+        run: |
+          set -eu
+          if [ "$FORK" = true ]; then
+            echo "No private word list in a fork's run: not checked."
+            exit 0
+          fi
+          if python3 -I -c 'import hashlib, os, sys; sys.exit(os.environ["NAME_SHA256"] not in {hashlib.sha256(l.strip().lower().encode()).hexdigest() for l in os.environ["DENY"].splitlines()})'; then
+            echo "PASS the private word list names the review pipeline"
+          else
+            echo "FAIL the private word list does not name the review pipeline"
+            exit 1
+          fi
 
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.
