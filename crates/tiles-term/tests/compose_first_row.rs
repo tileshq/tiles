@@ -85,14 +85,16 @@ fn token_rows(agent: &vt100::Parser) -> Vec<Token> {
     out
 }
 
-/// Whether row `y` of the agent's own screen shows nothing.
+/// Whether row `y` of the agent's own screen shows nothing: an empty row of
+/// its input box, in a colour of its own, shows the box.
 fn agent_blank(agent: &vt100::Parser, y: u16) -> bool {
     let cols = agent.screen().size().1;
-    agent
+    let empty = agent
         .screen()
         .rows(0, cols)
         .nth(usize::from(y))
-        .is_none_or(|row| row.trim().is_empty())
+        .is_none_or(|row| row.trim().is_empty());
+    empty && !agent_toned(agent, y)
 }
 
 /// Whether row `y` of our frame shows nothing: no text and no card.
@@ -137,6 +139,11 @@ struct Space {
     short: usize,
     /// The first of them.
     first_short: Option<String>,
+    /// Frames on which it stood past its room: on a row the agent has not
+    /// typed that is no room for it.
+    over: usize,
+    /// The first of them.
+    first_over: Option<String>,
     /// The most rows the agent had empty in a colour of their own under the
     /// block while it was typed with its card shown: its input box's.
     toned: usize,
@@ -217,7 +224,10 @@ impl Lab {
 /// on frame `f`: every row of the block the agent shows, and as many of
 /// the rows still to come as the longest stretch of blank rows the agent
 /// has under them holds, but one, as ADR-137 lays a card out. Counted on
-/// `s` when it does not.
+/// `s` when it does not. Where there is not room enough the card stops
+/// there, at the agent's last typed row and that room: counted on `s` when
+/// it stands past them. Only a stretch at the screen's own foot may be taken
+/// whole.
 fn keeps_room(s: &mut Space, f: &Frame, agent: &vt100::Parser, rows: &[Token], now: Duration) {
     let typed: Vec<&Token> = rows.iter().filter(|t| t.card == s.card).collect();
     let Some((at, n, total)) = typed
@@ -234,15 +244,17 @@ fn keeps_room(s: &mut Space, f: &Frame, agent: &vt100::Parser, rows: &[Token], n
         return;
     }
     let screen = agent.screen().size().0;
-    let mut free = 0;
+    let (mut free, mut most) = (0, 0);
     let mut y = last + 1;
     while y < screen {
         let run = (y..screen).take_while(|y| agent_blank(agent, *y)).count();
         let run = u16::try_from(run).unwrap_or(u16::MAX);
+        let foot = y + run == screen;
         // One row of a stretch stays, and the screen's foot keeps a short
         // one whole.
-        if !(y + run == screen && run <= 2) {
+        if !(foot && run <= 2) {
             free = free.max(run.saturating_sub(1));
+            most = most.max(if foot { run } else { run.saturating_sub(1) });
         }
         y += run.max(1);
     }
@@ -260,6 +272,17 @@ fn keeps_room(s: &mut Space, f: &Frame, agent: &vt100::Parser, rows: &[Token], n
             format!(
                 "{} ms: the card stood {shown} rows, its {} typed rows and {room} of room \
                  are {want}",
+                now.as_millis(),
+                typed.len(),
+            )
+        });
+    }
+    let most = u16::try_from(typed.len()).unwrap_or(u16::MAX) + more.min(most);
+    if shown > most {
+        s.over += 1;
+        s.first_over.get_or_insert_with(|| {
+            format!(
+                "{} ms: the card stood {shown} rows, its {} typed rows and its room are {most}",
                 now.as_millis(),
                 typed.len(),
             )
@@ -453,6 +476,13 @@ fn first_card_keeps_its_room(name: &str) {
         "{name}: on {} frames the card stood shorter than its room, first at {}",
         s.short,
         s.first_short.as_deref().unwrap_or_default(),
+    );
+    assert_eq!(
+        s.over,
+        0,
+        "{name}: on {} frames the card stood past its typed rows and its room, first at {}",
+        s.over,
+        s.first_over.as_deref().unwrap_or_default(),
     );
 }
 
