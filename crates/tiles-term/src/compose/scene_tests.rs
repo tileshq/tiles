@@ -7955,6 +7955,85 @@ fn claude_settle_after_a_resize(at: usize, quiet: u32) {
     assert_eq!(seen[1], seen[0], "{case}: a resize as none");
 }
 
+/// Codex's block typed with its card shown ahead (asked for), the window
+/// two rows taller at its row `at`, Codex's box drawn under the text into
+/// them at once, quiet for `quiet` ms, then three lines under the block: its
+/// screen drawn for the new size before the block ends, the settle holds
+/// the lines and the box moves once, to where Codex has it.
+#[test]
+fn a_settle_long_after_a_resize_codex_drew_for_holds_as_with_none() {
+    let last = usize::from(N) - 1;
+    for (at, quiet) in [(last, 800), (last, 2000)] {
+        let case = format!("resize at {at}, quiet {quiet} ms");
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::Always);
+        lab.scene.settle = SETTLE;
+        let mut off = 0;
+        for k in 0..usize::from(N) {
+            if k == at {
+                lab.scene.resized();
+                lab.rows = 42;
+            }
+            lab.now += 250 * MS;
+            lab.show(&codex_inline(lab.rows, k, &[], &mut off));
+        }
+        let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
+        assert_eq!(rise, Some(Rise::Ahead), "{case}: shown ahead");
+        let t0 = lab.now + quiet * MS;
+        let (mut held, mut moves, mut was) = (false, 0, None);
+        let mut under = Vec::new();
+        let mut more = [(0, "  one."), (37, "  two."), (80, "  three.")]
+            .into_iter()
+            .peekable();
+        let mut f = None;
+        for ms in (0..=420u32).step_by(8) {
+            while let Some((_, add)) = more.next_if(|(t, _)| *t <= ms) {
+                under.push(add.to_owned());
+            }
+            lab.now = t0 + MS * ms;
+            let s = lab.show(&codex_inline(lab.rows, usize::from(N), &under, &mut off));
+            held |= lab.scene.settles();
+            let row = row_of(&s.text, CODEX_PROMPT);
+            moves += usize::from(was.is_some_and(|y| y != row));
+            was = Some(row);
+            f = Some(s);
+        }
+        let f = f.expect("a frame");
+        assert!(held, "{case}: the lines are held");
+        assert_eq!(moves, 1, "{case}: the box moved once");
+        assert_eq!(row_of(&f.text, CODEX_PROMPT), row_of(&f.live, CODEX_PROMPT));
+    }
+}
+
+/// Codex's input row.
+const CODEX_PROMPT: &str = "\u{203a} Ask";
+
+/// Codex on the main screen: a conversation, `k` rows of the block, the
+/// lines it adds under them, and its box under those, which follows the
+/// text, its empty rows in a colour of their own; `off` rows of it gone up
+/// over the screen's top, which a taller window does not bring back, so
+/// the box follows the text into the rows it adds.
+fn codex_inline(rows: u16, k: usize, under: &[String], off: &mut usize) -> Grid {
+    let mut s: Vec<String> = (1..=40).map(|i| format!("  line {i}")).collect();
+    s.push("\u{2022} Here is the chart.".into());
+    s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+    s.extend(under.iter().cloned());
+    s.extend([String::new(), String::new(), CODEX_PROMPT.into()]);
+    s.extend([String::new(), "  model".into()]);
+    *off = (*off).max(s.len().saturating_sub(usize::from(rows)));
+    s.drain(..*off);
+    let prompt = s.len() as u16 - 3;
+    let mut live = grid(rows, 60, &s);
+    for y in [prompt - 1, prompt + 1] {
+        let at = usize::from(y) * 60;
+        for c in &mut live.cells[at..at + 60] {
+            c.style.bg = Colour::Idx(8);
+        }
+    }
+    (live.cursor.row, live.cursor.shown) = (prompt, true);
+    live
+}
+
 /// However the lines under a block keep coming, none of them is held past
 /// 200 ms after its block ended, on either path.
 #[test]
