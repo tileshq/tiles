@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use crate::block;
 
-use super::frame::{Block, Look, Row, Show, boxed_at, is_box};
+use super::frame::{Block, Look, Row, Show, boxed_at, is_box, leftover};
 use super::predict::{self, Plan};
 use super::region;
 use super::types::{CardId, Cell, Colour, Grid, chars};
@@ -3213,12 +3213,9 @@ fn token_row(grid: &Grid, b: &Block, n: u16) -> Vec<Cell> {
     row
 }
 
-/// Whether `b` is a leftover of the block over it: it begins inside the
-/// block, and a piece of the same block higher up already shows its rows or
-/// later ones, as a row of the old screen that a resize left at the foot.
+/// Whether `b` is a leftover of the block over it: [`leftover`].
 fn stale(look: &Look, b: &Block) -> bool {
-    let over = |o: &Block| o.id == b.id && o.y < b.y && o.first + o.count > b.first;
-    b.first > 0 && look.blocks.iter().any(over)
+    leftover(&look.blocks, b)
 }
 
 /// The piece of block `id` that is being typed: the lowest that is no

@@ -82,6 +82,15 @@ impl Block {
     }
 }
 
+/// Whether `b` is a leftover of a piece of the same block over it in
+/// `blocks`: it begins inside the block, and the piece higher up already
+/// shows its rows or later ones, as a row of the old screen that a resize
+/// left at the foot. No card is drawn on it.
+pub(super) fn leftover(blocks: &[Block], b: &Block) -> bool {
+    let over = |o: &Block| o.id == b.id && o.y < b.y && o.first + o.count > b.first;
+    b.first > 0 && blocks.iter().any(over)
+}
+
 /// What a grid row is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
@@ -176,7 +185,8 @@ fn put(grid: &Grid, read: &Read, show: &mut dyn FnMut(&Block) -> Show) -> Frame 
         .map(|(y, x, len)| (y, x, len, surround(&frame, y, x, len, page)))
         .collect();
     let mut bands: Vec<Band> = Vec::new();
-    for b in read.blocks.iter().filter(|b| !b.folded) {
+    let drawn = |b: &&Block| !b.folded && !leftover(&read.blocks, b);
+    for b in read.blocks.iter().filter(drawn) {
         let Some(card) = b.card else { continue };
         let Show::Band { step, steps } = show(b) else {
             continue;
