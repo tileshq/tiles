@@ -63,7 +63,7 @@ Run once, outside CI, on this model:
 | `CutTwo.cfg` | `Two.cfg` | `Resizes` 1 to 0, `CONSTRAINT OnlyKeys` | two blocks with a line under each: one revealed while the next is typed, a hold over a card already shown; keys at any point | a resize, Esc or the wheel with two blocks | 10,130,448 | 41 | 1 h 53 min |
 | `CutEarly.cfg` | `Early.cfg` | `Resizes` 1 to 0, `CONSTRAINT NoWheel` | the card shown ahead of its block's last row with a line under it, its plan, its stop and its tail; keys and Esc at any point | a resize or the wheel while the card is shown ahead | 688,351 | 31 | 16 min 39 s |
 
-The wheel alone, with no end and no resize, is covered by the finished one-block run above (7,149,621 distinct states). The wheel with the card shown ahead is not: `Early.cfg` with no resize, the wheel and Esc kept, was stopped after 4 h 11 min with 7,110,058 distinct states, depth 22, 1,603,799 still to explore and growing, nothing broken. Nor is the wheel with an end or a resize.
+The wheel alone, with no end and no resize, is covered by the finished one-block run above (7,149,621 distinct states). The wheel with the card shown ahead is not: `Early.cfg` with no resize, the wheel and Esc kept, was stopped after 4 h 11 min with 7,110,058 distinct states, depth 22, 1,603,799 still to explore and growing, nothing broken. Nor is the wheel with two blocks, an end or a resize.
 
 ### Liveness
 
