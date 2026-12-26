@@ -1071,22 +1071,59 @@ const CHIP_TAIL: (f32, f32) = (14.0, 6.0);
 /// What the key cap and the words after it say.
 const RESET_KEY: (&str, &str) = ("r", "resets");
 /// The least share of the heading's width the title keeps beside the
-/// chip; below it the chip takes its own line.
+/// chip; below it the chip takes the note's place under the title.
 const INLINE_TITLE: f32 = 0.6;
 /// Space between the title and a chip beside it.
 const CHIP_CLEAR: f32 = 24.0;
-/// Space above and below a chip on its own line.
-const CHIP_LINE_PAD: f32 = 6.0;
+/// Space between the title's last line and a chip under it.
+const CHIP_UNDER: f32 = 2.0;
 
-/// The pane's heading: the dashboard's title and note as text with no box,
-/// and, when a click selected a value, its chip, `column
-/// value ×`, then the key that clears it. Where the title keeps at least
-/// [`INLINE_TITLE`] of the width beside the widest chip, the chip sits at
-/// the right of the title line and the title wraps short of it; on a
-/// narrower pane the chip takes its own line under the title, which keeps
-/// the full width. Either way the heading leaves the chip's room whether
-/// a value is focused or not, so focusing one never reflows it. The note
-/// takes the full width.
+/// Where the chip stands on a heading `inner` CSS pixels wide of a pane
+/// `width` wide, for a chip whose frame and reset key take `fixed`: whether
+/// beside the title, the most its column and its value may take, and the
+/// room the heading's text is laid out in; `focused` says a chip is drawn.
+fn chip_room(
+    width: f32,
+    inner: f32,
+    fixed: f32,
+    focused: bool,
+) -> (bool, (f32, f32), crate::layout::HeadingRoom) {
+    use crate::layout::HeadingRoom;
+    let caps = (width / 12.0, width / 7.0);
+    let beside = inner - fixed - caps.0 - caps.1 - CHIP_CLEAR;
+    if beside >= INLINE_TITLE * inner {
+        let room = HeadingRoom {
+            title_width: beside,
+            foot: 0.0,
+            note: true,
+        };
+        (true, caps, room)
+    } else {
+        let free = inner - fixed;
+        let room = HeadingRoom {
+            title_width: inner,
+            // The chip may stand in the gap that ends the heading.
+            foot: CHIP_UNDER + CHIP_H - crate::layout::HEADING_GAP,
+            note: !focused,
+        };
+        (false, (0.4 * free, 0.6 * free), room)
+    }
+}
+
+/// The pane's heading (ADR-070, ADR-204): a row of air, the dashboard's
+/// title in the theme's ink and its note directly under it, as text with no
+/// box, and, when a click selected a value, its chip, `column value ×`,
+/// then the key that clears it. No line is kept empty for the chip.
+///
+/// The chip sits at the right of the title's first line wherever the
+/// title keeps at least [`INLINE_TITLE`] of the width beside the widest
+/// chip, the title wrapping short of the chip there whether a value is
+/// focused or not. On a narrower pane, whatever the title's length, the
+/// chip stands under the title in the note's place while a value is
+/// focused, the note not drawn until the focus is cleared. Either way
+/// focusing a value never changes the heading's height: where the note is
+/// shorter than the chip, by a few pixels, or there is none, the heading is
+/// as tall as the chip under its title needs.
 pub(crate) fn heading(
     tokens: &Tokens,
     fonts: &Fonts,
@@ -1104,19 +1141,12 @@ pub(crate) fn heading(
     let cap_w = fonts.width(RESET_KEY.0, cap) + 2.0 * KEY_CAP.1;
     let tail_w = CHIP_TAIL.0 + cap_w + CHIP_TAIL.1 + fonts.width(RESET_KEY.1, words);
     let side = tokens.card.margin_x + tokens.card.border;
-    let inner = opts.width - 2.0 * side;
-    let caps = (opts.width / 12.0, opts.width / 7.0);
-    let beside = inner - frame - caps.0 - caps.1 - tail_w - CHIP_CLEAR;
-    let inline = beside >= INLINE_TITLE * inner;
-    let ((column_max, value_max), room) = if inline {
-        (caps, (beside, 0.0))
-    } else {
-        let free = inner - frame - tail_w;
-        (
-            (0.4 * free, 0.6 * free),
-            (inner, CHIP_H + 2.0 * CHIP_LINE_PAD),
-        )
-    };
+    let (inline, (column_max, value_max), room) = chip_room(
+        opts.width,
+        opts.width - 2.0 * side,
+        frame + tail_w,
+        chip.is_some(),
+    );
     let mut scene = crate::layout::heading_in(tokens, fonts, title, note, room, opts);
     let Some(chip) = chip else {
         return scene;
@@ -1126,13 +1156,14 @@ pub(crate) fn heading(
     let value_text = fit(fonts, chip.value, value, value_max);
     let chip_w = frame + fonts.width(&column, key) + fonts.width(&value_text, value);
     let title_line = crate::layout::HEADING_LINE;
+    let top = crate::layout::heading_air(tokens, opts);
     let (x, mid) = if inline {
-        (opts.width - side, tokens.card.margin_top + title_line / 2.0)
+        (opts.width - side, top + title_line / 2.0)
     } else {
         let lines = f32::from(u16::try_from(scene.part(Part::Title).count()).unwrap_or(u16::MAX));
         (
             side + chip_w + tail_w,
-            tokens.card.margin_top + lines * title_line + CHIP_LINE_PAD + CHIP_H / 2.0,
+            top + lines * title_line + CHIP_UNDER + CHIP_H / 2.0,
         )
     };
     let mut row = Leftward {

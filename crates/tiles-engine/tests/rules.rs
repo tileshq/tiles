@@ -2886,6 +2886,146 @@ fn worst_case_text_stays_on_the_card_and_axis_labels_apart() {
     }
 }
 
+/// A pane shortens a plot so its page fits (ADR-204): a form drawn on a
+/// plot of the theme's height gives up to the pixels asked, never to a
+/// plot under 96 px; every other form is drawn as it was. At every such
+/// height the text keeps its sizes and stays on the card, no more labels
+/// touch than touched on the whole plot, and no mark leaves the card.
+#[test]
+#[allow(clippy::too_many_lines)] // One sweep, read top to bottom.
+fn a_shorter_plot_keeps_its_text_whole_on_the_card_and_apart() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let touching = |s: &Scene| {
+        let boxes: Vec<skia_safe::Rect> = s
+            .items
+            .iter()
+            .filter(|i| i.text().is_some())
+            .map(|i| text_box(&e, i))
+            .collect();
+        let mut pairs = 0;
+        for (i, a) in boxes.iter().enumerate() {
+            pairs += boxes[i + 1..].iter().filter(|b| overlaps(a, b)).count();
+        }
+        pairs
+    };
+    let sizes = |s: &Scene| {
+        let mut sizes: Vec<u32> = s
+            .items
+            .iter()
+            .filter_map(|i| match &i.shape {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                Shape::Text { style, .. } => Some((style.size * 100.0).round() as u32),
+                _ => None,
+            })
+            .collect();
+        sizes.sort_unstable();
+        sizes.dedup();
+        sizes
+    };
+    let whole_plot = e.plot_height();
+    let mut shortened = Vec::new();
+    for form in e.forms() {
+        let intent = tiles_intent::parse(&fixture(&form.name).to_string()).unwrap();
+        for width in [280.0, 312.0, 400.0, 480.0, 640.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let Ok(whole) = e.scene_aligned(&intent, &opts, among) else {
+                continue;
+            };
+            for shorter in [17.0_f32, 34.0, 51.0, 68.0, 85.0, 102.0, 118.0, 124.0, 400.0] {
+                let at = format!("{} at {width} px, {shorter} px shorter", form.name);
+                let align = tiles_engine::Align { shorter, ..among };
+                let s = e
+                    .scene_aligned(&intent, &opts, align)
+                    .unwrap_or_else(|err| panic!("{at}: {err}"));
+                if !form.has_plot() {
+                    assert_eq!(
+                        s, whole,
+                        "{at}: a form with no such plot is drawn as it was"
+                    );
+                    continue;
+                }
+                let most = shorter.min(whole_plot - tiles_engine::MIN_PLOT);
+                let gave = whole.height - s.height;
+                assert!(
+                    (-0.5..=most + 1.0).contains(&gave),
+                    "{at}: the card is {gave} px shorter"
+                );
+                if gave > 0.5 {
+                    shortened.push(form.name.clone());
+                }
+                assert_eq!(sizes(&s), sizes(&whole), "{at}: a text changed its size");
+                for item in s.items.iter().filter(|i| i.text().is_some()) {
+                    let b = text_box(&e, item);
+                    assert!(
+                        b.left >= s.card.left - 0.5
+                            && b.right <= s.card.right + 0.5
+                            && b.top >= s.card.top - 0.5
+                            && b.bottom <= s.card.bottom + 0.5,
+                        "{at}: {:?} runs off the card",
+                        item.text()
+                    );
+                }
+                assert!(
+                    touching(&s) <= touching(&whole),
+                    "{at}: {} pairs of texts touch, {} on the whole plot",
+                    touching(&s),
+                    touching(&whole)
+                );
+                for mark in s.marks() {
+                    let b = mark.bounds();
+                    assert!(
+                        b.top >= s.card.top - 0.5 && b.bottom <= s.card.bottom + 0.5,
+                        "{at}: a mark leaves the card"
+                    );
+                }
+            }
+        }
+    }
+    // The charts on a value axis give exactly what is asked; a line chart
+    // at 68 px shorter is 68 px shorter.
+    shortened.sort();
+    shortened.dedup();
+    for name in ["line", "column", "multi-line", "bar", "bar-line", "scatter"] {
+        assert!(
+            shortened.iter().any(|f| f == name),
+            "{name} gave nothing: {shortened:?}"
+        );
+    }
+    let line = tiles_intent::parse(&fixture("line").to_string()).unwrap();
+    let opts = Options::default();
+    let whole = e.scene_aligned(&line, &opts, among).unwrap();
+    let short = e
+        .scene_aligned(
+            &line,
+            &opts,
+            tiles_engine::Align {
+                shorter: 68.0,
+                ..among
+            },
+        )
+        .unwrap();
+    assert!((whole.height - short.height - 68.0).abs() < 0.01);
+    assert!((whole.plot.height() - short.plot.height() - 68.0).abs() < 0.01);
+    let floor = e
+        .scene_aligned(
+            &line,
+            &opts,
+            tiles_engine::Align {
+                shorter: 4000.0,
+                ..among
+            },
+        )
+        .unwrap();
+    assert!((floor.plot.height() - tiles_engine::MIN_PLOT).abs() < 0.01);
+}
+
 /// Grouped columns whose values do not fit over their sub-bars take a y
 /// axis; every tick label on it stays fully on the card at 432 px, in both
 /// themes (C2, ADR-049).
@@ -8589,6 +8729,118 @@ fn t6_a_big_number_under_ten_thousand_is_written_in_full() {
     }
 }
 
+/// A scorecard among others may be a tile narrower than a card (ADR-204):
+/// as narrow as its number, its change and its target each need on a line
+/// of their own, what the change is against written under it, and no
+/// narrower than 160 px. Every line of text then ends inside the tile.
+#[test]
+fn a_scorecard_among_others_is_a_tile_as_narrow_as_its_lines() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        compact: true,
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let card = |unit: Option<&str>, rows: [f64; 3]| {
+        let mut v = serde_json::json!({
+            "v": 1, "form": "big-number", "title": "MRR reached its highest in December",
+            "claim": { "kind": "trend", "tone": "good" },
+            "fields": { "x": "month", "y": "mrr" },
+            "data": { "rows": [
+                { "month": "Oct", "mrr": rows[0] },
+                { "month": "Nov", "mrr": rows[1] },
+                { "month": "Dec", "mrr": rows[2] }
+            ] }
+        });
+        if let Some(unit) = unit {
+            v["unit"] = unit.into();
+        }
+        tiles_intent::parse(&v.to_string()).unwrap()
+    };
+    let at = |intent: &tiles_intent::Intent, width: f32| {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        e.scene_aligned(intent, &opts, among)
+    };
+    // (x, baseline, right end) of each value line.
+    let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {
+        s.items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(|i| match &i.shape {
+                Shape::Text {
+                    text, x, y, style, ..
+                } => Some((text.clone(), *x, *y, x + e.text_width(text, *style))),
+                _ => None,
+            })
+            .collect()
+    };
+    let short = card(Some("usd"), [384_400.0, 398_200.0, 412_000.0]);
+    let long = card(None, [1_021_176.0, 1_106_231.0, 1_234_284.5]);
+    let (narrow, wide) = (
+        e.tile_width(&short, &Options::default()).unwrap(),
+        e.tile_width(&long, &Options::default()).unwrap(),
+    );
+    assert!(
+        (tiles_engine::MIN_TILE..tiles_engine::MIN_WIDTH).contains(&narrow),
+        "a short number's tile is narrower than a card: {narrow}"
+    );
+    assert!(
+        wide > narrow,
+        "a longer change asks for more: {wide} > {narrow}"
+    );
+    for (intent, least) in [(&short, narrow), (&long, wide)] {
+        let tile = at(intent, least).unwrap();
+        let lines = value_lines(&tile);
+        // The number, its change, and under it what the change is against.
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[2].0, "vs Nov");
+        assert!(
+            (lines[2].1 - lines[1].1).abs() < 0.01 && lines[2].2 > lines[1].2 + 10.0,
+            "what the change is against stands under it: {lines:?}"
+        );
+        let inner = least - lines[0].1;
+        for (text, _, _, end) in &lines {
+            assert!(*end <= inner + 0.5, "{text:?} ends at {end} of {inner}");
+        }
+        // One pixel narrower and a line would not be whole.
+        let widest = lines.iter().map(|l| l.3).fold(0.0, f32::max);
+        assert!(
+            widest > inner - 1.5 || (least - tiles_engine::MIN_TILE).abs() < 0.01,
+            "the tile is no wider than its widest line needs: {widest} of {inner}"
+        );
+    }
+    // At a card's width the comparison stays beside the change.
+    let card_wide = at(&short, tiles_engine::MIN_WIDTH).unwrap();
+    let lines = value_lines(&card_wide);
+    assert_eq!(lines[2].0, " vs Nov");
+    assert!(
+        (lines[2].2 - lines[1].2).abs() < 0.01 && lines[2].1 > lines[1].1,
+        "beside the change at a card's width: {lines:?}"
+    );
+    // A tile is taller by that one line, and no more.
+    let tile = at(&short, narrow).unwrap();
+    assert!(
+        tile.height > card_wide.height && tile.height < card_wide.height + 40.0,
+        "{} against {}",
+        tile.height,
+        card_wide.height
+    );
+    // Under the least tile nothing is drawn, and only a scorecard among
+    // others is a tile: alone, or any other form, keeps the card's least.
+    assert!(at(&short, tiles_engine::MIN_TILE - 1.0).is_err());
+    let opts = Options {
+        width: narrow,
+        ..Options::default()
+    };
+    assert!(e.scene(&short, &opts).is_err());
+    let column = tiles_intent::parse(&fixture("column").to_string()).unwrap();
+    assert!(e.scene_aligned(&column, &opts, among).is_err());
+    assert!(e.tile_width(&column, &Options::default()).is_err());
+}
+
 #[test]
 fn a_dumbbell_legend_keys_the_second_period_in_the_accent_its_dots_take() {
     let rows: Vec<serde_json::Value> = [
@@ -11511,6 +11763,22 @@ fn t10_the_drawn_heading_has_inter_mediums_measure() {
     }
 }
 
+/// The top and bottom of a text item: its line, by its size.
+fn text_rows(item: &Item) -> (f32, f32) {
+    match &item.shape {
+        Shape::Text { y, style, .. } => (y - style.size, *y),
+        _ => panic!("not text"),
+    }
+}
+
+/// The box of the pane's chip on a heading: the one 24 px tall.
+fn chip_box(s: &Scene) -> Option<skia_safe::Rect> {
+    s.items
+        .iter()
+        .map(Item::bounds)
+        .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
+}
+
 /// The pane heading's chip keeps to the title's own lines (ADR-070,
 /// ADR-117): beside the title it is centred on the first line, and on a
 /// line of its own it moves down by exactly the title's line step for each
@@ -11519,7 +11787,6 @@ fn t10_the_drawn_heading_has_inter_mediums_measure() {
 #[test]
 fn the_panes_chip_keeps_to_the_titles_lines() {
     let e = engine();
-    let top = e.tokens().card.margin_top;
     let chip = tiles_engine::pane::Chip {
         column: "region",
         value: "France",
@@ -11541,29 +11808,24 @@ fn the_panes_chip_keeps_to_the_titles_lines() {
                 _ => None,
             })
             .collect();
-        let b = s
-            .items
-            .iter()
-            .map(Item::bounds)
-            .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
-            .expect("the chip's box");
-        (f32::midpoint(b.top, b.bottom), ys)
+        let b = chip_box(&s).expect("the chip's box");
+        (f32::midpoint(b.top, b.bottom), ys, s.card.top)
     };
     // Beside the title: centred on the first of two lines.
-    let (mid, ys) = place(long, 1000.0);
+    let (mid, ys, top) = place(long, 1000.0);
     assert!(ys.len() > 1, "the title should wrap at 1000");
     let step = ys[1] - ys[0];
     assert!(
         (mid - (top + step / 2.0)).abs() < 0.01,
-        "the chip beside the title is centred {} px under the card's top, not on its first line's middle, {}",
+        "the chip beside the title is centred {} px under the title's top, not on its first line's middle, {}",
         mid - top,
         step / 2.0
     );
-    // On its own line: one title line, then more.
+    // Under the title: one title line, then more.
     for width in [280.0, 320.0] {
-        let (one, ys) = place("Shop", width);
+        let (one, ys, _) = place("Shop", width);
         assert_eq!(ys.len(), 1, "a short title is one line at {width}");
-        let (mid, ys) = place(long, width);
+        let (mid, ys, top) = place(long, width);
         assert!(
             ys.len() > 2,
             "the long title should wrap to three lines or more at {width}"
@@ -11573,7 +11835,7 @@ fn the_panes_chip_keeps_to_the_titles_lines() {
         let want = one + (ys.len() - 1) as f32 * step;
         assert!(
             (mid - want).abs() < 0.01,
-            "under {} title lines {step} px apart at {width}, the chip's middle is {} px under the card's top, not {}",
+            "under {} title lines {step} px apart at {width}, the chip's middle is {} px under the title's top, not {}",
             ys.len(),
             mid - top,
             want - top
@@ -11581,16 +11843,91 @@ fn the_panes_chip_keeps_to_the_titles_lines() {
     }
 }
 
-/// On a pane too narrow for the chip beside the title, the heading leaves
-/// a room of its own under the title's last line whether a value is focused
-/// or not (ADR-070), and the chip sits centred in that room, not at a fixed
-/// distance that only matches one type's line (ADR-117). Without a note the
-/// heading's text ends where the room ends, so the room runs from the end of
-/// the title's lines to the bottom of the heading's text box.
+/// The pane's heading keeps no line empty for the chip (ADR-204): the note
+/// stands directly under the title, as close as under a title in a card's
+/// bar, at every width, and above the title is one row of the pane's
+/// cells, so the title is clear of the window's edge. The title is in the
+/// theme's ink.
 #[test]
-fn the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it() {
+fn the_panes_note_stands_directly_under_its_title_below_a_row_of_air() {
     let e = engine();
-    let top = e.tokens().card.margin_top;
+    let t = &e.tokens().text;
+    let long = "Payments by region and method, second quarter 2026 (EUR)";
+    // A text's baseline.
+    let base = |i: &Item| text_rows(i).1;
+    // From a title's last baseline to its note's, where the note is under
+    // it: a wrapped title in a card's bar.
+    let bar = e.heading(
+        long,
+        Some("Example data"),
+        &Options {
+            width: 320.0,
+            ..Options::default()
+        },
+    );
+    assert!(bar.part(Part::Title).count() > 1, "the bar's title wraps");
+    let under = base(bar.part(Part::Subtitle).next().unwrap())
+        - base(bar.part(Part::Title).last().unwrap());
+    for &theme in Theme::all() {
+        let ink = e.tokens().palette(theme).ink;
+        for width in [280.0, 320.0, 470.0, 632.0, 1000.0, 1600.0] {
+            for cell in [16.0, 19.0, 22.5] {
+                for title in ["Acme Cloud · Q4 2026", long] {
+                    let at = format!("{title:?} at {width} on {cell} px rows, {}", theme.name());
+                    let opts = Options {
+                        width,
+                        theme,
+                        cell_height: Some(cell),
+                    };
+                    let s = e.pane_heading(title, Some("Example data"), None, &opts);
+                    let titles: Vec<&Item> = s.part(Part::Title).collect();
+                    assert!(
+                        (s.card.top - cell).abs() < 0.01,
+                        "{at}: the title's lines begin {} px down, not one row",
+                        s.card.top
+                    );
+                    let first = text_rows(titles[0]);
+                    assert!(
+                        first.0 >= cell && first.1 <= cell + HEADING_LINE,
+                        "{at}: the title's first line ({}..{}) leaves its line under the air",
+                        first.0,
+                        first.1
+                    );
+                    let note = s.part(Part::Subtitle).next().expect("the note");
+                    let gap = base(note) - base(titles[titles.len() - 1]);
+                    assert!(
+                        (gap - under).abs() < 0.01,
+                        "{at}: the note's baseline is {gap} px under the title's, not {under}"
+                    );
+                    for title in &titles {
+                        assert_eq!(title.color, ink, "{at}: the title is in ink");
+                    }
+                    // What the heading takes: air, title, gap, note, and
+                    // less than a row, the heading's gap and the 3 px a
+                    // chip under the title is taller than the note over.
+                    #[allow(clippy::cast_precision_loss)]
+                    let text = cell
+                        + titles.len() as f32 * HEADING_LINE
+                        + t.subtitle_gap
+                        + s.part(Part::Subtitle).count() as f32 * t.subtitle_line;
+                    assert!(
+                        s.height >= text && s.height < text + 4.0 + 3.0 + cell,
+                        "{at}: {} px tall around {text} px of lines",
+                        s.height
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Where the chip has no room beside the title, it stands under it in the
+/// note's place while a value is focused (ADR-204): the note is not drawn,
+/// the chip sits inside the heading's text box, and the heading is as tall
+/// with the chip as without, so a focus moves no card.
+#[test]
+fn the_panes_chip_under_its_title_stands_in_the_notes_place() {
+    let e = engine();
     let chip = tiles_engine::pane::Chip {
         column: "region",
         value: "France",
@@ -11599,59 +11936,101 @@ fn the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it() {
                 (EUR), before refunds and chargebacks";
     for width in [280.0, 320.0] {
         for title in ["Shop", "Payments by region and method", long] {
-            let opts = Options {
-                width,
-                theme: light(),
-                cell_height: Some(19.0),
-            };
-            let s = e.pane_heading(title, None, Some(chip), &opts);
-            let bare = e.pane_heading(title, None, None, &opts);
-            assert_eq!(
-                s.card, bare.card,
-                "focusing a value moves the heading's text box at {width}"
-            );
-            let ys: Vec<f32> = s
-                .part(Part::Title)
-                .filter_map(|i| match &i.shape {
-                    Shape::Text { y, .. } => Some(*y),
-                    _ => None,
-                })
-                .collect();
-            let lines = ys.len();
-            // The title's line step, measured on the long title, which
-            // wraps at both widths.
-            let wrapped: Vec<f32> = e
-                .pane_heading(long, None, None, &opts)
-                .part(Part::Title)
-                .filter_map(|i| match &i.shape {
-                    Shape::Text { y, .. } => Some(*y),
-                    _ => None,
-                })
-                .collect();
-            assert!(wrapped.len() > 2, "the long title should wrap at {width}");
-            let step = wrapped[1] - wrapped[0];
-            #[allow(clippy::cast_precision_loss)]
-            let room_top = top + lines as f32 * step;
-            let room_bottom = s.card.bottom;
-            let b = s
-                .items
-                .iter()
-                .map(Item::bounds)
-                .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
-                .expect("the chip's box");
-            assert!(
-                b.top >= room_top - 0.01 && b.bottom <= room_bottom + 0.01,
-                "at {width} under {lines} title lines the chip ({}..{}) leaves its room ({room_top}..{room_bottom})",
-                b.top,
-                b.bottom
-            );
-            let mid = f32::midpoint(b.top, b.bottom);
-            let want = f32::midpoint(room_top, room_bottom);
-            assert!(
-                (mid - want).abs() < 0.01,
-                "at {width} under {lines} title lines the chip's middle is {mid}, not its room's middle {want}"
-            );
+            for note in [None, Some("Read from the dev build")] {
+                let opts = Options {
+                    width,
+                    theme: light(),
+                    cell_height: Some(19.0),
+                };
+                let at = format!("{title:?} with {note:?} at {width}");
+                let s = e.pane_heading(title, note, Some(chip), &opts);
+                let bare = e.pane_heading(title, note, None, &opts);
+                assert_eq!(s.card, bare.card, "{at}: a focus moves the text box");
+                assert_eq!(s.height, bare.height, "{at}: a focus changes the height");
+                assert_eq!(texts(&s, Part::Subtitle), [""; 0], "{at}");
+                assert_eq!(
+                    texts(&bare, Part::Subtitle).is_empty(),
+                    note.is_none(),
+                    "{at}: the note without a focus"
+                );
+                #[allow(clippy::cast_precision_loss)]
+                let under = s.card.top + s.part(Part::Title).count() as f32 * HEADING_LINE;
+                let b = chip_box(&s).expect("the chip's box");
+                assert!(
+                    b.top >= under - 0.01 && b.bottom <= s.height + 0.01,
+                    "{at}: the chip ({}..{}) leaves the room under the title ({under}..{})",
+                    b.top,
+                    b.bottom,
+                    s.height
+                );
+                assert!(
+                    b.top - under < 4.0,
+                    "{at}: the chip stands {} px under the title",
+                    b.top - under
+                );
+                // With a note the heading is no taller for the chip than
+                // the rows its lines take anyway.
+                if note.is_some() {
+                    let t = &e.tokens().text;
+                    #[allow(clippy::cast_precision_loss)]
+                    let lines = 19.0
+                        + s.part(Part::Title).count() as f32 * HEADING_LINE
+                        + t.subtitle_gap
+                        + t.subtitle_line;
+                    assert!(
+                        s.height < lines + 4.0 + 3.0 + 19.0,
+                        "{at}: {} px tall around {lines} px of lines",
+                        s.height
+                    );
+                }
+            }
         }
+    }
+}
+
+/// In half a window a title on one line still leaves the chip less than
+/// three fifths of the width beside it, so the chip stands under the title
+/// in the note's place while a value is focused (ADR-204): the note is not
+/// drawn, the chip is whole and clear of the title, and the heading is as
+/// tall with the chip as without.
+#[test]
+fn a_short_title_gives_the_panes_chip_the_notes_place_in_half_a_window() {
+    let e = engine();
+    let chip = tiles_engine::pane::Chip {
+        column: "plan",
+        value: "Enterprise",
+    };
+    for width in [470.0, 632.0, 800.0] {
+        let opts = Options {
+            width,
+            theme: dark(),
+            cell_height: Some(16.0),
+        };
+        let title = "Acme Cloud · Q4 2026";
+        let s = e.pane_heading(title, Some("Example data"), Some(chip), &opts);
+        let bare = e.pane_heading(title, Some("Example data"), None, &opts);
+        assert_eq!(
+            s.height, bare.height,
+            "a focus changes the height at {width}"
+        );
+        assert_eq!(s.card, bare.card, "a focus moves the text box at {width}");
+        assert_eq!(texts(&bare, Part::Subtitle), ["Example data"], "at {width}");
+        assert_eq!(texts(&s, Part::Subtitle), [""; 0], "the note at {width}");
+        assert_eq!(texts(&s, Part::Title), [title], "at {width}");
+        let seen: Vec<&str> = s.items.iter().filter_map(Item::text).collect();
+        assert!(
+            seen.contains(&"plan") && seen.contains(&"Enterprise"),
+            "at {width} the chip is cut: {seen:?}"
+        );
+        let under = s.card.top + HEADING_LINE;
+        let b = chip_box(&s).expect("the chip's box");
+        assert!(
+            b.top >= under - 0.01 && b.top - under < 4.0,
+            "at {width} the chip's top is {} px under the title's line",
+            b.top - under
+        );
+        assert!(b.bottom <= s.height + 0.01, "at {width}");
+        assert!(b.left >= 0.0 && b.right <= width, "at {width}");
     }
 }
 

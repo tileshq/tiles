@@ -350,6 +350,15 @@ impl Painter for Layout {
     fn scorecard(&self, intent: &Intent) -> bool {
         self.painter.scorecard(intent)
     }
+    fn table(&self, intent: &Intent) -> bool {
+        self.painter.table(intent)
+    }
+    fn trend(&self, intent: &Intent) -> bool {
+        self.painter.trend(intent)
+    }
+    fn tile(&self, intent: &Intent) -> u16 {
+        self.painter.tile(intent)
+    }
     fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
         self.painter.fit(intent, among)
     }
@@ -4464,6 +4473,15 @@ impl Painter for Subtitles {
     fn scorecard(&self, intent: &Intent) -> bool {
         self.painter.scorecard(intent)
     }
+    fn table(&self, intent: &Intent) -> bool {
+        self.painter.table(intent)
+    }
+    fn trend(&self, intent: &Intent) -> bool {
+        self.painter.trend(intent)
+    }
+    fn tile(&self, intent: &Intent) -> u16 {
+        self.painter.tile(intent)
+    }
     fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
         self.painter.fit(intent, among)
     }
@@ -4713,6 +4731,15 @@ impl Painter for Scenes {
     }
     fn scorecard(&self, intent: &Intent) -> bool {
         self.painter.scorecard(intent)
+    }
+    fn table(&self, intent: &Intent) -> bool {
+        self.painter.table(intent)
+    }
+    fn trend(&self, intent: &Intent) -> bool {
+        self.painter.trend(intent)
+    }
+    fn tile(&self, intent: &Intent) -> u16 {
+        self.painter.tile(intent)
     }
     fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
         self.painter.fit(intent, among)

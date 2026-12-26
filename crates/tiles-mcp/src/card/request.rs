@@ -461,6 +461,9 @@ pub(super) fn asks(
                 .fit(i, among)
                 .map_err(|e| Refusal::Intent(within(k, e)))?,
             scorecard: painter.scorecard(i),
+            table: painter.table(i),
+            trend: painter.trend(i),
+            tile: 0,
             #[cfg(feature = "compose")]
             alone: at.next().is_some_and(|n| unlike.contains(&n)) && !painter.scorecard(i),
         })
