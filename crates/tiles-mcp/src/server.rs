@@ -284,8 +284,9 @@ pub fn chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> V
     let mut description = format!(
         "Draws a chart card inline in the user's terminal. Send title, form, claim, fields and \
          data, in that order, as the call's own top-level arguments, never nested under another key. Use it to \
-         answer any chart, graph or plot request instead of an artifact, web page, image file or \
-         ASCII chart. Pick a form, name the column for each of its roles under fields, write the \
+         answer any chart, graph or plot request, and any ask to show, compare or list numbers \
+         that compare, rank, break down or change over time, even when the user names no tool, \
+         instead of an artifact, web page, image file, ASCII chart or table. Pick a form, name the column for each of its roles under fields, write the \
          finding as the title, and highlight only when the title makes a claim about items it \
          names: \"Signups dropped in W3\" highlights W3, while a plain trend or overview such \
          as \"Monthly signups\" gets no highlight, so one series draws every mark in the accent \
@@ -300,7 +301,7 @@ pub fn chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> V
          sorting, colours, labels and axes. When the user asks for several metrics at once (a \
          dashboard, KPIs, an overview), make one call that draws them all as a dashboard: the \
          first card's keys at the top level, up to 3 more cards beside it under row, further rows under rows, and \
-         dashboard {{title, note}} for the shared headline and data note. Give each scorecard \
+         always dashboard {{title, note}} for the shared headline and data note. Give each scorecard \
          its recent periods (12 months), not one value. Title each card with a short metric \
          label (Monthly revenue) and no subtitle. Forms (roles; ? marks \
          optional):\n{}",
@@ -360,8 +361,9 @@ fn unversioned(mut schema: Value) -> Value {
 /// is required of the call or of a card under `row` or `rows`, since the
 /// server lifts one nested under a lone `intent` key (ADR-045); an empty
 /// `row` or `rows` is none; and a `dashboard` may leave out its title, the
-/// server drawing no heading, though a note still needs one, or be the
-/// title as text (ADR-207).
+/// server drawing no heading over one card, though a note still needs one
+/// and so do several cards, which the server refuses without it in its own
+/// words (ADR-202), or be the title as text (ADR-207).
 fn taken_board(mut schema: Value) -> Value {
     let free = |card: &mut Value| {
         if let Some(o) = card.as_object_mut() {
@@ -383,7 +385,7 @@ fn taken_board(mut schema: Value) -> Value {
         o.insert("type".into(), json!(["object", "string"]));
     }
     props["dashboard"]["description"] = format!(
-        "{}. A note needs a title",
+        "{}. Several cards need its title, and so does a note",
         props["dashboard"]["description"]
             .as_str()
             .unwrap_or_default()
@@ -448,7 +450,7 @@ fn with_row(mut schema: Value) -> Value {
                     "title": { "type": "string", "maxLength": tiles_intent::MAX_TITLE_CHARS },
                     "note": { "type": "string", "maxLength": tiles_intent::MAX_SUBTITLE_CHARS },
                 },
-                "description": "For several cards: the dashboard's title (the headline, such as Business, last 12 months) and an optional note the cards share (data source, date range, Example data), drawn once above the cards",
+                "description": "Always send it with several cards: the dashboard's title (the headline, such as Business, last 12 months) and an optional note the cards share (data source, date range, Example data), drawn once above the cards",
             }),
         );
     }
@@ -562,8 +564,20 @@ impl Server<'_> {
                 "prompts": { "listChanged": false },
             },
             "serverInfo": { "name": "tiles", "title": "Tiles", "version": tiles_intent::TILES_VERSION },
-            "instructions": instructions::session(self.draw, self.companion, self.reader(), &self.reach()),
+            "instructions": instructions::session(
+                self.draw,
+                self.companion,
+                self.reader(),
+                &self.reach(),
+                self.has_panes(),
+            ),
         })
+    }
+
+    /// Whether this server lists the pane tools: in a build with the pane,
+    /// when it was given one.
+    fn has_panes(&self) -> bool {
+        cfg!(debug_assertions) && self.panes.is_some()
     }
 
     /// Who reads the results ([`crate::reader_from_env`]).

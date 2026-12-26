@@ -41,7 +41,9 @@ pub use redraw::{
 pub use request::BARE_TITLE;
 pub use result::text_result;
 
+#[cfg(test)]
 use draw::draw;
+use draw::draw_new;
 use save::save;
 
 /// The terminal geometry a card is fitted to.
@@ -687,6 +689,8 @@ fn cells_of(art: &Painted) -> (u16, u16) {
 }
 
 /// Makes a card from the tool's arguments: parse, fetch, size, draw, save.
+/// A call of several cards is refused without a dashboard title that can
+/// be seen (ADR-202).
 /// The call and the geometry are saved beside the card and the rows fetched
 /// from Omni or a warehouse stay in this process's memory ([`Cache::hold`]),
 /// so [`retheme`] can draw it again in another theme without fetching twice
@@ -702,7 +706,7 @@ pub fn make(
     cache: &Cache,
     look: &Look,
 ) -> Result<Card, Refusal> {
-    let drawn = draw(json, painter, fetch, look)?;
+    let drawn = draw_new(json, painter, fetch, look)?;
     let call = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
     save(&call, drawn, cache, look)
 }
