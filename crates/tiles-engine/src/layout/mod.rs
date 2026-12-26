@@ -4889,8 +4889,8 @@ mod words {
         let matrix = summary("matrix").unwrap();
         assert!(
             matrix.ends_with(
-                " Not for one measure over a run of periods for a few series, such as revenue by \
-                 month by region: multi-line shows that change."
+                " One measure over a run of periods for a few series, such as revenue by month \
+                 for each region, goes on a line (multi-line) rather than this grid."
             ),
             "{matrix}"
         );

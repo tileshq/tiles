@@ -111,9 +111,9 @@ pub fn session(
          the claim's kind and tone, and highlight only when the title makes a claim about items it \
          names: \"Berlin leads\" highlights Berlin, while a plain trend or overview such as \
          \"Weekly signups\" gets no highlight, so one series draws every mark in the accent and \
-         several series keep their category colours. One measure over a run of periods, such as \
-         revenue by month for each of a few regions, goes on a line, one per series (multi-line), \
-         so its change shows, even when the user asks for the numbers; a grid of cells (matrix, \
+         several series keep their category colours. One measure over a run of periods for a few \
+         series, such as revenue by month for each region, goes on a line (multi-line) rather than \
+         a grid of cells, even when the user asks for the numbers; a grid of cells (matrix, \
          calendar-heatmap) is for values where two categories or two time scales meet, such as a \
          cohort by month since signup. Pass small, \
          already aggregated rows inline as objects under data.rows, in full units (128000, not 128 for a \
@@ -314,9 +314,9 @@ mod tests {
     /// it names is one the build has.
     #[test]
     fn a_measure_over_periods_goes_on_a_line_not_a_grid() {
-        const STEER: &str = " One measure over a run of periods, such as revenue by month for \
-            each of a few regions, goes on a line, one per series (multi-line), so its change \
-            shows, even when the user asks for the numbers; a grid of cells (matrix, \
+        const STEER: &str = " One measure over a run of periods for a few series, such as \
+            revenue by month for each region, goes on a line (multi-line) rather than a grid of \
+            cells, even when the user asks for the numbers; a grid of cells (matrix, \
             calendar-heatmap) is for values where two categories or two time scales meet, such \
             as a cohort by month since signup.";
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
