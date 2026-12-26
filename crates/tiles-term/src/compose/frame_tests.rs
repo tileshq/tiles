@@ -808,11 +808,12 @@ fn a_dialog_over_the_middle_leaves_a_band_above_and_one_below() {
     assert_eq!(text(&f, 3), "+---- allow this? ----+");
 }
 
-/// The same card twice, a dialog over the lower one's middle: the piece of
-/// that copy under the dialog is no leftover of the copy over it.
+/// The same card twice, a dialog over the lower one's middle, that copy at
+/// the screen's foot: the piece of it under the dialog is no leftover of the
+/// copy over it.
 #[test]
 fn a_dialog_over_a_second_copy_leaves_its_lower_piece_a_band() {
-    let mut g = Grid::blank(16, 60);
+    let mut g = Grid::blank(13, 60);
     put_block(&mut g, 1, 0, &card("00aa11", 5));
     put_block(&mut g, 8, 0, &card("00aa11", 5));
     put(&mut g, 10, 0, "+---- allow this? ----+");
