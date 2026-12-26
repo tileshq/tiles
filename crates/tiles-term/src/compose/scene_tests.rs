@@ -5768,6 +5768,260 @@ fn an_early_card_kept_at_two_resizes_stays_while_the_agent_types_on_its_old_scre
     assert_eq!(kept(&lab), (true, false));
 }
 
+/// A card shown ahead from an agent's screen drawn for another size (no
+/// plan: its box not at the foot), kept at a resize. The agent then draws
+/// its screen for the new size, its box at the foot a row lower than the
+/// resize left it, the block where it stood and grown by no row: the frame
+/// of that drawing shows the box where the agent has it (before, the box
+/// stood where the old size had it until the card's stall, and a frame the
+/// clock alone brought moved it then).
+#[test]
+fn an_early_card_kept_at_a_resize_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.loose));
+    lab.scene.resized();
+    lab.rows = 41;
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &all[34]);
+    assert_eq!((&s.bands, box_row(&s)), (&before.bands, Some(36)));
+    assert_eq!(kept(&lab), (true, false));
+    // The agent's screen for 41 rows, 110 ms on: the box a row lower.
+    let new = typed(Layout { rows: 41, ..l }, N);
+    lab.cursor.0 = INPUT + 1;
+    let s = lab.at(t + 110 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(37)));
+    assert_eq!(kept(&lab), (false, false));
+    // It stays there, through the stall.
+    let s = lab.at(t + 300 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+    assert_eq!(
+        lab.scene.notes(),
+        ["early: region", "early: kept at a resize", "early: stalled"]
+    );
+}
+
+/// The same with the block wheeled out of view across the resize and the
+/// agent's drawing for the new size: the first look at the new size with the
+/// block in view is already that drawing, so the box shows where the agent
+/// has it from that frame on (before, it stood where the card's kept layout
+/// had it until the card's stall).
+#[test]
+fn an_early_card_kept_at_a_resize_out_of_view_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The person wheels the agent's view up to the sentence before the
+    // block, and the window grows a row there.
+    let t = lab.now + 45 * MS;
+    lab.scene.wheel(t);
+    let s = lab.at(t, &all[2]);
+    assert_eq!(s.bands.len(), 0);
+    lab.scene.resized();
+    lab.rows = 41;
+    // The agent's screen for 41 rows, the view still up: the box a row lower.
+    let new = typed(Layout { rows: 41, ..l }, N);
+    lab.cursor.0 = INPUT + 1;
+    let s = lab.at(t + 110 * MS, &new[2]);
+    assert_eq!((s.bands.len(), box_row(&s)), (0, Some(37)));
+    // The wheel back down: the block in view, the box where the agent has it.
+    lab.scene.wheel(t + 600 * MS);
+    let s = lab.at(t + 600 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(37)));
+    // It stays there, through the stall.
+    let s = lab.at(t + 900 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+}
+
+/// The same with the window grown by more rows than the box may stand over
+/// at the foot: the card's layout at the new size leaves the box off the
+/// foot, yet it shows it where the kept screen has it, so the agent's
+/// drawing for the new size, already there at the wheel back, moves the box
+/// at once (before, it stood where the old size had it until the stall).
+#[test]
+fn an_early_card_kept_at_a_resize_grown_out_of_view_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The person wheels the agent's view up to the sentence before the
+    // block, and the window grows five rows there.
+    let t = lab.now + 45 * MS;
+    lab.scene.wheel(t);
+    let s = lab.at(t, &all[2]);
+    assert_eq!(s.bands.len(), 0);
+    lab.scene.resized();
+    lab.rows = 47;
+    // The agent's screen for 47 rows, the view still up.
+    let new = typed(Layout { rows: 47, ..l }, N);
+    lab.cursor.0 = INPUT + 7;
+    let s = lab.at(t + 110 * MS, &new[2]);
+    assert_eq!((s.bands.len(), box_row(&s)), (0, Some(43)));
+    // The wheel back down: the block in view, the box where the agent has it.
+    lab.scene.wheel(t + 600 * MS);
+    let s = lab.at(t + 600 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(43)));
+    // It stays there, through the stall.
+    let s = lab.at(t + 900 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(43));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(43));
+}
+
+/// A window shrunk where the agent's first look at the new size is already
+/// its drawing for it: the box moves up with the agent's at once, as one
+/// moved down does (before, the card kept the old screen, its box where the
+/// old size had it, until the stall).
+#[test]
+fn an_early_card_kept_at_a_shrink_already_redrawn_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (_, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The window shrinks four rows, and the first look at it is the agent's
+    // screen for 38 rows: its box two rows up.
+    let t = lab.now + 45 * MS;
+    lab.scene.resized();
+    lab.rows = 38;
+    let new = typed(Layout { rows: 38, ..l }, N);
+    lab.cursor.0 = INPUT - 2;
+    let s = lab.at(t, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(34)));
+    // It stays there, through the stall.
+    let s = lab.at(t + 300 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(34));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(34));
+}
+
+/// A card kept at a resize through a second size report: the kept layout,
+/// grown past the rows its box may stand over, is the new baseline, and the
+/// agent's drawing for the new size, already there at the wheel back, moves
+/// the box at once (before, it stood where the old size had it until the
+/// stall).
+#[test]
+fn an_early_card_kept_through_a_second_size_report_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The window grows five rows: the agent's old screen, blank rows under
+    // its box.
+    let t = lab.now + 45 * MS;
+    lab.scene.resized();
+    lab.rows = 47;
+    let s = lab.at(t, &all[34]);
+    assert_eq!((s.bands.len(), box_row(&s)), (1, Some(36)));
+    // The person wheels the view up to the sentence before the block, and
+    // the terminal reports the same size again.
+    lab.scene.wheel(t + 50 * MS);
+    let s = lab.at(t + 50 * MS, &all[2]);
+    assert_eq!(s.bands.len(), 0);
+    lab.scene.resized();
+    // The agent's screen for 47 rows, the view still up.
+    let new = typed(Layout { rows: 47, ..l }, N);
+    lab.cursor.0 = INPUT + 7;
+    let s = lab.at(t + 110 * MS, &new[2]);
+    assert_eq!(s.bands.len(), 0);
+    // The wheel back down: the block in view, the box where the agent has it.
+    lab.scene.wheel(t + 600 * MS);
+    let s = lab.at(t + 600 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(43)));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(43));
+}
+
+/// A card kept through a shrink that cuts the box off the agent's old
+/// screen, and a second size report at the same size: the kept layout shows
+/// no box, so the agent's box at the foot is its drawing for the new size,
+/// and it moves the card at once (before, the card stood with no box at all
+/// until the stall).
+#[test]
+fn an_early_card_kept_cut_through_a_second_size_report_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The window shrinks to 34 rows: the agent's old screen, its box cut off.
+    let t = lab.now + 45 * MS;
+    lab.scene.resized();
+    lab.rows = 34;
+    lab.cursor.0 = 33;
+    let s = lab.at(t, &all[34][..34]);
+    assert_eq!((s.bands.len(), box_row(&s)), (1, None));
+    assert_eq!(kept(&lab), (true, false));
+    // The terminal reports the same size again, and the agent draws its
+    // screen for 34 rows: the box at its foot.
+    lab.scene.resized();
+    let new = typed(Layout { rows: 34, ..l }, N);
+    lab.cursor.0 = INPUT - 6;
+    let s = lab.at(t + 110 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(30)));
+    let s = lab.at(t + 400 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(30));
+}
+
 /// `OpenCode`'s screen at `rows` rows, and the row of its input.
 fn opencode(rows: u16) -> (Layout, u16) {
     (Layout { rows, ..OPENCODE }, rows - 4)
