@@ -312,7 +312,7 @@ fn rex_splits_its_own_block() {
     assert_eq!(by_hand(how), "REX_BLOCK is not set");
 }
 
-// Owner's choice, 22 December 2026: the pane opens only as a split of the
+// The choice of 22 December 2026: the pane opens only as a split of the
 // agent's own terminal, so Orca is never split and gets the command, whatever
 // terminal it was started from.
 #[test]

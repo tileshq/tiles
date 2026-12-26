@@ -58,7 +58,7 @@ fn ask(p: &Path) -> Option<String> {
 
 #[test]
 fn homebrews_tiles_wins_over_a_copy_of_tiles_own_and_the_old_one_is_moved_aside() {
-    // The owner's laptop: install.sh's 0.3.1 in ~/.local/bin first on PATH,
+    // The laptop of ADR-178: install.sh's 0.3.1 in ~/.local/bin first on PATH,
     // Homebrew's 0.3.2 after it.
     let root = scratch("owner");
     let local = tiles(&root.join("home/.local/bin/tiles"), "0.3.1");
@@ -599,8 +599,8 @@ fn cargo_record(root: &Path) {
 
 #[test]
 fn a_cargo_copy_is_named_with_cargo_uninstall_never_mv() {
-    // The owner's ask names cargo: a cargo-installed 0.3.2 first on PATH,
-    // and the release build tiles update wrote to ~/.local/bin after it.
+    // A cargo-installed 0.3.2 first on PATH, and the release build tiles
+    // update wrote to ~/.local/bin after it.
     let root = scratch("cargo-left");
     cargo_record(&root.join("home/.cargo"));
     let cargo = tiles(&root.join("home/.cargo/bin/tiles"), "0.3.2");

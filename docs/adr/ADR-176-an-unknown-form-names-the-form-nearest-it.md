@@ -6,7 +6,7 @@
 
 ## Context
 
-The plan for the 1 January release asked for `pie`, `heatmap`, `sankey`, `gantt`, `treemap` and `table`, kinds a model reaches for. `table` is a form ([ADR-168](ADR-168-a-table-shows-a-dozen-rows-sorted-by-the-measure-its-title-names.md)); each of the others was refused with the list of all forms and no word on which is closest, so the model guessed again. The owner's pick for the release (22 December): name the nearest form instead of the whole list.
+The plan for the 1 January release asked for `pie`, `heatmap`, `sankey`, `gantt`, `treemap` and `table`, kinds a model reaches for. `table` is a form ([ADR-168](ADR-168-a-table-shows-a-dozen-rows-sorted-by-the-measure-its-title-names.md)); each of the others was refused with the list of all forms and no word on which is closest, so the model guessed again. The pick for the release (22 December): name the nearest form instead of the whole list.
 
 ## Decision
 

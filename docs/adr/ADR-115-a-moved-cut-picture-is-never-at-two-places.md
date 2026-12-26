@@ -7,7 +7,7 @@
 
 ## Context
 
-The owner, on 2 December in Warp on a Mac, in Claude Code on its main screen, wheeled up to see the charts above: the lower chart split into two pieces and then snapped back to its place, and the same on the way down. A Mac row measured, from the bytes Tiles wrote, a replaced picture standing beside its replacement on every agent: up to 4.35 s, in some with the two copies rows apart, and 111 to 253 ms with no load on the Mac.
+On 2 December, in Warp on a Mac, in Claude Code on its main screen, a wheel up to see the charts above split the lower chart into two pieces before it snapped back to its place, and the same on the way down. A Mac row measured, from the bytes Tiles wrote, a replaced picture standing beside its replacement on every agent: up to 4.35 s, in some with the two copies rows apart, and 111 to 253 ms with no load on the Mac.
 
 On Claude Code's main screen the wheel is Tiles' own ([ADR-100](ADR-100-the-invisible-screen.md)), so every step moves every card on Tiles' screen. On the cut-picture route (`sink::precut`) each move placed a new picture at the new row and kept the old one for a tick (ADR-044), so the card stood at two rows for 50 ms at each step and, with steps closer than a tick, at three. A replay of a recorded Claude Code session through the pre-cut sink (`tests/compose_warp_wheel.rs`) shows it: a 43-row card at rows 1 and 4 together at each notch.
 

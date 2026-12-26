@@ -24,7 +24,7 @@ The reasons are in [ADR-007](adr/ADR-007-stack-and-delivery.md) for engineering,
    Checked by: ci `policy` · deny `advisories` · deny `sources` · deny `bans`
 8. **A new dependency** carries a one-line reason and its licence in the PR, and `Cargo.lock` is committed with it. A version must be public for at least three days before we take it.
    Checked by: file `Cargo.lock` · file `.github/pull_request_template.md` · maintainer review
-9. **Only the data source crates can reach the network.** `tiles-net` and `tiles-omni` are the owners; no other crate reaches a networking crate at run time except through them, or names a socket type (ADR-005, ADR-031).
+9. **Only the data source crates can reach the network.** `tiles-net` and `tiles-omni` are the network owners; no other crate reaches a networking crate at run time except through them, or names a socket type (ADR-005, ADR-031).
    Checked by: script `scripts/check-network-owners.py` · test `scripts/test_policy_scripts.py` · file `docs/adr/ADR-031-warehouse-sources.md` · ci `policy`
 10. **Architectural changes** add or supersede a record in `docs/adr/`.
     Checked by: file `docs/adr/README.md` · maintainer review

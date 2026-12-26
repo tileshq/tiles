@@ -6,7 +6,7 @@
 
 ## Context
 
-"Spend by service" and "traffic by source" are asked for as a pie or a donut. Tiles had none: the nearest, `stacked-100-bar`, draws one bar per category stacked to 100% (playbook M12), which for a single whole reads as one long bar with its shares cut short inside it. A ring with its total in the centre answers "how big is the whole, and how much of it is this part" in one look, but only for a few parts: past five, the small arcs cannot be compared or labelled. The owner chose a donut for the 1 January release with at most five parts and the total in the centre.
+"Spend by service" and "traffic by source" are asked for as a pie or a donut. Tiles had none: the nearest, `stacked-100-bar`, draws one bar per category stacked to 100% (playbook M12), which for a single whole reads as one long bar with its shares cut short inside it. A ring with its total in the centre answers "how big is the whole, and how much of it is this part" in one look, but only for a few parts: past five, the small arcs cannot be compared or labelled. The 1 January release takes a donut with at most five parts and the total in the centre.
 
 ## Decision
 

@@ -18,7 +18,7 @@ A script in the private repository cut this tree. It took the paths that go publ
 
 The house `tokens.json`, `docs/playbook.md`, the house goldens, the prototype references with `tests/reference.rs`, `tools/`, `crates/tiles-design`, `crates/tiles-warehouse` with its fixtures, its docs and three of its fuzz targets (the `warehouse_source` target reads `tiles-intent` and stays), `scripts/test-house.sh` and the `house` CI job. The rule tests and one MCP test read seven gallery intents from `crates/tiles-engine/tests/intents/gallery/`, with the stacked share card's payment methods reworded as sign-up channels and its numbers kept.
 
-`tiles-cli` builds with no warehouse: `tiles mcp`, `tiles doctor`, `tiles setup`, `tiles run` and `tiles check` say nothing about one, and `check-network-owners.py` names only the owners the workspace holds. The intent schema keeps its `data.warehouse` branch, the seam `tiles-pro` serves ([ADR-031](ADR-031-warehouse-sources.md)); here such a call is refused as no warehouse configured.
+`tiles-cli` builds with no warehouse: `tiles mcp`, `tiles doctor`, `tiles setup`, `tiles run` and `tiles check` say nothing about one, and `check-network-owners.py` names only the network owners the workspace holds. The intent schema keeps its `data.warehouse` branch, the seam `tiles-pro` serves ([ADR-031](ADR-031-warehouse-sources.md)); here such a call is refused as no warehouse configured.
 
 ### The release
 

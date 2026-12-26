@@ -9055,7 +9055,7 @@ fn opencode_drawn(p: &Painter<Fake>, route: Route) -> Option<(u16, u16)> {
 type Moment = (u64, std::ops::RangeInclusive<u16>, Option<(u16, u16)>, bool);
 
 /// Types [`opencode_screen`]'s block a row each 209 ms, as `OpenCode` did in
-/// the owner's trial, with the 50 ms ticks between, through a painter on
+/// the trial of ADR-160, with the 50 ms ticks between, through a painter on
 /// `route`, and gives each moment's time in ms, the screen rows the block's
 /// typed tokens show on, the rows the card is drawn over, and whether a
 /// part may still be being cut. On pre-cut each part asked for is made
@@ -9106,7 +9106,7 @@ fn opencode_typed(
     seen
 }
 
-/// The `OpenCode` screens the owner's trial could have shown: a full and a
+/// The `OpenCode` screens ADR-160's trial could have shown: a full and a
 /// short conversation (the block typed at the foot, or with room for the
 /// whole card), each of [`Under`] under the block, and the input box with
 /// and without a background of its own.
@@ -9124,7 +9124,7 @@ fn opencode_cases() -> Vec<(usize, Under, bool)> {
 
 #[test]
 fn opencode_card_lands_above_its_input_box_from_its_first_frame() {
-    // ADR-145: a card stops above a pinned footer. In the owner's trial the
+    // ADR-145: a card stops above a pinned footer. In ADR-160's trial the
     // card's first frames drew over OpenCode's input box for 0.23 s, then
     // vanished for 0.37 s and drew again above it.
     for (name, route, motion) in OPENCODE_ROUTES {

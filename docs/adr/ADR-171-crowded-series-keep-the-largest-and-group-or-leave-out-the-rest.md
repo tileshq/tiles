@@ -8,7 +8,7 @@
 
 The plan for the 1 January release drew cloud spend by five services as a stacked bar naming Compute. It was refused: "4 series outside the highlight, at most 3 can be told apart". Six lines with nothing named were refused the same way at five. The refusal's own fix says "keep the top 3 and group the rest as Other", work the model must then do by hand and send again, after the person has waited for a card that never came.
 
-The owner's pick for the release (22 December): keep the largest and group the tail as Other, with a note in the result, as slips are corrected today (ADR-020). For lines and grouped bars, the rule is different: they are often rates or averages, whose sum is a figure nobody measured, so a multi-line or grouped-bar chart keeps the named and largest series and leaves the rest out rather than summing them.
+The pick for the release (22 December): keep the largest and group the tail as Other, with a note in the result, as slips are corrected today (ADR-020). For lines and grouped bars, the rule is different: they are often rates or averages, whose sum is a figure nobody measured, so a multi-line or grouped-bar chart keeps the named and largest series and leaves the rest out rather than summing them.
 
 ## Decision
 
