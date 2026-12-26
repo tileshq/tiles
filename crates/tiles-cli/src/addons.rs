@@ -136,11 +136,13 @@ pub fn pi_tool(spec: &Spec) -> serde_json::Value {
         "name": PI_TOOL_NAME,
         "description": tool["description"],
         "inputSchema": tool["inputSchema"],
+        // Pi's extension offers no pane tools (ADR-202).
         "instructions": instructions::session(
             spec.draw,
             spec.companion,
             Reader::ById,
             &spec.described(),
+            false,
         ),
         "tiles": spec.tiles.display().to_string(),
         "env": env_map(&spec.env),
@@ -202,7 +204,7 @@ pub fn opencode_config(
     tools.extend(tiles_mcp::PANE_TOOLS);
     let permission = |t: &&str| json!(if allowed.contains(t) { "allow" } else { "ask" });
     json!({
-        "mcp": { "tiles": {
+        "mcp": { instructions::OPENCODE_SERVER: {
             "type": "local",
             "command": [tiles, "mcp"],
             "environment": env_map(env),
@@ -212,6 +214,24 @@ pub fn opencode_config(
         "command": { "theme": opencode_theme_command() },
         "instructions": [instructions_file.display().to_string()],
     })
+}
+
+/// `OpenCode`'s instruction file: the session instruction, naming the pane
+/// in a build that offers its tools ([`tiles_mcp::PANE_TOOLS`]), then the
+/// call as `OpenCode`'s code makes it with the forms and keys its model
+/// would otherwise search for ([`instructions::code_mode`], ADR-202).
+#[must_use]
+pub fn opencode_instructions(spec: &Spec) -> String {
+    let pane = !tiles_mcp::PANE_TOOLS.is_empty();
+    let mut text = instructions::session(
+        spec.draw,
+        spec.companion,
+        Reader::ById,
+        &spec.described(),
+        pane,
+    );
+    text.push_str(&instructions::code_mode(&spec.forms, pane));
+    text
 }
 
 /// Writes every add-on under `dir`: Pi's `pi/tool.json` (its extension is
@@ -227,8 +247,7 @@ pub fn write_all(dir: &Path, spec: &Spec) -> Result<(), String> {
     )?;
     write_file(
         &dir.join("opencode/instructions.md"),
-        instructions::session(spec.draw, spec.companion, Reader::ById, &spec.described())
-            .as_bytes(),
+        opencode_instructions(spec).as_bytes(),
     )
 }
 
@@ -315,6 +334,50 @@ mod tests {
                 assert_eq!(text.contains("PNG path"), !companion, "{text}");
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ADR-202: `OpenCode`'s file is the session instruction and then the
+    /// call as its code makes it, with the build's forms; Pi, which has
+    /// neither that code nor the pane's tools, is told of neither.
+    #[test]
+    fn opencode_s_file_alone_goes_on_with_the_call_from_code() {
+        let dir = std::env::temp_dir().join(format!("tiles-addons-code-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let spec = spec();
+        write_all(&dir, &spec).unwrap();
+        let pane = !tiles_mcp::PANE_TOOLS.is_empty();
+        let session = tiles_mcp::instructions::session(
+            spec.draw,
+            spec.companion,
+            tiles_mcp::instructions::Reader::ById,
+            &spec.described(),
+            pane,
+        );
+        let opencode = std::fs::read_to_string(dir.join("opencode/instructions.md")).unwrap();
+        let code = opencode.strip_prefix(&session).unwrap();
+        assert_eq!(code, tiles_mcp::instructions::code_mode(&spec.forms, pane));
+        assert!(
+            code.contains("`await tools.tiles.chart({title, form, claim, fields, data})`")
+                && code.ends_with(": bar (x)."),
+            "{code}"
+        );
+        assert_eq!(opencode.contains("pane_open"), pane);
+        // The name the code calls is the name the configuration gives.
+        let config = super::opencode_config("/opt/tiles", &[], &spec.reach, &[], &dir);
+        assert!(config["mcp"]["tiles"].is_object(), "{config}");
+        let pi = pi_tool(&spec)["instructions"].as_str().unwrap().to_string();
+        assert!(!pi.contains("pane") && !pi.contains("execute tool"), "{pi}");
+        assert_eq!(
+            pi,
+            tiles_mcp::instructions::session(
+                spec.draw,
+                spec.companion,
+                tiles_mcp::instructions::Reader::ById,
+                &spec.described(),
+                false,
+            )
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -624,6 +687,7 @@ mod tests {
         empty["dashboard"] = json!({});
         let mut nested_row = card();
         nested_row["row"] = json!([{ "intent": card() }]);
+        nested_row["dashboard"] = json!({ "title": "Signups" });
         vec![
             ("the board Pi refused", the_board_pi_refused()),
             ("no v, title or claim", without(&["v", "title", "claim"])),
@@ -702,12 +766,39 @@ mod tests {
         let fetch = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| {
             Err::<tiles_mcp::card::Fetched, String>("no source in this test".into())
         };
+        let dir = std::env::temp_dir().join(format!("tiles-addons-pi-{}", std::process::id()));
+        let cache = tiles_mcp::cache::Cache::open(&dir).unwrap();
+        let look = tiles_mcp::card::Look::default();
+        // As `tiles card` reads a call for Pi's extension.
+        let make = |call: &Value| {
+            tiles_mcp::card::make(&call.to_string(), &painter, &fetch, &cache, &look)
+        };
         for (what, call) in calls_the_schema_asks_otherwise() {
-            if let Err(e) = tiles_mcp::card::Call::read(&call.to_string(), &painter, &fetch) {
+            if let Err(e) = make(&call) {
                 panic!("{what}: the server refused it: {e:?}");
             }
             assert_eq!(refusals(&schema, &call), Vec::<String>::new(), "{what}");
         }
+        // ADR-202: several cards with no title are for the server to
+        // refuse, in its own words with the fix; Pi's own check, which
+        // would answer "dashboard: missing", lets the call through.
+        let mut untitled = the_board_pi_refused();
+        for dashboard in [None, Some(json!({})), Some(json!({ "title": "" }))] {
+            untitled.as_object_mut().unwrap().remove("dashboard");
+            if let Some(d) = &dashboard {
+                untitled["dashboard"] = d.clone();
+            }
+            assert_eq!(refusals(&schema, &untitled), Vec::<String>::new());
+            let Err(tiles_mcp::card::Refusal::Intent(e)) = make(&untitled) else {
+                panic!("{dashboard:?}: several cards were drawn with no title");
+            };
+            assert_eq!(
+                e.to_string(),
+                "dashboard.title: a dashboard of several cards needs a title; give the \
+                 dashboard a short title"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Text under `data.file` is the path the server reads (ADR-207), so

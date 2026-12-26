@@ -271,7 +271,8 @@ fn a_dashboard_call_returns_one_block_under_its_title() {
             (
                 "dashboard",
                 json!({ "note": "Example data" }),
-                "dashboard.title: a dashboard note needs a title",
+                "dashboard.title: a dashboard note needs a title; give the dashboard a short \
+                 title",
             ),
             (
                 "dashboard",
@@ -319,6 +320,41 @@ fn a_dashboard_call_returns_one_block_under_its_title() {
     });
 }
 
+/// ADR-202: several cards always come under a title, so the tool refuses a
+/// call whose `dashboard` gives none that can be seen, and names the fix.
+#[test]
+fn a_dashboard_call_with_no_title_to_see_is_refused() {
+    with_server(false, &no_omni, |s| {
+        let mut args: Value = serde_json::from_str(INTENT).unwrap();
+        args["rows"] = json!([[serde_json::from_str::<Value>(INTENT).unwrap()]]);
+        for (dashboard, want) in [
+            (
+                Value::Null,
+                "dashboard.title: a dashboard of several cards needs a title; give the \
+                 dashboard a short title",
+            ),
+            (
+                json!({}),
+                "dashboard.title: a dashboard of several cards needs a title; give the \
+                 dashboard a short title",
+            ),
+            (
+                json!({ "title": "\u{3164}" }),
+                "dashboard.title: the title has nothing to see, and a dashboard of several \
+                 cards needs one; give the dashboard a short title",
+            ),
+        ] {
+            let mut v = args.clone();
+            v["dashboard"] = dashboard;
+            let r = call(s, v);
+            assert_eq!(r["result"]["isError"], true);
+            assert_eq!(text_of(&r), format!("Tiles' chart refused: {want}"));
+        }
+        args["dashboard"] = json!({ "title": "Signups, twice" });
+        assert_eq!(call(s, args)["result"]["isError"], false);
+    });
+}
+
 #[test]
 fn a_row_call_returns_one_block_for_both_cards() {
     with_server(false, &no_omni, |s| {
@@ -326,11 +362,22 @@ fn a_row_call_returns_one_block_for_both_cards() {
         let mut second = args.clone();
         second["title"] = json!("Orders rose in W3");
         args["row"] = json!([second]);
+        // Two cards with no title over them are refused (ADR-202).
+        let r = call(s, args.clone());
+        assert_eq!(r["result"]["isError"], true);
+        assert_eq!(
+            text_of(&r),
+            "Tiles' chart refused: dashboard.title: a dashboard of several cards needs a title; \
+             give the dashboard a short title"
+        );
+        args["dashboard"] = json!({ "title": "Shop, W3" });
         let r = call(s, args);
         assert_eq!(r["result"]["isError"], false);
         let text = text_of(&r);
         assert!(
-            text.contains("Tiles drew 2 cards side by side in one row as one picture"),
+            text.contains(
+                "Tiles drew a dashboard \"Shop, W3\" of 2 cards in 1 rows as one picture"
+            ),
             "{text}"
         );
         assert!(text.contains(
@@ -340,7 +387,7 @@ fn a_row_call_returns_one_block_for_both_cards() {
         // One block, inside one ```tiles fence (ADR-052).
         assert_eq!(text.matches("\n```tiles\n[tile:").count(), 1, "{text}");
         assert_eq!(text.matches("]\n```\n").count(), 1, "{text}");
-        assert!(text.contains(" 01/10] Signups dipped in W3 · Orders rose in W3\n"));
+        assert!(text.contains(" 01/10] Shop, W3\n"), "{text}");
         let mut args: Value = serde_json::from_str(INTENT).unwrap();
         args["row"] = json!([{ "v": 1 }]);
         let r = call(s, args);
@@ -662,6 +709,7 @@ fn an_intent_key_beside_row_is_a_key_tiles_does_not_take() {
         let mut args = card.clone();
         args["intent"] = card.clone();
         args["row"] = json!([card]);
+        args["dashboard"] = json!({ "title": "Signups" });
         let text = text_of(&call(s, args));
         assert!(
             text.contains("Tiles left out the keys it does not take: intent."),
@@ -701,8 +749,10 @@ fn no_model_facing_text_calls_the_arguments_an_intent() {
     for reach in [Reach::default(), Reach::omni(true)] {
         for draw in [Draw::Block, Draw::Text, Draw::Image] {
             for companion in [false, true] {
-                let text = session(draw, companion, Reader::ByPath, &reach);
-                assert!(!text.to_lowercase().contains("intent"), "{text}");
+                for pane in [false, true] {
+                    let text = session(draw, companion, Reader::ByPath, &reach, pane);
+                    assert!(!text.to_lowercase().contains("intent"), "{text}");
+                }
             }
         }
     }
@@ -1460,6 +1510,7 @@ fn a_mixed_dashboard_redraws_its_omni_card_from_memory() {
     with_theme_fetch("omni-mixed", Some(0xabc), 15, &fetch, |s, dir| {
         let mut args: Value = serde_json::from_str(INTENT).unwrap();
         args["rows"] = json!([[serde_json::from_str::<Value>(OMNI_INTENT).unwrap()]]);
+        args["dashboard"] = json!({ "title": "Signups and orders" });
         let r = call(s, args);
         assert_eq!(r["result"]["isError"], false, "{}", text_of(&r));
         let id = id_of(&text_of(&r));

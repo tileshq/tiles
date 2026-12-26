@@ -457,6 +457,10 @@ struct Ahead {
     kept: Option<Kept>,
     /// The window changed size since the last look at the block.
     resized: bool,
+    /// The first row of the agent's box when the window last changed size
+    /// while it was shown, where it was told: while the box stands there,
+    /// the agent's screen is its old one ([`Scene::ahead_over`]).
+    sized: Option<u16>,
     /// The screen row its last layout showed the agent's box on, when the
     /// room for the rows to come stood over it and put it lower than the
     /// agent has it ([`pinned`]).
@@ -592,15 +596,17 @@ struct Tail {
     /// What stood under it, and since when.
     mark: u64,
     at: Duration,
-    /// Its card was shown ahead ([`Rise::Ahead`]) and its block ended while
-    /// the agent may be drawing its screen for a new size
-    /// ([`Ahead::redraw`]): it may draw it while the lines settle. Marked
-    /// only when the block ends within [`REDRAW`] of the first look after a
-    /// resize; a block that ends later on the agent's old screen is left
-    /// unmarked, a known bug (docs/invisible-screen.md). A card in its own
-    /// place is never marked: over a box that follows the text, as Claude
-    /// Code's, each line under the block moves the box on a screen already
-    /// drawn for the new size.
+    /// Its card was shown ahead ([`Rise::Ahead`]), the window changed size
+    /// while it was ([`Ahead::sized`]), however long before the block ended,
+    /// and the agent's screen was still its old one there: the agent may
+    /// draw its screen for the new size while the lines settle, its box on
+    /// another row. A screen the agent drew for the new size before the
+    /// block ended, its box on another row than at the resize, is not
+    /// marked, blank rows under the box or not: over a box pinned to the
+    /// foot, the settle keeps it on its row; over a box that follows the
+    /// text, as Codex's on a screen that is not full, or Claude Code's, each
+    /// line under the block moves the box. A card in its own place is never
+    /// marked.
     sized: bool,
 }
 
@@ -1129,7 +1135,7 @@ impl Scene {
             .or_else(|| self.settling(grid, look, edge, now));
         let mut revealed = self.reveal((grid, look, edge), growing.as_ref(), now);
         self.locate(look);
-        self.ahead_over(look, growing.as_ref(), now);
+        self.ahead_over(grid, look, growing.as_ref(), now);
         self.ahead_away(grid, look);
         if growing.is_none()
             && let Some(shown) = self.hold_tail((grid, look, edge), now)
@@ -1329,7 +1335,9 @@ impl Scene {
             // A second resize before the agent drew for the first: its
             // screen is the old one still.
             let kept = a.kept.as_ref().is_some_and(|k| k.boxed);
-            let boxed = std::mem::take(&mut a.view).is_some() || kept;
+            let view = std::mem::take(&mut a.view);
+            let boxed = view.is_some() || kept;
+            a.sized = view.map(|v| v.region.foot).or(a.sized.filter(|_| kept));
             a.plan = None;
             a.resized = true;
             // Where its card stood, until the agent's screen is drawn for
@@ -2032,8 +2040,12 @@ impl Scene {
     }
 
     /// A card shown ahead is so until its block ends or another begins;
-    /// out of view for a while, it comes back as it was.
-    fn ahead_over(&mut self, look: &Look, growing: Option<&Growing>, now: Duration) {
+    /// out of view for a while, it comes back as it was. Its settle is
+    /// marked ([`Tail::sized`]) where the window changed size under it and
+    /// the agent's screen is still its old one: its box cut off at the foot,
+    /// or still on the row it stood on at the resize, blank rows under it or
+    /// not.
+    fn ahead_over(&mut self, grid: &Grid, look: &Look, growing: Option<&Growing>, now: Duration) {
         let over = self.ahead.as_ref().is_some_and(|a| {
             let ended = |b: &Block| b.id == a.id && b.ends();
             let other = |g: &Growing| !g.id.is_empty() && g.id != a.id;
@@ -2042,12 +2054,21 @@ impl Scene {
         if over {
             let a = self.ahead.take();
             // Its last layout is the snapshot.
-            self.tail = a.filter(|a| a.laid).map(|a| Tail {
-                id: a.id,
-                since: now,
-                mark: 0,
-                at: now,
-                sized: a.rise == Rise::Ahead && (a.resized || now < a.redraw),
+            self.tail = a.filter(|a| a.laid).map(|a| {
+                let old = a.sized.is_some_and(|foot| match region::region(grid) {
+                    Ok(r) => r.foot == foot,
+                    Err(region::Refuse::Loose) => {
+                        region::input(grid).is_some_and(|(top, _)| top == foot)
+                    }
+                    Err(why) => why == region::Refuse::NoFoot,
+                });
+                Tail {
+                    id: a.id,
+                    since: now,
+                    mark: 0,
+                    at: now,
+                    sized: a.rise == Rise::Ahead && old,
+                }
             });
         }
     }
@@ -2133,6 +2154,7 @@ impl Scene {
             top,
             kept: None,
             resized: false,
+            sized: None,
             pin,
             redraw: now,
             view: view(grid, block, g.to),
@@ -2176,6 +2198,7 @@ impl Scene {
             top: top_of(block, block.y),
             kept: None,
             resized: false,
+            sized: None,
             pin: None,
             redraw: now,
             // In its own place: nothing is laid out ahead, and its view is

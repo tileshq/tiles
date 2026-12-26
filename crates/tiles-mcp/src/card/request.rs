@@ -100,10 +100,24 @@ fn read(
 pub const BARE_TITLE: &str =
     "Tiles read the text under dashboard as dashboard.title; send the title under dashboard.title.";
 
-/// The `dashboard` key: its heading, or none when absent, null or empty.
-/// Text under it can only be the title, so it is read as one (ADR-207).
-/// With the heading, what was changed in it, one sentence each.
-fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<String>), IntentError> {
+/// The fix for a dashboard of several cards sent with no title (ADR-202).
+const TITLE_IT: &str = "give the dashboard a short title";
+
+/// What a call's `dashboard` key gave.
+struct Board {
+    /// Its heading, or none when the key is absent, null or empty.
+    heading: Option<Heading>,
+    /// What was changed in it, one sentence each.
+    notes: Vec<String>,
+    /// A title was sent and none of it can be seen (ADR-085).
+    blank: bool,
+}
+
+/// The `dashboard` key ([`Board`]). Text under it can only be the title, so
+/// it is read as one (ADR-207). A note with no title is refused, and where
+/// the call holds `several` cards its fix no longer offers to leave the key
+/// out, since such a call always has a title (ADR-202).
+fn dashboard(v: Option<serde_json::Value>, several: bool) -> Result<Board, IntentError> {
     use serde_json::Value;
     let mut notes = Vec::new();
     let bare = matches!(v, Some(Value::String(_)));
@@ -111,6 +125,7 @@ fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<Strin
         Some(title @ Value::String(_)) => Some(serde_json::json!({ "title": title })),
         v => v,
     };
+    let mut blank = false;
     let heading = match v {
         None | Some(Value::Null) => None,
         Some(Value::Object(d)) => {
@@ -140,6 +155,7 @@ fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<Strin
                     give: 0,
                 }),
                 (None, note) if d.get("title").is_some_and(was_sent) => {
+                    blank = true;
                     notes.clear();
                     notes.push(format!(
                         "The dashboard's title had nothing to see, so Tiles drew no heading{}.",
@@ -156,7 +172,11 @@ fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<Strin
                     return Err(IntentError::new(
                         "dashboard.title",
                         "a dashboard note needs a title",
-                        "give the dashboard a short title, or leave dashboard out",
+                        if several {
+                            TITLE_IT.to_string()
+                        } else {
+                            format!("{TITLE_IT}, or leave dashboard out")
+                        },
                     ));
                 }
             }
@@ -173,15 +193,35 @@ fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<Strin
     if bare {
         notes.insert(0, BARE_TITLE.into());
     }
-    Ok((heading, notes))
+    Ok(Board {
+        heading,
+        notes,
+        blank,
+    })
 }
 
-/// The cards one call asks for: its own intent first, up to three more
-/// beside it under `row`, further rows under `rows`, and an optional
-/// `dashboard` heading. An empty or null `row` or `rows` is none. A call
-/// nested under one `intent` key is lifted before any other check.
-#[allow(clippy::too_many_lines)] // One call read top to bottom, each limit with its own refusal.
+/// The cards a call Tiles drew and saved asks for, read to draw it again
+/// (`tiles open`, a change of theme, the pane): its own intent first, up to
+/// three more beside it under `row`, further rows under `rows`, and an
+/// optional `dashboard` heading. An empty or null `row` or `rows` is none.
+/// A call nested under one `intent` key is lifted before any other check.
+/// No title is asked of several cards here, so a dashboard drawn before
+/// ADR-202 still opens.
 pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
+    read_call(json, false)
+}
+
+/// The cards a new call asks for, as [`requests`] reads them, and with
+/// several cards a `dashboard` title that can be seen (ADR-202): a call with
+/// cards under `row` or `rows` and none is refused under `dashboard.title`,
+/// after every card was read, so a card's own fault is named first.
+pub(super) fn new_requests(json: &str) -> Result<Asked, IntentError> {
+    read_call(json, true)
+}
+
+/// [`requests`], or with `titled` [`new_requests`].
+#[allow(clippy::too_many_lines)] // One call read top to bottom, each limit with its own refusal.
+fn read_call(json: &str, titled: bool) -> Result<Asked, IntentError> {
     use serde_json::Value;
     let one = |request| Asked {
         rows: vec![vec![(String::new(), request)]],
@@ -220,7 +260,12 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
         .collect();
     let row = list("row", object.remove("row"), "cards")?;
     let rows = list("rows", object.remove("rows"), "rows of cards")?;
-    let (heading, notes) = dashboard(object.remove("dashboard"))?;
+    let several = titled && !(row.is_empty() && rows.is_empty());
+    let Board {
+        heading,
+        notes,
+        blank,
+    } = dashboard(object.remove("dashboard"), several)?;
     if row.len() + 1 > MAX_CARDS {
         return Err(IntentError::new(
             "row",
@@ -302,6 +347,17 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
             "rows",
             format!("a dashboard holds at most {MAX_TILES} cards and this one has {total}"),
             "send the metrics that matter most, at most 8 cards",
+        ));
+    }
+    if several && heading.is_none() {
+        return Err(IntentError::new(
+            "dashboard.title",
+            if blank {
+                "the title has nothing to see, and a dashboard of several cards needs one"
+            } else {
+                "a dashboard of several cards needs a title"
+            },
+            TITLE_IT,
         ));
     }
     Ok(Asked {
