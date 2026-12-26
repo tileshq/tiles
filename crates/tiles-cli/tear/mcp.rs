@@ -8,6 +8,9 @@
 //! facts after every step; a failure shrinks to the fewest steps and prints
 //! a `tpbt1_` replay token. Run with no tear channel, it serves on standard
 //! input and output.
+//!
+//! It also serves [`pane`]: what a dashboard's frames cost in the pane while
+//! it is resized, scrolled and its tiles dragged (ADR-209).
 
 // Only what the reader uses of the painter's declarations is used here.
 #[allow(dead_code)]
@@ -20,11 +23,20 @@ mod pictures;
 mod relay;
 mod wire;
 
+// What the frame-bound models share (ADR-209), the file tiles-term's host
+// compiles too.
+#[path = "../../tiles-term/tear/bounds.rs"]
+mod bounds;
+mod pane;
+
 use tear_host::{ErasedTest, serve_tests};
 
 fn main() {
-    let tests: Vec<Box<dyn ErasedTest>> =
-        vec![Box::new(wire::WireTest), Box::new(relay::RelayTest)];
+    let tests: Vec<Box<dyn ErasedTest>> = vec![
+        Box::new(wire::WireTest),
+        Box::new(relay::RelayTest),
+        Box::new(pane::PaneTest),
+    ];
     if let Err(err) = serve_tests(tests) {
         eprintln!("tear-mcp: {err}");
         std::process::exit(1);
