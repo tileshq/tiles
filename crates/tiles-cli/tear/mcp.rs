@@ -29,7 +29,7 @@ mod wire;
 mod bounds;
 mod pane;
 
-use tear_host::{ErasedTest, serve_tests};
+use tear_host::{CoverRequirement, ErasedTest, serve_tests};
 
 fn main() {
     let tests: Vec<Box<dyn ErasedTest>> = vec![
@@ -41,4 +41,15 @@ fn main() {
         eprintln!("tear-mcp: {err}");
         std::process::exit(1);
     }
+}
+
+/// A model's coverage requirements: each label, collected in its check, must
+/// be reached by at least that percent of the passing trials (`0` once).
+fn cover(list: &[(&str, f64)]) -> Vec<CoverRequirement> {
+    list.iter()
+        .map(|&(label, min_percent)| CoverRequirement {
+            label: label.to_owned(),
+            min_percent,
+        })
+        .collect()
 }

@@ -34,6 +34,7 @@ use serde_json::{Value, json};
 use tear_host::{Choice, Failure, Host, HostCtx, Hosts, Sent, Test, TestInfo, World, g};
 use tiles_mcp::cache::Cache;
 
+use crate::cover;
 use crate::paint::Pictures as _;
 use crate::pictures::{CachePictures, SET_BACK};
 
@@ -55,6 +56,18 @@ const SETTLE: Duration = Duration::from_millis(2500);
 /// The longest tick, and the furthest the wall clock is set back or on.
 const MAX_TICK: i64 = 3000;
 const MAX_JUMP: i64 = 5000;
+/// The shapes the pinned fault of this model needs, each required of a
+/// share of the passing trials (tear's `cover`): a save stamped with the
+/// wall clock set back, a card told new and one told drawn again, and a
+/// settle that held its facts with a card of this session in place. Each
+/// share is about half what the pull request's 300 trials from seed 1 reach,
+/// and a shape they reach in only a few trials is required once (ADR-208).
+const COVER: &[(&str, f64)] = &[
+    ("stamped-set-back", 20.0),
+    ("told-new", 20.0),
+    ("told-drawn-again", 0.0),
+    ("settled-with-a-card", 15.0),
+];
 
 /// One file step of a save.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,6 +269,8 @@ pub struct Relay {
     put_back: bool,
     /// A small picture each save writes.
     png: Vec<u8>,
+    /// What this step reached, as labels for tear's coverage report.
+    labels: Vec<&'static str>,
 }
 
 /// A small real picture `w` by `h`.
@@ -303,6 +318,7 @@ impl Relay {
             read: SystemTime::UNIX_EPOCH,
             put_back: false,
             png: picture(8, 20)?,
+            labels: Vec::new(),
         })
     }
 
@@ -418,7 +434,10 @@ impl Relay {
         }
         stamp(&self.cards_dir(), at);
         self.folder = at;
-        self.put_back |= self.behind() > SET_BACK;
+        if self.behind() > SET_BACK {
+            self.put_back = true;
+            self.labels.push("stamped-set-back");
+        }
         for due in self.due.values_mut() {
             if matches!(due, Due::Unseen) {
                 *due = Due::Waits;
@@ -523,6 +542,7 @@ impl Relay {
 
     fn act(&mut self, action: &RelayAction) -> Result<RelayReply, Failure> {
         let mut reply = RelayReply::default();
+        self.labels.clear();
         match *action {
             RelayAction::Clock { step } => self.clock(step)?,
             RelayAction::Chart { ours, frames } => {
@@ -584,7 +604,16 @@ impl Relay {
                     self.look(&mut reply)?;
                 }
                 self.settled()?;
+                if self.saved.values().any(|s| s.ours) {
+                    self.labels.push("settled-with-a-card");
+                }
             }
+        }
+        if !reply.fresh.is_empty() {
+            self.labels.push("told-new");
+        }
+        if !reply.redrawn.is_empty() {
+            self.labels.push("told-drawn-again");
         }
         Ok(reply)
     }
@@ -684,6 +713,7 @@ impl Test for RelayTest {
             concurrency: None,
             allow_pending: None,
             processes: None,
+            cover: Some(cover(COVER)),
         }
     }
 
@@ -756,6 +786,15 @@ impl Test for RelayTest {
     }
 
     fn reply(&self, _w: &mut World<'_, ()>, _sent: &Sent, _reply: Value) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    /// The facts are held in the host's step; the check only reports what
+    /// the step reached.
+    fn check(&self, w: &World<'_, ()>) -> Result<(), Failure> {
+        for tag in &w.app::<Relay>(HOST).labels {
+            w.collect(*tag);
+        }
         Ok(())
     }
 }
