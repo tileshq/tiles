@@ -3749,7 +3749,7 @@ mod tests {
 
     fn move_to(x: u32, y: u32) -> Event {
         Event::Mouse(Mouse {
-            kind: MouseKind::Move,
+            kind: MouseKind::Move { held: None },
             x,
             y,
         })

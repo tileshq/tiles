@@ -2840,7 +2840,7 @@ fn a_paste_cut_off_by_a_stop_leaves_the_keys_after_it_read() {
     for on in [
         &b"\x1b[?1049h"[..],
         b"\x1b[?2004h",
-        b" quit",
+        b" close",
         b"\x1b[?2026l",
     ] {
         pane.wait_from(left, on);
