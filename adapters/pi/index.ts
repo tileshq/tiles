@@ -57,8 +57,14 @@
 // so the three cannot drift apart. While
 // the warehouse is configured it also lists the lookup tools, which run
 // `tiles warehouse models` and `tiles warehouse columns` with no shell.
+//
+// A build that has the pane lists its tools there too (ADR-213), with the
+// command that answers them. A pane belongs to a session and outlives a
+// call, and Pi has no MCP server to hold it, so the extension keeps that one
+// command running for its session, sends it each call on a line and reads
+// the answer on one. This file names none of those tools: tool.json does.
 
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -76,6 +82,26 @@ export interface ToolSpec {
   env: Record<string, string>;
   /** The configured sources' lookup tools. */
   tools?: LookupSpec[];
+  /** The pane's tools, in a build that has the pane (ADR-213). */
+  pane?: PaneSpec;
+}
+
+/** The pane's tools and the `tiles` arguments that answer them, as `tiles`
+ * describes them in tool.json. */
+export interface PaneSpec {
+  command: string[];
+  tools: PaneToolSpec[];
+}
+
+/** A tool of the pane: Pi's name for it, the name `tiles` knows it by, and
+ * whether it only reads. */
+export interface PaneToolSpec {
+  name: string;
+  tool: string;
+  label: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  readOnly?: boolean;
 }
 
 /** A source's lookup tool, as `tiles` describes it in tool.json. */
@@ -420,6 +446,105 @@ export function runCommand(spec: ToolSpec, args: string[], signal?: AbortSignal)
   });
 }
 
+/** Most cards a session's pane may be opened on: the last it drew. */
+export const MAX_DREW = 1000;
+
+/** Notes in `drew` that the session's chart tool drew `card` by `call`,
+ * newest last, and keeps the last MAX_DREW. */
+export function noteDrawn(drew: Map<string, unknown>, card: string, call: unknown) {
+  drew.delete(card);
+  drew.set(card, call);
+  if (drew.size > MAX_DREW) drew.delete(drew.keys().next().value as string);
+}
+
+/** What the session's pane command answers a call with, or why it did not. */
+export type PaneAnswer = { ok: boolean; text: string };
+
+/** The session's side of the pane (ADR-213): `tiles <command>`, started at
+ * the first call and kept running, since the pane it opens is read by the
+ * calls after. Each call goes to it as one line, `{n, tool, arguments,
+ * drew}`, where `drew` names the cards this session's chart tool drew, the
+ * only ones a pane opens; its answer is the line `{n, text, isError}` with
+ * the same `n`. A command that ends is started again by the next call. It
+ * holds Pi open only while a call waits for its answer, and ends when Pi
+ * does; the pane, which is the user's, stays. */
+export function paneSession(spec: ToolSpec, command: string[]) {
+  let line: { child: ChildProcess; waiting: Map<number, (answer: PaneAnswer) => void> } | null = null;
+  let n = 0;
+  /** Holds Pi's event loop while an answer is awaited, and lets it go after. */
+  const hold = (child: ChildProcess, on: boolean) => {
+    for (const handle of [child, child.stdin, child.stdout] as Array<{ ref?: () => void; unref?: () => void } | null>) {
+      if (on) handle?.ref?.();
+      else handle?.unref?.();
+    }
+  };
+  const start = () => {
+    const child = spawn(spec.tiles, command, { env: { ...process.env, ...spec.env }, stdio: ["pipe", "pipe", "ignore"] });
+    const waiting = new Map<number, (answer: PaneAnswer) => void>();
+    const mine = { child, waiting };
+    const over = (text: string) => {
+      if (line === mine) line = null;
+      for (const done of waiting.values()) done({ ok: false, text });
+      waiting.clear();
+    };
+    let heard = "";
+    child.stdout!.setEncoding("utf8");
+    child.stdout!.on("data", (chunk: string) => {
+      heard += chunk;
+      for (let end = heard.indexOf("\n"); end >= 0; end = heard.indexOf("\n")) {
+        const said = heard.slice(0, end);
+        heard = heard.slice(end + 1);
+        try {
+          const answer = JSON.parse(said) as { n?: unknown; text?: unknown; isError?: unknown };
+          const done = typeof answer.n === "number" ? waiting.get(answer.n) : undefined;
+          if (done === undefined || typeof answer.text !== "string") continue;
+          waiting.delete(answer.n as number);
+          done({ ok: answer.isError !== true, text: answer.text });
+        } catch {
+          // A line that is no answer is no one's.
+        }
+      }
+      if (heard.length > MAX_OUTPUT) heard = "";
+    });
+    child.on("error", (e) => over(`cannot run tiles: ${why(e)}`));
+    child.on("close", () => over("tiles gave no answer"));
+    child.stdin!.on("error", () => {});
+    line = mine;
+    return mine;
+  };
+  return {
+    /** Calls `tool` with `args`; never throws. */
+    call(tool: string, args: unknown, drew: string[], signal?: AbortSignal): Promise<PaneAnswer> {
+      return new Promise((resolve) => {
+        if (signal?.aborted) return resolve({ ok: false, text: "The operation was aborted" });
+        const { child, waiting } = line ?? start();
+        n += 1;
+        const mine = n;
+        const done = (answer: PaneAnswer) => {
+          signal?.removeEventListener("abort", aborted);
+          if (waiting.size === 0) hold(child, false);
+          resolve({ ok: answer.ok, text: answer.text.split("\n").map(clean).join("\n") });
+        };
+        // The pane a stopped call was opening may still open; the next call
+        // reads it.
+        const aborted = () => {
+          waiting.delete(mine);
+          done({ ok: false, text: "The operation was aborted" });
+        };
+        signal?.addEventListener("abort", aborted, { once: true });
+        waiting.set(mine, done);
+        hold(child, true);
+        child.stdin!.write(`${JSON.stringify({ n: mine, tool, arguments: args ?? {}, drew })}\n`);
+      });
+    },
+    /** Ends the command: its pane stays open and is read by no later call. */
+    end() {
+      line?.child.stdin!.end();
+      line = null;
+    },
+  };
+}
+
 /** Runs `tiles theme`, or `tiles theme <name>` when `name` is not blank,
  * and gives what it printed: the list or the confirmation, or its refusal. */
 export function runTheme(spec: ToolSpec, name: string): Promise<{ ok: boolean; text: string }> {
@@ -731,6 +856,9 @@ export default function tiles(pi: any, spec?: ToolSpec) {
   }
   const omni = { allowed: false };
   const warehouse = { allowed: false };
+  // The cards this session's chart tool drew, each with its call: the ones a
+  // pane may open, and what such a pane would fetch (ADR-213).
+  const drew = new Map<string, unknown>();
   // Pi 1.0.0's fullscreen walk crops a picture whose first rows have scrolled
   // off only where the rows under it are empty, and its tool panel pads each
   // row. 1.7.0's skips padded rows, and its regular mode crops nothing
@@ -754,7 +882,9 @@ export default function tiles(pi: any, spec?: ToolSpec) {
         (await approveOmni(params, ctx, omni, process.env, signal)) ??
         (await approveWarehouse(params, ctx, warehouse, process.env, signal));
       if (refused !== null) return toolResult({ ok: false, error: refused });
-      return toolResult(await runTiles(spec, params, signal));
+      const outcome = await runTiles(spec, params, signal);
+      if (outcome.ok && typeof outcome.card === "string") noteDrawn(drew, outcome.card, params);
+      return toolResult(outcome);
     },
     renderCall(args: { title?: unknown; form?: unknown }, theme: Theme, context?: RenderContext) {
       if (context?.state) delete context.state.tilesPanel;
@@ -849,6 +979,38 @@ export default function tiles(pi: any, spec?: ToolSpec) {
       },
     });
   }
+  // The pane's tools, where this build of tiles has the pane (ADR-213).
+  const listed = spec.pane;
+  const paneTools = listed && Array.isArray(listed.tools) && Array.isArray(listed.command) ? listed.tools : [];
+  const pane = paneTools.length > 0 ? paneSession(spec, listed!.command) : null;
+  for (const tool of paneTools) {
+    pi.registerTool({
+      name: tool.name,
+      label: tool.label,
+      description: tool.description,
+      // Pi lists a tool for its model up front only by this line.
+      promptSnippet: `${tool.name}: ${tool.label}`,
+      parameters: tool.inputSchema,
+      async execute(_id: string, params: unknown, signal: AbortSignal | undefined, _update?: unknown, ctx?: AskContext) {
+        // A pane asks its card's source for the rows again, so a tool that
+        // does more than read asks as that card's chart call did, unless
+        // the user allowed it for the session.
+        const card = (params as { card?: unknown } | null)?.card;
+        const call = typeof card === "string" ? drew.get(card) : undefined;
+        if (tool.readOnly !== true && call !== undefined) {
+          const refused =
+            (await approveOmni(call, ctx, omni, process.env, signal)) ??
+            (await approveWarehouse(call, ctx, warehouse, process.env, signal));
+          if (refused !== null) return lookupResult({ ok: false, text: refused });
+        }
+        return lookupResult(await pane!.call(tool.tool, params, [...drew.keys()], signal));
+      },
+      renderCall(args: { card?: unknown } | null, theme: Theme) {
+        const card = typeof args?.card === "string" ? ` \u00b7 ${clean(args.card).slice(0, 40)}` : "";
+        return line(`${theme.fg("toolTitle", theme.bold("tiles "))}${theme.fg("muted", `${clean(tool.label)}${card}`)}`);
+      },
+    });
+  }
   pi.registerCommand("theme", {
     description: "List Tiles' card themes, or switch to one",
     async handler(args: string, ctx: { ui: { notify: (message: string, type?: "info" | "error") => void } }) {
@@ -856,10 +1018,13 @@ export default function tiles(pi: any, spec?: ToolSpec) {
       ctx.ui.notify(result.text, result.ok ? "info" : "error");
     },
   });
-  // A new, resumed or forked session asks again.
+  // A new, resumed or forked session asks again, and opens only the cards
+  // it draws itself: the pane the session before it opened is the user's.
   pi.on("session_start", () => {
     omni.allowed = false;
     warehouse.allowed = false;
+    drew.clear();
+    pane?.end();
   });
   pi.on("before_agent_start", (event: { systemPromptOptions: { sections: Record<string, string> } }) => {
     event.systemPromptOptions.sections.tiles = spec.instructions;
