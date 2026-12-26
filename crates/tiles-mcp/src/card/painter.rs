@@ -39,10 +39,16 @@ impl EnginePainter {
         look: &Look,
         align: tiles_engine::Align,
     ) -> Result<(tiles_engine::Scene, Face), Refusal> {
+        // A scorecard among others may be a tile narrower than a card.
+        let least = if align.compact {
+            tiles_engine::MIN_TILE
+        } else {
+            tiles_engine::MIN_WIDTH
+        };
         let opts = tiles_engine::Options {
             width: look
                 .width_css(tile.cols)
-                .clamp(tiles_engine::MIN_WIDTH, tiles_engine::MAX_WIDTH),
+                .clamp(least, tiles_engine::MAX_WIDTH),
             theme: look.theme,
             cell_height: Some(look.cell_height_css().clamp(1.0, 200.0)),
         };
@@ -112,6 +118,7 @@ impl EnginePainter {
                 row,
                 look,
                 among,
+                0.0,
                 #[cfg(feature = "compose")]
                 &super::compare::shared(&[row.to_vec()]).concat(),
             )?
@@ -125,14 +132,16 @@ impl EnginePainter {
     /// each as tall as the tallest. A card among others (`among`) has no
     /// default subtitle, and a scorecard among them is compact. Each card
     /// comes with the [`tiles_engine::Align`] it was laid out with, so it
-    /// can be laid out again the same way.
+    /// can be laid out again the same way. `shorter` is the CSS pixels
+    /// each plot is shorter by ([`tiles_engine::Align::shorter`]).
     fn row_layout(
         &self,
         row: &[Tile<'_>],
         look: &Look,
         among: bool,
+        shorter: f32,
         #[cfg(feature = "compose")] shared: &[super::compare::Shared],
-    ) -> Result<Vec<(tiles_engine::Scene, Face, tiles_engine::Align)>, Refusal> {
+    ) -> Result<Line, Refusal> {
         let mut align: Vec<tiles_engine::Align> = row
             .iter()
             .map(|t| tiles_engine::Align {
@@ -142,6 +151,7 @@ impl EnginePainter {
                         .form(&t.intent.form)
                         .is_ok_and(tiles_engine::Form::is_scorecard),
                 among,
+                shorter,
                 ..tiles_engine::Align::default()
             })
             .collect();
@@ -197,6 +207,26 @@ impl EnginePainter {
         }
         lay(&align)
     }
+}
+
+/// A line's cards laid out, each with what it shows and how it lined up.
+type Line = Vec<(tiles_engine::Scene, Face, tiles_engine::Align)>;
+
+/// The fewest rows a pane keeps of a plot it shortens to fit its page
+/// (ADR-204).
+const PLOT_ROWS: f32 = 6.0;
+
+/// What a call's cards are laid out on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum On {
+    /// The chat: the heading gives rows to its cards.
+    Chat,
+    /// The interactive pane, with `view` rows for its page where the
+    /// page is to fit them ([`EnginePainter::fit_page`]).
+    Pane {
+        /// The rows the pane has for its page.
+        view: Option<u16>,
+    },
 }
 
 /// One card of a call laid out and placed, not yet drawn.
@@ -256,12 +286,13 @@ impl EnginePainter {
         heading: Option<&Heading>,
         look: &Look,
     ) -> Result<Laid, Refusal> {
-        self.place(rows, heading, look, false)
+        self.place(rows, heading, look, On::Chat)
     }
 
     /// [`EnginePainter::lay_out`] for the interactive pane, its heading
     /// laid out as the pane draws it, with room for a focused value's chip
-    /// (ADR-070).
+    /// (ADR-070). A page within a quarter of fitting `view` rows has its
+    /// plots shortened until it fits ([`EnginePainter::fit_page`], ADR-204).
     ///
     /// # Errors
     ///
@@ -271,8 +302,88 @@ impl EnginePainter {
         rows: &[Vec<Tile<'_>>],
         heading: Option<&Heading>,
         look: &Look,
+        view: Option<u16>,
     ) -> Result<Laid, Refusal> {
-        self.place(rows, heading, look, true)
+        self.place(rows, heading, look, On::Pane { view })
+    }
+
+    /// Shortens the plots of `lines` so a pane's page fits `view` rows,
+    /// where it is over by a quarter of them at the most and its plots
+    /// have the rows to give (ADR-204): a row at a time off the tallest
+    /// line that has one, so the lines end as even as they can; every
+    /// plot of a line by the same, none under [`PLOT_ROWS`] rows, and no
+    /// text smaller. A page further from fitting, or one its plots cannot
+    /// bring to fit, is left whole and scrolls. `above` is the rows over
+    /// the first line.
+    fn fit_page(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        lines: &mut [Line],
+        (look, among): (&Look, bool),
+        (above, view): (u16, u16),
+        #[cfg(feature = "compose")] shared: &[Vec<super::compare::Shared>],
+    ) {
+        let cell = look.cell_height_css();
+        let rows_of = |line: &Line| {
+            line.iter()
+                .map(|(s, _, _)| cell_rows(s.height, cell))
+                .max()
+                .unwrap_or(0)
+        };
+        let now: Vec<u16> = lines.iter().map(rows_of).collect();
+        let total = now.iter().fold(above, |a, r| a.saturating_add(*r));
+        let over = total.saturating_sub(view);
+        let most = self.engine.plot_height() - (PLOT_ROWS * cell).max(tiles_engine::MIN_PLOT);
+        if over == 0 || over > view / 4 || most <= 0.0 {
+            return;
+        }
+        let lay = |i: usize, shorter: f32| {
+            self.row_layout(
+                &rows[i],
+                look,
+                among,
+                shorter,
+                #[cfg(feature = "compose")]
+                shared.get(i).map_or(&[], Vec::as_slice),
+            )
+            .ok()
+        };
+        let plots = |row: &[Tile<'_>]| {
+            row.iter().any(|t| {
+                self.engine
+                    .form(&t.intent.form)
+                    .is_ok_and(tiles_engine::Form::has_plot)
+            })
+        };
+        // The fewest rows each line can take: with its plots at their
+        // shortest.
+        let least: Vec<u16> = (0..rows.len())
+            .map(|i| match plots(&rows[i]).then(|| lay(i, most)).flatten() {
+                Some(line) => rows_of(&line).min(now[i]),
+                None => now[i],
+            })
+            .collect();
+        let mut want = now.clone();
+        for _ in 0..over {
+            let tallest = (0..want.len())
+                .filter(|&i| want[i] > least[i])
+                .max_by_key(|&i| (want[i], std::cmp::Reverse(i)));
+            let Some(i) = tallest else {
+                return;
+            };
+            want[i] -= 1;
+        }
+        let mut fitted = Vec::new();
+        for i in (0..rows.len()).filter(|&i| want[i] < now[i]) {
+            let shorter = (f32::from(now[i] - want[i]) * cell).min(most);
+            match lay(i, shorter) {
+                Some(line) if rows_of(&line) <= want[i] => fitted.push((i, line)),
+                _ => return,
+            }
+        }
+        for (i, line) in fitted {
+            lines[i] = line;
+        }
     }
 
     /// What each card of a call shares with others. Where bars begin, and
@@ -295,7 +406,7 @@ impl EnginePainter {
         for pass in 0..2 {
             let mut plots = Vec::new();
             for (row, shared) in rows.iter().zip(&shared) {
-                for (scene, _, _) in self.row_layout(row, look, among, shared)? {
+                for (scene, _, _) in self.row_layout(row, look, among, 0.0, shared)? {
                     let long = if pass == 0 {
                         f32::MAX
                     } else {
@@ -314,21 +425,14 @@ impl EnginePainter {
         rows: &[Vec<Tile<'_>>],
         heading: Option<&Heading>,
         look: &Look,
-        pane: bool,
+        on: On,
     ) -> Result<Laid, Refusal> {
         let cell = (look.width_css(1), look.cell_height_css());
         let theme = look.theme;
         let mut cards = Vec::new();
         let mut sizes = Vec::new();
         let among = rows.iter().map(Vec::len).sum::<usize>() > 1;
-        // The engine snaps a height to whole cells.
-        let cell_rows = |height: f32| {
-            let rows = whole(
-                f64::from(height / cell.1 - 0.01).ceil(),
-                u32::from(u16::MAX),
-            );
-            u16::try_from(rows).unwrap_or(u16::MAX)
-        };
+        let cell_rows = |height: f32| cell_rows(height, cell.1);
         if let Some(h) = heading {
             let cols = rows
                 .iter()
@@ -344,7 +448,7 @@ impl EnginePainter {
                 theme,
                 cell_height: Some(look.cell_height_css().clamp(1.0, 200.0)),
             };
-            let scene = if pane {
+            let scene = if matches!(on, On::Pane { .. }) {
                 self.engine
                     .pane_heading(&h.title, h.note.as_deref(), None, &opts)
             } else {
@@ -356,16 +460,33 @@ impl EnginePainter {
             cards.push((scene, None, None));
         }
         #[cfg(feature = "compose")]
-        let mut shared = self.shared(rows, look, among)?.into_iter();
-        for row in rows {
-            let mut size = Vec::new();
-            let laid = self.row_layout(
+        let shared = self.shared(rows, look, among)?;
+        let mut lines = Vec::with_capacity(rows.len());
+        for (i, row) in rows.iter().enumerate() {
+            #[cfg(not(feature = "compose"))]
+            let _ = i;
+            lines.push(self.row_layout(
                 row,
                 look,
                 among,
+                0.0,
                 #[cfg(feature = "compose")]
-                &shared.next().unwrap_or_default(),
-            )?;
+                shared.get(i).map_or(&[], Vec::as_slice),
+            )?);
+        }
+        if let On::Pane { view: Some(view) } = on {
+            let above = sizes.iter().flatten().map(|(_, r)| *r).sum();
+            self.fit_page(
+                rows,
+                &mut lines,
+                (look, among),
+                (above, view),
+                #[cfg(feature = "compose")]
+                &shared,
+            );
+        }
+        for (row, laid) in rows.iter().zip(lines) {
+            let mut size = Vec::new();
             for (tile, (scene, face, align)) in row.iter().zip(laid) {
                 size.push((tile.cols, cell_rows(scene.height)));
                 cards.push((scene, Some(face), Some(align)));
@@ -389,6 +510,13 @@ impl EnginePainter {
             .collect();
         Ok(Laid { cards, cells })
     }
+}
+
+/// The rows a card `height` CSS pixels tall covers in cells `cell` tall:
+/// the engine snaps a height to whole cells.
+fn cell_rows(height: f32, cell: f32) -> u16 {
+    let rows = whole(f64::from(height / cell - 0.01).ceil(), u32::from(u16::MAX));
+    u16::try_from(rows).unwrap_or(u16::MAX)
 }
 
 /// Where a row's last card ends, in CSS pixels: a card is drawn no wider
@@ -436,6 +564,25 @@ impl Painter for EnginePainter {
         self.engine
             .form(&intent.form)
             .is_ok_and(tiles_engine::Form::is_table)
+    }
+
+    fn trend(&self, intent: &Intent) -> bool {
+        self.engine
+            .form(&intent.form)
+            .is_ok_and(tiles_engine::Form::is_trend)
+    }
+
+    fn tile(&self, intent: &Intent) -> u16 {
+        if !self.scorecard(intent) {
+            return 0;
+        }
+        let width = self
+            .engine
+            .tile_width(intent, &tiles_engine::Options::default())
+            .unwrap_or(tiles_engine::MIN_WIDTH);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Under MAX_WIDTH.
+        let px = width.ceil().clamp(0.0, tiles_engine::MAX_WIDTH) as u16;
+        px
     }
 
     fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {

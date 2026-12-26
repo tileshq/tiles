@@ -435,6 +435,39 @@ impl Form {
         self.layout == Layout::Table
     }
 
+    /// Whether the form draws a measure along its periods as a line, the
+    /// kind of chart a dashboard on the pane puts under its scorecards
+    /// (ADR-204).
+    #[must_use]
+    pub fn is_trend(&self) -> bool {
+        matches!(
+            self.layout,
+            Layout::Line | Layout::Multiples | Layout::BandLine | Layout::BarLine
+        )
+    }
+
+    /// Whether the form is drawn on a plot of the theme's plot height,
+    /// which a pane may shorten to fit its page ([`crate::Align::shorter`]):
+    /// the charts with a value axis, and bars and dots, whose few rows fill
+    /// that height.
+    #[must_use]
+    pub fn has_plot(&self) -> bool {
+        matches!(
+            self.layout,
+            Layout::Columns
+                | Layout::Line
+                | Layout::Stacked
+                | Layout::Grouped
+                | Layout::Waterfall
+                | Layout::Slope
+                | Layout::Scatter
+                | Layout::BarLine
+                | Layout::BandLine
+                | Layout::Bars
+                | Layout::Dots
+        )
+    }
+
     /// Whether the form colours the values `highlight` names; a big number
     /// ignores a highlight rather than refusing it.
     #[must_use]

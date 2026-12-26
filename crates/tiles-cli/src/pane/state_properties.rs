@@ -181,7 +181,9 @@ fn laid_out(json: &str, painter: &tiles_mcp::card::EnginePainter, cols: u16) -> 
         cell_px: (f32::from(CELL.0), f32::from(CELL.1)),
         ..tiles_mcp::card::Look::default()
     };
-    let (laid, _) = call.lay_out_pane(&call.intents, painter, &look).ok()?;
+    let (laid, _) = call
+        .lay_out_pane(&call.intents, painter, &look, None)
+        .ok()?;
     Some(
         laid.cards
             .into_iter()

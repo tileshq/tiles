@@ -301,6 +301,17 @@ pub trait Painter {
     fn table(&self, _intent: &Intent) -> bool {
         false
     }
+    /// Whether the intent's form draws a measure along its periods as a
+    /// line, the chart the pane puts under its scorecards (ADR-204).
+    fn trend(&self, _intent: &Intent) -> bool {
+        false
+    }
+    /// The narrowest tile the intent can be as a scorecard among others on
+    /// the pane, in CSS pixels; 0 for any other form, or where the painter
+    /// measures none.
+    fn tile(&self, _intent: &Intent) -> u16 {
+        0
+    }
     /// Draws validated intents as one picture: the heading, when there is
     /// one, then rows top to bottom, each row's cards left to right, placed
     /// by [`board::place`](crate::board::place).
@@ -449,10 +460,12 @@ impl Call {
 
     /// Lays out and places every card for the interactive pane (ADR-070):
     /// as [`Call::lay_out`] does, but over the pane's width less
-    /// [`PANE_MARGIN`] columns each side, with every line, the scorecards'
-    /// too, fitted to that whole width ([`crate::board::plan_full`]), the
-    /// heading laid out as the pane draws it, and each card moved right by
-    /// the margin.
+    /// [`PANE_MARGIN`] columns each side, arranged as the pane arranges a
+    /// page ([`crate::board::plan_pane`]): by kind, on the grid's tracks,
+    /// every line the whole width. The heading is laid out as the pane
+    /// draws it, each card is moved right by the margin, and a page within
+    /// a quarter of fitting `view` rows has its plots shortened until it
+    /// fits ([`EnginePainter::lay_out_pane`]).
     ///
     /// # Errors
     ///
@@ -462,6 +475,7 @@ impl Call {
         intents: &[Intent],
         painter: &EnginePainter,
         look: &Look,
+        view: Option<u16>,
     ) -> Result<(Laid, Vec<usize>), Refusal> {
         let asks = request::asks(
             intents,
@@ -472,7 +486,7 @@ impl Call {
             look,
         )?;
         let room = look.term_cols.saturating_sub(2 * PANE_MARGIN).max(1);
-        let plan = crate::board::plan_full(&asks, look, room);
+        let plan = crate::board::plan_pane(&asks, look, room);
         let rows: Vec<Vec<Tile<'_>>> = plan
             .rows
             .iter()
@@ -486,7 +500,7 @@ impl Call {
                     .collect()
             })
             .collect();
-        let mut laid = painter.lay_out_pane(&rows, self.heading.as_ref(), look)?;
+        let mut laid = painter.lay_out_pane(&rows, self.heading.as_ref(), look, view)?;
         for card in &mut laid.cards {
             card.at.0 = card.at.0.saturating_add(PANE_MARGIN);
             card.x += look.width_css(PANE_MARGIN);

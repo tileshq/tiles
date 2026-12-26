@@ -334,6 +334,22 @@ pub(crate) fn scene(
     opts: &Options,
     align: crate::Align,
 ) -> Result<Scene, IntentError> {
+    // A plot shortened for a pane's page (ADR-204): the same layout on a
+    // shorter plot, so its ticks and marks are set for that height.
+    if align.shorter > 0.0 {
+        let shorter = align.shorter;
+        let align = crate::Align {
+            shorter: 0.0,
+            ..align
+        };
+        if !form.has_plot() {
+            return scene(tokens, fonts, form, intent, opts, align);
+        }
+        let mut shortened = tokens.clone();
+        let whole = tokens.marks.plot_height;
+        shortened.marks.plot_height = (whole - shorter).max(crate::MIN_PLOT.min(whole));
+        return scene(&shortened, fonts, form, intent, opts, align);
+    }
     let pal = tokens.palette(opts.theme);
     validate(form, intent, pal)?;
     // With no highlight sent, a grouped-bar or bar-line card's line or one
@@ -1044,6 +1060,51 @@ pub(crate) fn heading_in(
         y_axis: false,
         fit: None,
         items,
+    }
+}
+
+/// The pane's title kept at the top of its window once the page has left
+/// its top (ADR-204): the title alone on one line, in the heading's own
+/// type and ink and at its left edge, cut with an ellipsis where it is
+/// longer than the width, on whole cells, its line in the middle of them.
+pub(crate) fn heading_kept(tokens: &Tokens, fonts: &Fonts, title: &str, opts: &Options) -> Scene {
+    let pal = tokens.palette(opts.theme);
+    let left = tokens.card.margin_x + tokens.card.border;
+    let width = opts.width - 2.0 * left;
+    let style = heading_style();
+    let first = fonts
+        .wrap_balanced(title, style, f32::MAX)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let text = crate::pane::fit(fonts, &first, style, width);
+    let mut height = HEADING_LINE;
+    if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
+        height = (height / cell - 0.01).ceil() * cell;
+    }
+    // The line stands in the middle of its cells, on a whole pixel.
+    let top = ((height - HEADING_LINE) / 2.0).floor().max(0.0);
+    let baseline = top + fonts.baseline_in_line(HEADING_SIZE, HEADING_LINE);
+    Scene {
+        form: "heading".into(),
+        theme: opts.theme,
+        width: opts.width,
+        height,
+        card: Rect::from_xywh(left, top, width, HEADING_LINE),
+        boxed: false,
+        plot: Rect::from_xywh(left, top + HEADING_LINE, width, 0.0),
+        y_axis: false,
+        fit: None,
+        items: vec![text_item(
+            Part::Title,
+            text,
+            left,
+            baseline,
+            style,
+            Anchor::Start,
+            Emphasis::Ink,
+            pal.ink,
+        )],
     }
 }
 

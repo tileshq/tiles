@@ -90,6 +90,13 @@ const PAGE_ID: u32 = 6_999_980;
 /// which a picture goes beneath cells that have a background colour of
 /// their own, so the status line's key caps show over it.
 const Z_PAGE: i32 = -1_073_741_825;
+/// The image id of the dashboard's title kept at the top of the view
+/// ([`Kept`]).
+const TITLE_ID: u32 = 6_999_970;
+/// The fewest rows of a pane that keeps its dashboard's title at the top
+/// while the page scrolls (ADR-204); a shorter one has no rows to spare
+/// for it, and its heading scrolls away with the page.
+const KEEP_ROWS: u16 = 24;
 const Z_CARD: i32 = 1;
 const Z_OVERLAY: i32 = 2;
 /// The placement id every card's picture is placed as, so placing it
@@ -465,6 +472,16 @@ enum Asked {
     Show(u64, String),
 }
 
+/// A dashboard's title as the pane keeps it at the top of the view once
+/// the page has left its top (ADR-204).
+#[derive(Debug, Clone, PartialEq)]
+struct Kept {
+    /// The title alone, on one line ([`tiles_engine::Engine::pane_title`]).
+    scene: Scene,
+    /// The rows it covers at the top of the view.
+    rows: u16,
+}
+
 /// The pane's whole state.
 #[allow(clippy::struct_excessive_bools)] // Independent facts of the terminal.
 struct App<'a> {
@@ -489,6 +506,12 @@ struct App<'a> {
     /// The columns the cards need where the pane is narrower: none is
     /// drawn then, and the status line says so ([`App::narrow_bytes`]).
     narrow: Option<u16>,
+    /// The dashboard's title for the top of the view; none where the pane
+    /// has no heading or is under [`KEEP_ROWS`] rows.
+    kept: Option<Kept>,
+    /// The kept title's picture's size in pixels while the terminal holds
+    /// it: a scroll then places it with no pixels ([`Moves::Place`]).
+    kept_sent: Option<(u32, u32)>,
     /// Each slot's image id on screen.
     ids: Vec<u32>,
     /// Each slot whose picture the terminal may have dropped: kitty frees
@@ -615,8 +638,11 @@ impl App<'_> {
             Content::Dashboard {
                 call, shown, state, ..
             } => {
+                // The page's plots give rows where that makes it fit
+                // the rows above the status line (ADR-204).
+                let view = Some(self.card_rows());
                 let (laid, order) = call
-                    .lay_out_pane(shown, &self.painter, &look)
+                    .lay_out_pane(shown, &self.painter, &look, view)
                     .map_err(|e| e.to_string())?;
                 let mut order = order.into_iter();
                 laid.cards
@@ -667,7 +693,120 @@ impl App<'_> {
             self.slots[0].scene = scene;
         }
         self.narrow = self.needs();
+        self.kept = self.kept_title();
+        self.kept_sent = None;
         Ok(())
+    }
+
+    /// The dashboard's title for the top of the view, as the pane's size
+    /// has it: none without a heading, in a pane under [`KEEP_ROWS`] rows
+    /// or one too narrow for its cards.
+    fn kept_title(&self) -> Option<Kept> {
+        let Content::Dashboard { call, .. } = &self.content else {
+            return None;
+        };
+        let heading = call.heading.as_ref()?;
+        let slot = self
+            .slots
+            .first()
+            .filter(|s| s.intent.is_none() && s.align.is_none())?;
+        if self.size.0 < KEEP_ROWS || self.narrow.is_some() {
+            return None;
+        }
+        let cell = self.look.cell_height_css().clamp(1.0, 200.0);
+        let opts = tiles_engine::Options {
+            width: slot.scene.width,
+            theme: self.look.theme,
+            cell_height: Some(cell),
+        };
+        let scene = self.engine().pane_title(&heading.title, &opts);
+        Some(Kept {
+            rows: cell_rows(scene.height, cell),
+            scene,
+        })
+    }
+
+    /// The rows at the top of the view the kept title covers with the page
+    /// `offset` rows down: none while the page stands at its top, where
+    /// the heading shows whole.
+    fn kept_rows(&self, offset: u16) -> u16 {
+        self.kept
+            .as_ref()
+            .filter(|_| offset > 0)
+            .map_or(0, |k| k.rows)
+    }
+
+    /// The bytes that show the kept title on the view's first rows: its
+    /// picture, or where the terminal still holds that, its placement
+    /// alone.
+    fn kept_bytes(&mut self) -> Result<Vec<u8>, String> {
+        let (Some(kept), Some(slot)) = (&self.kept, self.slots.first()) else {
+            return Ok(Vec::new());
+        };
+        let mut out = pane::move_to(0, slot.at.0).into_bytes();
+        let at = kitty::Placement {
+            placement: PLACEMENT,
+            x_px: 0,
+            y_px: 0,
+            z: Z_CARD,
+        };
+        if let Some((w, h)) = self.kept_sent.filter(|_| self.moves == Moves::Place) {
+            out.extend(kitty::place_rect(
+                TITLE_ID,
+                at,
+                kitty::Crop { x: 0, y: 0, w, h },
+            ));
+            return Ok(out);
+        }
+        let frame = self
+            .engine()
+            .frame_at(&kept.scene, self.look.scale, Moment::FINAL)
+            .map_err(|e| e.to_string())?;
+        let width = u32::try_from(frame.width).unwrap_or(0);
+        let height = u32::try_from(frame.height).unwrap_or(0);
+        out.extend(kitty::show_rgba_zlib(
+            TITLE_ID,
+            width,
+            height,
+            &zlib(&frame.rgba),
+            at,
+        ));
+        self.kept_sent = Some((width, height));
+        Ok(out)
+    }
+
+    /// The bytes that hand the terminal the kept title's picture without
+    /// showing it, where a scroll places pictures again ([`Moves::Place`]):
+    /// the first scroll off the page's top then sends no pixels.
+    fn kept_held(&mut self) -> Result<Vec<u8>, String> {
+        let Some(kept) = self.kept.as_ref().filter(|_| self.moves == Moves::Place) else {
+            return Ok(Vec::new());
+        };
+        let frame = self
+            .engine()
+            .frame_at(&kept.scene, self.look.scale, Moment::FINAL)
+            .map_err(|e| e.to_string())?;
+        let width = u32::try_from(frame.width).unwrap_or(0);
+        let height = u32::try_from(frame.height).unwrap_or(0);
+        self.kept_sent = Some((width, height));
+        Ok(kitty::transmit_rgba_zlib(
+            TITLE_ID,
+            width,
+            height,
+            &zlib(&frame.rgba),
+        ))
+    }
+
+    /// The bytes that take the kept title off the view: its placement
+    /// alone where a scroll places pictures again, so its picture stays
+    /// for the next time, else its picture.
+    fn kept_gone(&mut self) -> Vec<u8> {
+        if self.moves == Moves::Place {
+            kitty::delete_placement(TITLE_ID, PLACEMENT)
+        } else {
+            self.kept_sent = None;
+            self.delete(TITLE_ID)
+        }
     }
 
     /// The columns from the pane's left edge to the right edge of its
@@ -819,12 +958,24 @@ impl App<'_> {
         if slot.at.0 >= self.size.1 || self.narrow.is_some() {
             return None;
         }
+        // The kept title covers the view's first rows: a card shows from
+        // under it, and the heading it stands for not at all, so the title
+        // is never on the view twice.
+        let offset = self.page().offset;
+        let kept = self.kept_rows(offset);
+        if kept > 0 && slot.intent.is_none() && slot.align.is_none() {
+            return None;
+        }
         scroll::shown(
             slot.at.1,
             slot.cells.1,
-            self.page().offset,
-            self.card_rows(),
+            offset.saturating_add(kept),
+            self.card_rows().saturating_sub(kept),
         )
+        .map(|s| scroll::Shown {
+            row: s.row + kept,
+            ..s
+        })
     }
 
     /// The bytes that send slot `i` as image `id` and show its rows in
@@ -1120,6 +1271,11 @@ impl App<'_> {
         for i in 0..self.drawn() {
             cards += usize::from(self.draw_card(i, self.ids[i], kind, &mut bytes)?);
         }
+        if self.kept_rows(self.page().offset) > 0 {
+            bytes.extend(self.kept_bytes()?);
+        } else {
+            bytes.extend(self.kept_held()?);
+        }
         bytes.extend(self.status_bytes());
         self.end_update(&mut bytes);
         Ok(Update { bytes, cards })
@@ -1167,17 +1323,23 @@ impl App<'_> {
     /// The slot and the hover target under device pixel `x`, `y`, read from
     /// the hit maps of the scenes on screen.
     fn target(&self, x: u32, y: u32) -> Option<(usize, usize)> {
-        if self.narrow.is_some() {
+        if self.narrow.is_some() || self.on_title(y) {
             return None;
         }
         scroll::hit(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
+    }
+
+    /// Whether device pixel row `y` is on the kept title, which covers
+    /// the cards under it.
+    fn on_title(&self, y: u32) -> bool {
+        y < u32::from(self.kept_rows(self.page().offset)) * u32::from(self.cell.1)
     }
 
     /// The slot under device pixel `x`, `y` on the page as it stands, and
     /// the pixel inside it; none where the pane is too narrow to draw its
     /// cards.
     fn slot_at(&self, x: u32, y: u32) -> Option<(usize, (i32, i32))> {
-        if self.narrow.is_some() {
+        if self.narrow.is_some() || self.on_title(y) {
             return None;
         }
         scroll::slot_at(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
@@ -1232,6 +1394,11 @@ impl App<'_> {
                 self.lost[i] = true;
             }
         }
+        // The kept title's picture goes the same way while it is off the
+        // view.
+        if self.kept_rows(self.page().offset) == 0 {
+            self.kept_sent = None;
+        }
         kitty::delete(id)
     }
 
@@ -1274,8 +1441,7 @@ impl App<'_> {
             focused,
         };
         let overlay = self.engine().hover(&slot.scene, &slot.hits[h], scale, cue);
-        let tile = i64::from(slot.at.1) - i64::from(self.page().offset);
-        let Some(band) = scroll::band(tile, slot.cells.1, self.card_rows(), self.cell.1) else {
+        let Some(band) = self.band(slot) else {
             return Ok(None);
         };
         let (ring, tip) = (
@@ -1324,6 +1490,15 @@ impl App<'_> {
         };
         out.extend(tip.unwrap_or_default());
         Ok(Some((out, tip_top)))
+    }
+
+    /// The part of `slot`'s tile in view under the kept title, in device
+    /// pixels from the tile's top ([`scroll::band`]).
+    fn band(&self, slot: &Slot) -> Option<(i64, i64)> {
+        let kept = self.kept_rows(self.page().offset);
+        let tile = i64::from(slot.at.1) - i64::from(self.page().offset) - i64::from(kept);
+        let view = self.card_rows().saturating_sub(kept);
+        scroll::band(tile, slot.cells.1, view, self.cell.1)
     }
 
     /// An overlay piece's picture.
@@ -1764,6 +1939,7 @@ impl App<'_> {
     fn scroll_page(&mut self, by: isize) -> Result<Option<Update>, String> {
         let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
         let was: Vec<_> = (0..self.slots.len()).map(|i| self.shown(i)).collect();
+        let kept = self.kept_rows(self.page().offset) > 0;
         let Content::Dashboard { page, .. } = &mut self.content else {
             return Ok(None);
         };
@@ -1772,6 +1948,13 @@ impl App<'_> {
         }
         self.begin("scroll");
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
+        // The title takes the view's first rows as the page leaves its
+        // top, and gives them back as it returns there.
+        match (kept, self.kept_rows(self.page().offset) > 0) {
+            (false, true) => bytes.extend(self.kept_bytes()?),
+            (true, false) => bytes.extend(self.kept_gone()),
+            _ => {}
+        }
         let mut cards = 0;
         for (i, was) in was.into_iter().enumerate() {
             let now = self.shown(i);
@@ -1803,7 +1986,10 @@ impl App<'_> {
     /// [`scroll::rows_of`] has it.
     fn step(&self, event: &Event) -> Option<isize> {
         if let Content::Dashboard { .. } = self.content {
-            return scroll::rows_of(event, self.card_rows());
+            // A page key moves by the rows the cards show in, the kept
+            // title's not among them.
+            let kept = self.kept.as_ref().map_or(0, |k| k.rows);
+            return scroll::rows_of(event, self.card_rows().saturating_sub(kept));
         }
         match *event {
             Event::Mouse(m) if m.kind == MouseKind::ScrollDown => Some(1),
@@ -2643,6 +2829,8 @@ fn show(
         sizes: Vec::new(),
         slots: Vec::new(),
         narrow: None,
+        kept: None,
+        kept_sent: None,
         ids: Vec::new(),
         lost: Vec::new(),
         overlay: None,
@@ -2975,6 +3163,8 @@ mod tests {
             sizes: Vec::new(),
             slots: Vec::new(),
             narrow: None,
+            kept: None,
+            kept_sent: None,
             ids: Vec::new(),
             lost: Vec::new(),
             overlay: None,
@@ -3875,6 +4065,251 @@ mod tests {
         });
     }
 
+    /// The seven-card dashboard of the half-window split.
+    fn seven_cards() -> String {
+        std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/pane/seven-cards.json"
+        ))
+        .unwrap()
+    }
+
+    /// The text of what an update writes, its picture data aside.
+    fn text(update: &super::Update) -> String {
+        String::from_utf8_lossy(&update.bytes).into_owned()
+    }
+
+    // ADR-204: once the page has left its top, the title stands on the
+    // view's first rows in place of the heading, and the cards show from
+    // under it; it goes as the page comes back to its top.
+    #[test]
+    fn the_title_stays_at_the_top_once_the_page_has_left_its_top() {
+        let title = format!("i={}", super::TITLE_ID);
+        for moves in [super::Moves::Place, super::Moves::Recut] {
+            with_app(
+                &seven_cards(),
+                (30, 83),
+                &no_server(),
+                &Screen::default(),
+                |app| {
+                    app.moves = moves;
+                    // Where a scroll places pictures again the title's
+                    // goes with the page, shown nowhere yet.
+                    let place = moves == super::Moves::Place;
+                    let all = app.draw_all("test").unwrap();
+                    assert_eq!(
+                        text(&all).contains(&format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,{title},")),
+                        place,
+                        "{moves:?}"
+                    );
+                    let kept = app.kept.clone().expect("a pane of 30 rows keeps its title");
+                    assert_eq!(kept.rows, 2, "{moves:?}");
+                    assert_eq!(app.kept_rows(0), 0);
+                    assert!(app.shown(0).is_some(), "{moves:?}: the heading at the top");
+                    // One row down the title is on the view's first row,
+                    // placed where its picture is held and sent where not,
+                    // and the heading is no longer shown: the title is on
+                    // the view once.
+                    let one = app.scroll_page(1).unwrap().unwrap();
+                    let at = super::pane::move_to(0, app.slots[0].at.0);
+                    let how = if place { "a=p" } else { "a=T" };
+                    assert!(
+                        text(&one).contains(&format!("{at}\x1b_G{how}"))
+                            && text(&one).contains(&title),
+                        "{moves:?}: the title is shown on the first row"
+                    );
+                    assert!(app.shown(0).is_none(), "{moves:?}: the heading stays");
+                    // No card shows a row under the title, and a pointer on
+                    // it is on no card.
+                    app.scroll_page(4).unwrap().unwrap();
+                    for i in 0..app.slots.len() {
+                        if let Some(shown) = app.shown(i) {
+                            assert!(shown.row >= kept.rows, "{moves:?}: slot {i} at {shown:?}");
+                        }
+                    }
+                    let under = (0..app.slots.len())
+                        .find(|&i| {
+                            app.slots[i].at.1 <= 6 && app.slots[i].at.1 + app.slots[i].cells.1 > 6
+                        })
+                        .expect("a card stands on the page's seventh row");
+                    assert!(app.slots[under].intent.is_some(), "{moves:?}");
+                    let x = u32::from(app.slots[under].at.0 + 4) * 16;
+                    assert!(app.slot_at(x, 2 * 32 - 1).is_none(), "{moves:?}");
+                    assert!(app.target(x, 2 * 32 - 1).is_none(), "{moves:?}");
+                    assert!(app.slot_at(x, 2 * 32 + 1).is_some(), "{moves:?}");
+                    // It stays as the page goes on, with nothing sent for it.
+                    let on = app.scroll_page(3).unwrap().unwrap();
+                    assert!(
+                        !text(&on).contains(&title),
+                        "{moves:?}: nothing more is sent"
+                    );
+                    // Back at the page's top it goes; down again it is
+                    // placed where a scroll places pictures, else sent.
+                    let back = app.scroll_page(-8).unwrap().unwrap();
+                    assert!(text(&back).contains(&title), "{moves:?}: it goes");
+                    assert_eq!(app.kept_rows(app.page().offset), 0);
+                    let again = app.scroll_page(1).unwrap().unwrap();
+                    let placed = text(&again).contains(&format!("{at}\x1b_Ga=p"));
+                    assert_eq!(placed, moves == super::Moves::Place, "{moves:?}");
+                    assert!(text(&again).contains(&title), "{moves:?}");
+                },
+            );
+        }
+        // A short pane has no rows to spare: its heading scrolls away.
+        with_app(
+            &seven_cards(),
+            (23, 83),
+            &no_server(),
+            &Screen::default(),
+            |app| {
+                app.draw_all("test").unwrap();
+                assert_eq!(app.kept, None);
+                let down = app.scroll_page(6).unwrap().unwrap();
+                assert!(!text(&down).contains(&title));
+            },
+        );
+    }
+
+    // ADR-204: the pane the split gave is laid out again as it is resized,
+    // by the same app with no reopen: three tiles in a line in half a
+    // window, the trend beside a chart once it is wide, one chart a line
+    // when narrow, and a page a few rows too tall for its pane fitted.
+    #[test]
+    fn a_resize_sets_the_same_cards_on_the_new_sizes_grid() {
+        fn lines(app: &App<'_>) -> Vec<Vec<(u16, u16)>> {
+            let mut out: Vec<(u16, Vec<(u16, u16)>)> = Vec::new();
+            for s in &app.slots {
+                match out.last_mut() {
+                    Some((top, line)) if *top == s.at.1 => line.push((s.at.0, s.cells.0)),
+                    _ => out.push((s.at.1, vec![(s.at.0, s.cells.0)])),
+                }
+            }
+            out.into_iter().map(|(_, line)| line).collect()
+        }
+        let tty = Screen::default();
+        with_app(&seven_cards(), (45, 83), &no_server(), &tty, |app| {
+            let resize = |app: &mut App<'_>, size: (u16, u16)| {
+                app.size = size;
+                app.resize().unwrap();
+            };
+            app.draw_all("test").unwrap();
+            let forms = |app: &App<'_>| -> Vec<String> {
+                app.slots.iter().map(|s| s.scene.form.clone()).collect()
+            };
+            let half = [
+                vec![(2, 79)],
+                vec![(2, 26), (29, 25), (55, 26)],
+                vec![(2, 79)],
+                vec![(2, 39), (42, 39)],
+                vec![(2, 79)],
+            ];
+            assert_eq!(lines(app), half);
+            let cards = forms(app);
+            // Wide: twelve tracks, the trend on eight beside the bar chart.
+            resize(app, (45, 124));
+            assert_eq!(
+                lines(app),
+                [
+                    vec![(2, 120)],
+                    vec![(2, 39), (42, 40), (83, 39)],
+                    vec![(2, 80), (83, 39)],
+                    vec![(2, 60), (63, 59)],
+                ]
+            );
+            assert_eq!(forms(app), cards, "the same cards in the same order");
+            // Narrow: the scorecards two to a line at most, each other
+            // card the pane's whole width.
+            resize(app, (45, 60));
+            let narrow = lines(app);
+            assert_eq!(narrow[0], [(2, 56)]);
+            assert_eq!(narrow[1].len(), 2, "{narrow:?}");
+            assert_eq!(narrow[2..], vec![vec![(2, 56)]; 5], "{narrow:?}");
+            assert_eq!(forms(app), cards);
+            // And back: the first layout again.
+            resize(app, (45, 83));
+            assert_eq!(lines(app), half);
+            // A pane with rows to spare shows the page whole; one four
+            // rows short of it shortens the plots to fit, and scrolls
+            // nowhere; one far shorter leaves the page as it was.
+            resize(app, (200, 124));
+            let whole = super::scroll::page_rows(&app.slots);
+            resize(app, (whole - 4 + 1, 124));
+            assert_eq!(super::scroll::page_rows(&app.slots), whole - 4);
+            assert!(
+                app.scroll_page(1).unwrap().is_none(),
+                "a fitted page has no scroll"
+            );
+            assert_eq!(app.kept_rows(app.page().offset), 0);
+            resize(app, (whole / 2, 124));
+            assert_eq!(super::scroll::page_rows(&app.slots), whole);
+            assert!(app.scroll_page(1).unwrap().is_some());
+        });
+    }
+
+    // The kept title is the heading's own, one line of it at the heading's
+    // left edge, in the middle of its rows; a long one is cut with an
+    // ellipsis and never wraps.
+    #[test]
+    fn the_kept_title_is_the_headings_first_line_in_the_middle_of_its_rows() {
+        with_app(
+            &seven_cards(),
+            (30, 83),
+            &no_server(),
+            &Screen::default(),
+            |app| {
+                let kept = app.kept.clone().unwrap();
+                let line = |scene: &super::Scene| {
+                    scene
+                        .part(tiles_engine::scene::Part::Title)
+                        .find_map(|i| match &i.shape {
+                            tiles_engine::scene::Shape::Text {
+                                text, x, y, style, ..
+                            } => Some((text.clone(), *x, *y, *style)),
+                            _ => None,
+                        })
+                        .unwrap()
+                };
+                let (own, kept_line) = (line(&app.slots[0].scene), line(&kept.scene));
+                assert_eq!(kept_line.0, own.0);
+                assert_eq!((kept_line.1, kept_line.3), (own.1, own.3));
+                // The heading's title stands under one row of air, 16 px;
+                // the kept one's 20 px line has 6 px over it and 6 under
+                // in its two rows.
+                assert!((app.look.cell_height_css() - 16.0).abs() < 0.01);
+                assert!(
+                    (kept_line.2 - (own.2 - 16.0 + 6.0)).abs() < 0.01,
+                    "{kept_line:?} {own:?}"
+                );
+                assert!((kept.scene.height - 32.0).abs() < 0.01);
+                assert_eq!(kept.scene.width, app.slots[0].scene.width);
+                assert_eq!(kept.scene.items.len(), 1);
+            },
+        );
+        let mut long: serde_json::Value = serde_json::from_str(&seven_cards()).unwrap();
+        long["dashboard"]["title"] =
+            "Acme Cloud in the fourth quarter of 2026, every plan and every region, week by week"
+                .into();
+        let json = long.to_string();
+        with_app(&json, (30, 83), &no_server(), &Screen::default(), |app| {
+            let kept = app.kept.clone().unwrap();
+            let texts: Vec<_> = kept
+                .scene
+                .items
+                .iter()
+                .filter_map(|i| match &i.shape {
+                    tiles_engine::scene::Shape::Text { text, x, style, .. } => {
+                        Some((text.clone(), x + app.engine().text_width(text, *style)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(texts.len(), 1, "{texts:?}");
+            assert!(texts[0].0.ends_with('…'), "{texts:?}");
+            assert!(texts[0].1 <= kept.scene.width, "{texts:?}");
+            assert_eq!(kept.rows, 2);
+        });
+    }
+
     /// A column card of Lumen Coffee's orders by month, from Omni.
     const BY_MONTH: &str = r#"{"v":1,"form":"column","title":"July was the busiest month",
         "claim":{"kind":"rank","tone":"good"},
@@ -4025,6 +4460,8 @@ mod tests {
             sizes: Vec::new(),
             slots: Vec::new(),
             narrow: None,
+            kept: None,
+            kept_sent: None,
             ids: Vec::new(),
             lost: Vec::new(),
             overlay: None,
@@ -4206,7 +4643,7 @@ mod tests {
             panic!("a chart call is a dashboard of one card")
         };
         let (laid, _) = call
-            .lay_out_pane(&shown, &painter, &Look::default())
+            .lay_out_pane(&shown, &painter, &Look::default(), None)
             .unwrap();
         let values: Vec<&str> = laid
             .cards

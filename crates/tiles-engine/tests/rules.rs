@@ -2886,6 +2886,146 @@ fn worst_case_text_stays_on_the_card_and_axis_labels_apart() {
     }
 }
 
+/// A pane shortens a plot so its page fits (ADR-204): a form drawn on a
+/// plot of the theme's height gives up to the pixels asked, never to a
+/// plot under 96 px; every other form is drawn as it was. At every such
+/// height the text keeps its sizes and stays on the card, no more labels
+/// touch than touched on the whole plot, and no mark leaves the card.
+#[test]
+#[allow(clippy::too_many_lines)] // One sweep, read top to bottom.
+fn a_shorter_plot_keeps_its_text_whole_on_the_card_and_apart() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let touching = |s: &Scene| {
+        let boxes: Vec<skia_safe::Rect> = s
+            .items
+            .iter()
+            .filter(|i| i.text().is_some())
+            .map(|i| text_box(&e, i))
+            .collect();
+        let mut pairs = 0;
+        for (i, a) in boxes.iter().enumerate() {
+            pairs += boxes[i + 1..].iter().filter(|b| overlaps(a, b)).count();
+        }
+        pairs
+    };
+    let sizes = |s: &Scene| {
+        let mut sizes: Vec<u32> = s
+            .items
+            .iter()
+            .filter_map(|i| match &i.shape {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                Shape::Text { style, .. } => Some((style.size * 100.0).round() as u32),
+                _ => None,
+            })
+            .collect();
+        sizes.sort_unstable();
+        sizes.dedup();
+        sizes
+    };
+    let whole_plot = e.plot_height();
+    let mut shortened = Vec::new();
+    for form in e.forms() {
+        let intent = tiles_intent::parse(&fixture(&form.name).to_string()).unwrap();
+        for width in [280.0, 312.0, 400.0, 480.0, 640.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let Ok(whole) = e.scene_aligned(&intent, &opts, among) else {
+                continue;
+            };
+            for shorter in [17.0_f32, 34.0, 51.0, 68.0, 85.0, 102.0, 118.0, 124.0, 400.0] {
+                let at = format!("{} at {width} px, {shorter} px shorter", form.name);
+                let align = tiles_engine::Align { shorter, ..among };
+                let s = e
+                    .scene_aligned(&intent, &opts, align)
+                    .unwrap_or_else(|err| panic!("{at}: {err}"));
+                if !form.has_plot() {
+                    assert_eq!(
+                        s, whole,
+                        "{at}: a form with no such plot is drawn as it was"
+                    );
+                    continue;
+                }
+                let most = shorter.min(whole_plot - tiles_engine::MIN_PLOT);
+                let gave = whole.height - s.height;
+                assert!(
+                    (-0.5..=most + 1.0).contains(&gave),
+                    "{at}: the card is {gave} px shorter"
+                );
+                if gave > 0.5 {
+                    shortened.push(form.name.clone());
+                }
+                assert_eq!(sizes(&s), sizes(&whole), "{at}: a text changed its size");
+                for item in s.items.iter().filter(|i| i.text().is_some()) {
+                    let b = text_box(&e, item);
+                    assert!(
+                        b.left >= s.card.left - 0.5
+                            && b.right <= s.card.right + 0.5
+                            && b.top >= s.card.top - 0.5
+                            && b.bottom <= s.card.bottom + 0.5,
+                        "{at}: {:?} runs off the card",
+                        item.text()
+                    );
+                }
+                assert!(
+                    touching(&s) <= touching(&whole),
+                    "{at}: {} pairs of texts touch, {} on the whole plot",
+                    touching(&s),
+                    touching(&whole)
+                );
+                for mark in s.marks() {
+                    let b = mark.bounds();
+                    assert!(
+                        b.top >= s.card.top - 0.5 && b.bottom <= s.card.bottom + 0.5,
+                        "{at}: a mark leaves the card"
+                    );
+                }
+            }
+        }
+    }
+    // The charts on a value axis give exactly what is asked; a line chart
+    // at 68 px shorter is 68 px shorter.
+    shortened.sort();
+    shortened.dedup();
+    for name in ["line", "column", "multi-line", "bar", "bar-line", "scatter"] {
+        assert!(
+            shortened.iter().any(|f| f == name),
+            "{name} gave nothing: {shortened:?}"
+        );
+    }
+    let line = tiles_intent::parse(&fixture("line").to_string()).unwrap();
+    let opts = Options::default();
+    let whole = e.scene_aligned(&line, &opts, among).unwrap();
+    let short = e
+        .scene_aligned(
+            &line,
+            &opts,
+            tiles_engine::Align {
+                shorter: 68.0,
+                ..among
+            },
+        )
+        .unwrap();
+    assert!((whole.height - short.height - 68.0).abs() < 0.01);
+    assert!((whole.plot.height() - short.plot.height() - 68.0).abs() < 0.01);
+    let floor = e
+        .scene_aligned(
+            &line,
+            &opts,
+            tiles_engine::Align {
+                shorter: 4000.0,
+                ..among
+            },
+        )
+        .unwrap();
+    assert!((floor.plot.height() - tiles_engine::MIN_PLOT).abs() < 0.01);
+}
+
 /// Grouped columns whose values do not fit over their sub-bars take a y
 /// axis; every tick label on it stays fully on the card at 432 px, in both
 /// themes (C2, ADR-049).
@@ -8587,6 +8727,118 @@ fn t6_a_big_number_under_ten_thousand_is_written_in_full() {
         let values = texts(&compact, Part::Value);
         assert_eq!(values[1], change, "T6: its change: {values:?}");
     }
+}
+
+/// A scorecard among others may be a tile narrower than a card (ADR-204):
+/// as narrow as its number, its change and its target each need on a line
+/// of their own, what the change is against written under it, and no
+/// narrower than 160 px. Every line of text then ends inside the tile.
+#[test]
+fn a_scorecard_among_others_is_a_tile_as_narrow_as_its_lines() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        compact: true,
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let card = |unit: Option<&str>, rows: [f64; 3]| {
+        let mut v = serde_json::json!({
+            "v": 1, "form": "big-number", "title": "MRR reached its highest in December",
+            "claim": { "kind": "trend", "tone": "good" },
+            "fields": { "x": "month", "y": "mrr" },
+            "data": { "rows": [
+                { "month": "Oct", "mrr": rows[0] },
+                { "month": "Nov", "mrr": rows[1] },
+                { "month": "Dec", "mrr": rows[2] }
+            ] }
+        });
+        if let Some(unit) = unit {
+            v["unit"] = unit.into();
+        }
+        tiles_intent::parse(&v.to_string()).unwrap()
+    };
+    let at = |intent: &tiles_intent::Intent, width: f32| {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        e.scene_aligned(intent, &opts, among)
+    };
+    // (x, baseline, right end) of each value line.
+    let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {
+        s.items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(|i| match &i.shape {
+                Shape::Text {
+                    text, x, y, style, ..
+                } => Some((text.clone(), *x, *y, x + e.text_width(text, *style))),
+                _ => None,
+            })
+            .collect()
+    };
+    let short = card(Some("usd"), [384_400.0, 398_200.0, 412_000.0]);
+    let long = card(None, [1_021_176.0, 1_106_231.0, 1_234_284.5]);
+    let (narrow, wide) = (
+        e.tile_width(&short, &Options::default()).unwrap(),
+        e.tile_width(&long, &Options::default()).unwrap(),
+    );
+    assert!(
+        (tiles_engine::MIN_TILE..tiles_engine::MIN_WIDTH).contains(&narrow),
+        "a short number's tile is narrower than a card: {narrow}"
+    );
+    assert!(
+        wide > narrow,
+        "a longer change asks for more: {wide} > {narrow}"
+    );
+    for (intent, least) in [(&short, narrow), (&long, wide)] {
+        let tile = at(intent, least).unwrap();
+        let lines = value_lines(&tile);
+        // The number, its change, and under it what the change is against.
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[2].0, "vs Nov");
+        assert!(
+            (lines[2].1 - lines[1].1).abs() < 0.01 && lines[2].2 > lines[1].2 + 10.0,
+            "what the change is against stands under it: {lines:?}"
+        );
+        let inner = least - lines[0].1;
+        for (text, _, _, end) in &lines {
+            assert!(*end <= inner + 0.5, "{text:?} ends at {end} of {inner}");
+        }
+        // One pixel narrower and a line would not be whole.
+        let widest = lines.iter().map(|l| l.3).fold(0.0, f32::max);
+        assert!(
+            widest > inner - 1.5 || (least - tiles_engine::MIN_TILE).abs() < 0.01,
+            "the tile is no wider than its widest line needs: {widest} of {inner}"
+        );
+    }
+    // At a card's width the comparison stays beside the change.
+    let card_wide = at(&short, tiles_engine::MIN_WIDTH).unwrap();
+    let lines = value_lines(&card_wide);
+    assert_eq!(lines[2].0, " vs Nov");
+    assert!(
+        (lines[2].2 - lines[1].2).abs() < 0.01 && lines[2].1 > lines[1].1,
+        "beside the change at a card's width: {lines:?}"
+    );
+    // A tile is taller by that one line, and no more.
+    let tile = at(&short, narrow).unwrap();
+    assert!(
+        tile.height > card_wide.height && tile.height < card_wide.height + 40.0,
+        "{} against {}",
+        tile.height,
+        card_wide.height
+    );
+    // Under the least tile nothing is drawn, and only a scorecard among
+    // others is a tile: alone, or any other form, keeps the card's least.
+    assert!(at(&short, tiles_engine::MIN_TILE - 1.0).is_err());
+    let opts = Options {
+        width: narrow,
+        ..Options::default()
+    };
+    assert!(e.scene(&short, &opts).is_err());
+    let column = tiles_intent::parse(&fixture("column").to_string()).unwrap();
+    assert!(e.scene_aligned(&column, &opts, among).is_err());
+    assert!(e.tile_width(&column, &Options::default()).is_err());
 }
 
 #[test]

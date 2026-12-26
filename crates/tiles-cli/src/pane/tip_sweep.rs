@@ -43,6 +43,8 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         overlay: None,
         pointer: None,
         narrow: None,
+        kept: None,
+        kept_sent: None,
         name: String::new(),
         note: None,
         focus: None,
@@ -255,9 +257,12 @@ fn a_tooltip_on_a_card_cut_at_its_top_stays_inside_the_cards_border() {
                     foot: false,
                 };
             }
+            // The cards show under the title kept at the top (ADR-204).
+            let kept = app.kept_rows(offset);
+            let view = view - kept;
             for s in 0..app.slots.len() {
                 let slot = &app.slots[s];
-                let tile = i64::from(slot.at.1) - i64::from(offset);
+                let tile = i64::from(slot.at.1) - i64::from(offset) - i64::from(kept);
                 if !slot.scene.boxed
                     || tile >= 0
                     || tile + i64::from(slot.cells.1) > i64::from(view)

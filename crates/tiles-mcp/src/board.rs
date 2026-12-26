@@ -30,6 +30,7 @@ pub struct Plan {
 /// One card as asked for: its widths, and whether it is a scorecard (one
 /// headline number), which a dashboard puts in its top rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Independent facts of a card's form.
 pub struct Ask {
     /// Its form's widths for its rows.
     pub fit: Fit,
@@ -38,6 +39,12 @@ pub struct Ask {
     /// Whether it is a table, whose columns must fit side by side: the
     /// pane never sets it narrower than its form's own minimum.
     pub table: bool,
+    /// Whether it draws a measure along its periods as a line: the pane
+    /// puts the widest such chart under its scorecards.
+    pub trend: bool,
+    /// The narrowest tile it can be as a scorecard among others, in CSS
+    /// pixels; 0 where the painter did not measure one.
+    pub tile: u16,
     /// Whether it stands in a row of its own: a before or an after that
     /// cannot share its scale with the other.
     #[cfg(feature = "compose")]
@@ -75,12 +82,11 @@ pub fn span(widths: &[u16]) -> u16 {
 /// its content asks for, and the widest it stretches to so a line reaches
 /// the dashboard's width. A form whose range tops out under [`CARD_COLS`]
 /// (a scorecard, a slope chart) never passes its own maximum; the others,
-/// charts that read better wide, stretch as far as the line needs. On a
-/// `full` plan every card stretches, scorecards and slope charts too.
-fn widths(fit: Fit, look: &Look, full: bool) -> Widths {
+/// charts that read better wide, stretch as far as the line needs.
+fn widths(fit: Fit, look: &Look) -> Widths {
     let ideal = look.card_cols(fit);
     let min = fit.min.max(look.min_cols()).min(ideal);
-    let cap = if full || fit.max >= CARD_COLS.1 {
+    let cap = if fit.max >= CARD_COLS.1 {
         u16::MAX
     } else {
         fit.max.max(ideal)
@@ -231,12 +237,12 @@ fn alone(rows: Vec<Vec<usize>>, asks: &[Ask]) -> Vec<Vec<usize>> {
 }
 
 /// [`widths`] of card `i`, a chart among others as narrow as [`CLOSE`]; on
-/// a `full` plan with no widest width, and a table there as narrow as its
-/// form allows and no narrower, since a table short of room for its columns
-/// is refused where a chart drops labels.
-fn close(asks: &[Ask], i: usize, look: &Look, full: bool) -> Widths {
-    let (min, ideal, cap) = widths(asks[i].fit, look, full);
-    let kept = full && asks[i].table;
+/// the pane (`kept`) a table stays as narrow as its form allows and no
+/// narrower, since a table short of room for its columns is refused where a
+/// chart drops labels.
+fn close(asks: &[Ask], i: usize, look: &Look, kept: bool) -> Widths {
+    let (min, ideal, cap) = widths(asks[i].fit, look);
+    let kept = kept && asks[i].table;
     let min = if asks.len() > 1 && !asks[i].scorecard && !kept {
         min.min(CLOSE.max(look.min_cols()))
     } else {
@@ -302,21 +308,7 @@ fn repack(
 /// line up where the forms allow.
 #[must_use]
 pub fn plan(rows: &[Vec<Ask>], look: &Look) -> Plan {
-    plan_in(rows, look, look.room(), false)
-}
-
-/// The lines for `rows` of cards on the interactive pane (ADR-070,
-/// ADR-204): as [`plan`] arranges and splits them, but over `room` columns,
-/// a chart among others as narrow as [`CLOSE`] so a row of two stays a row
-/// in half a window, and every line, a scorecard line too, fitted to the
-/// whole `room` on the grid's tracks ([`crate::grid`]), so every line shares
-/// the same outer edges and cards on different lines share theirs.
-#[must_use]
-pub fn plan_full(rows: &[Vec<Ask>], look: &Look, room: u16) -> Plan {
-    plan_in(rows, look, room, true)
-}
-
-fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
+    let room = look.room();
     let asks: Vec<Ask> = rows.iter().flatten().copied().collect();
     let arranged = arrange(rows);
     let mut asked = Vec::new();
@@ -326,9 +318,8 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
         at += row.len();
     }
     let moved = arranged != asked;
-    // The invisible screen's way; the pane fits every line to its width.
     #[cfg(feature = "compose")]
-    let grid = look.beside && !full;
+    let grid = look.beside;
     #[cfg(feature = "compose")]
     let arranged = alone(arranged, &asks);
     #[cfg(feature = "compose")]
@@ -343,14 +334,7 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
     for (r, row) in arranged.iter().enumerate() {
         let cards: Vec<(usize, Widths)> = row
             .iter()
-            .map(|i| {
-                let own = if full {
-                    close(&asks, *i, look, true)
-                } else {
-                    widths(asks[*i].fit, look, false)
-                };
-                (*i, own)
-            })
+            .map(|i| (*i, widths(asks[*i].fit, look)))
             .collect();
         #[cfg(feature = "compose")]
         let cards = if grid {
@@ -375,11 +359,7 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
         }
     }
     let ideal = |line: &[(usize, Widths)]| span(&line.iter().map(|(_, w)| w.1).collect::<Vec<_>>());
-    let width = if full {
-        room
-    } else {
-        lines.iter().map(|l| ideal(l)).max().unwrap_or(0).min(room)
-    };
+    let width = lines.iter().map(|l| ideal(l)).max().unwrap_or(0).min(room);
     #[cfg(feature = "compose")]
     let width = if grid {
         even(&lines, &asks, width)
@@ -396,24 +376,213 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
         .iter()
         .map(|line| {
             let cards: Vec<Widths> = line.iter().map(|(_, w)| *w).collect();
-            let target = width.max(ideal(line).min(room));
-            // On the pane a line's cards span whole tracks where they fit.
-            let tracks = if full {
-                let asked: Vec<(u16, u16)> = cards.iter().map(|c| (c.0, c.1)).collect();
-                crate::grid::spans(&asked, target)
-            } else {
-                None
-            };
-            let fitted = match tracks {
-                Some(tracks) => crate::grid::widths(&tracks, target),
-                None => fill(&cards, target),
-            };
-            line.iter().map(|(i, _)| *i).zip(fitted).collect()
+            line.iter()
+                .map(|(i, _)| *i)
+                .zip(fill(&cards, width.max(ideal(line).min(room))))
+                .collect()
         })
         .collect();
     #[cfg(feature = "compose")]
     let rows = if grid { in_column(rows, &asks) } else { rows };
     Plan { rows, split, moved }
+}
+
+/// Where one card stands on the pane's grid (ADR-204): its line, the track
+/// it begins on and the tracks it spans, of [`crate::grid::UNITS`] to a
+/// line. The layout reads these whoever set them: the pane's own
+/// arrangement today ([`arrange_pane`]), a user who moves or resizes a tile
+/// later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spot {
+    /// The card, as its index counting every asked row's cards in order.
+    pub card: usize,
+    /// Its line, from 0 at the top.
+    pub line: usize,
+    /// The track it begins on, from 0 at the left.
+    pub from: u16,
+    /// The tracks it spans.
+    pub span: u16,
+}
+
+/// The tracks of the pane's widest trend and of the chart beside it, from
+/// [`crate::grid::WIDE`] columns: two thirds and a third.
+const LEAD: [u16; 2] = [8, 4];
+
+/// The pane's own arrangement of a dashboard's cards over `room` columns
+/// (ADR-204), whatever rows were asked for. By kind: the scorecards first,
+/// each a tile of its own, as many to a line as write their numbers in
+/// full, at most [`MAX_CARDS`]; then the main trend, the trend that asks
+/// for the most width, the whole line to itself, or from
+/// [`crate::grid::WIDE`] columns beside the next chart; then the other
+/// charts and then the tables, in the order asked within each kind: three
+/// to a line where a third of the line keeps each at its form's own least
+/// width, else two wherever two fit on whole tracks at their narrowest, a
+/// chart among others as narrow as [`CLOSE`] and a table never under its
+/// form's own least.
+#[must_use]
+pub fn arrange_pane(rows: &[Vec<Ask>], look: &Look, room: u16) -> Vec<Spot> {
+    let asks: Vec<Ask> = rows.iter().flatten().copied().collect();
+    let of = |pick: fn(&Ask) -> bool| -> Vec<usize> {
+        (0..asks.len()).filter(|i| pick(&asks[*i])).collect()
+    };
+    let numbers = of(|a| a.scorecard);
+    let mut charts = of(|a| !a.scorecard && !a.table);
+    let tables = of(|a| a.table && !a.scorecard);
+    // The trend that asks for the most width leads, the first of equals.
+    let lead = charts
+        .iter()
+        .copied()
+        .filter(|i| asks[*i].trend)
+        .max_by_key(|i| (asks[*i].fit.ideal, std::cmp::Reverse(*i)));
+    charts.retain(|i| Some(*i) != lead);
+    // A card's least and wanted widths in columns.
+    let asked = |i: usize| -> (u16, u16) {
+        let ask = &asks[i];
+        if ask.scorecard && ask.tile > 0 && asks.len() > 1 {
+            let cols = (f32::from(ask.tile) / look.width_css(1).max(0.01) - 0.01).ceil();
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A few columns.
+            let cols = cols.clamp(1.0, f32::from(u16::MAX)) as u16;
+            (cols, cols)
+        } else {
+            let (min, ideal, _) = close(&asks, i, look, true);
+            (min, ideal)
+        }
+    };
+    #[cfg(feature = "compose")]
+    let single = |i: usize| asks[i].alone;
+    #[cfg(not(feature = "compose"))]
+    let single = |_: usize| false;
+    let fits = |line: &[usize], tracks: &[u16]| {
+        let widths = crate::grid::widths(tracks, room);
+        line.iter().zip(widths).all(|(i, w)| w >= asked(*i).0)
+    };
+    let mut spots: Vec<Spot> = Vec::new();
+    let mut line = 0;
+    let mut put = |cards: &[usize], tracks: &[u16]| {
+        let mut from = 0;
+        for (card, span) in cards.iter().zip(tracks) {
+            spots.push(Spot {
+                card: *card,
+                line,
+                from,
+                span: *span,
+            });
+            from += span;
+        }
+        line += 1;
+    };
+    let whole = [crate::grid::UNITS];
+    for l in tile_lines(&numbers, &fits) {
+        put(l, &equal(l.len()));
+    }
+    let mut rest: std::collections::VecDeque<usize> = charts.into_iter().chain(tables).collect();
+    if let Some(lead) = lead {
+        let beside = rest.front().copied().filter(|next| {
+            room >= crate::grid::WIDE
+                && !asks[*next].table
+                && !single(lead)
+                && !single(*next)
+                && fits(&[lead, *next], &LEAD)
+        });
+        if let Some(next) = beside {
+            rest.pop_front();
+            put(&[lead, next], &LEAD);
+        } else {
+            put(&[lead], &whole);
+        }
+    }
+    // A third of the line each, for three that keep their forms' own least
+    // widths there. Four left go two and two, not three and one.
+    let thirds = [crate::grid::UNITS / 3; 3];
+    let third = |line: &[usize; 3]| {
+        let cols = crate::grid::widths(&thirds, room);
+        line.iter()
+            .zip(cols)
+            .all(|(i, w)| !single(*i) && w >= widths(asks[*i].fit, look).0)
+    };
+    while let Some(card) = rest.pop_front() {
+        if rest.len() >= 2 && rest.len() != 3 && third(&[card, rest[0], rest[1]]) {
+            let line = [card, rest[0], rest[1]];
+            rest.drain(..2);
+            put(&line, &thirds);
+            continue;
+        }
+        let pair = rest
+            .front()
+            .copied()
+            .filter(|next| !single(card) && !single(*next))
+            .and_then(|next| {
+                crate::grid::spans(&[asked(card), asked(next)], room).map(|t| (next, t))
+            });
+        if let Some((next, tracks)) = pair {
+            rest.pop_front();
+            put(&[card, next], &tracks);
+        } else {
+            put(&[card], &whole);
+        }
+    }
+    spots
+}
+
+/// Equal spans for `len` cards that share one line.
+fn equal(len: usize) -> Vec<u16> {
+    vec![crate::grid::UNITS / u16::try_from(len).unwrap_or(1).max(1); len]
+}
+
+/// The scorecards `numbers` over the fewest lines that hold them as equal
+/// tiles (`fits`), as even as can be, at most [`MAX_CARDS`] to a line; a
+/// scorecard alone on its line always holds.
+fn tile_lines<'a>(
+    numbers: &'a [usize],
+    fits: &dyn Fn(&[usize], &[u16]) -> bool,
+) -> Vec<&'a [usize]> {
+    let n = numbers.len();
+    let split = |k: usize| -> Vec<&'a [usize]> {
+        let (each, extra) = (n / k, n % k);
+        let mut from = 0;
+        (0..k)
+            .map(|i| {
+                let len = each + usize::from(i < extra);
+                from += len;
+                &numbers[from - len..from]
+            })
+            .collect()
+    };
+    (n.div_ceil(MAX_CARDS).max(1)..=n)
+        .map(split)
+        .find(|ls| ls.iter().all(|l| l.len() == 1 || fits(l, &equal(l.len()))))
+        .unwrap_or_default()
+}
+
+/// The lines `spots` make over `room` columns: each line's cards from the
+/// left in the order of their tracks, each as wide as the tracks it spans
+/// ([`crate::grid`]), so cards on different lines share their edges. A
+/// line's spots cover its tracks with none left empty.
+#[must_use]
+pub fn lines_of(spots: &[Spot], room: u16) -> Plan {
+    let mut spots = spots.to_vec();
+    spots.sort_by_key(|s| (s.line, s.from));
+    let rows = spots
+        .chunk_by(|a, b| a.line == b.line)
+        .map(|line| {
+            line.iter()
+                .map(|s| (s.card, crate::grid::cols(s.from, s.span, room)))
+                .collect()
+        })
+        .collect();
+    Plan {
+        rows,
+        split: Vec::new(),
+        moved: false,
+    }
+}
+
+/// The lines for a dashboard's cards on the interactive pane, over `room`
+/// columns: the pane's own arrangement ([`arrange_pane`]) set on the grid
+/// ([`lines_of`]). Every line spans the whole `room`.
+#[must_use]
+pub fn plan_pane(rows: &[Vec<Ask>], look: &Look, room: u16) -> Plan {
+    lines_of(&arrange_pane(rows, look, room), room)
 }
 
 /// `width`, or a few columns less, so that the cards of each line of charts
@@ -548,42 +717,37 @@ mod tests {
         wide: true,
     };
 
+    /// A fit as a card asked for: a scorecard when it is [`KPI`], its tile
+    /// 168 px at the least (21 columns of 8), a table when it is [`TABLE`],
+    /// a trend when it is a line or a bar-line.
+    fn ask(f: Fit) -> Ask {
+        Ask {
+            fit: f,
+            scorecard: f == KPI,
+            table: f == TABLE,
+            trend: [LINE, SHORT_LINE, COMBO].contains(&f),
+            tile: if f == KPI { 168 } else { 0 },
+            #[cfg(feature = "compose")]
+            alone: false,
+        }
+    }
+
     /// Plans rows of fits, each a scorecard when it is [`KPI`].
     fn plan(rows: &[Vec<Fit>], look: &Look) -> Plan {
         let asks: Vec<Vec<Ask>> = rows
             .iter()
-            .map(|r| {
-                r.iter()
-                    .map(|f| Ask {
-                        fit: *f,
-                        scorecard: *f == KPI,
-                        table: *f == TABLE,
-                        #[cfg(feature = "compose")]
-                        alone: false,
-                    })
-                    .collect()
-            })
+            .map(|r| r.iter().map(|f| ask(*f)).collect())
             .collect();
         super::plan(&asks, look)
     }
 
     /// Plans rows of fits for the pane, over `room` columns.
-    fn plan_full(rows: &[Vec<Fit>], look: &Look, room: u16) -> Plan {
+    fn plan_pane(rows: &[Vec<Fit>], look: &Look, room: u16) -> Plan {
         let asks: Vec<Vec<Ask>> = rows
             .iter()
-            .map(|r| {
-                r.iter()
-                    .map(|f| Ask {
-                        fit: *f,
-                        scorecard: *f == KPI,
-                        table: *f == TABLE,
-                        #[cfg(feature = "compose")]
-                        alone: false,
-                    })
-                    .collect()
-            })
+            .map(|r| r.iter().map(|f| ask(*f)).collect())
             .collect();
-        super::plan_full(&asks, look, room)
+        super::plan_pane(&asks, look, room)
     }
 
     /// A column chart of five bars.
@@ -787,37 +951,17 @@ mod tests {
         assert_eq!(p.split[0].need, 79);
     }
 
-    #[test]
-    fn on_the_pane_every_line_spans_the_room() {
-        // 200 columns less the pane's margin: the scorecards stretch to the
-        // charts' edges instead of stopping at their own widest.
-        let p = plan_full(&kpis_over_a_line(), &look(200), 196);
-        assert_eq!(widths(&p), [vec![65, 64, 65], vec![196]]);
-        for line in widths(&p) {
-            assert_eq!(super::span(&line), 196);
-        }
-        // Half a screen: two and one, each line still the whole room.
-        let p = plan_full(&kpis_over_a_line(), &look(94), 90);
-        assert_eq!(p.rows.len(), 3);
-        for line in widths(&p) {
-            assert_eq!(super::span(&line), 90);
-        }
-        // A slope chart stretches too.
-        assert_eq!(
-            widths(&plan_full(&[vec![SLOPE]], &look(200), 196)),
-            [vec![196]]
-        );
-        // The inline plan is unchanged: scorecards keep their own widest.
-        assert_eq!(
-            widths(&plan(&kpis_over_a_line(), &look(200)))[0],
-            [35, 35, 35]
-        );
-    }
-
     /// A table of five rows in two columns.
     const TABLE: Fit = Fit {
         min: 56,
         ideal: 72,
+        max: 72,
+        wide: false,
+    };
+    /// A line chart over six months.
+    const SHORT_LINE: Fit = Fit {
+        min: 48,
+        ideal: 60,
         max: 72,
         wide: false,
     };
@@ -829,7 +973,7 @@ mod tests {
         vec![
             vec![KPI, KPI, KPI],
             vec![LINE],
-            vec![BAR, LINE],
+            vec![BAR, SHORT_LINE],
             vec![TABLE],
         ]
     }
@@ -842,85 +986,239 @@ mod tests {
     }
 
     #[test]
-    fn on_the_pane_two_charts_stay_side_by_side_in_half_a_window() {
-        // An 83-column split less the pane's margin. At their forms' own
-        // narrowest the bar chart and the line need 44 + 48 + 1 columns, so
-        // each stood on a line of its own.
-        let p = plan_full(&seven_cards(), &look(83), 79);
+    fn on_the_pane_three_scorecards_share_a_line_in_half_a_window() {
+        // An 83-column split less the pane's margin. As cards 35 columns
+        // wide at the least the three needed 107, so they stood two and one.
+        let p = plan_pane(&seven_cards(), &look(83), 79);
+        assert_eq!(cards(&p), [vec![0, 1, 2], vec![3], vec![4, 5], vec![6]]);
         assert_eq!(
-            cards(&p),
-            [vec![0, 1], vec![2], vec![3], vec![4, 5], vec![6]]
+            widths(&p),
+            [vec![26, 25, 26], vec![79], vec![39, 39], vec![79]]
         );
-        assert_eq!(widths(&p)[3], [39, 39]);
-        for line in widths(&p) {
-            assert_eq!(super::span(&line), 79);
-        }
-        // Only the scorecards' row is named as split: three need 107.
+        // Four tiles of 21 columns and their gaps take 87.
+        let four = vec![vec![KPI; 4], vec![LINE]];
         assert_eq!(
-            p.split,
-            [Split {
-                row: 0,
-                cards: 3,
-                need: 111,
-                lines: 2
-            }]
+            widths(&plan_pane(&four, &look(92), 88))[0],
+            [21, 22, 21, 21]
         );
-        // Two charts take 71 columns at the least; one column fewer and
-        // they stack, as two scorecards do.
-        assert_eq!(cards(&plan_full(&seven_cards(), &look(75), 71))[3], [4, 5]);
-        let p = plan_full(&seven_cards(), &look(74), 70);
+        assert_eq!(widths(&plan_pane(&four, &look(91), 87))[0], [21; 4]);
+        // One column fewer: two and two, never three and one.
         assert_eq!(
-            cards(&p),
-            [
-                vec![0],
-                vec![1],
-                vec![2],
-                vec![3],
-                vec![4],
-                vec![5],
-                vec![6]
-            ]
+            cards(&plan_pane(&four, &look(90), 86))[..2],
+            [vec![0, 1], vec![2, 3]]
         );
-        // The inline plan keeps each form's own narrowest.
-        assert_eq!(cards(&plan(&seven_cards(), &look(83)))[3..5], [[4], [5]]);
+        // Five take three and two; a narrow pane sets two to a line.
+        let five = vec![vec![KPI; 5]];
+        assert_eq!(
+            cards(&plan_pane(&five, &look(124), 120)),
+            [vec![0, 1, 2], vec![3, 4]]
+        );
+        assert_eq!(
+            cards(&plan_pane(&seven_cards(), &look(60), 56))[..2],
+            [vec![0, 1], vec![2]]
+        );
+        // The inline plan is unchanged: cards of 35 columns, two and one.
+        let inline = plan(&seven_cards(), &look(83));
+        assert_eq!(cards(&inline)[..2], [vec![0, 1], vec![2]]);
+        assert_eq!(widths(&inline)[0], [35, 35]);
     }
 
     #[test]
-    fn on_the_pane_cards_on_different_lines_share_their_edges() {
-        // Three scorecards over two charts over three: thirds, halves,
-        // thirds, and the thirds begin on the same columns.
-        let rows = vec![vec![KPI, KPI, KPI], vec![BAR, LINE], vec![LINE, BAR, BAR]];
-        let p = plan_full(&rows, &look(164), 160);
+    fn on_the_pane_cards_are_ordered_by_kind() {
+        // Asked for in another order: a bar chart beside a scorecard, a
+        // table, a long line beside a scorecard, a short line.
+        let rows = vec![
+            vec![BAR, KPI],
+            vec![TABLE],
+            vec![LINE, KPI],
+            vec![SHORT_LINE],
+        ];
+        let p = plan_pane(&rows, &look(83), 79);
+        // The scorecards, the trend that asks for the most width on a line
+        // of its own, the other charts as asked, the table.
+        assert_eq!(cards(&p), [vec![1, 4], vec![3], vec![0, 5], vec![2]]);
+        // Of two trends as wide, the first leads.
+        let rows = vec![vec![BAR], vec![LINE, LINE]];
         assert_eq!(
-            widths(&p),
-            [vec![53, 52, 53], vec![80, 79], vec![53, 52, 53]]
+            cards(&plan_pane(&rows, &look(83), 79)),
+            [vec![1], vec![0, 2]]
         );
-        // A bar-line that asks for far more than the chart beside it takes
-        // two thirds of the line.
-        let p = plan_full(&[vec![COMBO, BAR]], &look(200), 196);
-        assert_eq!(widths(&p), [vec![130, 65]]);
-        // A lone card takes the whole line, as before.
+        // With no trend the charts stand two to a line as asked.
+        let rows = vec![vec![BAR], vec![SLOPE], vec![BAR]];
         assert_eq!(
-            widths(&plan_full(&[vec![BAR]], &look(120), 116)),
-            [vec![116]]
+            cards(&plan_pane(&rows, &look(83), 79)),
+            [vec![0, 1], vec![2]]
+        );
+    }
+
+    #[test]
+    fn on_a_wide_pane_the_trend_stands_beside_a_chart() {
+        // 124 columns: the trend on two thirds of the line beside the bar
+        // chart, then the short line beside the table, halves.
+        let p = plan_pane(&seven_cards(), &look(124), 120);
+        assert_eq!(cards(&p), [vec![0, 1, 2], vec![3, 4], vec![5, 6]]);
+        assert_eq!(widths(&p), [vec![39, 40, 39], vec![80, 39], vec![60, 59]]);
+        // The first third and the last begin and end on the same columns
+        // in the scorecards' line and the trend's.
+        // From 108 usable columns: the chart beside the trend is 35 wide,
+        // and the table takes the tracks its 56 columns need.
+        let p = plan_pane(&seven_cards(), &look(112), 108);
+        assert_eq!(widths(&p)[1..], [vec![72, 35], vec![44, 63]]);
+        // One column fewer is a medium pane: the trend keeps its line.
+        let p = plan_pane(&seven_cards(), &look(111), 107);
+        assert_eq!(cards(&p), [vec![0, 1, 2], vec![3], vec![4, 5], vec![6]]);
+        // A table never stands in the third beside the trend.
+        let rows = vec![vec![LINE], vec![TABLE]];
+        assert_eq!(
+            cards(&plan_pane(&rows, &look(124), 120)),
+            [vec![0], vec![1]]
+        );
+    }
+
+    #[test]
+    fn on_a_very_wide_pane_three_charts_share_a_line() {
+        // 200 columns: under the trend and the chart beside it, the other
+        // three charts take a third of the line each.
+        let rows = vec![vec![LINE], vec![BAR], vec![BAR, BAR, BAR]];
+        let p = plan_pane(&rows, &look(200), 196);
+        assert_eq!(cards(&p), [vec![0, 1], vec![2, 3, 4]]);
+        assert_eq!(widths(&p), [vec![130, 65], vec![65, 64, 65]]);
+        // Three keep their forms' own narrowest there, 44 columns for a
+        // bar chart, from 134 usable columns; one column fewer and they
+        // stand two and one.
+        let bars = vec![vec![BAR, BAR, BAR]];
+        assert_eq!(
+            widths(&plan_pane(&bars, &look(138), 134)),
+            [vec![44, 44, 44]]
+        );
+        assert_eq!(
+            cards(&plan_pane(&bars, &look(137), 133)),
+            [vec![0, 1], vec![2]]
+        );
+        // Four go two and two, not three and one; five go three and two.
+        assert_eq!(
+            cards(&plan_pane(&[vec![BAR; 4]], &look(200), 196)),
+            [vec![0, 1], vec![2, 3]]
+        );
+        assert_eq!(
+            cards(&plan_pane(&[vec![BAR; 5]], &look(200), 196)),
+            [vec![0, 1, 2], vec![3, 4]]
+        );
+        // A table keeps its 56 columns in its third.
+        let rows = vec![vec![BAR, BAR, TABLE]];
+        assert_eq!(
+            widths(&plan_pane(&rows, &look(174), 170)),
+            [vec![56, 56, 56]]
+        );
+        assert_eq!(
+            cards(&plan_pane(&rows, &look(164), 160)),
+            [vec![0, 1], vec![2]]
+        );
+    }
+
+    #[test]
+    fn on_the_pane_every_line_spans_the_room() {
+        for room in 39..=240u16 {
+            let p = plan_pane(&seven_cards(), &look(room + 4), room);
+            assert_eq!(order(&p), [0, 1, 2, 3, 4, 5, 6], "at {room}");
+            for line in widths(&p) {
+                assert_eq!(super::span(&line), room, "{line:?} at {room}");
+            }
+            // Two charts need 71 columns side by side; under that every
+            // chart has its line.
+            let charts: Vec<usize> = cards(&p)
+                .iter()
+                .filter(|l| l[0] > 2)
+                .map(Vec::len)
+                .collect();
+            if room < 71 {
+                assert_eq!(charts, [1, 1, 1, 1], "at {room}");
+            } else if room < 108 {
+                assert_eq!(charts, [1, 2, 1], "at {room}");
+            } else {
+                assert_eq!(charts, [2, 2], "at {room}");
+            }
+        }
+        // A lone card takes the whole room, a slope chart too.
+        assert_eq!(
+            widths(&plan_pane(&[vec![SLOPE]], &look(200), 196)),
+            [vec![196]]
+        );
+        assert_eq!(
+            widths(&plan_pane(&[vec![KPI]], &look(200), 196)),
+            [vec![196]]
         );
     }
 
     #[test]
     fn on_the_pane_a_table_keeps_its_forms_narrowest_beside_a_chart() {
-        // A chart reads at 35 columns; a table short of room for its
-        // columns is refused. In half a window the two take a line each.
+        // A chart may be 35 columns wide beside another, a table never
+        // under its form's 56.
         let rows = vec![vec![BAR, TABLE]];
-        let p = plan_full(&rows, &look(83), 79);
+        let p = plan_pane(&rows, &look(83), 79);
         assert_eq!(cards(&p), [vec![0], vec![1]]);
         assert_eq!(widths(&p), [vec![79], vec![79]]);
-        // One column short of 35 + 1 + 56, and at it.
-        assert_eq!(cards(&plan_full(&rows, &look(95), 91)).len(), 2);
-        let p = plan_full(&rows, &look(96), 92);
+        // On a medium pane's six tracks a half is under 56 columns, and a
+        // third is under 35 until the pane has 106: the two keep a line
+        // each up to there, then the table takes two thirds.
+        assert_eq!(cards(&plan_pane(&rows, &look(109), 105)).len(), 2);
+        let p = plan_pane(&rows, &look(110), 106);
         assert_eq!(cards(&p), [vec![0, 1]]);
-        assert_eq!(super::span(&widths(&p)[0]), 92);
-        assert!(widths(&p)[0][1] >= 56, "{:?}", widths(&p));
-        assert!(widths(&p)[0][0] >= 35, "{:?}", widths(&p));
+        assert_eq!(widths(&p), [vec![35, 70]]);
+        // From 108 the table takes seven tracks of twelve.
+        let p = plan_pane(&rows, &look(112), 108);
+        assert_eq!(cards(&p), [vec![0, 1]]);
+        assert_eq!(widths(&p), [vec![44, 63]]);
+    }
+
+    #[test]
+    fn the_pane_reads_each_tiles_place_and_span() {
+        use super::{Spot, arrange_pane, lines_of};
+        let asks: Vec<Vec<Ask>> = seven_cards()
+            .iter()
+            .map(|r| r.iter().map(|f| ask(*f)).collect())
+            .collect();
+        // The pane's own arrangement in half a window, as data.
+        let spots = arrange_pane(&asks, &look(83), 79);
+        let at = |card, line, from, span| Spot {
+            card,
+            line,
+            from,
+            span,
+        };
+        assert_eq!(
+            spots,
+            [
+                at(0, 0, 0, 4),
+                at(1, 0, 4, 4),
+                at(2, 0, 8, 4),
+                at(3, 1, 0, 12),
+                at(4, 2, 0, 6),
+                at(5, 2, 6, 6),
+                at(6, 3, 0, 12),
+            ]
+        );
+        // Another arrangement of the same cards is laid out the same way:
+        // the table moved up beside the first scorecard, the trend last.
+        let moved = [
+            at(0, 0, 0, 3),
+            at(6, 0, 3, 9),
+            at(1, 1, 0, 6),
+            at(2, 1, 6, 6),
+            at(4, 2, 0, 5),
+            at(5, 2, 5, 7),
+            at(3, 3, 0, 12),
+        ];
+        let p = lines_of(&moved, 120);
+        assert_eq!(cards(&p), [vec![0, 6], vec![1, 2], vec![4, 5], vec![3]]);
+        assert_eq!(
+            widths(&p),
+            [vec![29, 90], vec![60, 59], vec![49, 70], vec![120]]
+        );
+        // Given in any order.
+        let mut shuffled = moved;
+        shuffled.reverse();
+        assert_eq!(lines_of(&shuffled, 120), p);
     }
 
     #[test]

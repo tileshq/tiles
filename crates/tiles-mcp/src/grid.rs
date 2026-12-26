@@ -30,6 +30,14 @@ fn edge(j: u16, room: u16) -> u16 {
     u16::try_from(at).unwrap_or(u16::MAX)
 }
 
+/// The columns of a card that begins on track `from` and spans `span`
+/// tracks of a line `room` wide.
+#[must_use]
+pub fn cols(from: u16, span: u16, room: u16) -> u16 {
+    let from = from.min(UNITS);
+    span_cols(from, from.saturating_add(span).min(UNITS), room)
+}
+
 /// The columns of a card spanning tracks `from..to` of a line `room` wide.
 fn span_cols(from: u16, to: u16, room: u16) -> u16 {
     edge(to, room)
