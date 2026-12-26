@@ -2371,6 +2371,8 @@ impl App<'_> {
         content: Content,
         resized: bool,
     ) -> Result<Update, String> {
+        // Whether the card on screen has its title on the view's first rows.
+        let titled = self.kept_rows(self.page().offset) > 0;
         let old = (
             std::mem::replace(&mut self.content, content),
             std::mem::take(&mut self.slots),
@@ -2433,6 +2435,11 @@ impl App<'_> {
         // A clear deleted them already.
         for id in ids.into_iter().filter(|_| !resized) {
             bytes.extend(self.delete(id));
+        }
+        // The title kept over the page before goes with its cards: the new
+        // page stands at its top, under its own heading.
+        if titled && !resized {
+            bytes.extend(self.delete(TITLE_ID));
         }
         if let Some(overlay) = overlay.filter(|_| !resized) {
             bytes.extend(self.delete(overlay.id));
@@ -4244,6 +4251,87 @@ mod tests {
             assert_eq!(super::scroll::page_rows(&app.slots), whole);
             assert!(app.scroll_page(1).unwrap().is_some());
         });
+    }
+
+    // Another card shown while the page is off its top stands at its own
+    // top, so the title kept over the page before is taken off with that
+    // page's cards: left placed, it showed across the new heading.
+    #[test]
+    fn lab_a_card_shown_over_a_scrolled_page_takes_the_kept_title_off() {
+        let title = format!("i={}", super::TITLE_ID);
+        let gone = format!("\x1b_Ga=d,d=I,q=2,{title}\x1b\\");
+        let mut other: serde_json::Value = serde_json::from_str(&seven_cards()).unwrap();
+        other["dashboard"]["title"] = "Another dashboard".into();
+        let other = other.to_string();
+        let show = |app: &mut super::App<'_>, json: &str| {
+            let content = super::content(json, &app.painter, app.fetch).unwrap();
+            let saved = super::Saved {
+                json: json.to_string(),
+                name: "card d4e5f6".into(),
+                fetches: false,
+                job: None,
+            };
+            app.swap("d4e5f6", saved, content, false).unwrap()
+        };
+        for moves in [super::Moves::Place, super::Moves::Recut] {
+            for (what, json) in [("a lone chart", OTHER), ("a dashboard", other.as_str())] {
+                with_app(
+                    &seven_cards(),
+                    (30, 83),
+                    &no_server(),
+                    &Screen::default(),
+                    |app| {
+                        app.moves = moves;
+                        app.draw_all("test").unwrap();
+                        let down = app.scroll_page(5).unwrap().unwrap();
+                        assert!(
+                            text(&down).contains(&title),
+                            "{moves:?}: the title is shown"
+                        );
+                        assert!(app.kept_rows(app.page().offset) > 0, "{moves:?}");
+                        let shown = text(&show(app, json));
+                        assert_eq!(app.page().offset, 0, "{moves:?} {what}: at its top");
+                        assert!(!shown.contains("a=d,d=A"), "{moves:?} {what}: no clear");
+                        assert!(
+                            shown.contains(&gone),
+                            "{moves:?} {what}: nothing in the update takes the old title's \
+                             picture off"
+                        );
+                        // Once, and after every new card is placed, as
+                        // the old cards' own pictures go.
+                        let placed = shown.rfind("\x1b_Ga=p").max(shown.rfind("\x1b_Ga=T"));
+                        assert!(placed.is_some(), "{moves:?} {what}: a card is placed");
+                        assert!(shown.find(&gone) > placed, "{moves:?} {what}");
+                        assert_eq!(shown.matches(&title).count(), 1, "{moves:?} {what}");
+                        // The new page keeps its own title, sent whole the
+                        // first time it leaves its top; a lone chart has
+                        // none.
+                        let down = app.scroll_page(1).unwrap();
+                        let down = down.as_ref().map(text).unwrap_or_default();
+                        assert_eq!(
+                            down.contains(&format!("\x1b_Ga=T,f=32,o=z,t=d,q=2,C=1,{title},")),
+                            what == "a dashboard",
+                            "{moves:?} {what}"
+                        );
+                        assert_eq!(app.kept.is_some(), what == "a dashboard");
+                    },
+                );
+            }
+            // At the page's top no title is on the view: nothing is sent
+            // for it.
+            with_app(
+                &seven_cards(),
+                (30, 83),
+                &no_server(),
+                &Screen::default(),
+                |app| {
+                    app.moves = moves;
+                    app.draw_all("test").unwrap();
+                    let shown = text(&show(app, &other));
+                    assert!(!shown.contains(&title), "{moves:?}: no title was shown");
+                },
+            );
+        }
     }
 
     // The kept title is the heading's own, one line of it at the heading's

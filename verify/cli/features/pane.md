@@ -68,7 +68,7 @@ Preconditions:
 
 ## The title stays
 
-Once the page has left its top, the dashboard's title alone stays on the view's first rows in the heading's place (ADR-204). A pane under 24 rows, or one too narrow for its cards, has no rows to spare, and its heading scrolls away with the page. The kept title shows no chip; the status line keeps what the chip says (`1 value focused, N cards`) in view. A new call shown in the pane starts at its top: the page offset lives with what the pane shows.
+Once the page has left its top, the dashboard's title alone stays on the view's first rows in the heading's place (ADR-204). A pane under 24 rows, or one too narrow for its cards, has no rows to spare, and its heading scrolls away with the page. The kept title shows no chip; the status line keeps what the chip says (`1 value focused, N cards`) in view. A new call shown in the pane starts at its top: the page offset lives with what the pane shows, and a title kept over the page before is taken off with that page's cards.
 
 ## Gotchas
 

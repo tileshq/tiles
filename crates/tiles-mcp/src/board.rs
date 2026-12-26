@@ -1241,6 +1241,106 @@ mod tests {
         assert_eq!(lines_of(&shuffled, 120), p);
     }
 
+    // The pane's arrangement by its own rules (ADR-204), for every
+    // dashboard of up to five cards of six kinds at every pane width. The
+    // tiles themselves are read: a span that passed the last track would
+    // not show on the drawn page, where the grid cuts it off there.
+    #[test]
+    fn on_the_pane_every_small_dashboard_keeps_the_arrangements_rules_at_every_width() {
+        use super::{Spot, arrange_pane};
+        const KINDS: [Fit; 6] = [KPI, LINE, SHORT_LINE, BAR, SLOPE, TABLE];
+        for n in 1..=5u32 {
+            for code in 0..6usize.pow(n) {
+                let fits: Vec<Fit> = (0..n).map(|k| KINDS[code / 6usize.pow(k) % 6]).collect();
+                let asks = [fits.iter().map(|f| ask(*f)).collect::<Vec<Ask>>()];
+                let of = |pick: &dyn Fn(Fit) -> bool| -> Vec<usize> {
+                    (0..fits.len()).filter(|i| pick(fits[*i])).collect()
+                };
+                // By kind: the scorecards, the trend that asks for the most
+                // width (the first of equals), the other charts, the
+                // tables, each kind in the order asked.
+                let lead = of(&|f| f == LINE || f == SHORT_LINE)
+                    .into_iter()
+                    .reduce(|best, i| {
+                        if fits[i].ideal > fits[best].ideal {
+                            i
+                        } else {
+                            best
+                        }
+                    });
+                let mut order = of(&|f| f == KPI);
+                order.extend(lead);
+                order.extend(
+                    of(&|f| f != KPI && f != TABLE)
+                        .into_iter()
+                        .filter(|i| Some(*i) != lead),
+                );
+                order.extend(of(&|f| f == TABLE));
+                for room in 39..=240u16 {
+                    let mut spots = arrange_pane(&asks, &look(room + 4), room);
+                    spots.sort_by_key(|s| (s.line, s.from));
+                    let at = || format!("{fits:?} at {room}: {spots:?}");
+                    let read: Vec<usize> = spots.iter().map(|s| s.card).collect();
+                    assert!(read == order, "each card once, by kind: {}", at());
+                    let lines: Vec<&[Spot]> = spots.chunk_by(|a, b| a.line == b.line).collect();
+                    for (k, line) in lines.iter().enumerate() {
+                        // Lines count from 0 with none left out, and a
+                        // line's tiles take its twelve tracks one after
+                        // another, the last ending on the twelfth.
+                        assert!(line[0].line == k, "line {k}: {}", at());
+                        let mut from = 0;
+                        for s in *line {
+                            assert!(s.from == from && s.span >= 1, "line {k}: {}", at());
+                            from += s.span;
+                        }
+                        assert!(from == 12, "line {k} ends on track {from}: {}", at());
+                        // Scorecards share lines with scorecards only: two
+                        // to a line on a narrow pane, under 72 columns, and
+                        // four at the most; a narrow pane gives every chart
+                        // and table its line, a wider one sets three at the
+                        // most side by side.
+                        let numbers = line.iter().filter(|s| fits[s.card] == KPI).count();
+                        assert!(numbers == 0 || numbers == line.len(), "{}", at());
+                        let most = match (numbers > 0, room < 72) {
+                            (true, true) => 2,
+                            (true, false) => 4,
+                            (false, true) => 1,
+                            (false, false) => 3,
+                        };
+                        assert!(line.len() <= most, "line {k}: {}", at());
+                        // No tile that shares its line is under its least
+                        // width: a scorecard's 21 columns, a table's form's
+                        // own, a chart's 35 beside one other and its form's
+                        // own among three.
+                        for s in line.iter().filter(|_| line.len() > 1) {
+                            let fit = fits[s.card];
+                            let least = if fit == KPI {
+                                21
+                            } else if fit == TABLE || line.len() == 3 {
+                                fit.min
+                            } else {
+                                35
+                            };
+                            let wide = crate::grid::cols(s.from, s.span, room);
+                            assert!(wide >= least, "card {} is {wide}: {}", s.card, at());
+                        }
+                        // The main trend has its line to itself, or from
+                        // 108 columns two thirds of it beside a chart,
+                        // never a table.
+                        if Some(line[0].card) == lead && line.len() > 1 {
+                            let spans: Vec<u16> = line.iter().map(|s| s.span).collect();
+                            assert!(
+                                room >= 108 && spans == [8, 4] && fits[line[1].card] != TABLE,
+                                "line {k}: {}",
+                                at()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn one_card_never_splits() {
         let p = plan(&[vec![LINE]], &look(60));
