@@ -886,7 +886,7 @@ mod tests {
             (b"\x1b[?1016;2$y", Event::PixelMouse(true)),
         ] {
             // One ESC before it is just the report.
-            reads(report, &[event.clone()]);
+            reads(report, std::slice::from_ref(&event));
             let bytes = [b"\x1b", report, b"q"].concat();
             reads(
                 &bytes,
@@ -913,7 +913,7 @@ mod tests {
             b"\x1b[<129;1;1m",
         ] {
             reads(report, &[]);
-            reads(&[b"\x1b", report].concat(), &[escape.clone()]);
+            reads(&[b"\x1b", report].concat(), std::slice::from_ref(&escape));
         }
         // A malformed mouse report, a reply the pane has no use for and one
         // cut short by another sequence give no Escape.

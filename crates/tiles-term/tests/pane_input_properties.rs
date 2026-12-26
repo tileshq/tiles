@@ -384,7 +384,7 @@ proptest! {
         if !matches!(next.0, Event::Key(_) | Event::Paste(_)) {
             want.push(Event::Key(Key::Escape));
         }
-        want.push(next.0.clone());
+        want.push(next.0);
         want.extend(after.iter().map(|(e, _)| e.clone()));
         prop_assert_eq!(&read_cut(&bytes, &cuts), &want);
         // The same with the ESC still waiting when the next read comes.
