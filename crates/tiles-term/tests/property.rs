@@ -269,7 +269,12 @@ fn random_input_never_panics_the_pane_parser_and_reads_the_same_in_any_split() {
     use tiles_term::input::Parser;
     for seed in 1..=3_000u64 {
         let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        let pieces: [&[u8]; 12] = [
+        let pieces: [&[u8]; 17] = [
+            b"\x1b[200~",
+            b"\x1b[201~",
+            b"\x1b[<34;12;7M",
+            b"\r\t\x7f\x1b[D\x1bOC",
+            b"caf\xc3\xa9 \xe2\x82\xac \xf0\x9f\x98\x80",
             b"\x1b[<35;1200;700M",
             b"\x1b[<0;1;1m",
             b"\x1b[<64;3;3M",

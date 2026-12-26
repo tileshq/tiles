@@ -447,7 +447,10 @@ mod tests {
         let wheel = |kind| Event::Mouse(Mouse { kind, x: 0, y: 0 });
         assert_eq!(rows_of(&wheel(MouseKind::ScrollDown), 40), Some(3));
         assert_eq!(rows_of(&wheel(MouseKind::ScrollUp), 40), Some(-3));
-        assert_eq!(rows_of(&wheel(MouseKind::Move), 40), None);
+        assert_eq!(rows_of(&wheel(MouseKind::Move { held: None }), 40), None);
+        assert_eq!(rows_of(&wheel(MouseKind::Move { held: Some(0) }), 40), None);
+        assert_eq!(rows_of(&Event::Key(Key::Left), 40), None);
+        assert_eq!(rows_of(&Event::Key(Key::Right), 40), None);
         assert_eq!(rows_of(&Event::Key(Key::Down), 40), Some(1));
         assert_eq!(rows_of(&Event::Key(Key::Up), 40), Some(-1));
         assert_eq!(rows_of(&Event::Key(Key::PageDown), 40), Some(39));
