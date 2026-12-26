@@ -3659,6 +3659,46 @@ class CiWorkflow(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("added docs/palette.md", run.stdout.splitlines())
 
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "needs bash and git")
+    def test_every_tracked_file_is_read_for_the_pipelines_name(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["pull-request-text"]
+        # The whole tree is checked out, not the script alone.
+        self.assertEqual(job["steps"][0]["with"], {"persist-credentials": False})
+        step = next(step for step in job["steps"] if step.get("name") == "Check every tracked file")
+        self.assertEqual(step["if"], "success() || failure()")
+        self.assertEqual(step["env"], {"DENY": "${{ secrets.PR_DENY_WORDS }}"})
+        # A fork's run has no word list: it says so and passes.
+        run = self.run_step(step["run"], {"DENY": ""})
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("No private word list", run.stdout)
+        # This tree, read with a list of words it holds that are not the pipeline's name.
+        run = self.run_step(step["run"], {"DENY": "herdr\ncaptain"})
+        self.assertEqual((run.returncode, run.stdout), (0, "PASS P7 no tracked file names the review pipeline\n"),
+                         run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which("bash"), "needs bash")
+    def test_the_private_list_is_checked_for_the_pipelines_name_by_its_digest(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["pull-request-text"]
+        step = next(step for step in job["steps"] if step.get("name") == "Check the private list names the review pipeline")
+        self.assertEqual(step["if"], "success() || failure()")
+        self.assertEqual(step["env"]["DENY"], "${{ secrets.PR_DENY_WORDS }}")
+        self.assertEqual(step["env"]["FORK"], "${{ github.event.pull_request.head.repo.full_name != github.repository }}")
+        # The digest it wants is the hyphenated name P7 keeps out of the tree.
+        self.assertIn(step["env"]["NAME_SHA256"], check_pr.KEPT_OUT)
+        # A made-up name stands in for the real one, whose digest the step is given here.
+        stand_in = {"FORK": "false", "NAME_SHA256": hashlib.sha256(b"northwind-gate").hexdigest()}
+        for deny, code, said in (
+            ("herdr\n  Northwind-Gate \ncaptain", 0, "PASS the private word list names the review pipeline"),
+            ("herdr\nnorthwind-?gate\nnorthwind-gates", 1, "FAIL the private word list does not name the review pipeline"),
+            ("", 1, "FAIL the private word list does not name the review pipeline"),
+        ):
+            with self.subTest(deny):
+                run = self.run_step(step["run"], {**stand_in, "DENY": deny})
+                # Only the verdict is printed: no line of the list, and no digest.
+                self.assertEqual((run.returncode, run.stdout), (code, said + "\n"), run.stderr)
+        run = self.run_step(step["run"], {**stand_in, "FORK": "true", "DENY": ""})
+        self.assertEqual((run.returncode, run.stdout), (0, "No private word list in a fork's run: not checked.\n"))
+
     @unittest.skipUnless(shutil.which("bash"), "needs bash")
     def test_a_maintainers_comment_is_held_to_the_leak_rules(self):
         doc = yaml_subset(self.workflow("comment.yml"))
@@ -4568,8 +4608,8 @@ A plain revert undoes the change and leaves nothing behind.
 class CheckPrAppendix(unittest.TestCase):
     """Style rules skip the review pipeline's appendix; leak rules still read it."""
 
-    # Two descriptions as the pipeline left them, verbatim: each failed P2 only
-    # on "round 1", which is inside the appendix and which the author may not edit.
+    # Two descriptions as the pipeline left them, verbatim but for its name: each failed
+    # P2 only on "round 1", which is inside the appendix and which the author may not edit.
     SLOW_TERMINAL = ("fix(cli): wait for a slow terminal's answers before the agent starts", """## Problem
 
 On a busy machine a freshly started kitty answers Tiles' first terminal questions up to 3.7 s late. Tiles waited 600 ms and started the agent, so kitty's late reply reached it as keys: `_Gi=31;OK` stood typed in Pi's editor.
@@ -4598,13 +4638,13 @@ Not checked: macOS terminals by hand; Ghostty, iTerm2, WezTerm.
 A terminal that never answers device attributes now holds each start 3 s (10 s when named) instead of 600 ms; every terminal Tiles knows answers it. Keys typed during the wait still do not reach `tiles doctor`, `tiles check`, a dry run or an agent started directly, as before. Undo with a revert; nothing is stored.
 
 
-<!-- no-mistakes-pr-appendix:v1 sha256=a64909a22f19bb8d85a787c0823cc441f3ad01ef0f626e0fa5c34b73f029ef6c -->
+<!-- review-gate-pr-appendix:v1 sha256=cb2d87308aa137f4b0cf925d7ed75e0c537d3011ffaa08f6556d41fd78a3bf34 -->
 ✅ Low: The change is bounded and matches the intent. The first round now reads until the DA1 reply, for up to 10 s from a named terminal and 3 s otherwise, on every caller: doctor, check, dry-run, the wrapper, the invisible screen and a harness started directly. Keys typed during the wait reach the harness in order, and the late-answer tests drive the real binary in a pseudo-terminal. Both fixes from round 1 are in place and accurate: the doc comment on `detect::typed` and the corrected row in docs/invisible-screen.md.
 
-Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
+Updates from [git push review-gate](https://example.com/review-gate)
 
-<!-- no-mistakes-pipeline-attestation:v1 {"head_sha":"f854b307a0a7c419a1314ccda741bdc0467ca919","steps":[{"step":"intent","status":"completed"},{"step":"rebase","status":"completed"},{"step":"review","status":"completed"},{"step":"test","status":"completed"},{"step":"document","status":"completed"},{"step":"lint","status":"completed"},{"step":"push","status":"completed"},{"step":"pr","status":"running"},{"step":"ci","status":"pending"}],"live_validation":{"verdict":"go","live":7,"total":7}} -->
-<!-- /no-mistakes-pr-appendix:v1 -->
+<!-- review-gate-pipeline-attestation:v1 {"head_sha":"f854b307a0a7c419a1314ccda741bdc0467ca919","steps":[{"step":"intent","status":"completed"},{"step":"rebase","status":"completed"},{"step":"review","status":"completed"},{"step":"test","status":"completed"},{"step":"document","status":"completed"},{"step":"lint","status":"completed"},{"step":"push","status":"completed"},{"step":"pr","status":"running"},{"step":"ci","status":"pending"}],"live_validation":{"verdict":"go","live":7,"total":7}} -->
+<!-- /review-gate-pr-appendix:v1 -->
 """)
     GHOSTTY_CARDS = ("fix(cli,mcp): stop drawing Ghostty cards twice their size at 1x", """## Problem
 
@@ -4636,16 +4676,23 @@ Not checked: a Mac with a 1x display, alone or beside a Retina one, and over SSH
 On macOS a terminal that proves no scale now starts `osascript` once per process, waiting at most two seconds. A wrong or missing answer falls back to the saved setting or 2. To undo it, revert this change; a saved `scale` key is then ignored.
 
 
-<!-- no-mistakes-pr-appendix:v1 sha256=f13b6c0dcc29e83df4e1257cb0cd555b4697aa7cf099b40266656aa14981f6f0 -->
+<!-- review-gate-pr-appendix:v1 sha256=90a895cfdad32fe9711c25eacac1eb182650e612dfa1b2a58d122c825ea90d85 -->
 ⚠️ Medium: The logic is bounded and fails closed: the order is TILES_SCALE, then the terminal, then the Mac's displays when they share one scale, then the saved setting, and doctor and check now name each source and the fix. Both fixes from round 1 are in the code as instructed. The risk is medium rather than low because the new osascript path for the Mac's displays has never run on a Mac, and on macOS it changes the scale passed to the server for every terminal that proves none.
 
-Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
+Updates from [git push review-gate](https://example.com/review-gate)
 
-<!-- no-mistakes-pipeline-attestation:v1 {"head_sha":"24f9bfe8a9415e22f484bbf31e26955e035e4f2f","steps":[{"step":"intent","status":"completed"},{"step":"rebase","status":"completed"},{"step":"review","status":"completed"},{"step":"test","status":"completed"},{"step":"document","status":"completed"},{"step":"lint","status":"completed"},{"step":"push","status":"completed"},{"step":"pr","status":"running"},{"step":"ci","status":"pending"}]} -->
-<!-- /no-mistakes-pr-appendix:v1 -->
+<!-- review-gate-pipeline-attestation:v1 {"head_sha":"24f9bfe8a9415e22f484bbf31e26955e035e4f2f","steps":[{"step":"intent","status":"completed"},{"step":"rebase","status":"completed"},{"step":"review","status":"completed"},{"step":"test","status":"completed"},{"step":"document","status":"completed"},{"step":"lint","status":"completed"},{"step":"push","status":"completed"},{"step":"pr","status":"running"},{"step":"ci","status":"pending"}]} -->
+<!-- /review-gate-pr-appendix:v1 -->
 
 """)
-    MARK = "no-mistakes-pr-appendix:v1"
+    MARK = "review-gate-pr-appendix:v1"
+
+    def setUp(self):
+        # A made-up name stands in for the pipeline's, whose digest the script holds.
+        digests = frozenset(hashlib.sha256(w.encode()).hexdigest() for w in ("review-gate", "review_gate", "reviewgate"))
+        patch = unittest.mock.patch.object(check_pr, "KEPT_OUT", digests)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def failed(self, title: str, body: str, **options) -> list[str]:
         return [rule.split(" ")[0] for rule, ok, _ in check_pr.check(title, body, **options) if not ok]
@@ -4710,7 +4757,9 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
             ("an opening marker inside a line", authored + "\nSee " + good.lstrip()),
             ("edited inside", authored + good.replace(note, note + " Edited.")),
             ("a digest that is not one", authored + self.block(note, "0" * 64)),
-            ("a different marker", authored + good.replace(self.MARK, "other-pr-appendix:v1")),
+            ("a closing marker named apart", authored + good.replace(f"/{self.MARK}", "/other-pr-appendix:v1")),
+            ("an opening marker named apart", authored + good.replace(f"<!-- {self.MARK}", "<!-- other-pr-appendix:v1")),
+            ("a marker of another shape", authored + good.replace(self.MARK, "Review Gate-pr-appendix:v1")),
         ):
             with self.subTest(name):
                 self.assertIn("P2", self.failed(title, body))
@@ -4719,10 +4768,104 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
         title, body = self.SLOW_TERMINAL
         self.assertEqual(self.failed(title, body.replace("\n", "\r\n")), [])
 
+    def test_judges_an_appendix_under_another_name_as_plain_text(self):
+        title, body = self.SLOW_TERMINAL
+        for name in ("other", "a-2nd-gate"):
+            with self.subTest(name):
+                self.assertEqual(self.failed(title, body.replace(self.MARK, f"{name}-pr-appendix:v1")), ["P2"])
+
     def test_names_only_rules_that_exist_as_leak_rules(self):
         rules = {rule.split(" ")[0] for rule, _, _ in check_pr.check(CheckPr.TITLE, CheckPr.BODY)}
         self.assertLessEqual(check_pr.LEAK, rules)
         self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3", "P4", "P5", "P6"})
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class CheckPrTree(unittest.TestCase):
+    """check_pr.py --tree refuses a tracked file that names the review pipeline (P7), by
+    the sha256 of the word a --deny line matches, so neither the script nor this test
+    spells the real name: a made-up one stands in for it here."""
+
+    STAND_IN = ("northwind-gate", "northwind_gate", "northwindgate")
+    DENY = ["northwind[-_]?gate", "herdr"]
+
+    def setUp(self):
+        digests = frozenset(hashlib.sha256(w.encode()).hexdigest() for w in self.STAND_IN)
+        patch = unittest.mock.patch.object(check_pr, "KEPT_OUT", digests)
+        patch.start()
+        self.addCleanup(patch.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+
+    def track(self, path: str, data: bytes | str):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data.encode() if isinstance(data, str) else data)
+        subprocess.run(["git", "-C", str(self.root), "add", "--", path], check=True)
+
+    def p7(self, deny=None) -> tuple[bool, str]:
+        [(rule, ok, why)] = check_pr.tree(str(self.root), self.DENY if deny is None else deny)
+        self.assertEqual(rule, "P7 no tracked file names the review pipeline")
+        return ok, why
+
+    def test_passes_a_tree_that_holds_other_denied_words_alone(self):
+        self.track("README.md", "# Tiles\n\nCharts in the terminal, in herdr panes too.\n")
+        self.track("docs/rules.md", "A northwind of a gate is not the name.\n")
+        self.assertEqual(self.p7(), (True, ""))
+
+    def test_refuses_the_name_in_a_files_text_or_path_in_any_spelling_and_case(self):
+        self.track("README.md", "# Tiles\n")
+        self.track("scripts/check.py", "MARK = 'Northwind-Gate-pr-appendix:v1'\nURL = 'northwind_gate.example'\n")
+        self.track(".northwindgate.yaml", "pr:\n  publish: false\n")
+        ok, why = self.p7()
+        self.assertFalse(ok)
+        # The report shows where, never the name: a run's log is public.
+        self.assertEqual(why, ".<name>.yaml: 1; scripts/check.py: 2")
+
+    def test_reads_tracked_text_alone(self):
+        self.track("README.md", "# Tiles\n")
+        # A picture's bytes and a file git does not track are not read.
+        self.track("docs/card.png", b"\x89PNG\r\n\x1a\n\x00 northwind-gate")
+        (self.root / "notes.txt").write_text("northwind-gate\n")
+        self.assertEqual(self.p7(), (True, ""))
+        # A link is read as its target.
+        os.symlink("northwind-gate.md", self.root / "latest.md")
+        subprocess.run(["git", "-C", str(self.root), "add", "latest.md"], check=True)
+        self.assertEqual(self.p7(), (False, "latest.md: 1"))
+        self.track("northwind-gate/northwind_gate.md", "# Notes\n")
+        self.assertEqual(self.p7(), (False, "latest.md: 1; <name>/<name>.md: 2"))
+
+    def test_a_list_holding_the_hyphenated_name_alone_refuses_every_spelling(self):
+        deny = check_pr.denied(["Northwind-Gate", "herdr"])
+        self.track("README.md", "# Tiles\n")
+        self.assertEqual(self.p7(deny), (True, ""))
+        self.track(".northwindgate.yaml", "pr:\n  publish: false\n")
+        self.track("scripts/check.py", "DIR = 'NORTHWIND_GATE_DIR'\n")
+        self.assertEqual(self.p7(deny), (False, ".<name>.yaml: 1; scripts/check.py: 1"))
+        # The leak rules that read the same list refuse every spelling too.
+        for said in ("found by northwind_gate review", "see .northwindgate.yaml"):
+            with self.subTest(said):
+                self.assertIn(("P3 no denied word", False, "1 hit"), check_pr.leaks(said, deny))
+        self.assertIn(("P3 no denied word", False, "1 hit"), check_pr.named("config/northwind_gate.yaml", deny))
+        self.assertIn(("P3 no denied word", True, "0 hit"), check_pr.leaks("a northwind of a gate", deny))
+
+    def test_refuses_nothing_without_a_word_list(self):
+        self.track("scripts/check.py", "MARK = 'northwind-gate-pr-appendix:v1'\n")
+        self.assertEqual(self.p7([]), (True, ""))
+
+    def test_runs_from_the_command_line_in_the_current_folder(self):
+        self.track("README.md", "# Tiles\n")
+        deny = self.root.parent / f"{self.root.name}-deny.txt"
+        deny.write_text("\n".join(self.DENY) + "\n")
+        self.addCleanup(deny.unlink)
+        script = str(HERE / "check_pr.py")
+        run = subprocess.run([sys.executable, "-I", script, "--tree", "--deny", str(deny)], cwd=self.root,
+                             capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout), (0, "PASS P7 no tracked file names the review pipeline\n"))
+        both = subprocess.run([sys.executable, "-I", script, "--tree", "--text", str(deny)], cwd=self.root, capture_output=True)
+        self.assertEqual(both.returncode, 2)
 
 
 def npm(*versions: str, deprecated: tuple[str, ...] = ()) -> dict:
@@ -5425,7 +5568,6 @@ class CheckWords(unittest.TestCase):
             "see ADR-074 for why it asks",
             "Harness::Claude cannot be set up here",
             "read crates/tiles-cli/src/login.rs to see why",
-            "found by no-mistakes review",
         ]:
             with self.subTest(said=said):
                 problems = self.problems(f"const S: &str = \"{said}\";\n")

@@ -712,7 +712,8 @@ jobs:
 
   # A title, description, commit messages, file names and documents a stranger
   # can read (docs/commit-and-title-rules.md). It asks for the pull request as it
-  # stands now, so a re-run reads an edit.
+  # stands now, so a re-run reads an edit. It also reads every file the merged
+  # tree tracks, for a name kept out of the repository.
   # The private word list is a secret, which a fork's run does not receive.
   pull-request-text:
     name: title and description
@@ -726,8 +727,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/check_pr.py
-          sparse-checkout-cone-mode: false
       - name: Check the title and the description
         env:
           GH_TOKEN: ${{ github.token }}
@@ -782,6 +781,42 @@ jobs:
             fi
           done < "$RUNNER_TEMP/files.tsv"
           exit "$status"
+      # The path and text of every file the merged tree tracks hold no word kept
+      # out of the repository: the review pipeline's name. The word comes from the
+      # private list, so the repository never spells it; a fork's run has no list.
+      - name: Check every tracked file
+        if: success() || failure()
+        env:
+          DENY: ${{ secrets.PR_DENY_WORDS }}
+        run: |
+          set -eu
+          if [ -z "$DENY" ]; then
+            echo "No private word list in this run, as on a fork: tracked files are not read."
+            exit 0
+          fi
+          printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
+          python3 scripts/check_pr.py --tree --deny "$RUNNER_TEMP/deny.txt"
+      # The private list holds the review pipeline's name itself: one of its lines,
+      # trimmed and lowercased, has this sha256. The step prints only whether one
+      # does, never a line or a digest of one. A fork's run has no list.
+      - name: Check the private list names the review pipeline
+        if: success() || failure()
+        env:
+          DENY: ${{ secrets.PR_DENY_WORDS }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          NAME_SHA256: 7c54ce7909371ad25942beb9605e46e93e72635a7b6b3b53c9f6a458e942424c
+        run: |
+          set -eu
+          if [ "$FORK" = true ]; then
+            echo "No private word list in a fork's run: not checked."
+            exit 0
+          fi
+          if python3 -I -c 'import hashlib, os, sys; sys.exit(os.environ["NAME_SHA256"] not in {hashlib.sha256(l.strip().lower().encode()).hexdigest() for l in os.environ["DENY"].splitlines()})'; then
+            echo "PASS the private word list names the review pipeline"
+          else
+            echo "FAIL the private word list does not name the review pipeline"
+            exit 1
+          fi
 
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.

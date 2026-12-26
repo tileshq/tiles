@@ -22,7 +22,7 @@ composes them.
         a `{CONST}` in them read from the source's &str constants.
     W2  Text that reads as prose (two words or more) names no internal word,
         record number or code symbol: the words check_pr.py refuses in a
-        pull request title, a source path, or the review pipeline's name.
+        pull request title, or a source path.
 
 It is a lint over text, not a proof: a sentence built from pieces in several
 literals is judged only where a golden text holds it whole.
@@ -46,7 +46,7 @@ TOLD = re.compile(r"(?:\b[Rr]un(?:ning)? `?|!|finish: )tiles ([a-z][\w-]*(?: [a-
 PROSE = re.compile(r"[A-Za-z]{2,}[,:;]? [A-Za-z]{2,}")
 INTERNAL = re.compile(
     check_pr.INTERNAL
-    + r"|\bcrates/[\w/.-]*|\bsrc/[\w/]+\.rs\b|\bno-mistakes\b"
+    + r"|\bcrates/[\w/.-]*|\bsrc/[\w/]+\.rs\b"
 )
 # Words that go on with the sentence after a command, not an argument to it.
 FILLER = {"", "again", "first", "then", "once", "to", "with", "and", "or"}
