@@ -1693,7 +1693,7 @@ impl Scene {
                 // Given up: it grows as the agent has it.
                 Some(b) if self.let_go(&b.id) => continue,
                 // A row of the old screen that a resize left at the foot,
-                // under the block it is a row of: not typed.
+                // under its block or after its block went away: not typed.
                 Some(b) if self.stale(look, b) => continue,
                 // The top of a block whose end stands lower down, text over a
                 // row between, as a notice: whole, not typed.
