@@ -906,6 +906,9 @@ pub struct Asking {
     pub set: Option<String>,
     /// Why a Tiles tool may still run unasked.
     pub problem: Option<String>,
+    /// Whether that is a setting of the user's own, which no Tiles command
+    /// edits, rather than one Tiles could not set.
+    pub theirs: bool,
 }
 
 impl Asking {
@@ -932,11 +935,15 @@ impl Asking {
 pub fn make_ask(harness: Harness, dirs: &Dirs, tools: &[&str]) -> Asking {
     match harness {
         Harness::OpenCode => {
-            let (set, problem) = match reapply_opencode(dirs, tools).transpose() {
+            let (set, (problem, theirs)) = match reapply_opencode(dirs, tools).transpose() {
                 Ok(set) => (set, opencode_problem(&dirs.opencode_file(), tools)),
-                Err(e) => (None, Some(e)),
+                Err(e) => (None, (Some(e), false)),
             };
-            Asking { set, problem }
+            Asking {
+                set,
+                problem,
+                theirs,
+            }
         }
         Harness::Codex => {
             let file = dirs.codex_file();
@@ -946,22 +953,27 @@ pub fn make_ask(harness: Harness, dirs: &Dirs, tools: &[&str]) -> Asking {
             Asking {
                 set: changed.then(|| codex_asks(&file)),
                 problem,
+                theirs: false,
             }
         }
         Harness::Pi | Harness::Claude => Asking::default(),
     }
 }
 
-/// Why the `OpenCode` config at `file` may run a tool unasked.
-fn opencode_problem(file: &Path, tools: &[&str]) -> Option<String> {
+/// Why the `OpenCode` config at `file` may run a tool unasked, and whether
+/// that is the user's own settings.
+fn opencode_problem(file: &Path, tools: &[&str]) -> (Option<String>, bool) {
     let path = tiles_term::sanitize::line(&file.display().to_string(), 200);
     match fs::read(file).map(|now| opencode_runs_unasked(&now, tools)) {
-        Ok(Ok(false)) => None,
-        Ok(Ok(true)) => Some(format!(
-            "{path} holds settings of yours; set the Tiles tools to ask in it by hand"
-        )),
-        Ok(Err(e)) => Some(format!("{path} could not be parsed ({e})")),
-        Err(e) => Some(format!("cannot read {path}: {e}")),
+        Ok(Ok(false)) => (None, false),
+        Ok(Ok(true)) => (
+            Some(format!(
+                "{path} holds settings of yours; set the Tiles tools to ask in it by hand"
+            )),
+            true,
+        ),
+        Ok(Err(e)) => (Some(format!("{path} could not be parsed ({e})")), false),
+        Err(e) => (Some(format!("cannot read {path}: {e}")), false),
     }
 }
 
