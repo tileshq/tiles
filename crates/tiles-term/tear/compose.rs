@@ -1336,8 +1336,9 @@ mod tests {
     }
 
     /// Pi's block of ten rows typed with its card in its own place, the
-    /// window taller from each row after the card's first frame, the rest
-    /// typed on Pi's old screen within [`REDRAW`], a line under it, then
+    /// window taller before each row, those before the card's first frame
+    /// included, the rest typed on Pi's old screen within [`REDRAW`], a line
+    /// under it, then
     /// Pi's screen for the window's size: every look passes, no known bug
     /// hit, and the settle gave the layout of the old size up.
     #[test]
@@ -1347,7 +1348,7 @@ mod tests {
             chars: token(1, 10).len(),
         };
         for (said, to) in [(40, 31), (40, 34), (4, 31), (4, 34)] {
-            for before in 2..10 {
+            for before in 0..10 {
                 let mut acts = vec![ScreenAction::Start {
                     layout: 1,
                     when: 0,

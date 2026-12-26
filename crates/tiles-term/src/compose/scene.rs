@@ -458,7 +458,8 @@ struct Ahead {
     /// The window changed size since the last look at the block.
     resized: bool,
     /// The first row of the agent's box when the window last changed size
-    /// while it was shown, where it was told: while the box stands there,
+    /// while it was shown, or at its first frame after a resize seen within
+    /// [`REDRAW`] before it, where it was told: while the box stands there,
     /// the agent's screen is its old one ([`Scene::ahead_over`]).
     sized: Option<u16>,
     /// The screen row its last layout showed the agent's box on, when the
@@ -466,9 +467,11 @@ struct Ahead {
     /// agent has it ([`pinned`]).
     pin: Option<u16>,
     /// Until when the agent may be drawing its screen for a new size:
-    /// [`REDRAW`] after the first look at a resize. A resize cuts rows off,
-    /// or brings them back where they stood, and types none; until then only
-    /// rows past the most, or other text in the last of them, are growth.
+    /// [`REDRAW`] after the first look at a resize, one seen before the
+    /// card's first frame included ([`Scene::sized_until`]). A resize cuts
+    /// rows off, or brings them back where they stood, and types none; until
+    /// then only rows past the most, or other text in the last of them, are
+    /// growth.
     redraw: Duration,
     /// The agent's view of the block, where it could be told; never for a
     /// card in its own place.
@@ -543,6 +546,16 @@ fn view(grid: &Grid, block: &Block, below: u16) -> Option<View> {
     })
 }
 
+/// The first row of the agent's box on `grid`, at the foot or with blank
+/// rows under it; `None` where none is told.
+fn box_top(grid: &Grid) -> Option<u16> {
+    match region::region(grid) {
+        Ok(r) => Some(r.foot),
+        Err(region::Refuse::Loose) => region::input(grid).map(|(top, _)| top),
+        Err(_) => None,
+    }
+}
+
 impl View {
     /// Whether `now`, over the same box, has the block lower than its rows
     /// typed since could have put it: typing moves a block up by the rows
@@ -594,6 +607,17 @@ impl Ahead {
         }
         Some(layout)
     }
+}
+
+/// A size change of the window that a card not yet shown is to know of: its
+/// first frame takes it ([`Scene::sized_until`]).
+#[derive(Debug, Clone, Copy)]
+enum Sized {
+    /// Told of, and not looked at yet.
+    Told,
+    /// Until when the agent may be drawing its screen for the new size:
+    /// [`REDRAW`] after the first look at it.
+    Until(Duration),
 }
 
 /// Whether the conversation over a card goes up for the rows still to come.
@@ -755,6 +779,10 @@ pub struct Scene {
     /// Whether cards are shown at their block's first row.
     when: When,
     ahead: Option<Ahead>,
+    /// The window's last size change, for the card that first shows after
+    /// it: a block typed on the agent's old screen settles as one whose
+    /// card was up at the resize.
+    sized: Option<Sized>,
     tail: Option<Tail>,
     room: Option<Room>,
     /// Cards whose block has not been seen.
@@ -838,6 +866,7 @@ impl Default for Scene {
             still: None,
             when: When::Never,
             ahead: None,
+            sized: None,
             tail: None,
             room: None,
             expected: VecDeque::new(),
@@ -1172,6 +1201,9 @@ impl Scene {
             self.resized();
         }
         self.size = Some((grid.rows, grid.cols));
+        if matches!(self.sized, Some(Sized::Told)) {
+            self.sized = Some(Sized::Until(now + REDRAW));
+        }
         self.copies(look);
         self.seen(look);
         self.turn_over(grid, look, now);
@@ -1372,6 +1404,7 @@ impl Scene {
     /// The terminal changed size: what is kept does not fit any more.
     pub fn resized(&mut self) {
         self.room = None;
+        self.sized = Some(Sized::Told);
         if let Some(s) = &mut self.still {
             s.resized = true;
             self.note("hold: resized");
@@ -2200,6 +2233,10 @@ impl Scene {
         let pin = pinned(grid, &early.order, g.to, usize::from(col));
         self.order = early.order;
         self.before = Some(early.grid.clone());
+        let redraw = self.sized_until(now);
+        // A resize seen just before this frame is one under the card: the
+        // agent's box where it stands here, as at a resize while it shows.
+        let sized = (redraw > now).then(|| box_top(grid)).flatten();
         self.ahead = Some(Ahead {
             id: g.id.clone(),
             card,
@@ -2216,9 +2253,9 @@ impl Scene {
             top,
             kept: None,
             resized: false,
-            sized: None,
+            sized,
             pin,
-            redraw: now,
+            redraw,
             view: view(grid, block, g.to),
             scrolled: false,
             stand: Stand::at(grid, top, g.to, usize::from(col)),
@@ -2229,6 +2266,16 @@ impl Scene {
             held: false,
             next: Some(self.step_due(now).map_or(due, |n| n.min(due))),
         })
+    }
+
+    /// Until when the agent may be drawing its screen for a size change
+    /// seen before a card's first frame, which takes it here: `now` with
+    /// none, or with one whose [`REDRAW`] is over.
+    fn sized_until(&mut self, now: Duration) -> Duration {
+        match self.sized.take() {
+            Some(Sized::Until(t)) if t > now => t,
+            _ => now,
+        }
     }
 
     /// The first frame of a card no plan is shown for: in its block's own
@@ -2263,7 +2310,7 @@ impl Scene {
             resized: false,
             sized: None,
             pin: None,
-            redraw: now,
+            redraw: self.sized_until(now),
             // In its own place: nothing is laid out ahead, and its view is
             // never read, so a scroll leaves it as it is.
             view: None,
