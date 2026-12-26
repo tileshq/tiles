@@ -5811,13 +5811,12 @@ fn a_card_in_its_own_place_kept_at_resizes_shows_pis_box_where_pi_draws_it() {
     let s = lab.at(2500 * MS, &draw(26, true));
     assert_eq!(s.bands.len(), 1, "{:#?}", s.text);
     assert_eq!(boxed(&s), (Some(21), Some(22)), "{:#?}", s.text);
-    // The stall: the box and the cursor stay.
+    // The stall, on this frame and none before it: the box and the cursor
+    // stay.
+    lab.scene.notes();
     let s = lab.at(grew(&lab) + MOST, &draw(26, true));
-    assert!(
-        lab.scene.notes().contains(&"early: stalled"),
-        "{:?}",
-        lab.scene.notes()
-    );
+    let notes = lab.scene.notes();
+    assert!(notes.contains(&"early: stalled"), "{notes:?}");
     assert_eq!(boxed(&s), (Some(21), Some(22)), "{:#?}", s.text);
 }
 
