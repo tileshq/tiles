@@ -22,7 +22,7 @@ composes them.
         a `{CONST}` in them read from the source's &str constants.
     W2  Text that reads as prose (two words or more) names no internal word,
         record number or code symbol: the words check_pr.py refuses in a
-        pull request title, a source path, or the review pipeline's name.
+        pull request title, or a source path.
 
 It is a lint over text, not a proof: a sentence built from pieces in several
 literals is judged only where a golden text holds it whole.
