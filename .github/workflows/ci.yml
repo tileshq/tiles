@@ -534,9 +534,10 @@ jobs:
           if-no-files-found: ignore
 
   # The tear model tests (ADR-147): tear drives the host binaries built from
-  # crates/tiles-term/tear/ (the agent's stream and the composed screen) and
-  # crates/tiles-cli/tear/ (the MCP server on a network tear runs, and its
-  # cards' way to the wrapper) through seeded steps, checks named facts after
+  # crates/tiles-term/tear/ (the agent's stream, the composed screen and what
+  # its frames cost) and crates/tiles-cli/tear/ (the MCP server on a network
+  # tear runs, its cards' way to the wrapper, and what a dashboard's frames
+  # cost in the pane, ADR-209) through seeded steps, checks named facts after
   # each, shrinks a failure and prints its replay token. Every token pinned in
   # each host's list is replayed first and must pass. A pull request or a push
   # runs a fixed budget from one seed, so the same change always meets the same
@@ -592,17 +593,21 @@ jobs:
       - name: Every pinned replay token passes
         run: |
           sh crates/tiles-term/tear/replay.sh "$TEAR_HOST"
-          sh crates/tiles-term/tear/replay.sh "$TEAR_MCP_HOST" crates/tiles-cli/tear/mcp-replays.txt
+          TEAR_CALL_TIMEOUT_MS=60000 sh crates/tiles-term/tear/replay.sh "$TEAR_MCP_HOST" crates/tiles-cli/tear/mcp-replays.txt
       - name: The model tests, the pull request's budget
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         run: |
           tear test --host "$TEAR_HOST" --runs 300 --seed 1
-          tear test --host "$TEAR_MCP_HOST" --runs 300 --seed 1
+          tear test --host "$TEAR_MCP_HOST" --test mcp-wire --test card-relay --runs 300 --seed 1
+          # It paints and compresses real cards in an unoptimized build: fewer
+          # trials, and a minute for a step that draws a whole dashboard.
+          TEAR_CALL_TIMEOUT_MS=60000 tear test --host "$TEAR_MCP_HOST" --test pane-frames --runs 60 --seed 1
       - name: The model tests, the daily budget
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
           tear test --host "$TEAR_HOST" --runs 1000000 --time 20m --seed "$GITHUB_RUN_ID"
-          tear test --host "$TEAR_MCP_HOST" --runs 1000000 --time 15m --seed "$GITHUB_RUN_ID"
+          tear test --host "$TEAR_MCP_HOST" --test mcp-wire --test card-relay --runs 1000000 --time 15m --seed "$GITHUB_RUN_ID"
+          TEAR_CALL_TIMEOUT_MS=60000 tear test --host "$TEAR_MCP_HOST" --test pane-frames --runs 1000000 --time 5m --seed "$GITHUB_RUN_ID"
 
   # The formal proofs (ADR-026): the painter's TLA+ model under TLC, which
   # fails the job on a counterexample, and the Kani proofs of the kitty
