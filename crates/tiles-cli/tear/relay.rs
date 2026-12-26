@@ -59,7 +59,7 @@ const MAX_JUMP: i64 = 5000;
 /// The shapes the pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`): a save stamped with the
 /// wall clock set back, a card told new and one told drawn again, and a
-/// settle that held its facts with a card of this session in place. Each
+/// settle whose check held a card of this session bound to be listed. Each
 /// share is about half what the pull request's 300 trials from seed 1 reach,
 /// and a shape they reach in only a few trials is required once (ADR-208).
 const COVER: &[(&str, f64)] = &[
@@ -604,7 +604,13 @@ impl Relay {
                     self.look(&mut reply)?;
                 }
                 self.settled()?;
-                if self.saved.values().any(|s| s.ours) {
+                // Only a settle whose check had a card of this session to
+                // hold to: one in place, bound to be listed by now.
+                if self
+                    .saved
+                    .iter()
+                    .any(|(id, s)| s.ours && matches!(self.due.get(id), Some(Due::Now)))
+                {
                     self.labels.push("settled-with-a-card");
                 }
             }
