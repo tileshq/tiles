@@ -7,3 +7,11 @@ mcp-wire tpbt1_VFBCVAEBNlgTa0zv1AYEAAYJAAEKHwABAAABAQADAAAADgABAB8AAQAAAQEAAwAAA
 mcp-wire tpbt1_VFBCVAEB6y3qBszjC9EDAAQJAAEKHwABAAABAgEDAAMJAAAADQABCh8AAQAAAQEAAwAAABIAAgAfAGSQAwACAAABAAEBAwIDAAkSAAISABYl3Aw two servers handed theme sets in one step save the settings file one at a time
 mcp-wire tpbt1_VFBCVAEBy-mRQEQtIagEAAMJAAEDHwABAAABAQADAAAFDgAAAAEAAwAAAAkAAgsfAAAfAAIAAAEAAQEDAgMAAAkAAQkAAAANAAEAHwABAAABAwIDAAYNAAINAOvVsBc an agent that dies in a step delivers nothing after it
 card-relay tpbt1_VFBCVAEBW3VZF9fxkQoIAAABAAEDBQABAAABAAAABgACAAMAAQIAAQAAAgAAAgcAAZ8bkU6IJwEAAAEAAAQHAAAAAAAGBwABAAQAAQAAAQAABgcAAQAEAAEAAAEAAAYHAAEABAABAAABAAAEBgAAAACW4NOx a card saved after the wall clock is set back is drawn (it was lost to the folder's settled time until tileshq/tiles#112)
+pane-frames tpbt1_VFBCVAEBsxiADk5zZUMCAAABAAIAAgAAAgABAAACAAACBQAFAAIAARkAAAgAAAQAABAAAgAABQMAAQBI1KwV a held tile's frame draws no card (planted: the whole pane drawn again on every pointer report)
+pane-frames tpbt1_VFBCVAEBsxiADk5zZUMBAAABAAIAAgAAAgABAAACAEQDUUY a frame draws no card with no row in view (planted: every card of the page drawn, however long the page)
+pane-frames tpbt1_VFBCVAEBsxiADk5zZUMCAAABAAIAAgABAgABAAACAAADBQACDhEIAhAAAQAAAgA7sc9S a tile made wider holds no more memory after it (planted: the pixels of every card drawn kept for the session)
+pane-frames tpbt1_VFBCVAEBsxiADk5zZUMCAAABAAIAAgAAAgABAAACAAAEBQABDRkMAQAAAQBbfQvU a scroll draws no card that was on the screen (planted: a wheel frame draws every card in view again)
+pane-frames tpbt1_VFBCVAEBAxkeFdZKI4UCAAABAAIAAgABAgABAAACAAADBQACCREIABAAAQAAAgCJguFI a tile's new width changes no card of another line (planted: every card's layout takes every tile's width)
+pane-frames tpbt1_VFBCVAEBsxiADk5zZUMCAAABAAIBAgABAgABAAACAAACBQAFAAIAABkAAAgAAAQAARAAAgAABQMAAQD71Bar a tile that lands changes no card outside the lines it left and joined (planted: the same)
+pane-frames tpbt1_VFBCVAEBAxkeFdZKI4UCAAABAAIAAgABAgABAAACAAADBQACCREIAhAAAQAAAgAb-hsG a card under 84 columns drawn at a tile's new width is within 128 KB (planted: a picture takes 60% more bytes to send)
+pane-frames tpbt1_VFBCVAEBsxiADk5zZUMBAAABAAIAAgAAAgABAAACAEQDUUY the first frame writes no more than 4 KB besides its pictures (planted: placing a picture takes 2,100 bytes more)
