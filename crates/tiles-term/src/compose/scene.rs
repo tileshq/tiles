@@ -3100,8 +3100,10 @@ fn fitted(kept: &Grid, order: &[Option<u16>], grid: &Grid) -> (Grid, Vec<Option<
 /// and each row's row of the agent's. They take the longest stretch of blank
 /// rows under it but one. Where it may `rise` ahead, what stands over them
 /// goes up for the rest; where only with the agent, nothing goes up before
-/// the agent takes it there, and for the rest blank rows under it are given
-/// up, and then its last ones.
+/// the agent takes it there, and the rest of its rows are cut: it stops at
+/// that room, and no other row is given up. A blank row is one that shows
+/// nothing but the page: an empty row in a colour of its own, as over the
+/// line of Codex's input box, is the box's, and is never taken.
 fn loose(grid: &Grid, b: &Block, edge: usize, rise: Rise) -> (Grid, Vec<Option<u16>>) {
     let end = b.y + b.count;
     let half = end < grid.rows && half_typed(grid, end, edge);
@@ -3116,14 +3118,14 @@ fn loose(grid: &Grid, b: &Block, edge: usize, rise: Rise) -> (Grid, Vec<Option<u
         }
     }
     let need = more.saturating_sub(below - end);
+    let page = super::frame::page_of(&grid.cells);
+    let blank = |y: u16| predict::empty(&grid.row(y)[..edge], page);
     // The longest blank stretch under it: one row of it stays, unless it is
     // the screen's own foot.
     let mut best = (0, below);
     let mut y = below;
     while y < grid.rows {
-        let run = (y..grid.rows)
-            .take_while(|y| blank(&grid.row(*y)[..edge]))
-            .count();
+        let run = (y..grid.rows).take_while(|y| blank(*y)).count();
         let run = u16::try_from(run).unwrap_or(u16::MAX);
         let room = match (y + run == grid.rows, run) {
             (true, 0..=2) | (_, 0) => 0,
@@ -3147,20 +3149,11 @@ fn loose(grid: &Grid, b: &Block, edge: usize, rise: Rise) -> (Grid, Vec<Option<u
         let rows = rows_of(&order);
         return (build(grid, &made, &order, edge), rows);
     }
-    let mut short = need - take;
-    let mut under: Vec<u16> = (below..best.1).collect();
-    let rest = (best.1 + best.0 + 1).min(grid.rows);
-    under.extend(best.1 + take..rest);
-    while short > 0
-        && let Some(at) = under.iter().rposition(|y| blank(&grid.row(*y)[..edge]))
-    {
-        under.remove(at);
-        short -= 1;
-    }
+    // A row typed in part is one of them too.
     let mut order: Vec<From> = (0..end).map(From::Live).collect();
-    order.extend((0..more.saturating_sub(short)).map(From::Kept));
-    order.extend(under.into_iter().map(From::Live));
-    order.extend((rest..grid.rows).map(From::Live));
+    order.extend((0..more - need + take).map(From::Kept));
+    order.extend((below..best.1).map(From::Live));
+    order.extend((best.1 + take..grid.rows).map(From::Live));
     order.truncate(usize::from(grid.rows));
     let rows = rows_of(&order);
     (build(grid, &made, &order, edge), rows)

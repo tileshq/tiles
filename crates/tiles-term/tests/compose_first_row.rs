@@ -14,7 +14,7 @@ use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::scene::When;
-use tiles_term::compose::types::{Art, CardId, Frame, Rec};
+use tiles_term::compose::types::{Art, CardId, Colour, Frame, Rec};
 use tiles_term::compose::{log, sink};
 use tiles_term::kitty;
 
@@ -85,20 +85,39 @@ fn token_rows(agent: &vt100::Parser) -> Vec<Token> {
     out
 }
 
-/// Whether row `y` of the agent's own screen shows nothing.
+/// Whether row `y` of the agent's own screen shows nothing: an empty row of
+/// its input box, in a colour of its own, shows the box.
 fn agent_blank(agent: &vt100::Parser, y: u16) -> bool {
     let cols = agent.screen().size().1;
-    agent
+    let empty = agent
         .screen()
         .rows(0, cols)
         .nth(usize::from(y))
-        .is_none_or(|row| row.trim().is_empty())
+        .is_none_or(|row| row.trim().is_empty());
+    empty && !agent_toned(agent, y)
 }
 
 /// Whether row `y` of our frame shows nothing: no text and no card.
 fn blank(f: &Frame, y: u16) -> bool {
     let band = f.bands.iter().any(|b| (b.row..b.row + b.rows).contains(&y));
     !band && f.row(y).iter().all(|c| c.text.as_str().trim().is_empty())
+}
+
+/// Whether row `y` of the agent's own screen is empty in a colour of its
+/// own, as a row of Codex's input box over and under its `›` line.
+fn agent_toned(agent: &vt100::Parser, y: u16) -> bool {
+    let cols = agent.screen().size().1;
+    (0..cols).all(|x| {
+        agent
+            .screen()
+            .cell(y, x)
+            .is_some_and(|c| c.contents().trim().is_empty() && c.bgcolor() != vt100::Color::Default)
+    })
+}
+
+/// Whether row `y` of our frame is such a row, with no card on it.
+fn toned(f: &Frame, y: u16) -> bool {
+    blank(f, y) && f.row(y).iter().all(|c| c.style.bg != Colour::Default)
 }
 
 /// One block's space before its card.
@@ -120,6 +139,18 @@ struct Space {
     short: usize,
     /// The first of them.
     first_short: Option<String>,
+    /// Frames on which it stood past its room: on a row the agent has not
+    /// typed that is no room for it.
+    over: usize,
+    /// The first of them.
+    first_over: Option<String>,
+    /// The most rows the agent had empty in a colour of their own under the
+    /// block while it was typed with its card shown: its input box's.
+    toned: usize,
+    /// Frames on which our screen showed fewer of them under the card.
+    covered: usize,
+    /// The first of them.
+    first_covered: Option<String>,
 }
 
 impl Space {
@@ -169,6 +200,7 @@ impl Lab {
                     close(s, from, now, n);
                 }
                 keeps_room(s, f, &self.agent, &rows, now);
+                keeps_box(s, f, &self.agent, &rows, now);
                 continue;
             }
             let n = rows
@@ -192,7 +224,10 @@ impl Lab {
 /// on frame `f`: every row of the block the agent shows, and as many of
 /// the rows still to come as the longest stretch of blank rows the agent
 /// has under them holds, but one, as ADR-137 lays a card out. Counted on
-/// `s` when it does not.
+/// `s` when it does not. Where there is not room enough the card stops
+/// there, at the agent's last typed row and that room: counted on `s` when
+/// it stands past them. Only a stretch at the screen's own foot may be taken
+/// whole.
 fn keeps_room(s: &mut Space, f: &Frame, agent: &vt100::Parser, rows: &[Token], now: Duration) {
     let typed: Vec<&Token> = rows.iter().filter(|t| t.card == s.card).collect();
     let Some((at, n, total)) = typed
@@ -209,15 +244,17 @@ fn keeps_room(s: &mut Space, f: &Frame, agent: &vt100::Parser, rows: &[Token], n
         return;
     }
     let screen = agent.screen().size().0;
-    let mut free = 0;
+    let (mut free, mut most) = (0, 0);
     let mut y = last + 1;
     while y < screen {
         let run = (y..screen).take_while(|y| agent_blank(agent, *y)).count();
         let run = u16::try_from(run).unwrap_or(u16::MAX);
+        let foot = y + run == screen;
         // One row of a stretch stays, and the screen's foot keeps a short
         // one whole.
-        if !(y + run == screen && run <= 2) {
+        if !(foot && run <= 2) {
             free = free.max(run.saturating_sub(1));
+            most = most.max(if foot { run } else { run.saturating_sub(1) });
         }
         y += run.max(1);
     }
@@ -237,6 +274,49 @@ fn keeps_room(s: &mut Space, f: &Frame, agent: &vt100::Parser, rows: &[Token], n
                  are {want}",
                 now.as_millis(),
                 typed.len(),
+            )
+        });
+    }
+    let most = u16::try_from(typed.len()).unwrap_or(u16::MAX) + more.min(most);
+    if shown > most {
+        s.over += 1;
+        s.first_over.get_or_insert_with(|| {
+            format!(
+                "{} ms: the card stood {shown} rows, its {} typed rows and its room are {most}",
+                now.as_millis(),
+                typed.len(),
+            )
+        });
+    }
+}
+
+/// Whether the card of `s`, shown while its block is typed, leaves the
+/// agent's input box whole on frame `f`: each row the agent has empty in a
+/// colour of its own under the block is such a row under the card on our
+/// screen too. Counted on `s` when one is not.
+fn keeps_box(s: &mut Space, f: &Frame, agent: &vt100::Parser, rows: &[Token], now: Duration) {
+    let typed = rows.iter().filter(|t| t.card == s.card);
+    let (Some(last), Some(band)) = (
+        typed.map(|t| t.y).max(),
+        f.bands.iter().find(|b| b.card == s.card),
+    ) else {
+        return;
+    };
+    let screen = agent.screen().size().0;
+    let theirs = (last + 1..screen)
+        .filter(|y| agent_toned(agent, *y))
+        .count();
+    let ours = (band.row..f.rows).filter(|y| toned(f, *y)).count();
+    s.toned = s.toned.max(theirs);
+    if ours < theirs {
+        s.covered += 1;
+        s.first_covered.get_or_insert_with(|| {
+            format!(
+                "{} ms: the card on rows {} to {}, {ours} of the agent's {theirs} empty rows \
+                 of the box left",
+                now.as_millis(),
+                band.row,
+                band.row + band.rows - 1,
             )
         });
     }
@@ -397,6 +477,13 @@ fn first_card_keeps_its_room(name: &str) {
         s.short,
         s.first_short.as_deref().unwrap_or_default(),
     );
+    assert_eq!(
+        s.over,
+        0,
+        "{name}: on {} frames the card stood past its typed rows and its room, first at {}",
+        s.over,
+        s.first_over.as_deref().unwrap_or_default(),
+    );
 }
 
 #[test]
@@ -417,6 +504,26 @@ fn codex_keeps_its_first_cards_room_while_it_is_typed() {
 #[test]
 fn pi_keeps_its_first_cards_room_while_it_is_typed() {
     first_card_keeps_its_room("pi");
+}
+
+/// Codex's input box is its `›` line between two empty rows in the box's
+/// own colour. Its first chart, taller than the room over the box, is typed
+/// with its card in the block's own place: on every frame the card stops
+/// over the box's first row, which is the box's and no room for the card's
+/// rows to come.
+#[test]
+fn codex_keeps_its_input_box_whole_while_its_first_card_is_typed() {
+    let spaces = replay(&fixture("codex"), When::ByDefault);
+    let s = spaces.first().expect("a block");
+    assert!(s.shown.is_some(), "the card never showed: {s:?}");
+    assert_eq!(s.toned, 2, "the box's empty rows over and under its line");
+    assert_eq!(
+        s.covered,
+        0,
+        "on {} frames the card stood on a row of the box, first at {}",
+        s.covered,
+        s.first_covered.as_deref().unwrap_or_default(),
+    );
 }
 
 /// Recorded runs of any agent: `TILES_FIRST_ROW` names their logs, a `:`

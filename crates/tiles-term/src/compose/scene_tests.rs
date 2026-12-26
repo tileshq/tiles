@@ -3391,6 +3391,154 @@ fn a_card_clipped_under_a_pinned_row_stands_in_its_own_rows() {
     assert!(s.bands[0].3 >= step, "{:?}", s.bands);
 }
 
+/// The colour Codex paints its input box in.
+const CODEX_BOX: Colour = Colour::Rgb(44, 48, 51);
+
+/// Codex's screen as a recorded session has it with `k` rows of a 20-row
+/// block typed, on a `page` of that colour: its prompt on the first row, the
+/// conversation, one blank row, and its input box over two status lines. The
+/// box is its `›` line on row 36 with `pad` empty rows over it (one, as
+/// recorded) and one under it, all in the colour `tone`.
+fn codex_typing(k: u16, page: Colour, tone: Colour, pad: usize) -> Grid {
+    let mut talk: Vec<String> = (1..=40).map(|i| format!("  Line {i} of forty.")).collect();
+    talk.extend(["", "› chart signups", "", "• Here is the chart.", ""].map(String::from));
+    talk.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/20]")));
+    let mut s = vec!["› say forty lines".to_owned()];
+    s.extend_from_slice(&talk[talk.len() - (34 - pad)..]);
+    s.resize(36, String::new());
+    s.extend(["› Ask Codex to do anything", ""].map(String::from));
+    s.extend(["  scripted default", "  esc to interrupt"].map(String::from));
+    let mut live = grid(40, 60, &s);
+    for (y, row) in live.cells.chunks_mut(60).enumerate() {
+        let bg = if (36 - pad..38).contains(&y) {
+            tone
+        } else {
+            page
+        };
+        for c in row {
+            c.style.bg = bg;
+        }
+    }
+    live.alternate = true;
+    (live.cursor.row, live.cursor.shown) = (36, true);
+    live
+}
+
+/// A 20-row block typed row by row to its row `last`, on the screens `draw`
+/// gives for its rows typed: each frame from the card's first, and the grid
+/// the agent had under it.
+fn typed_in_place(last: u16, draw: impl Fn(u16) -> Grid) -> Vec<(u16, Frame, Grid)> {
+    let mut scene = Scene::default();
+    scene.entrance(Some(FRAMES), 8);
+    scene.settle = Default::default();
+    scene.early(When::ByDefault);
+    let mut out = Vec::new();
+    for k in 0..=last {
+        let live = draw(k);
+        let now = 45 * MS * u32::from(k);
+        let f = frame::compose(&live, &mut scene, 60, &mut |id| card(id, 20), now);
+        if k < 2 {
+            // The first row alone still waits.
+            assert_eq!((f.held, f.bands.len()), (k == 1, 0), "{k}");
+            continue;
+        }
+        let notes = scene.notes();
+        assert_eq!((f.held, f.bands.len()), (false, 1), "{k} {notes:?}");
+        out.push((k, f, live));
+    }
+    out
+}
+
+/// A card in its block's own place over Codex's input box, from a recorded
+/// session: the box's first row is empty, in the box's colour, and is the
+/// box's, not room for the card's rows to come. The one blank row of the
+/// conversation's under its typed rows is no room either, as one row of a
+/// stretch stays: the card stops at the agent's last typed row on every
+/// frame while the block is typed (ADR-137), and the blank row and the box
+/// stay as the agent has them. So it does over a box with two such rows
+/// over its line.
+#[test]
+fn a_card_in_its_own_place_leaves_the_empty_rows_of_codexs_box() {
+    for (page, pad) in [
+        (Colour::Default, 1),
+        (Colour::Rgb(12, 12, 12), 1),
+        (Colour::Default, 2),
+    ] {
+        let foot = 35 - pad;
+        for (k, f, live) in
+            typed_in_place(20, |k| codex_typing(k, page, CODEX_BOX, usize::from(pad)))
+        {
+            let (top, rows) = (f.bands[0].row, f.bands[0].rows);
+            // Its typed rows alone, never the blank row under them nor the
+            // box's.
+            assert_eq!((top + rows, rows), (foot, k), "{page:?} {pad} {k}");
+            for y in foot..40 {
+                assert_eq!(f.row(y), live.row(y), "{page:?} {pad} {k}: row {y}");
+            }
+            let toned = |y: u16| f.row(y).iter().all(|c| c.style.bg == CODEX_BOX);
+            assert!((foot + 1..38).all(toned), "{page:?} {pad} {k}");
+        }
+    }
+}
+
+/// A blank row in the page's own colour under such a block is no box's: the
+/// rows to come take the longest stretch of them but one, and that one
+/// stays. Of two blank rows over a line of the agent's, as Codex's box would
+/// be in no colour of its own, the first shows the card's next row to come
+/// and the second stays blank; so on a page in a colour that is not the
+/// terminal's.
+#[test]
+fn a_card_in_its_own_place_takes_the_pages_blank_rows_but_one() {
+    for page in [Colour::Default, Colour::Rgb(12, 12, 12)] {
+        for (k, f, live) in typed_in_place(20, |k| codex_typing(k, page, page, 1)) {
+            let (top, rows) = (f.bands[0].row, f.bands[0].rows);
+            let more = u16::from(k < 20);
+            assert_eq!((top + rows, rows), (34 + more, k + more), "{page:?} {k}");
+            for y in 34 + more..40 {
+                assert_eq!(f.row(y), live.row(y), "{page:?} {k}: row {y}");
+            }
+        }
+    }
+}
+
+/// Such a box that follows the text on the main screen, blank rows under its
+/// status lines, fewer than the card's rows to come: those take them, which
+/// puts the box at the foot, and the card stops there. The page's blank row
+/// over the box and the box's own empty rows are never given up: the box
+/// stands whole under the card, the blank row over it, as the agent has
+/// them.
+#[test]
+fn a_card_in_its_own_place_keeps_the_empty_rows_of_a_box_it_puts_lower() {
+    let draw = |k: u16| {
+        let mut s: Vec<String> = (1..=20).map(|i| format!("  Line {i} of twenty.")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/20]")));
+        s.extend(["", "", "› Ask Codex to do anything", ""].map(String::from));
+        s.extend(["  scripted default", "  esc to interrupt"].map(String::from));
+        let mut live = grid(40, 60, &s);
+        let at = 21 + usize::from(k);
+        for c in &mut live.cells[at * 60..(at + 3) * 60] {
+            c.style.bg = CODEX_BOX;
+        }
+        (live.cursor.row, live.cursor.shown) = (at as u16 + 1, true);
+        live
+    };
+    // While three or more rows under the box are blank: fewer at the foot
+    // are no room.
+    for (k, f, live) in typed_in_place(11, draw) {
+        // The rows of room at the foot: all but 6 of its rows to come, on
+        // every frame.
+        assert_eq!((f.bands[0].row, f.bands[0].rows), (20, 14), "{k}");
+        let (ours, theirs) = (34, 20 + k);
+        for n in 0..6 {
+            assert_eq!(
+                f.row(ours + n),
+                live.row(theirs + n),
+                "{k}: row {n} under the card"
+            );
+        }
+    }
+}
+
 /// The whole block, and the reply under it, in one frame: none of the
 /// conversation is where it was, yet the card is the one that is expected.
 #[test]
@@ -5524,12 +5672,11 @@ fn a_box_put_lower_after_a_resize_stays_there_when_the_block_stalls() {
 /// 16-row screen. The window grows twice and says so; the agent draws its
 /// screen again for the first size only, so 3 blank rows stand under it.
 /// The card shown ahead lays the box out lower, with room over it for the
-/// block's rows to come, and leaves the blank input row out to fit. When
-/// the block stalls, the whole box stands where that room put it: its last
-/// rows on the rows the layout showed them on, the input row back over
-/// them, the cursor in it.
+/// block's rows to come, and keeps the blank input row: the box stays whole
+/// and the card stops at its room. When the block stalls, the whole box
+/// stands where that room put it, the cursor in its input row.
 #[test]
-fn pis_box_laid_out_without_its_input_row_keeps_its_room_at_the_stall() {
+fn pis_box_laid_out_lower_keeps_its_room_at_the_stall() {
     let rule = "─".repeat(58);
     // The agent's screen of `rows` rows, `k` rows of a 6-row block typed.
     let draw = |rows: usize, k: usize| {
@@ -5562,8 +5709,12 @@ fn pis_box_laid_out_without_its_input_row_keeps_its_room_at_the_stall() {
             at > 16,
             "{when:?}: the box's line at {at}, the agent's at 16"
         );
-        assert_eq!(s.text[at - 1], rule, "{when:?}: {:#?}", s.text);
-        assert_eq!(s.text[at - 2], rule, "{when:?}: the input row left out");
+        assert_eq!(
+            s.text[at - 3..at],
+            [rule.clone(), String::new(), rule.clone()],
+            "{when:?}: the box whole: {:#?}",
+            s.text
+        );
         let s = lab.at(grew(&lab) + MOST, &draw(18, 2));
         assert!(
             lab.scene.notes().contains(&"early: stalled"),
@@ -5581,13 +5732,12 @@ fn pis_box_laid_out_without_its_input_row_keeps_its_room_at_the_stall() {
     }
 }
 
-/// Pi's box laid out lower without its blank input row, as above; then a
-/// resize word that changes no size keeps that layout ([`Scene::keep_place`]).
-/// The kept layout shows the box's rule under the left-out input row where
-/// the agent has it, so the room stays: at the stall the whole box stands
-/// where the layout put it, the input row back over its last rows.
+/// Pi's box laid out lower, whole, as above; then a resize word that changes
+/// no size keeps that layout ([`Scene::keep_place`]). The kept layout shows
+/// the box's rule under its blank input row where the agent has it, so the
+/// room stays: at the stall the whole box stands where the layout put it.
 #[test]
-fn pis_box_kept_at_a_resize_without_its_input_row_keeps_its_room_at_the_stall() {
+fn pis_box_kept_at_a_resize_keeps_its_room_at_the_stall() {
     let rule = "─".repeat(58);
     // The agent's screen of `rows` rows, `k` rows of a 6-row block typed.
     let draw = |rows: usize, k: usize| {
@@ -5615,12 +5765,13 @@ fn pis_box_kept_at_a_resize_without_its_input_row_keeps_its_room_at_the_stall() 
         lab.step(&draw(18, 1));
         let s = lab.step(&draw(18, 2));
         let at = work(&s).unwrap_or_else(|| panic!("{when:?}: no box in {:#?}", s.text));
-        assert_eq!(s.text[at - 2], rule, "{when:?}: the input row left out");
+        let whole = [rule.clone(), String::new(), rule.clone()];
+        assert_eq!(s.text[at - 3..at], whole, "{when:?}: the box whole");
         // A resize word, no size changed.
         lab.scene.resized();
         let s = lab.step(&draw(18, 2));
         assert_eq!(work(&s), Some(at), "{when:?}: {:#?}", s.text);
-        assert_eq!(s.text[at - 2], rule, "{when:?}: {:#?}", s.text);
+        assert_eq!(s.text[at - 3..at], whole, "{when:?}: {:#?}", s.text);
         assert!(
             lab.scene.notes().contains(&"early: kept at a resize"),
             "{when:?}: {:?}",
