@@ -2381,6 +2381,8 @@ impl App<'_> {
             self.narrow,
             std::mem::take(&mut self.sizes),
             std::mem::take(&mut self.lost),
+            self.kept.take(),
+            self.kept_sent,
         );
         let drawn = self.lay_out().and_then(|()| {
             for (id, was) in self.ids.iter_mut().zip(&old.2) {
@@ -2427,6 +2429,8 @@ impl App<'_> {
                     self.narrow,
                     self.sizes,
                     self.lost,
+                    self.kept,
+                    self.kept_sent,
                 ) = old;
                 return Err(e);
             }
@@ -4331,6 +4335,66 @@ mod tests {
                     assert!(!shown.contains(&title), "{moves:?}: no title was shown");
                 },
             );
+        }
+    }
+
+    // A card the engine lays out and cannot draw, shown over a scrolled
+    // page, leaves the page's title kept on the view's first rows as it
+    // was: the cards still show from under it, and it goes as the page
+    // comes back to its top.
+    #[test]
+    fn a_card_that_cannot_be_drawn_leaves_the_kept_title_as_it_was() {
+        let title = format!("i={}", super::TITLE_ID);
+        let mut other: serde_json::Value = serde_json::from_str(&seven_cards()).unwrap();
+        other["dashboard"]["title"] = "Another dashboard".into();
+        let other = other.to_string();
+        for moves in [super::Moves::Place, super::Moves::Recut] {
+            for (what, json) in [("a lone chart", OTHER), ("a dashboard", other.as_str())] {
+                with_app(
+                    &seven_cards(),
+                    (30, 83),
+                    &no_server(),
+                    &Screen::default(),
+                    |app| {
+                        app.moves = moves;
+                        app.draw_all("test").unwrap();
+                        assert!(app.scroll_page(5).unwrap().is_some(), "{moves:?}");
+                        let kept = (app.kept.clone(), app.kept_sent);
+                        let rows = app.kept_rows(app.page().offset);
+                        assert!(rows > 0, "{moves:?}");
+                        let scale = app.look.scale;
+                        // A scale a card is laid out at and the engine
+                        // draws none at.
+                        app.look.scale = 0.25;
+                        let content = super::content(json, &app.painter, app.fetch).unwrap();
+                        let saved = super::Saved {
+                            json: json.to_string(),
+                            name: "card d4e5f6".into(),
+                            fetches: false,
+                            job: None,
+                        };
+                        assert!(
+                            app.swap("d4e5f6", saved, content, false).is_err(),
+                            "{moves:?} {what}"
+                        );
+                        app.look.scale = scale;
+                        assert_eq!((app.kept.clone(), app.kept_sent), kept, "{moves:?} {what}");
+                        assert_eq!(app.kept_rows(app.page().offset), rows, "{moves:?} {what}");
+                        for i in 0..app.slots.len() {
+                            if let Some(s) = app.shown(i) {
+                                assert!(s.row >= rows, "{moves:?} {what}: card {i} at {s:?}");
+                            }
+                        }
+                        let offset = isize::try_from(app.page().offset).unwrap();
+                        let up = app.scroll_page(-offset).unwrap().unwrap();
+                        assert!(
+                            text(&up).contains(&title),
+                            "{moves:?} {what}: the title is taken off"
+                        );
+                        assert_eq!(app.kept_rows(app.page().offset), 0, "{moves:?} {what}");
+                    },
+                );
+            }
         }
     }
 
