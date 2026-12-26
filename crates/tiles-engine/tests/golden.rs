@@ -11,7 +11,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use tiles_engine::{Engine, Options, Theme};
+use tiles_engine::{Align, Engine, Fit, Options, Theme};
 
 use skia_safe::{AlphaType, ColorType, Data, EncodedImageFormat, Image, ImageInfo, images};
 
@@ -276,6 +276,58 @@ fn developer_data_matches_its_baselines_in_every_theme() {
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let png = engine.png(&scene, 1.0).expect("the card should draw");
             assert_golden(&format!("developer/{name}-{}", theme.name()), &png);
+        }
+    }
+}
+
+/// A card at an asked height (ADR-211): one form of each family, by what
+/// the height changes in it, shorter than its form draws it and half as
+/// tall again. A plot of a set height without and with a value axis, rows
+/// that step, a table's rows, a grid's cells, a scorecard's sparkline, a
+/// donut's ring, panels one above another and a flow's nodes. Each is
+/// drawn at the share of its own height beside its name, a height its form
+/// can meet; a table draws its rows no closer, so it is drawn taller only.
+#[test]
+fn a_form_of_each_family_matches_its_baselines_at_an_asked_height() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let opts = Options::default();
+    for (name, short) in [
+        ("column", Some(0.75)),
+        ("line", Some(0.75)),
+        ("bar", Some(0.8)),
+        ("table", None),
+        ("calendar-heatmap", Some(0.8)),
+        ("big-number", Some(0.92)),
+        ("donut", Some(0.9)),
+        ("small-multiples", Some(0.8)),
+        ("flow", Some(0.75)),
+    ] {
+        let intent =
+            tiles_intent::parse(&intent_json(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let own = engine
+            .scene(&intent, &opts)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .height;
+        let heights = [("short", short), ("tall", Some(1.5))];
+        for (how, share) in heights {
+            let Some(share) = share else {
+                continue;
+            };
+            let height = (own * share).round();
+            let align = Align {
+                height: Some(height),
+                ..Align::default()
+            };
+            let scene = engine
+                .scene_aligned(&intent, &opts, align)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(
+                (scene.fit, scene.height),
+                (Some(Fit::Met), height),
+                "{name}, {how}: {own} px at its own height"
+            );
+            let png = engine.png(&scene, 1.0).expect("the card should draw");
+            assert_golden(&format!("height/{name}-{how}"), &png);
         }
     }
 }

@@ -42,7 +42,7 @@ pub(super) fn grouped(c: &mut Ctx) -> f32 {
     let fits = values
         .iter()
         .all(|v| c.width_of(&nf.format(*v), vs) <= full.width / n + 2.0);
-    let h = c.t.marks.plot_height;
+    let h = c.plot_height(c.t.marks.plot_height);
     let count = (h / c.t.marks.tick_spacing).ceil();
     let left = if fits {
         c.left + PAD

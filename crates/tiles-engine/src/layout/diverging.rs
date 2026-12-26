@@ -72,10 +72,12 @@ pub(super) fn diverging(c: &mut Ctx) -> f32 {
     let inner = c.t.marks.band_padding_inner;
     let outer = c.t.marks.band_padding_outer;
     let span_of = |step: f32| step * (f(pts.len()) - inner + 2.0 * outer);
-    let step =
-        c.t.marks
-            .row_step
-            .max((HEIGHT / span_of(1.0)).min(MAX_STEP));
+    let closest = c.t.marks.row_step;
+    let step = c.row_step(
+        closest.max((HEIGHT / span_of(1.0)).min(MAX_STEP)),
+        span_of(1.0),
+        closest,
+    );
     let top = c.top + PAD;
     let span = span_of(step);
     let band = Band::new(pts.len(), top, top + span, inner, outer);

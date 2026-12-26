@@ -122,6 +122,7 @@ fn piece(card: &Scene, bounds: Rect, scale: f32, items: Vec<Item>) -> Piece {
             boxed: false,
             plot: Rect::from_wh(width, height),
             y_axis: false,
+            fit: None,
             items: items
                 .into_iter()
                 .map(|mut i| {
@@ -1373,6 +1374,7 @@ pub(crate) fn text_grid(
         boxed: true,
         plot: card.with_inset((t.padding, t.padding)),
         y_axis: false,
+        fit: None,
         items,
     }
 }

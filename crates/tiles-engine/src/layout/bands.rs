@@ -105,7 +105,12 @@ pub(super) fn bands(c: &mut Ctx) -> f32 {
         r0: left,
         r1: right,
     };
-    let step = (c.t.marks.row_step + 4.0).max((HEIGHT / f(rows.len().max(1))).min(MAX_STEP));
+    let closest = c.t.marks.row_step + 4.0;
+    let step = c.row_step(
+        closest.max((HEIGHT / f(rows.len().max(1))).min(MAX_STEP)),
+        f(rows.len()),
+        closest,
+    );
     let top = c.top + PAD;
     let span = step * f(rows.len());
     let dot = symbol_radius(DOT);

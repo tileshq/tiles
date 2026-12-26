@@ -393,7 +393,7 @@ pub(super) fn bandline(c: &mut Ctx) -> f32 {
         min
     };
     let (lo, hi) = nice(from, max, 10.0);
-    let h = c.t.marks.plot_height;
+    let h = c.plot_height(c.t.marks.plot_height);
     let count = (h / c.t.marks.tick_spacing).ceil();
     let tick_w = c.tick_label_width(lo, hi, count);
     let left = c.left + PAD + tick_w + c.t.marks.label_padding;
