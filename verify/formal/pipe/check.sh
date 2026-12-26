@@ -9,6 +9,8 @@
 #                        variant CI_two.cfg must catch (room-keeps-old)
 #   sh check.sh full     the full bounds (Pipe, Two, Early): hours, run
 #                        outside CI; README.md has what each gave
+#   sh check.sh cut      the full bounds each cut to finish (CutPipe,
+#                        CutTwo, CutEarly), about four hours
 #   sh check.sh liveness the four liveness properties in the Live*.cfg
 #                        bounds, about two hours,
 #                        LiveWheel.cfg most of it
@@ -42,15 +44,16 @@ case "${1:-}" in
   "") configs="CI_hold.cfg CI_wheel.cfg CI_two.cfg CI_ends.cfg CI_resize.cfg CI_early.cfg"
       only="room-keeps-old" ;;
   full) configs="Pipe.cfg Two.cfg Early.cfg" ;;
+  cut) configs="CutPipe.cfg CutTwo.cfg CutEarly.cfg" ;;
   liveness) configs="LiveKeys.cfg LiveEsc.cfg LiveWheel.cfg LiveEarly.cfg LiveResize.cfg" ;;
   mutants) configs="" only="" ;;
-  *) echo "usage: sh check.sh [full|liveness|mutants]" >&2; exit 2 ;;
+  *) echo "usage: sh check.sh [full|cut|liveness|mutants]" >&2; exit 2 ;;
 esac
 for cfg in $configs; do
   echo "== $cfg"
   tlc "${cfg%.cfg}" "$cfg" || failed=1
 done
-case "${1:-}" in full | liveness) exit "$failed" ;; esac
+case "${1:-}" in full | cut | liveness) exit "$failed" ;; esac
 # Each line: the broken variant, the config whose bounds it runs in, and the
 # property it must break; that property alone is checked.
 while read -r bug base kind prop; do

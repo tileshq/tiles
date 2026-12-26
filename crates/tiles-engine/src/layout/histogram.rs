@@ -266,10 +266,11 @@ pub(super) fn histogram(c: &mut Ctx) -> f32 {
         (ls.size * 0.5).ceil()
     };
     let top = c.top + PAD + label_room;
+    let h = c.plot_height(HEIGHT);
     let y = Linear {
         d0: 0.0,
         d1: top_count,
-        r0: top + HEIGHT,
+        r0: top + h,
         r1: top,
     };
     c.y_axis_with(&y, Some(count_ticks), (left, right), false);

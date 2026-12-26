@@ -186,6 +186,7 @@ fn the_print_at_the_end_stops_at_the_agents_cursor() {
         let tail = tail
             .replace("\x1b[?7l", "")
             .replace("\x1b[?7h", "")
+            .replace("\x1b[?2026l", "")
             .replace("\x1b[m", "");
         let want = if lines.is_empty() {
             String::new()

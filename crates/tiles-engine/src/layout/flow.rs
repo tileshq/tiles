@@ -592,11 +592,12 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     let block = 2.0 * line;
     let least = (block + LABEL_GAP - NODE_GAP).max(MIN_NODE);
     let top = c.top + PAD;
+    let height = c.plot_height(HEIGHT);
     let k = stages
         .iter()
         .filter_map(|st| {
             let sum: f64 = st.iter().map(|&n| values[n]).sum();
-            let room = HEIGHT - f(st.len().saturating_sub(1)) * NODE_GAP - f(st.len()) * MIN_NODE;
+            let room = height - f(st.len().saturating_sub(1)) * NODE_GAP - f(st.len()) * MIN_NODE;
             #[allow(clippy::cast_possible_truncation)] // A pixel scale.
             (sum > 0.0).then(|| (f64::from(room.max(1.0)) / sum) as f32)
         })
@@ -609,7 +610,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         .map(|st| st.iter().map(|&n| tall(values[n]).max(least)).collect())
         .collect();
     let span = |sl: &[f32]| sl.iter().sum::<f32>() + f(sl.len().saturating_sub(1)) * NODE_GAP;
-    let h_plot = slots.iter().map(|sl| span(sl)).fold(HEIGHT, f32::max);
+    let h_plot = slots.iter().map(|sl| span(sl)).fold(height, f32::max);
     let bottom = top + h_plot;
     let mut y0 = vec![0.0_f32; g.nodes.len()];
     let mut y1 = vec![0.0_f32; g.nodes.len()];

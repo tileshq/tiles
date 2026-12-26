@@ -1,6 +1,6 @@
 # ADR-085: A title with nothing to see is no title, and a filler among words is a space
 
-- Status: Accepted; amends [ADR-024](ADR-024-security-baseline-in-ci.md)'s F6, whose list holds only format characters, and adds to the corrections of [ADR-020](ADR-020-dashboards.md)
+- Status: Accepted; amends [ADR-024](ADR-024-security-baseline-in-ci.md)'s F6, whose list holds only format characters, and adds to the corrections of [ADR-020](ADR-020-dashboards.md); amended by [ADR-202](ADR-202-a-dashboard-of-several-cards-always-has-a-title.md), under which a new call of several cards whose dashboard title shows nothing is refused instead of drawn with no heading
 - Date: 2026-11-30
 - Decision: A title, subtitle, note, axis title or dashboard heading made only of characters that show nothing counts as missing, so the card takes its measure's name, and a filler among other characters is drawn as a space
 

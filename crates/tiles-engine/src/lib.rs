@@ -37,7 +37,7 @@ use tiles_intent::{Intent, IntentError};
 pub use forms::Form;
 pub use layout::MAX_CATEGORIES;
 pub use motion::{Entrance, Moment};
-pub use scene::{Board, Placed, Scene};
+pub use scene::{Board, Fit, Placed, Scene};
 pub use tokens::Tokens;
 
 /// The embedded design tokens, opened from their sealed copy.
@@ -215,6 +215,11 @@ pub struct Align {
     /// The tile's height at least, in CSS pixels, before it is rounded up
     /// to whole cells.
     pub min_height: f32,
+    /// The tile's height asked for, in CSS pixels, before it is rounded up
+    /// to whole cells (ADR-211): the plot grows or shrinks to meet it,
+    /// within the limits of its form, and [`Scene::fit`] says how it did.
+    /// `None` draws the height the form sets.
+    pub height: Option<f32>,
     /// The lowest and highest value its scale reaches at least, shared with
     /// a card beside it that shows the same measure (`columns`, `bars` and
     /// `line` layouts).
@@ -436,6 +441,14 @@ impl Engine {
             return Err(RenderError::Engine(
                 "cell height must be between 1 and 200".into(),
             ));
+        }
+        if align
+            .height
+            .is_some_and(|h| !(h.is_finite() && (1.0..=MAX_BOARD).contains(&h)))
+        {
+            return Err(RenderError::Engine(format!(
+                "an asked height must be between 1 and {MAX_BOARD}"
+            )));
         }
         let form = self.form(&intent.form)?;
         Ok(layout::scene(

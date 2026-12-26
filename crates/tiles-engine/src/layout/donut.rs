@@ -6,7 +6,7 @@ use skia_safe::Rect;
 use tiles_intent::{Intent, IntentError};
 
 use super::shares::share_text;
-use super::{Ctx, MIDDLE, PAD, f, series_scheme};
+use super::{Ctx, Flex, MIDDLE, PAD, TALLEST, f, series_scheme};
 use crate::format::NumberFormat;
 use crate::forms::Form;
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
@@ -285,12 +285,44 @@ pub(super) fn donut(c: &mut Ctx) -> f32 {
         d = (span - GAP - fixed - name_w).clamp(RING_MIN, d);
     }
     let below = room(d) < name_w.min(NAME_LEAST);
+    let list_h = f(n) * ROW_STEP;
+    // An asked height changes the ring. It grows into the width the card
+    // has to spare: beside the list, what the whole names leave; over it,
+    // the card's own. It never moves the list under or beside it.
+    let spare = if below {
+        span - d
+    } else {
+        (room(d) - name_w).max(0.0)
+    };
+    let cap = (d + spare).min(d * TALLEST);
+    let d = if below {
+        c.flex(Flex {
+            least: RING_MIN.min(d),
+            most: cap,
+            ..Flex::plot(d, 1.0)
+        })
+    } else {
+        // Beside the list the taller of the two sets the height, so a
+        // taller card is one whose ring fills it.
+        let own = d.max(list_h);
+        let asked = c.flex(Flex {
+            least: RING_MIN.max(list_h).min(own),
+            most: cap.max(own),
+            ..Flex::plot(own, 1.0)
+        });
+        if asked > own {
+            d.max(asked.min(cap))
+        } else if asked < own {
+            d.min(asked)
+        } else {
+            d
+        }
+    };
     let name_room = if below { span - fixed } else { room(d) };
     let shown = c.fit_all(&names, named_ls, name_room.max(1.0) / c.width);
 
     let outer = d / 2.0;
     let inner = outer * HOLE;
-    let list_h = f(n) * ROW_STEP;
     let h = if below {
         d + LIST_GAP + list_h
     } else {

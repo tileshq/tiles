@@ -138,7 +138,8 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     } else {
         c.t.marks.plot_height
     };
-    let step = c.t.marks.row_step.max(height / span_of(1.0));
+    let closest = c.t.marks.row_step;
+    let step = c.row_step(closest.max(height / span_of(1.0)), span_of(1.0), closest);
     // Room above the rows for the average's name: the gallery's top padding
     // and the name's line over it.
     let named_room = if lollipop {

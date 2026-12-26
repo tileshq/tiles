@@ -134,7 +134,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     } else {
         nice(min, max, 10.0)
     };
-    let h = c.t.marks.plot_height;
+    let h = c.plot_height(c.t.marks.plot_height);
     let count = (h / c.t.marks.tick_spacing).ceil();
     let tick_w = if log {
         c.log_tick_label_width(lo, hi, h)

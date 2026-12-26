@@ -2,8 +2,8 @@
 
 use tiles_intent::{Intent, IntentError};
 
-use super::request::{asks, label, load, requests};
-use super::{Drawn, Fetch, Heading, Look, Painted, Painter, Refusal, Tile, whole};
+use super::request::{asks, label, load, new_requests, requests};
+use super::{Asked, Drawn, Fetch, Heading, Look, Painted, Painter, Refusal, Tile, whole};
 use crate::board;
 
 /// The sentence for each asked row that went on more lines than one.
@@ -31,17 +31,47 @@ fn split_note(split: &[board::Split], rows: usize, term_cols: u16) -> Option<Str
     (!notes.is_empty()).then(|| notes.join(" "))
 }
 
-/// Parses the call, fetches its rows, sizes and draws it. Several
-/// cards under `row` and `rows` come out as one picture, packed to the
-/// terminal's width ([`board::plan`]), with the `dashboard` heading above
-/// them.
+/// Parses a call Tiles drew and saved, fetches its rows, sizes and draws it
+/// again. Several cards under `row` and `rows` come out as one picture,
+/// packed to the terminal's width ([`board::plan`]), with the `dashboard`
+/// heading above them when the call has one.
 pub(super) fn draw(
     json: &str,
     painter: &dyn Painter,
     fetch: &Fetch<'_>,
     look: &Look,
 ) -> Result<Drawn, Refusal> {
-    let mut asked = requests(json).map_err(Refusal::Intent)?;
+    drawn(
+        requests(json).map_err(Refusal::Intent)?,
+        painter,
+        fetch,
+        look,
+    )
+}
+
+/// Parses a new call and draws it as [`draw`] does: several cards always
+/// under their `dashboard` title ([`new_requests`], ADR-202).
+pub(super) fn draw_new(
+    json: &str,
+    painter: &dyn Painter,
+    fetch: &Fetch<'_>,
+    look: &Look,
+) -> Result<Drawn, Refusal> {
+    drawn(
+        new_requests(json).map_err(Refusal::Intent)?,
+        painter,
+        fetch,
+        look,
+    )
+}
+
+/// Fetches the rows of the cards `asked` for, sizes and draws them.
+fn drawn(
+    mut asked: Asked,
+    painter: &dyn Painter,
+    fetch: &Fetch<'_>,
+    look: &Look,
+) -> Result<Drawn, Refusal> {
     let shape: Vec<usize> = asked.rows.iter().map(Vec::len).collect();
     let rows = std::mem::take(&mut asked.rows);
     let (keys, mut intents, tables) = load(rows, painter, fetch)?;

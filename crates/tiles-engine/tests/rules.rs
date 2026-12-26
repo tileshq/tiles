@@ -8540,6 +8540,55 @@ fn a_big_number_with_a_target_fills_a_bar_by_its_share_of_it() {
     assert!(track.is_empty() && fill.is_empty(), "no target, no bar");
 }
 
+/// T6: a big number under 10,000 is written in full, with its change and
+/// in its tooltip, alone and as a scorecard among others; from 10,000 it
+/// takes the thousands step.
+#[test]
+fn t6_a_big_number_under_ten_thousand_is_written_in_full() {
+    let e = engine();
+    let card = |rows: [u32; 3]| {
+        serde_json::json!({
+            "v": 1, "form": "big-number", "title": "Active customers",
+            "claim": { "kind": "trend", "tone": "good" },
+            "fields": { "x": "month", "y": "customers" },
+            "data": { "rows": [
+                { "month": "Oct", "customers": rows[0] },
+                { "month": "Nov", "customers": rows[1] },
+                { "month": "Dec", "customers": rows[2] }
+            ] }
+        })
+    };
+    let cases = [
+        ([1_176, 1_231, 1_284], "1,284", "+53 (+4.3%)"),
+        ([9_400, 10_200, 9_999], "9,999", "\u{2212}201 (\u{2212}2%)"),
+        ([11_760, 12_310, 12_840], "12.8K", "+0.53K (+4.3%)"),
+    ];
+    for (rows, number, change) in cases {
+        let intent = tiles_intent::parse(&card(rows).to_string()).unwrap();
+        let alone = e.scene(&intent, &Options::default()).unwrap();
+        let among = tiles_engine::Align {
+            compact: true,
+            among: true,
+            ..tiles_engine::Align::default()
+        };
+        let compact = e
+            .scene_aligned(&intent, &Options::default(), among)
+            .unwrap();
+        for (how, scene) in [("alone", &alone), ("among others", &compact)] {
+            let values = texts(scene, Part::Value);
+            assert_eq!(values[0], number, "T6: the big number {how}: {values:?}");
+            let tip = scene.items.iter().find_map(|i| i.tip.as_deref()).unwrap();
+            assert_eq!(
+                tip_value(tip, "customers").as_deref(),
+                Some(number),
+                "T6: the big number's tooltip {how}"
+            );
+        }
+        let values = texts(&compact, Part::Value);
+        assert_eq!(values[1], change, "T6: its change: {values:?}");
+    }
+}
+
 #[test]
 fn a_dumbbell_legend_keys_the_second_period_in_the_accent_its_dots_take() {
     let rows: Vec<serde_json::Value> = [
@@ -8689,7 +8738,7 @@ fn titled(title: &str, highlight: &[&str], series: bool) -> (tiles_intent::Inten
     (i, s)
 }
 
-/// K1 (owner, 21 Dec 2026): a highlight is a claim the title makes about
+/// K1 (21 Dec 2026): a highlight is a claim the title makes about
 /// the items it names. Highlighted labels the title names, as written,
 /// ignoring case unless short, as whole words, keep the accent; one or
 /// several.
@@ -8816,7 +8865,7 @@ fn periods_kept(labels: &[&str], title: &str, highlight: &[&str]) -> Vec<String>
     i.highlight
 }
 
-/// K1 (owner, 21 Dec 2026): a title names a date period, as Omni and
+/// K1 (21 Dec 2026): a title names a date period, as Omni and
 /// warehouse sources write it, by its month's name, full or three-letter,
 /// or its quarter, as a reader would, where it is the card's only period in
 /// that month or quarter and of any year the title holds; any other label
@@ -8991,7 +9040,7 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
     );
 }
 
-/// K1 (owner, 22 Dec 2026): a short label that is also a common word is not
+/// K1 (22 Dec 2026): a short label that is also a common word is not
 /// named by that word on an overview title, nor is a month that is one,
 /// "may", written in lower case; a longer label in capitals is named in any
 /// case, and a capitalized month word names its month, as the title's first
@@ -9019,7 +9068,7 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     let plans = ["A", "B", "C"];
     assert_eq!(bars(&plans, "Plan A leads revenue", "A"), ["A"], "K1");
     // A first-word letter that is one of the card's labels is ambiguous,
-    // not unnamed (owner, 22 Dec 2026): a highlight sent for it stays.
+    // not unnamed (22 Dec 2026): a highlight sent for it stays.
     assert_eq!(bars(&plans, "A look at plan revenue", "A"), ["A"], "K1");
     let months = ["2026-04", "2026-05", "2026-06"];
     let kept = periods_kept(&months, "Signups may recover", &["2026-05"]);
@@ -9183,7 +9232,7 @@ fn k1_a_dropped_highlight_gives_way_to_the_series_the_title_names() {
     assert!(e.scene(&intent, &Options::default()).is_ok());
 }
 
-/// K1 (owner, 22 Dec 2026): a single-letter series the title's first word
+/// K1 (22 Dec 2026): a single-letter series the title's first word
 /// spells is ambiguous, not unnamed: a highlight the call sent for it is
 /// kept, and with none sent the title reads nothing, never the other
 /// series the title names later.
@@ -9206,7 +9255,7 @@ fn k1_a_first_word_letter_series_is_ambiguous_not_unnamed() {
     assert_reads_nothing(grouped_as("A", "B"), "A look at plan revenue");
 }
 
-/// ADR-156 (owner, 22 Dec 2026): a bar-line line the title names takes the
+/// ADR-156 (22 Dec 2026): a bar-line line the title names takes the
 /// accent whatever series it names too, so a series letter that is the
 /// title's first word stops only the series choice, not the line.
 #[test]
@@ -12533,7 +12582,7 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
         ),
         "combo-6m at 736: every value in full, every month"
     );
-    // 12 months at 736 px, the owner's: the contacts in two figures, as three
+    // 12 months at 736 px, the trial's: the contacts in two figures, as three
     // (5.12K, 32 px) would run into the taller orders beside them; the orders
     // keep three.
     assert_eq!(

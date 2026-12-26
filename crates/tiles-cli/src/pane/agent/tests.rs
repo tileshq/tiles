@@ -1530,7 +1530,7 @@ fn a_pane_shows_a_card_only_once_it_is_up_beside_the_terminal() {
     assert!(!agent.shows(ID));
 }
 
-// Grok b27: iTerm2 opened the split behind a sheet of its own and answered
+// On a Mac, iTerm2 opened the split behind a sheet of its own and answered
 // only after `run` gave up on it. A terminal that does not answer may have
 // split all the same, so the pane that starts is what says it did, and the
 // agent is never told to have the user open a second one.

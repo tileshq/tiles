@@ -276,7 +276,7 @@ Set up Tiles for Claude Code.
 
 #[test]
 fn tiles_update_from_install_sh_upgrades_homebrews_copy_and_steps_aside_itself() {
-    // The owner's laptop: install.sh's tiles first on PATH, Homebrew's after.
+    // ADR-178's laptop: install.sh's tiles first on PATH, Homebrew's after.
     let root = machine("local-first", Some("9.9.8"), 0);
     let local = root.join("home/.local/bin/tiles");
     place(&local);

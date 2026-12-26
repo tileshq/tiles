@@ -492,8 +492,9 @@ impl Pipe {
 
     /// The person pressed a key, pasted or clicked, and its bytes go to the
     /// agent next. `true` when the frame on screen holds lines a settle
-    /// keeps back: the next frame shows them, and is written first, so that
-    /// no answer is given to text that is not on screen.
+    /// keeps back, or a block under which the agent drew text in its hold:
+    /// the next frame shows them, and is written first, so that no answer
+    /// is given to text that is not on screen.
     pub fn touched(&mut self, now: Duration) -> bool {
         self.scene.touched(now);
         let held = self.scene.settles() || self.reveal == Reveal::Owes;
@@ -954,6 +955,18 @@ impl Pipe {
         self.shown.as_ref()
     }
 
+    /// How many lines are kept above the main screen, for checks.
+    #[must_use]
+    pub fn kept_lines(&self) -> usize {
+        self.body.memory.kept()
+    }
+
+    /// How many lines have left the main screen since it began, for checks.
+    #[must_use]
+    pub fn lines_left(&self) -> u64 {
+        self.body.memory.lines()
+    }
+
     /// Attributes the memory terminal cannot hold, with how often each was
     /// asked for.
     #[must_use]
@@ -970,11 +983,15 @@ impl Pipe {
     /// Gives the terminal back: every mode undone, every picture freed, and
     /// the agent's main screen printed once, marker text blank, but for the
     /// rows a stop printed that stand as they were. Nothing the second time.
+    /// All in one synchronized update: a terminal that reads it in pieces
+    /// shows the last frame until the print is whole, never a print half
+    /// done, such as a lone rule of the agent's input box.
     pub fn leave(&mut self) -> Vec<u8> {
         if std::mem::replace(&mut self.left, true) {
             return Vec::new();
         }
-        let mut out = self.let_go();
+        let mut out = b"\x1b[?2026h".to_vec();
+        out.extend(self.let_go());
         out.extend_from_slice(mirror::give_back());
         let memory = &mut self.body.memory;
         let size = self.body.size;
@@ -999,6 +1016,7 @@ impl Pipe {
             printed(&kept, size.1)
         });
         out.extend(tail.unwrap_or_default());
+        out.extend_from_slice(b"\x1b[?2026l");
         out
     }
 

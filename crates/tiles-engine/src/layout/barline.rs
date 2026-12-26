@@ -214,7 +214,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let off = c.t.marks.value_offset;
     let dot_r = c.t.marks.point_radius_highlight;
     let line_half = room_width / 2.0;
-    let h = c.t.marks.plot_height;
+    let h = c.plot_height(c.t.marks.plot_height);
     let count = (h / c.t.marks.tick_spacing).ceil();
     let n = series.len().max(1);
     let k = xs.len();

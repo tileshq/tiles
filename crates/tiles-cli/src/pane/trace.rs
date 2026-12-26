@@ -10,6 +10,12 @@
 //!   for the terminal's size (ADR-073), and the size it is drawn at.
 //! - `read bytes=<b> reports=<k>`: input read; `reports` counts mouse
 //!   reports. An update a read causes is timed from it.
+//! - `paste bytes=<b> cut=<yes|no>`: text pasted between the bracketed
+//!   paste markers was read as one paste and dropped whole; `bytes` counts
+//!   what the pane kept of it and `cut` says it was longer. None of the
+//!   text is written here.
+//! - `escape waited_ms=<w>`: an ESC with nothing after it for that long
+//!   was read as the Escape key.
 //! - `winch size=<rows>x<cols>`: a SIGWINCH came, with the size then read.
 //!   The pane draws the resize at once, even at the same size.
 //! - `begin update=<n> kind=<first|hover|click|resize|scroll|focus|show|late>`:

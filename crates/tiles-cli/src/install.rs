@@ -1157,13 +1157,7 @@ pub fn steps(
             vec![
                 Step::Write(
                     instructions,
-                    tiles_mcp::instructions::session(
-                        spec.draw,
-                        spec.companion,
-                        tiles_mcp::instructions::Reader::ById,
-                        &spec.described(),
-                    )
-                    .into_bytes(),
+                    addons::opencode_instructions(spec).into_bytes(),
                 ),
                 Step::Write(dir.join(OPENCODE_FILE), config.to_string().into_bytes()),
             ]
