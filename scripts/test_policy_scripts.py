@@ -4687,6 +4687,13 @@ Updates from [git push review-gate](https://example.com/review-gate)
 """)
     MARK = "review-gate-pr-appendix:v1"
 
+    def setUp(self):
+        # A made-up name stands in for the pipeline's, whose digest the script holds.
+        digests = frozenset(hashlib.sha256(w.encode()).hexdigest() for w in ("review-gate", "review_gate", "reviewgate"))
+        patch = unittest.mock.patch.object(check_pr, "KEPT_OUT", digests)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def failed(self, title: str, body: str, **options) -> list[str]:
         return [rule.split(" ")[0] for rule, ok, _ in check_pr.check(title, body, **options) if not ok]
 
@@ -4761,11 +4768,11 @@ Updates from [git push review-gate](https://example.com/review-gate)
         title, body = self.SLOW_TERMINAL
         self.assertEqual(self.failed(title, body.replace("\n", "\r\n")), [])
 
-    def test_knows_the_appendix_by_its_markers_shape_not_the_pipelines_name(self):
+    def test_judges_an_appendix_under_another_name_as_plain_text(self):
         title, body = self.SLOW_TERMINAL
         for name in ("other", "a-2nd-gate"):
             with self.subTest(name):
-                self.assertEqual(self.failed(title, body.replace(self.MARK, f"{name}-pr-appendix:v1")), [])
+                self.assertEqual(self.failed(title, body.replace(self.MARK, f"{name}-pr-appendix:v1")), ["P2"])
 
     def test_names_only_rules_that_exist_as_leak_rules(self):
         rules = {rule.split(" ")[0] for rule, _, _ in check_pr.check(CheckPr.TITLE, CheckPr.BODY)}
@@ -4829,6 +4836,20 @@ class CheckPrTree(unittest.TestCase):
         self.assertEqual(self.p7(), (False, "latest.md: 1"))
         self.track("northwind-gate/northwind_gate.md", "# Notes\n")
         self.assertEqual(self.p7(), (False, "latest.md: 1; <name>/<name>.md: 2"))
+
+    def test_a_list_holding_the_hyphenated_name_alone_refuses_every_spelling(self):
+        deny = check_pr.denied(["Northwind-Gate", "herdr"])
+        self.track("README.md", "# Tiles\n")
+        self.assertEqual(self.p7(deny), (True, ""))
+        self.track(".northwindgate.yaml", "pr:\n  publish: false\n")
+        self.track("scripts/check.py", "DIR = 'NORTHWIND_GATE_DIR'\n")
+        self.assertEqual(self.p7(deny), (False, ".<name>.yaml: 1; scripts/check.py: 1"))
+        # The leak rules that read the same list refuse every spelling too.
+        for said in ("found by northwind_gate review", "see .northwindgate.yaml"):
+            with self.subTest(said):
+                self.assertIn(("P3 no denied word", False, "1 hit"), check_pr.leaks(said, deny))
+        self.assertIn(("P3 no denied word", False, "1 hit"), check_pr.named("config/northwind_gate.yaml", deny))
+        self.assertIn(("P3 no denied word", True, "0 hit"), check_pr.leaks("a northwind of a gate", deny))
 
     def test_refuses_nothing_without_a_word_list(self):
         self.track("scripts/check.py", "MARK = 'northwind-gate-pr-appendix:v1'\n")

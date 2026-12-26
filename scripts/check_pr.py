@@ -11,7 +11,9 @@ comment, added file name or added document.
 
 --visual   the change is visible in a terminal, so a picture is required.
 --deny     one regular expression a line: private words to refuse (names, hosts,
-           customers, working notes). Keep that file outside the repository.
+           customers, working notes). Keep that file outside the repository. A line
+           that is the review pipeline's name itself, hyphenated, also matches it
+           with an underscore and run together.
 --text     check one commit message or comment, whole, with the leak rules alone.
 --name     check the name of a file the pull request adds or renames, with "-", "_",
            "/" and "." read as spaces: P3 to P6, and for a name that is not a
@@ -28,13 +30,13 @@ Exit status 0 when every line passes. The rules are in docs/commit-and-title-rul
 
 The review pipeline ends a description with its own block between appendix markers,
 "<!-- NAME-pr-appendix:v1 sha256=... -->" and "<!-- /NAME-pr-appendix:v1 -->", where
-NAME is the pipeline's own, and the author may not edit inside it. Style rules skip
-that block; the LEAK rules (local paths, internal words, denied words, words for who
-asked for, wrote or ran a change, a choice told as who made it, and pasted
-instruction text) judge the whole text, the block included.
+NAME is the pipeline's own, known by its sha256 in KEPT_OUT, and the author may not
+edit inside it. Style rules skip that block; the LEAK rules (local paths, internal
+words, denied words, words for who asked for, wrote or ran a change, a choice told as
+who made it, and pasted instruction text) judge the whole text, the block included.
 Only one block is skipped: it must end the description and match its own sha256, so
-markers that are malformed, repeated, unmatched, named apart, followed by text or edited
-are judged as plain text.
+markers that are malformed, repeated, unmatched, named apart or for another name,
+followed by text or edited are judged as plain text.
 """
 import argparse, hashlib, os, re, subprocess, sys
 
@@ -79,10 +81,12 @@ PASTED = re.compile(r"^#{1,6}[ \t]+(?:user[ \t]+)?intent[ \t]*:?[ \t]*$|^(?:user
                     re.I | re.M)
 # Rules that refuse a leak run on the whole description; every other rule is a style rule.
 LEAK = {"T5", "P1", "P3", "P4", "P5", "P6"}
-# The appendix markers, which carry the pipeline's name: matched by their shape, so the
-# repository does not spell it. The closing marker repeats the opening one's name.
-MARK = r"[a-z][a-z0-9-]*-pr-appendix:v1"
-APPENDIX = re.compile(rf"^<!-- ({MARK}) sha256=([0-9a-f]{{64}}) -->\r?\n(.*?)\r?\n<!-- /\1 -->\s*\Z", re.S | re.M)
+# The appendix markers, which carry the pipeline's name: matched by their shape and the
+# name's sha256, so the repository does not spell it. The closing marker repeats the
+# opening one's name.
+MARK = r"([a-z][a-z0-9-]*)-pr-appendix:v1"
+APPENDIX = re.compile(rf"^<!-- {MARK} sha256=([0-9a-f]{{64}}) -->\r?\n(.*?)\r?\n<!-- /\1-pr-appendix:v1 -->\s*\Z",
+                      re.S | re.M)
 # The sha256 of each spelling, lowercased, of the review pipeline's name, which no
 # tracked file or file name may hold: hyphenated, run together and with an underscore.
 KEPT_OUT = frozenset({
@@ -91,10 +95,19 @@ KEPT_OUT = frozenset({
     "6019a035187e12db29617fdf634452d16bf261911b3fb3aa33ae5438d1dafd04",
 })
 
+def kept(word):
+    """Whether `word`, lowercased, is a spelling of the review pipeline's name."""
+    return hashlib.sha256(word.lower().encode()).hexdigest() in KEPT_OUT
+
+def denied(lines):
+    """The --deny patterns from the list's lines. A line that is the pipeline's name itself
+    becomes a pattern that also matches it with an underscore or run together."""
+    return [re.escape(l.lower()).replace(r"\-", "[-_]?") if kept(l) else l for l in lines]
+
 def authored(body):
     """The description without the pipeline's appendix, or all of it when there is none."""
     m = APPENDIX.search(body)
-    if not m or len(re.findall(MARK, body)) != 2:
+    if not m or not kept(m.group(1)) or sum(map(kept, re.findall(MARK, body))) != 2:
         return body
     inner = m.group(3).replace("\r\n", "\n").strip()
     return body[:m.start()] if hashlib.sha256(inner.encode()).hexdigest() == m.group(2) else body
@@ -148,8 +161,7 @@ def document(text, deny):
 
 def kept_out(text, deny):
     """The spans of `text` where a --deny word matches a name KEPT_OUT holds."""
-    return sorted({m.span() for d in deny for m in re.finditer(d, text, re.I)
-                   if hashlib.sha256(m.group(0).lower().encode()).hexdigest() in KEPT_OUT})
+    return sorted({m.span() for d in deny for m in re.finditer(d, text, re.I) if kept(m.group(0))})
 
 def tree(root, deny):
     """P7: no file git tracks under `root` holds a name KEPT_OUT holds, in its path or its
@@ -231,7 +243,7 @@ if __name__ == "__main__":
     if o.kind is not None:
         print("document" if is_document(o.kind) else "file")
         sys.exit(0)
-    deny = [l.strip() for l in open(o.deny) if l.strip()] if o.deny else []
+    deny = denied(l.strip() for l in open(o.deny) if l.strip()) if o.deny else []
     if o.tree:
         res = tree(".", deny)
     elif o.text is not None:
