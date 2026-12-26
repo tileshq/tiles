@@ -141,10 +141,21 @@ impl Note {
         }
     }
 
+    /// The gap before a note.
+    const GAP: &str = "   ";
+
+    /// Whether the note reads whole, in its long form or its short one, in
+    /// `room` characters after the gap before it.
+    fn whole(&self, room: usize) -> bool {
+        let room = room.saturating_sub(Self::GAP.len());
+        let mut forms = std::iter::once(self.long.as_str()).chain(self.short.as_deref());
+        forms.any(|f| f.chars().count() <= room)
+    }
+
     /// The note, after the gap before it, in at most `room` characters;
     /// empty where not one word fits.
     fn fit(&self, room: usize) -> String {
-        const GAP: &str = "   ";
+        const GAP: &str = Note::GAP;
         let room = room.saturating_sub(GAP.len());
         let forms = std::iter::once(self.long.as_str()).chain(self.short.as_deref());
         if let Some(whole) = forms.clone().find(|f| f.chars().count() <= room) {
@@ -195,6 +206,67 @@ const KEY_DRILL: KeyCap = (" d ", " drill");
 const KEY_UP: KeyCap = (" u ", " up");
 const KEY_RESET: KeyCap = (" r ", " reset");
 const KEY_CLOSE: KeyCap = (" q ", " close");
+
+/// What a text at the left of the status line is, which says when a narrow
+/// line gives it up (ADR-205).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// What is picked, or where the stress grid is: its words before the
+    /// comma stay longer than those after it.
+    Pick,
+    /// What else stands: `drilled 1`, `2 hidden`, `1 sorted`.
+    Also,
+    /// That another card is on its way.
+    Opening,
+    /// What a click does.
+    Guide,
+    /// A note.
+    Note,
+}
+
+/// A text at the left of the status line: what it is, its words after the
+/// gap before them, and its colour.
+type Text = (Part, String, [u8; 3]);
+
+/// The right of the status line (ADR-205): how many cards end below the
+/// pane, then the keys that do something now.
+struct Right {
+    /// Two columns between its parts, or one where the line is narrow.
+    wide: bool,
+    /// The count in the words it has now; `None` where no card ends below.
+    count: Option<String>,
+    keys: Vec<KeyCap>,
+}
+
+impl Right {
+    /// The columns it takes, the inset after it included.
+    fn width(&self) -> usize {
+        let gap = if self.wide { 2 } else { 1 };
+        let count = self.count.iter().map(|c| c.chars().count());
+        let keys = self.keys.iter();
+        let keys = keys.map(|(cap, does)| cap.chars().count() + does.chars().count());
+        let parts = usize::from(self.count.is_some()) + self.keys.len();
+        count.chain(keys).sum::<usize>()
+            + gap * parts.saturating_sub(1)
+            + usize::from(tiles_mcp::card::PANE_MARGIN)
+    }
+
+    /// Gives up `key`.
+    fn without(&mut self, key: KeyCap) {
+        self.keys.retain(|k| *k != key);
+    }
+}
+
+/// How the line says that `n` cards end below the pane: in full, in fewer
+/// words, and at its least.
+fn below_forms(n: usize) -> [String; 3] {
+    let cards = if n == 1 { "card" } else { "cards" };
+    [
+        format!("↓ {n} more {cards}"),
+        format!("↓ {n} more"),
+        format!("↓ {n}"),
+    ]
+}
 
 /// The keys that act on one card, which the status line offers while the
 /// pointer is over it (ADR-205).
@@ -915,7 +987,7 @@ impl App<'_> {
 
     /// What is picked, or where the stress grid is, as the status line says
     /// it: each text in `picked`'s colour or `muted`.
-    fn picked_texts(&self, picked: [u8; 3], muted: [u8; 3]) -> Vec<(String, [u8; 3])> {
+    fn picked_texts(&self, picked: [u8; 3], muted: [u8; 3]) -> Vec<Text> {
         let mut out = Vec::new();
         match &self.content {
             Content::Dashboard { state, shown, .. } if !state.is_empty() => {
@@ -924,11 +996,12 @@ impl App<'_> {
                 if let Some(s) = &state.focus {
                     let n = board::focused(shown, &s.value);
                     let cards = if n == 1 { "card" } else { "cards" };
-                    out.push((format!("   1 value highlighted, {n} {cards}"), picked));
+                    let text = format!("   1 value highlighted, {n} {cards}");
+                    out.push((Part::Pick, text, picked));
                 }
                 let levels: usize = state.drills.values().map(Vec::len).sum();
                 if levels > 0 {
-                    out.push((format!("  drilled {levels}"), muted));
+                    out.push((Part::Also, format!("  drilled {levels}"), muted));
                 }
                 let hidden: usize = state
                     .hidden
@@ -936,14 +1009,15 @@ impl App<'_> {
                     .map(std::collections::BTreeSet::len)
                     .sum();
                 if hidden > 0 {
-                    out.push((format!("  {hidden} hidden"), muted));
+                    out.push((Part::Also, format!("  {hidden} hidden"), muted));
                 }
                 if !state.sorts.is_empty() {
-                    out.push((format!("  {} sorted", state.sorts.len()), muted));
+                    out.push((Part::Also, format!("  {} sorted", state.sorts.len()), muted));
                 }
             }
             Content::Stress { offset, rows, .. } => {
                 out.push((
+                    Part::Pick,
                     format!(
                         "   rows {}–{} of {}, wheel scrolls",
                         offset + 1,
@@ -1042,99 +1116,151 @@ impl App<'_> {
         let pal = self.engine().tokens().palette(self.look.theme);
         let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
         let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
-        let picked = rgb(pal.accent.mix(pal.ink, 0.45));
-        let mut texts = self.picked_texts(picked, muted);
+        let mut texts = self.picked_texts(rgb(pal.accent.mix(pal.ink, 0.45)), muted);
         let guide = self.guide();
         if self.opening {
-            texts.push(("   opening another card…".into(), ink));
+            texts.push((Part::Opening, "   opening another card…".into(), ink));
         }
-        let guided = texts.len() + 1;
         if let Some(guide) = guide {
             let colour = if self.arrived { ink } else { muted };
-            texts.push((guide.0.into(), colour));
+            texts.push((Part::Guide, guide.0.into(), colour));
         }
         if let Some(note) = &self.note {
-            texts.push((format!("   {}", note.long), ink));
+            texts.push((Part::Note, format!("   {}", note.long), ink));
         }
-        // Where the note goes in its narrow forms; it lives as long as the
-        // spans that point to it.
-        let fitted: String;
-        let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
-        let mut left = vec![pane::Span::new(&inset, muted)];
-        left.extend(texts.iter().map(|(t, c)| pane::Span::new(t, *c)));
-        // Each text opens with the gap before it, which the first needs not.
-        let lead = |left: &mut Vec<pane::Span<'_>>| {
-            if let Some(first) = left.get_mut(1) {
-                first.text = first.text.trim_start();
-            }
-        };
-        lead(&mut left);
         let offers = self.offers();
         self.offered.set(offers);
-        // The count of the cards below in full, in short, and at its
-        // widest, with every card below.
-        let below = self.below();
-        let count = |n: usize| format!("↓ {n} more card{}", if n == 1 { "" } else { "s" });
-        let cards = self.slots.iter().filter(|s| s.intent.is_some()).count();
-        let more = [count(below), format!("↓ {below} more"), count(cards)];
-        let key_spans = |wide: bool, offers: Offers, count: Option<usize>| {
-            let gap = if wide { "  " } else { " " };
-            let mut right = Vec::new();
-            if let Some(form) = count {
-                right.push(pane::Span::new(&more[form], ink));
+        let right = self.fit(&mut texts, guide, offers);
+        let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
+        let mut left = vec![pane::Span::new(&inset, muted)];
+        // Each text opens with the gap before it, which the first needs not.
+        left.extend(texts.iter().enumerate().map(|(i, (_, text, colour))| {
+            let text = if i == 0 {
+                text.trim_start()
+            } else {
+                text.as_str()
+            };
+            pane::Span::new(text, *colour)
+        }));
+        let gap = if right.wide { "  " } else { " " };
+        let mut keys = Vec::new();
+        if let Some(count) = &right.count {
+            keys.push(pane::Span::new(count, ink));
+        }
+        for (cap, does) in &right.keys {
+            if !keys.is_empty() {
+                keys.push(pane::Span::new(gap, muted));
             }
-            for (cap, does) in self.keys(offers) {
-                if !right.is_empty() {
-                    right.push(pane::Span::new(gap, muted));
-                }
-                right.push(pane::Span {
-                    bg: Some(rgb(pal.grid)),
-                    ..pane::Span::new(cap, ink)
-                });
-                right.push(pane::Span::new(does, muted));
-            }
-            right.push(pane::Span::new(&inset, muted));
-            right
+            keys.push(pane::Span {
+                bg: Some(rgb(pal.grid)),
+                ..pane::Span::new(cap, ink)
+            });
+            keys.push(pane::Span::new(does, muted));
+        }
+        keys.push(pane::Span::new(&inset, muted));
+        pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &keys).into_bytes()
+    }
+
+    /// Fits the status line to the pane's width (ADR-205): shortens
+    /// `texts`, its left side, where it must, and returns its right side.
+    /// A line too narrow for all of it gives up one part at a time: the
+    /// guide's long form, the room between the keys and the count's
+    /// `cards`, then `↑↓`, `s`, `d`, `u`, the count's `more` and `r`; then,
+    /// at the left, what else stands, the pick's words after its comma, the
+    /// guide, the pick, the note's words that do not fit, and that a card
+    /// is opening; and last the count and `q`. Nothing is cut inside a
+    /// word.
+    fn fit(&self, texts: &mut Vec<Text>, guide: Option<Guide>, offers: Offers) -> Right {
+        let room = usize::from(self.size.1).saturating_sub(1);
+        let inset = usize::from(tiles_mcp::card::PANE_MARGIN);
+        let left = |texts: &[Text]| {
+            let lead = texts
+                .first()
+                .map_or(0, |t| t.1.len() - t.1.trim_start().len());
+            inset + texts.iter().map(|t| t.1.chars().count()).sum::<usize>() - lead
         };
-        // A narrow pane shortens the guide, then the gaps between the keys,
-        // before it gives up the keys, and then the guide: it is never cut.
-        let chars =
-            |spans: &[pane::Span<'_>]| spans.iter().map(|s| s.text.chars().count()).sum::<usize>();
-        let fits = |l: &[pane::Span<'_>], r: &[pane::Span<'_>]| {
-            chars(l) + 2 + chars(r) < usize::from(self.size.1)
-        };
-        let counted = |wide: bool| (below > 0).then_some(usize::from(!wide));
-        let mut right = key_spans(true, offers, counted(true));
+        let fits = |texts: &[Text], right: &Right| left(texts) + 2 + right.width() <= room;
+        let at = |texts: &[Text], part: Part| texts.iter().rposition(|t| t.0 == part);
+        let below = below_forms(self.below());
+        let count = |form: usize| (self.below() > 0).then(|| below[form].clone());
         // The guide keeps one form wherever the pointer is and however far
         // the page is scrolled: the one that fits beside every key a card
         // of this pane may add and the widest count.
-        let all = self.offers_anywhere().or(offers);
-        if let Some(guide) = guide
-            && !fits(&left, &key_spans(true, all, self.scrolls().then_some(2)))
+        let cards = self.slots.iter().filter(|s| s.intent.is_some()).count();
+        let widest = Right {
+            wide: true,
+            count: self.scrolls().then(|| below_forms(cards)[0].clone()),
+            keys: self.keys(self.offers_anywhere().or(offers)),
+        };
+        if let (Some(guide), Some(i)) = (guide, at(texts, Part::Guide))
+            && !fits(texts, &widest)
         {
-            left[guided].text = guide.1;
-            lead(&mut left);
+            texts[i].1 = guide.1.into();
         }
-        if !fits(&left, &right) {
-            right = key_spans(false, offers, counted(false));
-        }
-        if guide.is_some() && chars(&left) >= usize::from(self.size.1) {
-            left.remove(guided);
-            lead(&mut left);
-        }
-        if let Some(note) = &self.note
-            && chars(&left) >= usize::from(self.size.1)
-        {
-            let others = chars(&left[..left.len() - 1]);
-            fitted = note.fit(usize::from(self.size.1).saturating_sub(others + 1));
-            if fitted.is_empty() {
-                left.pop();
-            } else if let Some(last) = left.last_mut() {
-                last.text = &fitted;
+        let mut right = Right {
+            wide: true,
+            count: count(0),
+            keys: self.keys(offers),
+        };
+        for step in 0..14 {
+            if fits(texts, &right) {
+                break;
             }
-            lead(&mut left);
+            match step {
+                // The right side, down to the count and `q`.
+                0 => (right.wide, right.count) = (false, count(1)),
+                1 => right.without(KEY_SCROLL),
+                2 => right.without(KEY_SORT),
+                3 => right.without(KEY_DRILL),
+                4 => right.without(KEY_UP),
+                5 => right.count = count(2),
+                6 => right.without(KEY_RESET),
+                // The left side.
+                7 => {
+                    while !fits(texts, &right)
+                        && let Some(i) = at(texts, Part::Also)
+                    {
+                        texts.remove(i);
+                    }
+                }
+                8 => {
+                    if let Some(i) = at(texts, Part::Pick)
+                        && let Some(comma) = texts[i].1.rfind(',')
+                    {
+                        texts[i].1.truncate(comma);
+                    }
+                    if let Some(i) = at(texts, Part::Opening) {
+                        texts[i].1 = "   opening…".into();
+                    }
+                }
+                9 => texts.retain(|t| t.0 != Part::Guide),
+                10 => texts.retain(|t| t.0 != Part::Pick),
+                11 => {
+                    if let (Some(note), Some(i)) = (&self.note, at(texts, Part::Note)) {
+                        // A note that opens the line has no gap before it.
+                        let gap = if i == 0 { Note::GAP.len() } else { 0 };
+                        let others = left(&texts[..i]) + 2;
+                        let beside =
+                            |right: &Right| (room + gap).saturating_sub(others + right.width());
+                        // A note that reads whole once the count is gone
+                        // takes its place: it says what the last click or
+                        // key did.
+                        let count = right.count.take();
+                        let alone = note.whole(beside(&right));
+                        right.count = count;
+                        if alone && !note.whole(beside(&right)) {
+                            right.count = None;
+                        }
+                        texts[i].1 = note.fit(beside(&right));
+                        texts.retain(|t| !t.1.is_empty());
+                    }
+                }
+                12 => texts.retain(|t| t.0 != Part::Opening),
+                // And the count, so that `q` is the last to go.
+                _ => right.count = None,
+            }
         }
-        pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &right).into_bytes()
+        right
     }
 
     /// What a click does now, for the status line.
@@ -3436,6 +3562,209 @@ mod tests {
         assert!(cut > 0, "the heading was never cut");
     }
 
+    /// Where the status line's left side ends, where its right side starts
+    /// (`None` when it has none), and the column after its last character,
+    /// by the cursor moves it writes.
+    fn extent(app: &App<'_>) -> (usize, Option<usize>, usize) {
+        let bytes = String::from_utf8(app.status_bytes()).unwrap();
+        let (mut col, mut end, mut left, mut right) = (0, 0, 0, None);
+        let mut moves = 0;
+        let mut rest = bytes.chars();
+        while let Some(c) = rest.next() {
+            if c != '\x1b' {
+                col += 1;
+                end = col;
+                continue;
+            }
+            let mut args = String::new();
+            let last = rest.by_ref().skip(1).find(|c| {
+                args.push(*c);
+                c.is_ascii_alphabetic()
+            });
+            if last == Some('H') {
+                let to = args.trim_end_matches('H').split(';').nth(1).unwrap();
+                moves += 1;
+                if moves == 2 {
+                    (left, right) = (end, Some(to.parse::<usize>().unwrap() - 1));
+                }
+                col = to.parse::<usize>().unwrap() - 1;
+            }
+        }
+        if right.is_none() {
+            left = end;
+        }
+        (left, right, end)
+    }
+
+    /// The number of cards below that `text` gives, and whether in words
+    /// (`↓ 3 more`) or bare (`↓ 3`).
+    fn count_said(text: &str) -> Option<(usize, bool)> {
+        text.split("↓ ").skip(1).find_map(|rest| {
+            let digits = rest.chars().take_while(char::is_ascii_digit).count();
+            let n = rest[..digits].parse().ok()?;
+            Some((n, rest[digits..].starts_with(" more")))
+        })
+    }
+
+    /// Holds what ADR-205 says of a narrow line for the pane as it stands,
+    /// with `picked` saying whether a value is highlighted. Returns how
+    /// many parts of the right side the line gave up.
+    fn held_when_narrow(app: &App<'_>, picked: bool) -> usize {
+        let (text, cols) = (said(app), usize::from(app.size.1));
+        let (left, right, end) = extent(app);
+        let at = format!(
+            "{}x{cols}, {} rows down, pointer {:?}: {text:?}",
+            app.size.0,
+            app.page().offset,
+            app.pointer
+        );
+        // The last column stays empty.
+        assert!(end < cols, "{at}");
+        assert!(text.ends_with(" q  close"), "{at}");
+        let below = ends_below(app);
+        let count = count_said(&text);
+        assert_eq!(count.map(|c| c.0), (below > 0).then_some(below), "{at}");
+        // The right side's other parts, in the order they are given up,
+        // each with the columns it takes in the tight form.
+        let offers = app.offers();
+        let parts = [
+            (app.scrolls(), text.contains(" ↑↓  scroll"), 12),
+            (offers.sort, text.contains(" s  sort"), 9),
+            (offers.drill, text.contains(" d  drill"), 10),
+            (offers.up, text.contains(" u  up"), 7),
+            (below > 0, count.is_some_and(|c| c.1), 5),
+            (picked, text.contains(" r  reset"), 10),
+        ];
+        assert!(parts.iter().all(|p| p.0 || !p.1), "{at}");
+        let on: Vec<_> = parts.iter().filter(|p| p.0).collect();
+        let gone = on.iter().take_while(|p| !p.1).count();
+        assert!(on[gone..].iter().all(|p| p.1), "out of order, {at}");
+        let whole = if app.note.is_some() {
+            // A note is cut to the room, at a word.
+            assert!(text.contains("July"), "{at}");
+            None
+        } else if picked {
+            assert!(text.starts_with("1 value highlighted"), "{at}");
+            Some(text.contains("highlighted, "))
+        } else {
+            assert!(text.starts_with("click a value"), "{at}");
+            Some(true)
+        };
+        if whole == Some(true) {
+            // No part goes sooner than it must: the last one given up does
+            // not fit back.
+            let slack = right.unwrap() - left - 2;
+            assert!(gone == 0 || slack < on[gone - 1].2, "{slack} spare, {at}");
+        } else if whole == Some(false) {
+            // The left side is shortened only once the right is at its
+            // least.
+            assert_eq!(gone, on.len(), "{at}");
+        }
+        gone
+    }
+
+    // ADR-205: a line too narrow for all of it gives up its parts one at a
+    // time, and `q close` and the number of cards below are the last to go.
+    // A read of the first version found the whole right side gone at 40
+    // columns, at 60 once a value was picked, and at about 80 with a value
+    // picked and the pointer on a card `s` sorts.
+    #[test]
+    fn the_status_line_keeps_q_close_and_the_count_at_every_width() {
+        let sizes = [24, 40].into_iter().flat_map(|rows| {
+            [40, 60, 79, 80, 83, 100, 120]
+                .into_iter()
+                .map(move |cols| (rows, cols))
+        });
+        let mut seen = std::collections::BTreeMap::new();
+        for (name, size) in ["dashboard.json", "tall-dashboard.json"]
+            .into_iter()
+            .flat_map(|name| sizes.clone().map(move |size| (name, size)))
+        {
+            let tty = Screen::default();
+            with_app(&pane_fixture(name), size, &no_server(), &tty, |app| {
+                // Cells of 8 by 16 pixels at one pixel a point, so that the
+                // cards draw at 40 columns too.
+                app.look.scale = 1.0;
+                app.cell = (8, 16);
+                app.lay_out().unwrap();
+                assert!(app.narrow.is_none(), "{name} at {size:?}");
+                let (rows, view) = (super::scroll::page_rows(&app.slots), app.card_rows());
+                let most = super::Page::most(rows, view);
+                assert!(most > 0, "{name} at {size:?} fits the pane");
+                for state in ["hint", "picked", "note"] {
+                    let picked = state != "hint";
+                    if state == "picked" {
+                        let Content::Dashboard { page, .. } = &mut app.content else {
+                            panic!("a dashboard");
+                        };
+                        *page = super::Page::default();
+                        first_line(app, &tty);
+                        let (x, y) = mark(app);
+                        app.handle(&[press(x, y)]).unwrap();
+                        assert!(focus(app).is_some(), "{name} at {size:?}");
+                    }
+                    app.note = (state == "note")
+                        .then(|| "July was the busiest month: the period by week".into());
+                    for offset in (0..most).step_by(4).chain([most]) {
+                        let Content::Dashboard { page, .. } = &mut app.content else {
+                            panic!("a dashboard");
+                        };
+                        *page = super::Page::default();
+                        page.by(isize::try_from(offset).unwrap_or(isize::MAX), rows, view);
+                        // The pointer off every card, then on each in view.
+                        let over = (0..app.slots.len()).filter_map(|i| {
+                            let (slot, part) = (&app.slots[i], app.shown(i)?);
+                            let at = |cell: u16, cells: u16, px: u16| {
+                                (u32::from(cell) * 2 + u32::from(cells)) * u32::from(px) / 2
+                            };
+                            Some((
+                                at(slot.at.0, slot.cells.0, app.cell.0),
+                                at(part.row, part.rows, app.cell.1),
+                            ))
+                        });
+                        let over: Vec<_> = over.collect();
+                        for pointer in std::iter::once(None).chain(over.into_iter().map(Some)) {
+                            app.pointer = pointer;
+                            let gone = held_when_narrow(app, picked);
+                            *seen.entry((size.1, state, gone)).or_insert(0) += 1;
+                        }
+                    }
+                }
+            });
+        }
+        // At 120 columns nothing is given up; at 40 the arrows always are,
+        // and with a value picked `r reset` too.
+        let gone = |cols: u16, state: &str| -> Vec<usize> {
+            let of = seen.keys().filter(|k| k.0 == cols && k.1 == state);
+            of.map(|k| k.2).collect()
+        };
+        assert_eq!(gone(120, "hint"), [0], "{seen:?}");
+        assert_eq!(gone(120, "picked"), [0], "{seen:?}");
+        assert!(!gone(40, "hint").contains(&0), "{seen:?}");
+        assert!(gone(40, "picked").iter().all(|&n| n >= 2), "{seen:?}");
+        // About 80 columns with a value picked: the arrows go where the
+        // pointer is on a card `s` sorts, and nothing else does.
+        for cols in [79, 80, 83] {
+            assert_eq!(gone(cols, "picked"), [0, 1], "{cols}: {seen:?}");
+        }
+        // The two lines that read `click a value` and `1 value highlighted,
+        // 0 cards` and nothing more at 40 columns.
+        let tty = Screen::default();
+        let json = pane_fixture("dashboard.json");
+        with_app(&json, (24, 40), &no_server(), &tty, |app| {
+            app.look.scale = 1.0;
+            app.cell = (8, 16);
+            app.lay_out().unwrap();
+            let n = ends_below(app);
+            assert_eq!(said(app), format!("click a value  ↓ {n} more  q  close"));
+            first_line(app, &tty);
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            (app.note, app.pointer) = (None, None);
+            assert_eq!(said(app), format!("1 value highlighted  ↓ {n}  q  close"));
+        });
+    }
+
     fn move_to(x: u32, y: u32) -> Event {
         Event::Mouse(Mouse {
             kind: MouseKind::Move,
@@ -4330,6 +4659,28 @@ mod tests {
                 assert_eq!(screen, said(app), "{events:?}");
                 assert_eq!(keys(&screen), offered, "{events:?}: {screen}");
             }
+            // A card that already fetches the most fields Omni takes has no
+            // room for a finer one: `d` there would only say so, and the
+            // line leaves it out.
+            let most = tiles_intent::source::MAX_COLUMNS;
+            let fields: Vec<String> = ["orders.created_at[month]", "orders.count"]
+                .into_iter()
+                .map(String::from)
+                .chain((2..most).map(|i| format!("orders.m{i}")))
+                .map(|f| format!("\"{f}\""))
+                .collect();
+            let listed = r#""fields":["orders.created_at[month]","orders.count"]"#;
+            assert!(BY_MONTH.contains(listed));
+            let full = BY_MONTH.replace(listed, &format!(r#""fields":[{}]"#, fields.join(",")));
+            let full = tiles_intent::parse_request(&full).unwrap();
+            assert_eq!(full.omni().unwrap().fields.len(), most);
+            let Content::Dashboard { call, .. } = &mut app.content else {
+                panic!("a dashboard");
+            };
+            call.requests[0] = full;
+            screen = act(app, &tty, &screen, &[move_to(0, 0), move_to(x, y)]);
+            assert_eq!(screen, said(app));
+            assert_eq!(keys(&screen), [true, false, false], "{screen}");
             assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
         });
     }
