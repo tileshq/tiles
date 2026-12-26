@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use crate::block;
 
-use super::frame::{Block, Look, Row, Show, boxed_at, is_box, leftover};
+use super::frame::{Block, Look, Row, Show, boxed_at, is_box};
 use super::predict::{self, Plan};
 use super::region;
 use super::types::{CardId, Cell, Colour, Grid, chars};
@@ -1232,11 +1232,11 @@ impl Scene {
         }
     }
 
-    /// Whether `b` is a row of the old screen that a resize left at the
-    /// foot: a leftover of the block over it ([`leftover`]), or one of
+    /// Whether `b` is a row of the old screen that a resize left: a leftover
+    /// of the block over it on any row ([`stale`]), or one of
     /// [`Scene::left`].
     fn stale(&self, look: &Look, b: &Block) -> bool {
-        leftover(&look.blocks, look.rows.len(), b)
+        stale(look, b)
             || self
                 .left
                 .iter()
@@ -3329,6 +3329,14 @@ fn token_row(grid: &Grid, b: &Block, n: u16) -> Vec<Cell> {
         }
     }
     row
+}
+
+/// Whether `b` is a leftover of the block over it: it begins inside the
+/// block, and a piece of the same block higher up already shows its rows or
+/// later ones, as a row of the old screen that a resize left at the foot.
+fn stale(look: &Look, b: &Block) -> bool {
+    let over = |o: &Block| o.id == b.id && o.y < b.y && o.first + o.count > b.first;
+    b.first > 0 && look.blocks.iter().any(over)
 }
 
 /// Whether an upper piece of the block that `b` is the end of stands over
