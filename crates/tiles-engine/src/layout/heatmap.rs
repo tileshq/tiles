@@ -563,13 +563,16 @@ fn key_width(c: &Ctx, nf: &NumberFormat, (lo, max): (f64, f64)) -> f32 {
         + c.width_of(&nf.format(max), ls)
 }
 
-/// The matrix's shades: the accent's opacity over the track from the
-/// heatmap's floor up to the most at which ink still reads on the cell at
+/// The matrix's shades: the accent's opacity over the track from none up
+/// to the most at which ink still reads on the cell at
 /// [`MATRIX_INK_CONTRAST`] in every theme the tokens carry, so every value
 /// is written in ink, as one table writes its numbers, and none is lost on
 /// a mid shade where neither ink nor the card's colour would read. Every
 /// theme takes the same opacities, so a card is laid out alike in each. No
-/// ink is laid over the top end.
+/// ink is laid over the top end. The ramp starts at the bare track, not at
+/// the calendar heatmap's floor: a cell no row fills draws no track, so the
+/// lowest cell still differs from an empty one, and a floor under a top
+/// this low would leave the values half the shades there are.
 fn matrix_ramp(c: &Ctx) -> impl Fn(f32) -> (f32, f32) + use<> {
     let readable = |top: f32| {
         c.t.themes.all().all(|p| {
@@ -580,8 +583,7 @@ fn matrix_ramp(c: &Ctx) -> impl Fn(f32) -> (f32, f32) + use<> {
     while top > SHADE_FLOOR && !readable(top) {
         top -= 0.01;
     }
-    let floor = SHADE_FLOOR.min(top);
-    move |t: f32| (floor + (top - floor) * t.clamp(0.0, 1.0), 0.0)
+    move |t: f32| (top * t.clamp(0.0, 1.0), 0.0)
 }
 
 /// `top` at `opacity` times its own alpha laid over the opaque `under`.
