@@ -25,6 +25,7 @@ A year of revenue by region, from 18,200 to 186,500, drew twelve months by four 
 - **No floor.** The matrix's shades run from the bare track (no accent) at zero, or at the lowest value when one is below zero, to the same capped top as before. A cell no row fills draws no track, so the lowest cell with data still differs from an empty one. Every theme takes the same opacities, as before.
 - **The calendar heatmap keeps its floor.** Its empty cells draw the track, so there the floor still tells a low value from no value. Its goldens do not change.
 - **Tested.** A rule test draws the revenue year in every theme and checks that a larger value is never nearer the track's lightness, that the lowest and highest cells stand at least 15 L* apart (about 23 in dark and 18 in light after the change), and that ink still reads at 4.5:1 on the strongest cell.
+- **One macOS baseline lags.** `worst-case-macos/matrix-worst-dark.png` still shows the old floored ramp; before this change merges it is re-blessed (`TILES_BLESS=1`, keeping only that one file) on a Mac whose fonts match `worst-case-macos/fonts.txt`.
 
 ## Consequences
 
