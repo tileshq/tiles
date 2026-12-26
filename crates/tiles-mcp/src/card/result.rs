@@ -104,10 +104,9 @@ fn list_values(
 /// `TILES_FILE_VALUES_TO_MODEL=1` a file's, ADR-170), so the model sees
 /// only the title it wrote, the form and the id. Under [`Draw::Block`] it
 /// asks the model to copy the placeholder block that `tiles run` draws over.
-/// Under [`Draw::Text`] with `companion`, where `tiles run`'s companion
-/// window already shows the card ([`crate::companion_from_env`], ADR-046),
-/// it says so, with no `tiles open` line. It ends with the PNG's path only
-/// for a `reader` given one; another is told what answers where the file is
+/// With `companion`, where `tiles run`'s companion window already shows the
+/// card ([`crate::companion_from_env`], ADR-046), it sends the person to no
+/// `tiles open` window (ADR-201). It ends with the PNG's path only for a `reader` given one; another is told what answers where the file is
 /// (ADR-084). Its reply note asks for no number of the card, but on the
 /// plain text route, where the person sees no chart, it asks for the
 /// title's claim and its key numbers, or for a dashboard or row of cards
@@ -123,18 +122,17 @@ pub fn text_result(
     shared: &[String],
     reader: Reader,
 ) -> String {
-    let names_file = reader.given_path(draw, companion);
+    let names_file = reader.given_path(draw);
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));
-    #[cfg_attr(feature = "compose", allow(unused_variables))]
-    let (cols, rows) = card.cells;
+    let rows = card.block.1;
     // First what the person may read: what was drawn, where else to see
     // it, its values and, for a reader given one, its file: a person who
     // opens Claude Code's full transcript reads a result's first lines
     // before the rest (ADR-121).
     let mut out = opening(card);
     out.push('\n');
-    out.push_str(&seen_at(card, draw, companion));
+    out.push_str(&seen_at(card, companion));
     out.push('\n');
     let path = card.path.display().to_string();
     list_values(&mut out, card, &path, &shared, names_file);
@@ -156,9 +154,6 @@ pub fn text_result(
         said.push_str(&clean(note));
     }
     if draw == Draw::Block {
-        #[cfg(not(feature = "compose"))]
-        let lines = tiles_term::block::lines(&card.id, rows, &card.title, usize::from(cols));
-        #[cfg(feature = "compose")]
         let lines = block_lines(card, &|k| std::env::var(k).ok());
         let _ = write!(
             said,
@@ -167,15 +162,6 @@ pub fn text_result(
              chart in their place, so no link, file or artifact is needed.\n\n```tiles\n{}\n```\n",
             lines.join("\n")
         );
-    } else if draw == Draw::Text && companion {
-        said.push_str(
-            " The user already sees the card in the Tiles window beside this terminal; say so \
-             in one line and do not ask them to open anything.",
-        );
-        if names_file {
-            said.push_str(" The PNG path above is for reference.");
-        }
-        said.push('\n');
     } else if draw == Draw::Text {
         said.push_str(" This terminal shows no pictures, so the card was saved as a PNG; give the user its path.\n");
     } else {
@@ -183,7 +169,7 @@ pub fn text_result(
     }
     out.push('\n');
     out.push_str(said.trim_start());
-    if cfg!(target_os = "macos") && !(draw == Draw::Text && companion) {
+    if cfg!(target_os = "macos") && !companion {
         // `tiles open` shows the card in a window of its own (ADR-023).
         let _ = write!(
             out,
@@ -205,7 +191,7 @@ pub fn text_result(
     }
     // On the plain text route the person sees no chart, so the reply
     // carries what it would have shown them (ADR-155).
-    if card.faces.iter().all(shared) && draw == Draw::Text && !companion {
+    if card.faces.iter().all(shared) && draw == Draw::Text {
         if card.faces.len() == 1 {
             out.push_str(
                 "\nReply: 1-2 own lines stating the title's claim and its 1-2 key numbers, \
@@ -220,21 +206,21 @@ pub fn text_result(
         }
     } else if card.faces.iter().all(shared) {
         out.push_str("\nReply after the chart: 1-2 own lines, none of its numbers\n");
-    } else if draw == Draw::Text && !companion {
+    } else if draw == Draw::Text {
         // No chart to reply after, and no numbers to give (ADR-195).
         out.push_str("\nReply: 1 own line, none of its numbers, none guessed\n");
     } else {
         out.push_str("\nReply after the chart: 1 own line, none of its numbers, none guessed\n");
     }
     out.push('\n');
-    out.push_str(&closing(card, draw, companion));
+    out.push_str(&closing(card, companion));
     out
 }
 
 /// The result's last two lines, written for the person: Codex shows a
 /// result's last two lines under its `Called` row, so they say what was
 /// drawn and where to see it, and nothing to the model (ADR-121).
-fn closing(card: &Card, draw: Draw, companion: bool) -> String {
+fn closing(card: &Card, companion: bool) -> String {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let what = match (card.faces.as_slice(), &card.heading) {
         ([face], _) => format!(
@@ -249,13 +235,13 @@ fn closing(card: &Card, draw: Draw, companion: bool) -> String {
         ),
         (faces, None) => format!("Tiles drew {} cards as one picture.", faces.len()),
     };
-    format!("{what}\n{}", seen_at(card, draw, companion))
+    format!("{what}\n{}", seen_at(card, companion))
 }
 
 /// Where the person sees the card besides the terminal, in one line.
-fn seen_at(card: &Card, draw: Draw, companion: bool) -> String {
-    if draw == Draw::Text && companion {
-        "It is in the Tiles window beside this terminal.".to_string()
+fn seen_at(card: &Card, companion: bool) -> String {
+    if companion {
+        "It is drawn as text in this terminal.".to_string()
     } else if cfg!(target_os = "macos") {
         format!("`tiles open {}` shows it in a window of its own.", card.id)
     } else {
@@ -266,9 +252,8 @@ fn seen_at(card: &Card, draw: Draw, companion: bool) -> String {
 /// The block the model copies, as `env` asks for it: a composed run alone
 /// asks for tokens without the title ([`crate::BARE_BLOCK_ENV`]) and for the
 /// short rows ([`crate::SHORT_ROWS_ENV`]).
-#[cfg(feature = "compose")]
 pub(super) fn block_lines(card: &Card, env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
-    let (cols, rows) = card.cells;
+    let (cols, rows) = card.block;
     let lines = if crate::short_rows_from_env(env) {
         tiles_term::block::short_lines
     } else {

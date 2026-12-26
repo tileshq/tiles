@@ -1,7 +1,6 @@
 //! A build with the invisible screen starts the agent at once: nothing waits
 //! for the agent's own `--version`, nor for its `--help` once that was
 //! answered.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt;
@@ -53,7 +52,6 @@ impl Lab {
             .args(["run", "--terminal", "kitty", name])
             .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
             .env("HOME", &self.0)
-            .env("TILES_COMPOSE", "1")
             .env("TILES_CACHE_DIR", self.0.join("cache"))
             .env("TILES_CELL_PX", "16x32")
             .env("TILES_UPDATE_CHECK", "off")

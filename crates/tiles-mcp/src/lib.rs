@@ -10,8 +10,7 @@
 //! the builds that have `tiles pane`, holds the tools that open it and read
 //! it (ADR-073).
 //! [`look_from_env`] reads the terminal geometry `tiles run` hands the
-//! server, and [`companion_from_env`] whether its companion window shows
-//! the cards.
+//! server.
 
 pub mod board;
 pub mod cache;
@@ -74,8 +73,9 @@ pub fn accepted_schema() -> u32 {
 /// `TILES_CELL_PX` (`WxH` device pixels), `TILES_SCALE`, `TILES_FRAMES`
 /// (draw the entrance: one card's frames, 2 to 60), `TILES_FPS` (`60` draws
 /// three frames to each of main's, ADR-104), `TILES_MOTION`
-/// (`reduce` draws the reduced entrance) and `TILES_SESSION` (the `tiles
-/// run` session's hex token), each ignored when absent or out of range.
+/// (`reduce` draws the reduced entrance), `TILES_TEXT_BLOCK` (`1` sizes a
+/// card's block to its text, [`TEXT_BLOCK_ENV`]) and `TILES_SESSION` (the
+/// `tiles run` session's hex token), each ignored when absent or out of range.
 #[must_use]
 pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     let mut look = Look {
@@ -108,13 +108,12 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     if env("TILES_MOTION").as_deref() == Some("reduce") {
         look.entrance = tiles_engine::Entrance::Reduced;
     }
-    #[cfg(feature = "compose")]
     if env("TILES_ENTRANCE").as_deref() == Some("whole")
         && look.entrance == tiles_engine::Entrance::Full
     {
         look.entrance = tiles_engine::Entrance::Whole;
     }
-    #[cfg(feature = "compose")]
+    look.text = env(TEXT_BLOCK_ENV).as_deref() == Some("1");
     {
         look.beside = env(BESIDE_ENV).as_deref() == Some("1");
         if env(FPS_ENV).as_deref() == Some("60") {
@@ -139,17 +138,24 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
 /// The variable with which `tiles run` asks for the entrance at 60 fps,
 /// `60`, where the terminal keeps up (ADR-104): three frames drawn to each
 /// of main's 50 ms. Any other value, or none, is main's.
-#[cfg(feature = "compose")]
 pub const FPS_ENV: &str = "TILES_FPS";
-
-/// The variable `tiles run` sets to `1`, beside `TILES_SESSION`, when its
-/// companion window shows the session's cards beside the terminal on the
-/// text route (ADR-046).
-pub const COMPANION_ENV: &str = "TILES_COMPANION";
 
 /// The variable `tiles run` sets, in the MCP server's own environment, to the
 /// name of the harness that server works for (ADR-084).
 pub const HARNESS_ENV: &str = "TILES_HARNESS";
+
+/// The variable `tiles run` sets to `1` when its companion window shows the
+/// session's cards beside the terminal (ADR-046), so a chart result does
+/// not send the person to `tiles open` for a window of its own (ADR-201).
+pub const COMPANION_ENV: &str = "TILES_COMPANION";
+
+/// Whether [`COMPANION_ENV`] says the companion window shows the cards. The
+/// server never guesses it from the terminal: only `tiles run` knows it
+/// keeps the window.
+#[must_use]
+pub fn companion_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env(COMPANION_ENV).as_deref() == Some("1")
+}
 
 /// Who reads the server's chart results, by [`HARNESS_ENV`].
 #[must_use]
@@ -163,11 +169,9 @@ pub fn reader_from_env(env: &dyn Fn(&str) -> Option<String>) -> Reader {
 /// The variable with which `tiles run` asks for the short block
 /// ([`tiles_term::block::short_lines`]), set only where the invisible screen
 /// draws: no other route finds its rows.
-#[cfg(feature = "compose")]
 pub const SHORT_ROWS_ENV: &str = "TILES_SHORT_ROWS";
 
 /// Whether [`SHORT_ROWS_ENV`] asks for the short block.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn short_rows_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env(SHORT_ROWS_ENV).as_deref() == Some("1")
@@ -177,11 +181,9 @@ pub fn short_rows_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
 /// with no title on its first row. The title is the model's own words, and
 /// the invisible screen covers the block's rows: beside a token they could
 /// be half of a command the person is asked to allow.
-#[cfg(feature = "compose")]
 pub const BARE_BLOCK_ENV: &str = "TILES_BARE_BLOCK";
 
 /// Whether [`BARE_BLOCK_ENV`] asks for the block without its title.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn bare_block_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env(BARE_BLOCK_ENV).as_deref() == Some("1")
@@ -191,33 +193,35 @@ pub fn bare_block_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
 /// call beside each other, on one scale where they show one measure
 /// ([`card::Look::beside`]). A server that is told nothing draws and
 /// describes its tool as it would without the invisible screen.
-#[cfg(feature = "compose")]
 pub const BESIDE_ENV: &str = "TILES_BESIDE";
 
+/// The variable with which a composed run that draws each card as text
+/// asks for a block of the card's text: as many rows as its lines take,
+/// not the rows of its picture, which no one sees there
+/// ([`card::Look::text`], ADR-201).
+pub const TEXT_BLOCK_ENV: &str = "TILES_TEXT_BLOCK";
+
 /// The variables that tell this run's server how to write its blocks and
-/// draw its cards: only a composed run asks for anything. One that `env` holds already, from an
-/// agent this run was started in, is taken back.
-#[cfg(feature = "compose")]
+/// draw its cards: only a composed run asks for anything, and only one
+/// that draws each card as `text` for the text's block. One that `env`
+/// holds already, from an agent this run was started in, is taken back.
 #[must_use]
-pub fn block_env(composed: bool, env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+pub fn block_env(
+    composed: bool,
+    text: bool,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
     let short = composed && env("TILES_COMPOSE_SHORT").as_deref() == Some("1");
     [
         (BARE_BLOCK_ENV, composed),
         (BESIDE_ENV, composed),
         (SHORT_ROWS_ENV, short),
+        (TEXT_BLOCK_ENV, composed && text),
     ]
     .into_iter()
     .filter(|(name, on)| *on || env(name).is_some())
     .map(|(name, on)| (name.to_string(), u8::from(on).to_string()))
     .collect()
-}
-
-/// Whether [`COMPANION_ENV`] says the companion window shows the cards. The
-/// server never guesses it from the terminal: only `tiles run` knows it
-/// keeps the window.
-#[must_use]
-pub fn companion_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env(COMPANION_ENV).as_deref() == Some("1")
 }
 
 #[cfg(test)]
@@ -288,7 +292,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "compose")]
     #[test]
     fn sixty_fps_draws_three_frames_to_each_of_mains() {
         let fps = |v: &'static str| move |k: &str| (k == super::FPS_ENV).then(|| v.to_string());
@@ -312,7 +315,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "compose")]
     #[test]
     fn the_whole_entrance_is_asked_for_by_the_invisible_screen_alone() {
         use tiles_engine::Entrance;
@@ -333,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn only_tiles_run_turns_the_companion_wording_on() {
+    fn only_tiles_run_says_its_window_shows_the_cards() {
         assert!(companion_from_env(
             &|k| (k == COMPANION_ENV).then(|| "1".into())
         ));

@@ -941,8 +941,6 @@ name = "tiles-bench"
 version = "0.0.0"
 dependencies = [
  "tiles-term",
- "unicode-width",
- "vt100",
 ]
 
 [[package]]
@@ -966,7 +964,6 @@ dependencies = [
  "tiles-omni",
  "tiles-term",
  "toml",
- "unicode-width",
  "vt100",
 ]
 

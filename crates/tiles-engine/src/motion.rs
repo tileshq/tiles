@@ -127,7 +127,6 @@ pub enum Entrance {
     /// The invisible screen's: the card fades and rises as one object, its
     /// marks, axes and values there from the first frame, and a dashboard's
     /// cards together.
-    #[cfg(feature = "compose")]
     Whole,
 }
 
@@ -136,10 +135,8 @@ impl Entrance {
     #[must_use]
     pub fn duration_ms(self, m: &MotionTokens) -> f32 {
         match self {
-            Entrance::Full => m.duration_ms,
+            Entrance::Full | Entrance::Whole => m.duration_ms,
             Entrance::Reduced => m.reduce_ms,
-            #[cfg(feature = "compose")]
-            Entrance::Whole => m.duration_ms,
         }
     }
 
@@ -153,7 +150,6 @@ impl Entrance {
         match self {
             Entrance::Full => Moment::at(m, ms),
             Entrance::Reduced => Moment::reduced(m, ms),
-            #[cfg(feature = "compose")]
             Entrance::Whole => Moment {
                 grow: 1.0,
                 fade: 1.0,
@@ -270,7 +266,6 @@ mod tests {
 
     /// The invisible screen's: one entrance a container, the data on the
     /// card from its first frame.
-    #[cfg(feature = "compose")]
     #[test]
     fn the_whole_entrance_moves_the_card_and_nothing_inside_it() {
         let t = Tokens::from_json(&crate::embedded_tokens().unwrap()).unwrap();

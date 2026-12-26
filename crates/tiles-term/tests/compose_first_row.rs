@@ -4,7 +4,6 @@
 //! is typed or as far as the room under it goes. Measured as the matrix does
 //! ('SPACE'): the rows the agent shows as the block while our frame has them
 //! blank, from its first row to its card.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::time::Duration;

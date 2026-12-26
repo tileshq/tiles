@@ -1,22 +1,12 @@
-//! The terminal wrapper behind `tiles run` where no harness hook draws the
-//! card (ADR-004): the harness runs in a pseudo-terminal, its output passes
-//! through [`paint::Painter`], and the user's keys pass straight through,
-//! but for the terminal's answers to the cards' graphics commands
-//! ([`answers`]).
-//!
-//! It is a compatibility layer: it never edits what the harness wrote except
-//! to draw over placeholder blocks, and a harness that gains a hook that draws
-//! in a terminal moves off it there.
+//! What `tiles run` needs of the terminal before and around the composed
+//! screen ([`compose`]): the session's first questions and the keys typed
+//! meanwhile ([`Session`]), the harness's launch, and the card cache's
+//! reader ([`pictures`]).
 
-pub mod answers;
-pub(crate) mod cutter;
-#[cfg(all(test, feature = "compose"))]
+#[cfg(test)]
 mod differential;
-pub mod escape;
 pub mod job;
-pub mod paint;
 pub mod pictures;
-pub mod relay;
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -27,7 +17,6 @@ use tiles_term::detect::{Replies, Route};
 
 /// How long the second round of questions waits for the terminal's answers
 /// (the invisible screen's): a terminal asked it answered the first round.
-#[cfg(feature = "compose")]
 pub const QUERY_WAIT: Duration = Duration::from_millis(600);
 
 /// How long the first round of questions waits for the device attributes
@@ -55,23 +44,9 @@ pub struct Launch {
     pub env: Vec<(String, String)>,
 }
 
-enum Event {
-    Output(Vec<u8>),
-    Resize(u16, u16),
-    Tick,
-    Done,
-}
-
-/// What the wrapper knows of the terminal beyond the route.
+/// What the composed screen knows of the session beyond the route.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Motion {
-    /// Play entrances: in kitty, place cards early too.
-    pub on: bool,
-    /// Pre-cut: send each entrance frame as it is placed, not ahead
-    /// (`TILES_PRECUT_SEND=tick`).
-    pub each_tick: bool,
-    /// The terminal's default background, from `OSC 11`.
-    pub background: Option<(u8, u8, u8)>,
     /// The run's token: only cards carrying it are drawn or sent ahead.
     pub session: u64,
     /// The harness's side panel ([`crate::harness::Harness::side_panel`]):
@@ -81,25 +56,6 @@ pub struct Motion {
     /// ([`tiles_term::detect::Detected::ignored`]): the trace's session line
     /// says so.
     pub ignored: Option<&'static str>,
-    /// Where the terminal's cursor stood as the harness started, row and
-    /// column from 0 ([`Session::cursor`]): the screen model starts there.
-    /// `None`, for a terminal that did not say, starts it at the top left.
-    pub cursor: Option<(u16, u16)>,
-    /// The terminal pulls rows back from its scrollback when its screen
-    /// grows with the cursor on its last row (Ghostty, with no multiplexer
-    /// between): the screen model pulls back the rows it pushed
-    /// ([`paint::Painter::with_pull`]).
-    pub pull: bool,
-}
-
-/// Whether the terminal `detected` pulls rows back from its scrollback when
-/// its screen grows with the cursor on its last row ([`Motion::pull`]):
-/// Ghostty does (`PageList.resizeWithoutReflow`); kitty does not by default
-/// (`scrollback_fill_enlarged_window`), and a multiplexer between keeps a
-/// screen of its own.
-#[must_use]
-pub fn pulls_back(detected: &tiles_term::detect::Detected) -> bool {
-    detected.terminal == tiles_term::detect::Terminal::Ghostty && detected.multiplexer.is_none()
 }
 
 /// Writes the conversation's width in a terminal `cols` wide, and the
@@ -111,11 +67,22 @@ fn note_size(
     panel: Option<(u16, u16)>,
     (rows, cols): (u16, u16),
 ) {
-    let width = paint::conversation_cols(panel, cols);
+    let width = conversation_cols(panel, cols);
     let _ = std::fs::write(
         conversation_file(cache_dir, session),
         format!("{width} {rows}"),
     );
+}
+
+/// Columns left of a harness's side `panel`
+/// ([`crate::harness::Harness::side_panel`]) in a terminal `cols` wide:
+/// where its conversation ends.
+#[must_use]
+pub fn conversation_cols(panel: Option<(u16, u16)>, cols: u16) -> u16 {
+    match panel {
+        Some((above, width)) if cols > above => cols.saturating_sub(width),
+        _ => cols,
+    }
 }
 
 /// The file holding session `session`'s conversation width in columns and
@@ -154,7 +121,6 @@ impl RawGuard {
     }
 
     /// Leaves the line settings as they are now.
-    #[cfg(feature = "compose")]
     fn disarm(mut self) {
         self.0 = None;
     }
@@ -351,11 +317,18 @@ impl Drop for Session {
 }
 
 impl Session {
+    /// Whether standard input and output are a terminal, which
+    /// [`Session::start`] takes.
+    #[must_use]
+    pub fn terminal() -> bool {
+        let tty = |fd| rustix::termios::isatty(fd);
+        tty(rustix::stdio::stdin()) && tty(rustix::stdio::stdout())
+    }
+
     /// Takes the terminal, when standard input and output are one.
     #[must_use]
     pub fn start() -> Option<Self> {
-        let tty = |fd| rustix::termios::isatty(fd);
-        if !tty(rustix::stdio::stdin()) || !tty(rustix::stdio::stdout()) {
+        if !Self::terminal() {
             return None;
         }
         Some(Self {
@@ -385,14 +358,6 @@ impl Session {
         !typed.is_empty()
     }
 
-    /// Whether keys were typed while Tiles waited for the terminal's
-    /// answers: a harness launched directly then runs behind
-    /// [`relay::run`], which passes them on.
-    #[must_use]
-    pub fn kept_keys(&self) -> bool {
-        !self.typed.is_empty()
-    }
-
     /// Asks the terminal what it is with `questions`
     /// ([`tiles_term::detect::questions`]), waiting longer where it is
     /// `named` ([`collect_replies`]). What the terminal sent before the
@@ -414,81 +379,6 @@ impl Session {
         self.typed.extend(typed);
         replies
     }
-
-    /// Asks the terminal where its cursor is
-    /// ([`tiles_term::detect::CURSOR_QUESTION`]), once everything Tiles
-    /// prints before the harness is on the screen, so the wrapper's screen
-    /// model starts there and not at the top left. Waits as
-    /// [`Session::query`] does, where the terminal is `named` or not, until
-    /// the device attributes reply that ends the answer. `None` when the
-    /// terminal reported no position, or a question cannot be written. What
-    /// else is read meanwhile, sent after the first answers, is left
-    /// [`Session::unread`]: it reaches the harness as it would have unread.
-    pub fn cursor(&mut self, named: bool) -> Option<(u16, u16)> {
-        let (keys, cut) = typed_ahead(rustix::stdio::stdin());
-        self.unread.extend(keys);
-        let mut out = io::stdout();
-        out.write_all(tiles_term::detect::CURSOR_QUESTION.as_bytes())
-            .and_then(|()| out.flush())
-            .ok()?;
-        let wait = if named { NAMED_WAIT } else { ANSWER_WAIT };
-        let (at, typed) = collect_cursor_by(rustix::stdio::stdin(), wait, cut, ready);
-        self.unread.extend(typed);
-        at
-    }
-}
-
-/// Reads the answer to [`tiles_term::detect::CURSOR_QUESTION`] one byte at
-/// a time, starting with `seen`, until the device attributes reply that ends
-/// it or `wait` has passed, asking `ready` whether a byte has come as
-/// [`collect_replies_by`] does. Returns the cursor's row and column from 0,
-/// if the terminal reported them, and the keys typed meanwhile, the answers
-/// taken out ([`tiles_term::detect::typed`]).
-fn collect_cursor_by(
-    input: BorrowedFd<'_>,
-    wait: Duration,
-    mut seen: Vec<u8>,
-    ready: impl Fn(BorrowedFd<'_>, &rustix::event::Timespec) -> Ready,
-) -> (Option<(u16, u16)>, Vec<u8>) {
-    use rustix::event::Timespec;
-    let end = Instant::now() + wait;
-    let mut byte = [0u8; 1];
-    let mut timed = None;
-    while let Some(left) = end
-        .checked_duration_since(Instant::now())
-        .and_then(|left| Timespec::try_from(left).ok())
-    {
-        if timed.is_none() {
-            match ready(input, &left) {
-                Ready::Byte => {}
-                Ready::Nothing => break,
-                Ready::Unwatched => match TimedReads::start(input) {
-                    Some(t) => timed = Some(t),
-                    None => break,
-                },
-            }
-        }
-        match rustix::io::read(input, &mut byte) {
-            // A tenth of a second with nothing: the time left decides.
-            Ok(0) if timed.is_some() => {}
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
-                seen.push(byte[0]);
-                if Replies::parse(&seen).complete {
-                    break;
-                }
-            }
-        }
-    }
-    drop(timed);
-    let report = tiles_term::detect::cursor_report(&seen);
-    if let Some((at, _)) = &report {
-        seen.drain(at.clone());
-    }
-    (
-        report.map(|(_, cursor)| cursor),
-        tiles_term::detect::typed(&seen, tiles_term::detect::Wait::First),
-    )
 }
 
 /// The controlling terminal, `/dev/tty`, in raw mode until dropped, for
@@ -862,66 +752,6 @@ fn collect_replies_by(
     )
 }
 
-/// Sends a tick every `period` until the loop stops listening.
-fn tick_every(period: Duration, tx: mpsc::Sender<Event>) {
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(period);
-            if tx.send(Event::Tick).is_err() {
-                break;
-            }
-        }
-    });
-}
-
-/// Follows the terminal's size every 200 ms from `start`, passing a change
-/// to the harness's pseudo-terminal `pty` and to the paint loop.
-fn watch_size(pty: std::os::fd::OwnedFd, start: (u16, u16), tx: mpsc::Sender<Event>) {
-    std::thread::spawn(move || {
-        let mut last = start;
-        loop {
-            std::thread::sleep(Duration::from_millis(200));
-            let now = size();
-            if now != last {
-                last = now;
-                let ws = rustix::termios::Winsize {
-                    ws_row: now.0,
-                    ws_col: now.1,
-                    ws_xpixel: 0,
-                    ws_ypixel: 0,
-                };
-                let _ = rustix::termios::tcsetwinsize(&pty, ws);
-                if tx.send(Event::Resize(now.0, now.1)).is_err() {
-                    break;
-                }
-            }
-        }
-    });
-}
-
-/// Appends the painter's event lines to the `TILES_TRACE` file, and a line
-/// for a write to the terminal that took 20 ms or more, from `at` to `now`.
-fn write_trace<P: paint::Pictures>(
-    file: &mut std::fs::File,
-    painter: &mut paint::Painter<P>,
-    at: Duration,
-    now: Duration,
-    bytes: usize,
-) {
-    let mut lines = painter.take_trace();
-    let took = now.saturating_sub(at);
-    if took >= Duration::from_millis(20) {
-        lines.push(format!(
-            "{:9.1} wrote {bytes} bytes to the terminal in {:.1} ms",
-            at.as_secs_f64() * 1000.0,
-            took.as_secs_f64() * 1000.0
-        ));
-    }
-    for line in lines {
-        let _ = writeln!(file, "{line}");
-    }
-}
-
 /// The line that starts a session in the `TILES_TRACE` file, which `tiles
 /// check` finds the last session and its cards by, ending in what detection
 /// `ignored`, if anything.
@@ -946,14 +776,37 @@ pub fn trace_header(
 /// What [`trace_header`] starts with, before the session's token.
 pub const TRACE_SESSION: &str = "tiles session ";
 
+/// The `TILES_TRACE` file opened for appending; `None` when unset or it
+/// cannot be opened ([`append_private`]).
+pub(crate) fn trace_file() -> Option<std::fs::File> {
+    append_private(std::path::Path::new(&std::env::var_os("TILES_TRACE")?))
+}
+
+/// The file at `path` opened for appending, made when it is not there. The
+/// trace holds the session's token ([`trace_header`]), which is what lets a
+/// card file be drawn by this session, so a file made here is readable and
+/// writable by its owner alone whatever the umask, as the card cache is.
+/// One already there keeps the mode its owner gave it. A link at `path` is
+/// not followed, and only a regular file is written to: `None` for
+/// anything else there, a FIFO nobody reads included, which is not waited
+/// for.
+fn append_private(path: &std::path::Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .custom_flags(flags.bits().cast_signed())
+        .open(path)
+        .ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
 /// The `TILES_TRACE` file opened for appending, with this session's
 /// [`trace_header`] written; `None` when unset or it cannot be opened.
 fn open_trace(motion: &Motion, route: Route, size: (u16, u16)) -> Option<std::fs::File> {
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(std::env::var_os("TILES_TRACE")?)
-        .ok()?;
+    let mut file = trace_file()?;
     let _ = writeln!(
         file,
         "{}",
@@ -961,196 +814,6 @@ fn open_trace(motion: &Motion, route: Route, size: (u16, u16)) -> Option<std::fs
     );
     Some(file)
 }
-
-/// The painter of a run on `route` in a terminal of `rows` by `cols`, as
-/// `motion` says: its panel, session, start and motion.
-fn painter<P: paint::Pictures>(
-    (rows, cols): (u16, u16),
-    route: Route,
-    pictures: P,
-    motion: &Motion,
-) -> paint::Painter<P> {
-    let mut painter = paint::Painter::new(rows, cols, route, pictures)
-        .with_panel(motion.panel)
-        .with_session(motion.session)
-        .with_pull(motion.pull);
-    if let Some((row, col)) = motion.cursor {
-        painter = painter.with_cursor(row, col);
-    }
-    if motion.on {
-        painter = painter.with_motion(motion.background);
-    }
-    if motion.each_tick {
-        painter = painter.with_frames_each_tick();
-    }
-    painter
-}
-
-/// Runs the harness under the wrapper and returns its exit code.
-///
-/// # Errors
-///
-/// When the pseudo-terminal cannot be opened or the harness cannot start.
-pub fn run(
-    mut session: Session,
-    launch: &Launch,
-    route: Route,
-    motion: Motion,
-    cache_dir: &std::path::Path,
-) -> io::Result<i32> {
-    // Taken first: they are no kept keys, and do not make the harness's
-    // terminal raw before it starts.
-    let unread = std::mem::take(&mut session.unread);
-    let (raw, typed) = session.into_parts();
-    let (rows, cols) = size();
-    let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
-    pty.resize(pty_process::Size::new(rows, cols))
-        .map_err(io::Error::other)?;
-    keys_input(&pts, !typed.is_empty())?;
-    // Before the harness starts, so every card it makes counts as this run's.
-    let pictures = pictures::CachePictures::new(cache_dir, motion.session);
-    let mut child = pty_process::blocking::Command::new(&launch.program)
-        .args(&launch.args)
-        .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .spawn(pts)
-        .map_err(|e| {
-            io::Error::other(format!(
-                "cannot start {}: {e}",
-                tiles_term::sanitize::line(&launch.program, 80)
-            ))
-        })?;
-    let master = pty.as_fd().try_clone_to_owned()?;
-    let mut to_child = std::fs::File::from(master);
-    let keys = read_keys();
-    // The keys typed while Tiles asked the terminal, then those it read
-    // while it asked where the cursor is, then the rest.
-    let ahead = [typed.as_slice(), unread.as_slice()].concat();
-    std::thread::spawn(move || answers::pass_keys(&ahead, &keys, &mut to_child));
-    let (tx, rx) = mpsc::channel();
-    let reader = pty.as_fd().try_clone_to_owned()?;
-    let out_tx = tx.clone();
-    std::thread::spawn(move || {
-        let mut from_child = std::fs::File::from(reader);
-        let mut buf = vec![0u8; 64 * 1024];
-        loop {
-            match from_child.read(&mut buf) {
-                Ok(0) | Err(_) => {
-                    let _ = out_tx.send(Event::Done);
-                    break;
-                }
-                Ok(n) => {
-                    if out_tx.send(Event::Output(buf[..n].to_vec())).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
-    });
-    tick_every(paint::TICK, tx.clone());
-    watch_size(pty.as_fd().try_clone_to_owned()?, (rows, cols), tx);
-    let mut painter = painter((rows, cols), route, pictures, &motion);
-    note_size(cache_dir, motion.session, motion.panel, (rows, cols));
-    let mut trace = open_trace(&motion, route, (rows, cols));
-    if trace.is_some() {
-        painter = painter.with_trace();
-    }
-    let started = Instant::now();
-    let mut stdout = io::stdout().lock();
-    for event in rx {
-        painter.set_now(started.elapsed());
-        let bytes = match event {
-            Event::Output(chunk) => painter.feed(&chunk),
-            Event::Resize(r, c) => {
-                note_size(cache_dir, motion.session, motion.panel, (r, c));
-                painter.resize(r, c)
-            }
-            Event::Tick => painter.tick(started.elapsed()),
-            Event::Done => break,
-        };
-        let at = started.elapsed();
-        if stdout
-            .write_all(&bytes)
-            .and_then(|()| stdout.flush())
-            .is_err()
-        {
-            break;
-        }
-        if let Some(file) = &mut trace {
-            write_trace(file, &mut painter, at, started.elapsed(), bytes.len());
-        }
-    }
-    let status = child.wait()?;
-    let mut ended = Ended {
-        stdout: &mut stdout,
-        trace: trace.as_mut(),
-        started,
-    };
-    ended.give_back(
-        &mut painter,
-        std::os::unix::process::ExitStatusExt::signal(&status),
-    );
-    drop(raw);
-    if painter.broken() {
-        eprintln!(
-            "tiles: the screen model failed after a resize, so cards stopped drawing; the harness was not affected"
-        );
-    }
-    Ok(exit_code(status))
-}
-
-/// Where the session's last bytes go once the harness has ended.
-struct Ended<'a, W: Write> {
-    stdout: &'a mut W,
-    trace: Option<&'a mut std::fs::File>,
-    started: Instant,
-}
-
-impl<W: Write> Ended<'_, W> {
-    /// The harness ended with the terminal as it left it: the painter ends
-    /// what it left open and deletes the pictures it owes
-    /// ([`paint::Painter::finish`]), and when it died on `signal` the modes
-    /// it may have left on go too ([`MODES_OFF`]).
-    fn give_back<P: paint::Pictures>(
-        &mut self,
-        painter: &mut paint::Painter<P>,
-        signal: Option<i32>,
-    ) {
-        painter.set_now(self.started.elapsed());
-        let mut bytes = painter.finish(signal.is_some());
-        if signal.is_some() {
-            bytes.extend_from_slice(MODES_OFF);
-        }
-        let at = self.started.elapsed();
-        if !bytes.is_empty() {
-            let _ = self
-                .stdout
-                .write_all(&bytes)
-                .and_then(|()| self.stdout.flush());
-        }
-        if let Some(file) = &mut self.trace {
-            if let Some(signal) = signal {
-                let _ = writeln!(
-                    file,
-                    "{:9.1} the harness ended on signal {signal}",
-                    at.as_secs_f64() * 1000.0
-                );
-            }
-            write_trace(file, painter, at, self.started.elapsed(), bytes.len());
-        }
-    }
-}
-
-/// What a harness that died on a signal may have left on, put back as a
-/// shell expects it: mouse and focus reports, bracketed paste, colour scheme
-/// reports, the cursor keys' and keypad's application modes, kitty's keys and
-/// `XTerm`'s modified keys, the cursor's shape, blink and colour, the
-/// pointer's shape, the agent's reported state, colours, a hidden cursor and
-/// autowrap. The invisible screen's guard writes the same
-/// ([`tiles_term::compose::mirror::RESTORE`]), but for what the wrapper
-/// cannot know the terminal had before, alternate scroll and the title, and
-/// the synchronized update and the alternate screen, which
-/// [`paint::Painter::finish`] ends when the harness left them open.
-const MODES_OFF: &[u8] = b"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1016l\x1b[?2004l\x1b[?2031l\x1b[?1l\x1b[?12l\x1b>\x1b[<16u\x1b[=0;1u\x1b[>4m\x1b[0 q\x1b]112\x1b\\\x1b]22;\x1b\\\x1b]7501;state=clear\x1b\\\x1b[m\x1b[?25h\x1b[?7h";
 
 /// The exit code of a harness that ended with `status`: its own, or for a
 /// signal the one a shell gives ([`job::signal_code`]).
@@ -1163,7 +826,6 @@ pub fn exit_code(status: std::process::ExitStatus) -> i32 {
         .unwrap_or(1)
 }
 
-#[cfg(feature = "compose")]
 pub mod compose;
 
 #[cfg(test)]
@@ -1176,28 +838,53 @@ mod tests {
 
     use super::collect_replies;
 
+    /// Measured on the branch before this: a new trace file was made with
+    /// the umask's mode (0664 here) and through a link at its name, and its
+    /// second line is the session's token.
     #[test]
-    fn only_ghostty_with_nothing_between_pulls_rows_back() {
-        use tiles_term::detect::{Detected, Multiplexer, Route, Terminal};
-        let detected = |terminal, multiplexer| Detected {
-            terminal,
-            multiplexer,
-            route: Route::KittyPlaceholders,
-            reason: String::new(),
-            ignored: None,
-        };
-        assert!(super::pulls_back(&detected(Terminal::Ghostty, None)));
-        for (terminal, multiplexer) in [
-            (Terminal::Ghostty, Some(Multiplexer::Tmux)),
-            (Terminal::Ghostty, Some(Multiplexer::Herdr)),
-            (Terminal::Kitty, None),
-            (Terminal::Iterm2, None),
-        ] {
-            assert!(
-                !super::pulls_back(&detected(terminal, multiplexer)),
-                "{terminal:?} {multiplexer:?}"
-            );
+    fn a_new_trace_file_is_its_owners_alone_and_no_link_is_followed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("tiles-trace-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        // Whatever the umask leaves on: a file made the usual way here.
+        let usual = dir.join("usual");
+        std::fs::write(&usual, "").unwrap();
+        let new = dir.join("trace.txt");
+        let mut file = super::append_private(&new).expect("a new file opens");
+        writeln!(file, "one").unwrap();
+        assert_eq!(
+            mode(&new),
+            0o600,
+            "the usual mode here is {:o}",
+            mode(&usual)
+        );
+        // Opened again, it is added to.
+        let mut file = super::append_private(&new).expect("an old file opens");
+        writeln!(file, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "one\ntwo\n");
+        // One its owner made wider stays as it is.
+        std::fs::set_permissions(&usual, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(super::append_private(&usual).is_some());
+        assert_eq!(mode(&usual), 0o644);
+        // A link is not followed, to a file that is there or to none.
+        let target = dir.join("target");
+        std::fs::write(&target, "theirs\n").unwrap();
+        for (name, to) in [("to-file", &target), ("to-none", &dir.join("none"))] {
+            let link = dir.join(name);
+            std::os::unix::fs::symlink(to, &link).unwrap();
+            assert!(super::append_private(&link).is_none(), "{name}");
         }
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "theirs\n");
+        assert!(!dir.join("none").exists());
+        // Nor is a folder, or a FIFO nobody reads, which is not waited for.
+        assert!(super::append_private(&dir).is_none());
+        let fifo = dir.join("fifo");
+        let mkfifo = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(mkfifo.is_ok_and(|s| s.success()), "mkfifo");
+        assert!(super::append_private(&fifo).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1535,45 +1222,6 @@ mod tests {
         let mut later = Vec::new();
         reader.read_to_end(&mut later).unwrap();
         assert_eq!(later, b"hello");
-    }
-
-    #[test]
-    fn the_cursor_report_is_read_and_the_keys_typed_around_it_kept() {
-        let (mut reader, mut writer) = std::io::pipe().unwrap();
-        writer.write_all(b"a\x1b[13;1Rb\x1b[?62;c").unwrap();
-        writer.write_all(b"later").unwrap();
-        let wait = std::time::Duration::from_secs(3);
-        let (cursor, typed) =
-            super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
-        assert_eq!(cursor, Some((12, 0)));
-        assert_eq!(typed, b"ab");
-        drop(writer);
-        let mut rest = Vec::new();
-        reader.read_to_end(&mut rest).unwrap();
-        assert_eq!(
-            rest, b"later",
-            "what came after the answer is the next reader's"
-        );
-    }
-
-    #[test]
-    fn a_terminal_that_reports_no_cursor_ends_the_wait_with_device_attributes() {
-        let (reader, mut writer) = std::io::pipe().unwrap();
-        writer.write_all(b"\x1b[?62;c").unwrap();
-        let started = std::time::Instant::now();
-        let wait = std::time::Duration::from_secs(10);
-        let (cursor, typed) =
-            super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
-        assert_eq!((cursor, typed), (None, Vec::new()));
-        assert!(started.elapsed() < std::time::Duration::from_secs(5));
-        // A terminal that answers nothing: the wait ends at its time.
-        let (reader, _writer) = std::io::pipe().unwrap();
-        let started = std::time::Instant::now();
-        let wait = std::time::Duration::from_millis(200);
-        let (cursor, typed) =
-            super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
-        assert_eq!((cursor, typed), (None, Vec::new()));
-        assert!(started.elapsed() >= wait);
     }
 
     /// One read of a terminal, as it goes.

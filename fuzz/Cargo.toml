@@ -31,18 +31,10 @@ serde = { version = "=1.0.230", features = ["derive"] }
 # build locks.
 serde_json = "=1.0.157"
 tiles-intent = { path = "../crates/tiles-intent" }
-tiles-term = { path = "../crates/tiles-term", features = ["compose"] }
-# Cell widths for the painter's text runs, at the version tiles-cli locks.
-unicode-width = "=0.2.2"
-# The wrapper's screen model, at the version tiles-cli locks.
+tiles-term = { path = "../crates/tiles-term" }
+# The terminal model compose_stream reads its output with, at the version
+# tiles-term locks.
 vt100 = "=0.16.2"
-
-[[bin]]
-name = "terminal_stream"
-path = "fuzz_targets/terminal_stream.rs"
-test = false
-doc = false
-bench = false
 
 [[bin]]
 name = "terminal_replies"

@@ -381,6 +381,12 @@ pub trait Art {
     fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>>;
     /// Columns and rows.
     fn size(&mut self, card: CardId) -> Option<(u16, u16)>;
+    /// Card `card` as lines of text, for a terminal that shows no picture:
+    /// its title, its values and where its picture was saved. Empty where
+    /// none can be had.
+    fn text(&mut self, _card: CardId) -> Vec<String> {
+        Vec::new()
+    }
     /// Engine frames of card `card`'s own entrance, the settled one
     /// included, where it has a count of its own: a dashboard's is longer
     /// than one card's, its cards staggered. `None` for the session's.

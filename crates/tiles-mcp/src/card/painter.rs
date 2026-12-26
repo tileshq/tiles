@@ -112,7 +112,6 @@ impl EnginePainter {
                 row,
                 look,
                 among,
-                #[cfg(feature = "compose")]
                 &super::compare::shared(&[row.to_vec()]).concat(),
             )?
             .into_iter()
@@ -131,7 +130,7 @@ impl EnginePainter {
         row: &[Tile<'_>],
         look: &Look,
         among: bool,
-        #[cfg(feature = "compose")] shared: &[super::compare::Shared],
+        shared: &[super::compare::Shared],
     ) -> Result<Vec<(tiles_engine::Scene, Face, tiles_engine::Align)>, Refusal> {
         let mut align: Vec<tiles_engine::Align> = row
             .iter()
@@ -145,7 +144,6 @@ impl EnginePainter {
                 ..tiles_engine::Align::default()
             })
             .collect();
-        #[cfg(feature = "compose")]
         for (a, shared) in align.iter_mut().zip(shared) {
             shared.set(a);
         }
@@ -175,7 +173,6 @@ impl EnginePainter {
             a.subtitle_lines = subtitle;
         }
         let faces = lay(&align)?;
-        #[cfg(feature = "compose")]
         let faces = if look.beside {
             let foot = |((s, _, _), t): (&(tiles_engine::Scene, Face, _), &Tile<'_>)| {
                 super::compare::stands(&t.intent.form).then_some(s.plot.bottom)
@@ -277,7 +274,6 @@ impl EnginePainter {
 
     /// What each card of a call shares with others. Where bars begin, and
     /// how long they can be from there, take a layout each to know.
-    #[cfg(feature = "compose")]
     fn shared(
         &self,
         rows: &[Vec<Tile<'_>>],
@@ -355,17 +351,10 @@ impl EnginePainter {
             sizes.push(vec![(cols, cell_rows(scene.height))]);
             cards.push((scene, None, None));
         }
-        #[cfg(feature = "compose")]
         let mut shared = self.shared(rows, look, among)?.into_iter();
         for row in rows {
             let mut size = Vec::new();
-            let laid = self.row_layout(
-                row,
-                look,
-                among,
-                #[cfg(feature = "compose")]
-                &shared.next().unwrap_or_default(),
-            )?;
+            let laid = self.row_layout(row, look, among, &shared.next().unwrap_or_default())?;
             for (tile, (scene, face, align)) in row.iter().zip(laid) {
                 size.push((tile.cols, cell_rows(scene.height)));
                 cards.push((scene, Some(face), Some(align)));
@@ -401,25 +390,44 @@ fn cards_right(row: &[Tile<'_>], look: &Look) -> f32 {
     look.width_css(before) + look.width_css(last.cols).min(tiles_engine::MAX_WIDTH)
 }
 
+/// The engine's forms as the tool lists them, read without loading a font
+/// or a token ([`tiles_engine::listed_forms`]): the same entries, in the
+/// same order, as [`EnginePainter::forms`] gives, for a caller that draws
+/// nothing. `tiles run` lists them before it starts a harness, and an
+/// engine made only for that loaded the system's fonts at every start.
+///
+/// # Errors
+///
+/// When a form fails to parse or check.
+pub fn forms() -> Result<Vec<FormEntry>, String> {
+    tiles_engine::listed_forms()
+        .map(|forms| entries(&forms))
+        .map_err(|e| e.to_string())
+}
+
+/// `forms` as the tool lists them.
+fn entries(forms: &[tiles_engine::Form]) -> Vec<FormEntry> {
+    forms
+        .iter()
+        .map(|f| FormEntry {
+            name: f.name.clone(),
+            summary: f.summary.clone(),
+            roles: f
+                .roles
+                .iter()
+                .map(|r| RoleEntry {
+                    name: r.name.clone(),
+                    required: r.required,
+                    doc: r.doc.clone(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 impl Painter for EnginePainter {
     fn forms(&self) -> Vec<FormEntry> {
-        self.engine
-            .forms()
-            .iter()
-            .map(|f| FormEntry {
-                name: f.name.clone(),
-                summary: f.summary.clone(),
-                roles: f
-                    .roles
-                    .iter()
-                    .map(|r| RoleEntry {
-                        name: r.name.clone(),
-                        required: r.required,
-                        doc: r.doc.clone(),
-                    })
-                    .collect(),
-            })
-            .collect()
+        entries(self.engine.forms())
     }
 
     fn mend(&self, intent: &mut Intent) {
@@ -486,10 +494,7 @@ impl Painter for EnginePainter {
         // settled picture at that resolution.
         let frames = if look.frames >= 2 {
             let scale = (look.scale / 2.0).max(0.5);
-            #[cfg(not(feature = "compose"))]
-            let drawn = self.engine.board_entrance(&board, scale, look.entrance);
             // At 60 fps three frames to each of main's (ADR-104).
-            #[cfg(feature = "compose")]
             let drawn = self
                 .engine
                 .board_entrance_paced(&board, scale, look.entrance, look.split);
@@ -503,9 +508,6 @@ impl Painter for EnginePainter {
         } else {
             Vec::new()
         };
-        #[cfg(not(feature = "compose"))]
-        let frame_ms = whole(f64::from(self.engine.tokens().motion.frame_ms), 1000);
-        #[cfg(feature = "compose")]
         let frame_ms = whole(
             f64::from(self.engine.tokens().motion.frame_ms) / f64::from(look.split.max(1)),
             1000,

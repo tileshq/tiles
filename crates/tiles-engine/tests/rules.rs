@@ -15294,7 +15294,6 @@ fn m27_a_timeline_of_dates_reads_on_a_time_axis_in_days() {
 /// (`Align::own`) but keeps the room its values take: with every column
 /// still carrying its value, the tallest value stands as far under the
 /// heading as on the same card without the axis.
-#[cfg(feature = "compose")]
 #[test]
 fn an_own_axis_column_card_keeps_room_for_its_values() {
     let intent = tiles_intent::parse(&{

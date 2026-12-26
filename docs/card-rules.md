@@ -79,5 +79,5 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 
 | # | Rule | Checked by |
 |---|---|---|
-| N1 | The card enters once and settles; dashboard cards start one after another | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/src/motion.rs` · test `crates/tiles-cli/src/wrap/paint/tests.rs` |
+| N1 | The card enters once and settles; dashboard cards start one after another | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/src/motion.rs` · test `crates/tiles-term/src/compose/scene_tests.rs` |
 | N2 | Reduce motion is gentler, not zero | test `crates/tiles-engine/src/motion.rs` · test `crates/tiles-cli/src/motion.rs` |

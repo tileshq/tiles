@@ -123,7 +123,6 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         .copied()
         .chain(target)
         .fold(f64::NEG_INFINITY, f64::max);
-    #[cfg(feature = "compose")]
     let (min, max) = c
         .reach
         .map_or((min, max), |(low, high)| (min.min(low), max.max(high)));

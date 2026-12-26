@@ -344,7 +344,7 @@ fn server_env(scale: u8, motion: Motion, split: u8) -> BTreeMap<String, String> 
     if split == 3 {
         env.insert(tiles_mcp::FPS_ENV.to_string(), "60".to_string());
     }
-    env.extend(tiles_mcp::block_env(true, &|_| None));
+    env.extend(tiles_mcp::block_env(true, false, &|_| None));
     env
 }
 

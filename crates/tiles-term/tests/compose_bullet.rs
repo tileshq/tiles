@@ -4,7 +4,6 @@
 //! d387a36. Nothing but tokens may be missing 200 ms after a line came, or
 //! once the person pressed a key: the sweeps run each screen twice, with a
 //! key 60 ms in and without one.
-#![cfg(feature = "compose")]
 #![allow(
     clippy::format_push_string,
     clippy::format_collect,

@@ -66,21 +66,18 @@ pub enum Reader {
 
 impl Reader {
     /// Whether the result names the saved file: always for
-    /// [`Reader::ByPath`], and on the plain text route, where the person is
-    /// given it.
+    /// [`Reader::ByPath`], and on the text route, where the person is given
+    /// it.
     #[must_use]
-    pub fn given_path(self, draw: Draw, companion: bool) -> bool {
-        self == Reader::ByPath || (draw == Draw::Text && !companion)
+    pub fn given_path(self, draw: Draw) -> bool {
+        self == Reader::ByPath || draw == Draw::Text
     }
 }
 
 /// The instruction text, with a sentence for Omni and each configured
-/// source in `reach`. Under [`Draw::Text`] with `companion`, where `tiles
-/// run`'s companion window shows the cards ([`crate::companion_from_env`],
-/// ADR-046), it says the chart shows there and asks for no PNG path, which
-/// [`Reader::ByPath`] alone is told is there for reference.
+/// source in `reach`.
 #[must_use]
-pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach) -> String {
+pub fn session(draw: Draw, reach: &Reach) -> String {
     let mut text = format!(
         "This terminal session runs with Tiles, which draws chart cards inline in the user's \
          terminal. When the user asks for a chart, graph, plot or other data visual, answer with \
@@ -128,16 +125,6 @@ pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach) -> St
              fenced block in your reply exactly as written, fence lines included. The chart \
              shows in place of the block, so do not tell the user it might not appear.",
         ),
-        Draw::Text if companion => {
-            text.push_str(
-                " This terminal shows no pictures, but the Tiles window beside it shows each \
-                 chart the tool draws: tell the user in two or three lines what it shows and \
-                 that it is in that window, and do not ask them to open anything.",
-            );
-            if reader == Reader::ByPath {
-                text.push_str(" The PNG path in the result is for reference.");
-            }
-        }
         Draw::Text => text.push_str(
             " This terminal shows no pictures: after the tool draws the chart, tell the user in \
              two or three lines what it shows and give the PNG path from the result, so they can \
@@ -153,36 +140,12 @@ pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach) -> St
 
 #[cfg(test)]
 mod tests {
-    use super::session as session_for;
-    use super::{Draw, Reader};
+    use super::{Draw, session};
     use crate::source::{Offer, Reach};
-
-    /// The instruction a reader given no path gets.
-    fn session(draw: Draw, companion: bool, reach: &Reach) -> String {
-        session_for(draw, companion, Reader::ById, reach)
-    }
-
-    /// ADR-084: Claude Code's result keeps the path, so its instruction still
-    /// says what it is there for; every other word is the same.
-    #[test]
-    fn the_companion_instruction_names_the_path_to_claude_code_alone() {
-        for draw in [Draw::Image, Draw::Block, Draw::Text] {
-            for companion in [false, true] {
-                let reach = Reach::default();
-                let by_id = session(draw, companion, &reach);
-                let told = if draw == Draw::Text && companion {
-                    format!("{by_id} The PNG path in the result is for reference.")
-                } else {
-                    by_id
-                };
-                assert_eq!(session_for(draw, companion, Reader::ByPath, &reach), told);
-            }
-        }
-    }
 
     #[test]
     fn the_block_instruction_asks_for_the_block() {
-        let t = session(Draw::Block, false, &Reach::default());
+        let t = session(Draw::Block, &Reach::default());
         assert!(t.contains("Tiles' chart tool") && t.contains("block of [tile:] lines"));
         // OpenCode draws a bare [tile:] line as a link without its brackets,
         // so the block must reach every harness inside a fence (ADR-052).
@@ -210,39 +173,19 @@ mod tests {
     }
 
     #[test]
-    fn the_text_route_names_the_companion_window_only_when_it_is_on() {
-        let off = session(Draw::Text, false, &Reach::default());
+    fn the_text_route_asks_for_the_png_path() {
+        let text = session(Draw::Text, &Reach::default());
         assert!(
-            off.ends_with("give the PNG path from the result, so they can open or share it."),
-            "{off}"
+            text.ends_with("give the PNG path from the result, so they can open or share it."),
+            "{text}"
         );
-        assert!(!off.contains("Tiles window"), "{off}");
-        let on = session(Draw::Text, true, &Reach::default());
-        assert!(
-            on.ends_with(
-                " This terminal shows no pictures, but the Tiles window beside it shows each \
-                 chart the tool draws: tell the user in two or three lines what it shows and \
-                 that it is in that window, and do not ask them to open anything."
-            ),
-            "{on}"
-        );
-        assert!(
-            !on.contains("so they can open") && !on.contains("PNG"),
-            "{on}"
-        );
-        for draw in [Draw::Image, Draw::Block] {
-            assert_eq!(
-                session(draw, true, &Reach::default()),
-                session(draw, false, &Reach::default()),
-                "{draw:?} has no companion window"
-            );
-        }
+        assert!(!text.contains("Tiles window"), "{text}");
     }
 
     #[test]
     fn omni_is_mentioned_only_when_configured() {
-        assert!(session(Draw::Image, false, &Reach::omni(true)).contains("Tiles' omni_topics"));
-        assert!(!session(Draw::Image, false, &Reach::omni(true)).contains("```tiles"));
+        assert!(session(Draw::Image, &Reach::omni(true)).contains("Tiles' omni_topics"));
+        assert!(!session(Draw::Image, &Reach::omni(true)).contains("```tiles"));
     }
 
     #[test]
@@ -258,12 +201,12 @@ mod tests {
                 tool_timeout: std::time::Duration::from_secs(300),
             }],
         };
-        let t = session(Draw::Image, false, &reach);
+        let t = session(Draw::Image, &reach);
         assert!(
             t.contains("call it again. Pass data.warehouse for warehouse rows. The chart"),
             "{t}"
         );
         assert!(!t.contains("data.omni"));
-        assert!(!session(Draw::Image, false, &Reach::default()).contains("data.warehouse"));
+        assert!(!session(Draw::Image, &Reach::default()).contains("data.warehouse"));
     }
 }

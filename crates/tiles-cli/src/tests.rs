@@ -523,7 +523,6 @@ fn pi_lists_a_sources_tools_only_while_it_is_configured() {
         let spec = crate::addons::Spec {
             tiles: "/opt/tiles".into(),
             draw: tiles_mcp::instructions::Draw::Image,
-            companion: false,
             reach: crate::serve::reach(&[source], false),
             env: Vec::new(),
             forward: false,
@@ -569,13 +568,10 @@ fn licence_prints_the_code_design_and_font_licences() {
 fn every_command() -> Vec<&'static str> {
     let mut names = vec![
         "setup", "run", "check", "doctor", "update", "theme", "open", "cache", "install", "shell",
-        "omni", "render", "forms", "card", "mcp",
+        "omni", "render", "forms", "card", "mcp", "replay",
     ];
     if cfg!(debug_assertions) {
         names.push("pane");
-    }
-    if cfg!(feature = "compose") {
-        names.push("replay");
     }
     names
 }
@@ -607,8 +603,8 @@ fn every_command_answers_help_and_dash_h() {
     }
     // A flag after the options goes to the tool, even --help.
     assert_eq!(
-        parse_args(&args("run --wrapper claude --help")),
-        Ok(Command::Run(args("--wrapper claude --help")))
+        parse_args(&args("run --allow-omni claude --help")),
+        Ok(Command::Run(args("--allow-omni claude --help")))
     );
     assert_eq!(
         parse_args(&args("run --terminal kitty -h")),

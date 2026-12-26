@@ -1341,3 +1341,37 @@ fn a_scale_saved_by_setup_reaches_the_server_and_auto_forgets_it() {
     assert_eq!(out.status.code(), Some(2), "{}", text_of(&out));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A session with no terminal on the text route writes each card's summary
+/// and PNG path as text (docs/surfaces.md): no window opens for it, so its
+/// instruction names none and tells the model to give the path. On macOS a
+/// terminal on the text route keeps a window beside it (ADR-046), and this
+/// session, its output piped, used to be told the window shows each chart.
+#[test]
+fn a_session_with_no_terminal_is_told_of_no_window() {
+    let dir = std::env::temp_dir().join(format!("tiles-run-no-window-{}", std::process::id()));
+    let out = Command::new(TILES)
+        .args(["run", "--dry-run", "--terminal", "apple-terminal", "claude"])
+        .env("TILES_DISPLAYS", "off")
+        .env("TILES_CACHE_DIR", dir.join("cache"))
+        .env("TILES_CONFIG_DIR", dir.join("config"))
+        .env_remove("TILES_WINDOW")
+        .env_remove("TILES_ROUTE")
+        .env_remove("TILES_DRAW")
+        .env_remove("TILES_OMNI_URL")
+        .env_remove("TILES_OMNI_API_KEY")
+        .env_remove("OMNI_BASE_URL")
+        .env_remove("OMNI_API_TOKEN")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let text = text_of(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("draw: text, composed: no"), "{text}");
+    assert!(!text.contains("Tiles window"), "{text}");
+    assert!(
+        text.contains("give the PNG path from the result, so they can open or share it"),
+        "{text}"
+    );
+}

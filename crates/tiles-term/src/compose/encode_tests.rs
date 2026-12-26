@@ -767,6 +767,59 @@ fn no_cell_text_writes_more_than_text() {
     }
 }
 
+/// The card's lines the text sink was given, the same for every card.
+struct Lines(Vec<String>);
+
+impl Art for Lines {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        None
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        None
+    }
+    fn text(&mut self, _: CardId) -> Vec<String> {
+        self.0.clone()
+    }
+}
+
+#[test]
+fn a_text_card_of_hostile_text_writes_only_text_inside_its_band() {
+    use crate::compose::sink::text::Text as TextSink;
+    let corpus: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../fixtures/hostile/text.json")).unwrap();
+    let entries = corpus["entries"].as_array().unwrap();
+    assert!(entries.len() > 10);
+    let (rows, cols, left, wide) = (4, 40, 5, 20);
+    for entry in entries {
+        let entry = entry.as_str().unwrap();
+        let mut sink = TextSink::default();
+        let mut art = Lines(vec![entry.to_string(), entry.repeat(8)]);
+        sink.prepare(CARD, &mut art, &mut Vec::new());
+        let mut encoder = Encoder::default();
+        let mut seen = vt100::Parser::new(rows, cols, 0);
+        let mut f = blank(rows, cols);
+        f.bands = vec![band(1, left, 2, wide)];
+        for _ in 0..2 {
+            let out = encoder.frame(&f, &mut sink, &mut art);
+            in_grammar(&out).unwrap_or_else(|e| panic!("{entry:?}: {e}"));
+            never_wraps(&out).unwrap_or_else(|e| panic!("{entry:?}: {e}"));
+            seen.process(&out);
+            for y in 0..rows {
+                for x in 0..cols {
+                    let inside = (1..3).contains(&y) && (left..left + wide).contains(&x);
+                    let cell = seen.screen().cell(y, x).unwrap();
+                    assert!(
+                        inside || cell.contents().is_empty(),
+                        "{entry:?}: {:?} at row {y}, column {x}",
+                        cell.contents()
+                    );
+                    assert!(!cell.is_wide(), "{entry:?}: a wide cell at {y}, {x}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_mark_alone_never_joins_the_cell_before_it() {
     let mut lab = Lab::new(1, 6);

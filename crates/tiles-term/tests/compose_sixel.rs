@@ -3,7 +3,6 @@
 //! sixel sink. The same run on main's path showed marker text in 54 of its
 //! 1,034 frames. Its card plays main's entrance (ADR-030): each engine frame
 //! a whole sixel, read back by the colour the lab draws it in.
-#![cfg(feature = "compose")]
 
 mod replay;
 

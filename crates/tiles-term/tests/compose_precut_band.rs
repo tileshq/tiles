@@ -5,7 +5,6 @@
 //! from the moment the card exists, an entrance's steps ahead of their
 //! frames, and a band not made yet has its text written at once and its
 //! picture placed by a later frame, the bytes the frame would have made.
-#![cfg(feature = "compose")]
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

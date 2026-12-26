@@ -1,6 +1,5 @@
 //! The invisible screen's whole pipe, sink by sink: the hostile corpus, and
 //! `tiles replay` on a log, and the log a session writes.
-#![cfg(feature = "compose")]
 
 use std::fmt::Write as _;
 use std::process::Command;
@@ -464,15 +463,14 @@ fn a_recorded_harness_shows_no_marker_and_holds_for_its_card() {
 
 /// Runs a session of a stand-in agent that is recorded in `log`.
 fn record(dir: &std::path::Path, log: &std::path::Path) {
-    session(dir, log, true, false);
+    session(dir, log, false);
 }
 
-/// The same, with the invisible screen or without, and killed once the agent
+/// The same, killed or not once the agent
 /// has answered or left to end: what it wrote and how it ended.
 fn session(
     dir: &std::path::Path,
     log: &std::path::Path,
-    composed: bool,
     killed: bool,
 ) -> (Vec<u8>, std::process::ExitStatus) {
     use std::io::{Read as _, Write as _};
@@ -490,7 +488,6 @@ fn session(
         .args(["run", "--terminal", "kitty", "codex"])
         .env("PATH", format!("{}:{path}", dir.join("bin").display()))
         .env("HOME", dir)
-        .env("TILES_COMPOSE", if composed { "1" } else { "0" })
         .env("TILES_COMPOSE_RECORD", log)
         .env("TILES_CACHE_DIR", dir.join("cache"))
         .env("TILES_CELL_PX", "16x32")
@@ -617,7 +614,7 @@ fn a_recording_never_replaces_or_follows_what_is_there() {
 fn a_session_that_is_killed_leaves_what_was_shown_and_typed() {
     let dir = scratch("killed");
     let log = dir.join("session.log");
-    let (_, status) = session(&dir, &log, true, true);
+    let (_, status) = session(&dir, &log, true);
     assert!(status.code().is_none(), "{status:?}");
     let bytes = std::fs::read(&log).unwrap();
     let recs: Vec<Rec<'_>> = read(&bytes).map(|(_, r)| r).collect();
@@ -647,22 +644,12 @@ fn a_session_that_is_killed_leaves_what_was_shown_and_typed() {
 fn a_recording_that_cannot_be_made_changes_nothing_of_the_session() {
     let dir = scratch("nowhere");
     let log = dir.join("no such folder/session.log");
-    let (out, status) = session(&dir, &log, true, false);
+    let (out, status) = session(&dir, &log, false);
     assert_eq!(status.code(), Some(7));
     let out = String::from_utf8_lossy(&out).into_owned();
     assert!(out.contains("got hello"), "{out:?}");
     assert!(!out.contains("session.log"), "{out:?}");
     assert!(!dir.join("no such folder").exists());
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn without_the_invisible_screen_nothing_is_recorded() {
-    let dir = scratch("off");
-    let log = dir.join("session.log");
-    let (_, status) = session(&dir, &log, false, false);
-    assert_eq!(status.code(), Some(7));
-    assert!(!log.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

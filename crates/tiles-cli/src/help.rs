@@ -98,16 +98,10 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             ],
         },
         "run" => {
-            let mut options = vec![
-                opt(
-                    "--wrapper",
-                    "draw cards with tiles run even where the coding tool could draw them",
-                ),
-                opt(
-                    "--allow-omni",
-                    "let the coding tool run Omni queries without asking first",
-                ),
-            ];
+            let mut options = vec![opt(
+                "--allow-omni",
+                "let the coding tool run Omni queries without asking first",
+            )];
             for s in sources {
                 options.push((
                     format!("--allow-{s}"),
@@ -304,7 +298,6 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                 "write the memory and CPU time it used to <file>",
             )],
         },
-        #[cfg(feature = "compose")]
         "replay" => Help {
             summary: "play a recorded session log again",
             about: "tiles replay plays a recorded session log through the invisible screen \

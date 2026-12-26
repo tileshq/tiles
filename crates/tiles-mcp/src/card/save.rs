@@ -65,6 +65,15 @@ pub(super) fn save(
         titles.join(" · ")
     });
     let cells = cells_of(&art);
+    let text = text_of(&art.faces, &path.display().to_string());
+    // Where the session draws the card as text, its block is its text's.
+    let (text, block) = if look.text {
+        let rows = tiles_term::fallback::block(&text, usize::from(look.room().max(10)));
+        let size = text_cells(&rows);
+        (rows, size)
+    } else {
+        (text, cells)
+    };
     macro_rules! saved {
         () => {
             serde_json::json!({
@@ -81,10 +90,7 @@ pub(super) fn save(
             })
         };
     }
-    #[cfg(not(feature = "compose"))]
-    cache.write_call(&id, &saved!()).map_err(Refusal::Cache)?;
     // Drawn again by whoever reads it, it is drawn the same way.
-    #[cfg(feature = "compose")]
     cache
         .write_call(&id, &beside(saved!(), look))
         .map_err(Refusal::Cache)?;
@@ -94,25 +100,28 @@ pub(super) fn save(
             tables.into_iter().map(|t| t.map(|f| f.table)).collect(),
         );
     }
-    cache
-        .write_meta(
-            &id,
-            &serde_json::json!({
-                "cols": cells.0,
-                "rows": cells.1,
-                "title": title,
-                "frames": art.frames.len(),
-                "frame_ms": art.frame_ms,
-                "session": look.session.map(|s| format!("{s:016x}")),
-                "theme": look.theme.name(),
-            }),
-        )
-        .map_err(Refusal::Cache)?;
+    let mut meta = serde_json::json!({
+        "cols": cells.0,
+        "rows": cells.1,
+        "title": title,
+        "frames": art.frames.len(),
+        "frame_ms": art.frame_ms,
+        "session": look.session.map(|s| format!("{s:016x}")),
+        "theme": look.theme.name(),
+        "text": text,
+    });
+    if look.text {
+        // What a session that draws text covers: `cols` and `rows` stay
+        // the picture's, for whoever shows the picture.
+        meta["block"] = serde_json::json!([block.0, block.1]);
+    }
+    cache.write_meta(&id, &meta).map_err(Refusal::Cache)?;
     Ok(Card {
         id,
         path,
         title,
         cells,
+        block,
         size_px: (art.width_px, art.height_px),
         png: art.png,
         faces: art.faces,
@@ -123,12 +132,81 @@ pub(super) fn save(
     })
 }
 
+/// The card as lines of text, for a terminal that shows no picture: each
+/// face's title and values ([`tiles_term::fallback::summary`]), then where
+/// the picture was saved. A face drawn from fetched rows gives its title
+/// alone: those values are never written to the cache (ADR-027).
+fn text_of(faces: &[super::Face], png: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for face in faces {
+        let values: &[String] = if face.fetched.is_some() {
+            &[]
+        } else {
+            &face.values
+        };
+        let mut lines = tiles_term::fallback::summary(&face.title, values, png);
+        lines.pop();
+        out.extend(lines);
+    }
+    out.extend(tiles_term::fallback::summary("", &[], png).pop());
+    out
+}
+
+/// The columns and rows a block of `rows` takes, a character a column: its
+/// widest row and their count, at least one by one.
+fn text_cells(rows: &[String]) -> (u16, u16) {
+    let wide = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0);
+    let small = |n: usize| u16::try_from(n.max(1)).unwrap_or(u16::MAX);
+    (small(wide), small(rows.len()))
+}
+
 /// `saved` with that its charts stand beside each other, where they do: it is
 /// drawn the same way by whoever reads it.
-#[cfg(feature = "compose")]
 fn beside(mut saved: serde_json::Value, look: &Look) -> serde_json::Value {
     if look.beside {
         saved["look"]["beside"] = true.into();
     }
     saved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Face;
+
+    fn face(title: &str, values: &[&str], fetched: Option<&str>) -> Face {
+        Face {
+            title: title.into(),
+            form: "bar".into(),
+            values: values.iter().map(|v| (*v).to_string()).collect(),
+            notes: Vec::new(),
+            fetched: fetched.map(String::from),
+        }
+    }
+
+    #[test]
+    fn a_text_blocks_cells_are_its_widest_row_and_its_rows() {
+        let rows = ["▍ Signups", "  W1: 120"].map(String::from);
+        assert_eq!(super::text_cells(&rows), (9, 2));
+        assert_eq!(super::text_cells(&[]), (1, 1));
+    }
+
+    /// Each face's title and values, then the picture's path once; a face
+    /// drawn from fetched rows gives its title alone.
+    #[test]
+    fn a_cards_text_is_its_faces_and_its_path_and_no_fetched_value() {
+        let faces = [
+            face("Signups dipped in W3", &["W1: 120", "W2: 96"], None),
+            face("Orders by week", &["W1: 4,210"], Some("Omni")),
+        ];
+        assert_eq!(
+            super::text_of(&faces, "/c/cards/a1b2c3.png"),
+            [
+                "▍ Signups dipped in W3",
+                "  W1: 120",
+                "  W2: 96",
+                "▍ Orders by week",
+                "  PNG: /c/cards/a1b2c3.png",
+            ]
+        );
+    }
 }

@@ -1,7 +1,6 @@
 //! A real wheel under an early card: the agent scrolls its own view and Tiles
 //! shows that view, the card cut in it, for as long as the agent does. No row
 //! is moved by Tiles after it, no line is covered, the card is never away.
-#![cfg(feature = "compose")]
 #![allow(
     clippy::too_many_lines,
     clippy::format_push_string,

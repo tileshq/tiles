@@ -34,8 +34,7 @@ use serde_json::{Value, json};
 use tear_host::{Choice, Failure, Host, HostCtx, Hosts, Sent, Test, TestInfo, World, g};
 use tiles_mcp::cache::Cache;
 
-use crate::paint::Pictures as _;
-use crate::pictures::{CachePictures, SET_BACK};
+use crate::pictures::{CachePictures, Pictures as _, SET_BACK};
 
 /// The host's name in the test.
 const HOST: &str = "relay";

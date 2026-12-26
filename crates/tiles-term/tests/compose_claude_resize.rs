@@ -3,7 +3,6 @@
 //! is typed and held. Every held frame after the resize shows the
 //! conversation over the block where the held frames before it had it,
 //! whether the agent draws its screen again or not.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::time::Duration;

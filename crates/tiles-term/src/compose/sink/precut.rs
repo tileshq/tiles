@@ -1,7 +1,7 @@
 //! Cards as pictures cut to what shows of them and placed at their cells:
 //! Warp, `WezTerm`, VS Code and Rex.
 //!
-//! The rules Warp needs, as the painter keeps them:
+//! The rules Warp needs:
 //! - a band that moves, clips or steps goes up as a new picture under a new
 //!   image id, since Warp ignores crop rectangles and keeps old copies;
 //! - at its own place it goes up above the one it replaces, and that one is

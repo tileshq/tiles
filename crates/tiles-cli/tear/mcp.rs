@@ -9,10 +9,7 @@
 //! a `tpbt1_` replay token. Run with no tear channel, it serves on standard
 //! input and output.
 
-// Only what the reader uses of the painter's declarations is used here.
-#[allow(dead_code)]
-mod paint;
-// The wrapper's own reader of the card cache, compiled here whole, so the
+// The composed screen's own reader of the card cache, compiled here whole, so the
 // model lists cards exactly as `tiles run` does.
 #[path = "../src/wrap/pictures.rs"]
 #[allow(dead_code)]

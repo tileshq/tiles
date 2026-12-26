@@ -23,7 +23,7 @@ The result reads, in order:
 1. **For the person, first.** The opening (`Tiles drew "<title>" as a <form> card (id <id>, <cols>x<rows> cells).`, which the Claude mod reads), then where else to see the card in one line, then the values on the card (or where the rows stay) and, for a reader given one, the `PNG:` line. The line on where to see the card is:
    - `` `tiles open <id>` shows it in a window of its own. `` on macOS;
    - `` `tiles open <id>` prints its file's path. `` elsewhere;
-   - `It is in the Tiles window beside this terminal.` beside the companion window.
+   - `It is in the Tiles window beside this terminal.` beside the companion window. (Amended by ADR-201: every session in a terminal writes blocks, and beside the window the line is `It is drawn as text in this terminal.`)
 
    It sits under the opening so that even a card whose values stay on this machine has three lines for the person before any note.
 2. **The notes to the model.** The card's notes, the route's instruction (the block to copy and its fence, the picture below, the path to give, the companion window), the `tiles open` note on macOS, the file question, and the reply note last among them.

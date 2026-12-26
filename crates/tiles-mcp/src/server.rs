@@ -100,9 +100,6 @@ pub struct Server<'a> {
     pub look: &'a dyn Fn() -> Look,
     /// How the card reaches the user.
     pub draw: Draw,
-    /// Whether `tiles run`'s companion window shows the cards
-    /// ([`crate::companion_from_env`]).
-    pub companion: bool,
     /// The origins whose rows' values go to the model in a chart result:
     /// `Omni` with `TILES_OMNI_VALUES_TO_MODEL=1`, a file's with
     /// `TILES_FILE_VALUES_TO_MODEL=1` (ADR-170), a source's origin with its
@@ -269,7 +266,6 @@ fn annotations(fetches: bool, title: &str) -> Value {
 }
 
 /// When a model makes one call for several charts.
-#[cfg(feature = "compose")]
 const BESIDE: &str = "\nTwo or more charts asked for together, or a before and an after \
      (title them Before and After): one call, the others under row, past four under rows. \
      Charts of separate calls never share a row.";
@@ -518,22 +514,6 @@ impl Server<'_> {
 
     /// The tools this server offers.
     #[must_use]
-    #[cfg(not(feature = "compose"))]
-    pub fn tools(&self) -> Value {
-        #[allow(unused_mut)] // Only a build with the pane adds to it.
-        let mut listed = tools(&self.painter.forms(), &self.reach());
-        #[cfg(debug_assertions)]
-        if self.panes.is_some()
-            && let Some(list) = listed["tools"].as_array_mut()
-        {
-            list.extend(crate::pane::tools(self.reach().fetches()));
-        }
-        listed
-    }
-
-    /// The tools this server offers.
-    #[must_use]
-    #[cfg(feature = "compose")]
     pub fn tools(&self) -> Value {
         let mut tools = tools(&self.painter.forms(), &self.reach());
         if (self.look)().beside
@@ -562,7 +542,7 @@ impl Server<'_> {
                 "prompts": { "listChanged": false },
             },
             "serverInfo": { "name": "tiles", "title": "Tiles", "version": tiles_intent::TILES_VERSION },
-            "instructions": instructions::session(self.draw, self.companion, self.reader(), &self.reach()),
+            "instructions": instructions::session(self.draw, &self.reach()),
         })
     }
 
@@ -588,7 +568,7 @@ impl Server<'_> {
                     card::text_result(
                         &card,
                         self.draw,
-                        self.companion,
+                        crate::companion_from_env(self.env),
                         &self.shared,
                         self.reader(),
                     ),

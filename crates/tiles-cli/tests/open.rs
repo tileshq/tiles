@@ -214,7 +214,6 @@ fn a_cache_that_cannot_be_made_is_named_to_the_person_and_never_to_the_model() {
 const BLOCK: &[(&str, &str)] = &[("TILES_DRAW", "block")];
 const IMAGE: &[(&str, &str)] = &[("TILES_DRAW", "image")];
 const TEXT: &[(&str, &str)] = &[("TILES_DRAW", "text")];
-const COMPANION: &[(&str, &str)] = &[("TILES_DRAW", "text"), ("TILES_COMPANION", "1")];
 
 /// The cache in `dir`, under a home named for an account.
 fn planted_cache(dir: &Path) -> std::path::PathBuf {
@@ -332,14 +331,6 @@ fn check(name: &str, harness: Option<&str>, routes: &[(&[(&str, &str)], bool)]) 
                 ));
             }
         }
-        let reference = route.contains(&("TILES_COMPANION", "1")) && *kept;
-        if text.contains(" The PNG path above is for reference.") != reference
-            || told.contains(" The PNG path in the result is for reference.") != reference
-        {
-            wrong.push(format!(
-                "{who}: the reference sentences are not {reference}"
-            ));
-        }
         assert_eq!(
             said(&dir, &["open", id], &[], ""),
             format!("Card {id} in dark: {}\n", file.display()),
@@ -352,24 +343,19 @@ fn check(name: &str, harness: Option<&str>, routes: &[(&[(&str, &str)], bool)]) 
 
 #[test]
 fn opencode_is_given_no_file_where_the_picture_shows() {
-    let routes = [(BLOCK, false), (COMPANION, false), (TEXT, true)];
+    let routes = [(BLOCK, false), (TEXT, true)];
     check("opencode", Some("opencode"), &routes);
 }
 
 #[test]
 fn codex_is_given_no_file_where_the_picture_shows() {
-    let routes = [(BLOCK, false), (COMPANION, false), (TEXT, true)];
+    let routes = [(BLOCK, false), (TEXT, true)];
     check("codex", Some("codex"), &routes);
 }
 
 #[test]
 fn pi_is_given_no_file_where_the_picture_shows() {
-    let routes = [
-        (BLOCK, false),
-        (COMPANION, false),
-        (IMAGE, false),
-        (TEXT, true),
-    ];
+    let routes = [(BLOCK, false), (IMAGE, false), (TEXT, true)];
     check("pi", Some("pi"), &routes);
 }
 
@@ -377,12 +363,7 @@ fn pi_is_given_no_file_where_the_picture_shows() {
 /// them.
 #[test]
 fn claude_code_keeps_the_file_on_every_route() {
-    let routes = [
-        (BLOCK, true),
-        (COMPANION, true),
-        (IMAGE, true),
-        (TEXT, true),
-    ];
+    let routes = [(BLOCK, true), (IMAGE, true), (TEXT, true)];
     check("claude", Some("claude"), &routes);
 }
 
@@ -390,13 +371,7 @@ fn claude_code_keeps_the_file_on_every_route() {
 /// included.
 #[test]
 fn an_unknown_client_keeps_the_file_on_every_route() {
-    let routes = [
-        (BLOCK, true),
-        (COMPANION, true),
-        (IMAGE, true),
-        (TEXT, true),
-        (&[][..], true),
-    ];
+    let routes = [(BLOCK, true), (IMAGE, true), (TEXT, true), (&[][..], true)];
     check("unnamed", None, &routes);
     for name in ["", "Codex", "opencode ", "other"] {
         check("other", Some(name), &routes);
@@ -413,14 +388,9 @@ fn open_in_a_session_keeps_the_file_on_every_route() {
     let card = pi_card(&dir, IMAGE);
     let id = card["card"].as_str().unwrap();
     let line = format!("\n  PNG: {}/cards/", planted_cache(&dir).display());
-    for route in [BLOCK, IMAGE, TEXT, COMPANION] {
+    for route in [BLOCK, IMAGE, TEXT] {
         let text = said(&dir, &["open", id], route, "");
         assert!(text.contains(&line), "{route:?}: {text}");
-        assert_eq!(
-            text.contains("The PNG path above is for reference."),
-            route == COMPANION,
-            "{route:?}: {text}"
-        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

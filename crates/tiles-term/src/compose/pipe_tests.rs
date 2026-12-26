@@ -238,7 +238,7 @@ fn a_hand_over_frees_the_pictures_keeps_the_agents_modes_and_never_leaves_again(
     );
     assert!(!out.contains("\x1b[?2004l"), "the agent's paste stays");
     assert!(!out.contains("\x1b[?1049l"), "and its screen");
-    assert_eq!(p.leave(), b"", "the painter's screen now");
+    assert_eq!(p.leave(), b"", "the session passes through now");
     let mut p = pipe();
     p.feed(b"on its main screen", ms(0));
     p.frame(&mut None_, ms(0));
@@ -531,7 +531,7 @@ fn claude_codes_notice_from_its_alternate_screen_is_printed_at_the_stop_and_not_
     p.frame(&mut None_, ms(10));
     p.feed(FULL_STOP.as_bytes(), ms(100));
     p.frame(&mut None_, ms(150));
-    // The older path's rows: a blank, the notice; the shell's own blank
+    // A blank, the notice; the shell's own blank
     // and `[1]+ Stopped` come next.
     let notice = "Claude Code is suspended. Run `fg` to bring it back \u{b7} ctrl+_ to undo typing";
     assert_eq!(printed_at_stop(&p.suspend()), ["", notice]);

@@ -3,7 +3,6 @@
 //! token's own cells, what still fits a token's shape after `[tile:` and a
 //! card id's six digits, a known card's own title after it, and a block's
 //! exact fence may be missing.
-#![cfg(feature = "compose")]
 #![allow(
     clippy::format_push_string,
     clippy::format_collect,

@@ -1,7 +1,8 @@
 //! `tiles run [options] <harness> [harness arguments]`: the front door. It
 //! asks the terminal what it is, picks the route, writes this session's
 //! add-ons, and launches the harness with Tiles loaded through the harness's
-//! own options, under the wrapper only where no hook draws the card.
+//! own options. In a terminal the harness runs on the composed screen
+//! (ADR-201); with no terminal its bytes pass through unchanged.
 //!
 //! `tiles run --from-shell <harness> [harness arguments]` is what the shell
 //! wiring runs for a harness typed at a prompt ([`crate::shell`], ADR-069).
@@ -18,9 +19,10 @@ use std::process::ExitCode;
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use tiles_mcp::card::Painter as _;
 use tiles_mcp::source::{Reach, Source};
 use tiles_omni::Login;
+use tiles_term::compose::facts::Facts;
+use tiles_term::compose::route::{self, Choice};
 use tiles_term::detect::{self, Replies};
 
 use crate::addons::{self, Spec};
@@ -37,8 +39,6 @@ pub struct Args {
     pub harness: Harness,
     /// Its own arguments, passed through.
     pub rest: Vec<String>,
-    /// `--wrapper`: draw through the wrapper even where the harness draws.
-    pub force_wrapper: bool,
     /// `--terminal <name>`.
     pub terminal: Option<String>,
     /// `--route <name>`.
@@ -66,7 +66,6 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
     let mut out = Args {
         harness: Harness::Pi,
         rest: Vec::new(),
-        force_wrapper: false,
         terminal: None,
         route: None,
         dry_run: false,
@@ -75,7 +74,6 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--wrapper" => out.force_wrapper = true,
             "--dry-run" => out.dry_run = true,
             "--allow-omni" => out.allow.push("omni".into()),
             flag if flag.starts_with("--allow-") => {
@@ -242,6 +240,28 @@ impl Screen {
     }
 }
 
+/// `detected` with the route `tiles run` draws `harness` with before the
+/// second round of questions, where `replies` is the first round's in a
+/// terminal: the text route, and why, where the composed screen draws each
+/// card of another route as text ([`route::route`]). With no terminal it is
+/// `detected`.
+#[must_use]
+pub(crate) fn drawn(
+    harness: Harness,
+    mut detected: detect::Detected,
+    replies: Option<&Replies>,
+) -> detect::Detected {
+    let Some(r) = replies.filter(|_| detected.route != detect::Route::Text) else {
+        return detected;
+    };
+    if let Choice::Text(why) = route::route(harness.name(), &detected, &Facts::from_replies(r)) {
+        detected.route = detect::Route::Text;
+        detected.reason.push_str("; drawn as text: ");
+        detected.reason.push_str(why);
+    }
+    detected
+}
+
 /// The geometry and theme variables `tiles run` gives the MCP server.
 #[must_use]
 pub fn look_env(
@@ -268,7 +288,7 @@ pub fn look_env(
     let mut out = vec![
         (
             "TILES_COLS".to_string(),
-            wrap::paint::conversation_cols(harness.side_panel(), cols)
+            wrap::conversation_cols(harness.side_panel(), cols)
                 .max(20)
                 .to_string(),
         ),
@@ -320,7 +340,7 @@ fn print_plan(detected: &detect::Detected, plan: &harness::Plan) {
         tiles_term::sanitize::line(&format!("terminal: {detected}"), 400)
     );
     println!(
-        "draw: {}, wrapper: {}",
+        "draw: {}, composed: {}",
         plan.draw.name(),
         if plan.wrap { "yes" } else { "no" }
     );
@@ -345,56 +365,7 @@ fn print_plan(detected: &detect::Detected, plan: &harness::Plan) {
     }
 }
 
-#[cfg(feature = "compose")]
 use crate::asked::Asked;
-
-/// What `tiles run` asks while the terminal is queried and the engine
-/// loads: which `OpenCode` command line it is (ADR-029), the harness's
-/// version, and, unless this is a dry run, the daily update check (ADR-032).
-#[cfg(not(feature = "compose"))]
-struct Asked {
-    opencode: Option<std::thread::JoinHandle<Option<crate::opencode::Cli>>>,
-    version: std::thread::JoinHandle<Option<String>>,
-    update: Option<crate::update::Pending>,
-}
-
-#[cfg(not(feature = "compose"))]
-impl Asked {
-    fn start(harness: Harness, dry_run: bool) -> Self {
-        let program = std::path::Path::new(harness.name());
-        Self {
-            opencode: (harness == Harness::OpenCode)
-                .then(|| std::thread::spawn(move || crate::opencode::read_cli(program))),
-            version: std::thread::spawn(move || crate::proved::read(program)),
-            update: (!dry_run).then(crate::update::Pending::start),
-        }
-    }
-
-    /// The `OpenCode` command line, once its `--help` answered.
-    fn opencode(&mut self) -> Option<crate::opencode::Cli> {
-        self.opencode.take().and_then(|t| t.join().ok().flatten())
-    }
-
-    /// The lines for the user before the harness starts and again after it
-    /// exits: a version Tiles was not proved on, and the update notice.
-    /// With `wait` false, as from the shell, only the answers already in:
-    /// a harness typed at a prompt starts without waiting on either.
-    fn lines(self, harness: Harness, cli: Option<crate::opencode::Cli>, wait: bool) -> Vec<String> {
-        let version = if wait || self.version.is_finished() {
-            self.version.join().ok().flatten()
-        } else {
-            None
-        };
-        let mut out: Vec<String> = crate::proved::run_line(harness, cli, version.as_deref())
-            .into_iter()
-            .collect();
-        out.extend(
-            self.update
-                .and_then(|u| if wait { u.notice() } else { u.ready() }),
-        );
-        out
-    }
-}
 
 /// Prints [`Asked::lines`] on stderr; with the terminal in raw mode a line
 /// ends `\r\n`.
@@ -428,11 +399,12 @@ fn write_addons(
 
 /// The user's own Claude Code settings, from a `--settings` among the
 /// harness arguments ([`harness::settings_value`]). Read first, before the
-/// terminal is asked anything and before the engine: a value that cannot be
-/// read or parsed then refuses the launch with one line and nothing else on
-/// stderr. The engine's font manager wakes CoreFoundation, which reads the
-/// process's own `-key value` arguments as defaults and, on macOS 15, logs
-/// a value that is not a property list, such as `{oops`.
+/// terminal is asked anything and before anything wakes CoreFoundation: a
+/// value that cannot be read or parsed then refuses the launch with one
+/// line and nothing else on stderr. A font manager wakes CoreFoundation,
+/// which reads the process's own `-key value` arguments as defaults and,
+/// on macOS 15, logs a value that is not a property list, such as `{oops`.
+/// `tiles run` makes none itself any more ([`tiles_mcp::card::forms`]).
 fn user_settings(args: &Args) -> Result<Option<serde_json::Value>, String> {
     if args.harness != Harness::Claude {
         return Ok(None);
@@ -607,12 +579,11 @@ fn plain(harness: Harness, rest: &[String]) -> ExitCode {
 
 /// Runs `tiles run` with the registered `sources`.
 pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
-    if let Some((first, rest)) = args.split_first()
-        && let Some(code) = wrap::job::helper(first, rest)
+    if let Some(first) = args.first()
+        && let Some(code) = wrap::job::helper(first)
     {
         return code;
     }
-    #[cfg(feature = "compose")]
     if let Some((first, rest)) = args.split_first()
         && let Some(code) = wrap::compose::helper(first, rest)
     {
@@ -665,6 +636,9 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
         }
         default(info);
         if early {
+            // Nothing is dropped on this way: the job leader that stood
+            // by is let go here, or the harness would have it for a child.
+            wrap::job::let_go();
             plain(harness, &shown);
         }
     }));
@@ -687,63 +661,75 @@ enum Early {
 }
 
 /// `env` for the chart server, with how a composed run's blocks are written
-/// ([`tiles_mcp::block_env`]). The server of any other run is told nothing
+/// ([`tiles_mcp::block_env`]): one that draws each card as `text` asks for
+/// blocks of the text's size. The server of any other run is told nothing
 /// new.
-#[cfg(feature = "compose")]
-fn block_env(mut env: Vec<(String, String)>, composed: bool) -> Vec<(String, String)> {
-    env.extend(tiles_mcp::block_env(composed, &|k| std::env::var(k).ok()));
+fn block_env(mut env: Vec<(String, String)>, composed: bool, text: bool) -> Vec<(String, String)> {
+    env.extend(tiles_mcp::block_env(composed, text, &|k| {
+        std::env::var(k).ok()
+    }));
     env
 }
 
 /// Runs the harness on the invisible screen `composed` says how to draw.
-#[cfg(feature = "compose")]
 fn run_composed(
     session: Session,
+    standby: Option<wrap::job::Held>,
     composed: Option<wrap::compose::Composed>,
     plan: &harness::Plan,
     setup: &Setup,
     harness: Harness,
-    replies: Option<&detect::Replies>,
 ) -> Result<i32, String> {
     let composed = composed.ok_or_else(|| "the invisible screen was not chosen".to_string())?;
+    let standby = standby.ok_or_else(|| "no job leader was started".to_string())?;
     let run = wrap::compose::Run {
         launch: &plan.launch,
         route: setup.detected.route,
         motion: wrap::Motion {
-            on: harness::animates(&setup.detected),
-            each_tick: false,
-            background: replies.and_then(|r| r.background),
             session: setup.session,
             panel: harness.side_panel(),
             ignored: setup.detected.ignored,
-            cursor: None,
-            pull: wrap::pulls_back(&setup.detected),
         },
         cache: &setup.cache,
         frames: setup.motion.frames(),
         split: setup.split,
     };
-    wrap::compose::run(session, &composed, &run).map_err(|e| e.to_string())
+    wrap::compose::run(session, standby, &composed, &run).map_err(|e| e.to_string())
 }
 
 /// Launches the harness [`main`] names, returning its exit code once it
 /// exits, or why it never started. Every local, the terminal session
 /// included, is dropped by the time this returns. `from_shell` takes only
 /// the version and update answers already in ([`Asked::lines`]).
-// The lines past the limit are the `compose` feature's, left out of a release.
+// The lines past the limit are the `compose` feature's.
 // Splitting the rest would change the code a release is compared by.
 #[allow(clippy::too_many_lines)]
 fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<ExitCode, Early> {
-    // Asked while the terminal is, and waited for at `look_env` (ADR-179).
-    crate::displays::start();
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
-    let mut asked = Asked::start(args.harness, args.dry_run);
+    // The harness's terminal and the pipe of its orders, opened before any
+    // thread below starts a program that could inherit either (ADR-202).
+    let opened = (!args.dry_run && Session::terminal())
+        .then(wrap::job::Standby::open)
+        .transpose()
+        .map_err(|e| Early::Failed(format!("cannot open the harness's terminal: {e}")))?;
+    // Asked while the terminal is, and waited for at `look_env` (ADR-179).
+    crate::displays::start();
     let env = overridden(&args);
+    let mut asked = Asked::start(args.harness, args.dry_run);
     // Read while the terminal is asked, and waited for at the setup below
     // no longer than its deadline from here (ADR-182).
     let reduce_motion = crate::motion::Read::unless_chosen(&env);
     let mut session = Session::start();
+    // The harness's job leader and the agent on its way are two starts of
+    // Tiles: they start now, while the terminal is asked, and the agent is
+    // sent what to run once that is known. Dropped at any stop before
+    // then, it starts nothing.
+    let standby = opened
+        .filter(|_| session.is_some())
+        .map(wrap::job::Opened::hold)
+        .transpose()
+        .map_err(|e| Early::Failed(format!("cannot start the harness's job leader: {e}")))?;
     let knows = detect::names(&env, None);
     let questions = detect::questions(&env);
     let replies = session.as_mut().map(|s| s.query(questions, knows));
@@ -756,9 +742,8 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         .map_err(Early::Failed)?;
     let tiles = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tiles"));
     let addons = cache.join("run").join(std::process::id().to_string());
-    let forms = tiles_mcp::card::EnginePainter::new()
-        .map_err(Early::Failed)?
-        .forms();
+    // Listed without an engine: making one loads the system's fonts.
+    let forms = tiles_mcp::card::forms().map_err(Early::Failed)?;
     let (reach, login, in_settings) = reach(args.harness, sources, serve::session_source());
     // Not there: said before the terminal is asked anything more or any
     // screen of Tiles' opens for it, and the keys kept for it said to be
@@ -769,21 +754,24 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             args.harness.name()
         )));
     }
-    #[cfg(feature = "compose")]
+    // Every session in a terminal is composed; a dry run asks the terminal
+    // nothing more, so it only says so.
+    let in_terminal = session.is_some();
     let composed = session
         .as_mut()
         .filter(|_| !args.dry_run)
-        .and_then(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
-    // The invisible screen draws a terminal Tiles does not know by what it
-    // answered; main's path draws it no picture (ADR-196).
-    #[cfg(feature = "compose")]
-    let detected = if composed.is_some() {
-        detected
-    } else {
-        detected.on_main_path()
+        .map(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
+    // Where the composed screen draws each card as text, the session's
+    // route is the text route: no entrance frames, and the window beside
+    // the terminal on macOS.
+    let detected = match &composed {
+        Some(c) if c.as_text() => detect::Detected {
+            route: detect::Route::Text,
+            ..detected
+        },
+        Some(_) => detected,
+        None => drawn(args.harness, detected, replies.as_ref()),
     };
-    #[cfg(not(feature = "compose"))]
-    let detected = detected.on_main_path();
     let look_env = look_env(
         replies.as_ref(),
         &env,
@@ -792,12 +780,9 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         &detected,
         Screen::now(),
     );
-    #[cfg(feature = "compose")]
-    let look_env = block_env(look_env, composed.is_some());
+    let look_env = block_env(look_env, in_terminal, detected.route == detect::Route::Text);
     let setup = Setup {
-        #[cfg(feature = "compose")]
-        composed: composed.is_some(),
-        #[cfg(feature = "compose")]
+        composed: in_terminal,
         split: composed.as_ref().map_or(1, wrap::compose::Composed::split),
         tiles: tiles.clone(),
         addons: addons.clone(),
@@ -812,11 +797,15 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         settings,
         look_env,
         opener_env: opener_env(&env),
-        force_wrapper: args.force_wrapper,
         session: session_token(),
         opencode: asked.opencode(),
         motion: crate::motion::setting(&env, || reduce_motion.answer()).0,
-        companion: crate::companion::wanted(detected.route, &env),
+        companion: crate::companion::opens(
+            in_terminal,
+            cfg!(target_os = "macos"),
+            detected.route,
+            &env,
+        ),
     };
     let plan = harness::plan(args.harness, &setup, &args.rest).map_err(Early::Failed)?;
     let mut spec_env = harness::server_env(plan.draw, &setup.look_env);
@@ -824,7 +813,6 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let spec = Spec {
         tiles,
         draw: plan.draw,
-        companion: setup.companion,
         reach,
         env: spec_env,
         forward: false,
@@ -832,11 +820,8 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         forms,
     };
     let allowed = args.allow.iter().any(|source| source == "omni");
-    #[cfg(not(feature = "compose"))]
-    let mut said = asked.lines(args.harness, setup.opencode, !from_shell);
     // On the invisible screen the version's and the update's lines come once
     // the session is over.
-    #[cfg(feature = "compose")]
     let mut said = if composed.is_some() {
         Vec::new()
     } else {
@@ -858,51 +843,16 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     write_addons(&cache, &addons, &spec, &plan, args.harness).map_err(Early::Failed)?;
     say(&said, session.is_some());
     LAUNCHED.store(true, std::sync::atomic::Ordering::SeqCst);
-    let code = match (plan.wrap, session) {
-        #[cfg(feature = "compose")]
-        (_, Some(session)) if composed.is_some() => run_composed(
-            session,
-            composed,
-            &plan,
-            &setup,
-            args.harness,
-            replies.as_ref(),
-        ),
-        (true, Some(mut session)) => {
-            // Asked once Tiles' own lines are on the screen, and only of a
-            // terminal that answered the first round: one that did not is
-            // not waited for again. Without a report the screen model starts
-            // at the top left.
-            let cursor = replies
-                .as_ref()
-                .filter(|r| r.complete)
-                .and_then(|r| session.cursor(detect::names(&env, Some(r))));
-            let motion = wrap::Motion {
-                on: harness::animates(&detected),
-                each_tick: env("TILES_PRECUT_SEND").as_deref() == Some("tick"),
-                background: replies.as_ref().and_then(|r| r.background),
-                session: setup.session,
-                panel: args.harness.side_panel(),
-                ignored: detected.ignored,
-                cursor,
-                pull: wrap::pulls_back(&detected),
-            };
-            wrap::run(session, &plan.launch, detected.route, motion, &cache)
-                .map_err(|e| e.to_string())
-        }
-        // Keys typed while the terminal answered reach the harness first
-        // (ADR-109); with none, it has the terminal to itself.
-        (_, Some(session)) if session.kept_keys() => {
+    let code = match session {
+        Some(session) => {
+            // A terminal that shows no picture, on macOS, has the cards in a
+            // window beside it too (ADR-046).
             let _window = companion(&setup, &env);
-            wrap::relay::run(session, &plan.launch).map_err(|e| e.to_string())
+            run_composed(session, standby, composed, &plan, &setup, args.harness)
         }
-        (_, session) => {
-            drop(session);
-            let _window = companion(&setup, &env);
-            launch_direct(&plan.launch)
-        }
+        // No terminal: the harness's bytes pass through untouched.
+        None => launch_direct(&plan.launch),
     };
-    #[cfg(feature = "compose")]
     if setup.composed {
         said.extend(asked.lines(false));
     }
@@ -1102,9 +1052,11 @@ mod tests {
         let mut pairs = vec![(r.env.0.to_string(), r.env.1.to_string())];
         pairs.extend(config.map(|c| ("TILES_CONFIG_DIR".to_string(), c.display().to_string())));
         let env = |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
-        let detected = tiles_term::detect::detect(&env, Some(&replies))
-            .unwrap()
-            .on_main_path();
+        let detected = super::drawn(
+            Harness::Claude,
+            tiles_term::detect::detect(&env, Some(&replies)).unwrap(),
+            Some(&replies),
+        );
         let screen = Screen {
             size: (40, 120),
             window: Some(r.window),
@@ -1457,7 +1409,6 @@ mod tests {
     #[test]
     fn tiles_options_come_before_the_harness_and_the_rest_passes_through() {
         let args: Vec<String> = [
-            "--wrapper",
             "--allow-omni",
             "--route",
             "sixel",
@@ -1471,7 +1422,6 @@ mod tests {
         .to_vec();
         let a = parse(&args, &[]).unwrap();
         assert_eq!(a.harness, Harness::Codex);
-        assert!(a.force_wrapper);
         assert_eq!(a.allow, ["omni"]);
         assert_eq!(a.route.as_deref(), Some("sixel"));
         assert_eq!(a.rest, ["--route", "x", "-m", "o4"]);

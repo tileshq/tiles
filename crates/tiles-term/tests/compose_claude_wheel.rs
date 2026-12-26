@@ -10,7 +10,6 @@
 //! the card; and the card comes whole, with its entrance, with its block's
 //! last row, or, while Claude shows its turn going on under it, once the
 //! turn has ended, a second at most after the last row.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::time::Duration;

@@ -1,7 +1,6 @@
 //! A terminal that answers the question for its cell size late, or never:
 //! the next card is drawn for it, the agent is told nothing and waits for
 //! nothing.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;
@@ -149,7 +148,6 @@ fn session(when: When) -> Seen {
         .env("HOME", &lab.0)
         .env("LAB", &lab.0)
         .env("INTENT", intent)
-        .env("TILES_COMPOSE", "1")
         .env("TILES_CACHE_DIR", &cache)
         .envs([("TILES_UPDATE_CHECK", "off"), ("TILES_DISPLAYS", "off")])
         .env("TERM", "xterm-256color")
