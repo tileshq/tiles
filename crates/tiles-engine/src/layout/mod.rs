@@ -602,47 +602,75 @@ fn meet<'a>(
     // each with the measure it was laid out at.
     let mut under: Option<(Ctx<'a>, f32, f32)> = None;
     let mut over: Option<(Ctx<'a>, f32, f32)> = None;
+    // The nearest measures the form refused, under the charts it drew and
+    // over them.
+    let mut refused_low: Option<f32> = None;
+    let mut refused_high: Option<f32> = None;
+    let mut drawn = at;
     let mut last = Some(natural);
     let mut before = None;
     for _ in 0..FIT_PASSES {
-        let Some((ctx, chart)) = last.take() else {
-            break;
-        };
-        let gap = room - chart;
-        let landed = lands(chart);
-        if gap >= 0.0 {
-            if under.as_ref().is_none_or(|(_, c, _)| chart > *c) {
-                under = Some((ctx, chart, at));
+        let mut next = if let Some((ctx, chart)) = last.take() {
+            drawn = at;
+            let gap = room - chart;
+            let landed = lands(chart);
+            if gap >= 0.0 {
+                if under.as_ref().is_none_or(|(_, c, _)| chart > *c) {
+                    under = Some((ctx, chart, at));
+                }
+            } else if over.as_ref().is_none_or(|(_, c, _)| chart < *c - FIT_SAME) {
+                over = Some((ctx, chart, at));
             }
-        } else if over.as_ref().is_none_or(|(_, c, _)| chart < *c - FIT_SAME) {
-            over = Some((ctx, chart, at));
-        }
-        if landed {
-            break;
-        }
-        // What the last change of the measure added to the chart, where a
-        // layout gives part of it to something else (a scorecard's line
-        // drops as it grows); else what the layout said it adds.
-        let per = before
-            .map(|(was_at, was_chart): (f32, f32)| (chart - was_chart) / (at - was_at))
-            .filter(|per| per.is_finite() && *per > 0.0)
-            .unwrap_or(flex.per);
-        before = Some((at, chart));
-        let by = if flex.whole {
-            (gap / per).floor()
+            if landed {
+                break;
+            }
+            // What the last change of the measure added to the chart, where
+            // a layout gives part of it to something else (a scorecard's
+            // line drops as it grows); else what the layout said it adds.
+            let per = before
+                .map(|(was_at, was_chart): (f32, f32)| (chart - was_chart) / (at - was_at))
+                .filter(|per| per.is_finite() && *per > 0.0)
+                .unwrap_or(flex.per);
+            before = Some((at, chart));
+            let by = if flex.whole {
+                (gap / per).floor()
+            } else {
+                (gap - FIT_SLACK) / per
+            };
+            (at + by).clamp(flex.least, flex.most)
         } else {
-            (gap - FIT_SLACK) / per
+            // Refused: the answer lies between this measure and the last
+            // one that drew.
+            if at > drawn {
+                refused_high = Some(at);
+            } else {
+                refused_low = Some(at);
+            }
+            let mid = f32::midpoint(drawn, at);
+            if flex.whole { mid.floor() } else { mid }
         };
-        let mut next = (at + by).clamp(flex.least, flex.most);
-        // Between a chart under the room and one over it the answer lies
-        // between their measures: a step that leaves that span, as one does
-        // where the surroundings jump, halves it instead.
-        if let (Some((_, _, low)), Some((_, _, high))) = (&under, &over)
-            && !(next > *low && next < *high)
+        // Between a chart under the room, or a refused measure, and one
+        // over it the answer lies between their measures: a step that
+        // leaves that span, as one does where the surroundings jump,
+        // halves it instead.
+        let low = under
+            .as_ref()
+            .map(|u| u.2)
+            .into_iter()
+            .chain(refused_low)
+            .reduce(f32::max);
+        let high = over
+            .as_ref()
+            .map(|o| o.2)
+            .into_iter()
+            .chain(refused_high)
+            .reduce(f32::min);
+        if let (Some(low), Some(high)) = (low, high)
+            && !(next > low && next < high)
         {
-            let mid = (low + high) / 2.0;
+            let mid = f32::midpoint(low, high);
             next = if flex.whole { mid.floor() } else { mid };
-            if !(next > *low && next < *high) {
+            if !(next > low && next < high) {
                 break;
             }
         }
@@ -664,10 +692,12 @@ fn meet<'a>(
         let (ctx, chart) = settle(base, &flex, shortest, card_width);
         return Ok((ctx, chart, Fit::Least));
     };
-    // A plot that stopped short of the room without reaching its limit
-    // still gives a card of the height asked for, with the rest left empty
-    // under the chart.
-    let fit = if !lands(chart) && at >= flex.most {
+    // A plot that stopped short of the room at its limit, or under a
+    // measure the form refuses, is the tallest it draws. One that stopped
+    // short between two charts that step over the room still gives a card
+    // of the height asked for, with the rest left empty under the chart.
+    let stopped = refused_high.is_some_and(|h| over.as_ref().is_none_or(|(_, _, o)| h < *o));
+    let fit = if !lands(chart) && (at >= flex.most || stopped) {
         Fit::Most
     } else {
         Fit::Met

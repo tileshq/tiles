@@ -59,6 +59,11 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
         (Emphasis::Accent, c.pal.accent)
     };
     let mut spark_top = top;
+    // Where the sparkline's highest point may reach, clear under the bar.
+    let mut clear = None;
+    let (room_under, room_over) = KPI_SPARK_ROOM;
+    #[allow(clippy::cast_possible_truncation)] // A share of the chart height.
+    let crest = (room_over / (1.0 + room_under + room_over)) as f32;
     if let Some(tc) = c.col("target")
         && let Some(target) = c.intent.table.rows[last_row][tc]
             .number()
@@ -106,10 +111,8 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
         y += 6.0;
         // The sparkline keeps its height and drops until its highest point
         // sits clear under the bar.
-        let (under, over) = KPI_SPARK_ROOM;
-        #[allow(clippy::cast_possible_truncation)] // A share of the chart height.
-        let reach = KPI_HEIGHT * (over / (1.0 + under + over)) as f32;
-        spark_top = (y + 10.0 - reach).max(top);
+        clear = Some(y + 10.0);
+        spark_top = (y + 10.0 - KPI_HEIGHT * crest).max(top);
     }
     if rows.len() < 3 {
         return y + PAD - c.top;
@@ -123,6 +126,13 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
     let least = y + c.t.marks.spark_height - top;
     let own = (spark_top + KPI_HEIGHT - top).max(least);
     let bottom = top + c.plot_height_over(own, least);
+    // A shorter chart lifts the highest point with its foot: its top then
+    // drops as far as keeps that point clear under the bar.
+    if let Some(clear) = clear
+        && bottom < top + own
+    {
+        spark_top = spark_top.max((clear - crest * bottom) / (1.0 - crest));
+    }
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let range = if max > min { max - min } else { 1.0 };

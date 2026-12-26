@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use serde_json::Value;
-use tiles_engine::scene::{Anchor, Item, Shape};
+use tiles_engine::scene::{Anchor, Emphasis, Item, Shape};
 use tiles_engine::{Align, Engine, Fit, MAX_BOARD, Options, Scene, Theme};
 use tiles_intent::Intent;
 
@@ -379,6 +379,175 @@ fn an_asked_height_keeps_the_cell_and_least_height_rules() {
     assert_eq!(padded.fit, Some(Fit::Most));
     assert_eq!(padded.height, most.height + 40.0);
     assert_eq!(padded.plot, most.plot);
+}
+
+/// A big number's sparkline sits clear under its target bar at its own
+/// height, and stays clear of it however short the card is asked to be: a
+/// shorter chart must not lift the line, or the ring on its last point,
+/// into the bar.
+#[test]
+fn a_big_numbers_sparkline_stays_under_its_target_bar_at_any_asked_height() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let (_, v) = fixtures(&[""])
+        .into_iter()
+        .find(|(n, _)| n == "big-number")
+        .unwrap();
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [360.0, 448.0, 640.0, 960.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let natural = engine.scene(&intent, &opts).unwrap();
+        let least = at(&engine, &intent, &opts, 1.0);
+        assert!(least.height < natural.height, "{width} px: no shorter card");
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Card heights.
+        let heights = (least.height as u32)..=(natural.height as u32 + 40);
+        for h in heights {
+            #[allow(clippy::cast_precision_loss)] // A card height.
+            let s = at(&engine, &intent, &opts, h as f32);
+            let bar = s
+                .items
+                .iter()
+                .find(|i| i.emphasis == Emphasis::Track && matches!(i.shape, Shape::Rect { .. }))
+                .map_or_else(
+                    || panic!("{width} px, {h} px asked: no target bar"),
+                    Item::bounds,
+                );
+            let mut tops = Vec::new();
+            for item in &s.items {
+                match &item.shape {
+                    Shape::Line { points, width } => {
+                        tops.extend(points.iter().map(|(_, y)| y - width / 2.0));
+                    }
+                    Shape::Circle { cy, r, .. } => tops.push(cy - r),
+                    _ => {}
+                }
+            }
+            assert!(!tops.is_empty(), "{width} px, {h} px asked: no sparkline");
+            let top = tops.into_iter().fold(f32::INFINITY, f32::min);
+            assert!(
+                top >= bar.bottom,
+                "{width} px, {h} px asked: the sparkline reaches {top}, over the bar's foot {}",
+                bar.bottom
+            );
+        }
+    }
+}
+
+/// A line whose note fits beside its named point at the line's own height
+/// and at some heights but not at others.
+fn noted_line(values: &[i32], named: &str) -> Intent {
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let rows: Vec<Value> = values
+        .iter()
+        .zip(months)
+        .map(|(v, m)| serde_json::json!({ "month": m, "teams": v }))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1,
+        "form": "line",
+        "title": "Weekly active teams held all year",
+        "claim": { "kind": "trend", "tone": "bad" },
+        "fields": { "x": "month", "y": "teams" },
+        "highlight": [named],
+        "note": "Outage",
+        "data": { "rows": rows },
+    });
+    tiles_intent::parse(&v.to_string()).unwrap()
+}
+
+/// A card that draws at its own height but whose note does not fit beside
+/// its mark at some other is drawn at a height near the one asked for that
+/// does draw, with its plot taking that height: not left at its own height
+/// as though it drew no shorter, nor at its own plot with the rest of the
+/// card empty.
+#[test]
+fn a_height_a_note_does_not_fit_at_is_passed_over_for_one_it_does() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let noted = |s: &Scene| {
+        s.items
+            .iter()
+            .any(|i| matches!(&i.shape, Shape::Text { text, .. } if text == "Outage"))
+    };
+
+    // Asked shorter: a small dip shrinks until the note no longer fits
+    // above it, well before the plot is half its height.
+    let intent = noted_line(
+        &[100, 100, 100, 100, 100, 95, 100, 100, 100, 100, 100, 100],
+        "Jun",
+    );
+    let opts = Options {
+        width: 640.0,
+        ..Options::default()
+    };
+    let natural = engine.scene(&intent, &opts).unwrap();
+    assert!(
+        engine
+            .scene_aligned(&intent, &opts, asked(natural.height))
+            .is_ok()
+    );
+    let asked_for = natural.height - 110.0;
+    let s = at(&engine, &intent, &opts, asked_for);
+    assert!(noted(&s), "shorter: the note is not drawn");
+    assert_eq!(s.fit, Some(Fit::Least), "shorter: {} px drawn", s.height);
+    assert!(
+        s.height > asked_for && s.height < natural.height,
+        "shorter: {asked_for} px asked, {} px drawn, {} at its own height",
+        s.height,
+        natural.height
+    );
+    assert!(
+        s.plot.height() < natural.plot.height(),
+        "shorter: the plot did not shrink"
+    );
+    let again = at(&engine, &intent, &opts, s.height);
+    assert_eq!(
+        (again.fit, again.height),
+        (Some(Fit::Met), s.height),
+        "shorter: its own height asked"
+    );
+
+    // Asked taller: a gentler dip steepens as the plot grows, until the
+    // note no longer fits over it.
+    let intent = noted_line(&[100, 99, 100], "Feb");
+    let opts = Options {
+        width: 600.0,
+        ..Options::default()
+    };
+    let natural = engine.scene(&intent, &opts).unwrap();
+    let room = under_plot(&natural);
+    let asked_for = natural.height + 135.0;
+    let s = at(&engine, &intent, &opts, asked_for);
+    assert!(noted(&s), "taller: the note is not drawn");
+    assert!(
+        s.plot.height() > natural.plot.height(),
+        "taller: the plot is {} tall, {} at its own height",
+        s.plot.height(),
+        natural.plot.height()
+    );
+    assert!(
+        under_plot(&s) <= room + ROOM,
+        "taller: the card keeps {} px under its plot, {room} at its own height",
+        under_plot(&s)
+    );
+    match s.fit {
+        Some(Fit::Met) => assert_eq!(s.height, asked_for, "taller: met"),
+        Some(Fit::Most) => assert!(
+            s.height < asked_for && s.height > natural.height,
+            "taller: {asked_for} px asked, {} px drawn",
+            s.height
+        ),
+        fit => panic!("taller: {fit:?}"),
+    }
+    let again = at(&engine, &intent, &opts, s.height);
+    assert_eq!(
+        (again.fit, again.height),
+        (Some(Fit::Met), s.height),
+        "taller: its own height asked"
+    );
 }
 
 /// A height that is no height is refused, not drawn.
