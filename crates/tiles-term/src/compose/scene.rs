@@ -2389,9 +2389,10 @@ impl Scene {
     /// A layout of `grid`, `shown` with each row's row of the agent's, with
     /// the agent's box under the rows that end over row `from` no higher
     /// than the room kept it ([`Room`]): blank rows over it, as many as the
-    /// blank rows under it allow. `None` when the layout is to stand as it
-    /// is: no room is kept, or it does not show the box; and once the box
-    /// stands on that row or under it, the room is gone.
+    /// blank rows under it allow, or as many as the room wants for a box a
+    /// shrink cut at the foot ([`Room::under`]). `None` when the layout is to
+    /// stand as it is: no room is kept, or it does not show the box; and once
+    /// the box stands on that row or under it, the room is gone.
     fn keep_box(
         &mut self,
         grid: &Grid,
