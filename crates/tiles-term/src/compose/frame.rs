@@ -82,13 +82,16 @@ impl Block {
     }
 }
 
-/// Whether `b` is a leftover of a piece of the same block over it in
-/// `blocks`: it begins inside the block, and the piece higher up already
-/// shows its rows or later ones, as a row of the old screen that a resize
-/// left at the foot. No card is drawn on it.
+/// Whether `b` is a leftover of the piece of the same block nearest over it
+/// in `blocks`: it begins inside the block, and that piece already shows its
+/// rows or later ones, as a row of the old screen that a resize left at the
+/// foot. No card is drawn on it.
 pub(super) fn leftover(blocks: &[Block], b: &Block) -> bool {
-    let over = |o: &Block| o.id == b.id && o.y < b.y && o.first + o.count > b.first;
-    b.first > 0 && blocks.iter().any(over)
+    let over = blocks
+        .iter()
+        .filter(|o| o.id == b.id && o.y < b.y)
+        .max_by_key(|o| o.y);
+    b.first > 0 && over.is_some_and(|o| o.first + o.count > b.first)
 }
 
 /// What a grid row is.
