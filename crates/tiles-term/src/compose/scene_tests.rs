@@ -5900,6 +5900,77 @@ fn pis_box_put_lower_stays_whole_when_the_block_stalls() {
     }
 }
 
+/// Pi's block typed to half its third row, its card in its own place over
+/// Pi's box at the foot of 28 rows. The window shrinks to 25 rows, which
+/// cuts the box's last rows off, grows to 26 and says its size four times
+/// more, Pi drawing nothing: the card's layout is kept through each. Pi
+/// then draws its screen for 26 rows, its box two rows up, the block where
+/// it stood and no row typed. That frame shows Pi's box where Pi has it,
+/// the cursor in it, and the card's stall moves neither (before, the kept
+/// layout stood until the stall with half a box and the cursor on the old
+/// size's row, and the stall's frame, the clock alone on, moved the cursor
+/// two rows up).
+#[test]
+fn a_card_in_its_own_place_kept_at_resizes_shows_pis_box_where_pi_draws_it() {
+    let rule = "─".repeat(58);
+    // Pi's screen of `rows` rows, the block typed as far as `typed` says.
+    let draw = |rows: usize, typed: bool| {
+        let mut s: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+        if typed {
+            let block = [
+                "  [tile:a1b2c3 01/06]",
+                "  [tile:a1b2c3 02/06]",
+                "  [tile:a1b2c3 03/",
+            ];
+            s.extend(block.map(String::from));
+        }
+        s.resize(rows - 5, String::new());
+        s.extend([rule.as_str(), "", rule.as_str(), "~/work", "0.1%"].map(String::from));
+        s
+    };
+    // The screen row of the box's first row, and the cursor.
+    let boxed = |s: &Shown| {
+        let foot = &draw(6, false)[1..];
+        let top = (0..s.text.len()).find(|y| s.text[*y..].starts_with(foot));
+        (top, s.cursor)
+    };
+    let mut lab = Lab::new(28, 58);
+    lab.card_rows = 6;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (24, true);
+    lab.at(Duration::ZERO, &draw(28, false));
+    let s = lab.at(Duration::ZERO, &draw(28, true));
+    assert_eq!((s.bands.len(), boxed(&s)), (1, (Some(23), Some(24))));
+    let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
+    assert_eq!(rise, Some(Rise::WithAgent), "in its own place");
+    // 25 rows, with no word of it: Pi's old screen, cut at the foot.
+    let mut old = draw(28, true);
+    old.truncate(25);
+    lab.rows = 25;
+    lab.at(298 * MS, &old);
+    // 26 rows: a blank row under it. The window says so, and four times
+    // more.
+    lab.rows = 26;
+    for k in 0..5 {
+        lab.scene.resized();
+        let s = lab.at((942 + 300 * k) * MS, &old);
+        assert_eq!(s.bands.len(), 1, "size report {k}: {:#?}", s.text);
+        assert_eq!(kept(&lab), (true, false), "size report {k}");
+    }
+    // Pi's screen for 26 rows.
+    lab.cursor = (22, true);
+    let s = lab.at(2500 * MS, &draw(26, true));
+    assert_eq!(s.bands.len(), 1, "{:#?}", s.text);
+    assert_eq!(boxed(&s), (Some(21), Some(22)), "{:#?}", s.text);
+    // The stall, on this frame and none before it: the box and the cursor
+    // stay.
+    lab.scene.notes();
+    let s = lab.at(grew(&lab) + MOST, &draw(26, true));
+    let notes = lab.scene.notes();
+    assert!(notes.contains(&"early: stalled"), "{notes:?}");
+    assert_eq!(boxed(&s), (Some(21), Some(22)), "{:#?}", s.text);
+}
+
 /// A second resize before the agent has drawn its screen for the first:
 /// its screen is still its old one, cut again, and a row it types there
 /// [`REDRAW`] and more after the second resize keeps the card where it
