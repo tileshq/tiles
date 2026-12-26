@@ -821,6 +821,19 @@ fn a_dialog_over_a_second_copy_leaves_its_lower_piece_a_band() {
     assert_eq!(shape, [(1, 5, 0), (11, 2, 3)]);
 }
 
+/// The same card twice, a dialog over the lower one's first row: the rest of
+/// that copy is no leftover of the copy over it.
+#[test]
+fn a_dialog_over_a_second_copy_s_top_leaves_the_rest_a_band() {
+    let mut g = Grid::blank(16, 60);
+    put_block(&mut g, 1, 0, &card("00aa11", 5));
+    put_block(&mut g, 8, 0, &card("00aa11", 5));
+    put(&mut g, 8, 0, "+---- allow this? ----+");
+    let f = show(&g);
+    let shape: Vec<_> = f.bands.iter().map(|b| (b.row, b.rows, b.first)).collect();
+    assert_eq!(shape, [(1, 5, 0), (9, 4, 1)]);
+}
+
 /// `OpenCode`'s notice after a copy: a box at the screen's right, drawn over
 /// whatever rows of the conversation stand there, a card's among them. The
 /// card stays whole and stops at the box's border; the box stays.

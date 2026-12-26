@@ -8183,7 +8183,8 @@ fn a_row_of_the_block_left_under_it_is_a_leftover_and_a_parted_end_is_not() {
             .iter()
             .map(|r| r.map_or_else(|| "  A line.".to_owned(), token))
             .collect();
-        let look = frame::read(&grid(20, 40, &lines), 40, &mut |id| card(id, 30));
+        let foot = u16::try_from(lines.len()).unwrap();
+        let look = frame::read(&grid(foot, 40, &lines), 40, &mut |id| card(id, 30));
         look.blocks
             .iter()
             .map(|b| super::stale(&look, b))
