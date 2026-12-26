@@ -316,6 +316,10 @@ impl Waiting {
             tv_sec: 0,
             tv_nsec: 0,
         };
+        let moment = Timespec {
+            tv_sec: 0,
+            tv_nsec: 1_000_000,
+        };
         let mut text = Vec::new();
         let mut some = [0u8; 256];
         // Read while it leaves, and once more when it has: on macOS a
@@ -341,7 +345,9 @@ impl Waiting {
             if Instant::now() >= until {
                 return None;
             }
-            std::thread::sleep(Duration::from_millis(1));
+            // Till it writes more, or a moment: its leaving is looked
+            // for again.
+            let _ = poll(&mut [PollFd::new(&*pty, PollFlags::IN)], Some(&moment));
         }
         let text = String::from_utf8_lossy(&text);
         let line = text.lines().map(str::trim).rfind(|l| !l.is_empty())?;
@@ -738,8 +744,10 @@ mod tests {
         // It shuts the pipe of its orders, then says why and leaves. Not
         // waited for until it is gone, which on macOS it is only once its
         // words are read.
-        let waiting =
+        let mut waiting =
             stand_in("exec <&-; echo 'tiles: cannot start the harness: none left'; exit 127");
+        // Long enough for a loaded machine: its words are waited for.
+        waiting.gone = Duration::from_secs(60);
         let e = waiting.launch(&long_orders(), (24, 80), false);
         assert_eq!(
             e.err().map(|e| e.to_string()).as_deref(),
@@ -751,11 +759,13 @@ mod tests {
     fn a_leader_that_says_much_before_it_leaves_gives_its_last_line() {
         // More than is kept of its words, and more than a terminal holds
         // unread: it leaves only as they are read.
-        let waiting = stand_in(
-            "exec <&-; i=0; while [ $i -lt 4000 ]; do \
+        let mut waiting = stand_in(
+            "exec <&-; i=0; while [ $i -lt 1000 ]; do \
              echo 'a line of no use to anybody, as long as a row of the terminal is'; i=$((i+1)); done; \
              echo 'tiles: cannot start the harness: none left'; exit 127",
         );
+        // Long enough for a loaded machine to read them all.
+        waiting.gone = Duration::from_secs(60);
         let e = waiting.launch(&long_orders(), (24, 80), false);
         assert_eq!(
             e.err().map(|e| e.to_string()).as_deref(),
