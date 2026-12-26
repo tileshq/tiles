@@ -1875,7 +1875,7 @@ mod tests {
             Some(&dirs),
         )
         .unwrap();
-        assert_eq!(said.len(), 3, "{said:?}");
+        assert_eq!(said.len(), 4, "{said:?}");
         assert!(
             said[1].starts_with("set the Tiles tools to ask in "),
             "{said:?}"
@@ -1884,6 +1884,10 @@ mod tests {
             said[2].starts_with(
                 "set default_tools_approval_mode = \"prompt\" for Codex's tiles server in "
             ),
+            "{said:?}"
+        );
+        assert!(
+            said[3].starts_with("opencode and codex sessions already open keep the settings"),
             "{said:?}"
         );
         assert!(said.iter().all(|l| !l.contains(KEY) && !l.contains("7Yq2")));

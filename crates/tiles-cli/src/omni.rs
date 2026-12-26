@@ -98,6 +98,13 @@ pub fn set_key(
          To check, run: security find-generic-password -s tiles.omni -a api-key@{host} -w, which should ask first (choose Deny)"
     )];
     said.extend(asked.said);
+    if !asked.set.is_empty() {
+        let names: Vec<&str> = asked.set.iter().map(|h| h.name()).collect();
+        said.push(format!(
+            "{} sessions already open keep the settings they started with and may run Tiles' tools without asking; start them again",
+            names.join(" and ")
+        ));
+    }
     if asked.unasked {
         // An install made while the login was stored that cannot be set.
         return Err(said.join("; "));
@@ -897,6 +904,32 @@ mod tests {
             "{e}"
         );
         assert_eq!(store.0.0.borrow().len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// F3: a session opened before the login was stored keeps the settings
+    /// it read as it started, so set-key says to start it again.
+    #[test]
+    fn set_key_says_open_sessions_keep_their_settings() {
+        let open = "opencode sessions already open keep the settings they started with and may run Tiles' tools without asking; start them again";
+        let (root, dirs) = unasked("set-key-open");
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let set = |dirs| {
+            super::set_key(
+                "https://acme.omniapp.co",
+                &mut format!("{KEY}\n").as_bytes(),
+                &store,
+                dirs,
+            )
+            .unwrap()
+        };
+        let said = set(Some(&dirs));
+        assert!(said.iter().any(|l| l == open), "{said:?}");
+        let again = set(Some(&dirs));
+        assert!(
+            !again.iter().any(|l| l.contains("already open")),
+            "{again:?}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
