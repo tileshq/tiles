@@ -377,6 +377,27 @@ fn every_tool<'a>(tools: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
 /// `OpenCode` allows) has a tiles server and leaves a tool of [`every_tool`]
 /// at `allow` or unlisted.
 fn opencode_runs_unasked(existing: &[u8], tools: &[&str]) -> Result<bool, String> {
+    opencode_any_tool(existing, tools, |_, value| {
+        value.is_null() || *value == "allow"
+    })
+}
+
+/// Whether the `OpenCode` config holding `existing` has a tiles server and
+/// leaves a tool of [`every_tool`] at a value [`opencode_ask`] takes for
+/// Tiles' own: unlisted, or `chart` or `theme` at `allow`.
+fn opencode_leaves_tiles_own(existing: &[u8], tools: &[&str]) -> Result<bool, String> {
+    opencode_any_tool(existing, tools, |tool, value| {
+        value.is_null() || ((tool == TOOL_NAME || tool == THEME_TOOL) && *value == "allow")
+    })
+}
+
+/// Whether the `OpenCode` config holding `existing` has a tiles server and
+/// a tool of [`every_tool`] whose permission `matches`.
+fn opencode_any_tool(
+    existing: &[u8],
+    tools: &[&str],
+    matches: impl Fn(&str, &serde_json::Value) -> bool,
+) -> Result<bool, String> {
     let config = parse_opencode_jsonc(existing)?;
     let permission = &config["permission"];
     Ok(!config["mcp"]["tiles"].is_null()
@@ -386,7 +407,7 @@ fn opencode_runs_unasked(existing: &[u8], tools: &[&str]) -> Result<bool, String
             } else {
                 permission
             };
-            value.is_null() || *value == "allow"
+            matches(tool, value)
         }))
 }
 
@@ -961,19 +982,23 @@ pub fn make_ask(harness: Harness, dirs: &Dirs, tools: &[&str]) -> Asking {
 }
 
 /// Why the `OpenCode` config at `file` may run a tool unasked, and whether
-/// that is the user's own settings.
+/// what does is the user's own setting, with no value of Tiles' own left
+/// ([`opencode_leaves_tiles_own`]).
 fn opencode_problem(file: &Path, tools: &[&str]) -> (Option<String>, bool) {
     let path = tiles_term::sanitize::line(&file.display().to_string(), 200);
-    match fs::read(file).map(|now| opencode_runs_unasked(&now, tools)) {
-        Ok(Ok(false)) => (None, false),
-        Ok(Ok(true)) => (
+    let now = match fs::read(file) {
+        Ok(now) => now,
+        Err(e) => return (Some(format!("cannot read {path}: {e}")), false),
+    };
+    match opencode_runs_unasked(&now, tools) {
+        Ok(false) => (None, false),
+        Ok(true) => (
             Some(format!(
                 "{path} holds settings of yours; set the Tiles tools to ask in it by hand"
             )),
-            true,
+            opencode_leaves_tiles_own(&now, tools) == Ok(false),
         ),
-        Ok(Err(e)) => (Some(format!("{path} could not be parsed ({e})")), false),
-        Err(e) => (Some(format!("cannot read {path}: {e}")), false),
+        Err(e) => (Some(format!("{path} could not be parsed ({e})")), false),
     }
 }
 

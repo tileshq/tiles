@@ -1150,9 +1150,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A file Tiles wrote and the user commented is theirs now: it is named,
-    /// once, rather than left running unasked in silence, and the login is
-    /// stored.
+    /// F5: a file Tiles wrote and the user commented is theirs now, so Tiles
+    /// leaves it, with its own `allow` and unlisted tools: it is named, once,
+    /// and no login is stored to reach them.
     #[test]
     fn set_key_names_an_install_it_leaves_unasked() {
         let (root, dirs) = unasked("set-key-commented");
@@ -1166,11 +1166,43 @@ mod tests {
             &store,
             Some(&dirs),
         )
+        .unwrap_err();
+        let by_hand = "set the Tiles tools to ask in it by hand";
+        assert_eq!(said.matches(by_hand).count(), 1, "{said}");
+        assert!(said.ends_with(super::NOT_STORED), "{said}");
+        assert!(store.0.borrow().is_empty(), "nothing stored: {said}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// In a file Tiles leaves, a data tool the user set to `allow`, beside
+    /// every other Tiles tool asking, is theirs: it is named and the login
+    /// is stored.
+    #[test]
+    fn set_key_stores_beside_a_users_allow_in_a_file_it_leaves() {
+        let (root, dirs) = unasked("set-key-commented-allow");
+        let file = dirs.opencode_file();
+        let asks =
+            crate::install::opencode_ask(&std::fs::read(&file).unwrap(), &crate::login::OMNI_TOOLS)
+                .expect("Tiles' own file");
+        let mut config: serde_json::Value = serde_json::from_slice(&asks).unwrap();
+        config["permission"]["tiles_omni_topics"] = "allow".into();
+        assert_eq!(config["permission"]["tiles_chart"], "ask");
+        assert_eq!(config["permission"]["tiles_theme"], "ask");
+        let mine = format!("// mine\n{config}");
+        std::fs::write(&file, &mine).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let said = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            Some(&dirs),
+        )
         .unwrap()
         .join("\n");
         let by_hand = "set the Tiles tools to ask in it by hand";
         assert_eq!(said.matches(by_hand).count(), 1, "{said}");
         assert_eq!(store.0.borrow().len(), 2, "stored: {said}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
         let _ = std::fs::remove_dir_all(&root);
     }
 
