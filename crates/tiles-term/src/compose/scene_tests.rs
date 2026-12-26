@@ -8183,10 +8183,11 @@ fn a_row_of_the_block_left_under_it_is_a_leftover_and_a_parted_end_is_not() {
             .iter()
             .map(|r| r.map_or_else(|| "  A line.".to_owned(), token))
             .collect();
-        let look = frame::read(&grid(20, 40, &lines), 40, &mut |id| card(id, 30));
+        let foot = u16::try_from(lines.len()).unwrap();
+        let look = frame::read(&grid(foot, 40, &lines), 40, &mut |id| card(id, 30));
         look.blocks
             .iter()
-            .map(|b| super::stale(&look, b))
+            .map(|b| Scene::default().stale(&look, b))
             .collect::<Vec<_>>()
     };
     let rows = |from: u16, to: u16| (from..=to).map(Some).collect::<Vec<_>>();
@@ -8202,6 +8203,39 @@ fn a_row_of_the_block_left_under_it_is_a_leftover_and_a_parted_end_is_not() {
     // A block typed again under itself begins at its first row.
     let again = [rows(1, 5), vec![None], rows(1, 2)].concat();
     assert_eq!(leftover(&again), [false, false]);
+}
+
+/// A card at the screen's foot whose first row a dialog then covers keeps
+/// its band: its rows under the dialog stand where the scene saw the block.
+/// A row of the block left at the foot after the block went up and off the
+/// screen draws none: the scene saw the block's top higher.
+#[test]
+fn a_row_at_the_foot_of_a_block_seen_higher_draws_no_card_and_a_dialog_s_does() {
+    let token = |r: u16| format!("  [tile:c0ffee {r:02}/05]");
+    let talk = |n: usize| (0..n).map(|i| format!("  Line {i}.")).collect::<Vec<_>>();
+    let id = u32::from_str_radix("c0ffee", 16).unwrap();
+    let card_rows = |s: &Shown| {
+        s.bands
+            .iter()
+            .filter(|b| b.0 == id)
+            .map(|b| (b.1, b.2))
+            .collect::<Vec<_>>()
+    };
+
+    let mut lab = Lab::new(10, 60);
+    lab.card_rows = 5;
+    let whole = [talk(5), (1..=5).map(token).collect()].concat();
+    assert_eq!(card_rows(&lab.step(&whole)), [(5, 5)]);
+    let mut dialog = whole.clone();
+    dialog[5] = "  +---- allow this? ----+".into();
+    assert_eq!(card_rows(&lab.step(&dialog)), [(6, 4)]);
+
+    let mut lab = Lab::new(10, 60);
+    lab.card_rows = 5;
+    let high = [talk(1), (1..=5).map(token).collect(), talk(4)].concat();
+    assert_eq!(card_rows(&lab.step(&high)), [(1, 5)]);
+    let gone = [talk(9), vec![token(3)]].concat();
+    assert_eq!(card_rows(&lab.step(&gone)), []);
 }
 
 /// Claude Code on the main screen as [`claude_inline`], with `prompt` typed

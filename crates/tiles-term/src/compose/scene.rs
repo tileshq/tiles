@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use crate::block;
 
-use super::frame::{Block, Look, Row, Show, boxed_at, is_box};
+use super::frame::{Block, Look, Row, Show, boxed_at, is_box, leftover};
 use super::predict::{self, Plan};
 use super::region;
 use super::types::{CardId, Cell, Colour, Grid, chars};
@@ -772,6 +772,15 @@ pub struct Scene {
     typing: Option<String>,
     /// The blocks on the agent's own screen while the view is up.
     live: Vec<String>,
+    /// Where the agent's screen last had each block's top, by the piece of
+    /// it being typed. A piece at the screen's foot whose block was seen
+    /// higher, with none of it over that piece, is a row of the old screen
+    /// that a resize left there after the block went up and away: what
+    /// [`Scene::left`] holds.
+    tops: VecDeque<(String, i32)>,
+    /// The pieces of the grid just arranged that are such rows, by id and
+    /// top: no card is drawn on them, and none is typed.
+    left: Vec<(String, i32)>,
     notes: Vec<&'static str>,
 }
 
@@ -821,6 +830,8 @@ impl Default for Scene {
             up: 0,
             typing: None,
             live: Vec::new(),
+            tops: VecDeque::new(),
+            left: Vec::new(),
             notes: Vec::new(),
         }
     }
@@ -1127,6 +1138,7 @@ impl Scene {
             self.resized();
         }
         self.size = Some((grid.rows, grid.cols));
+        self.track(look);
         self.copies(look);
         self.seen(look);
         self.turn_over(grid, look, now);
@@ -1185,6 +1197,58 @@ impl Scene {
         }
         self.keep_room((grid, look, edge), now)
             .unwrap_or_else(|| self.live(now))
+    }
+
+    /// The pieces of `look` that are rows of the old screen left at its foot
+    /// under no piece of their block, by where their block was last seen;
+    /// then where each block's typed piece has its top.
+    fn track(&mut self, look: &Look) {
+        let rows = look.rows.len();
+        let tops = &self.tops;
+        self.left = look
+            .blocks
+            .iter()
+            .filter(|b| {
+                let over = look.blocks.iter().any(|o| o.id == b.id && o.y < b.y);
+                let higher = tops
+                    .iter()
+                    .any(|(id, t)| *id == b.id && *t < top_of(b, b.y));
+                b.y > 0 && b.first > 0 && usize::from(b.y + b.count) == rows && !over && higher
+            })
+            .map(|b| (b.id.clone(), top_of(b, b.y)))
+            .collect();
+        for (i, b) in look.blocks.iter().enumerate() {
+            if look.blocks[..i].iter().any(|o| o.id == b.id) {
+                continue;
+            }
+            let Some(top) = self.typed_piece(look, &b.id).map(|t| top_of(t, t.y)) else {
+                continue;
+            };
+            self.tops.retain(|(id, _)| *id != b.id);
+            if self.tops.len() >= REMEMBERED {
+                self.tops.pop_front();
+            }
+            self.tops.push_back((b.id.clone(), top));
+        }
+    }
+
+    /// Whether `b` is a row of the old screen that a resize left at the
+    /// foot: a leftover of the block over it ([`leftover`]), or one of
+    /// [`Scene::left`].
+    fn stale(&self, look: &Look, b: &Block) -> bool {
+        leftover(&look.blocks, look.rows.len(), b)
+            || self
+                .left
+                .iter()
+                .any(|(id, t)| *id == b.id && *t == top_of(b, b.y))
+    }
+
+    /// The piece of block `id` that is being typed: the lowest that is no
+    /// row a resize left at the foot.
+    fn typed_piece<'a>(&self, look: &'a Look, id: &str) -> Option<&'a Block> {
+        look.blocks
+            .iter()
+            .rfind(|b| b.id == id && !self.stale(look, b))
     }
 
     /// Remembers each block whole twice in `look`. A screen holds few
@@ -1263,6 +1327,10 @@ impl Scene {
         let Some(card) = block.card.filter(|_| !block.folded) else {
             return Show::Blank;
         };
+        let own = top_of(block, block.y) - i32::from(rows);
+        if self.left.iter().any(|(id, t)| *id == block.id && *t == own) {
+            return Show::Blank;
+        }
         // Text over one of its rows, as a notice, parts a block: no piece of
         // the one being typed is drawn.
         let typed = self.still.as_ref().is_some_and(|s| s.id == block.id);
@@ -1625,8 +1693,8 @@ impl Scene {
                 // Given up: it grows as the agent has it.
                 Some(b) if self.let_go(&b.id) => continue,
                 // A row of the old screen that a resize left at the foot,
-                // under the block it is a row of: not typed.
-                Some(b) if stale(look, b) => continue,
+                // under its block or after its block went away: not typed.
+                Some(b) if self.stale(look, b) => continue,
                 // The top of a block whose end stands lower down, text over a
                 // row between, as a notice: whole, not typed.
                 Some(b) if ends_under(look, b) => continue,
@@ -1930,7 +1998,7 @@ impl Scene {
         if self.when == When::Never || g.typed == 0 || self.refused.as_ref() == Some(&g.id) {
             return None;
         }
-        let block = typed_piece(look, &g.id)?;
+        let block = self.typed_piece(look, &g.id)?;
         block.card?;
         let col = u16::try_from(edge).unwrap_or(u16::MAX);
         let Some(mut ahead) = self.ahead.take() else {
@@ -2383,7 +2451,7 @@ impl Scene {
             return None;
         }
         let end = self.room.as_ref().and_then(|room| {
-            let b = typed_piece(look, &room.id)?;
+            let b = self.typed_piece(look, &room.id)?;
             let mut end = b.y + b.count;
             while matches!(
                 look.rows.get(usize::from(end)),
@@ -3261,20 +3329,6 @@ fn token_row(grid: &Grid, b: &Block, n: u16) -> Vec<Cell> {
         }
     }
     row
-}
-
-/// Whether `b` is a leftover of the block over it: it begins inside the
-/// block, and a piece of the same block higher up already shows its rows or
-/// later ones, as a row of the old screen that a resize left at the foot.
-fn stale(look: &Look, b: &Block) -> bool {
-    let over = |o: &Block| o.id == b.id && o.y < b.y && o.first + o.count > b.first;
-    b.first > 0 && look.blocks.iter().any(over)
-}
-
-/// The piece of block `id` that is being typed: the lowest that is no
-/// leftover of a piece over it.
-fn typed_piece<'a>(look: &'a Look, id: &str) -> Option<&'a Block> {
-    look.blocks.iter().rfind(|b| b.id == id && !stale(look, b))
 }
 
 /// Whether an upper piece of the block that `b` is the end of stands over
