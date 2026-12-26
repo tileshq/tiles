@@ -7739,6 +7739,14 @@ fn a_settle_after_a_resize_shows_the_box_where_the_agent_draws_it() {
     settle_after_a_resize(Some(15));
 }
 
+/// The same with the window a row taller just before the card's first
+/// frame, at the block's first row: the resize counts as one under the
+/// card, though the block ends more than [`REDRAW`] after it.
+#[test]
+fn a_settle_after_a_resize_before_a_cards_first_frame_shows_the_box_where_the_agent_draws_it() {
+    settle_after_a_resize(Some(1));
+}
+
 /// The window a row taller while Pi's block is typed with its card in its
 /// own place, over Pi's box pinned to the foot, Pi typing on its old screen,
 /// a line typed under the block's end, then Pi's screen drawn for the
@@ -7805,6 +7813,22 @@ fn a_settle_after_a_resize_before_the_only_row_under_a_cards_first_frame_shows_t
     }
 }
 
+/// The same with the window taller before the card's first frame, which a
+/// card in its own place has at its block's second row: before the block's
+/// first row, and between its first and its second.
+#[test]
+fn a_settle_after_a_resize_before_a_cards_first_frame_in_its_own_place_shows_the_box_where_it_is_drawn()
+ {
+    let pi = Layout { pi: true, ..FULL };
+    for at in [None, Some(1), Some(2)] {
+        for n in [4, 6, 8] {
+            own_place_settle_after_a_resize((pi, "~/work"), (30, n), at, 41, &["", "  T"]);
+            own_place_settle_after_a_resize((pi, "~/work"), (5, n), at, 44, &["", "  T"]);
+            own_place_settle_after_a_resize((FULL, "+ box"), (30, n), at, 42, &["  T"]);
+        }
+    }
+}
+
 /// A block of `n` rows typed with its card in its own place over the box of
 /// `l`, pinned to the foot, its line `shell`, after `said` lines of
 /// conversation: the window `to` rows at the block's row `at` (as it was
@@ -7834,8 +7858,9 @@ fn own_place_settle_after_a_resize(
             // The agent types on its old screen, blank rows under it.
             lab.scene.resized();
             lab.rows = to;
-            if r == n {
-                // A frame of the window's size before the block's last row.
+            if r == n || lab.scene.ahead.is_none() {
+                // A frame of the window's size before the block's last row,
+                // or before its card's first frame.
                 lab.step(&screen(l, &talk, 1));
             }
         }
