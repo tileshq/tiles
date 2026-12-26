@@ -194,7 +194,9 @@ fn hidden_key(host: &str) -> io::Result<String> {
         };
     };
     let _ = tcsetattr(stdin, OptionalActions::Now, &quiet(&saved));
-    eprint!("Omni API key for {} (input hidden): ", sanitize(host));
+    let mut err = io::stderr();
+    let _ = write!(err, "Omni API key for {} (input hidden): ", sanitize(host));
+    let _ = err.flush();
     let read = typed_line(stdin);
     let _ = tcsetattr(stdin, OptionalActions::Now, &saved);
     eprintln!();
