@@ -593,7 +593,7 @@ jobs:
       - name: Every pinned replay token passes
         run: |
           sh crates/tiles-term/tear/replay.sh "$TEAR_HOST"
-          sh crates/tiles-term/tear/replay.sh "$TEAR_MCP_HOST" crates/tiles-cli/tear/mcp-replays.txt
+          TEAR_CALL_TIMEOUT_MS=60000 sh crates/tiles-term/tear/replay.sh "$TEAR_MCP_HOST" crates/tiles-cli/tear/mcp-replays.txt
       - name: The model tests, the pull request's budget
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         run: |

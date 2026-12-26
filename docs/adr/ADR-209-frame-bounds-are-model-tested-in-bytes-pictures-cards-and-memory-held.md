@@ -28,7 +28,7 @@ Time itself cannot be the unit. Under tear a host's clock is tear's, not the mac
 
 **Sharing.** A pipe's sink and the engine are not `Send`, and tear's host moves a trial's app between threads, so each trial runs on a thread of its own behind a channel (`crates/tiles-term/tear/bounds.rs`). `tear-mcp` compiles the same file by path.
 
-**CI.** Both run in the `model tests` job. `pane-frames` paints and compresses real cards in an unoptimized build, so it runs 60 trials on a pull request where the others run 300, and five minutes on the daily run, with a minute in place of ten seconds for a step, since one step can draw a whole dashboard.
+**CI.** Both run in the `model tests` job. `pane-frames` paints and compresses real cards in an unoptimized build, so it runs 60 trials on a pull request where the others run 300, and five minutes on the daily run, with a minute in place of ten seconds for a step, in its runs and in the replay of `tear-mcp`'s pinned tokens, since one step can draw a whole dashboard.
 
 ## Consequences
 
