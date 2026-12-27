@@ -194,11 +194,13 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         },
         "copy" => Help {
             summary: "put a card's picture on the clipboard",
-            about: "tiles copy puts a saved card's picture on the clipboard as a PNG, as \
-                    the terminal drew it, for pasting into a chat, a document or an image \
-                    app. With no id it copies the most recent card. In a coding tool, ask \
-                    it to copy the chart and it runs this for you. On macOS the Copy \
-                    button of the tiles open window does the same."
+            about: "tiles copy puts a saved card's picture on the macOS clipboard as a \
+                    PNG, as the terminal drew it, for pasting into a chat, a document or \
+                    an image app; elsewhere use tiles save. With no id it copies the most \
+                    recent card. In a coding tool, ask it to copy the chart and it runs \
+                    this for you, except for a card drawn from Omni, warehouse or file \
+                    rows, which you copy in your own terminal. The Copy button of the \
+                    tiles open window does the same."
                 .into(),
             usage: one("tiles copy [<card id>]"),
             options: vec![opt(
@@ -213,8 +215,9 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     your Downloads folder as <title>-<card id>.png, never over a file \
                     already there, and prints its path. With no id it saves the most \
                     recent card. In a coding tool, ask it to save the chart and it runs \
-                    this for you. On macOS the Download button of the tiles open window \
-                    does the same."
+                    this for you, except for a card drawn from Omni, warehouse or file \
+                    rows, which you save in your own terminal. On macOS the Download \
+                    button of the tiles open window does the same."
                 .into(),
             usage: one("tiles save [<card id>]"),
             options: vec![opt(

@@ -10,8 +10,8 @@ use tiles_mcp::cache::Cache;
 use tiles_mcp::card::{EnginePainter, Theme};
 
 use super::{
-    Action, Clipboard, Picture, act, downloads, file_name, find, linux_command, pasteboard_command,
-    run, save, which,
+    Action, Clipboard, Picture, act, allowed, downloads, file_name, find, pasteboard_command, run,
+    save, which,
 };
 
 /// A folder of its own for test `name`, emptied.
@@ -178,48 +178,10 @@ fn saving_never_writes_over_a_file_already_there() {
 
 #[test]
 fn the_downloads_folder_is_in_the_home_folder() {
-    let dir = scratch("downloads");
-    let home = dir.join("home");
-    let home_s = home.to_str().unwrap();
     assert_eq!(downloads(&env_of(&[])), None);
     assert_eq!(downloads(&env_of(&[("HOME", "")])), None);
-    assert_eq!(
-        downloads(&env_of(&[("HOME", home_s)])),
-        Some(home.join("Downloads"))
-    );
-    let config = home.join(".config");
-    std::fs::create_dir_all(&config).unwrap();
-    std::fs::write(
-        config.join("user-dirs.dirs"),
-        "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\n\
-         XDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n",
-    )
-    .unwrap();
-    let named = downloads(&env_of(&[("HOME", home_s)]));
-    let xdg = downloads(&env_of(&[
-        ("HOME", home_s),
-        ("XDG_DOWNLOAD_DIR", "/data/dl"),
-    ]));
-    if cfg!(target_os = "macos") {
-        assert_eq!(named, Some(home.join("Downloads")));
-        assert_eq!(xdg, Some(home.join("Downloads")));
-    } else {
-        assert_eq!(named, Some(home.join("Téléchargements")));
-        assert_eq!(xdg, Some(PathBuf::from("/data/dl")));
-        for off in ["\"$HOME/\"", "\"$HOME\"", "\"relative/dl\""] {
-            std::fs::write(
-                config.join("user-dirs.dirs"),
-                format!("XDG_DOWNLOAD_DIR={off}\n"),
-            )
-            .unwrap();
-            assert_eq!(
-                downloads(&env_of(&[("HOME", home_s)])),
-                Some(home.join("Downloads")),
-                "{off}"
-            );
-        }
-    }
-    let _ = std::fs::remove_dir_all(&dir);
+    let xdg = env_of(&[("HOME", "/home/ana"), ("XDG_DOWNLOAD_DIR", "/data/dl")]);
+    assert_eq!(downloads(&xdg), Some(PathBuf::from("/home/ana/Downloads")));
 }
 
 #[test]
@@ -231,16 +193,12 @@ fn copy_hands_the_cached_png_to_the_clipboard_and_says_so() {
     assert_eq!(*stand.given.borrow(), std::slice::from_ref(&picture.path));
     assert_eq!(said, "Copied card a1b2c3's picture to the clipboard.");
 
-    let ssh = env_of(&[("SSH_CONNECTION", "10.0.0.2 51000 10.0.0.1 22")]);
-    let said = act(Action::Copy, &picture, &ssh, &stand).unwrap();
-    assert!(said.contains("over ssh"), "{said}");
-
     let refusing = Stand {
-        refuse: Some("copying a picture needs xclip".into()),
+        refuse: Some("the pasteboard took no PNG".into()),
         ..Stand::default()
     };
     let e = act(Action::Copy, &picture, &env_of(&[]), &refusing).unwrap_err();
-    assert_eq!(e, "copying a picture needs xclip");
+    assert_eq!(e, "the pasteboard took no PNG");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -264,48 +222,60 @@ fn save_writes_to_downloads_and_says_where_it_landed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Off macOS copy puts nothing anywhere and points to `tiles save`.
 #[test]
-fn off_macos_the_clipboard_tool_follows_the_display_and_path() {
-    let dir = scratch("linux");
-    let png = dir.join("a1b2c3.png");
-    std::fs::write(&png, b"\x89PNG").unwrap();
-    let both = |name: &str| Some(PathBuf::from(format!("/usr/bin/{name}")));
-    let only_xclip = |name: &str| (name == "xclip").then(|| PathBuf::from("/usr/bin/xclip"));
-    let none = |_: &str| None;
-    let args = |c: &std::process::Command| -> Vec<String> {
-        std::iter::once(c.get_program())
-            .chain(c.get_args())
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect()
-    };
-    let wayland = env_of(&[("WAYLAND_DISPLAY", "wayland-0"), ("DISPLAY", ":0")]);
-    let x11 = env_of(&[("DISPLAY", ":0")]);
+#[cfg(not(target_os = "macos"))]
+fn off_macos_copy_points_to_save() {
+    let e = super::System
+        .put_png(Path::new("/c/a1b2c3.png"))
+        .unwrap_err();
+    assert!(e.contains("macOS only") && e.contains("tiles save"), "{e}");
+}
 
-    let c = linux_command(&png, &wayland, &both).unwrap();
-    assert_eq!(args(&c), ["/usr/bin/wl-copy", "--type", "image/png"]);
-    let c = linux_command(&png, &wayland, &only_xclip).unwrap();
-    let png_s = png.to_str().unwrap();
-    let xclip = [
-        "/usr/bin/xclip",
-        "-selection",
-        "clipboard",
-        "-t",
-        "image/png",
-        "-i",
-        png_s,
-    ];
-    assert_eq!(args(&c), xclip, "xclip under XWayland");
-    assert_eq!(args(&linux_command(&png, &x11, &both).unwrap()), xclip);
+/// Inside a `tiles run` session, where the model runs the commands, a card
+/// drawn from fetched rows is neither copied nor saved, since the result
+/// keeps its values from the model (ADR-028); in the person's own terminal
+/// it is, and so is every other card in a session.
+#[test]
+fn in_a_session_a_card_drawn_from_fetched_rows_is_left_to_the_person() {
+    let dir = scratch("allowed");
+    let cache = cache_with(&dir, "a1b2c3", "Orders by week", "obsidian");
+    cache
+        .write_call(
+            "a1b2c3",
+            &serde_json::json!({
+                "call": { "v": 1, "form": "column", "data": { "omni": { "topic": "orders" } } },
+                "fetched": ["Omni"],
+            }),
+        )
+        .unwrap();
+    cache.write_card("d4e5f6", b"\x89PNG").unwrap();
+    cache
+        .write_call(
+            "d4e5f6",
+            &serde_json::json!({ "call": { "v": 1, "form": "column" }, "fetched": [null] }),
+        )
+        .unwrap();
 
-    let e = linux_command(&png, &env_of(&[]), &both).unwrap_err();
-    assert!(e.contains("no desktop") && e.contains("tiles save"), "{e}");
-    let e = linux_command(&png, &env_of(&[("WAYLAND_DISPLAY", "w")]), &none).unwrap_err();
-    assert!(
-        e.contains("wl-clipboard") && e.contains("tiles save"),
-        "{e}"
-    );
-    let e = linux_command(&png, &x11, &none).unwrap_err();
-    assert!(e.contains("needs xclip") && e.contains("tiles save"), "{e}");
+    let own = env_of(&[("HOME", "/home/ana")]);
+    for action in [Action::Copy, Action::Save] {
+        assert_eq!(allowed(action, "a1b2c3", &cache, &own), Ok(()));
+        for session in [&[("TILES_RUN", "1")][..], &[("TILES_DRAW", "block")][..]] {
+            let env = env_of(session);
+            assert_eq!(allowed(action, "d4e5f6", &cache, &env), Ok(()));
+            let e = allowed(action, " a1b2c3\n", &cache, &env).unwrap_err();
+            let command = if action == Action::Copy {
+                "copy"
+            } else {
+                "save"
+            };
+            assert!(
+                e.contains("Omni")
+                    && e.contains(&format!("run tiles {command} a1b2c3 in your own terminal")),
+                "{e}"
+            );
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -369,8 +339,7 @@ fn with_no_id_the_card_is_the_most_recent_of_the_session_or_the_cache() {
 }
 
 /// The macOS pasteboard call, built the same on every system: the PNG's
-/// path goes as an argument and never into the script, which puts it on the
-/// pasteboard as `public.png` and never as text.
+/// path goes as an argument after the script, never into it.
 #[test]
 fn the_pasteboard_call_takes_the_path_as_an_argument() {
     let png = Path::new("/c/a1b2c3 '$(no)'.png");
@@ -381,9 +350,7 @@ fn the_pasteboard_call_takes_the_path_as_an_argument() {
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     assert_eq!(&args[..3], ["-l", "JavaScript", "-e"]);
-    assert!(args[3].contains("setDataForType(data, 'public.png')"));
-    assert!(args[3].contains("generalPasteboard"));
-    assert!(!args[3].contains("a1b2c3") && !args[3].contains("\u{1b}]52"));
+    assert!(!args[3].contains("a1b2c3"), "the path is not in the script");
     assert_eq!(args[4], png.to_str().unwrap());
     assert_eq!(args.len(), 5);
     let own = pasteboard_command(png, Some("tiles-test"));

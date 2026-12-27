@@ -11,7 +11,7 @@ Surfaces:
 - [The plain theme](./plain-theme.md): a build from source carries plain dark and light, dark the default, and draws every form in both.
 - [Themes and /theme](./cli-theme.md): the default, `tiles theme`, the `theme` tool and prompt, earlier cards switching in kitty, `tiles open`.
 - [Open in a window](./cli-open-window.md): `tiles open <id>` showing a card or dashboard in a macOS window, and the result line naming it.
-- [Copy or save a card](./cli-copy-save.md): `tiles copy` and `tiles save`, the most recent card with no id, the clipboard per system, the Downloads file never written over, the model running them when asked, and the `tiles open` window's Copy and Download buttons.
+- [Copy or save a card](./cli-copy-save.md): `tiles copy` and `tiles save`, the most recent card with no id, the macOS pasteboard, the Downloads file never written over, the model running them when asked, and the `tiles open` window's Copy and Download buttons.
 - [The MCP server](./mcp-server.md): initialize, the tool list, text-only results with the block or without, refusals.
 - [Rows from a file](./file-rows.md): `data.file` naming a CSV, JSON or JSON lines file in the working folder, its limits, every refusal, hostile text, and its values kept out of the result (ADR-170).
 - [tiles run, per harness](./run-harnesses.md): Claude Code, Codex, OpenCode and Pi launched with Tiles loaded, and the line naming a harness version Tiles was not proved on.
