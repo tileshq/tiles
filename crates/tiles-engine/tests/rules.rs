@@ -8119,6 +8119,32 @@ fn a_label_gives_way_to_the_last_name_it_would_cut_to_a_stub() {
     assert_apart(&boxes, "a bump at 432 px");
 }
 
+/// A numbered run, each name a word and a whole number, keeps the even
+/// step of ADR-051's 8 px thinning, as a run of periods does, so its last
+/// is not set apart from that step (ADR-139): sixty weeks `Wk 1` to `Wk 60`
+/// at 400, 480 and 576 px, under every form that keeps a last name, are
+/// drawn with no gap between two labels twice another.
+#[test]
+fn a_numbered_run_keeps_its_even_step_to_the_last() {
+    let e = engine();
+    let weeks: Vec<String> = (1..=60).map(|w| format!("Wk {w}")).collect();
+    for v in cards_on_points(&weeks).iter().chain(&cards_over(&weeks)) {
+        for width in [400.0, 480.0, 576.0] {
+            let (read, boxes) = read_under(&e, v, width);
+            let at = format!("{} at {width} px, {read:?}", v["form"]);
+            let drawn: Vec<usize> = read
+                .iter()
+                .map(|l| l.trim_start_matches("Wk ").parse().unwrap())
+                .collect();
+            assert!(drawn.is_sorted(), "{at}: in order");
+            let gaps: Vec<usize> = drawn.windows(2).map(|w| w[1] - w[0]).collect();
+            let (least, most) = (gaps.iter().min().unwrap(), gaps.iter().max().unwrap());
+            assert!(gaps.len() >= 3 && *most < 2 * least, "{at}: an even step");
+            assert_apart(&boxes, &at);
+        }
+    }
+}
+
 /// A bump, a line, a multi-line, an area, a step line and a band-line card
 /// over `labels`, each a point.
 fn cards_on_points(labels: &[String]) -> [serde_json::Value; 6] {
@@ -8132,7 +8158,7 @@ fn cards_on_points(labels: &[String]) -> [serde_json::Value; 6] {
         .enumerate()
         .flat_map(|(i, p)| {
             [
-                serde_json::json!({"p": p, "s": "Cards", "v": 300 - 20 * i}),
+                serde_json::json!({"p": p, "s": "Cards", "v": 300 - 20 * i64::try_from(i).unwrap()}),
                 serde_json::json!({"p": p, "s": "Wallets", "v": 200 + 30 * i}),
                 serde_json::json!({"p": p, "s": "Transfers", "v": 250 + (i % 2) * 40}),
             ]

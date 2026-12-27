@@ -208,6 +208,14 @@ fn written_period(label: &str) -> bool {
         })
 }
 
+/// Whether `label` is one word and a whole number, as `Wk 60`, `Week 6`
+/// or `Sprint 12`: a step of a numbered run, thinned as a period is.
+fn numbered(label: &str) -> bool {
+    let words: Vec<&str> = label.split_whitespace().collect();
+    matches!(words.as_slice(), [word, n]
+        if word.chars().all(char::is_alphabetic) && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Month words that are also common words: "may", "march" and "mar".
 const COMMON_MONTH_WORDS: [&str; 3] = ["may", "march", "mar"];
 
@@ -4243,11 +4251,14 @@ impl Ctx<'_> {
         // The last name as written under points, columns or a bar-line's
         // years, not a period, date or time, is always drawn, as the first
         // is: it is set after the labels before it, which give way to it
-        // (`last_to_room`).
+        // (`last_to_room`). A word and a whole number, as `Wk 60` or
+        // `Sprint 12`, counts as a period here, so such a run keeps its even
+        // step.
         let keep_last = matches!(under, Under::Points | Under::Bands | Under::YearOnce)
             && read.is_none()
             && count >= 2
-            && !written_period(&names[count - 1]);
+            && !written_period(&names[count - 1])
+            && !numbered(&names[count - 1]);
         // A time is written as its date where it is the first drawn on its
         // day, so each day drawn shows its date once.
         let mut day_drawn = None;
