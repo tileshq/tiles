@@ -184,12 +184,13 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     } else {
         c.y_axis(&y, None, left, right);
     }
-    // Half a step pads the plot's left; when the lines are named at their
+    // Half a step pads the plot's left; when plain lines are named at their
     // ends, the last period sits at the plot's right edge, so each name
-    // stands END_LABEL_GAP past its line's end (M8).
-    let xpos = if direct {
-        let step = (right - left) / (f(xs.len()) - 0.5);
-        (0..xs.len()).map(|i| left + step * (0.5 + f(i))).collect()
+    // stands END_LABEL_GAP past its line's end (M8). A step line keeps the
+    // right pad to hold its last period to the plot's end (ADR-165).
+    let xpos = if direct && !step {
+        let pitch = (right - left) / (f(xs.len()) - 0.5);
+        (0..xs.len()).map(|i| left + pitch * (0.5 + f(i))).collect()
     } else {
         points(xs.len(), left, right, 0.5)
     };
