@@ -1,5 +1,5 @@
 //! Who runs `tiles copy` or `tiles save` for a card its chart result keeps
-//! from the model (ADR-217, ADR-028): the person, typing the command in a
+//! from the model (ADR-218, ADR-028): the person, typing the command in a
 //! terminal of their own or clicking a button of the `tiles open` window, or
 //! some other program, such as a coding tool's model in its shell.
 //!
