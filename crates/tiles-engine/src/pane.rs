@@ -1415,10 +1415,11 @@ pub(crate) fn fit(fonts: &Fonts, text: &str, style: Style, max: f32) -> String {
     if fonts.width(text, style) <= max {
         return text.to_string();
     }
-    let mut chars: Vec<char> = text.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        let cut: String = chars.iter().chain(std::iter::once(&'…')).collect();
+    let all: Vec<char> = text.chars().collect();
+    let mut n = all.len();
+    while n > 0 {
+        n = crate::text::cut(&all, 0, n - 1);
+        let cut: String = all[..n].iter().chain(std::iter::once(&'…')).collect();
         if fonts.width(&cut, style) <= max {
             return cut;
         }

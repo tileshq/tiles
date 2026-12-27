@@ -8148,6 +8148,56 @@ fn a_waterfall_names_every_step_wherever_its_columns_hold_a_letter() {
     }
 }
 
+/// A waterfall step cut to its least keeps its first whole character, a
+/// Devanagari letter and its vowel sign, never the letter alone or only an
+/// ellipsis (ADR-010, ADR-086): the bill bridge with a step named `किराया`,
+/// rent, in its middle or before its total, at 280 to 640 px, is drawn as
+/// `किराया`, `किरा…` or `कि…` wherever it is named.
+#[test]
+fn a_waterfall_step_cut_to_its_least_keeps_its_first_whole_character() {
+    let e = engine();
+    let rent = "किराया";
+    let mut cut = 0;
+    for count in 8..=20 {
+        for at_rent in [count / 2, count - 1] {
+            let steps: Vec<(&str, i64)> = BILL_NAMES[..count]
+                .iter()
+                .zip(0_i64..)
+                .enumerate()
+                .map(|(k, (n, i))| {
+                    let n = if k == at_rent { rent } else { n };
+                    (n, if i == 0 { 200 } else { (i * 7) % 23 - 11 })
+                })
+                .collect();
+            let (intent, _) = closing_on(&steps, "Total");
+            for width in (280..=640).step_by(10) {
+                #[allow(clippy::cast_precision_loss)] // A card's width.
+                let opts = Options {
+                    width: width as f32,
+                    ..Options::default()
+                };
+                let s = e.scene(&intent, &opts).unwrap();
+                let at = format!("{count} steps, {rent} at {at_rent}, {width} px");
+                let column = s.marks().map(rect).nth(at_rent).unwrap();
+                let labels: Vec<&Item> = s
+                    .part(Part::AxisLabel)
+                    .filter(|i| (text_box(&e, i).center_x() - column.center_x()).abs() < 0.5)
+                    .collect();
+                let read: String = labels.iter().map(|i| i.text().unwrap()).collect();
+                if read.is_empty() || read == rent {
+                    continue;
+                }
+                cut += 1;
+                assert!(
+                    read.ends_with('…') && read.starts_with("कि"),
+                    "{at}: {rent:?} keeps its first whole character, {read:?}"
+                );
+            }
+        }
+    }
+    assert!(cut > 0, "some card cuts {rent:?}");
+}
+
 /// A waterfall of more steps than its columns can name, even cut to one
 /// letter, thins the steps' names but always names its total, and an empty
 /// step name draws. Where every step keeps a letter, the total's name may
