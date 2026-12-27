@@ -395,6 +395,31 @@ fn a_big_number_under_ten_thousand_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// The multi-line fixture's card with the series it names left out, as a
+/// pane draws a card whose legend hid that series, in every theme, at
+/// scale 1.
+#[test]
+fn a_card_without_the_series_it_names_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let all = tiles_intent::parse(&intent_json("multi-line"))
+        .expect("multi-line fixture should parse");
+    let series = all.column("series").expect("multi-line has series");
+    let mut left = all.clone();
+    left.table.rows.retain(|r| r[series].label() != "Self-serve");
+    left.highlight.clear();
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&left, &opts)
+            .expect("the series left should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("multi-line-named-hidden-{}", theme.name()), &png);
+    }
+}
+
 /// A dashboard's heading in every theme: its note beside its title, under
 /// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
