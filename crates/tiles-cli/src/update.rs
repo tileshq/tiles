@@ -952,7 +952,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let installed = installed(
         bin_dir_set(cx.env),
         cx.running.as_deref(),
-        Path::new(PACKAGE_BIN),
+        package_bin(),
         cargo_home(cx.env).as_deref(),
     );
     if args.check {
@@ -1159,6 +1159,19 @@ fn unpack(work: &Path, archive: &[u8], name: &str) -> Result<PathBuf, String> {
 /// Where the macOS package installs `tiles` (ADR-035).
 pub const PACKAGE_BIN: &str = "/usr/local/bin/tiles";
 
+/// Where the Tiles package installs `tiles` on `os`, as
+/// `std::env::consts::OS` names it: [`PACKAGE_BIN`] on macOS, and nowhere
+/// on any other system, where Tiles ships no package and a `tiles` in
+/// `/usr/local/bin` is one put there by hand, such as a build from source.
+fn package_bin_on(os: &str) -> Option<&'static Path> {
+    (os == "macos").then(|| Path::new(PACKAGE_BIN))
+}
+
+/// [`package_bin_on`] this system.
+fn package_bin() -> Option<&'static Path> {
+    package_bin_on(std::env::consts::OS)
+}
+
 /// Whether `TILES_BIN_DIR` names the folder `tiles update` writes.
 fn bin_dir_set(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env("TILES_BIN_DIR").is_some_and(|d| !d.is_empty())
@@ -1316,7 +1329,8 @@ pub(crate) fn cargo_root(p: &Path) -> Option<PathBuf> {
 /// How `running` was installed: by Homebrew when its real path is in a
 /// Cellar ([`in_cellar`]), by cargo when it is in cargo's `bin` under
 /// `cargo_home` or a root that lists it ([`by_cargo`]), by the macOS
-/// package when it is the file at `package`, else in place. Homebrew comes
+/// package when it is the file at `package` ([`package_bin`]; none off
+/// macOS), else in place. Homebrew comes
 /// first: on Intel its link to the Cellar is `/usr/local/bin/tiles`, the
 /// package's path. With `TILES_BIN_DIR` set, `tiles update` writes there,
 /// so it is in place whatever `running` is.
@@ -1324,7 +1338,7 @@ pub(crate) fn cargo_root(p: &Path) -> Option<PathBuf> {
 pub fn installed(
     bin_dir_set: bool,
     running: Option<&Path>,
-    package: &Path,
+    package: Option<&Path>,
     cargo_home: Option<&Path>,
 ) -> Installed {
     let Some(real) = running
@@ -1337,7 +1351,7 @@ pub fn installed(
         Installed::Homebrew
     } else if by_cargo(&real, cargo_home).is_some() {
         Installed::Cargo
-    } else if fs::canonicalize(package).is_ok_and(|p| p == real) {
+    } else if package.is_some_and(|p| fs::canonicalize(p).is_ok_and(|p| p == real)) {
         Installed::Package
     } else {
         Installed::InPlace
@@ -1350,7 +1364,7 @@ pub fn installed_here(env: &dyn Fn(&str) -> Option<String>) -> Installed {
     installed(
         bin_dir_set(env),
         std::env::current_exe().ok().as_deref(),
-        Path::new(PACKAGE_BIN),
+        package_bin(),
         cargo_home(env).as_deref(),
     )
 }
@@ -1515,7 +1529,7 @@ fn left_in(
     let installed = installed(
         bin_dir_set(env),
         Some(&copies.this),
-        Path::new(PACKAGE_BIN),
+        package_bin(),
         cargo_home(env).as_deref(),
     );
     let running = crate::shell::installed(path, &copies.this);

@@ -1729,21 +1729,24 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
     let link = dir.join("link");
     std::os::unix::fs::symlink(&package, &link).unwrap();
     assert_eq!(
-        installed(false, Some(&link), &package, None),
+        installed(false, Some(&link), Some(&package), None),
         Installed::Package
     );
     assert_eq!(
-        installed(true, Some(&link), &package, None),
+        installed(true, Some(&link), Some(&package), None),
         Installed::InPlace,
         "TILES_BIN_DIR names where tiles update writes"
     );
     let other = dir.join("other");
     std::fs::write(&other, "x").unwrap();
     assert_eq!(
-        installed(false, Some(&other), &package, None),
+        installed(false, Some(&other), Some(&package), None),
         Installed::InPlace
     );
-    assert_eq!(installed(false, None, &package, None), Installed::InPlace);
+    assert_eq!(
+        installed(false, None, Some(&package), None),
+        Installed::InPlace
+    );
     let why = elsewhere(&update, Installed::Package).expect("refused");
     assert!(
         why.contains("the Tiles package in /usr/local/bin/tiles"),
@@ -1766,6 +1769,41 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
         super::PACKAGE_BIN,
         "/usr/local/bin/tiles",
         "where scripts/package-macos.sh installs it"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn off_macos_a_tiles_in_usr_local_bin_is_not_the_packages() {
+    // The package is for macOS only. On Linux, /usr/local/bin/tiles is a
+    // copy put there by hand, such as a build from source: tiles update
+    // and its notice treat it as any other copy and never name a macOS
+    // package for it.
+    assert_eq!(
+        super::package_bin_on("macos"),
+        Some(Path::new("/usr/local/bin/tiles"))
+    );
+    for os in ["linux", "freebsd", "openbsd", "netbsd", "illumos"] {
+        assert_eq!(super::package_bin_on(os), None, "{os}");
+    }
+    assert_eq!(
+        super::package_bin().is_some(),
+        cfg!(target_os = "macos"),
+        "this system's"
+    );
+    let dir = scratch("package-off-macos");
+    let tiles = dir.join("tiles");
+    std::fs::write(&tiles, "x").unwrap();
+    assert_eq!(
+        installed(false, Some(&tiles), super::package_bin_on("linux"), None),
+        Installed::InPlace
+    );
+    assert_eq!(elsewhere(&Args::default(), Installed::InPlace), None);
+    let (old, new) = (Version::parse("0.1.4"), Version::parse("0.1.5").unwrap());
+    assert_eq!(
+        super::check_line(old, new, "acme/tiles", Installed::InPlace),
+        "Tiles v0.1.5 is available; run tiles update",
+        "never the macOS package"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1807,13 +1845,13 @@ fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
             dir.join(prefix).join("Cellar/tiles/0.3.1/bin/tiles"),
         ] {
             assert_eq!(
-                installed(false, Some(&running), &package, None),
+                installed(false, Some(&running), Some(&package), None),
                 Installed::Homebrew,
                 "{}",
                 running.display()
             );
             assert_eq!(
-                installed(true, Some(&running), &package, None),
+                installed(true, Some(&running), Some(&package), None),
                 Installed::InPlace,
                 "TILES_BIN_DIR names where tiles update writes"
             );
@@ -1843,14 +1881,14 @@ fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
         not_cellar.join("tiles"),
     ] {
         assert_eq!(
-            installed(false, Some(&running), &package, None),
+            installed(false, Some(&running), Some(&package), None),
             Installed::InPlace,
             "{}",
             running.display()
         );
     }
     assert_eq!(
-        installed(false, Some(&dir.join("gone/tiles")), &package, None),
+        installed(false, Some(&dir.join("gone/tiles")), Some(&package), None),
         Installed::InPlace
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -2011,13 +2049,13 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
     std::os::unix::fs::symlink(home.join("bin/tiles"), dir.join("links/tiles")).unwrap();
     for running in [home.join("bin/tiles"), dir.join("links/tiles")] {
         assert_eq!(
-            installed(false, Some(&running), &package, Some(&home)),
+            installed(false, Some(&running), Some(&package), Some(&home)),
             Installed::Cargo,
             "{}",
             running.display()
         );
         assert_eq!(
-            installed(true, Some(&running), &package, Some(&home)),
+            installed(true, Some(&running), Some(&package), Some(&home)),
             Installed::InPlace,
             "TILES_BIN_DIR names where tiles update writes"
         );
@@ -2033,7 +2071,12 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
     )
     .unwrap();
     assert_eq!(
-        installed(false, Some(&root.join("bin/tiles")), &package, Some(&home)),
+        installed(
+            false,
+            Some(&root.join("bin/tiles")),
+            Some(&package),
+            Some(&home)
+        ),
         Installed::Cargo
     );
     // Not cargo's: a record of another package, a tiles beside no record,
@@ -2056,7 +2099,7 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
         home.join("bin/tiles-old"),
     ] {
         assert_eq!(
-            installed(false, Some(&running), &package, Some(&home)),
+            installed(false, Some(&running), Some(&package), Some(&home)),
             Installed::InPlace,
             "{}",
             running.display()
