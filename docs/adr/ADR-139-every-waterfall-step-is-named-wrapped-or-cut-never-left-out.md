@@ -1,6 +1,6 @@
 # ADR-139: Every waterfall step is named under its own column, wrapped onto two lines or cut with an ellipsis, never left out
 
-- Status: Accepted; amends [ADR-051](ADR-051-worst-case-layout-follow-ups.md)'s category labels that thin pair by pair, for the waterfall, and [ADR-135](ADR-135-a-waterfall-draws-its-closing-total-row-once.md)'s closing name, which now wraps before it is cut
+- Status: Accepted; amends [ADR-051](ADR-051-worst-case-layout-follow-ups.md)'s category labels that thin pair by pair, for the waterfall and, from 27 December, for a middle name under column, grouped, stacked and bar-line cards, and [ADR-159](ADR-159-a-bar-line-draws-its-line-over-its-columns-on-a-right-hand-axis-from-zero.md)'s bar-line category labels left out below its floors, and [ADR-135](ADR-135-a-waterfall-draws-its-closing-total-row-once.md)'s closing name, which now wraps before it is cut
 - Date: 2026-12-08; revised 2026-12-09 and 2026-12-27
 - Decision: Under a waterfall, each step's name and the closing total's keeps within the room its column leaves, whole on one line, else wrapped between words onto two lines, else cut with an ellipsis, so none is left out and none touches its neighbour; only where the columns are too narrow to hold one letter and an ellipsis each do the step names thin, and the closing total's name is always drawn
 
