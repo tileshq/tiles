@@ -2037,9 +2037,8 @@ impl Scene {
         let stopped = ahead.stop.map(|t| t.max(ahead.grew) + INTERRUPTED);
         // After the person's stop, a line the agent writes right under the
         // block is its answer to the stop: the block is given up at once, so
-        // that line shows where the agent has it from its first frame. Not
-        // while the block still grows: the agent has not stopped.
-        let answered = ahead.stop.is_some_and(|t| ahead.grew <= t)
+        // that line shows where the agent has it from its first frame.
+        let answered = ahead.stop.is_some()
             && g.to < grid.rows
             && !blank(&grid.row(g.to)[..edge.min(usize::from(grid.cols))]);
         let stopped = stopped.map(|t| if answered { now.min(t) } else { t });

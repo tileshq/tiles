@@ -3299,36 +3299,47 @@ fn an_early_card_is_cut_when_its_rows_stop_at_once_when_the_person_stops_them() 
     }
 }
 
-/// The person's Escape while an early card's rows still come, and a line
-/// right under the block while the agent goes on typing: not its answer to
-/// the stop. The card stays whole while the rows come, and is cut once they
-/// stop.
+/// `OpenCode`'s first Escape does not stop it: it shows "esc again to
+/// interrupt" right under the block and goes on typing, and the person's
+/// stop is told only at a second Escape (`wrap/compose/input.rs`). A line
+/// under the block with no stop told cuts nothing, whether it comes before
+/// the next row or with it: the card stays whole while the rows come. The
+/// second Escape, told, cuts it at once.
 #[test]
-fn an_early_card_is_not_cut_by_a_stop_while_its_rows_still_come() {
-    let mut lab = Lab::new(40, 60);
-    lab.scene.early(When::Always);
-    lab.cursor = (INPUT, true);
-    let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
-    assert_eq!(s.bands[0].2, N);
-    lab.scene.interrupt(lab.now);
+fn an_early_card_stays_whole_while_its_rows_come_under_opencodes_first_escape() {
     // The row under the block's last.
     let under = |s: &[String]| {
         let mut s = s.to_vec();
         s[34] = "  esc again to interrupt".into();
         s
     };
-    // Five more rows typed after the stop, the last of them whole.
-    for (i, s) in all[35..50].iter().enumerate() {
-        let f = lab.step(&under(s));
-        assert_eq!((f.held, f.bands[0].2), (false, N), "{i}");
-        assert!(!lab.scene.notes().contains(&"early: stopped"), "{i}");
+    for first in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::Always);
+        lab.cursor = (INPUT, true);
+        let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+        assert_eq!(s.bands[0].2, N);
+        if first {
+            // The line before the next row.
+            let f = lab.step(&under(&all[34]));
+            assert_eq!((f.held, f.bands[0].2), (false, N), "{first}");
+        }
+        // Five more rows typed, the last of them whole.
+        for (i, s) in all[35..50].iter().enumerate() {
+            let f = lab.step(&under(s));
+            assert_eq!((f.held, f.bands[0].2), (false, N), "{first} {i}");
+        }
+        assert!(!lab.scene.notes().contains(&"early: stopped"), "{first}");
+        lab.scene.interrupt(lab.now);
+        let s = lab.step(&under(&all[49]));
+        assert_eq!(
+            (s.held, s.bands[0].2, s.bands[0].3),
+            (false, 15, 9),
+            "{first}"
+        );
+        assert_eq!(s.next, None, "{first}");
+        assert!(lab.scene.notes().contains(&"early: stopped"), "{first}");
     }
-    let (last, t) = (under(&all[49]), lab.now);
-    assert_eq!(lab.at(t + INTERRUPTED - MS, &last).bands[0].2, N);
-    let s = lab.at(t + INTERRUPTED, &last);
-    assert_eq!((s.held, s.bands[0].2, s.bands[0].3), (false, 15, 9));
-    assert_eq!(s.next, None);
-    assert!(lab.scene.notes().contains(&"early: stopped"));
 }
 
 #[test]
@@ -8626,47 +8637,55 @@ fn claude_inline_below(
 
 /// The person's Escape stops Claude Code's first chart at its 8th row, and
 /// within milliseconds Claude prints its "Interrupted" line under the cut
-/// block: from the frame it first shows in, the line never moves, and the
-/// box never goes up.
+/// block, in the same update as the last rows that were on their way, none
+/// to two of them: from the frame it first shows in, the line never moves,
+/// and the box never goes up.
 #[test]
 fn claude_codes_interrupted_line_never_moves_once_shown() {
     const LINE: &str = "  ⎿  Interrupted · What should Claude do instead?";
-    let mut lab = Lab::new(40, 60);
-    lab.scene.early(When::ByDefault);
-    let mut shown = None;
-    for k in 0..=8 {
-        let (s, cursor) = claude_inline(k, &[]);
-        lab.cursor = (cursor, true);
-        shown = Some(lab.step(&s));
-    }
-    let was = shown.expect("a frame");
-    let kept = row_of(&was.text, CLAUDE_STATUS).expect("the status line");
-    let t = lab.now;
-    lab.scene.interrupt(t);
-    let under = vec![LINE.to_owned()];
-    let (s, cursor) = claude_inline(8, &under);
-    lab.cursor = (cursor, true);
-    let mut f = lab.at(t + 5 * MS, &s);
-    let mut first: Option<usize> = None;
-    let mut was = kept;
-    for i in 0..30 {
-        let at = row_of(&f.text, LINE);
-        let ms = (f.at - t).as_millis();
-        match (first, at) {
-            (None, Some(y)) => first = Some(y),
-            (Some(y), at) => assert_eq!(at, Some(y), "{ms} ms, frame {i}: {:#?}", f.text),
-            (None, None) => {}
+    for more in 0..=2 {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        let mut shown = None;
+        for k in 0..=8 {
+            let (s, cursor) = claude_inline(k, &[]);
+            lab.cursor = (cursor, true);
+            shown = Some(lab.step(&s));
         }
-        let status = row_of(&f.text, CLAUDE_STATUS).expect("the status line");
-        assert!(
-            status >= was,
-            "{ms} ms, frame {i}: the box up {:#?}",
-            f.text
-        );
-        was = status;
-        f = lab.step(&s);
+        let was = shown.expect("a frame");
+        let kept = row_of(&was.text, CLAUDE_STATUS).expect("the status line");
+        let t = lab.now;
+        lab.scene.interrupt(t);
+        let under = vec![LINE.to_owned()];
+        let (s, cursor) = claude_inline(8 + more, &under);
+        lab.cursor = (cursor, true);
+        let mut f = lab.at(t + 5 * MS, &s);
+        let mut first: Option<usize> = None;
+        let mut was = kept;
+        for i in 0..30 {
+            let at = row_of(&f.text, LINE);
+            let ms = (f.at - t).as_millis();
+            match (first, at) {
+                (None, Some(y)) => first = Some(y),
+                (Some(y), at) => assert_eq!(
+                    at,
+                    Some(y),
+                    "{more} more, {ms} ms, frame {i}: {:#?}",
+                    f.text
+                ),
+                (None, None) => {}
+            }
+            let status = row_of(&f.text, CLAUDE_STATUS).expect("the status line");
+            assert!(
+                status >= was,
+                "{more} more, {ms} ms, frame {i}: the box up {:#?}",
+                f.text
+            );
+            was = status;
+            f = lab.step(&s);
+        }
+        assert!(first.is_some(), "{more} more: the line never showed");
     }
-    assert!(first.is_some(), "the line never showed");
 }
 
 /// On a 24-row screen Claude Code's first chart stops at its 2nd row with
