@@ -1,6 +1,6 @@
 # ADR-184: The tear-models host runs its own unit tests
 
-- Status: Accepted; amends [ADR-147](ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)'s "`cargo test` and clippy's `--all-targets` compile it but never run it"
+- Status: Accepted; amends [ADR-147](ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)'s "`cargo test` and clippy's `--all-targets` compile it but never run it"; amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): with the `compose` feature gone, a plain `cargo test` runs them, in CI's `tests` step
 - Date: 2026-12-23
 - Decision: The `tear-models` example in `crates/tiles-term/Cargo.toml` is built with `test = true`, so `cargo test` with the `compose` feature runs the unit tests in its modules, and CI's "tests with the invisible screen" step runs them on every pull request
 
