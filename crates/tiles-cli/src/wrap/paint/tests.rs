@@ -529,6 +529,62 @@ fn only_one_copy_of_a_card_is_drawn() {
     assert_eq!(rows_placed(&paint), [3], "one card, a picture a row");
 }
 
+/// Of two copies of a whole card cut by the screen's edges, the one that
+/// shows more of its rows is drawn and the other is blanked: its first
+/// three rows at the foot beat its last two at the top, and its last four
+/// or five at the top beat its first three at the foot, wherever the rows
+/// fall in the block. Each case runs in 16 painters, so it holds whatever
+/// order a painter's maps hold the two copies in.
+#[test]
+fn of_two_cut_copies_of_a_card_the_one_showing_more_rows_is_drawn() {
+    // (rows at the top, rows at the foot, the copy drawn starts at this row)
+    let cases = [
+        (7..=8u16, 1..=3u16, 27u16),
+        (5..=8, 1..=3, 0),
+        (4..=8, 1..=3, 0),
+    ];
+    for (top, foot, drawn) in cases.iter().cloned().cycle().take(48) {
+        let fake = Fake {
+            rows: 8,
+            ..Fake::default()
+        };
+        let mut p = Painter::new(30, 60, Route::KittyPlaceholders, fake);
+        let mut term = vt100::Parser::new(30, 60, 0);
+        let mut block = String::new();
+        for r in 1..=8u16 {
+            let _ = write!(block, "\x1b[{r};1H[tile:a1b2c3 {r:02}/08]");
+        }
+        term.process(&p.feed(block.as_bytes()));
+        assert!(p.whole.contains("a1b2c3"));
+        let mut screen = String::from("\x1b[2J");
+        for (y, r) in top.clone().enumerate() {
+            let _ = write!(screen, "\x1b[{};1H[tile:a1b2c3 {r:02}/08]", y + 1);
+        }
+        for (y, r) in foot.clone().enumerate() {
+            let _ = write!(screen, "\x1b[{};1H[tile:a1b2c3 {r:02}/08]", y + 28);
+        }
+        term.process(&p.feed(screen.as_bytes()));
+        let card = |y: u16| {
+            term.screen()
+                .cell(y, 0)
+                .is_some_and(|c| c.contents().contains('\u{10EEEE}'))
+        };
+        let other = if drawn == 0 { 27 } else { 0 };
+        assert!(
+            card(drawn),
+            "{top:?} and {foot:?}: the copy at row {drawn} drawn"
+        );
+        assert!(
+            !card(other),
+            "{top:?} and {foot:?}: not the copy at row {other}"
+        );
+        assert!(
+            !term.screen().contents().contains("[tile:"),
+            "{top:?} and {foot:?}: the other copy's tokens blanked"
+        );
+    }
+}
+
 #[test]
 fn the_alternate_screen_drops_placements() {
     let mut p = in_cache(
@@ -664,6 +720,25 @@ fn a_copy_with_more_rows_than_its_card_is_not_drawn() {
     for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
         let mut p = painter(route);
         let paint = added(chunk, &p.feed(chunk));
+        assert!(
+            !contains(&paint, b"\x1b_G") && !contains(&paint, b"\x1bP"),
+            "{route:?}"
+        );
+    }
+}
+
+/// The same block while it is still being typed: its first two rows say
+/// the block has four, the card has three, so no row of it is drawn.
+#[test]
+fn a_copy_typed_with_more_rows_than_its_card_is_not_drawn_while_it_grows() {
+    let chunk = b"[tile:a1b2c3 01/04] t\r\n[tile:a1b2c3 02/04]\r\n";
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = painter(route);
+        let mut paint = added(chunk, &p.feed(chunk));
+        for ms in [100, 200, 400] {
+            paint.extend(cut_by(&mut p, ms));
+        }
+        assert!(!p.whole.contains("a1b2c3"), "{route:?}");
         assert!(
             !contains(&paint, b"\x1b_G") && !contains(&paint, b"\x1bP"),
             "{route:?}"
@@ -2838,6 +2913,31 @@ fn a_typed_row_never_shows_on_the_default_background_in_a_dark_conversation() {
     let out = p.feed(b"\x1b[0m\x1b[2J\x1b[H[tile:a1b2c3 01/03]");
     term.process(&out);
     all_dark(&term, 0..1, 20, "a fresh screen");
+}
+
+/// The conversation's colour is also learnt from a screen that already
+/// holds a whole block: `OpenCode`'s first frame paints its screen #0a0a0a and
+/// types the block on default-background rows in the same update, and the
+/// blank over the block takes the conversation's colour, not the default.
+#[test]
+fn a_first_paint_holding_a_whole_block_blanks_it_in_the_conversations_colour() {
+    for route in [Route::KittyPrecut, Route::KittyPlaceholders] {
+        let mut p = Painter::new(12, 40, route, Fake::default());
+        let mut term = vt100::Parser::new(12, 40, 0);
+        let mut frame = String::from("\x1b[48;2;10;10;10m\x1b[2J");
+        for row in 1..=3u16 {
+            let _ = write!(frame, "\x1b[{row};1H\x1b[0m\x1b[K[tile:a1b2c3 {row:02}/03]");
+        }
+        term.process(&p.feed(frame.as_bytes()));
+        assert!(p.whole.contains("a1b2c3"), "{route:?}");
+        assert_eq!(p.conversation, Some(DARK), "{route:?}");
+        for y in 0..3u16 {
+            for x in 0..19u16 {
+                let cell = term.screen().cell(y, x).expect("on screen");
+                assert_eq!(cell.bgcolor(), DARK, "{route:?}: row {y}, column {x}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -8664,6 +8764,54 @@ fn a_whole_card_with_one_visible_row_at_the_viewport_edge_stays_drawn() {
             _ => {
                 let copy = p.placed.get("a1b2c3").expect("last row still drawn").copy;
                 assert_eq!((copy.y, copy.lo, copy.hi), (0, 24, 24));
+            }
+        }
+    }
+}
+
+/// The other edge: a whole card pushed down until only its first row is
+/// left on screen, above two rows the harness keeps, still draws that row on
+/// every route instead of turning its token row blank.
+#[test]
+fn a_whole_card_with_only_its_first_row_left_on_screen_stays_drawn() {
+    for route in [Route::KittyPrecut, Route::KittyPlaceholders, Route::Sixel] {
+        let fake = Fake {
+            rows: 24,
+            ..Fake::default()
+        };
+        let mut p = Painter::new(30, 60, route, fake);
+        let mut term = vt100::Parser::new(30, 60, 0);
+        let mut block = String::new();
+        for r in 1..=24u16 {
+            let _ = write!(block, "\x1b[{r};1H[tile:a1b2c3 {r:02}/24]");
+        }
+        term.process(&p.feed(block.as_bytes()));
+        assert!(p.whole.contains("a1b2c3"), "{route:?}");
+        // Push the conversation (rows 1 to 28) down 27 rows: row 1 of the
+        // block ends on screen row 27, the rest goes under the region.
+        let push = format!("\x1b[1;28r\x1b[1;1H{}\x1b[r", "\x1bM".repeat(27));
+        term.process(&p.feed(push.as_bytes()));
+        for ms in [100, 200] {
+            term.process(&cut_by(&mut p, ms));
+        }
+        assert!(
+            !term.screen().contents().contains("[tile:"),
+            "{route:?}: no token shows beside the card"
+        );
+        match route {
+            Route::KittyPrecut => {
+                let strips = p.strips.get("a1b2c3").expect("first row still drawn");
+                assert_eq!((strips[0].y, strips[0].lo, strips[0].hi), (27, 1, 1));
+            }
+            Route::KittyPlaceholders => assert!(
+                term.screen()
+                    .cell(27, 0)
+                    .is_some_and(|c| c.contents().contains('\u{10EEEE}')),
+                "first row still drawn"
+            ),
+            _ => {
+                let copy = p.placed.get("a1b2c3").expect("first row still drawn").copy;
+                assert_eq!((copy.y, copy.lo, copy.hi), (27, 1, 1));
             }
         }
     }

@@ -119,6 +119,9 @@ const TARGET_DASH_GAP: f32 = 3.0;
 const TARGET_GAP: f32 = 6.0;
 /// The least gap between two labels side by side under the plot (ADR-051).
 const LABEL_GAP: f32 = 8.0;
+/// The fewest letters a middle category name cut with an ellipsis keeps;
+/// a name its room would cut shorter is thinned whole instead (ADR-139).
+const LEAST_CUT: usize = 4;
 /// The shortest and the tallest plot a card asked for a height draws, as a
 /// share of the plot it draws when no height is asked ([`Flex`]).
 const SHORTEST: f32 = 0.5;
@@ -168,6 +171,41 @@ fn month_name(label: &str) -> Option<usize> {
     ];
     FULL.iter()
         .position(|m| label.eq_ignore_ascii_case(m) || label.eq_ignore_ascii_case(&m[..3]))
+}
+
+/// The letters `text` shows, leaving out ellipses and spaces: each
+/// character as a reader sees it ([`crate::text::clusters`]), so a mark, a
+/// joined emoji or a flag counts once.
+fn letters(text: &str) -> usize {
+    text.split(|c: char| c == '…' || c.is_whitespace())
+        .map(crate::text::clusters)
+        .sum()
+}
+
+/// Whether `label` writes a period, not a name: each of its words, split at
+/// spaces, hyphens and slashes, a whole number, a month's name
+/// ([`month_name`]), a quarter or half (`Q1`, `H2`), or a fiscal or
+/// calendar year with or without its number (`FY`, `FY2021`, `CY26`), as
+/// in `2019`, `Q1 2025`, `FY2021`, `2025-Q1` or `Jan 2026`.
+fn written_period(label: &str) -> bool {
+    let number = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
+    let mut words = label
+        .split(|c: char| c.is_whitespace() || c == '-' || c == '/')
+        .filter(|w| !w.is_empty())
+        .peekable();
+    words.peek().is_some()
+        && words.all(|w| {
+            let w = w.to_ascii_uppercase();
+            number(&w)
+                || month_name(&w).is_some()
+                || w.strip_prefix('Q')
+                    .is_some_and(|n| matches!(n, "1" | "2" | "3" | "4"))
+                || w.strip_prefix('H').is_some_and(|n| matches!(n, "1" | "2"))
+                || ["FY", "CY"]
+                    .iter()
+                    .filter_map(|p| w.strip_prefix(p))
+                    .any(|n| n.is_empty() || number(n))
+        })
 }
 
 /// Month words that are also common words: "may", "march" and "mar".
@@ -498,6 +536,8 @@ pub(crate) fn scene(
     let foot = align
         .height
         .map(|asked| (asked - t.card.margin_bottom).floor());
+    // The foot the card landed on, where it was laid out to meet one.
+    let mut landed = None;
     let (ctx, chart_height, fit) = if let Some(foot) = foot {
         let natural = lay(base.clone(), None, opts.width)?;
         let room = foot - inset - INLINE_GAP - top;
@@ -505,7 +545,14 @@ pub(crate) fn scene(
         let (ctx, chart_height, fit) = meet(flex, natural, room, |ask| {
             lay(base.clone(), ask, opts.width)
         })?;
+        if fit == Fit::Met {
+            landed = Some(foot);
+        }
         (ctx, chart_height, Some(fit))
+    } else if let Some(cell) = opts.cell_height.filter(|c| form.options.matrix && *c > 0.0) {
+        let (ctx, chart_height, met) = fill_cells(&base, cell, align.min_height, opts.width)?;
+        landed = met;
+        (ctx, chart_height, None)
     } else {
         let (ctx, chart_height) = lay(base, None, opts.width)?;
         (ctx, chart_height, None)
@@ -513,10 +560,8 @@ pub(crate) fn scene(
 
     let card_top = t.card.margin_top;
     // Whole CSS pixels, so the card's edge lands on a pixel at any scale.
-    let mut card_bottom = match (foot, fit) {
-        (Some(foot), Some(Fit::Met)) => foot,
-        _ => (top + chart_height + INLINE_GAP + inset).ceil(),
-    };
+    let mut card_bottom =
+        landed.unwrap_or_else(|| (top + chart_height + INLINE_GAP + inset).ceil());
     let mut height = card_bottom + t.card.margin_bottom;
     if align.min_height > height {
         // Whole pixels at or under the height asked for, so snapping to
@@ -541,6 +586,41 @@ pub(crate) fn scene(
         fit,
         items: ctx.items,
     })
+}
+
+/// A matrix's chart when nothing is asked of its height and its tile is
+/// rounded up to whole `cell`s: its cells take what the tile grows by, so
+/// the card fills its tile and still ends its margin under its last row of
+/// cells, rather than over an empty band under the grid (ADR-166). A least
+/// height that is only that rounding, as a re-layout of the same tile or a
+/// row whose tallest card this is passes, draws the same card; a taller one
+/// leaves the card its own, to fill as every form does. Returns the chart,
+/// its height, and the foot the card landed on, if it did.
+fn fill_cells<'a>(
+    base: &Ctx<'a>,
+    cell: f32,
+    min_height: f32,
+    card_width: f32,
+) -> Result<(Ctx<'a>, f32, Option<f32>), IntentError> {
+    let (t, top) = (base.t, base.top);
+    let inset = t.card.border + t.card.padding;
+    let natural = lay(base.clone(), None, card_width)?;
+    let own = (top + natural.1 + INLINE_GAP + inset).ceil() + t.card.margin_bottom;
+    let rounded = (own / cell - 0.01).ceil() * cell;
+    if min_height > rounded + 0.5 {
+        return Ok((natural.0, natural.1, None));
+    }
+    let foot = rounded - t.card.margin_bottom;
+    let room = foot - inset - INLINE_GAP - top;
+    let flex = natural.0.flex;
+    let (ctx, chart, fit) = meet(flex, natural, room, |ask| {
+        lay(base.clone(), ask, card_width)
+    })?;
+    if fit == Fit::Met {
+        return Ok((ctx, chart, Some(foot)));
+    }
+    let (ctx, chart) = lay(base.clone(), None, card_width)?;
+    Ok((ctx, chart, None))
 }
 
 /// The chart under the header `ctx` holds, laid out by its form: the
@@ -4031,7 +4111,9 @@ impl Ctx<'_> {
     }
 
     /// Labels under the plot, thinned so none overlap, or for a waterfall's
-    /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
+    /// steps wrapped or cut and a middle category name cut (ADR-139), for
+    /// the axis `under` names. Returns the height they take below `plot_bottom`.
+    #[allow(clippy::too_many_lines)] // Set, cut, thinned and drawn left to right.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
         let read = self.readable_labels(labels, under);
@@ -4078,7 +4160,10 @@ impl Ctx<'_> {
         // Each label is drawn when it clears the one drawn before it by
         // 8 px, so a long name hides only its own neighbours. A label wider
         // than the band beside the card's edge moves in to stay on the card
-        // first.
+        // first. A middle category name is cut to the room its neighbours
+        // leave first, as a waterfall step's is (ADR-139), so it is left out
+        // only where that room cannot hold `LEAST_CUT` letters and an
+        // ellipsis.
         let halves: Vec<f32> = labels
             .iter()
             .map(|(lines, _)| {
@@ -4095,6 +4180,8 @@ impl Ctx<'_> {
         // it.
         // The total's name, placed first, is always drawn (ADR-135).
         let steps = under == Under::Steps;
+        // Category names as written, not periods, dates or times, are cut.
+        let names_cut = matches!(under, Under::Bands | Under::YearOnce) && read.is_none();
         let (slack, closing) = match (labels.last(), halves.last()) {
             (Some((_, x)), Some(&half)) if steps => {
                 let x = x.min(self.left + self.width - half).max(self.left + half);
@@ -4103,7 +4190,8 @@ impl Ctx<'_> {
             _ => (0.0, f32::INFINITY),
         };
         let mut drawn_to = f32::NEG_INFINITY;
-        let mut most = 1;
+        let mut drawn: Vec<(String, f32)> = Vec::new();
+        let mut shown: Vec<Vec<String>> = Vec::new();
         let count = labels.len();
         // A time is written as its date where it is the first drawn on its
         // day, so each day drawn shows its date once.
@@ -4117,6 +4205,13 @@ impl Ctx<'_> {
                 .as_ref()
                 .map_or(half, |d| self.width_of(&d[0], style) / 2.0);
             let lines = date.as_ref().unwrap_or(lines);
+            let cut = (names_cut && 0 < i && i + 1 < count && !written_period(&names[i]))
+                .then(|| self.cut_to_room(&names[i], &labels, &halves, i, drawn_to, style))
+                .flatten();
+            let (lines, half) = match &cut {
+                Some(one) => (one, self.width_of(&one[0], style) / 2.0),
+                None => (lines, half),
+            };
             let x = x.min(self.left + self.width - half).max(self.left + half);
             let kept = steps && i + 1 == count;
             if !kept
@@ -4129,13 +4224,21 @@ impl Ctx<'_> {
                 day_drawn = Some(*d);
             }
             drawn_to = x + half;
+            drawn.push((names[i].clone(), x));
+            shown.push(lines.clone());
+        }
+        if names_cut {
+            self.show_alike_apart(&drawn, &mut shown, style, LEAST_CUT);
+        }
+        let mut most = 1;
+        for ((_, x), lines) in drawn.iter().zip(&shown) {
             most = most.max(lines.len());
             for (k, line) in lines.iter().enumerate() {
                 let muted = (Emphasis::Muted, self.pal.muted);
                 self.text(
                     Part::AxisLabel,
                     line.clone(),
-                    x,
+                    *x,
                     baseline + f(k) * lead,
                     style,
                     Anchor::Middle,
@@ -4144,6 +4247,46 @@ impl Ctx<'_> {
             }
         }
         self.t.marks.label_padding + style.size + f(most - 1) * lead
+    }
+
+    /// The middle category name `name`, the `i`-th of `labels` as set with
+    /// its `halves`, cut with an ellipsis as a waterfall step's is
+    /// (ADR-139) to the room between the label drawn before it, ending at
+    /// `drawn_to`, and the next. The next is reckoned at most its even
+    /// share, the step between two columns less the 8 px gap, as it is cut
+    /// in turn, unless it is the last, which is not cut and keeps its move in
+    /// from the card's edge. `None` where the name as set fits that room, or
+    /// where the room cannot hold [`LEAST_CUT`] letters and an ellipsis,
+    /// which leaves the name to the 8 px check.
+    fn cut_to_room(
+        &self,
+        name: &str,
+        labels: &[(Vec<String>, f32)],
+        halves: &[f32],
+        i: usize,
+        drawn_to: f32,
+        style: Style,
+    ) -> Option<Vec<String>> {
+        let (lo, hi) = (self.left, self.left + self.width);
+        let cap = self.width * LABEL_SHARE;
+        let share = labels
+            .windows(2)
+            .map(|w| (w[1].1 - w[0].1).abs() - LABEL_GAP)
+            .fold(cap, f32::min);
+        let (x, next, next_half) = (labels[i].1, labels[i + 1].1, halves[i + 1]);
+        let next_left = if i + 2 == labels.len() {
+            next.min(hi - next_half).max(lo + next_half) - next_half
+        } else {
+            next - next_half.min(share / 2.0)
+        };
+        let from = drawn_to.max(lo - LABEL_GAP) + LABEL_GAP;
+        let room = (2.0 * (x - from).min(next_left - LABEL_GAP - x)).min(cap);
+        if 2.0 * halves[i] <= room {
+            return None;
+        }
+        let chars: Vec<char> = name.chars().collect();
+        let one = self.fit_end(&chars, style, room);
+        (letters(&one) >= LEAST_CUT).then(|| vec![one])
     }
 
     /// The n for which every n-th of `labels`, set `step` apart, is drawn
@@ -4242,7 +4385,7 @@ impl Ctx<'_> {
             };
             lines[i] = self.step_lines(name, style, within(*x, from, to));
         }
-        self.show_alike_apart(labels, &mut lines, style);
+        self.show_alike_apart(labels, &mut lines, style, 1);
         // The total's name, wrapped or cut while the steps' names were still
         // to be set, goes back whole on one line where the room the step
         // before it leaves now holds it.
@@ -4268,13 +4411,22 @@ impl Ctx<'_> {
         clear.then_some(lines)
     }
 
-    /// Each waterfall name cut so that it reads as another's shows instead
-    /// where it differs, on one line, within the room its neighbours leave
-    /// as they are now set (ADR-139). Where that room is too narrow for it,
-    /// or it would show fewer letters than the cut text (`…h` for `Revenue
-    /// growth`), the cut text stays, so showing the difference never costs
-    /// a name or leaves one unreadable.
-    fn show_alike_apart(&self, labels: &[(String, f32)], lines: &mut [Vec<String>], style: Style) {
+    /// Each waterfall step's or category name cut so that it reads as
+    /// another's shows instead where it differs, on one line, within the
+    /// room its neighbours leave as they are now set (ADR-139). Where that
+    /// room is too narrow for it, or it would show fewer than `least`
+    /// letters, the cut text stays, so showing the difference never costs a
+    /// name or leaves one unreadable. A waterfall's step (`least` 1) also
+    /// keeps its cut text where the difference would show fewer letters
+    /// (`…h` for `Revenue growth`); a category name shows where it differs
+    /// wherever that keeps `least` letters, so two never read alike there.
+    fn show_alike_apart(
+        &self,
+        labels: &[(String, f32)],
+        lines: &mut [Vec<String>],
+        style: Style,
+        least: usize,
+    ) {
         let (lo, hi) = (self.left, self.left + self.width);
         let cap = self.width * LABEL_SHARE;
         let n = labels.len();
@@ -4283,11 +4435,6 @@ impl Ctx<'_> {
                 .iter()
                 .map(|l| self.width_of(l, style))
                 .fold(0.0, f32::max)
-        };
-        let letters = |s: &str| {
-            s.chars()
-                .filter(|&c| c != '…' && !c.is_whitespace())
-                .count()
         };
         for i in 0..n {
             let (name, x) = &labels[i];
@@ -4326,9 +4473,12 @@ impl Ctx<'_> {
                 (2.0 * (x - from).min(to - x)).min(cap)
             };
             let apart = self.fit_around(&chars, d, style, room);
-            if letters(&apart) >= letters(&lines[i].concat()).max(1)
-                && self.width_of(&apart, style) <= room
-            {
+            let fewest = if least > 1 {
+                least
+            } else {
+                letters(&lines[i].concat()).max(1)
+            };
+            if letters(&apart) >= fewest && self.width_of(&apart, style) <= room {
                 lines[i] = vec![apart];
             }
         }
