@@ -84,7 +84,8 @@ const MAYBE: &[&[u8]] = &[
 ];
 /// The bell, alone.
 const BELL: &[u8] = b"\x07";
-/// The characters of [`PIECES`] drawn two columns wide (`é` is one).
+/// The characters of [`PIECES`] drawn two columns wide; `é` is drawn one
+/// column wide, so it is not here.
 const WIDE: &[char] = &['界'];
 /// The shapes the pinned faults of this model need, each required of a
 /// share of the passing trials (tear's `cover`): a read that ends inside a
