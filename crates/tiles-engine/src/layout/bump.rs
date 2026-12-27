@@ -100,6 +100,20 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let h = c.plot_height_over(HEIGHT.max(least), least);
     let ys = points(n, top, top + h, 0.5);
     let xpos = points(xs.len(), left, right, 0.3);
+    // The names start a gap past the last point, which sits inside the plot's
+    // right edge, so their room is wider than the share they were first cut
+    // to: cut them again to that room, each in the weight it is drawn in, so
+    // no name is cut while card room beside it goes unused.
+    let room = c.left + c.width - PAD - (xpos[end] + END_LABEL_GAP);
+    let names = if room > c.width * LABEL_SHARE / 2.0 {
+        let named = c.fit_all(&series, ls.with_weight(600), room / c.width);
+        let rest = c.fit_all(&series, ls, room / c.width);
+        (0..series.len())
+            .map(|si| if hl[si] { &named[si] } else { &rest[si] }.clone())
+            .collect()
+    } else {
+        names
+    };
     let muted = (Emphasis::Muted, c.pal.muted);
     for (r, label) in rank_labels.iter().enumerate() {
         c.text(
