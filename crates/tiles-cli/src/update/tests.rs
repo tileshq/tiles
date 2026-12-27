@@ -2231,8 +2231,33 @@ fn cargos_tiles_updates_with_cargo_where_tiles_ships_no_release() {
     assert!(!unread.contains("by hand"), "{unread}");
     m.gh = gh;
 
-    // cargo builds the release over cargo's copy, as on a Mac.
+    // A release archive by hand, even one named for no target, is refused
+    // before cargo runs: there is no release build for this machine.
     m.cargo = Some(cargo);
+    let archive = m.root.join("tiles-v9.9.9-.tar.gz");
+    std::fs::write(&archive, b"not a release").unwrap();
+    std::fs::write(m.root.join("SHA256SUMS"), b"").unwrap();
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    m.vars.insert(
+        "TILES_SUMS".into(),
+        m.root.join("SHA256SUMS").display().to_string(),
+    );
+    let no_archive = "Tiles ships no release archive for this machine, so TILES_ARCHIVE has nothing to install; unset TILES_ARCHIVE and TILES_SUMS, and tiles update builds the release with cargo";
+    let check = Args {
+        check: true,
+        ..Args::default()
+    };
+    for args in [Args::default(), check] {
+        assert_eq!(m.run(&args).unwrap_err(), no_archive);
+    }
+    assert!(!log.exists(), "cargo ran for a release archive");
+    m.vars.remove("TILES_ARCHIVE");
+    m.vars.remove("TILES_SUMS");
+    std::fs::remove_file(&archive).unwrap();
+    std::fs::remove_file(m.root.join("SHA256SUMS")).unwrap();
+
+    // cargo builds the release over cargo's copy, as on a Mac.
     assert_eq!(
         m.run(&Args::default()).unwrap(),
         [format!("tiles at {} is version 9.9.9", cargos.display())]

@@ -156,6 +156,10 @@ pub fn release_key() -> &'static str {
         .unwrap_or_default()
 }
 
+/// Why `TILES_ARCHIVE` is refused where Tiles ships no release build: only
+/// cargo's `tiles` gets that far there ([`target_for`]).
+const NO_ARCHIVE: &str = "Tiles ships no release archive for this machine, so TILES_ARCHIVE has nothing to install; unset TILES_ARCHIVE and TILES_SUMS, and tiles update builds the release with cargo";
+
 /// The release build for this Mac.
 ///
 /// # Errors
@@ -1132,7 +1136,12 @@ fn updated(cx: &Context<'_>, current: Option<Version>, new: Version, hint: bool)
     out
 }
 
+/// With no release build for this machine, an empty `target`, there is no
+/// archive to install from, and cargo builds the release instead.
 fn version_of_archive(archive: &Path, target: &str) -> Result<Version, String> {
+    if target.is_empty() {
+        return Err(NO_ARCHIVE.into());
+    }
     let file = archive
         .file_name()
         .and_then(|f| f.to_str())
