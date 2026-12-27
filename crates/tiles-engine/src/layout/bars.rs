@@ -68,17 +68,6 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     } else {
         None
     };
-    // A dot plot rules the value its title names among its rows, named in
-    // the title's words, as a lollipop rules its average (M10).
-    let rule = match average {
-        Some(avg) => Some((avg, format!("Average {}", nf.format(avg)))),
-        None if style == BarStyle::Dot => {
-            title_value(&c.intent.title, &c.column_name("y"), &values)
-        }
-        None => None,
-    };
-    // From here the average is where the rule stands, whichever it marks.
-    let average = rule.as_ref().map(|(v, _)| *v);
     // Bars, stems and dots all start their scale at zero, so a dot's
     // distance along its row reads as its value, as a bar's length does.
     let scaled = values.iter().copied().chain(average);
@@ -147,20 +136,19 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     };
     let closest = c.t.marks.row_step;
     let step = c.row_step(closest.max(height / span_of(1.0)), span_of(1.0), closest);
-    // Room above the rows for the rule's name: the gallery's top padding
+    // Room above the rows for the average's name: the gallery's top padding
     // and the name's line over it.
-    let name_line = average.map_or(0.0, |_| (ls.size + 2.0).ceil());
     let named_room = if lollipop {
-        LOLLIPOP_TOP - PAD + name_line
+        LOLLIPOP_TOP - PAD + average.map_or(0.0, |_| (ls.size + 2.0).ceil())
     } else {
-        name_line
+        0.0
     };
     let top = c.top + PAD + named_room;
     let span = span_of(step);
     let band = Band::new(pts.len(), top, top + span, inner, outer);
     let base = x.map(zero);
     let dashes_from = c.items.len();
-    if let Some((avg, text)) = rule {
+    if let Some(avg) = average {
         let ax = x.map(avg);
         let shade = (Emphasis::Neutral(0), c.pal.neutrals[0]);
         let mut y0 = top;
@@ -173,6 +161,7 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
                 .push(Item::new(Part::Guide, dash, shade.0, shade.1).grow(Grow::Fade));
             y0 += 2.0 * DASH;
         }
+        let text = format!("Average {}", nf.format(avg));
         let w = c.width_of(&text, ls);
         let (tx, anchor) = if ax + RULE_GAP + w <= limit {
             (ax + RULE_GAP, Anchor::Start)
@@ -341,122 +330,4 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
         0.0
     };
     named_room + span + below + 2.0 * PAD
-}
-
-/// Words a threshold follows: "within 4 hours", "at most 4 hours".
-const THRESHOLD_BEFORE: [&str; 9] = [
-    "within", "under", "over", "above", "below", "target", "goal", "limit", "sla",
-];
-
-/// Pairs of words a threshold follows: "at least 4 hours".
-const THRESHOLD_PAIRS: [[&str; 2]; 4] = [
-    ["at", "most"],
-    ["at", "least"],
-    ["less", "than"],
-    ["more", "than"],
-];
-
-/// Words a threshold names: "a target of 4 hours", "the 4-hour reply target".
-const THRESHOLD_NOUNS: [&str; 4] = ["target", "goal", "limit", "sla"];
-
-/// Words after a measure that make its number a difference: "3 hours
-/// slower", "3 hours behind".
-const DIFFERENCE_AFTER: [&str; 11] = [
-    "slower", "faster", "longer", "shorter", "later", "earlier", "behind", "ahead", "more", "less",
-    "than",
-];
-
-/// The threshold of the measure `title` names among `values`, with the
-/// title's words for it: "within 4 hours" over hours of 2.4 to 5.6 names 4,
-/// written "4 hours" (M10). A number counts only where the measure's name
-/// follows it, so neither "in 2026" nor "in 3 regions" names a value of
-/// hours; only right after a threshold's words ("within", "at most", "a
-/// target of") or just before its noun ("the 4-hour reply target"), so "3
-/// hours slower" names none; not where a difference's word follows the
-/// measure ("over 3 hours slower", "3 hours over target"); not as one end
-/// of a range ("1.5-2 hours"), nor a row's own value, to the decimals the
-/// title writes when it writes any (5.6 for a row of 5.63, but 4 is not
-/// 3.8); and only between the lowest value and the highest.
-fn title_value(title: &str, measure: &str, values: &[f64]) -> Option<(f64, String)> {
-    let stem = |w: &str| {
-        let w = w.to_lowercase();
-        w.strip_suffix('s').map_or(w.clone(), String::from)
-    };
-    let name = stem(
-        measure
-            .rsplit(|c: char| !c.is_alphanumeric())
-            .find(|w| !w.is_empty())?,
-    );
-    let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let chars: Vec<char> = title.chars().collect();
-    let words = |s: &[char]| -> Vec<String> {
-        s.iter()
-            .collect::<String>()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(str::to_lowercase)
-            .collect()
-    };
-    let after_cue = |before: &[String]| match before {
-        [.., a, b] if THRESHOLD_PAIRS.contains(&[a.as_str(), b.as_str()]) => true,
-        [.., noun, of] if of == "of" => THRESHOLD_NOUNS.contains(&noun.as_str()),
-        [.., w] => THRESHOLD_BEFORE.contains(&w.as_str()),
-        [] => false,
-    };
-    let mut i = 0;
-    while i < chars.len() {
-        if !chars[i].is_ascii_digit() || (i > 0 && !chars[i - 1].is_whitespace()) {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < chars.len()
-            && (chars[i].is_ascii_digit()
-                || (matches!(chars[i], ',' | '.')
-                    && chars.get(i + 1).is_some_and(char::is_ascii_digit)))
-        {
-            i += 1;
-        }
-        let digits: String = chars[start..i].iter().filter(|c| **c != ',').collect();
-        if !matches!(chars.get(i), Some(' ' | '-')) {
-            continue;
-        }
-        let word_end = (i + 1..chars.len())
-            .find(|&k| !chars[k].is_alphabetic())
-            .unwrap_or(chars.len());
-        let word: String = chars[i + 1..word_end].iter().collect();
-        let after = words(&chars[word_end..]);
-        let difference = match after.as_slice() {
-            [w, ..] if DIFFERENCE_AFTER.contains(&w.as_str()) => true,
-            [w, noun, ..] => {
-                matches!(
-                    w.as_str(),
-                    "over" | "under" | "above" | "below" | "past" | "beyond"
-                ) && THRESHOLD_NOUNS.contains(&noun.as_str())
-            }
-            _ => false,
-        };
-        let places = digits.split_once('.').map_or(0, |(_, d)| d.len());
-        let margin = if places == 0 {
-            f64::EPSILON
-        } else {
-            0.5 / 10f64.powi(i32::try_from(places).unwrap_or(i32::MAX))
-        };
-        if let Ok(n) = digits.parse::<f64>()
-            && !word.is_empty()
-            && stem(&word) == name
-            && (lo..=hi).contains(&n)
-            && !difference
-            && !values.iter().any(|v| (v - n).abs() < margin)
-            && (after_cue(&words(&chars[..start]))
-                || after
-                    .iter()
-                    .take(2)
-                    .any(|w| THRESHOLD_NOUNS.contains(&w.as_str())))
-        {
-            return Some((n, chars[start..word_end].iter().collect()));
-        }
-    }
-    None
 }
