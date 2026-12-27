@@ -1,7 +1,8 @@
 //! Picture protocols behind [`BandSink`].
 //!
 //! Every byte a sink writes is a `kitty` or `sixel` command or a cursor
-//! move; the text sink writes none.
+//! move; the text sink writes none, and the encoder writes its cards' rows
+//! as text.
 
 pub mod placeholder;
 pub mod precut;
@@ -86,7 +87,7 @@ pub fn make_paced(
         }
         Sink::Precut => Box::new(precut::Precut::of_session(steps, session).paced(split)),
         Sink::Sixel => Box::new(sixel::Sixel::new(steps, facts)),
-        Sink::Text => Box::new(text::Text),
+        Sink::Text => Box::new(text::Text::default()),
     }
 }
 

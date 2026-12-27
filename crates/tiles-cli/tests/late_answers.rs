@@ -317,17 +317,13 @@ fn watch_raw(tty: std::os::fd::OwnedFd, ended: Arc<AtomicBool>) -> std::thread::
 }
 
 /// Reads what the terminal `reader` shows into `screen`, noting in `done`
-/// when the session's last line came, and answers on `answers` where its
-/// cursor is each time the wrapper asks, just before the harness starts, as
-/// a terminal does: then device attributes.
-fn read_answering(
+/// when the session's last line came.
+fn read_screen(
     mut reader: std::fs::File,
-    mut answers: std::fs::File,
     screen: Arc<Mutex<Vec<u8>>>,
     done: Arc<Mutex<Option<Instant>>>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        let (mut shown, mut reported) = (vt100::Parser::new(38, 111, 0), 0);
         let mut buf = vec![0u8; 65536];
         while let Ok(n) = reader.read(&mut buf) {
             if n == 0 {
@@ -335,14 +331,6 @@ fn read_answering(
             }
             let mut screen = screen.lock().unwrap();
             screen.extend_from_slice(&buf[..n]);
-            shown.process(&buf[..n]);
-            let asked = screen.windows(4).filter(|w| *w == b"\x1b[6n").count();
-            while reported < asked {
-                reported += 1;
-                let (y, x) = shown.screen().cursor_position();
-                let answer = format!("\x1b[{};{}R\x1b[?62;c", y + 1, x + 1);
-                let _ = answers.write_all(answer.as_bytes());
-            }
             let mut done = done.lock().unwrap();
             if done.is_none() && has(&screen, DONE) {
                 *done = Some(Instant::now());
@@ -424,12 +412,7 @@ fn session_once(
     let screen = Arc::new(Mutex::new(Vec::new()));
     let done = Arc::new(Mutex::new(None));
     let reader = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
-    let read = read_answering(
-        reader,
-        std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap()),
-        Arc::clone(&screen),
-        Arc::clone(&done),
-    );
+    let read = read_screen(reader, Arc::clone(&screen), Arc::clone(&done));
     let questions = questions_of(args, terminal, env);
     let deadline = Instant::now() + Duration::from_secs(20);
     while !has(&screen.lock().unwrap(), questions) {
@@ -736,7 +719,6 @@ fn every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not
     }
 }
 
-#[cfg(feature = "compose")]
 #[test]
 fn a_harness_not_on_the_path_is_said_before_the_invisible_screen_asks_the_terminal_more() {
     // `claude` is not on the path. Keys typed during the first round are
@@ -746,7 +728,7 @@ fn a_harness_not_on_the_path_is_said_before_the_invisible_screen_asks_the_termin
         "missing-composed",
         "run --terminal kitty claude 2> \"$REPORT\"",
         Named::Kitty,
-        &[("TILES_COMPOSE", "1")],
+        &[],
         &[
             (Duration::from_millis(100), b"l"),
             (Duration::from_secs(1), KITTY_2X),

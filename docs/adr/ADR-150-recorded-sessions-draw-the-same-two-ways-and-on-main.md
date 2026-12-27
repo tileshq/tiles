@@ -1,6 +1,6 @@
 # ADR-150: Recorded sessions are drawn by every path that must agree, and every pull request's frames are compared with main's
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the painter is gone, so the harness compares the text sink with each picture sink only, and is compiled for every test build
 - Date: 2026-12-14
 - Decision: A test-only harness replays each recorded session under `fixtures/compose/` through the composed screen on every sink and the painter on every route, compares the pairs that are defined to draw the same outside the cards' rows, and writes each path's frames; CI's `differential` job runs it on a pull request's head and on main and fails at the first frame that differs, unless a maintainer's `draws-differently` label accepts the change
 

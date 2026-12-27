@@ -23,11 +23,14 @@ use tiles_term::compose::sniff::{Item, Splitter};
 use tiles_term::compose::types::{Art, CardId, Rec};
 use tiles_term::image::Rgba;
 
-/// The sinks that draw pictures, by bench name.
-const SINKS: [(&str, Sink); 3] = [
+/// The sinks that draw a card, by bench name: the three that draw
+/// pictures, and the one that draws each card as its text in a terminal
+/// that shows none.
+const SINKS: [(&str, Sink); 4] = [
     ("kitty", Sink::PlaceholderKitty),
     ("precut", Sink::Precut),
     ("sixel", Sink::Sixel),
+    ("text", Sink::Text),
 ];
 
 /// Engine frames of an entrance, 50 ms apart: main's.
@@ -46,6 +49,13 @@ impl Art for Cards {
     }
     fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
         self.known.get(&card).copied()
+    }
+    fn text(&mut self, card: CardId) -> Vec<String> {
+        // A card's title, six values and where its picture is.
+        let mut lines = vec![format!("\u{258d} Card {card:06x}")];
+        lines.extend((1..=6).map(|n| format!("  week: W{n} \u{b7} signups: {}", 400 + n)));
+        lines.push(format!("  PNG: /cache/cards/{card:06x}.png"));
+        lines
     }
     fn rgba(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Rgba> {
         let (cols, rows) = *self.known.get(&card)?;

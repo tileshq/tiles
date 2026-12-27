@@ -5,7 +5,6 @@
 //! terminal is whole: its rows one run, each as wide as the card, none of
 //! them written as anything but its placeholders; the notice is on no more
 //! rows than on the agent's own screen.
-#![cfg(feature = "compose")]
 #![allow(clippy::format_push_string)]
 
 use std::collections::BTreeMap;

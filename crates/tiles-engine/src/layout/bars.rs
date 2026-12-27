@@ -53,7 +53,6 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     let dot = c.t.marks.head_radius;
     let extra = if style == BarStyle::Bar { 0.0 } else { dot };
     let left = c.left + PAD + widest + c.t.marks.label_padding + extra;
-    #[cfg(feature = "compose")]
     let left = c.bars.map_or(left, |(at, _)| left.max(at));
     let lollipop = style == BarStyle::Lollipop;
     // A lollipop marks the average with a dashed rule, named above the plot,
@@ -80,7 +79,6 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
             if lollipop { LOLLIPOP_TICKS } else { 10.0 },
         )
     };
-    #[cfg(feature = "compose")]
     let (lo, hi) = match c.reach {
         Some((low, high)) if style == BarStyle::Bar => nice(lo.min(low), hi.max(high), 10.0),
         _ => (lo, hi),
@@ -118,7 +116,6 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
             right = right.min(left + (limit - left - RULE_GAP - widest_value) / t);
         }
     }
-    #[cfg(feature = "compose")]
     if let Some((_, length)) = c.bars {
         right = right.min(left + length).max(left + 1.0);
     }

@@ -14,8 +14,6 @@ on:
   pull_request:
     paths:
       - crates/tiles-cli/src/pane/state.rs
-      - crates/tiles-cli/src/wrap/paint.rs
-      - crates/tiles-cli/src/wrap/escape.rs
       - crates/tiles-cli/src/lib.rs
       - crates/tiles-cli/src/omni.rs
       - crates/tiles-cli/src/pane/mod.rs
@@ -77,9 +75,9 @@ jobs:
           path: ${{ runner.temp }}/mutants.out
           if-no-files-found: ignore
 
-  # Every mutant in the files .cargo/mutants.toml names, in 32 shards: about
-  # 60 mutants each, so a shard ends inside its time limit at the five to
-  # eight minutes a mutant (build and library tests) takes on four cores.
+  # Every mutant in the files .cargo/mutants.toml names, in 32 shards: four
+  # or five mutants each, at the five to eight minutes a mutant (build and
+  # library tests) takes on four cores.
   weekly:
     name: mutants (shard ${{ matrix.shard }} of 32)
     if: github.event_name != 'pull_request' && (github.event_name != 'schedule' || vars.PUBLIC == 'true')

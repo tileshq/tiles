@@ -1,6 +1,6 @@
 # ADR-104: The composed screen plays the entrance at 60 fps where the terminal keeps up, main's frames first, and main's 50 ms frames otherwise
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1` with [ADR-100](ADR-100-the-invisible-screen.md); amends [ADR-030](ADR-030-entrance-by-the-clock-on-every-route.md)'s 50 ms frames on the composed screen
+- Status: Accepted; amends [ADR-030](ADR-030-entrance-by-the-clock-on-every-route.md)'s 50 ms frames on the composed screen
 - Date: 2026-12-02
 - Decision: On the composed screen the server draws the entrance three frames to each of main's 50 ms, every third frame main's own, where the terminal keeps up (kitty, and Ghostty by its answer); main's frames go to the terminal first and the ones between after, and a card whose frames between are not all in the terminal by its reveal plays main's frames at main's times and never sends the others
 
