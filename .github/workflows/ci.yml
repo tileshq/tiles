@@ -231,6 +231,8 @@ jobs:
         shell: bash
         env:
           TILES_WINDOW_TEST: on-a-throwaway-runner
+          PROPTEST_CASES: "256"
+          PROPTEST_RNG_SEED: "20261214"
         run: |
           cargo test --workspace --locked --lib -- --ignored --exact window::tests::the_real_window_says_it_is_up --nocapture | tee "$RUNNER_TEMP/window.txt"
           grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/window.txt"
