@@ -87,13 +87,15 @@ impl Reader {
 /// (ADR-070) is told nothing whichever this is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
-    /// No pane's tools are offered: Pi's extension has none.
+    /// No pane's tools are offered: Pi's extension in a build without the
+    /// pane's tools.
     None,
     /// Through the pane's own tool, on a card the chart tool drew, unless
     /// the chart tool lists the `pane` key: a server given a pane outside
-    /// `tiles run`, where opening it asks (ADR-202), and an install's
+    /// `tiles run`, where opening it asks (ADR-202), an install's
     /// `OpenCode` file, which a `tiles run` session reads beside its own
-    /// ([`Pane::Key`], ADR-203).
+    /// ([`Pane::Key`], ADR-203), and Pi's extension, whose chart tool lists
+    /// no key (ADR-213).
     Tool,
     /// Through the chart call's `pane` key, with no drawing in the
     /// conversation: a session `tiles run` started (ADR-203).
@@ -146,14 +148,15 @@ fn say_pane(text: &mut String, pane: Pane) {
 /// run`'s companion window shows the cards ([`crate::companion_from_env`],
 /// ADR-046), it says the chart shows there and asks for no PNG path, which
 /// [`Reader::ByPath`] alone is told is there for reference. With a `pane`,
-/// where the harness is offered the pane tools ([`crate::PANE_TOOLS`], never
-/// Pi's), it asks for a dashboard to be shown in the pane. Under
+/// where the harness is offered the pane tools ([`crate::PANE_TOOLS`]), it
+/// asks for a dashboard to be shown in the pane. Under
 /// [`Pane::Key`] the dashboard's own chart call opens it there, with
 /// `pane: true` and nothing drawn in the conversation (ADR-203), and the
 /// pane's tool is for a chart drawn before; under [`Pane::Tool`] the
 /// dashboard is drawn and then opened with the pane's tool (ADR-202), or
-/// sent with the key where the chart tool lists it (ADR-203). The
-/// sentence names the key or the tool, since a harness that loads tool
+/// sent with the key where the chart tool lists it (ADR-203). Pi's
+/// extension is offered the pane's tools under [`Pane::Tool`] (ADR-213).
+/// The sentence names the key or the tool, since a harness that loads tool
 /// descriptions only on a search never reads the tool's own. A build
 /// without the pane (ADR-070) ignores `pane` and never names it.
 #[must_use]

@@ -827,6 +827,9 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let plan = harness::plan(args.harness, &setup, &args.rest).map_err(Early::Failed)?;
     let mut spec_env = harness::server_env(plan.draw, &setup.look_env);
     spec_env.push(harness::run_omni(&reach));
+    // Pi's extension starts the pane's session itself (ADR-213), with the
+    // openers' variables the other harnesses' servers get.
+    spec_env.extend(setup.opener_env.iter().cloned());
     let spec = Spec {
         tiles,
         draw: plan.draw,
