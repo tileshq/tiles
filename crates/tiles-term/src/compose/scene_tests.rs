@@ -3299,6 +3299,38 @@ fn an_early_card_is_cut_when_its_rows_stop_at_once_when_the_person_stops_them() 
     }
 }
 
+/// The person's Escape while an early card's rows still come, and a line
+/// right under the block while the agent goes on typing: not its answer to
+/// the stop. The card stays whole while the rows come, and is cut once they
+/// stop.
+#[test]
+fn an_early_card_is_not_cut_by_a_stop_while_its_rows_still_come() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::Always);
+    lab.cursor = (INPUT, true);
+    let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!(s.bands[0].2, N);
+    lab.scene.interrupt(lab.now);
+    // The row under the block's last.
+    let under = |s: &[String]| {
+        let mut s = s.to_vec();
+        s[34] = "  esc again to interrupt".into();
+        s
+    };
+    // Five more rows typed after the stop, the last of them whole.
+    for (i, s) in all[35..50].iter().enumerate() {
+        let f = lab.step(&under(s));
+        assert_eq!((f.held, f.bands[0].2), (false, N), "{i}");
+        assert!(!lab.scene.notes().contains(&"early: stopped"), "{i}");
+    }
+    let (last, t) = (under(&all[49]), lab.now);
+    assert_eq!(lab.at(t + INTERRUPTED - MS, &last).bands[0].2, N);
+    let s = lab.at(t + INTERRUPTED, &last);
+    assert_eq!((s.held, s.bands[0].2, s.bands[0].3), (false, 15, 9));
+    assert_eq!(s.next, None);
+    assert!(lab.scene.notes().contains(&"early: stopped"));
+}
+
 #[test]
 fn a_resize_under_an_early_card_plans_anew_without_a_second_entrance() {
     let mut lab = Lab::new(40, 60);
