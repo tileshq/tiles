@@ -54,7 +54,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | M7 | A long run of columns gets a light axis, and only the named values are written | test `crates/tiles-engine/tests/rules.rs` |
 | M8 | Several lines are named at their ends, with a legend only when the names cannot fit, and a series focused on the pane moves none of them (ADR-078) | test `crates/tiles-engine/tests/rules.rs` |
 | M9 | A note sits beside the mark it is about, clear of every other text and line, or is refused, and a value focused on the pane leaves it there (ADR-078) | test `crates/tiles-engine/tests/rules.rs` |
-| M10 | The exception the title names leads, and a value focused on the pane moves no row (ADR-078); a dot plot sets its dots from zero and rules a value of its measure that its title names among its rows after a threshold's words or before its noun, skipping a value a difference's word follows or comes before ("by", "a gap of"), a range and a row's own value to the decimals the title writes, when it writes any | test `crates/tiles-engine/tests/rules.rs` |
+| M10 | The exception the title names leads, and a value focused on the pane moves no row (ADR-078) | test `crates/tiles-engine/tests/rules.rs` |
 | M11 | A bullet grades its target | test `crates/tiles-engine/tests/rules.rs` |
 | M12 | Shares stack across one full bar, a share that only rounds to 0 or 100 reads `<1` or `>99` (ADR-051), and a series focused on the pane leaves the rows in order (ADR-078) | test `crates/tiles-engine/tests/rules.rs` |
 | M13 | A lollipop marks the average the intent sends, or the rows' mean when it has two or more rows, and no value label crosses it (ADR-051) | test `crates/tiles-engine/tests/rules.rs` |
