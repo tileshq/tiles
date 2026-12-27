@@ -7215,6 +7215,455 @@ fn a_waterfall_names_every_step_at_every_width() {
     }
 }
 
+/// A column card's middle category name too wide for its column is cut with
+/// an ellipsis as a waterfall step's is (ADR-139), not left out: the pane's
+/// orders-by-region card at 329 px names Netherlands between France and
+/// Spain.
+#[test]
+fn a_column_cards_too_wide_middle_name_is_cut_not_left_out() {
+    let e = engine();
+    let regions = [
+        ("Germany", 6900),
+        ("France", 4300),
+        ("Netherlands", 3100),
+        ("Spain", 2400),
+        ("Italy", 1700),
+    ];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .map(|(r, o)| serde_json::json!({"region": r, "orders": o}))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "column", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows},
+        "highlight": ["Germany"]
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let names: Vec<String> = regions.iter().map(|(r, _)| (*r).to_string()).collect();
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 329.0,
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let at = format!("329 px, {theme:?}");
+        let drawn = names_under_columns(&e, &s, &names, &at);
+        let read: Vec<&str> = drawn.iter().map(|(_, r)| r.as_str()).collect();
+        assert!(
+            drawn.iter().all(|(lines, _)| *lines == 1),
+            "{at}: each name is on one line, {read:?}"
+        );
+        assert!(
+            read[2].starts_with("Ne") && read[2].ends_with('…'),
+            "{at}: Netherlands is cut with an ellipsis, {read:?}"
+        );
+        assert_eq!(
+            [read[0], read[1], read[3], read[4]],
+            ["Germany", "France", "Spain", "Italy"],
+            "{at}: the names that fit stay whole"
+        );
+    }
+}
+
+/// A bar-line's category names are cut as a column card's are (ADR-139):
+/// orders and returns by region at 329 px name Netherlands, cut with an
+/// ellipsis and at least four letters, not leave its columns unnamed.
+/// France, which its room would cut to two letters, is thinned whole.
+#[test]
+fn a_bar_lines_too_wide_middle_region_is_cut_not_left_out() {
+    let e = engine();
+    let regions = ["Germany", "France", "Netherlands", "Spain", "Italy"];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .zip([6900, 4300, 3100, 2400, 1700])
+        .zip([4.1, 5.2, 6.3, 7.4, 8.5])
+        .flat_map(|((r, orders), rate)| {
+            [
+                serde_json::json!({"region": r, "measure": "Orders", "n": orders, "return rate": rate}),
+                serde_json::json!({"region": r, "measure": "Returns", "n": orders / 20}),
+            ]
+        })
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "n", "series": "measure", "line": "return rate"},
+        "line_unit": "percent",
+        "data": {"rows": rows}
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 329.0,
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let read = labels_under(&e, &s);
+        let at = format!("329 px, {theme:?}");
+        assert_eq!(
+            read,
+            ["Germany", "Neth…", "Spain", "Italy"],
+            "{at}: Netherlands is cut with an ellipsis and four letters"
+        );
+    }
+}
+
+/// Two middle category names cut so that they would read alike show
+/// instead where they differ, as waterfall steps' do (ADR-139): North
+/// America East and North America West never read the same at any width
+/// from 320 to 1000 px, checked at every pixel on a column card and every
+/// two on grouped, stacked and bar-line cards.
+#[test]
+fn a_column_cards_middle_names_cut_alike_show_where_they_differ() {
+    let e = engine();
+    let names: Vec<String> = [
+        "Germany",
+        "North America East",
+        "North America West",
+        "Spain",
+        "Italy",
+    ]
+    .map(String::from)
+    .to_vec();
+    let rows: Vec<serde_json::Value> = names
+        .iter()
+        .zip([6900, 4300, 3100, 2400, 1700])
+        .map(|(r, o)| serde_json::json!({"region": r, "orders": o}))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "column", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows},
+        "highlight": ["Germany"]
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in 320u16..=1000 {
+        let opts = Options {
+            width: f32::from(width),
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let at = format!("{width} px");
+        let drawn = names_under_columns(&e, &s, &names, &at);
+        let read: Vec<&str> = drawn.iter().map(|(_, r)| r.as_str()).collect();
+        assert_ne!(read[1], read[2], "{at}: East and West read apart, {read:?}");
+    }
+    for v in cards_over(&names).iter().skip(1) {
+        for width in (320u16..=1000).step_by(2) {
+            let (read, _) = read_under(&e, v, f32::from(width));
+            let at = format!("{} at {width} px, {read:?}", v["form"]);
+            for (k, a) in read.iter().enumerate() {
+                assert!(
+                    read[k + 1..].iter().all(|b| b != a),
+                    "{at}: no two names read alike"
+                );
+            }
+        }
+    }
+}
+
+/// A column card's times are not cut as its category names are, so each
+/// day they span is named by its date: three-hourly columns from 18:00 on
+/// 1 Dec name 2 Dec, from 320 to 360 px.
+#[test]
+fn a_column_cards_times_name_each_day_they_span() {
+    let e = engine();
+    for count in [8, 9] {
+        let rows: Vec<serde_json::Value> = (0..count)
+            .map(|k| {
+                let hour = 18 + 3 * k;
+                let at = format!("2026-12-{:02}T{:02}:00", 1 + hour / 24, hour % 24);
+                serde_json::json!({"t": at, "v": 10 + k})
+            })
+            .collect();
+        let v = serde_json::json!({
+            "v": 1, "form": "column", "title": "Orders rose overnight",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "t", "y": "v"}, "data": {"rows": rows}
+        });
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [320.0, 329.0, 340.0, 360.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let read = labels_under(&e, &s);
+            let at = format!("{count} columns at {width} px");
+            for day in ["1 Dec", "2 Dec"] {
+                assert!(
+                    read.iter().any(|r| r == day),
+                    "{at}: {day} is named, {read:?}"
+                );
+            }
+            assert!(
+                read.iter().all(|r| !r.contains('…')),
+                "{at}: no time or date is cut, {read:?}"
+            );
+        }
+    }
+}
+
+/// Periods under columns are not names: years, fiscal years, quarters and
+/// months keep ADR-051's 8 px check, as times written short do (ADR-139),
+/// so each one drawn reads whole, none cut with an ellipsis and none
+/// touching, on column, grouped, stacked and bar-line cards alike, also
+/// where the run ends on a label that is not a period, `2026E` or `YTD`.
+/// Fiscal years from 432 to 448 px, quarters from 400 to 440 px and months
+/// from 392 to 456 px take in widths where a cut keeping four letters would
+/// fit (`FY20…`, `Q3 20…`, `Aug 2…`), so only their being periods keeps them
+/// whole there.
+#[test]
+fn periods_under_columns_are_thinned_whole_not_cut() {
+    let e = engine();
+    let years = |from: u16, to: u16| (from..=to).map(|y| y.to_string()).collect::<Vec<_>>();
+    let fiscal: Vec<String> = (2019..=2026).map(|y| format!("FY{y}")).collect();
+    let quarters: Vec<String> = [
+        (1, 2025),
+        (2, 2025),
+        (3, 2025),
+        (4, 2025),
+        (1, 2026),
+        (2, 2026),
+        (3, 2026),
+    ]
+    .iter()
+    .map(|(q, y)| format!("Q{q} {y}"))
+    .collect();
+    let months: Vec<String> = ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        .iter()
+        .map(|m| format!("{m} 2025"))
+        .collect();
+    let ending = |mut run: Vec<String>, last: &str| {
+        run.push(last.to_string());
+        run
+    };
+    let mut cases = vec![
+        (years(2018, 2026), 329.0),
+        (years(2018, 2026), 400.0),
+        (years(2015, 2026), 400.0),
+        (fiscal.clone(), 329.0),
+        (quarters.clone(), 329.0),
+        (ending(years(2018, 2025), "2026E"), 329.0),
+        (ending(years(2021, 2024), "YTD"), 329.0),
+    ];
+    for (run, from, to) in [
+        (fiscal, 432u16, 448),
+        (quarters, 400, 440),
+        (months, 392, 456),
+    ] {
+        for width in (from..=to).step_by(8) {
+            cases.push((run.clone(), f32::from(width)));
+        }
+    }
+    for (periods, width) in &cases {
+        for v in &cards_over(periods) {
+            let (read, boxes) = read_under(&e, v, *width);
+            let at = format!("{} at {width} px, {read:?}", v["form"]);
+            assert!(read.len() >= 2, "{at}: the periods are named");
+            for r in &read {
+                assert!(
+                    periods.iter().any(|p| p == r),
+                    "{at}: {r:?} is a whole period, not cut"
+                );
+            }
+            assert_apart(&boxes, &at);
+        }
+    }
+}
+
+/// Labels that read as periods but are not written as ADR-139's periods
+/// are cut only where at least four letters stay before the ellipsis
+/// (ADR-139): at 329 px each drawn label of a run of estimates, quarters,
+/// halves, months, weeks or ranges is whole or keeps four letters, never a
+/// stub such as `2…` or `…5`, on column, grouped, stacked and bar-line
+/// cards alike.
+#[test]
+fn periods_spelled_as_names_are_never_cut_to_a_stub() {
+    let e = engine();
+    let run = |labels: &[&str]| labels.iter().map(|l| (*l).to_string()).collect::<Vec<_>>();
+    let runs = [
+        run(&[
+            "2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025E", "2026E",
+        ]),
+        run(&["1Q25", "2Q25", "3Q25", "4Q25", "1Q26", "2Q26", "3Q26"]),
+        run(&[
+            "Q1'25", "Q2'25", "Q3'25", "Q4'25", "Q1'26", "Q2'26", "Q3'26",
+        ]),
+        run(&["FY22A", "FY23A", "FY24A", "FY25E", "FY26E", "FY27E"]),
+        run(&["H1'24", "H2'24", "H1'25", "H2'25", "H1'26", "H2'26"]),
+        run(&[
+            "Jun 2025",
+            "Jul 2025",
+            "Aug 2025",
+            "Sept 2025",
+            "Oct 2025",
+            "Nov 2025",
+            "Dec 2025",
+        ]),
+        run(&[
+            "Week 1", "Week 2", "Week 3", "Week 4", "Week 5", "Week 6", "Week 7", "Week 8",
+        ]),
+        run(&[
+            "Q1 2025 – Q2 2025",
+            "Q2 2025 – Q3 2025",
+            "Q3 2025 – Q4 2025",
+            "Q4 2025 – Q1 2026",
+            "Q1 2026 – Q2 2026",
+        ]),
+    ];
+    for labels in &runs {
+        for v in &cards_over(labels) {
+            let (read, boxes) = read_under(&e, v, 329.0);
+            let at = format!("{} at 329 px, {read:?}", v["form"]);
+            assert!(read.len() >= 2, "{at}: the periods are named");
+            for r in &read {
+                let shown = r
+                    .chars()
+                    .filter(|&c| c != '…' && !c.is_whitespace())
+                    .count();
+                assert!(
+                    labels.iter().any(|l| l == r)
+                        || (shown >= 4 && labels.iter().any(|l| reads_as(r, l))),
+                    "{at}: {r:?} is whole or keeps four letters"
+                );
+            }
+            assert_apart(&boxes, &at);
+        }
+    }
+}
+
+/// Middle names that open with an emoji, a flag or joined emoji are cut
+/// only where four characters as a reader sees them stay before the
+/// ellipsis (ADR-139): a family, a coder with a skin tone and two flags
+/// each count once, so no such name reads as a stub like `👨‍👩‍👧‍👦…` or
+/// `🇩🇪 De…`, on column, grouped, stacked and bar-line cards from 320 to
+/// 340 px.
+#[test]
+fn names_opening_with_emoji_or_flags_are_never_cut_to_a_stub() {
+    let e = engine();
+    let run = |labels: &[&str]| labels.iter().map(|l| (*l).to_string()).collect::<Vec<_>>();
+    let runs = [
+        run(&[
+            "Fox",
+            "👨\u{200D}👩\u{200D}👧\u{200D}👦 Family",
+            "👩🏽\u{200D}💻 Developers",
+            "🇩🇪 Deutschland",
+            "Spain",
+        ]),
+        run(&[
+            "Fox",
+            "🇩🇪🇫🇷 Partners",
+            "👍🏽👍🏽 Likes",
+            "👩🏽 Priya Sharma",
+            "Spain",
+        ]),
+    ];
+    // Characters as a reader sees them (Unicode's grapheme rules for emoji):
+    // a joiner and what it joins, a skin tone and a variation selector add
+    // none, and two regional indicators make one flag.
+    let seen = |text: &str| {
+        let (mut n, mut joined, mut flag) = (0, false, false);
+        for c in text.chars().filter(|&c| c != '…' && !c.is_whitespace()) {
+            let tone = ('\u{1F3FB}'..='\u{1F3FF}').contains(&c) || c == '\u{FE0F}';
+            let indicator = ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+            if c == '\u{200D}' {
+                joined = true;
+            } else if joined || tone || (indicator && flag) {
+                joined = false;
+                flag = false;
+            } else {
+                n += 1;
+                flag = indicator;
+            }
+        }
+        n
+    };
+    for labels in &runs {
+        for v in &cards_over(labels) {
+            for width in 320u16..=340 {
+                let (read, boxes) = read_under(&e, v, f32::from(width));
+                let at = format!("{} at {width} px, {read:?}", v["form"]);
+                for r in &read {
+                    assert!(
+                        labels.iter().any(|l| l == r)
+                            || (seen(r) >= 4 && labels.iter().any(|l| reads_as(r, l))),
+                        "{at}: {r:?} is whole or keeps four characters"
+                    );
+                }
+                assert_apart(&boxes, &at);
+            }
+        }
+    }
+}
+
+/// A column, a grouped, a stacked and a bar-line card over `labels`.
+fn cards_over(labels: &[String]) -> [serde_json::Value; 4] {
+    let one: Vec<serde_json::Value> = labels
+        .iter()
+        .enumerate()
+        .map(|(i, p)| serde_json::json!({"p": p, "v": 100 + 10 * i}))
+        .collect();
+    let two: Vec<serde_json::Value> = labels
+        .iter()
+        .enumerate()
+        .flat_map(|(i, p)| {
+            [
+                serde_json::json!({"p": p, "s": "New", "v": 100 + 10 * i, "rate": 4 + i}),
+                serde_json::json!({"p": p, "s": "Returning", "v": 60 + 5 * i}),
+            ]
+        })
+        .collect();
+    [
+        intent("column", &serde_json::json!({"x": "p", "y": "v"}), &one),
+        intent(
+            "grouped-bar",
+            &serde_json::json!({"x": "p", "y": "v", "series": "s"}),
+            &two,
+        ),
+        intent(
+            "stacked-bar",
+            &serde_json::json!({"x": "p", "y": "v", "series": "s"}),
+            &two,
+        ),
+        intent(
+            "bar-line",
+            &serde_json::json!({"x": "p", "y": "v", "series": "s", "line": "rate"}),
+            &two,
+        ),
+    ]
+}
+
+/// The labels under the plot of `v` drawn `width` wide, and their boxes.
+fn read_under(
+    e: &Engine,
+    v: &serde_json::Value,
+    width: f32,
+) -> (Vec<String>, Vec<skia_safe::Rect>) {
+    let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+    let opts = Options {
+        width,
+        ..Options::default()
+    };
+    let s = e.scene(&parsed, &opts).unwrap();
+    s.part(Part::AxisLabel)
+        .filter(|t| text_box(e, t).top >= s.plot.bottom)
+        .map(|t| (t.text().unwrap().to_string(), text_box(e, t)))
+        .unzip()
+}
+
+/// Asserts no two of `boxes` touch.
+fn assert_apart(boxes: &[skia_safe::Rect], at: &str) {
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(!overlaps(a, b), "{at}: no two labels touch");
+        }
+    }
+}
+
 /// Whether `read` is `name` whole, or `name` with parts cut out where it
 /// shows an ellipsis: its start with an ellipsis, or, for names cut so that
 /// two read alike, its start, an ellipsis and its end, or a window of it
