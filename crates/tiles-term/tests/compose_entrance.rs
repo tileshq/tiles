@@ -5,7 +5,6 @@
 //! before the card's first showing, so the first showing is frame 1, each
 //! later frame 50 ms after the one before, and the settled card once the
 //! entrance's moving frames have each had their 50 ms; frame 0 never shows.
-#![cfg(feature = "compose")]
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -370,7 +369,8 @@ fn play_slow(
 }
 
 /// Main's frames for one card of `frames` engine frames `frame_ms` apart
-/// (ADR-030; `paint.rs`'s `Entrance::frame_at` and `Reel::frame_at`).
+/// (ADR-030; the older painter's `Entrance::frame_at` and `Reel::frame_at`,
+/// removed by ADR-201).
 fn mains(frames: u8, frame_ms: u64) -> Seen {
     let moving = frames - 2;
     let mut out: Seen = (1..=moving)

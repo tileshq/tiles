@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use tiles_intent::schema::FormEntry;
-use tiles_mcp::instructions::{self, Draw, Reader};
+use tiles_mcp::instructions::{self, Draw};
 use tiles_mcp::source::Reach;
 
 /// The add-on sources, by path under `adapters/`.
@@ -54,9 +54,6 @@ pub struct Spec {
     pub tiles: PathBuf,
     /// Who draws.
     pub draw: Draw,
-    /// Whether `tiles run`'s companion window shows the cards
-    /// ([`crate::companion::wanted`]).
-    pub companion: bool,
     /// What the session can fetch from: Omni and each configured source.
     pub reach: Reach,
     /// Variables the add-ons pass to `tiles`.
@@ -183,8 +180,6 @@ pub fn pi_tool(spec: &Spec) -> serde_json::Value {
         // The pane is named where its tools are (ADR-202, ADR-213).
         "instructions": instructions::session(
             spec.draw,
-            spec.companion,
-            Reader::ById,
             &spec.described(),
             pi_pane_mode(),
         ),
@@ -274,13 +269,7 @@ pub fn opencode_config(
 /// pane's tool unless the chart tool lists the key (ADR-203).
 #[must_use]
 pub fn opencode_instructions(spec: &Spec, pane: instructions::Pane) -> String {
-    let mut text = instructions::session(
-        spec.draw,
-        spec.companion,
-        Reader::ById,
-        &spec.described(),
-        pane,
-    );
+    let mut text = instructions::session(spec.draw, &spec.described(), pane);
     text.push_str(&instructions::code_mode(&spec.forms, pane));
     text
 }
@@ -321,7 +310,6 @@ mod tests {
         Spec {
             tiles: PathBuf::from("/opt/tiles"),
             draw: Draw::Image,
-            companion: false,
             reach: tiles_mcp::source::Reach::default(),
             env: vec![("TILES_DRAW".into(), "image".into())],
             forward: false,
@@ -357,35 +345,23 @@ mod tests {
     }
 
     #[test]
-    fn the_add_on_instructions_name_the_companion_window_only_when_it_is_on() {
-        let dir = std::env::temp_dir().join(format!("tiles-addons-window-{}", std::process::id()));
-        for companion in [false, true] {
-            let spec = Spec {
-                draw: Draw::Text,
-                companion,
-                ..spec()
-            };
-            let _ = std::fs::remove_dir_all(&dir);
-            write_all(&dir, &spec).unwrap();
-            let pi: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(dir.join("pi/tool.json")).unwrap()).unwrap();
-            let opencode = std::fs::read_to_string(dir.join("opencode/instructions.md")).unwrap();
-            for text in [pi["instructions"].as_str().unwrap(), opencode.as_str()] {
-                assert_eq!(
-                    text.contains("the Tiles window beside it shows each chart"),
-                    companion,
-                    "{text}"
-                );
-                assert_eq!(
-                    text.contains(
-                        "give the PNG path from the result, so they can open or share it"
-                    ),
-                    !companion,
-                    "{text}"
-                );
-                // ADR-084: beside the window neither is given the path.
-                assert_eq!(text.contains("PNG path"), !companion, "{text}");
-            }
+    fn the_add_on_instructions_on_the_text_route_ask_for_the_png_path() {
+        let dir = std::env::temp_dir().join(format!("tiles-addons-text-{}", std::process::id()));
+        let spec = Spec {
+            draw: Draw::Text,
+            ..spec()
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        write_all(&dir, &spec).unwrap();
+        let pi: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("pi/tool.json")).unwrap()).unwrap();
+        let opencode = std::fs::read_to_string(dir.join("opencode/instructions.md")).unwrap();
+        for text in [pi["instructions"].as_str().unwrap(), opencode.as_str()] {
+            assert!(!text.contains("Tiles window"), "{text}");
+            assert!(
+                text.contains("give the PNG path from the result, so they can open or share it"),
+                "{text}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -407,13 +383,7 @@ mod tests {
         write_all(&dir, &spec).unwrap();
         let has_pane = !tiles_mcp::PANE_TOOLS.is_empty();
         let pane = Pane::Key;
-        let session = tiles_mcp::instructions::session(
-            spec.draw,
-            spec.companion,
-            tiles_mcp::instructions::Reader::ById,
-            &spec.described(),
-            pane,
-        );
+        let session = tiles_mcp::instructions::session(spec.draw, &spec.described(), pane);
         let opencode = std::fs::read_to_string(dir.join("opencode/instructions.md")).unwrap();
         let code = opencode.strip_prefix(&session).unwrap();
         assert_eq!(code, tiles_mcp::instructions::code_mode(&spec.forms, pane));
@@ -443,13 +413,8 @@ mod tests {
         );
         assert_eq!(
             installed,
-            tiles_mcp::instructions::session(
-                spec.draw,
-                spec.companion,
-                tiles_mcp::instructions::Reader::ById,
-                &spec.described(),
-                Pane::Tool,
-            ) + &tiles_mcp::instructions::code_mode(&spec.forms, Pane::Tool)
+            tiles_mcp::instructions::session(spec.draw, &spec.described(), Pane::Tool)
+                + &tiles_mcp::instructions::code_mode(&spec.forms, Pane::Tool)
         );
         // The name the code calls is the name the configuration gives.
         let config = super::opencode_config("/opt/tiles", &[], &spec.reach, &[], &dir);
@@ -465,8 +430,6 @@ mod tests {
             pi,
             tiles_mcp::instructions::session(
                 spec.draw,
-                spec.companion,
-                tiles_mcp::instructions::Reader::ById,
                 &spec.described(),
                 if has_pane { Pane::Tool } else { Pane::None },
             )

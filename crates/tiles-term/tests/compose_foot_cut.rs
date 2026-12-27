@@ -15,7 +15,6 @@
 //! own writes seldom fall while a picture is owed, so the same replay is run
 //! again with a write of the agent's every few milliseconds, and each of
 //! those must reach the screen as soon as it would were pictures free.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

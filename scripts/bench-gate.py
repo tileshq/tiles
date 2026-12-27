@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail a pull request whose paint or stream bench is slower than its base's (ADR-181).
+"""Fail a pull request whose stream bench is slower than its base's (ADR-181).
 
 Builds the benches of crates/tiles-bench in two checkouts, the base and the
 head, each into its own target folder, then runs the two sides' binaries in
@@ -42,7 +42,7 @@ from pathlib import Path
 # The noise bound: a bench 10% slower than its base fails (ADR-181).
 BOUND = 0.10
 ROUNDS = 5
-BINARIES = ("bench-paint", "bench-stream")
+BINARIES = ("bench-stream",)
 CRATE = Path("crates/tiles-bench/Cargo.toml")
 
 # side -> bench -> one parsed run per round: its samples (ns) and bytes.
@@ -152,9 +152,13 @@ def build(tree: Path, target: Path) -> dict[str, Path] | None:
     if not (tree / CRATE).is_file():
         return None
     command = [
-        "cargo", "build", "--release", "--locked", "-p", "tiles-bench", "--features", "compose",
+        "cargo", "build", "--release", "--locked", "-p", "tiles-bench",
         "--bins", "--message-format=json-render-diagnostics",
     ]
+    # A tree from before the composed screen was in every build has its
+    # benches behind a feature.
+    if any(line.startswith("compose = ") for line in (tree / CRATE).read_text().splitlines()):
+        command += ["--features", "compose"]
     done = subprocess.run(
         command, cwd=tree, env={**os.environ, "CARGO_TARGET_DIR": str(target)},
         stdout=subprocess.PIPE, text=True, check=False,

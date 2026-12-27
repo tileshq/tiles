@@ -3,7 +3,6 @@
 //! the device pixels, the same rows as in a terminal that answers them,
 //! whether the answer comes with the first round, late, or after the font
 //! changed.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;
@@ -151,7 +150,6 @@ fn spawn(lab: &Path, intent: &Path) -> (pty_process::blocking::Pty, std::process
         .env("HOME", lab)
         .env("LAB", lab)
         .env("INTENT", intent)
-        .env("TILES_COMPOSE", "1")
         .env("TILES_CACHE_DIR", lab.join("cache"))
         .env("TILES_UPDATE_CHECK", "off")
         .env("TILES_DISPLAYS", "off")
