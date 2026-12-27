@@ -7173,7 +7173,9 @@ fn a_bar_lines_too_wide_middle_region_is_cut_not_left_out() {
 
 /// Two middle category names cut so that they would read alike show
 /// instead where they differ, as waterfall steps' do (ADR-139): North
-/// America East and North America West never read the same at any width.
+/// America East and North America West never read the same at any width
+/// from 320 to 1000 px, checked at every pixel on a column card and every
+/// two on grouped, stacked and bar-line cards.
 #[test]
 fn a_column_cards_middle_names_cut_alike_show_where_they_differ() {
     let e = engine();
@@ -7198,7 +7200,7 @@ fn a_column_cards_middle_names_cut_alike_show_where_they_differ() {
         "highlight": ["Germany"]
     });
     let intent = tiles_intent::parse(&v.to_string()).unwrap();
-    for width in (320u16..=1000).step_by(40) {
+    for width in 320u16..=1000 {
         let opts = Options {
             width: f32::from(width),
             ..Options::default()
@@ -7208,6 +7210,18 @@ fn a_column_cards_middle_names_cut_alike_show_where_they_differ() {
         let drawn = names_under_columns(&e, &s, &names, &at);
         let read: Vec<&str> = drawn.iter().map(|(_, r)| r.as_str()).collect();
         assert_ne!(read[1], read[2], "{at}: East and West read apart, {read:?}");
+    }
+    for v in cards_over(&names).iter().skip(1) {
+        for width in (320u16..=1000).step_by(2) {
+            let (read, _) = read_under(&e, v, f32::from(width));
+            let at = format!("{} at {width} px, {read:?}", v["form"]);
+            for (k, a) in read.iter().enumerate() {
+                assert!(
+                    read[k + 1..].iter().all(|b| b != a),
+                    "{at}: no two names read alike"
+                );
+            }
+        }
     }
 }
 
@@ -7253,11 +7267,15 @@ fn a_column_cards_times_name_each_day_they_span() {
     }
 }
 
-/// Periods under columns are not names: years, fiscal years and quarters
-/// keep ADR-051's 8 px check, as times written short do (ADR-139), so each
-/// one drawn reads whole, none cut with an ellipsis and none touching, on
-/// column, grouped, stacked and bar-line cards alike, also where the run
-/// ends on a label that is not a period, `2026E` or `YTD`.
+/// Periods under columns are not names: years, fiscal years, quarters and
+/// months keep ADR-051's 8 px check, as times written short do (ADR-139),
+/// so each one drawn reads whole, none cut with an ellipsis and none
+/// touching, on column, grouped, stacked and bar-line cards alike, also
+/// where the run ends on a label that is not a period, `2026E` or `YTD`.
+/// Fiscal years from 432 to 448 px, quarters from 400 to 440 px and months
+/// from 392 to 456 px take in widths where a cut keeping four letters would
+/// fit (`FY20…`, `Q3 20…`, `Aug 2…`), so only their being periods keeps them
+/// whole there.
 #[test]
 fn periods_under_columns_are_thinned_whole_not_cut() {
     let e = engine();
@@ -7275,19 +7293,32 @@ fn periods_under_columns_are_thinned_whole_not_cut() {
     .iter()
     .map(|(q, y)| format!("Q{q} {y}"))
     .collect();
+    let months: Vec<String> = ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        .iter()
+        .map(|m| format!("{m} 2025"))
+        .collect();
     let ending = |mut run: Vec<String>, last: &str| {
         run.push(last.to_string());
         run
     };
-    let cases = [
+    let mut cases = vec![
         (years(2018, 2026), 329.0),
         (years(2018, 2026), 400.0),
         (years(2015, 2026), 400.0),
-        (fiscal, 329.0),
-        (quarters, 329.0),
+        (fiscal.clone(), 329.0),
+        (quarters.clone(), 329.0),
         (ending(years(2018, 2025), "2026E"), 329.0),
         (ending(years(2021, 2024), "YTD"), 329.0),
     ];
+    for (run, from, to) in [
+        (fiscal, 432u16, 448),
+        (quarters, 400, 440),
+        (months, 392, 456),
+    ] {
+        for width in (from..=to).step_by(8) {
+            cases.push((run.clone(), f32::from(width)));
+        }
+    }
     for (periods, width) in &cases {
         for v in &cards_over(periods) {
             let (read, boxes) = read_under(&e, v, *width);
@@ -7361,6 +7392,70 @@ fn periods_spelled_as_names_are_never_cut_to_a_stub() {
                 );
             }
             assert_apart(&boxes, &at);
+        }
+    }
+}
+
+/// Middle names that open with an emoji, a flag or joined emoji are cut
+/// only where four characters as a reader sees them stay before the
+/// ellipsis (ADR-139): a family, a coder with a skin tone and two flags
+/// each count once, so no such name reads as a stub like `👨‍👩‍👧‍👦…` or
+/// `🇩🇪 De…`, on column, grouped, stacked and bar-line cards from 320 to
+/// 340 px.
+#[test]
+fn names_opening_with_emoji_or_flags_are_never_cut_to_a_stub() {
+    let e = engine();
+    let run = |labels: &[&str]| labels.iter().map(|l| (*l).to_string()).collect::<Vec<_>>();
+    let runs = [
+        run(&[
+            "Fox",
+            "👨\u{200D}👩\u{200D}👧\u{200D}👦 Family",
+            "👩🏽\u{200D}💻 Developers",
+            "🇩🇪 Deutschland",
+            "Spain",
+        ]),
+        run(&[
+            "Fox",
+            "🇩🇪🇫🇷 Partners",
+            "👍🏽👍🏽 Likes",
+            "👩🏽 Priya Sharma",
+            "Spain",
+        ]),
+    ];
+    // Characters as a reader sees them (Unicode's grapheme rules for emoji):
+    // a joiner and what it joins, a skin tone and a variation selector add
+    // none, and two regional indicators make one flag.
+    let seen = |text: &str| {
+        let (mut n, mut joined, mut flag) = (0, false, false);
+        for c in text.chars().filter(|&c| c != '…' && !c.is_whitespace()) {
+            let tone = ('\u{1F3FB}'..='\u{1F3FF}').contains(&c) || c == '\u{FE0F}';
+            let indicator = ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+            if c == '\u{200D}' {
+                joined = true;
+            } else if joined || tone || (indicator && flag) {
+                joined = false;
+                flag = false;
+            } else {
+                n += 1;
+                flag = indicator;
+            }
+        }
+        n
+    };
+    for labels in &runs {
+        for v in &cards_over(labels) {
+            for width in 320u16..=340 {
+                let (read, boxes) = read_under(&e, v, f32::from(width));
+                let at = format!("{} at {width} px, {read:?}", v["form"]);
+                for r in &read {
+                    assert!(
+                        labels.iter().any(|l| l == r)
+                            || (seen(r) >= 4 && labels.iter().any(|l| reads_as(r, l))),
+                        "{at}: {r:?} is whole or keeps four characters"
+                    );
+                }
+                assert_apart(&boxes, &at);
+            }
         }
     }
 }

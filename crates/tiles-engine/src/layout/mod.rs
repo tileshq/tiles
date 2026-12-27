@@ -173,11 +173,13 @@ fn month_name(label: &str) -> Option<usize> {
         .position(|m| label.eq_ignore_ascii_case(m) || label.eq_ignore_ascii_case(&m[..3]))
 }
 
-/// The letters `text` shows, leaving out ellipses and spaces.
+/// The letters `text` shows, leaving out ellipses and spaces: each
+/// character as a reader sees it ([`crate::text::clusters`]), so a mark, a
+/// joined emoji or a flag counts once.
 fn letters(text: &str) -> usize {
-    text.chars()
-        .filter(|&c| c != '…' && !c.is_whitespace())
-        .count()
+    text.split(|c: char| c == '…' || c.is_whitespace())
+        .map(crate::text::clusters)
+        .sum()
 }
 
 /// Whether `label` writes a period, not a name: each of its words, split at
@@ -4274,10 +4276,12 @@ impl Ctx<'_> {
     /// Each waterfall step's or category name cut so that it reads as
     /// another's shows instead where it differs, on one line, within the
     /// room its neighbours leave as they are now set (ADR-139). Where that
-    /// room is too narrow for it,
-    /// or it would show fewer letters than the cut text (`…h` for `Revenue
-    /// growth`) or than `least`, the cut text stays, so showing the
-    /// difference never costs a name or leaves one unreadable.
+    /// room is too narrow for it, or it would show fewer than `least`
+    /// letters, the cut text stays, so showing the difference never costs a
+    /// name or leaves one unreadable. A waterfall's step (`least` 1) also
+    /// keeps its cut text where the difference would show fewer letters
+    /// (`…h` for `Revenue growth`); a category name shows where it differs
+    /// wherever that keeps `least` letters, so two never read alike there.
     fn show_alike_apart(
         &self,
         labels: &[(String, f32)],
@@ -4331,9 +4335,12 @@ impl Ctx<'_> {
                 (2.0 * (x - from).min(to - x)).min(cap)
             };
             let apart = self.fit_around(&chars, d, style, room);
-            if letters(&apart) >= letters(&lines[i].concat()).max(least)
-                && self.width_of(&apart, style) <= room
-            {
+            let fewest = if least > 1 {
+                least
+            } else {
+                letters(&lines[i].concat()).max(1)
+            };
+            if letters(&apart) >= fewest && self.width_of(&apart, style) <= room {
                 lines[i] = vec![apart];
             }
         }

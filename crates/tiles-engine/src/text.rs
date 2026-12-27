@@ -561,6 +561,12 @@ fn balance(pieces: &[Piece], space: f32, limit: f32) -> Vec<Line> {
     greedy(hi)
 }
 
+/// How many characters `word` shows as a reader sees them: [`runs`] with a
+/// break allowed everywhere, so a mark, a joined emoji and a flag count once.
+pub(crate) fn clusters(word: &str) -> usize {
+    runs(word, false, |_, _| true).len()
+}
+
 /// `word` cut wherever `may_break` allows between two characters. A mark, a
 /// joined emoji and a flag stay whole; with `punctuation`, a closing mark
 /// stays with the character before it and an opening one with the next.
