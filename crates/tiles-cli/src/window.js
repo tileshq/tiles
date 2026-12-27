@@ -20,8 +20,8 @@
 // set to copy or save in its environment, as only CI's window check sets it,
 // the window presses that button itself and closes once its command ran.
 //
-// A value read from an Objective-C object can come back as a string (a
-// button's state reads "1"), so a number read from one is compared through
+// A value read from an Objective-C object can come back as a string (an
+// array's count reads "1"), so a number read from one is compared through
 // Number().
 //
 // The second is the companion window: FILE holds three lines, the PNG, the
@@ -83,8 +83,8 @@ const ACTIONS = [
 // What the script prints once tiles open's window is up.
 const READY = 'tiles window ready';
 
-// A button that stays on when pressed, and the Command key.
-const PUSH_ON_PUSH_OFF = 1, COMMAND = 1 << 20;
+// The Command key.
+const COMMAND = 1 << 20;
 
 // The points under the card that hold the buttons and what they did.
 const BAR = 40;
@@ -115,17 +115,18 @@ function runTiles(tiles, command, id) {
   return said.split('\n')[0].split(home + '/').join('~/');
 }
 
-// Runs the action of each of `buttons` (one per ACTIONS entry) that was
-// pressed since the last look, turning it off again first, hands what it
-// printed to `said`, and returns how many ran. A button has no target: a
-// class of our own to send to would need ObjC.registerSubclass, which hangs
-// on some Macs (macOS 13 on Intel), so a timer looks at the buttons instead.
-// Their state reads as a string, so it is compared as a number.
-function pressed(buttons, tiles, id, said) {
+// Runs, once, the action of each button whose array in `presses` (one per
+// ACTIONS entry) gained a press since the last look, emptying it first,
+// hands what it printed to `said`, and returns how many ran. Each button
+// sends addObject: to its own NSMutableArray on every click or key: a class
+// of our own to send to would need ObjC.registerSubclass, which hangs on
+// some Macs (macOS 13 on Intel), so a timer looks at the arrays instead.
+// Their count reads as a string, so it is compared as a number.
+function pressed(presses, tiles, id, said) {
   let ran = 0;
   ACTIONS.forEach((a, i) => {
-    if (Number(buttons[i].state) === 1) {
-      buttons[i].state = 0;
+    if (Number(presses[i].count) > 0) {
+      presses[i].removeAllObjects;
       said(runTiles(tiles, a.command, id));
       ran++;
     }
@@ -146,8 +147,8 @@ function pressedByCheck() {
 
 // The window's content: the card `w` by `h` points over a bar with the
 // buttons at its right, each on its key with Cmd, and a line at its left
-// for what they did. Returns the view, the buttons in ACTIONS' order and
-// that line.
+// for what they did. Returns the view, the buttons and the arrays they
+// send their presses to, both in ACTIONS' order, and that line.
 function cardWindowView(image, w, h) {
   const minX = 1, widthSizable = 2, maxY = 32;
   const content = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, w, h + BAR));
@@ -155,14 +156,15 @@ function cardWindowView(image, w, h) {
   card.setFrameOrigin($.NSMakePoint(0, BAR));
   content.addSubview(card);
   let right = w - 12;
-  const buttons = [];
+  const buttons = [], presses = [];
   for (const a of ACTIONS.slice().reverse()) {
-    const button = $.NSButton.buttonWithTitleTargetAction(a.title, null, null);
-    button.setButtonType(PUSH_ON_PUSH_OFF);
+    const press = $.NSMutableArray.array;
+    const button = $.NSButton.buttonWithTitleTargetAction(a.title, press, 'addObject:');
     button.keyEquivalent = a.key;
     button.keyEquivalentModifierMask = COMMAND;
     button.sizeToFit;
     buttons.unshift(button);
+    presses.unshift(press);
     const size = button.frame.size;
     right -= size.width;
     button.setFrameOrigin($.NSMakePoint(right, Math.round((BAR - size.height) / 2)));
@@ -175,7 +177,7 @@ function cardWindowView(image, w, h) {
   line.autoresizingMask = widthSizable | maxY;
   line.lineBreakMode = $.NSLineBreakByTruncatingMiddle;
   content.addSubview(line);
-  return { view: content, buttons: buttons, line: line };
+  return { view: content, buttons: buttons, presses: presses, line: line };
 }
 
 // Close and Quit on Cmd-W and Cmd-Q.
@@ -238,14 +240,14 @@ function run(argv) {
       app.terminate(null);
       return;
     }
-    if (pressed(content.buttons, tiles, id, said) > 0 && check !== null) {
+    if (pressed(content.presses, tiles, id, said) > 0 && check !== null) {
       app.terminate(null);
     }
   });
   $.NSFileHandle.fileHandleWithStandardOutput.writeData(
     $(READY + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
   if (check !== null) {
-    // As a click would: the button turns on, and the timer above runs it.
+    // As a click would: the button sends its press, and the timer above runs it.
     const button = content.buttons[ACTIONS.findIndex(a => a.command === check)];
     $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(0.5, false, function () {
       button.performClick(null);

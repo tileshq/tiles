@@ -5,8 +5,8 @@
 // Download buttons and their keys (ADR-217): each runs the tiles program on
 // the card, shows what it printed, and nothing opens a right-click menu. The
 // script registers no Objective-C class, which hangs on some Macs, and says
-// it is up only after the window is. As in JavaScript for Automation, a
-// button's state and a task's exit status read as strings.
+// it is up only after the window is. As in JavaScript for Automation, an
+// array's count and a task's exit status read as strings.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -64,6 +64,7 @@ function open(
   const runs: Ran[] = [];
   const timers: { seconds: number; repeats: boolean; block: () => void }[] = [];
   const views: any[] = [];
+  const arrays: any[] = [];
   const events: string[] = [];
   // $(text) is an NSString; $(list) an NSArray.
   const bridge: any = Object.assign(
@@ -116,8 +117,27 @@ function open(
         },
       },
     },
+    // An NSMutableArray whose count reads as a string.
+    NSMutableArray: {
+      get array() {
+        const held: unknown[] = [];
+        const array = {
+          held,
+          get count() {
+            return String(held.length);
+          },
+          addObject: (o: unknown) => held.push(o),
+          get removeAllObjects() {
+            held.length = 0;
+            return undefined;
+          },
+        };
+        arrays.push(array);
+        return array;
+      },
+    },
     NSButton: {
-      buttonWithTitleTargetAction: (title: string, target: unknown, action: unknown) => {
+      buttonWithTitleTargetAction: (title: string, target: any, action: unknown) => {
         const button = objc(`button ${title}`, sets, {
           title,
           target,
@@ -126,14 +146,10 @@ function open(
           setFrameOrigin: (p: { x: number }) => {
             button.at = p.x;
           },
-          setButtonType: (type: number) => {
-            button.type = type;
-          },
-          state: "0",
-          // A click on a button that stays on: it turns on, as a string.
+          // A click, or the button's key, sends its action to its target.
           performClick: () => {
             events.push(`click ${title}`);
-            button.state = "1";
+            if (action === "addObject:") target.addObject(button);
           },
         });
         buttons.push(button);
@@ -220,11 +236,12 @@ function open(
   });
   vm.runInContext(SCRIPT, context);
   context.run(["/c/a1b2c3.png", "Signups dipped in W3", "dark", TILES, "a1b2c3"]);
-  // A click or its key turns the button on ("1", a string, as JavaScript
-  // for Automation reads it); the window's timer then looks.
+  // A click or its key sends the button's action; the window's timer then
+  // looks.
   const look = timers.find((t) => t.repeats && t.seconds === 0.25);
+  const click = (title: string) => buttons.find((b) => b.title === title).performClick(null);
   const press = (title: string) => {
-    buttons.find((b) => b.title === title).state = "1";
+    click(title);
     look?.block();
   };
   return {
@@ -234,7 +251,10 @@ function open(
     runs,
     timers,
     views,
+    arrays,
     events,
+    click,
+    look: look!,
     press,
     // Every line shown beside the buttons so far, in order.
     get line() {
@@ -243,17 +263,18 @@ function open(
   };
 }
 
-test("the window shows two buttons, Copy then Download, that stay on until looked at", () => {
-  const { buttons } = open();
+test("the window shows two buttons, Copy then Download, each sending addObject: to its own array", () => {
+  const { buttons, arrays } = open();
   const shown = [...buttons].sort((a, b) => a.at - b.at);
   assert.deepEqual(
     shown.map((b) => b.title),
     ["Copy", "Download"],
   );
   for (const b of shown) {
-    assert.equal(b.target, null, "no object to send to: that needs a class of our own");
-    assert.equal(b.type, 1, "push on, push off");
+    assert.ok(arrays.includes(b.target), `${b.title} sends to an NSMutableArray`);
+    assert.equal(b.action, "addObject:");
   }
+  assert.notEqual(shown[0].target, shown[1].target, "each its own");
 });
 
 test("Cmd-C and Cmd-S are the buttons' keys, and Cmd-W and Cmd-Q stay in the menu", () => {
@@ -296,8 +317,8 @@ test("each action runs the tiles program on the card and shows what it printed",
     "Copied card a1b2c3's picture to the clipboard.",
     "Saved card a1b2c3 to ~/Downloads/signups-dipped-in-w3-a1b2c3.png",
   ]);
-  for (const b of opened.buttons) assert.equal(Number(b.state), 0, `${b.title} is off again`);
-  opened.timers.find((t) => t.repeats)?.block();
+  for (const a of opened.arrays) assert.equal(a.held.length, 0, "every press was taken");
+  opened.look.block();
   assert.equal(opened.runs.length, 2, "a button runs once a press");
 });
 
@@ -333,16 +354,32 @@ test("the card keeps its size above the bar, and the window holds both", () => {
   assert.deepEqual(window?.value, { width: 320, height: 240 });
 });
 
-test("a button whose state reads as the string \"1\" runs its action once, and \"0\" runs nothing", () => {
+test("a press whose count reads as the string \"1\" runs its action once, and \"0\" runs nothing", () => {
   const opened = open(() => ({ status: 0, out: "Copied card a1b2c3's picture to the clipboard.\n" }));
-  const look = opened.timers.find((t) => t.repeats && t.seconds === 0.25)!;
-  look.block();
+  opened.look.block();
   assert.deepEqual(opened.runs, [], "both read \"0\"");
-  opened.buttons.find((b) => b.title === "Copy").state = "1";
-  look.block();
-  look.block();
+  opened.click("Copy");
+  assert.equal(opened.buttons.find((b) => b.title === "Copy").target.count, "1");
+  opened.look.block();
+  opened.look.block();
   assert.deepEqual(opened.runs, [{ path: TILES, args: ["copy", "a1b2c3"] }]);
   assert.deepEqual(opened.line, ["Copied card a1b2c3's picture to the clipboard."]);
+});
+
+test("two presses before one look run the action once, and a press after it runs it again", () => {
+  const opened = open(() => ({ status: 0, out: "Saved card a1b2c3 to /tmp/x.png\n" }));
+  opened.click("Download");
+  opened.click("Download");
+  opened.look.block();
+  assert.deepEqual(opened.runs, [{ path: TILES, args: ["save", "a1b2c3"] }]);
+  opened.look.block();
+  assert.equal(opened.runs.length, 1, "nothing left over for the next look");
+  opened.click("Download");
+  opened.look.block();
+  assert.deepEqual(opened.runs, [
+    { path: TILES, args: ["save", "a1b2c3"] },
+    { path: TILES, args: ["save", "a1b2c3"] },
+  ]);
 });
 
 test("CI's check presses the button it names after the window is up, and the window closes once it ran", () => {
