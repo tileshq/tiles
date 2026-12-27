@@ -801,6 +801,10 @@ fn m10_a_dot_plot_rules_only_a_threshold_its_title_names() {
         "APAC replies over 3 hours slower than North America",
         "APAC replies more than 3 hours behind North America",
         "APAC runs 3 hours over target",
+        "APAC runs 3 hours above target",
+        "APAC runs 3 hours below goal",
+        "APAC runs 3 hours past limit",
+        "APAC runs 3 hours beyond SLA",
     ] {
         let mut v = fixture("dot-plot");
         v["title"] = title.into();

@@ -430,7 +430,10 @@ fn title_value(title: &str, measure: &str, values: &[f64]) -> Option<(f64, Strin
         let difference = match after.as_slice() {
             [w, ..] if DIFFERENCE_AFTER.contains(&w.as_str()) => true,
             [w, noun, ..] => {
-                matches!(w.as_str(), "over" | "under") && THRESHOLD_NOUNS.contains(&noun.as_str())
+                matches!(
+                    w.as_str(),
+                    "over" | "under" | "above" | "below" | "past" | "beyond"
+                ) && THRESHOLD_NOUNS.contains(&noun.as_str())
             }
             _ => false,
         };
