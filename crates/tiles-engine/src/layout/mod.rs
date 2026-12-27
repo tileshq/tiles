@@ -3938,6 +3938,7 @@ impl Ctx<'_> {
     /// Labels under the plot, thinned so none overlap, or for a waterfall's
     /// steps wrapped or cut and a middle category name cut (ADR-139), for
     /// the axis `under` names. Returns the height they take below `plot_bottom`.
+    #[allow(clippy::too_many_lines)] // Set, cut, thinned and drawn left to right.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
         let read = self.readable_labels(labels, under);
@@ -4003,7 +4004,10 @@ impl Ctx<'_> {
         // it.
         // The total's name, placed first, is always drawn (ADR-135).
         let steps = under == Under::Steps;
-        let bands = under == Under::Bands;
+        // Category names as written, not months, dates or times, are cut.
+        let names_cut = matches!(under, Under::Bands | Under::YearOnce)
+            && read.is_none()
+            && !names.iter().all(|l| month_name(l).is_some());
         let (slack, closing) = match (labels.last(), halves.last()) {
             (Some((_, x)), Some(&half)) if steps => {
                 let x = x.min(self.left + self.width - half).max(self.left + half);
@@ -4012,7 +4016,8 @@ impl Ctx<'_> {
             _ => (0.0, f32::INFINITY),
         };
         let mut drawn_to = f32::NEG_INFINITY;
-        let mut most = 1;
+        let mut drawn: Vec<(String, f32)> = Vec::new();
+        let mut shown: Vec<Vec<String>> = Vec::new();
         let count = labels.len();
         // A time is written as its date where it is the first drawn on its
         // day, so each day drawn shows its date once.
@@ -4026,7 +4031,7 @@ impl Ctx<'_> {
                 .as_ref()
                 .map_or(half, |d| self.width_of(&d[0], style) / 2.0);
             let lines = date.as_ref().unwrap_or(lines);
-            let cut = (bands && 0 < i && i + 1 < count)
+            let cut = (names_cut && 0 < i && i + 1 < count)
                 .then(|| self.cut_to_room(&names[i], &labels, &halves, i, drawn_to, style))
                 .flatten();
             let (lines, half) = match &cut {
@@ -4045,13 +4050,21 @@ impl Ctx<'_> {
                 day_drawn = Some(*d);
             }
             drawn_to = x + half;
+            drawn.push((names[i].clone(), x));
+            shown.push(lines.clone());
+        }
+        if names_cut {
+            self.show_alike_apart(&drawn, &mut shown, style);
+        }
+        let mut most = 1;
+        for ((_, x), lines) in drawn.iter().zip(&shown) {
             most = most.max(lines.len());
             for (k, line) in lines.iter().enumerate() {
                 let muted = (Emphasis::Muted, self.pal.muted);
                 self.text(
                     Part::AxisLabel,
                     line.clone(),
-                    x,
+                    *x,
                     baseline + f(k) * lead,
                     style,
                     Anchor::Middle,
@@ -4225,9 +4238,10 @@ impl Ctx<'_> {
         clear.then_some(lines)
     }
 
-    /// Each waterfall name cut so that it reads as another's shows instead
-    /// where it differs, on one line, within the room its neighbours leave
-    /// as they are now set (ADR-139). Where that room is too narrow for it,
+    /// Each waterfall step's or category name cut so that it reads as
+    /// another's shows instead where it differs, on one line, within the
+    /// room its neighbours leave as they are now set (ADR-139). Where that
+    /// room is too narrow for it,
     /// or it would show fewer letters than the cut text (`…h` for `Revenue
     /// growth`), the cut text stays, so showing the difference never costs
     /// a name or leaves one unreadable.

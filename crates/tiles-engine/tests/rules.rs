@@ -7127,6 +7127,141 @@ fn a_column_cards_too_wide_middle_name_is_cut_not_left_out() {
     }
 }
 
+/// A bar-line's category names are cut as a column card's are (ADR-139):
+/// orders and returns by region at 329 px name Netherlands, cut with an
+/// ellipsis, between France and Spain, not leave its columns unnamed.
+#[test]
+fn a_bar_lines_too_wide_middle_region_is_cut_not_left_out() {
+    let e = engine();
+    let regions = ["Germany", "France", "Netherlands", "Spain", "Italy"];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .zip([6900, 4300, 3100, 2400, 1700])
+        .zip([4.1, 5.2, 6.3, 7.4, 8.5])
+        .flat_map(|((r, orders), rate)| {
+            [
+                serde_json::json!({"region": r, "measure": "Orders", "n": orders, "return rate": rate}),
+                serde_json::json!({"region": r, "measure": "Returns", "n": orders / 20}),
+            ]
+        })
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "n", "series": "measure", "line": "return rate"},
+        "line_unit": "percent",
+        "data": {"rows": rows}
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 329.0,
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let read = labels_under(&e, &s);
+        let at = format!("329 px, {theme:?}");
+        assert_eq!(
+            read.len(),
+            regions.len(),
+            "{at}: every region is named, {read:?}"
+        );
+        for (r, name) in read.iter().zip(regions) {
+            assert!(
+                reads_as(r, name),
+                "{at}: {name:?} reads as its own name, {read:?}"
+            );
+        }
+        assert!(
+            read[2].starts_with("Ne") && read[2].ends_with('…'),
+            "{at}: Netherlands is cut with an ellipsis, {read:?}"
+        );
+    }
+}
+
+/// Two middle category names cut so that they would read alike show
+/// instead where they differ, as waterfall steps' do (ADR-139): North
+/// America East and North America West never read the same at any width.
+#[test]
+fn a_column_cards_middle_names_cut_alike_show_where_they_differ() {
+    let e = engine();
+    let names: Vec<String> = [
+        "Germany",
+        "North America East",
+        "North America West",
+        "Spain",
+        "Italy",
+    ]
+    .map(String::from)
+    .to_vec();
+    let rows: Vec<serde_json::Value> = names
+        .iter()
+        .zip([6900, 4300, 3100, 2400, 1700])
+        .map(|(r, o)| serde_json::json!({"region": r, "orders": o}))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "column", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows},
+        "highlight": ["Germany"]
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in (320u16..=1000).step_by(40) {
+        let opts = Options {
+            width: f32::from(width),
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let at = format!("{width} px");
+        let drawn = names_under_columns(&e, &s, &names, &at);
+        let read: Vec<&str> = drawn.iter().map(|(_, r)| r.as_str()).collect();
+        assert_ne!(read[1], read[2], "{at}: East and West read apart, {read:?}");
+    }
+}
+
+/// A column card's times are not cut as its category names are, so each
+/// day they span is named by its date: three-hourly columns from 18:00 on
+/// 1 Dec name 2 Dec, from 320 to 360 px.
+#[test]
+fn a_column_cards_times_name_each_day_they_span() {
+    let e = engine();
+    for count in [8, 9] {
+        let rows: Vec<serde_json::Value> = (0..count)
+            .map(|k| {
+                let hour = 18 + 3 * k;
+                let at = format!("2026-12-{:02}T{:02}:00", 1 + hour / 24, hour % 24);
+                serde_json::json!({"t": at, "v": 10 + k})
+            })
+            .collect();
+        let v = serde_json::json!({
+            "v": 1, "form": "column", "title": "Orders rose overnight",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "t", "y": "v"}, "data": {"rows": rows}
+        });
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [320.0, 329.0, 340.0, 360.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let read = labels_under(&e, &s);
+            let at = format!("{count} columns at {width} px");
+            for day in ["1 Dec", "2 Dec"] {
+                assert!(
+                    read.iter().any(|r| r == day),
+                    "{at}: {day} is named, {read:?}"
+                );
+            }
+            assert!(
+                read.iter().all(|r| !r.contains('…')),
+                "{at}: no time or date is cut, {read:?}"
+            );
+        }
+    }
+}
+
 /// Whether `read` is `name` whole, or `name` with parts cut out where it
 /// shows an ellipsis: its start with an ellipsis, or, for names cut so that
 /// two read alike, its start, an ellipsis and its end, or a window of it
