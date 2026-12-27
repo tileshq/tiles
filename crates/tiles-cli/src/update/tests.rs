@@ -1515,8 +1515,8 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
     );
     assert_eq!(
         notice("0.1.4", &state, Installed::Homebrew).as_deref(),
-        Some("Tiles v0.1.5 is available; run brew upgrade tileshq/tap/tiles"),
-        "never the tiles update that would write a second copy"
+        Some("Tiles v0.1.5 is available; run tiles update"),
+        "tiles update, which brings Tiles' tap up to date before brew upgrade"
     );
     assert_eq!(notice("0.1.5", &state, Installed::InPlace), None);
     assert_eq!(notice("0.1.5", &state, Installed::Homebrew), None);
@@ -1857,7 +1857,7 @@ fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
 }
 
 #[test]
-fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_runs_it() {
+fn homebrews_tiles_is_told_tiles_update_which_runs_brew() {
     let update = Args::default();
     let check = Args {
         check: true,
@@ -1867,9 +1867,12 @@ fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_runs_it() {
     assert_eq!(elsewhere(&update, Installed::Homebrew), None);
     assert_eq!(elsewhere(&check, Installed::Homebrew), None);
     let (old, new) = (Version::parse("0.3.0"), Version::parse("0.3.1").unwrap());
+    // Not brew upgrade alone, which can miss the release until Homebrew's
+    // auto-update next reads Tiles' tap; tiles update brings that tap up to
+    // date first (one::by_brew).
     assert_eq!(
         super::check_line(old, new, "acme/tiles", Installed::Homebrew),
-        "Tiles v0.3.1 is available; run brew upgrade tileshq/tap/tiles"
+        "Tiles v0.3.1 is available; run tiles update"
     );
 }
 

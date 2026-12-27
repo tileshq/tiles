@@ -572,15 +572,17 @@ fn check_line(
 }
 
 /// That `latest` is out, and how to install it: the next package for a
-/// `tiles` the package installed, `brew upgrade` for Homebrew's, else
-/// `tiles update`, which runs cargo for cargo's.
+/// `tiles` the package installed, else `tiles update`, which runs cargo
+/// for cargo's and `brew` for Homebrew's. Never `brew upgrade` alone: run
+/// soon after another `brew`, it reads Tiles' tap only once Homebrew's
+/// auto-update is due, so it can miss the release this line names, while
+/// `tiles update` brings Tiles' tap up to date first ([`one`]).
 fn available(latest: Version, installed: Installed) -> String {
     match installed {
         Installed::Package => format!(
             "Tiles v{latest} is available; download tiles-v{latest}-macos.pkg from its release and open it"
         ),
-        Installed::Homebrew => format!("Tiles v{latest} is available; run {BREW_UPGRADE}"),
-        Installed::InPlace | Installed::Cargo => {
+        Installed::InPlace | Installed::Homebrew | Installed::Cargo => {
             format!("Tiles v{latest} is available; run tiles update")
         }
     }
