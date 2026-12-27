@@ -33,7 +33,7 @@ pub(super) fn slope(c: &mut Ctx) -> f32 {
     let first_style = vs.with_weight(400);
     // A spotlight on one line draws it firm with larger end dots and its
     // labels at weight 600, and the rest thin, as multi-line does (M4, M8).
-    let spotlight = series_hl.iter().any(|h| *h) || c.named_hidden();
+    let spotlight = series_hl.iter().any(|h| *h) || c.highlight_hidden();
     let quiet = |left_side: bool| if left_side { first_style } else { vs };
     // The room beside the plot is for the call's named labels, at weight
     // 600, so a focus moves no end point.
@@ -160,7 +160,7 @@ pub(super) fn slope(c: &mut Ctx) -> f32 {
         for (si, yy) in ys {
             let v = labels.iter().find(|l| l.0 == si).map_or(0.0, |l| l.2);
             let hl = series_hl[si];
-            let color = if hl || !(c.any_highlight() || c.named_hidden()) {
+            let color = if hl || !(c.any_highlight() || c.highlight_hidden()) {
                 colors[si]
             } else {
                 muted

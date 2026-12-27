@@ -3289,18 +3289,31 @@ impl Ctx<'_> {
     }
 
     /// Whether the call of the card drawn with every series shown
-    /// ([`Ctx::all`]) names a series this one hides: the series left keep
-    /// the look they had beside it, as the rest of a spotlight (ADR-214).
+    /// ([`Ctx::all`]) names a series this one hides: room and targets are
+    /// set as they are beside it, focused or not (ADR-214).
     fn named_hidden(&self) -> bool {
-        let Some(all) = self.all else {
-            return false;
-        };
+        self.all.is_some_and(|all| {
+            self.hides(
+                all,
+                all.lead.as_ref().map_or(&all.highlight, |l| &l.highlight),
+            )
+        })
+    }
+
+    /// Whether what the card drawn with every series shown ([`Ctx::all`])
+    /// highlights is a series this one hides: the series left keep the look
+    /// they had beside it, as the rest of a spotlight (ADR-214).
+    fn highlight_hidden(&self) -> bool {
+        self.all.is_some_and(|all| self.hides(all, &all.highlight))
+    }
+
+    /// Whether `names` holds a series of `all` this card does not show.
+    fn hides(&self, all: &Intent, names: &[String]) -> bool {
         let Some(sc) = all.column("series") else {
             return false;
         };
         let shown = self.distinct("series");
-        let named = all.lead.as_ref().map_or(&all.highlight, |l| &l.highlight);
-        named
+        names
             .iter()
             .any(|h| !shown.contains(h) && all.table.rows.iter().any(|r| r[sc].label() == *h))
     }

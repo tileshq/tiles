@@ -149,9 +149,39 @@ fn mark_colours(scene: &Scene) -> BTreeSet<String> {
         .collect()
 }
 
+/// The width of each series' line in `scene`, a card drawn from
+/// `intent`, and the colour role and colour of each text naming a series,
+/// beside its line's end or in the legend.
+fn looks(scene: &Scene, intent: &Intent) -> BTreeMap<String, BTreeSet<String>> {
+    let column = intent.column("series").expect("the card has series");
+    let names = state::series(intent);
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for item in &scene.items {
+        let (name, look) = match (item.part, &item.shape) {
+            (Part::Mark, Shape::Line { width, .. }) => (
+                item.datum
+                    .and_then(|row| intent.table.rows.get(row))
+                    .map(|r| r[column].label())
+                    .filter(|n| names.contains(n)),
+                format!("line {width}"),
+            ),
+            (Part::Legend, Shape::Text { text, .. }) => (
+                state::legend_series(intent, text),
+                format!("text {:?} {:?}", item.emphasis, item.color),
+            ),
+            _ => continue,
+        };
+        if let Some(name) = name {
+            out.entry(name).or_default().insert(look);
+        }
+    }
+    out
+}
+
 /// Asserts that `shown`, a card drawn with `gone` hidden, gives each
-/// series left what `whole`, the card with every series, gave it, and draws
-/// no mark in a colour `whole` drew none in.
+/// series left what `whole`, the card with every series, gave it, its
+/// colours, line widths and name texts, and draws no mark in a colour
+/// `whole` drew none in.
 fn assert_kept(whole: &(Scene, Intent), shown: &(Scene, Intent), gone: &str, what: &str) {
     let before = colours(&whole.0, &whole.1);
     let after = colours(&shown.0, &shown.1);
@@ -159,6 +189,11 @@ fn assert_kept(whole: &(Scene, Intent), shown: &(Scene, Intent), gone: &str, wha
     for (name, colour) in before.iter().filter(|(n, _)| *n != gone) {
         assert_eq!(after.get(name), Some(colour), "{what}: {name}");
         left += 1;
+    }
+    let before = looks(&whole.0, &whole.1);
+    let after = looks(&shown.0, &shown.1);
+    for (name, look) in before.iter().filter(|(n, _)| *n != gone) {
+        assert_eq!(after.get(name), Some(look), "{what}: {name}'s look");
     }
     assert!(left > 0, "{what}: no series left was compared");
     let (had, has) = (mark_colours(&whole.0), mark_colours(&shown.0));
@@ -281,6 +316,36 @@ fn a_focus_colours_a_card_with_a_series_hidden_as_the_card_with_them_all() {
         assert_kept(&call, &clicked, "Partner", "Partner focused and hidden");
         let again = relaid(app);
         assert_kept(&call, &again, "Partner", "Partner hidden, laid out again");
+    });
+}
+
+#[test]
+fn a_focused_month_draws_no_spotlight_once_the_named_series_is_hidden() {
+    // The fixture names Self-serve. Focused on a month, the card with every
+    // series highlights no series, so it draws no spotlight: each line at
+    // its plain width and each line's end named in its own colour. Hiding
+    // Self-serve leaves the lines left that look, not the rest of one.
+    let json = fixture("multi-line").to_string();
+    // Narrow, where each line's end names it.
+    on_pane(&json, (60, 64), |app| {
+        let focus = on("month", "Mar");
+        let whole = show(app, &[], Some(&focus)).unwrap();
+        assert_eq!(whole.1.highlight, ["Mar"]);
+        let before = looks(&whole.0, &whole.1);
+        for name in ["Sales-led", "Partner"] {
+            assert!(
+                before[name].iter().any(|l| l.starts_with("line")),
+                "{name} draws a line: {before:?}"
+            );
+            assert!(
+                before[name].iter().any(|l| l.starts_with("text")),
+                "{name}'s end is named: {before:?}"
+            );
+        }
+        let clicked = show(app, &["Self-serve"], Some(&focus)).unwrap();
+        assert_kept(&whole, &clicked, "Self-serve", "Mar focused");
+        let again = relaid(app);
+        assert_kept(&whole, &again, "Self-serve", "Mar focused, laid out again");
     });
 }
 

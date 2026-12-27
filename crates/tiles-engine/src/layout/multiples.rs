@@ -105,7 +105,7 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
     let panel_h = name_h + plot_h + below_h;
     let hl: Vec<bool> = series.iter().map(|s| c.is_highlight(s)).collect();
     // With the named panel hidden through the legend, the rest stay muted.
-    let any = hl.iter().any(|h| *h) || c.named_hidden();
+    let any = hl.iter().any(|h| *h) || c.highlight_hidden();
     let x_name = c.column_name("x");
     let s_name = c.column_name("series");
     let y_name = c.column_name("y");
