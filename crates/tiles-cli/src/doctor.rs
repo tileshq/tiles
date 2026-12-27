@@ -563,13 +563,13 @@ mod tests {
         let joined = text.join("\n");
         assert!(
             joined.contains(
-                "\n  pi       /usr/local/bin/pi  1.7.0 (tested with 1.10.0)  Tiles extension not installed; tiles run pi loads it per session\n"
+                "\n  pi       /usr/local/bin/pi  1.7.0 (tested with 1.12.0)  Tiles extension not installed; tiles run pi loads it per session\n"
             ),
             "{joined}"
         );
         assert!(
             joined.contains(
-                "\n  codex    /usr/local/bin/codex  version unknown (tested with 0.179.0)  Tiles not installed; tiles run codex loads it per session\n"
+                "\n  codex    /usr/local/bin/codex  version unknown (tested with 0.180.0)  Tiles not installed; tiles run codex loads it per session\n"
             ),
             "{joined}"
         );
@@ -1382,7 +1382,7 @@ mod tests {
             (Harness::Pi, "1.10.0"),
             (Harness::OpenCode, "1.19.6"),
             (Harness::Claude, "2.1.354"),
-            (Harness::Codex, "0.179.0"),
+            (Harness::Codex, "0.180.0"),
         ]
         .into_iter()
         .filter(|(h, _)| on_path.contains(h))
@@ -1459,11 +1459,11 @@ motion: on, from default (TILES_MOTION=on|reduce|off)
             text,
             format!(
                 "{}coding tools:
-  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
+  pi       /usr/local/bin/pi  1.10.0 (tested with 1.12.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
            OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
   claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles installed
-  codex    /usr/local/bin/codex  0.179.0 (tested with 0.179.0)  Tiles installed
+  codex    /usr/local/bin/codex  0.180.0 (tested with 0.180.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
 omni: connected to acme.omniapp.co, API key set in the Keychain, every shared model
@@ -1490,7 +1490,7 @@ network: only Omni queries to acme.omniapp.co",
             text,
             format!(
                 "{}coding tools:
-  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
+  pi       /usr/local/bin/pi  1.10.0 (tested with 1.12.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
            OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
   claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles not installed; tiles run claude loads it per session
@@ -1517,11 +1517,11 @@ network: only Omni queries to acme.omniapp.co",
             text,
             format!(
                 "{}coding tools:
-  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
+  pi       /usr/local/bin/pi  1.10.0 (tested with 1.12.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
            OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
   claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles installed
-  codex    /usr/local/bin/codex  0.179.0 (tested with 0.179.0)  Tiles installed
+  codex    /usr/local/bin/codex  0.180.0 (tested with 0.180.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
 omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)

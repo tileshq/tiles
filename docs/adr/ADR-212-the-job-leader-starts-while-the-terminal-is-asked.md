@@ -1,6 +1,6 @@
 # ADR-212: The harness's job leader starts while the terminal is asked
 
-- Status: Proposed; amends [ADR-118](ADR-118-the-agent-starts-only-once-its-group-has-the-terminal.md): the leader and `__agent` start before Tiles knows what the agent is to run, and `__agent` is sent its program on a pipe, not in its arguments
+- Status: Accepted; amends [ADR-118](ADR-118-the-agent-starts-only-once-its-group-has-the-terminal.md): the leader and `__agent` start before Tiles knows what the agent is to run, and `__agent` is sent its program on a pipe, not in its arguments
 - Date: 2026-12-25
 - Decision: `tiles run` opens the harness's pseudo-terminal before it starts any other program, starts the harness's job leader and the agent on its way on a thread of their own as soon as it has the terminal, sends the agent its program, arguments and environment as one line on a pipe once they are known, starts the guard after that, and lists the chart forms without making an engine
 

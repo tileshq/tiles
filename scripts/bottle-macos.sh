@@ -1,9 +1,10 @@
 #!/bin/sh
 # Builds the two macOS Homebrew bottles a release ships (ADR-136), for the
-# release workflow's `sign` job, after scripts/sign-macos.sh. Each release
-# tarball is first checked against its hash, then repacked into Homebrew's
-# keg layout (`tiles/<version>/bin/tiles`, `LICENSE`, `LICENSE-design`) with
-# COPYFILE_DISABLE=1 so macOS writes no AppleDouble entries. The macOS bottle
+# release workflow's `package` job, after `sign` ran scripts/sign-macos.sh.
+# Each release tarball is first checked against its hash, then repacked into
+# Homebrew's keg layout (`tiles/<version>/bin/tiles`, `LICENSE`,
+# `LICENSE-design`) with COPYFILE_DISABLE=1 so macOS writes no AppleDouble
+# entries. The macOS bottle
 # codename is an argument, read by scripts/homebrew-bottle-tag.sh in the
 # secret-free `bottle-tag` job, so no Homebrew code runs here. Writes
 # tiles-<version>.arm64_<codename>.bottle.tar.gz,

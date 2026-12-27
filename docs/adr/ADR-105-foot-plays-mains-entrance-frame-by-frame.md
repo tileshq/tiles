@@ -1,6 +1,6 @@
 # ADR-105: On the invisible screen foot plays main's entrance, each engine frame a whole sixel drawn by main's clock
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1`, as [ADR-100](ADR-100-the-invisible-screen.md) is; amends [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md)'s sixel entrance of at most three whole pictures
+- Status: Accepted; amends [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md)'s sixel entrance of at most three whole pictures
 - Date: 2026-12-02
 - Decision: The sixel pictures play every engine frame of main's entrance (ADR-030), each a whole sixel laid opaque on the colour the card sits on and drawn when main's clock says, a dashboard's own frames included
 

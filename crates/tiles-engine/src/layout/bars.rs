@@ -195,6 +195,17 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
             muted,
         );
         let tip = c.tip(&p.rows, &nf);
+        let end = if style == BarStyle::Bar { xv } else { xv + dot };
+        let text = nf.format(p.value);
+        let w = c.width_of(&text, vs);
+        let mut lx = end.max(base) + off;
+        // A value that would cross the average's rule is written past it.
+        if let Some(ax) = average.map(|a| x.map(a))
+            && ax + RULE_GAP > lx
+            && ax - RULE_GAP < lx + w
+        {
+            lx = ax + RULE_GAP;
+        }
         match style {
             BarStyle::Bar => {
                 let thick = band.width * c.t.marks.bar_band;
@@ -242,12 +253,18 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
                 );
             }
             BarStyle::Dot => {
-                let track = Shape::Line {
-                    points: vec![(left, cy), (right, cy)],
-                    width: 1.0,
-                };
-                c.items
-                    .push(Item::new(Part::Guide, track, Emphasis::Grid, c.pal.grid));
+                // The row's rule breaks round its value, a value's offset
+                // clear on each side, so it never strikes through the text.
+                for (from, to) in [(left, lx - off), (lx + w + off, right)] {
+                    if to > from {
+                        let track = Shape::Line {
+                            points: vec![(from, cy), (to, cy)],
+                            width: 1.0,
+                        };
+                        c.items
+                            .push(Item::new(Part::Guide, track, Emphasis::Grid, c.pal.grid));
+                    }
+                }
                 let head = Shape::Circle { cx: xv, cy, r: dot };
                 c.items.push(
                     Item::new(Part::Mark, head, e, col)
@@ -257,19 +274,8 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
                 );
             }
         }
-        let end = if style == BarStyle::Bar { xv } else { xv + dot };
         let vc = c.row_value_color(hl);
         let at = c.items.len();
-        let text = nf.format(p.value);
-        let w = c.width_of(&text, vs);
-        let mut lx = end.max(base) + off;
-        // A value that would cross the average's rule is written past it.
-        if let Some(ax) = average.map(|a| x.map(a))
-            && ax + RULE_GAP > lx
-            && ax - RULE_GAP < lx + w
-        {
-            lx = ax + RULE_GAP;
-        }
         let after = lx + w + c.t.marks.label_padding;
         c.text(
             Part::Value,
