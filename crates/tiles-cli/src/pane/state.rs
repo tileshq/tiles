@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tiles_engine::Form;
 use tiles_intent::source::{DataSource, OmniSource};
-use tiles_intent::{Cell, Intent, Request};
+use tiles_intent::{Cell, Intent, Lead, Request};
 
 use super::board::{self, Selection};
 
@@ -182,6 +182,36 @@ impl State {
                 all = sorted(&all, *order);
             }
             out.insert(card, all);
+        }
+        out
+    }
+
+    /// [`State::whole`] for the cards as `shown` draws them: each focused
+    /// as its card is drawn, whatever the state asks. A card that refused a
+    /// focus keeps its picture (ADR-065), and is laid out again against the
+    /// card with every series as that picture has it (ADR-214).
+    #[must_use]
+    pub fn whole_as(
+        &self,
+        call: &[Intent],
+        forms: &[Form],
+        shown: &[Intent],
+    ) -> BTreeMap<usize, Intent> {
+        let unfocused = State {
+            focus: None,
+            ..self.clone()
+        };
+        let mut out = unfocused.whole(call, forms);
+        for (card, all) in &mut out {
+            let Some(drawn) = shown.get(*card).filter(|d| d.lead.is_some()) else {
+                continue;
+            };
+            all.lead = Some(Lead {
+                highlight: std::mem::take(&mut all.highlight),
+                tone: all.claim.tone,
+            });
+            all.highlight.clone_from(&drawn.highlight);
+            all.claim.tone = drawn.claim.tone;
         }
         out
     }
@@ -645,6 +675,19 @@ mod tests {
         };
         assert_eq!(whole[&0].highlight, ["Espresso"]);
         assert_eq!(whole[&0], unhidden.apply(&call, &forms)[0]);
+        // The same from the cards as drawn, and with no focus for a card
+        // that kept its picture from before the focus.
+        let shown = state.apply(&call, &forms);
+        assert_eq!(state.whole_as(&call, &forms, &shown), whole);
+        let kept = State {
+            focus: None,
+            ..state.clone()
+        };
+        let shown = kept.apply(&call, &forms);
+        assert_eq!(
+            state.whole_as(&call, &forms, &shown)[&0],
+            sorted(&grouped(), Order::Desc)
+        );
         // And as its call says where the card hides the focused value.
         state.focus = Some(on("Filter"));
         assert_eq!(state.apply(&call, &forms)[0].lead, None);

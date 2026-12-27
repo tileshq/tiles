@@ -416,6 +416,28 @@ fn a_card_that_kept_its_picture_is_laid_out_again_as_it_was() {
 }
 
 #[test]
+fn a_card_that_refused_a_focus_keeps_its_colours_when_laid_out_again() {
+    // A card that refuses a focus keeps its picture while the state holds
+    // the focus (ADR-065): a new size still lays it out against the card
+    // with every series, unfocused as it is shown. With five categorical
+    // colours and three neutrals a card that hides a series has room for
+    // any focus, so the state is set here as a refusal leaves it.
+    let json = unnamed(fixture("multi-line")).to_string();
+    on_pane(&json, (60, 120), |app| {
+        let whole = card(app);
+        let hidden = show(app, &["Self-serve"], None).unwrap();
+        let Content::Dashboard { state, .. } = &mut app.content else {
+            panic!("a chart call is a dashboard")
+        };
+        state.focus = Some(on("channel", "Sales-led"));
+        let again = relaid(app);
+        assert_eq!(again.1, hidden.1, "the card keeps its intent");
+        assert_kept(&whole, &again, "Self-serve", "laid out again");
+        assert_eq!(colours(&again.0, &again.1), colours(&hidden.0, &hidden.1));
+    });
+}
+
+#[test]
 fn a_focus_the_card_with_every_series_refuses_keeps_the_series_left_apart() {
     // Five stacked series draw apart with none named, and four beside a
     // focused one do not: only once a series is hidden does the card take

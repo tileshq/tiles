@@ -719,15 +719,11 @@ impl App<'_> {
                     .map_err(|e| e.to_string())?;
                 // A card that hides series is laid out again in its place
                 // as a click lays it, against the card with them all, so a
-                // new size leaves each series its colour too (ADR-214). A
-                // card that kept its picture where the state asked for
-                // another stays as the row laid it.
+                // new size leaves each series its colour too (ADR-214): the
+                // card as it is shown, so one that kept its picture where
+                // the state asked for another keeps that picture's colours.
                 let forms = self.engine().forms();
-                let mut whole = state.whole(&call.intents, forms);
-                if !whole.is_empty() {
-                    let asked = state.apply(&call.intents, forms);
-                    whole.retain(|k, _| asked.get(*k) == shown.get(*k));
-                }
+                let whole = state.whole_as(&call.intents, forms, shown);
                 let mut order = order.into_iter();
                 laid.cards
                     .into_iter()
