@@ -7,6 +7,8 @@
 //! never a label read from a row, unless the user opted in to that card's
 //! origin ([`Server::shared`], ADR-013).
 
+use std::fmt::Write as _;
+
 use serde_json::{Value, json};
 
 use crate::card;
@@ -22,26 +24,43 @@ const MAX_RESULT_CHARS: usize = 8000;
 /// What ends words cut to fit.
 pub const CUT: &str = "\n(The rest was cut: the answer was too long.)";
 
+/// When the model calls `pane_open` where it is the one way to the pane
+/// (ADR-202): after a dashboard, and to explore a chart.
+const OPEN_AFTER_DRAWING: &str = "Call it at once, without asking, right after drawing a dashboard \
+    (a chart call with row or rows) the user asked for, and when the user asks to explore, click \
+    into or keep a chart open. Draw it with the chart tool first and pass that result's card id.";
+/// When the model calls `pane_open` where the chart call's `pane` key
+/// opens a new dashboard there itself (ADR-203): only for a chart already
+/// in the conversation.
+const OPEN_AN_EARLIER_CHART: &str = "Call it when the user asks to explore, click into or keep \
+    open a chart already drawn, and pass that chart result's card id. A new dashboard needs no \
+    call to this tool: its own chart call opens it in the pane with pane: true.";
+
 /// Both tools' `tools/list` entries. Opening starts a program in the user's
 /// terminal, so it is never marked read-only; a server that holds a login
 /// (`fetches`) marks it open-world, since the pane may ask for the card's rows
-/// again, and a client that goes by the hints asks.
+/// again, and a client that goes by the hints asks. With `key`, where the
+/// chart tool lists its `pane` key, opening is described as the way to the
+/// pane for a chart drawn before, and otherwise as the step after a
+/// dashboard.
 #[must_use]
-pub fn tools(fetches: bool) -> Vec<Value> {
+pub fn tools(fetches: bool, key: bool) -> Vec<Value> {
+    let when = if key {
+        OPEN_AN_EARLIER_CHART
+    } else {
+        OPEN_AFTER_DRAWING
+    };
     vec![
         json!({
             "name": OPEN_TOOL,
             "title": "Open a card in the pane",
-            "description": "Opens a card you drew with Tiles' chart tool as an interactive pane beside \
+            "description": format!("Opens a card you drew with Tiles' chart tool as an interactive pane beside \
                 this terminal, where the user can hover, focus a value, hide series, sort and \
-                drill. Call it at once, without asking, right after drawing a dashboard (a chart \
-                call with row or rows) the user asked for, and when the user asks to explore, click \
-                into or keep a chart open. Draw it with the chart tool first and pass that result's \
-                card id. \
+                drill. {when} \
                 One pane at a time: another card takes the place of the one in the pane this \
                 session opened before, and the result says what the user had picked there. When \
                 nothing can be opened, the result holds the reason and one command; \
-                show the user both, the command exactly as written.",
+                show the user both, the command exactly as written."),
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
@@ -90,6 +109,111 @@ pub fn tools(fetches: bool) -> Vec<Value> {
     ]
 }
 
+/// Adds what a server with a pane lists to `listed`, a `tools/list` result
+/// whose first tool is the chart tool: both pane tools and, with `key`, in
+/// a session `tiles run` started, the chart call's `pane` key (ADR-203). A
+/// server without a pane lists none of it, and neither does the schema Pi
+/// checks its calls against.
+pub(crate) fn list(listed: &mut Value, fetches: bool, key: bool) {
+    if key
+        && let Some(keys) = listed
+            .pointer_mut("/tools/0/inputSchema/properties")
+            .and_then(Value::as_object_mut)
+    {
+        keys.insert(
+            card::PANE_KEY.into(),
+            json!({
+                "type": "boolean",
+                "description": "true opens the call's cards in the interactive pane beside this terminal instead of drawing them in the conversation, for a dashboard or an overview the user wants to explore or keep open. Leave it out for a chart that answers a question in the conversation",
+            }),
+        );
+    }
+    if let Some(list) = listed["tools"].as_array_mut() {
+        list.extend(tools(fetches, key));
+    }
+}
+
+/// Answers a chart call made for the pane (ADR-203): `call`, the chart
+/// tool's arguments without the pane key, is read, checked and saved as any
+/// chart call, then opened in the pane and drawn nowhere in the
+/// conversation. The card is saved for no session and with no entrance, so
+/// the wrapper neither sends it ahead nor draws it, and fitted to the
+/// screen's rows where the route knows them. Where no pane is up
+/// after that, the same card is given to the session and its inline result
+/// says why it is here: never both unsaid, and never nothing.
+pub(crate) fn chart(
+    call: &Value,
+    panes: &dyn Panes,
+    server: &Server<'_>,
+    cache: &crate::cache::Cache,
+    log: &mut dyn std::io::Write,
+) -> Value {
+    let look = (server.look)();
+    // Fitted to the screen wherever the terminal can show it so: the pane
+    // lays the call out itself, and a card that falls back is seen whole.
+    let unseen = card::Look {
+        session: None,
+        frames: 0,
+        term_rows: look.term_rows.or(look.screen_rows),
+        ..look
+    };
+    let made = card::make(
+        &call.to_string(),
+        server.painter,
+        server.fetch,
+        cache,
+        &unseen,
+    );
+    let card = match made {
+        Ok(card) => card,
+        Err(refusal) => return crate::server::refused(&refusal, log),
+    };
+    let _ = writeln!(
+        log,
+        "tiles: drew card {} ({}) for the pane",
+        card.id,
+        card.forms()
+    );
+    server.drawn.borrow_mut().insert(card.id.clone());
+    let why = match open(&card.id, panes, server) {
+        Ok(said) if panes.shows(&card.id) => {
+            return tool_text(
+                card::pane_result(&card, &clean(&said), &server.shared),
+                false,
+            );
+        }
+        Ok(said) => format!(
+            "No pane came up beside this terminal, so Tiles drew this here instead.\n{}",
+            clean(&said)
+        ),
+        Err(e) => format!(
+            "Tiles could not open the pane, so it drew this here instead: {}",
+            tiles_term::sanitize::line(&e, 600)
+        ),
+    };
+    let _ = writeln!(
+        log,
+        "tiles: no pane is up, so card {} is drawn inline",
+        card.id
+    );
+    if let Some(session) = look.session
+        && let Err(e) = card::give_to_session(cache, &card.id, session)
+    {
+        return crate::server::refused(&card::Refusal::Cache(e), log);
+    }
+    tool_text(
+        card::inline_instead(
+            &card,
+            server.draw,
+            server.companion,
+            &server.shared,
+            server.reader(),
+            &why,
+        ),
+        false,
+    )
+}
+
 /// Answers a call of either tool.
 pub(crate) fn call(
     name: &str,
@@ -109,7 +233,19 @@ pub(crate) fn call(
     };
     let result = if name == OPEN_TOOL {
         match (args.get("card"), args.len()) {
-            (Some(Value::String(id)), 1) => open(id, panes, server).map(|text| (text, None)),
+            (Some(Value::String(id)), 1) => open(id, panes, server).map(|mut text| {
+                // The card's chart call returned a block for the reply; the
+                // pane shows the card now, so a second copy in the
+                // conversation is not wanted (ADR-203).
+                if server.draw == crate::instructions::Draw::Block && panes.shows(id) {
+                    let _ = write!(
+                        text,
+                        "\nCard {id} now shows in the pane: leave its [tile:] block out of \
+                         your reply."
+                    );
+                }
+                (text, None)
+            }),
             _ => return Err((-32602, not_a_card(name, args))),
         }
     } else {

@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use tiles_intent::schema::FormEntry;
-use tiles_mcp::instructions::Draw;
+use tiles_mcp::instructions::{Draw, Pane};
 use tiles_mcp::source::Reach;
 use tiles_mcp::{THEME_TOOL, TOOL_NAME};
 
@@ -1157,7 +1157,7 @@ pub fn steps(
             vec![
                 Step::Write(
                     instructions,
-                    addons::opencode_instructions(spec).into_bytes(),
+                    addons::opencode_instructions(spec, Pane::Tool).into_bytes(),
                 ),
                 Step::Write(dir.join(OPENCODE_FILE), config.to_string().into_bytes()),
             ]

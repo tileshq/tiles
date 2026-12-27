@@ -324,14 +324,25 @@ impl Dashboard {
 
     /// The call `json` laid out as the pane lays it out for this terminal.
     fn of(json: &str) -> Self {
+        Self::in_view(json, Some(ROWS - 1))
+    }
+
+    /// The call `json` laid out for a pane whose page has `view` rows, or
+    /// with `None` as its cards stand before any page is fitted to its
+    /// pane: how a pane far shorter than the page shows it.
+    fn in_view(json: &str, view: Option<u16>) -> Self {
         let refuse = |_: tiles_mcp::card::Query<'_>, _: Instant| -> Result<_, String> {
             Err("the fixture holds its rows".into())
         };
-        Self::fetched(json, &refuse)
+        Self::read(json, &refuse, view)
     }
 
     /// [`Dashboard::of`] with the rows `fetch` gives.
     fn fetched(json: &str, fetch: &tiles_mcp::card::Fetch<'_>) -> Self {
+        Self::read(json, fetch, Some(ROWS - 1))
+    }
+
+    fn read(json: &str, fetch: &tiles_mcp::card::Fetch<'_>, view: Option<u16>) -> Self {
         let painter = tiles_mcp::card::EnginePainter::new().unwrap();
         let call = tiles_mcp::card::Call::read(json, &painter, fetch).unwrap();
         let look = tiles_mcp::card::Look {
@@ -340,7 +351,9 @@ impl Dashboard {
             cell_px: (f32::from(CELL.0), f32::from(CELL.1)),
             ..tiles_mcp::card::Look::default()
         };
-        let (laid, order) = call.lay_out_pane(&call.intents, &painter, &look).unwrap();
+        let (laid, order) = call
+            .lay_out_pane(&call.intents, &painter, &look, view)
+            .unwrap();
         Self {
             painter,
             call,
@@ -2070,6 +2083,222 @@ fn a_split_whose_command_never_answers_is_open_once_its_pane_starts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What `tiles run` sets for its server, so the card of a chart call is the
+/// session's and has an entrance: what the wrapper sends ahead and draws.
+/// The harness it names makes the chart call's `pane` key the server's.
+#[cfg(debug_assertions)]
+const RUN: [(&str, &str); 4] = [
+    ("TILES_SESSION", "0000000000000007"),
+    ("TILES_FRAMES", "10"),
+    ("TILES_DRAW", "block"),
+    ("TILES_HARNESS", "claude"),
+];
+
+/// The dashboard fixture as a chart call that asks for the pane (ADR-203).
+#[cfg(debug_assertions)]
+fn dashboard_for_the_pane() -> serde_json::Value {
+    let mut chart: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
+    chart["pane"] = true.into();
+    chart
+}
+
+/// The files in `cache` that hold an entrance frame of a card.
+#[cfg(debug_assertions)]
+fn frames_in(cache: &Path) -> Vec<String> {
+    let mut found: Vec<String> = std::fs::read_dir(cache.join("cards"))
+        .unwrap()
+        .filter_map(|e| e.unwrap().file_name().into_string().ok())
+        .filter(|n| n.contains("-anim-"))
+        .collect();
+    found.sort();
+    found
+}
+
+// ADR-203: a dashboard asked for the pane is drawn there and nowhere in the
+// conversation. Its result gives the model no block to copy and no surface
+// a picture to draw, and its card is not the session's, so the wrapper
+// sends nothing ahead. The pane's tools still take its id.
+#[cfg(debug_assertions)]
+#[test]
+fn a_dashboard_asked_for_the_pane_opens_there_with_nothing_drawn_inline() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = std::env::temp_dir().join(format!("tiles-chart-pane-opens-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (bin, cache) = (dir.join("bin"), dir.join("cache"));
+    std::fs::create_dir_all(&bin).unwrap();
+    let asked = dir.join("asked");
+    // Rex, which splits, says what it was asked to run in the split.
+    let rex = bin.join("rex");
+    std::fs::write(
+        &rex,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.part'\nmv '{0}.part' '{0}'\nexec sleep 60\n",
+            asked.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut env = vec![
+        ("PATH", "/usr/bin:/bin"),
+        ("TERM_PROGRAM", "rex"),
+        ("REX_BLOCK", "b1"),
+        ("REX_BIN_DIR", bin.to_str().unwrap()),
+    ];
+    env.extend(RUN);
+    let mut session = Session::start_with(&cache, &env);
+    // The tool waits for the pane to start: the turn is taken first, so the
+    // pane does not wait for other tests' panes meanwhile.
+    let turn = turn();
+    session.ask("chart", &dashboard_for_the_pane());
+    let start = Instant::now();
+    let words = loop {
+        if let Ok(words) = std::fs::read_to_string(&asked) {
+            break words;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "rex was never run"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let words: Vec<&str> = words.lines().collect();
+    let [.., "pane", id, "--agent", agent] = words[..] else {
+        panic!("{words:?}");
+    };
+    let mut pane = Pane::start_on(
+        turn,
+        "direct",
+        Path::new(id),
+        &[
+            ("TILES_CACHE_DIR", cache.to_str().unwrap()),
+            ("TILES_TEST_AGENT", agent),
+            ("TILES_TEST_CWD", dir.to_str().unwrap()),
+        ],
+        (ROWS, COLS),
+        None,
+    );
+    pane.first_frame();
+    let said = session.reply();
+    assert!(
+        said.starts_with(&format!(
+            "Tiles opened the dashboard \"Payments, Q2 2026\" of 8 cards in the pane beside \
+             this terminal (card {id}): "
+        )),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "\nThe pane is open on card {id}, in a split to the right in Rex.\n"
+        )),
+        "{said}"
+    );
+    // Nothing a surface draws a card from, and nothing for the model to
+    // copy into its reply.
+    for drawn in ["[tile:", "```", "PNG: ", " cells)", "(id "] {
+        assert!(!said.contains(drawn), "{drawn:?} in {said}");
+    }
+    assert!(
+        said.ends_with("in the pane.\nIt is beside this terminal."),
+        "{said}"
+    );
+    // The one card in the cache is no session's and has no entrance: the
+    // wrapper draws and sends ahead only its own session's cards.
+    let cards = tiles_mcp::cache::Cache::open(&cache).unwrap();
+    let meta = cards.read_meta(id).unwrap();
+    assert_eq!(meta["session"], serde_json::Value::Null, "{meta}");
+    assert_eq!(meta["frames"], 0, "{meta}");
+    assert_eq!(cards.session_cards(7), Vec::<String>::new());
+    assert_eq!(frames_in(&cache), Vec::<String>::new());
+    // The pane's tools take the card as one this session drew.
+    let again = session.call("pane_open", &serde_json::json!({ "card": id }));
+    assert!(again.contains(&format!("card {id}")), "{again}");
+    // On the block route, opening a card the pane shows tells the model to
+    // keep that card's block out of its reply (ADR-203).
+    assert!(
+        again.ends_with(&format!(
+            "\nCard {id} now shows in the pane: leave its [tile:] block out of your reply."
+        )),
+        "{again}"
+    );
+    let state = session.call("pane_state", &serde_json::json!({}));
+    assert!(state.contains(&format!("card {id}")), "{state}");
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-203: where nothing can be split, the dashboard asked for the pane is
+// drawn in the conversation once, as the session's card, and its result
+// says why with the command that opens the pane by hand. That command
+// still opens it.
+#[cfg(debug_assertions)]
+#[test]
+fn a_dashboard_asked_for_the_pane_where_nothing_splits_is_drawn_inline_with_the_command() {
+    let dir = std::env::temp_dir().join(format!("tiles-chart-pane-inline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = dir.join("cache");
+    // VS Code's terminal, which Tiles cannot split.
+    let mut session = Session::start_with(&cache, &RUN);
+    let said = session.call("chart", &dashboard_for_the_pane());
+    assert!(
+        said.starts_with("Tiles drew a dashboard \"Payments, Q2 2026\" of 8 cards"),
+        "{said}"
+    );
+    let id = said.split("(id ").nth(1).unwrap()[..6].to_string();
+    // One block, whole, and the reason in a paragraph of its own before
+    // the reply note.
+    let cells = said.split(&format!("(id {id}, ")).nth(1).unwrap();
+    let rows: usize = cells[..cells.find(" cells)").unwrap()]
+        .split('x')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(said.matches("[tile:").count(), rows, "{said}");
+    let why = "\n\nNo pane came up beside this terminal, so Tiles drew this here instead.\n\
+               Tiles could not split VS Code";
+    assert_eq!(said.matches(why).count(), 1, "{said}");
+    assert!(
+        said.find(why) < said.find("\n\nReply after the chart"),
+        "{said}"
+    );
+    let line = said
+        .lines()
+        .find(|l| l.contains(&format!(" pane {id} --agent ")))
+        .unwrap_or_else(|| panic!("no command in {said}"));
+    let agent = line.rsplit(' ').next().unwrap();
+    // The card is the session's, so the wrapper draws it, and it is the
+    // only one: the call was not drawn twice.
+    let cards = tiles_mcp::cache::Cache::open(&cache).unwrap();
+    let meta = cards.read_meta(&id).unwrap();
+    assert_eq!(meta["session"], "0000000000000007", "{meta}");
+    assert_eq!(meta["frames"], 0, "{meta}");
+    assert_eq!(cards.session_cards(7), std::slice::from_ref(&id));
+    assert_eq!(frames_in(&cache), Vec::<String>::new());
+    // Asked before the pane starts: from then on this test is its
+    // terminal and owes it an answer to its probe.
+    let state = session.call("pane_state", &serde_json::json!({}));
+    assert!(state.contains("has not started"), "{state}");
+    let mut pane = Pane::start(
+        "fallback",
+        Path::new(&id),
+        &[
+            ("TILES_CACHE_DIR", cache.to_str().unwrap()),
+            ("TILES_TEST_AGENT", agent),
+            ("TILES_TEST_CWD", dir.to_str().unwrap()),
+        ],
+    );
+    pane.first_frame();
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ADR-073: the pane shows the card the session drew, whatever stands under
 // that card's id in the directory the split starts in.
 #[cfg(debug_assertions)]
@@ -3053,8 +3282,22 @@ fn outside_pictures(out: &[u8]) -> Vec<u8> {
 
 /// A window shorter than the tall dashboard, and the rows of it the cards
 /// may cover, all but the status line.
-const SHORT: u16 = 40;
+const SHORT: u16 = 26;
 const VIEW: u16 = SHORT - 1;
+/// The rows at the top of the view the dashboard's title covers once the
+/// page has left its top (ADR-204), at these cells.
+const TITLE_ROWS: u16 = 2;
+
+/// The rows the kept title covers in a view `view` rows tall with the page
+/// `offset` rows down: none at the page's top, and none in a pane under 24
+/// rows, which keeps no title.
+fn kept(offset: u16, view: u16) -> u16 {
+    if offset > 0 && view + 1 >= 24 {
+        TITLE_ROWS
+    } else {
+        0
+    }
+}
 /// A terminal that honours a placement's source rectangle, so a scroll
 /// places the pictures it holds again.
 const GHOSTTY: &[(&str, &str)] = &[("TERM_PROGRAM", "ghostty")];
@@ -3065,10 +3308,12 @@ const PAGE_UP: &[u8] = b"\x1b[5~";
 const HOME: &[u8] = b"\x1b[H";
 const END: &[u8] = b"\x1b[F";
 
-/// The tall dashboard fixture, eight cards a row each, as the pane lays it
-/// out, and the rows its page covers.
+/// The tall dashboard fixture, eight cards, as the pane lays it out, and
+/// the rows its page covers. No pane these tests give it is within a
+/// quarter of holding the page, so none shortens its plots to fit.
 fn tall() -> (Dashboard, u16) {
-    let board = Dashboard::of(&std::fs::read_to_string(fixture("tall-dashboard.json")).unwrap());
+    let json = std::fs::read_to_string(fixture("tall-dashboard.json")).unwrap();
+    let board = Dashboard::in_view(&json, None);
     let rows = board
         .laid
         .cards
@@ -3084,7 +3329,9 @@ fn tall() -> (Dashboard, u16) {
 /// The start of the command that places card `i` of `board`, picture
 /// `7000000 + 2i` as first sent, where the page `offset` rows down shows
 /// it, in a view `VIEW` rows tall: at its first row in view, from its first
-/// row there; `None` when no row of it is in view.
+/// row there; `None` when no row of it is in view. Under the kept title no
+/// row is in view, and the heading, card 0, is not shown while the title
+/// stands for it.
 fn placed(board: &Dashboard, i: usize, offset: u16) -> Option<Vec<u8>> {
     placed_in(board, i, offset, VIEW)
 }
@@ -3092,8 +3339,12 @@ fn placed(board: &Dashboard, i: usize, offset: u16) -> Option<Vec<u8>> {
 /// [`placed`] in a view `view` rows tall.
 fn placed_in(board: &Dashboard, i: usize, offset: u16, view: u16) -> Option<Vec<u8>> {
     let card = &board.laid.cards[i];
+    let title = kept(offset, view);
+    if title > 0 && i == 0 {
+        return None;
+    }
     let (top, foot) = (card.at.1, card.at.1 + card.cells.1);
-    let (from, to) = (top.max(offset), foot.min(offset + view));
+    let (from, to) = (top.max(offset + title), foot.min(offset + view));
     (from < to).then(|| {
         format!(
             "\x1b[{};{}H\x1b_Ga=p,q=2,C=1,i={},p=1,x=0,y={},w=",
@@ -3149,9 +3400,10 @@ fn scrolled(pane: &mut Pane, from: &mut usize, bytes: &[u8], n: usize) -> Vec<u8
 }
 
 // A dashboard taller than the pane scrolls: a wheel step three rows, an
-// arrow one, a page key a view less one row, End to its foot and Home to
-// its top, each card in view placed again where the page now puts it,
-// cut from its top, the heading with it.
+// arrow one, a page key the rows its cards show in less one, End to its
+// foot and Home to its top, each card in view placed again where the page
+// now puts it, cut from its top under the kept title, and the heading
+// shown only at the page's top.
 #[test]
 fn a_tall_dashboard_scrolls_by_wheel_and_page_keys() {
     let (board, rows) = tall();
@@ -3172,7 +3424,7 @@ fn a_tall_dashboard_scrolls_by_wheel_and_page_keys() {
         &pane.seen[..from],
         b"\x1b_Ga=t,f=32,o=z,t=d,q=2,i=7000016,"
     ));
-    let screen = isize::try_from(VIEW - 1).unwrap();
+    let screen = isize::try_from(VIEW - TITLE_ROWS - 1).unwrap();
     let wheel_down = report(65, 1, 1, 'M');
     let wheel_up = report(64, 1, 1, 'M');
     let steps: [(&[u8], isize); 8] = [
@@ -3405,28 +3657,32 @@ fn a_click_sends_no_picture_for_a_card_out_of_view() {
 #[test]
 fn the_hover_overlay_moves_with_the_scroll() {
     let (board, _) = tall();
-    let column = slot_of(&board, "column");
-    let card = &board.laid.cards[column];
-    let hits = tiles_engine::hit::hit_map(&card.scene, board.look.scale);
-    // The tallest column, so the pointer is still on it a row lower.
-    let (h, hit) = hits
+    let ch = u32::from(CELL.1);
+    // The tallest mark in the first view with the pointer near its top, so
+    // the pointer is still on it a row lower.
+    let (slot, h, hit) = board
+        .laid
+        .cards
         .iter()
         .enumerate()
-        .max_by_key(|(_, h)| h.bottom - h.top)
-        .unwrap();
-    let (x, y) = on_pane(
-        card,
-        i32::midpoint(hit.left, hit.right),
-        i32::midpoint(hit.top, hit.bottom),
-    );
-    let ch = u32::from(CELL.1);
+        .flat_map(|(i, c)| {
+            tiles_engine::hit::hit_map(&c.scene, board.look.scale)
+                .into_iter()
+                .enumerate()
+                .map(move |(h, hit)| (i, h, hit))
+        })
+        .filter(|(i, _, hit)| {
+            let (_, y) = on_pane(&board.laid.cards[*i], hit.left, hit.top + 8);
+            y + 2 * ch < u32::from(VIEW) * ch
+        })
+        .max_by_key(|(_, _, hit)| hit.bottom - hit.top)
+        .expect("a mark in the first view");
+    let card = &board.laid.cards[slot];
+    let (x, y) = on_pane(card, i32::midpoint(hit.left, hit.right), hit.top + 8);
     assert!(y < u32::from(VIEW) * ch, "in view at the top");
-    assert_eq!(laid_hit(&board, x, y), Some((column, h)));
-    assert_eq!(
-        laid_hit(&board, x, y + ch),
-        Some((column, h)),
-        "still on it"
-    );
+    assert_eq!(laid_hit(&board, x, y), Some((slot, h)));
+    assert_eq!(laid_hit(&board, x, y + ch), Some((slot, h)), "still on it");
+    let hit = &hit;
     let cue = tiles_engine::pane::Cue {
         pointer_x: None,
         hint: None,
@@ -3461,7 +3717,7 @@ fn the_hover_overlay_moves_with_the_scroll() {
     let hover = pane.seen[first..from].to_vec();
     assert!(
         has(&hover, &ring_at(0, 6_999_990)),
-        "the ring over the column"
+        "the ring over the mark"
     );
     let update = scrolled(&mut pane, &mut from, DOWN, 1);
     assert!(
@@ -3507,7 +3763,7 @@ fn overlay_spans(update: &[u8]) -> Vec<(u32, i64, i64)> {
 // the view.
 #[test]
 fn a_hover_at_the_view_foot_stays_above_the_status_line() {
-    let board = Dashboard::of(&std::fs::read_to_string(fixture("tall-dashboard.json")).unwrap());
+    let (board, rows) = tall();
     let column = slot_of(&board, "column");
     let card = &board.laid.cards[column];
     let hits = tiles_engine::hit::hit_map(&card.scene, board.look.scale);
@@ -3522,6 +3778,7 @@ fn a_hover_at_the_view_foot_stays_above_the_status_line() {
     let ch = u32::from(CELL.1);
     // The view ends two rows under the pointer, above the column's foot.
     let view = u16::try_from(y / ch + 2).unwrap();
+    assert!(rows - view > view / 4, "a page never fitted to this view");
     assert!(foot > u32::from(view) * ch, "the column runs past the view");
     assert_eq!(laid_hit(&board, x, y), Some((column, h)));
     let mut pane = Pane::start_in(
@@ -3554,7 +3811,7 @@ fn a_hover_at_the_view_foot_stays_above_the_status_line() {
 // while the mark it reads goes up a row.
 #[test]
 fn a_scroll_under_a_still_pointer_moves_the_tooltip_or_clears_it() {
-    let board = Dashboard::of(&std::fs::read_to_string(fixture("tall-dashboard.json")).unwrap());
+    let (board, rows) = tall();
     let column = slot_of(&board, "column");
     let card = &board.laid.cards[column];
     let hits = tiles_engine::hit::hit_map(&card.scene, board.look.scale);
@@ -3567,6 +3824,7 @@ fn a_scroll_under_a_still_pointer_moves_the_tooltip_or_clears_it() {
     let (_, y) = on_pane(card, hit.left, hit.top + 8);
     let ch = u32::from(CELL.1);
     let view = u16::try_from(y / ch + 2).unwrap();
+    assert!(rows - view > view / 4, "a page never fitted to this view");
     // A row down, the same mark is under the pointer.
     assert_eq!(laid_hit(&board, x, y + ch), Some((column, h)));
     let mut pane = Pane::start_in(
@@ -3604,12 +3862,36 @@ fn a_scroll_under_a_still_pointer_moves_the_tooltip_or_clears_it() {
     }
 }
 
-/// The tall dashboard `up` rows above its foot, a hover at device pixel
-/// `x`, `y` and one Down under the still pointer: the hover's overlay
-/// spans and the Down's update.
-fn hover_then_down(name: &str, up: usize, x: u32, y: u32) -> (Vec<(u32, i64, i64)>, Vec<u8>) {
+/// The tall dashboard scrolled so that the stacked bars' `segment`, a
+/// region and a method, stands `above` device pixels over the view's foot
+/// or up to a row less, a hover near that segment's top and one Down under
+/// the still pointer: the hover's overlay spans and the Down's update.
+fn hover_then_down(
+    name: &str,
+    segment: (&str, &str),
+    above: u32,
+) -> (Vec<(u32, i64, i64)>, Vec<u8>) {
     let (board, rows) = tall();
-    let offset = rows - VIEW - u16::try_from(up).unwrap();
+    let (bars, card) = board.card("stacked-bar");
+    let (region, method) = (bars.column("x").unwrap(), bars.column("series").unwrap());
+    let hits = tiles_engine::hit::hit_map(&card.scene, board.look.scale);
+    let hit = hits
+        .iter()
+        .find(|h| {
+            h.row.is_some_and(|r| {
+                let row = &bars.table.rows[r];
+                (row[region].label().as_str(), row[method].label().as_str()) == segment
+            })
+        })
+        .expect("the segment is a mark");
+    let (x, page_y) = on_pane(card, i32::midpoint(hit.left, hit.right), hit.top + 8);
+    // The page as far down as puts the pointer `above` pixels over the
+    // view's foot, to the row.
+    let ch = u32::from(CELL.1);
+    let offset = u16::try_from((page_y + above - u32::from(VIEW) * ch) / ch).unwrap();
+    assert!((1..=rows - VIEW).contains(&offset), "{offset}");
+    let up = usize::from(rows - VIEW - offset);
+    let y = page_y - u32::from(offset) * ch;
     let at = |o: u16| u32::from(o) * u32::from(CELL.1);
     let mark = laid_hit(&board, x, y + at(offset));
     assert!(mark.is_some(), "the pointer is on a mark");
@@ -3679,20 +3961,20 @@ fn assert_tip_went_with_the_page(hover: &[(u32, i64, i64)], update: &[u8]) {
 
 // The mark under a still pointer stays the same through a Down: its
 // tooltip, held at the view's foot by the hover, goes a row up with it or
-// goes, never only a few pixels (Netherlands' PayPal segment, the page
-// nine rows above its foot).
+// goes, never only a few pixels (Netherlands' PayPal segment, under nine
+// rows over the view's foot).
 #[test]
 fn a_tooltip_held_at_the_foot_goes_up_with_its_mark_on_a_down() {
-    let (hover, update) = hover_then_down("tall-held-down", 9, 816, 972);
+    let (hover, update) = hover_then_down("tall-held-down", ("Netherlands", "PayPal"), 276);
     assert_tip_went_with_the_page(&hover, &update);
 }
 
 // A tooltip above its mark stays above it through a Down, or goes; it
-// never flips below the mark (Germany's Card segment, the page six rows
-// above its foot).
+// never flips below the mark (Germany's Card segment, under six rows over
+// the view's foot).
 #[test]
 fn a_tooltip_above_its_mark_never_flips_below_it_on_a_down() {
-    let (hover, update) = hover_then_down("tall-flip-down", 6, 243, 1068);
+    let (hover, update) = hover_then_down("tall-flip-down", ("Germany", "Card"), 180);
     assert_tip_went_with_the_page(&hover, &update);
 }
 
@@ -3777,8 +4059,13 @@ fn a_resize_keeps_the_scroll_in_range() {
         *from = end;
         pane.seen[begin..end].to_vec()
     };
-    // Twenty rows taller: the foot stays on the last row of the view.
-    let taller = SHORT + 20;
+    // Ten rows taller, still far short of the page: the foot stays on the
+    // last row of the view.
+    let taller = SHORT + 10;
+    assert!(
+        rows - (taller - 1) > (taller - 1) / 4,
+        "a page never fitted to this view"
+    );
     let most = rows - (taller - 1);
     let card = &board.laid.cards[last];
     let foot = format!(
@@ -3841,7 +4128,11 @@ fn a_resize_at_the_foot_traces_only_the_cards_it_sends() {
         .windows(card.len())
         .filter(|w| *w == &card[..])
         .count();
-    assert_eq!(pictures, in_view, "one picture a card in view");
+    assert_eq!(
+        pictures,
+        in_view + 1,
+        "one picture a card in view, and the kept title's"
+    );
     let resize = updates(&trace, "resize");
     let n = resize[0]
         .split(' ')
@@ -4007,7 +4298,7 @@ fn every_update_leaves_the_cursor_on_the_last_row() {
 // the pane cannot count on that, each moved card's rows in view go again.
 #[test]
 fn a_scroll_step_sends_no_new_picture_data() {
-    let (_, _) = tall();
+    let (board, _) = tall();
     let wheel = report(65, 1, 1, 'M');
     let steps: [&[u8]; 3] = [PAGE_DOWN, DOWN, wheel.as_slice()];
     let mut pane = Pane::start_in(
@@ -4053,20 +4344,33 @@ fn a_scroll_step_sends_no_new_picture_data() {
         None,
     );
     let mut from = pane.first_frame();
-    let first = sent_rgba(&pane.seen[..from], 7_000_000).expect("the heading, whole");
+    let first = sent_rgba(&pane.seen[..from], 7_000_002).expect("the first card, whole");
+    // One row down the title takes the heading's place: its picture is
+    // sent, and the heading's is not sent again.
     let update = scrolled(&mut pane, &mut from, DOWN, 1);
     assert!(
         has(&update, b"\x1b_Ga=T,f=32,o=z"),
         "rows in view sent again"
     );
-    // One row down, the heading sent again holds its rows from the second
-    // on: the first frame's picture less its top cell row, not its top.
-    let (width, height, rows) = sent_rgba(&update, 7_000_001).expect("the heading again");
+    assert!(sent_rgba(&update, 6_999_970).is_some(), "the title");
+    assert!(sent_rgba(&update, 7_000_001).is_none(), "no heading");
+    // With the page a row short of the first card's top, that card shows
+    // from under the title's two rows: sent again, it holds its rows from
+    // the second on, the first frame's picture less its top cell row.
+    let down = board.laid.cards[1].at.1 - 1;
+    assert!(down > 1, "{down}");
+    let mut update = update;
+    for n in 1..usize::from(down) {
+        update = scrolled(&mut pane, &mut from, DOWN, n + 1);
+    }
+    let again = 7_000_002 + u32::from(down % 2);
+    let (width, height, rows) = sent_rgba(&update, again).expect("the first card again");
     assert_eq!(width, first.0);
+    assert_eq!(height + u32::from(CELL.1), first.1);
     let skip = usize::try_from(u32::from(CELL.1) * width * 4).unwrap();
     assert!(
         rows[..] == first.2[skip..skip + rows.len()],
-        "the heading's rows in view, {height} px from its second row"
+        "the card's rows in view, {height} px from its second row"
     );
     pane.send(b"q");
     let (status, _, trace) = pane.finish();

@@ -17,6 +17,8 @@ use tiles_intent::schema::FormEntry;
 use tiles_intent::{ClaimKind, Tone, Unit};
 
 #[cfg(debug_assertions)]
+use crate::card::PANE_KEY;
+#[cfg(debug_assertions)]
 use crate::pane::OPEN_TOOL;
 use crate::{OMNI_FIELDS_TOOL, OMNI_TOPICS_TOOL, TOOL_NAME};
 
@@ -80,14 +82,78 @@ impl Reader {
     }
 }
 
+/// How the session's model opens the pane beside the terminal, which says
+/// what the instruction tells it of the pane. A build without the pane
+/// (ADR-070) is told nothing whichever this is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    /// No pane's tools are offered: Pi's extension has none.
+    None,
+    /// Through the pane's own tool, on a card the chart tool drew, unless
+    /// the chart tool lists the `pane` key: a server given a pane outside
+    /// `tiles run`, where opening it asks (ADR-202), and an install's
+    /// `OpenCode` file, which a `tiles run` session reads beside its own
+    /// ([`Pane::Key`], ADR-203).
+    Tool,
+    /// Through the chart call's `pane` key, with no drawing in the
+    /// conversation: a session `tiles run` started (ADR-203).
+    Key,
+}
+
+/// The exception to the block sentence where the chart call's `pane` key
+/// opens the pane ([`Pane::Key`]): such a call returns no block (ADR-203),
+/// so a model told to copy one does not look for it or make one up.
+#[cfg(debug_assertions)]
+const PANE_HAS_NO_BLOCK: &str = " A call that opened in the pane beside the terminal returns \
+    no block: put none in your reply for it.";
+
+/// Adds the sentence that says how to show a dashboard in the pane, for
+/// [`session`]: by the chart call's key ([`Pane::Key`], ADR-203) or by the
+/// pane's tool after the drawing ([`Pane::Tool`], ADR-202).
+#[cfg(debug_assertions)]
+fn say_pane(text: &mut String, pane: Pane) {
+    match pane {
+        Pane::None => {}
+        Pane::Tool => {
+            let _ = write!(
+                text,
+                " When the user asks for a dashboard, or for an overview, report or several \
+                 metrics to explore or keep open, show it in the pane beside this terminal, \
+                 without asking. Where the {TOOL_NAME} tool lists a {PANE_KEY} key, send \
+                 {PANE_KEY}: true at the top level of that one {TOOL_NAME} call and do not call \
+                 Tiles' {OPEN_TOOL} tool for it. Where it lists none, draw it with that one \
+                 {TOOL_NAME} call, then at once call Tiles' {OPEN_TOOL} tool with the card id from \
+                 the {TOOL_NAME} result. A single chart or a short answer stays inline, with no \
+                 pane."
+            );
+        }
+        Pane::Key => {
+            let _ = write!(
+                text,
+                " When the user asks for a dashboard, or for an overview, report or several \
+                 metrics to explore or keep open, show it in the pane beside this terminal: send \
+                 {PANE_KEY}: true at the top level of that one {TOOL_NAME} call, without asking, \
+                 and it opens there with nothing drawn in the conversation, so do not draw it a \
+                 second time. A chart already drawn opens there with Tiles' {OPEN_TOOL} tool and \
+                 its card id. A single chart or a short answer stays inline, with no pane."
+            );
+        }
+    }
+}
+
 /// The instruction text, with a sentence for Omni and each configured
 /// source in `reach`. Under [`Draw::Text`] with `companion`, where `tiles
 /// run`'s companion window shows the cards ([`crate::companion_from_env`],
 /// ADR-046), it says the chart shows there and asks for no PNG path, which
-/// [`Reader::ByPath`] alone is told is there for reference. With `pane`,
+/// [`Reader::ByPath`] alone is told is there for reference. With a `pane`,
 /// where the harness is offered the pane tools ([`crate::PANE_TOOLS`], never
-/// Pi's), it asks for a dashboard to be opened in the pane once drawn
-/// (ADR-202): the sentence names the tool, since a harness that loads tool
+/// Pi's), it asks for a dashboard to be shown in the pane. Under
+/// [`Pane::Key`] the dashboard's own chart call opens it there, with
+/// `pane: true` and nothing drawn in the conversation (ADR-203), and the
+/// pane's tool is for a chart drawn before; under [`Pane::Tool`] the
+/// dashboard is drawn and then opened with the pane's tool (ADR-202), or
+/// sent with the key where the chart tool lists it (ADR-203). The
+/// sentence names the key or the tool, since a harness that loads tool
 /// descriptions only on a search never reads the tool's own. A build
 /// without the pane (ADR-070) ignores `pane` and never names it.
 #[must_use]
@@ -96,7 +162,7 @@ pub fn session(
     companion: bool,
     reader: Reader,
     reach: &Reach,
-    #[cfg_attr(not(debug_assertions), allow(unused_variables))] pane: bool,
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))] pane: Pane,
 ) -> String {
     let mut text = format!(
         "This terminal session runs with Tiles, which draws chart cards inline in the user's \
@@ -135,16 +201,7 @@ pub fn session(
          it again."
     );
     #[cfg(debug_assertions)]
-    if pane {
-        let _ = write!(
-            text,
-            " When the user asks for a dashboard, or for an overview, report or several metrics \
-             to explore or keep open, show it in the pane beside this terminal: draw it with that \
-             one {TOOL_NAME} call, then at once call Tiles' {OPEN_TOOL} tool with the card id from \
-             the {TOOL_NAME} result, without asking. A single chart or a short answer stays inline, \
-             with no pane."
-        );
-    }
+    say_pane(&mut text, pane);
     if reach.omni {
         let _ = write!(
             text,
@@ -159,11 +216,17 @@ pub fn session(
         text.push_str(offer.instruction.trim());
     }
     match draw {
-        Draw::Block => text.push_str(
-            " The tool returns a block of [tile:] lines inside a ```tiles code fence: put the \
-             fenced block in your reply exactly as written, fence lines included. The chart \
-             shows in place of the block, so do not tell the user it might not appear.",
-        ),
+        Draw::Block => {
+            text.push_str(
+                " The tool returns a block of [tile:] lines inside a ```tiles code fence: put the \
+                 fenced block in your reply exactly as written, fence lines included. The chart \
+                 shows in place of the block, so do not tell the user it might not appear.",
+            );
+            #[cfg(debug_assertions)]
+            if pane == Pane::Key {
+                text.push_str(PANE_HAS_NO_BLOCK);
+            }
+        }
         Draw::Text if companion => {
             text.push_str(
                 " This terminal shows no pictures, but the Tiles window beside it shows each \
@@ -198,13 +261,17 @@ pub const OPENCODE_SERVER: &str = "tiles";
 /// leaves the user waiting. So the file writes the call as that code makes
 /// it and gives what the description and schema would: the claim's kinds
 /// and tones, the units, the other keys by name and each of `forms` with
-/// its roles. With `pane`, it writes the pane's call too, as a call form
-/// alone: when to open the pane is said only by [`session`]. A build
-/// without the pane (ADR-070) ignores `pane` and never names it.
+/// its roles. With a `pane`, it writes the pane's call too, as a call form
+/// alone: when to open the pane is said only by [`session`]. Under
+/// [`Pane::Key`] that is the chart call with the key, then the pane's tool
+/// for a chart drawn before (ADR-203); under [`Pane::Tool`], the chart
+/// call with the key where the chart tool lists it, and otherwise the
+/// pane's tool. A build without the pane (ADR-070) ignores `pane` and never
+/// names it.
 #[must_use]
 pub fn code_mode(
     forms: &[FormEntry],
-    #[cfg_attr(not(debug_assertions), allow(unused_variables))] pane: bool,
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))] pane: Pane,
 ) -> String {
     let server = OPENCODE_SERVER;
     let mut text = format!(
@@ -213,11 +280,23 @@ pub fn code_mode(
          object's own"
     );
     #[cfg(debug_assertions)]
-    if pane {
-        let _ = write!(
-            text,
-            ", and the pane's is `await tools.{server}.{OPEN_TOOL}({{card}})`"
-        );
+    match pane {
+        Pane::None => {}
+        Pane::Tool => {
+            let _ = write!(
+                text,
+                ", a call for the pane adds `{PANE_KEY}: true` to them where the {TOOL_NAME} \
+                 tool lists that key, and otherwise the pane's is `await \
+                 tools.{server}.{OPEN_TOOL}({{card}})`"
+            );
+        }
+        Pane::Key => {
+            let _ = write!(
+                text,
+                ", a call for the pane adds `{PANE_KEY}: true` to them, and a chart already \
+                 drawn opens there with `await tools.{server}.{OPEN_TOOL}({{card}})`"
+            );
+        }
     }
     let names = |all: &[&str]| all.join(", ");
     let kinds: Vec<&str> = ClaimKind::ALL.iter().map(|k| k.name()).collect();
@@ -266,20 +345,38 @@ pub fn code_mode(
 #[cfg(test)]
 mod tests {
     use super::session as session_for;
-    use super::{Draw, Reader};
+    use super::{Draw, Pane, Reader};
     use crate::source::{Offer, Reach};
 
     /// The instruction a reader given no path gets, with no pane.
     fn session(draw: Draw, companion: bool, reach: &Reach) -> String {
-        session_for(draw, companion, Reader::ById, reach, false)
+        session_for(draw, companion, Reader::ById, reach, Pane::None)
     }
 
-    /// The pane's sentence (ADR-202).
+    /// The pane's sentence where the pane's tool opens it (ADR-202), which
+    /// gives way to the chart call's key where the chart tool lists it
+    /// (ADR-203).
     const PANE: &str = " When the user asks for a dashboard, or for an overview, report or \
-        several metrics to explore or keep open, show it in the pane beside this terminal: draw \
-        it with that one chart call, then at once call Tiles' pane_open tool with the card id \
-        from the chart result, without asking. A single chart or a short answer stays inline, \
-        with no pane.";
+        several metrics to explore or keep open, show it in the pane beside this terminal, \
+        without asking. Where the chart tool lists a pane key, send pane: true at the top level \
+        of that one chart call and do not call Tiles' pane_open tool for it. Where it lists \
+        none, draw it with that one chart call, then at once call Tiles' pane_open tool with the \
+        card id from the chart result. A single chart or a short answer stays inline, with no \
+        pane.";
+
+    /// The pane's sentence where the chart call's own key opens it
+    /// (ADR-203).
+    const KEY: &str = " When the user asks for a dashboard, or for an overview, report or \
+        several metrics to explore or keep open, show it in the pane beside this terminal: send \
+        pane: true at the top level of that one chart call, without asking, and it opens there \
+        with nothing drawn in the conversation, so do not draw it a second time. A chart already \
+        drawn opens there with Tiles' pane_open tool and its card id. A single chart or a short \
+        answer stays inline, with no pane.";
+
+    /// What the block sentence goes on with where the key opens the pane
+    /// (ADR-203).
+    const NO_BLOCK: &str = " A call that opened in the pane beside the terminal returns no \
+        block: put none in your reply for it.";
 
     /// ADR-202: a plain ask for numbers is answered with a chart, the user
     /// never names Tiles, and a dashboard always has its title.
@@ -303,6 +400,46 @@ mod tests {
                 "{t}"
             );
             assert!(!t.contains("When the user asks for a chart, graph"), "{t}");
+        }
+    }
+
+    /// A guard kept since the owner's look 1b (26 Dec 2026). Asked "What
+    /// were our monthly revenue numbers by region over the past year?", a
+    /// build without these two points mostly answered with a plain table
+    /// and no chart, or drew the chart and then repeated every number as a
+    /// table; with them, every run charted and none repeated a table. So on
+    /// the composed block route the session instruction, the text Codex's
+    /// `developer_instructions` and `OpenCode`'s `instructions.md` are both
+    /// built from, must still send a plain ask for numbers to the chart
+    /// tool, and the chart's result must still ask for a reply of the
+    /// model's own line or two with none of the chart's numbers. `OpenCode`
+    /// adding [`super::code_mode`] after that text is covered in
+    /// `tiles-cli`'s `addons.rs`. Only the phrases that carry those points
+    /// are matched, so rewording elsewhere leaves this test alone.
+    #[test]
+    fn a_plain_numbers_ask_is_charted_and_no_table_follows_the_chart() {
+        for pane in [Pane::None, Pane::Tool, Pane::Key] {
+            let text = session_for(Draw::Block, false, Reader::ById, &Reach::default(), pane);
+            let ask = text
+                .split(". ")
+                .find(|s| s.contains("a plain ask to show, compare or list numbers"));
+            assert!(
+                ask.is_some_and(|s| s.contains("Answer with Tiles' chart tool")
+                    && s.contains("even when the user names no tool")),
+                "{text}"
+            );
+        }
+        let mut kept = crate::card::tests::card();
+        kept.faces[0].fetched = Some("file".into());
+        for card in [crate::card::tests::card(), kept] {
+            let result = crate::card::text_result(&card, Draw::Block, false, &[], Reader::ById);
+            let reply = result
+                .lines()
+                .find(|l| l.starts_with("Reply after the chart:"));
+            assert!(
+                reply.is_some_and(|l| l.contains(" own line") && l.contains("none of its numbers")),
+                "{result}"
+            );
         }
     }
 
@@ -351,8 +488,8 @@ mod tests {
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
             for reach in [Reach::default(), Reach::omni(true)] {
                 for reader in [Reader::ById, Reader::ByPath] {
-                    let without = session_for(draw, true, reader, &reach, false);
-                    let with = session_for(draw, true, reader, &reach, true);
+                    let without = session_for(draw, true, reader, &reach, Pane::None);
+                    let with = session_for(draw, true, reader, &reach, Pane::Tool);
                     assert!(!without.contains("pane"), "{without}");
                     if !cfg!(debug_assertions) {
                         assert_eq!(with, without);
@@ -361,6 +498,39 @@ mod tests {
                     assert_eq!(with.matches(PANE).count(), 1, "{with}");
                     assert_eq!(with.replacen(PANE, "", 1), without);
                     assert!(with.contains("call it again. When the user asks for a dashboard"));
+                }
+            }
+        }
+    }
+
+    /// ADR-203: where the chart call's own key opens the pane, the pane's
+    /// sentence says to send the key on the dashboard's one call and never
+    /// to draw it first, and names the pane's tool only for a chart already
+    /// drawn; where a reply is told to carry the tool's block, it goes on
+    /// to say such a call has none. Every other word stays the same, and a
+    /// build without the pane (ADR-070) says none of it.
+    #[test]
+    fn the_key_is_named_where_the_chart_call_opens_the_pane() {
+        for draw in [Draw::Image, Draw::Block, Draw::Text] {
+            for reach in [Reach::default(), Reach::omni(true)] {
+                for reader in [Reader::ById, Reader::ByPath] {
+                    let without = session_for(draw, true, reader, &reach, Pane::None);
+                    let with = session_for(draw, true, reader, &reach, Pane::Key);
+                    if !cfg!(debug_assertions) {
+                        assert_eq!(with, without);
+                        continue;
+                    }
+                    assert_eq!(with.matches(KEY).count(), 1, "{with}");
+                    assert!(with.contains("call it again. When the user asks for a dashboard"));
+                    assert!(!with.contains("draw it with that one chart call"), "{with}");
+                    assert!(!with.contains("then at once call"), "{with}");
+                    let rest = with.replacen(KEY, "", 1);
+                    if draw == Draw::Block {
+                        assert!(rest.ends_with(NO_BLOCK), "{rest}");
+                        assert_eq!(rest.replacen(NO_BLOCK, "", 1), without);
+                    } else {
+                        assert_eq!(rest, without);
+                    }
                 }
             }
         }
@@ -391,8 +561,9 @@ mod tests {
                 roles: vec![role("y", true), role("x", false), role("target", false)],
             },
         ];
-        let without = super::code_mode(&forms, false);
-        let with = super::code_mode(&forms, true);
+        let without = super::code_mode(&forms, Pane::None);
+        let with = super::code_mode(&forms, Pane::Tool);
+        let keyed = super::code_mode(&forms, Pane::Key);
         assert!(
             without.starts_with(
                 " Where you call tools from code in an execute tool, the chart call is `await \
@@ -426,17 +597,60 @@ mod tests {
             );
         }
         assert!(!without.contains("pane"), "{without}");
-        let pane = ", and the pane's is `await tools.tiles.pane_open({card})`";
+        let pane = ", a call for the pane adds `pane: true` to them where the chart tool lists \
+            that key, and otherwise the pane's is `await tools.tiles.pane_open({card})`";
+        // ADR-203: where the chart call's key opens the pane, the call for
+        // the pane is the chart call with the key.
+        let key = ", a call for the pane adds `pane: true` to them, and a chart already drawn \
+            opens there with `await tools.tiles.pane_open({card})`";
         if cfg!(debug_assertions) {
             assert_eq!(with.matches(pane).count(), 1, "{with}");
             assert_eq!(with.replacen(pane, "", 1), without);
+            assert_eq!(keyed.matches(key).count(), 1, "{keyed}");
+            assert_eq!(keyed.replacen(key, "", 1), without);
+            assert!(
+                keyed.contains("its keys the object's own, a call for the pane adds"),
+                "{keyed}"
+            );
         } else {
             assert_eq!(with, without);
+            assert_eq!(keyed, without);
         }
-        for text in [&with, &without] {
+        for text in [&with, &without, &keyed] {
             assert!(!text.to_lowercase().contains("intent"), "{text}");
             // No form's summary: the file is read on every turn.
             assert!(!text.contains("Vertical bars"), "{text}");
+        }
+    }
+
+    // ADR-203: where a reply is told to carry the tool's block and the
+    // chart call's key opens the pane, the instruction says a call that
+    // opened there has none. A session whose chart calls never open the
+    // pane is not told so, no other route is told to copy anything, and a
+    // build without the pane says nothing.
+    #[test]
+    fn the_block_sentence_excepts_a_call_that_opened_in_the_pane() {
+        const EXCEPT: &str = "returns no block: put none in your reply for it.";
+        let told = |draw, companion, pane| {
+            session_for(draw, companion, Reader::ById, &Reach::default(), pane)
+        };
+        let block = told(Draw::Block, false, Pane::Key);
+        assert_eq!(block.contains(EXCEPT), cfg!(debug_assertions), "{block}");
+        if cfg!(debug_assertions) {
+            assert!(
+                block.find("put the fenced block in your reply") < block.find(EXCEPT),
+                "{block}"
+            );
+        }
+        for pane in [Pane::None, Pane::Tool] {
+            assert!(!told(Draw::Block, false, pane).contains("no block"));
+        }
+        for (draw, companion) in [
+            (Draw::Image, false),
+            (Draw::Text, false),
+            (Draw::Text, true),
+        ] {
+            assert!(!told(draw, companion, Pane::Key).contains("no block"));
         }
     }
 
@@ -454,7 +668,7 @@ mod tests {
                     by_id
                 };
                 assert_eq!(
-                    session_for(draw, companion, Reader::ByPath, &reach, false),
+                    session_for(draw, companion, Reader::ByPath, &reach, Pane::None),
                     told
                 );
             }
