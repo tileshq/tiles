@@ -721,6 +721,10 @@ fn worst_cases_are_beyond_inter_by_their_decoded_text() {
         "column-korean-letters, its Korean written as escapes, is not beyond Inter"
     );
     assert!(
+        holds_beyond_inter(&engine, &worst_case_json("column-mark-chain")),
+        "column-mark-chain, its Tamil written as escapes, is not beyond Inter"
+    );
+    assert!(
         !holds_beyond_inter(&engine, &worst_case_json("column-one-row")),
         "column-one-row, Latin only, is beyond Inter"
     );
