@@ -229,9 +229,7 @@ pub fn which(id: Option<&str>, cache: &Cache, env: Env<'_>) -> Result<String, St
     if let Some(id) = id {
         return Ok(id.to_string());
     }
-    let session = env("TILES_SESSION")
-        .filter(|v| (1..=16).contains(&v.len()))
-        .and_then(|v| u64::from_str_radix(&v, 16).ok());
+    let session = tiles_mcp::session_from_env(env);
     cache.newest_card(session).ok_or_else(|| {
         if session.is_some() {
             "no card drawn in this tiles run session yet".to_string()
