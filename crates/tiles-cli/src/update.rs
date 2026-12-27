@@ -19,7 +19,9 @@
 //! keeps, running or elsewhere on `PATH`, is upgraded by running
 //! `brew upgrade tileshq/tap/tiles` instead, and another copy on `PATH` in a
 //! place Tiles' own install writes is moved aside, so one `tiles` is left
-//! ([`one`], ADR-178). Nothing updates without the command.
+//! ([`one`], ADR-178). Then the kept `tiles setup --auto` sets every coding
+//! tool and shell on this machine up with it, asking nothing (ADR-185).
+//! Nothing updates without the command.
 //!
 //! The notice: at most once a day, `tiles run` and `tiles doctor` send one
 //! anonymous `GET` of the releases location's latest-release metadata to
@@ -1040,12 +1042,12 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// How to put `dir` on `PATH` in a new terminal of `login`, the `$SHELL`,
-/// as `scripts/install.sh` says it: `fish_add_path` for fish; else a line
+/// How to put `dir` on `PATH` in a new terminal of `login`, the `$SHELL`:
+/// `fish_add_path` for fish; else a line
 /// for the startup file a new terminal reads: for bash the first of
 /// `~/.bash_profile`, `~/.bash_login` and `~/.profile` in `home` that
 /// exists, else `~/.bash_profile`, and `~/.zshrc` for zsh; `None` for any
-/// other shell, whose startup file install.sh does not name either.
+/// other shell, whose startup file is not known.
 pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> Option<String> {
     if login.ends_with("/fish") {
         return Some(format!("fish_add_path '{dir}'"));
@@ -1447,25 +1449,32 @@ fn file_id(p: &Path) -> Option<(u64, u64)> {
     fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
 }
 
-/// The `tiles` [`one::after`] keeps once an update in place is done:
-/// `dest` when the update replaced it (it was the file `before`), else
-/// `running` when it is a `tiles` on `path` or the file `dest` is. `None`
-/// for a `running` off `path` beside another `dest`: nothing is settled,
-/// and no shell script is pointed at it.
+/// The `tiles` [`one::after`] keeps once an update is done, and whether
+/// the update changed it, from the files `dest` and `running` were
+/// `before` it: cargo's `running` itself, changed when cargo replaced it;
+/// else `dest` when the update replaced it, else `running`, unchanged,
+/// when it is a `tiles` on `path` or the file `dest` is. `None` for a
+/// `running` off `path` beside another `dest`: nothing is settled, and no
+/// shell script is pointed at it.
 fn kept_after<'a>(
+    cargo: bool,
     dest: &'a Path,
-    before: Option<(u64, u64)>,
     running: &'a Path,
+    before: [Option<(u64, u64)>; 2],
     path: &std::ffi::OsStr,
-) -> Option<&'a Path> {
-    if file_id(dest) != before {
-        return Some(dest);
+) -> Option<(&'a Path, bool)> {
+    let [dest_was, running_was] = before;
+    if cargo {
+        return Some((running, file_id(running) != running_was));
+    }
+    if file_id(dest) != dest_was {
+        return Some((dest, true));
     }
     let on_path = std::env::split_paths(path)
         .filter(|d| d.is_absolute())
         .any(|d| d.join("tiles") == running);
     (on_path || (file_id(running).is_some() && file_id(running) == file_id(dest)))
-        .then_some(running)
+        .then_some((running, false))
 }
 
 /// The other `tiles` on `PATH` that `tiles update`, run by `copies.this`,
@@ -1544,8 +1553,9 @@ fn left_in(
     one::left(&kept, path, &own, uid, &ask)
 }
 
-/// Runs `tiles update` with this machine's `PATH`, home and binary.
-pub fn main(args: &[String]) -> ExitCode {
+/// Runs `tiles update` with this machine's `PATH`, home and binary;
+/// `sources` are the data sources a coding tool's install reaches.
+pub fn main(args: &[String], sources: &[&dyn tiles_mcp::source::Source]) -> ExitCode {
     let args = match parse(args) {
         Ok(a) => a,
         Err(e) => return crate::help::Misuse::of("update", e).exit(),
@@ -1576,7 +1586,9 @@ pub fn main(args: &[String]) -> ExitCode {
     if !args.check && installed != Installed::Cargo {
         let copies = crate::copies::here();
         if let Some(brewed) = one::homebrews(installed, bin_dir_set(&env), &running, &copies) {
-            return print(one::by_brew(&args, &brewed, &running, &env, &latest));
+            return print(one::by_brew(
+                &args, &brewed, &running, &env, &latest, sources,
+            ));
         }
     }
     let target = match target() {
@@ -1612,17 +1624,13 @@ pub fn main(args: &[String]) -> ExitCode {
         curl: Path::new(CURL),
         host,
     };
-    let before = file_id(&cx.dest);
+    let before = [file_id(&cx.dest), file_id(&running)];
     let done = update(&args, &cx).map(|mut lines| {
         if !args.check {
             let path = std::env::var_os("PATH").unwrap_or_default();
-            let kept = if installed == Installed::Cargo {
-                Some(running.as_path())
-            } else {
-                kept_after(&cx.dest, before, &running, &path)
-            };
-            if let Some(kept) = kept {
-                let rest = one::after(kept, &running, &env);
+            let cargo = installed == Installed::Cargo;
+            if let Some((kept, updated)) = kept_after(cargo, &cx.dest, &running, before, &path) {
+                let rest = one::after(kept, &running, updated, &env, sources);
                 if !rest.is_empty() {
                     lines = lines.into_iter().map(not_needed).collect();
                 }

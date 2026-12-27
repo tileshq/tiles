@@ -55,5 +55,10 @@ name = "sixel_faults"
 harness = false
 required-features = ["compose"]
 
+# `bench-paint` compiles the painter from `crates/tiles-cli/src/wrap/` through
+# `#[path]`, where cargo-machete does not look.
+[package.metadata.cargo-machete]
+ignored = ["unicode-width", "vt100"]
+
 [lints]
 workspace = true

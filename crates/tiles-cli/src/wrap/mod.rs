@@ -89,6 +89,21 @@ pub struct Motion {
     /// column from 0 ([`Session::cursor`]): the screen model starts there.
     /// `None`, for a terminal that did not say, starts it at the top left.
     pub cursor: Option<(u16, u16)>,
+    /// The terminal pulls rows back from its scrollback when its screen
+    /// grows with the cursor on its last row (Ghostty, with no multiplexer
+    /// between): the screen model pulls back the rows it pushed
+    /// ([`paint::Painter::with_pull`]).
+    pub pull: bool,
+}
+
+/// Whether the terminal `detected` pulls rows back from its scrollback when
+/// its screen grows with the cursor on its last row ([`Motion::pull`]):
+/// Ghostty does (`PageList.resizeWithoutReflow`); kitty does not by default
+/// (`scrollback_fill_enlarged_window`), and a multiplexer between keeps a
+/// screen of its own.
+#[must_use]
+pub fn pulls_back(detected: &tiles_term::detect::Detected) -> bool {
+    detected.terminal == tiles_term::detect::Terminal::Ghostty && detected.multiplexer.is_none()
 }
 
 /// Writes the conversation's width in a terminal `cols` wide, and the
@@ -961,7 +976,8 @@ fn painter<P: paint::Pictures>(
 ) -> paint::Painter<P> {
     let mut painter = paint::Painter::new(rows, cols, route, pictures)
         .with_panel(motion.panel)
-        .with_session(motion.session);
+        .with_session(motion.session)
+        .with_pull(motion.pull);
     if let Some((row, col)) = motion.cursor {
         painter = painter.with_cursor(row, col);
     }
@@ -1070,14 +1086,88 @@ pub fn run(
             write_trace(file, &mut painter, at, started.elapsed(), bytes.len());
         }
     }
+    let status = child.wait()?;
+    let mut ended = Ended {
+        stdout: &mut stdout,
+        trace: trace.as_mut(),
+        started,
+    };
+    ended.give_back(
+        &mut painter,
+        std::os::unix::process::ExitStatusExt::signal(&status),
+    );
     drop(raw);
     if painter.broken() {
         eprintln!(
             "tiles: the screen model failed after a resize, so cards stopped drawing; the harness was not affected"
         );
     }
-    let status = child.wait()?;
-    Ok(status.code().unwrap_or(1))
+    Ok(exit_code(status))
+}
+
+/// Where the session's last bytes go once the harness has ended.
+struct Ended<'a, W: Write> {
+    stdout: &'a mut W,
+    trace: Option<&'a mut std::fs::File>,
+    started: Instant,
+}
+
+impl<W: Write> Ended<'_, W> {
+    /// The harness ended with the terminal as it left it: the painter ends
+    /// what it left open and deletes the pictures it owes
+    /// ([`paint::Painter::finish`]), and when it died on `signal` the modes
+    /// it may have left on go too ([`MODES_OFF`]).
+    fn give_back<P: paint::Pictures>(
+        &mut self,
+        painter: &mut paint::Painter<P>,
+        signal: Option<i32>,
+    ) {
+        painter.set_now(self.started.elapsed());
+        let mut bytes = painter.finish(signal.is_some());
+        if signal.is_some() {
+            bytes.extend_from_slice(MODES_OFF);
+        }
+        let at = self.started.elapsed();
+        if !bytes.is_empty() {
+            let _ = self
+                .stdout
+                .write_all(&bytes)
+                .and_then(|()| self.stdout.flush());
+        }
+        if let Some(file) = &mut self.trace {
+            if let Some(signal) = signal {
+                let _ = writeln!(
+                    file,
+                    "{:9.1} the harness ended on signal {signal}",
+                    at.as_secs_f64() * 1000.0
+                );
+            }
+            write_trace(file, painter, at, self.started.elapsed(), bytes.len());
+        }
+    }
+}
+
+/// What a harness that died on a signal may have left on, put back as a
+/// shell expects it: mouse and focus reports, bracketed paste, colour scheme
+/// reports, the cursor keys' and keypad's application modes, kitty's keys and
+/// `XTerm`'s modified keys, the cursor's shape, blink and colour, the
+/// pointer's shape, the agent's reported state, colours, a hidden cursor and
+/// autowrap. The invisible screen's guard writes the same
+/// ([`tiles_term::compose::mirror::RESTORE`]), but for what the wrapper
+/// cannot know the terminal had before, alternate scroll and the title, and
+/// the synchronized update and the alternate screen, which
+/// [`paint::Painter::finish`] ends when the harness left them open.
+const MODES_OFF: &[u8] = b"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1016l\x1b[?2004l\x1b[?2031l\x1b[?1l\x1b[?12l\x1b>\x1b[<16u\x1b[=0;1u\x1b[>4m\x1b[0 q\x1b]112\x1b\\\x1b]22;\x1b\\\x1b]7501;state=clear\x1b\\\x1b[m\x1b[?25h\x1b[?7h";
+
+/// The exit code of a harness that ended with `status`: its own, or for a
+/// signal the one a shell gives ([`job::signal_code`]).
+#[must_use]
+pub fn exit_code(status: std::process::ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt as _;
+    status
+        .code()
+        .or_else(|| status.signal().map(job::signal_code))
+        .unwrap_or(1)
 }
 
 #[cfg(feature = "compose")]
@@ -1092,6 +1182,30 @@ mod tests {
     use std::os::fd::AsFd as _;
 
     use super::collect_replies;
+
+    #[test]
+    fn only_ghostty_with_nothing_between_pulls_rows_back() {
+        use tiles_term::detect::{Detected, Multiplexer, Route, Terminal};
+        let detected = |terminal, multiplexer| Detected {
+            terminal,
+            multiplexer,
+            route: Route::KittyPlaceholders,
+            reason: String::new(),
+            ignored: None,
+        };
+        assert!(super::pulls_back(&detected(Terminal::Ghostty, None)));
+        for (terminal, multiplexer) in [
+            (Terminal::Ghostty, Some(Multiplexer::Tmux)),
+            (Terminal::Ghostty, Some(Multiplexer::Herdr)),
+            (Terminal::Kitty, None),
+            (Terminal::Iterm2, None),
+        ] {
+            assert!(
+                !super::pulls_back(&detected(terminal, multiplexer)),
+                "{terminal:?} {multiplexer:?}"
+            );
+        }
+    }
 
     #[test]
     fn the_session_line_says_what_detection_ignored() {

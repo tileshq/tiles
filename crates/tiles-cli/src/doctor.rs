@@ -68,8 +68,8 @@ pub struct Inputs<'a> {
     /// `tiles setup`'s hint, one line each ([`crate::setup::hints`]).
     pub setup: Vec<String>,
     /// One line per other `tiles` ahead of this one on `PATH`, with the
-    /// command that moves it aside, and per newer one behind it
-    /// ([`crate::copies::Copies::doctor`]).
+    /// command that moves it aside, per one behind it, and, when this one
+    /// is not on `PATH`, per one that is ([`crate::copies::Copies::doctor`]).
     pub copies: Vec<String>,
 }
 
@@ -119,7 +119,7 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let mut out = Vec::new();
     let mut cards = None;
-    let terminal = match detect::detect(i.env, i.replies) {
+    let terminal = match detect::detect(i.env, i.replies).map(detect::Detected::on_main_path) {
         Ok(d) => {
             out.push(format!("terminal: {d}"));
             cards = crate::companion::text_route_line(&d, i.env);
@@ -1128,6 +1128,8 @@ mod tests {
     "tiles_theme": "ask",
     "tiles_omni_topics": "ask",
     "tiles_omni_fields": "ask",
+    "tiles_pane_open": "ask",
+    "tiles_pane_state": "ask",
   },
 }
 "#;

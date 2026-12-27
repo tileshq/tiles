@@ -126,6 +126,15 @@ fn run(lab: &Lab, terminal: &str) -> Vec<u8> {
 
 /// [`run`], with `vars` set for it.
 fn run_with(lab: &Lab, terminal: &str, vars: &[(&str, &Path)]) -> Vec<u8> {
+    run_ended(lab, terminal, vars).0
+}
+
+/// [`run_with`], and the exit status `tiles run` ended with.
+fn run_ended(
+    lab: &Lab,
+    terminal: &str,
+    vars: &[(&str, &Path)],
+) -> (Vec<u8>, std::process::ExitStatus) {
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(40, 120)).unwrap();
     let path = format!(
@@ -161,8 +170,8 @@ fn run_with(lab: &Lab, terminal: &str, vars: &[(&str, &Path)]) -> Vec<u8> {
             Ok(n) => out.extend_from_slice(&buf[..n]),
         }
     }
-    let _ = child.wait();
-    out
+    let status = child.wait().unwrap();
+    (out, status)
 }
 
 fn has(hay: &[u8], needle: &[u8]) -> bool {
@@ -399,9 +408,106 @@ fn rex_blanks_a_block_drawn_again_unchanged_after_a_resize() {
     done(&lab);
 }
 
+/// A split opens below an inline harness on a full screen's last row, then
+/// closes. `tiles run` tells its painter which terminal it is in: Ghostty,
+/// with nothing between, pulls rows back from its scrollback as the screen
+/// grows with the cursor on its last row, so the painter pulls back the
+/// rows the split pushed off its top; kitty takes blank rows at the foot,
+/// so the painter pulls nothing.
+#[test]
+fn a_split_closed_in_ghostty_pulls_back_the_rows_it_pushed_and_in_kitty_does_not() {
+    for (terminal, pulls) in [("ghostty", true), ("kitty", false)] {
+        let lab = lab(&format!("pull-{terminal}"));
+        let go = lab.dir.join("go");
+        let trace = lab.dir.join("trace");
+        std::fs::write(
+            lab.bin.join("codex"),
+            fake_harness("\"$TILES_SESSION\"")
+                .replace(
+                    "cat \"$TILES_TEST_BLOCK\"\n",
+                    "seq 1 60\ncat \"$TILES_TEST_BLOCK\"\n",
+                )
+                .replace(
+                    "sleep 1\n",
+                    "i=0\nwhile [ ! -e \"$TILES_TEST_GO\" ] && [ $i -lt 400 ]; do \
+                     sleep 0.05; i=$((i+1)); done\nprintf '\\033[?25h'\nsleep 0.5\n",
+                ),
+        )
+        .unwrap();
+        let (pty, pts) = pty_process::blocking::open().unwrap();
+        pty.resize(pty_process::Size::new(40, 120)).unwrap();
+        let path = format!(
+            "{}:{}",
+            lab.bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut child = pty_process::blocking::Command::new(TILES)
+            .args(["run", "--terminal", terminal, "codex"])
+            .env("TILES_DISPLAYS", "off")
+            .env("PATH", path)
+            .env("TILES_CACHE_DIR", &lab.cache)
+            .env("TILES_CELL_PX", "16x32")
+            .env("TILES_TEST_BLOCK", &lab.block)
+            .env("TILES_TEST_CARD", &lab.card)
+            .env("TILES_TEST_GO", &go)
+            .env("TILES_TRACE", &trace)
+            .env("TERM", "xterm-256color")
+            .env_remove("TERM_PROGRAM")
+            .env_remove("TILES_THEME")
+            .env_remove("TMUX")
+            .env_remove("STY")
+            .env_remove("HERDR_PANE_ID")
+            .env_remove("HERDR_SESSION")
+            .spawn(pts)
+            .unwrap();
+        let reader = std::os::fd::AsFd::as_fd(&pty).try_clone_to_owned().unwrap();
+        std::thread::spawn(move || {
+            let mut from = std::fs::File::from(reader);
+            let mut buf = vec![0u8; 65536];
+            while let Ok(n) = from.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+            }
+        });
+        let text = || std::fs::read_to_string(&trace).unwrap_or_default();
+        // Waits until `seen` holds, or 20 s.
+        let wait = |seen: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !seen() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            seen()
+        };
+        let drawn = wait(&|| text().contains("drawn in its block"));
+        assert!(drawn, "{terminal}: the card is drawn\n{}", text());
+        pty.resize(pty_process::Size::new(34, 120)).unwrap();
+        let pushed = wait(&|| text().contains("6 rows pushed off the top before the resize"));
+        assert!(pushed, "{terminal}: the split pushed 6 rows\n{}", text());
+        pty.resize(pty_process::Size::new(40, 120)).unwrap();
+        // The size file is written as the grow is taken: the harness's next
+        // bytes come after it.
+        let size = || {
+            std::fs::read_dir(&lab.cache)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("cols-"))
+                .any(|e| std::fs::read_to_string(e.path()).is_ok_and(|s| s.ends_with(" 40")))
+        };
+        assert!(wait(&size), "{terminal}: the grow is taken\n{}", text());
+        std::fs::write(&go, "").unwrap();
+        let _ = child.wait();
+        let text = text();
+        let pulled = text.contains("6 rows pulled back to the top after the resize");
+        assert_eq!(pulled, pulls, "{terminal}: rows pulled back\n{text}");
+        done(&lab);
+    }
+}
+
 /// The security review's F9: a block naming a card made for no session or
 /// for another `tiles run` (an earlier session in scrollback, a second tab,
-/// a file the harness shows) stays text on every route, even when the card
+/// a file the harness shows) is not drawn on any route, even when the card
 /// was written during this run.
 #[test]
 fn another_sessions_card_is_not_drawn() {
@@ -417,6 +523,194 @@ fn another_sessions_card_is_not_drawn() {
         }
     }
     done(&lab);
+}
+
+/// The block lines `lab`'s fake harness prints, as the harness wrote them.
+fn block_lines(lab: &Lab) -> Vec<String> {
+    std::fs::read_to_string(&lab.block)
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with("[tile:"))
+        .map(|l| l.replace("\x1b[0m", ""))
+        .collect()
+}
+
+/// The rows of `screen`, a string a row with no trailing spaces.
+fn screen_text(screen: &vt100::Screen) -> Vec<String> {
+    let (rows, cols) = screen.size();
+    (0..rows)
+        .map(|y| {
+            (0..cols)
+                .map(|x| match screen.cell(y, x).map(vt100::Cell::contents) {
+                    Some(c) if !c.is_empty() => c.to_string(),
+                    _ => " ".to_string(),
+                })
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+/// The rows of `rows` that show a whole token.
+fn token_rows(rows: &[String]) -> Vec<usize> {
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| !tiles_term::block::find(&row.chars().collect::<Vec<_>>()).is_empty())
+        .map(|(y, _)| y)
+        .collect()
+}
+
+/// Runs `tiles run --terminal <terminal> codex` in a 40x120 terminal that
+/// answers where its cursor is and its device attributes, so the run waits
+/// for no answer; with every byte written and what the screen showed once
+/// the harness had written `done` and then nothing for a second: the
+/// screen as it settles while the harness still runs.
+fn run_settled(lab: &Lab, terminal: &str) -> (Vec<u8>, Option<Vec<String>>) {
+    use std::io::Write as _;
+    let (mut pty, pts) = pty_process::blocking::open().unwrap();
+    pty.resize(pty_process::Size::new(40, 120)).unwrap();
+    let path = format!(
+        "{}:{}",
+        lab.bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut child = pty_process::blocking::Command::new(TILES)
+        .args(["run", "--terminal", terminal, "codex"])
+        .env("TILES_DISPLAYS", "off")
+        .env("PATH", path)
+        .env("TILES_CACHE_DIR", &lab.cache)
+        .env("TILES_CELL_PX", "16x32")
+        .env("TILES_TEST_BLOCK", &lab.block)
+        .env("TILES_TEST_CARD", &lab.card)
+        .env("TILES_MOTION", "on")
+        .env("TILES_UPDATE_CHECK", "off")
+        .env("TERM", "xterm-256color")
+        .env_remove("TERM_PROGRAM")
+        .env_remove("TILES_THEME")
+        .env_remove("TMUX")
+        .env_remove("STY")
+        .env_remove("HERDR_PANE_ID")
+        .env_remove("HERDR_SESSION")
+        .env_remove("TILES_COMPOSE")
+        .spawn(pts)
+        .unwrap();
+    let count =
+        |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
+    let mut term = vt100::Parser::new(40, 120, 0);
+    let (mut out, mut settled) = (Vec::new(), None);
+    let (mut reported, mut attributes) = (0, 0);
+    let mut buf = vec![0u8; 65536];
+    let mut last = Instant::now();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let wait = rustix::event::Timespec::try_from(left.min(Duration::from_millis(100))).unwrap();
+        let mut fds = [rustix::event::PollFd::new(
+            &pty,
+            rustix::event::PollFlags::IN,
+        )];
+        if rustix::event::poll(&mut fds, Some(&wait)).unwrap_or(0) == 0 {
+            if settled.is_none()
+                && last.elapsed() >= Duration::from_secs(1)
+                && term.screen().contents().contains("done")
+            {
+                settled = Some(screen_text(term.screen()));
+            }
+            continue;
+        }
+        match pty.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                out.extend_from_slice(&buf[..n]);
+                term.process(&buf[..n]);
+                last = Instant::now();
+            }
+        }
+        while reported < count(&out, b"\x1b[6n") {
+            reported += 1;
+            let (y, x) = term.screen().cursor_position();
+            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
+                .unwrap();
+        }
+        while attributes < count(&out, b"\x1b[c") {
+            attributes += 1;
+            pty.write_all(b"\x1b[?62;c").unwrap();
+        }
+    }
+    if Instant::now() >= deadline {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    (out, settled)
+}
+
+/// A resumed session: a second `tiles run` whose harness prints again a
+/// block whose card an earlier session drew. That card is another
+/// session's (F9), so it is not drawn, and its markers do not stay on the
+/// screen: each row's token is blanked, and the title stays as the harness
+/// wrote it, as a block seen only in part is. On every image route, for a
+/// harness that replays the conversation inline (Codex) and one that paints
+/// it again on the alternate screen (`OpenCode`).
+#[test]
+fn a_resumed_session_shows_no_marker_of_an_earlier_sessions_card() {
+    use std::fmt::Write as _;
+    for alternate in [false, true] {
+        for terminal in ["kitty", "warp", "foot"] {
+            let shape = if alternate { "alt" } else { "inline" };
+            let case = format!("{terminal}, {shape}");
+            let lab = lab(&format!("resumed-{terminal}-{shape}"));
+            let block = block_lines(&lab);
+            // The block's column on the screen.
+            let col = if alternate {
+                let mut paint = String::from("\x1b[?1049h\x1b[2J");
+                for _ in 0..2 {
+                    paint.push_str("\x1b[2;3Hassistant reply");
+                    for (n, line) in block.iter().enumerate() {
+                        write!(paint, "\x1b[{};3H{line}", n + 3).unwrap();
+                    }
+                    write!(paint, "\x1b[{};3Hdone", block.len() + 3).unwrap();
+                }
+                std::fs::write(&lab.block, paint).unwrap();
+                2
+            } else {
+                0
+            };
+            std::fs::write(
+                lab.bin.join("codex"),
+                fake_harness("\"$TILES_SESSION\"").replace("sleep 1\n", "sleep 2\n"),
+            )
+            .unwrap();
+            let (first, _) = run_settled(&lab, terminal);
+            assert!(
+                has(&first, b"\x1b_Ga=") || has(&first, b"\x1bP0;1;0q"),
+                "{case}: the first session draws its card"
+            );
+            let stamped = std::fs::read_to_string(&lab.card).unwrap();
+            let (out, rows) = run_settled(&lab, terminal);
+            let rows = rows.unwrap_or_else(|| panic!("{case}: the screen never settled"));
+            assert_eq!(
+                std::fs::read_to_string(&lab.card).unwrap(),
+                stamped,
+                "{case}: the resumed session does not take the card"
+            );
+            assert!(has(&out, b"[tile:"), "{case}: the block passes through");
+            assert!(!has(&out, b"\x1b_Ga="), "{case}: no kitty picture");
+            assert!(!has(&out, b"\x1bP0;1;0q"), "{case}: no sixel picture");
+            let screen = rows.join("\n");
+            assert_eq!(
+                token_rows(&rows),
+                Vec::<usize>::new(),
+                "{case}: no marker stays:\n{screen}"
+            );
+            let title = &block[0][tiles_term::block::TOKEN_LEN..];
+            let written = format!("{}{title}", " ".repeat(col + tiles_term::block::TOKEN_LEN));
+            assert!(
+                rows.iter().any(|row| *row == written.trim_end()),
+                "{case}: the title stays as written, {written:?}:\n{screen}"
+            );
+            done(&lab);
+        }
+    }
 }
 
 #[test]
@@ -440,6 +734,556 @@ fn a_terminal_without_images_runs_the_harness_unwrapped() {
         has(&out, b"[tile:"),
         "the block stays as the harness printed it"
     );
+    done(&lab);
+}
+
+/// Konsole 23.08.5's answers to the first round as it wrote them on
+/// 1 December 2026 under Xvfb (ADR-103): kitty graphics `OK`, a name Tiles
+/// does not know, its cell, its background and sixel.
+const KONSOLE: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;1;4c";
+
+/// The variables a terminal or multiplexer Tiles knows is named by, taken
+/// out of the environment of a run in a terminal it does not know.
+const NAMES: &[&str] = &[
+    "TERM_PROGRAM",
+    "TILES_TERMINAL",
+    "TILES_ROUTE",
+    "TILES_COMPOSE",
+    "TILES_THEME",
+    "TMUX",
+    "STY",
+    "HERDR_PANE_ID",
+    "HERDR_SESSION",
+    "KITTY_WINDOW_ID",
+    "GHOSTTY_RESOURCES_DIR",
+    "ITERM_SESSION_ID",
+    "WEZTERM_PANE",
+    "WT_SESSION",
+    "ALACRITTY_WINDOW_ID",
+    "WARP_IS_LOCAL_SHELL_SESSION",
+    "WARP_SESSION_ID",
+    "WARP_TERMINAL_SESSION_UUID",
+    "VTE_VERSION",
+];
+
+/// The longest pause [`konsole_lab`]'s harness keeps between two writes of
+/// the recording, so the replay is short.
+const PAUSE: Duration = Duration::from_millis(250);
+
+/// A lab whose fake `codex` plays `OpenCode`'s screen from the session
+/// recorded in Konsole (`fixtures/compose/konsole/opencode.txt`), up to the
+/// drag that begins 32.6 s in, its card's id written over by the lab's own
+/// card of the same size, where the server was told to give the model a
+/// block (`TILES_DRAW=block`): what a model typing that block writes.
+/// Told otherwise, it prints the card's summary, as the text route's
+/// result gives it. Then `done`.
+fn konsole_lab(name: &str) -> Lab {
+    use std::fmt::Write as _;
+    let dir = std::env::temp_dir().join(format!("tiles-pty-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = dir.join("cache");
+    let bin = dir.join("bin");
+    let writes = dir.join("writes");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&writes).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Konsole's cell, so the card is the recorded one's 63 by 41 cells.
+    let out = Command::new(TILES)
+        .args(["card", "crates/tiles-engine/tests/intents/column.json"])
+        .current_dir(&root)
+        .env("TILES_CACHE_DIR", &cache)
+        .env("TILES_COLS", "120")
+        .env("TILES_CELL_PX", "9x18")
+        .env("TILES_DRAW", "block")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let card: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (card["cols"].as_u64(), card["rows"].as_u64()),
+        (Some(63), Some(41))
+    );
+    let id = card["card"].as_str().unwrap();
+    let log = std::fs::read_to_string(root.join("fixtures/compose/konsole/opencode.txt")).unwrap();
+    let mut script = format!(
+        "#!/bin/sh\n{ANSWERS_VERSION}\
+         sed 's/\"session\":null/\"session\":\"'\"$TILES_SESSION\"'\"/' \"$TILES_TEST_CARD\" > \"$TILES_TEST_CARD.new\" \\\n\
+         && mv \"$TILES_TEST_CARD.new\" \"$TILES_TEST_CARD\"\n\
+         if [ \"$TILES_DRAW\" != block ]; then\n\
+         \x20 echo 'Tiles drew \"Signups dipped in W3\" as a column card.'; echo done; sleep 1; exit 0\n\
+         fi\n\
+         cd '{}'\n",
+        writes.display()
+    );
+    let mut last = None;
+    for (n, line) in log.lines().filter(|l| l.starts_with("o ")).enumerate() {
+        let mut parts = line.splitn(3, ' ').skip(1);
+        let at = Duration::from_micros(parts.next().unwrap().parse().unwrap());
+        if at > Duration::from_millis(32_600) {
+            break;
+        }
+        let bytes = unescaped(parts.next().unwrap_or(""));
+        let bytes = String::from_utf8_lossy(&bytes).replace("a7c117", id);
+        std::fs::write(writes.join(n.to_string()), bytes).unwrap();
+        if let Some(before) = last {
+            let pause = at.saturating_sub(before).min(PAUSE);
+            writeln!(script, "sleep {:.3}", pause.as_secs_f64()).unwrap();
+        }
+        writeln!(script, "cat {n}").unwrap();
+        last = Some(at);
+    }
+    script.push_str("sleep 0.5\nprintf '\\033[?1049l'\necho done\nsleep 1\n");
+    let fake = bin.join("codex");
+    std::fs::write(&fake, script).unwrap();
+    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    Lab {
+        dir: dir.clone(),
+        cache: cache.clone(),
+        bin,
+        block: dir.join("unused"),
+        card: cache.join(format!("cards/{id}.json")),
+    }
+}
+
+/// A recording's text written back as its bytes: `\\` a backslash, `\1b`
+/// a byte by its two hex digits.
+fn unescaped(text: &str) -> Vec<u8> {
+    let (mut out, mut bytes) = (Vec::new(), text.bytes());
+    while let Some(b) = bytes.next() {
+        if b != b'\\' {
+            out.push(b);
+            continue;
+        }
+        let first = bytes.next().unwrap();
+        if first == b'\\' {
+            out.push(first);
+            continue;
+        }
+        let digit = |b: u8| u8::try_from(char::from(b).to_digit(16).unwrap()).unwrap();
+        out.push(digit(first) * 16 + digit(bytes.next().unwrap()));
+    }
+    out
+}
+
+/// Whether a row of `screen` shows a marker's text, whole or in part: its
+/// head (`[tile:`) or its row mark (`01/23]`).
+fn shows_marker(screen: &vt100::Screen) -> bool {
+    let (rows, cols) = screen.size();
+    (0..rows).any(|y| {
+        let row: Vec<u8> = (0..cols)
+            .filter_map(|x| screen.cell(y, x).map(|c| c.contents().to_string()))
+            .collect::<String>()
+            .into_bytes();
+        let mark = |w: &[u8]| {
+            w[0].is_ascii_digit()
+                && w[1].is_ascii_digit()
+                && w[2] == b'/'
+                && w[3].is_ascii_digit()
+                && w[4].is_ascii_digit()
+                && w[5] == b']'
+        };
+        has(&row, b"[tile") || has(&row, b"tile:") || row.windows(6).any(mark)
+    })
+}
+
+/// Runs `tiles run codex` in a 56x120 pseudo-terminal, the recording's,
+/// whose environment
+/// names no terminal Tiles knows, as Konsole's does, answering the first
+/// round as Konsole does and every later question as it would, with `extra`
+/// set after; with the frames read and how many showed marker text.
+fn run_in_konsole(lab: &Lab, extra: &[(&str, &str)]) -> (Vec<u8>, usize, usize) {
+    use std::io::Write as _;
+    let (mut pty, pts) = pty_process::blocking::open().unwrap();
+    pty.resize(pty_process::Size::new(56, 120)).unwrap();
+    let path = format!(
+        "{}:{}",
+        lab.bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut command = pty_process::blocking::Command::new(TILES)
+        .args(["run", "codex"])
+        .env("TILES_DISPLAYS", "off")
+        .env("PATH", path)
+        .env("TILES_CACHE_DIR", &lab.cache)
+        .env("TILES_CELL_PX", "9x18")
+        .env("TILES_TEST_BLOCK", &lab.block)
+        .env("TILES_TEST_CARD", &lab.card)
+        .env("TILES_MOTION", "on")
+        .env("TILES_UPDATE_CHECK", "off")
+        .env("TERM", "xterm-256color")
+        .env("COLORTERM", "truecolor")
+        .env("KONSOLE_VERSION", "230805");
+    for name in NAMES {
+        command = command.env_remove(name);
+    }
+    for (name, value) in extra {
+        command = command.env(name, value);
+    }
+    let mut child = command.spawn(pts).unwrap();
+    let mut screen = vt100::Parser::new(56, 120, 0);
+    let count =
+        |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
+    let (mut reported, mut attributes) = (0, 0);
+    let (mut out, mut frames, mut marked) = (Vec::new(), 0, 0);
+    let mut buf = vec![0u8; 65536];
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let left = rustix::event::Timespec::try_from(left.min(Duration::from_millis(100))).unwrap();
+        let mut fds = [rustix::event::PollFd::new(
+            &pty,
+            rustix::event::PollFlags::IN,
+        )];
+        if rustix::event::poll(&mut fds, Some(&left)).unwrap_or(0) == 0 {
+            continue;
+        }
+        match pty.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                out.extend_from_slice(&buf[..n]);
+                screen.process(&buf[..n]);
+                frames += 1;
+                marked += usize::from(shows_marker(screen.screen()));
+            }
+        }
+        // In order: where the cursor is, then device attributes, the first
+        // time with the rest of the first round's answers.
+        while reported < count(&out, b"\x1b[6n") {
+            reported += 1;
+            let (y, x) = screen.screen().cursor_position();
+            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
+                .unwrap();
+        }
+        while attributes < count(&out, b"\x1b[c") {
+            attributes += 1;
+            pty.write_all(if attributes == 1 {
+                KONSOLE
+            } else {
+                b"\x1b[?62;1;4c"
+            })
+            .unwrap();
+        }
+    }
+    if Instant::now() >= deadline {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    (out, frames, marked)
+}
+
+/// Konsole does not say it holds a synchronized update (23.08.5 answers
+/// no `CSI ? 2026 $ p`), and a terminal Tiles does not know is not asked:
+/// any of the bytes it is sent may be on its screen, so every read is a
+/// frame, and no marker's text may reach it at all.
+#[test]
+fn a_terminal_tiles_does_not_know_never_shows_marker_text() {
+    let lab = konsole_lab("konsole");
+    let (out, frames, marked) = run_in_konsole(&lab, &[]);
+    println!("{marked} of {frames} frames showed marker text");
+    assert_eq!(marked, 0, "{marked} of {frames} frames showed marker text");
+    assert!(
+        !has(&out, b"[tile:"),
+        "a marker's text reached the terminal"
+    );
+    assert!(has(&out, b"done"), "the harness ran to its end");
+    done(&lab);
+}
+
+/// Konsole opened from a shell in a herdr pane keeps the pane's `HERDR_*`
+/// and, setting none of its own, its `TERM_PROGRAM=herdr`, but answers
+/// XTVERSION with its own name, where herdr answers libghostty: no herdr
+/// pane is between, and no marker's text reaches it.
+#[test]
+fn a_terminal_tiles_does_not_know_opened_from_a_herdr_pane_never_shows_marker_text() {
+    let lab = konsole_lab("konsole-herdr");
+    let (out, frames, marked) = run_in_konsole(
+        &lab,
+        &[
+            ("TERM_PROGRAM", "herdr"),
+            ("HERDR_PANE_ID", "w1-t1-p2"),
+            ("HERDR_SESSION", "main"),
+        ],
+    );
+    println!("{marked} of {frames} frames showed marker text");
+    assert_eq!(marked, 0, "{marked} of {frames} frames showed marker text");
+    assert!(
+        !has(&out, b"[tile:"),
+        "a marker's text reached the terminal"
+    );
+    assert!(has(&out, b"done"), "the harness ran to its end");
+    done(&lab);
+}
+
+/// The kitty graphics commands in `out`, each as its keys (`a=T,i=7,...`).
+fn graphics_keys(out: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(out)
+        .split("\x1b_G")
+        .skip(1)
+        .map(|rest| {
+            let end = rest.find([';', '\x1b']).unwrap_or(rest.len());
+            rest[..end].to_string()
+        })
+        .collect()
+}
+
+/// The image ids of the pictures `out` places where they show (`a=T` or
+/// `a=p`, not a virtual placement), and of those it deletes.
+fn placed_and_deleted(out: &[u8]) -> (Vec<u32>, Vec<u32>) {
+    let (mut placed, mut deleted) = (Vec::new(), Vec::new());
+    for keys in graphics_keys(out) {
+        let key = |k: &str| {
+            keys.split(',')
+                .find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='))
+                .map(str::to_string)
+        };
+        let Some(id) = key("i").and_then(|i| i.parse::<u32>().ok()) else {
+            continue;
+        };
+        match key("a").as_deref() {
+            Some("T" | "p") if key("U").is_none() => placed.push(id),
+            Some("d") => deleted.push(id),
+            _ => {}
+        }
+    }
+    (placed, deleted)
+}
+
+/// A fake harness that stamps its card, goes to the alternate screen with
+/// mouse reports and kitty keys on and its cursor hidden, prints the
+/// block, and once the card is up writes its last words, when `held` in an
+/// update of its own that drew the block again lower down, and ends with
+/// `end`.
+fn killed_harness(end: &str, held: bool) -> String {
+    format!(
+        "#!/bin/sh\n{ANSWERS_VERSION}\
+         sed 's/\"session\":null/\"session\":\"'\"$TILES_SESSION\"'\"/' \"$TILES_TEST_CARD\" \
+         > \"$TILES_TEST_CARD.new\" && mv \"$TILES_TEST_CARD.new\" \"$TILES_TEST_CARD\"\n\
+         printf '\\033[?1049h\\033[H\\033[2J\\033[>1u\\033[?1000h\\033[?1002h\\033[?1006h\\033[?25l'\n\
+         cat \"$TILES_TEST_BLOCK\"\n\
+         sleep 1.5\n\
+         {held}\
+         printf 'last words'\n\
+         {end}\n\
+         sleep 5\n",
+        held = if held {
+            "printf '\\033[?2026h\\033[H\\033[2J\\033[6;1H'\n\
+             cat \"$TILES_TEST_BLOCK\"\n\
+             printf 'more'\n"
+        } else {
+            ""
+        },
+    )
+}
+
+/// What is wrong with `after`, a harness's last bytes and what `tiles run`
+/// wrote after them, when the harness exited on its own, inside an update
+/// of its own when `held`, with `undeleted` pictures never deleted: its
+/// modes stay as it left them, and it is given only the end of that update
+/// and the deletes the update kept back.
+fn exited_on_its_own(after: &[u8], held: bool, undeleted: &[u32]) -> Vec<String> {
+    let mut missed = Vec::new();
+    let mut unsent = vec!["\x1b[?1000l", "\x1b[<", "\x1b[?25h"];
+    if held {
+        if !has(after, b"\x1b[?2026l") {
+            missed.push("the update it held never ended".into());
+        }
+        if !undeleted.is_empty() {
+            missed.push(format!("pictures {undeleted:?} never deleted"));
+        }
+    } else {
+        unsent.extend(["\x1b[?2026l", "\x1b[?1049l"]);
+    }
+    for sent in unsent {
+        if has(after, sent.as_bytes()) {
+            missed.push(format!("{sent:?} written after the harness"));
+        }
+    }
+    missed
+}
+
+/// A harness killed with its card up on the alternate screen, its mouse
+/// and kitty keyboard modes on and its cursor hidden, on the placeholder
+/// and the pre-cut routes, and once inside its own synchronized update:
+/// after it, `tiles run` ends that update, leaves the alternate screen,
+/// deletes the pictures it placed there, turns those modes off, and ends
+/// with the status a shell gives a process killed by that signal. A
+/// harness that exits on its own keeps its status and its modes: it is
+/// given nothing after its last words but the end of an update it held
+/// and the deletes that update kept back, here of the pictures of the
+/// alternate screen it left inside it.
+#[test]
+fn a_killed_harness_leaves_the_terminal_as_the_shell_had_it() {
+    use std::os::unix::process::ExitStatusExt as _;
+    // Terminal, how the harness ends, whether it holds an update open.
+    let cases = [
+        ("kitty", "kill -KILL $$", false),
+        ("kitty", "kill -TERM $$", true),
+        ("warp", "kill -KILL $$", true),
+        ("warp", "kill -TERM $$", false),
+        ("kitty", "exit 3", false),
+        ("warp", "printf '\\033[?1049l'; exit 1", true),
+    ];
+    // Every miss of every case, so one run tells all that is wrong.
+    let mut missed = Vec::new();
+    for (i, (terminal, end, held)) in cases.into_iter().enumerate() {
+        let case = format!("{terminal}, {end}, held {held}");
+        let mut miss = |what: String| missed.push(format!("{case}: {what}"));
+        // A lab each: the card is stamped with one run's session only.
+        let lab = lab(&format!("killed-{i}"));
+        std::fs::write(lab.bin.join("codex"), killed_harness(end, held)).unwrap();
+        let (out, status) = run_ended(&lab, terminal, &[]);
+        let Some(words) = out.windows(10).rposition(|w| w == b"last words") else {
+            miss("the harness never wrote its last words".into());
+            continue;
+        };
+        let after = &out[words..];
+        let (mut placed, deleted) = placed_and_deleted(&out);
+        let up = if terminal == "kitty" {
+            has(&out, "\u{10EEEE}".as_bytes())
+        } else {
+            !placed.is_empty()
+        };
+        assert!(up, "{case}: the card was up");
+        let mut term = vt100::Parser::new(40, 120, 0);
+        term.process(&out);
+        let screen = term.screen();
+        if let Some((_, code)) = end.rsplit_once("exit ") {
+            if status.code() != code.parse().ok() {
+                miss(format!("status {status:?}, not {code}"));
+            }
+            placed.retain(|id| !deleted.contains(id));
+            for what in exited_on_its_own(after, held, &placed) {
+                miss(what);
+            }
+            done(&lab);
+            continue;
+        }
+        let signal = if end.contains("KILL") { 9 } else { 15 };
+        if (status.code(), status.signal()) != (Some(128 + signal), None) {
+            miss(format!("status {status:?}, not {}", 128 + signal));
+        }
+        let at = |sent: &[u8]| after.windows(sent.len()).position(|w| w == sent);
+        if held {
+            match (at(b"\x1b[?2026l"), at(b"\x1b[?1049l")) {
+                (Some(end), Some(leave)) if end < leave => {}
+                (end, leave) => miss(format!(
+                    "the update's end at {end:?} not before the leave at {leave:?}"
+                )),
+            }
+        }
+        if screen.alternate_screen() {
+            miss("left on the alternate screen".into());
+        }
+        if screen.contents().contains("[tile:") || has(after, "\u{10EEEE}".as_bytes()) {
+            miss("card text after the harness".into());
+        }
+        placed.retain(|id| !deleted.contains(id));
+        if !placed.is_empty() {
+            miss(format!("pictures {placed:?} never deleted"));
+        }
+        // The leave deletes the frame the harness held, so it is not drawn.
+        let (drawn, _) = placed_and_deleted(after);
+        if !drawn.is_empty() {
+            miss(format!("pictures {drawn:?} placed after the harness"));
+        }
+        if screen.mouse_protocol_mode() != vt100::MouseProtocolMode::None {
+            miss(format!("mouse reports {:?}", screen.mouse_protocol_mode()));
+        }
+        if screen.hide_cursor() {
+            miss("the cursor left hidden".into());
+        }
+        if at(b"\x1b[?1006l").is_none() {
+            miss("SGR mouse reports left on".into());
+        }
+        // kitty keeps a stack of key flags for each screen, and keeps the
+        // alternate one after the leave: it is emptied before the leave,
+        // and the main screen's after it.
+        let last = |sent: &[u8]| after.windows(sent.len()).rposition(|w| w == sent);
+        match (at(b"\x1b[<16u"), at(b"\x1b[?1049l")) {
+            (Some(pop), Some(leave)) if pop < leave => {}
+            (pop, leave) => miss(format!(
+                "the alternate screen's kitty keys popped at {pop:?}, not before the leave at {leave:?}"
+            )),
+        }
+        match (last(b"\x1b[<16u"), last(b"\x1b[?1049l")) {
+            (Some(pop), Some(leave)) if pop > leave => {}
+            (pop, leave) => miss(format!(
+                "the main screen's kitty keys popped at {pop:?}, not after the leave at {leave:?}"
+            )),
+        }
+        done(&lab);
+    }
+    assert!(missed.is_empty(), "{}", missed.join("\n"));
+}
+
+/// The image ids of the pictures `out` leaves shown at its end, each with
+/// the offset in `out` of the command that last placed it.
+fn left_shown(out: &[u8]) -> Vec<(u32, usize)> {
+    let text = String::from_utf8_lossy(out);
+    let mut shown: Vec<(u32, usize)> = Vec::new();
+    for (at, _) in text.match_indices("\x1b_G") {
+        let rest = &text[at + 3..];
+        let keys = &rest[..rest.find([';', '\x1b']).unwrap_or(rest.len())];
+        let key = |k: &str| {
+            keys.split(',')
+                .find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='))
+        };
+        let Some(id) = key("i").and_then(|i| i.parse::<u32>().ok()) else {
+            continue;
+        };
+        match key("a") {
+            Some("T" | "p") if key("U").is_none() => {
+                shown.retain(|(shown, _)| *shown != id);
+                shown.push((id, at));
+            }
+            Some("d") => shown.retain(|(shown, _)| *shown != id),
+            _ => {}
+        }
+    }
+    shown
+}
+
+/// On the pre-cut route the pictures a card's move replaced wait a tick
+/// (50 ms) to go, so that the new ones show first. A harness that moves
+/// its card and exits within that tick is gone before the tick comes:
+/// `tiles run` still deletes them, and leaves only the pictures of the card
+/// where the harness left it.
+#[test]
+fn a_card_moved_just_before_its_harness_exits_leaves_no_old_picture() {
+    let lab = lab("moved");
+    std::fs::write(
+        lab.bin.join("codex"),
+        format!(
+            "#!/bin/sh\n{ANSWERS_VERSION}\
+             sed 's/\"session\":null/\"session\":\"'\"$TILES_SESSION\"'\"/' \"$TILES_TEST_CARD\" \
+             > \"$TILES_TEST_CARD.new\" && mv \"$TILES_TEST_CARD.new\" \"$TILES_TEST_CARD\"\n\
+             cat \"$TILES_TEST_BLOCK\"\n\
+             sleep 1.5\n\
+             printf '\\033[?2026h\\033[H\\033[2Jmoved\\n\\n'\n\
+             cat \"$TILES_TEST_BLOCK\"\n\
+             printf '\\033[?2026l'\n\
+             exit 0\n"
+        ),
+    )
+    .unwrap();
+    let (out, status) = run_ended(&lab, "warp", &[]);
+    assert_eq!(status.code(), Some(0), "the harness's own status");
+    let moved = out
+        .windows(5)
+        .rposition(|w| w == b"moved")
+        .expect("the harness moved its card");
+    let (placed, _) = placed_and_deleted(&out[..moved]);
+    assert!(!placed.is_empty(), "the card was up before the move");
+    let shown = left_shown(&out);
+    assert!(
+        shown.iter().any(|&(_, at)| at > moved),
+        "the card placed where it moved to"
+    );
+    let old: Vec<u32> = shown
+        .iter()
+        .filter(|&&(_, at)| at < moved)
+        .map(|&(id, _)| id)
+        .collect();
+    assert!(old.is_empty(), "pictures {old:?} from before the move left");
     done(&lab);
 }
 

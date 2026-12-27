@@ -122,6 +122,36 @@ pub fn show_rgba_zlib(id: u32, width: u32, height: u32, zlib: &[u8], at: Placeme
     )
 }
 
+/// Sends `width` by `height` pixels of RGBA, zlib-compressed, as image
+/// `id` without placing it (`a=t`): a picture [`place_rect`] shows part of,
+/// and places again where it moves, with no pixels sent again.
+#[must_use]
+pub fn transmit_rgba_zlib(id: u32, width: u32, height: u32, zlib: &[u8]) -> Vec<u8> {
+    command(
+        &format!("a=t,f=32,o=z,t=d,q=2,i={id},s={width},v={height}"),
+        zlib,
+    )
+}
+
+/// Places the part `crop` of image `id` at the cursor at its own pixel
+/// size, as [`show_rgba_zlib`] places a whole picture (`C=1` leaves the
+/// cursor where it was). Placing the same `id` and placement again moves
+/// it and shows the new part.
+#[must_use]
+pub fn place_rect(id: u32, at: Placement, crop: Crop) -> Vec<u8> {
+    let Placement {
+        placement,
+        x_px,
+        y_px,
+        z,
+    } = at;
+    let Crop { x, y, w, h } = crop;
+    format!(
+        "\x1b_Ga=p,q=2,C=1,i={id},p={placement},x={x},y={y},w={w},h={h},X={x_px},Y={y_px},z={z}\x1b\\"
+    )
+    .into_bytes()
+}
+
 /// Sends three by three pixels of `rgba` as image `id` and places the
 /// middle one (`x`, `y`, `w`, `h`) at the cursor stretched over `cols` by
 /// `rows` cells (`c`, `r`), at stacking order `z` (`C=1` leaves the cursor
@@ -220,9 +250,17 @@ pub fn show_frame(id: u32, frame: u32) -> Vec<u8> {
 }
 
 /// Deletes image `id` and frees its data, removing every placement of it.
+/// kitty 0.32.2 then frees every other image that has no placement too.
 #[must_use]
 pub fn delete(id: u32) -> Vec<u8> {
     format!("\x1b_Ga=d,d=I,q=2,i={id}\x1b\\").into_bytes()
+}
+
+/// Removes every placement of image `id`, keeping its data, and the data
+/// of every other image.
+#[must_use]
+pub fn unplace(id: u32) -> Vec<u8> {
+    format!("\x1b_Ga=d,d=i,q=2,i={id}\x1b\\").into_bytes()
 }
 
 /// The query that asks whether the terminal speaks the protocol: a one-pixel
@@ -330,6 +368,13 @@ impl CardImages {
         self.ids.insert(card.to_string(), id);
         id
     }
+
+    /// Lets card `card` go from its id: the next [`CardImages::id`] gives it
+    /// a new one, so a picture sent again under it never shows in the
+    /// placeholder cells left under the old.
+    pub fn forget(&mut self, card: &str) {
+        self.ids.remove(card);
+    }
 }
 
 #[cfg(test)]
@@ -337,7 +382,7 @@ mod tests {
     use super::{
         CARD_IMAGES, CHUNK, CardImages, Crop, MAX_CELLS, PLACEHOLDER, card_image, delete,
         delete_placement, frame_png, image_id, place, placeholder_cell, placeholder_rows,
-        show_frame, show_png, show_png_over, transmit_png, virtual_place, virtual_png,
+        show_frame, show_png, show_png_over, transmit_png, unplace, virtual_place, virtual_png,
     };
     use crate::diacritics::DIACRITICS;
 
@@ -445,8 +490,37 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_sent_unplaced_shows_part_of_itself_where_it_is_placed() {
+        assert_eq!(
+            commands(&super::transmit_rgba_zlib(7, 640, 384, b"x")),
+            ["a=t,f=32,o=z,t=d,q=2,i=7,s=640,v=384,m=0;eA=="]
+        );
+        let at = super::Placement {
+            placement: 1,
+            x_px: 0,
+            y_px: 0,
+            z: 1,
+        };
+        let crop = Crop {
+            x: 0,
+            y: 64,
+            w: 640,
+            h: 96,
+        };
+        assert_eq!(
+            super::place_rect(7, at, crop),
+            b"\x1b_Ga=p,q=2,C=1,i=7,p=1,x=0,y=64,w=640,h=96,X=0,Y=0,z=1\x1b\\"
+        );
+    }
+
+    #[test]
     fn delete_frees_the_data() {
         assert_eq!(delete(5), b"\x1b_Ga=d,d=I,q=2,i=5\x1b\\");
+    }
+
+    #[test]
+    fn unplace_keeps_the_data() {
+        assert_eq!(unplace(5), b"\x1b_Ga=d,d=i,q=2,i=5\x1b\\");
     }
 
     #[test]
@@ -515,6 +589,17 @@ mod tests {
         assert_eq!(ids.id("5fab86"), a);
         assert_eq!(CardImages::new(0x1111).id("5fab86"), a, "the same session");
         assert_ne!(CardImages::new(0x1112).id("5fab86"), a, "another session");
+    }
+
+    #[test]
+    fn a_card_let_go_takes_a_new_id() {
+        let mut ids = CardImages::new(0x1111);
+        let (a, b) = (ids.id("5fab86"), ids.id("5fab87"));
+        ids.forget("5fab86");
+        let again = ids.id("5fab86");
+        assert!(![a, b].contains(&again), "{again} is new");
+        assert_eq!(ids.id("5fab86"), again);
+        assert_eq!(ids.id("5fab87"), b, "the other card keeps its id");
     }
 
     #[test]

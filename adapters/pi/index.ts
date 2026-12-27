@@ -28,7 +28,9 @@
 //   the last one does, after a cursor-up, and names only its columns.
 // - @earendil-works/pi-coding-agent 1.7.0, read for the tool row only: the
 //   render context's outputPad is the panel's side padding, which a tool that
-//   draws its own row applies itself (ADR-083).
+//   draws its own row applies itself, and its lastComponent is what the
+//   renderer returned last for the row, since every update of the row calls
+//   the renderers again (ADR-083).
 // - @earendil-works/pi-tui 1.7.0, dist/utils.js and dist/index.js:
 //   visibleWidth(text) is the columns pi-tui gives text, per grapheme: none
 //   for a mark, two for an emoji or an East Asian wide character, one for
@@ -313,6 +315,18 @@ export function readCard(path: string): string | null {
   }
 }
 
+/** What tells one version of a card file from another without reading it:
+ * its file, size and times; null where readCard would give null. */
+function stamp(path: string): string | null {
+  if (!isCardPath(path)) return null;
+  try {
+    const s = statSync(path);
+    return s.size > MAX_PNG ? null : [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join(":");
+  } catch {
+    return null;
+  }
+}
+
 /** Whether a code point can change what a terminal shows or does, or hide
  * text from the reader: C0 and C1 controls, DEL, the line and paragraph
  * separators, and every format character (Unicode category Cf: bidi
@@ -460,9 +474,11 @@ function sent(lines: string[]): { cols: number; iterm: boolean } | null {
   return cols >= 1 && cols <= 255 ? { cols, iterm: kitty === null } : null;
 }
 
-/** Whether Pi drew this row with a picture, kitty's or iTerm2's. */
-function isImageRow(row: string): boolean {
-  return row.includes("\u001b_G") || row.includes("\u001b]1337;File=");
+/** Whether Pi drew this row with a picture, kitty's or iTerm2's, by how the
+ * row starts, as `sent` reads it: iTerm2's row holds the picture's whole
+ * base64, which a search of the row would read on every frame. */
+export function isImageRow(row: string): boolean {
+  return /^(?:\u001b\[\d+A)?\u001b(?:_G|\]1337;File=)/.test(row);
 }
 
 /** A saved card as pi-tui's Image, no taller than the window's share, read on
@@ -470,8 +486,10 @@ function isImageRow(row: string): boolean {
  * Pi's own, and the cap never raises Pi's bound. A card the cap draws under
  * MIN_COLS wide is `short`'s text instead. A resize changes the options of
  * the one Image, so Pi keeps its one picture. `inset` columns of the pane are
- * left, as Pi's panel leaves where this stands outside it. */
+ * left, as Pi's panel leaves where this stands outside it. `drew` names what
+ * it was made from, so a redraw of the same card can keep it. */
 class CardImage extends Image {
+  readonly drew: { key: string; theme: Theme };
   #options: { maxWidthCells: number; maxHeightCells?: number };
   #cols: number;
   #short: (width: number) => string[];
@@ -480,9 +498,17 @@ class CardImage extends Image {
    * took, until Pi's next invalidate(). */
   #fits = new Map<number, { rows: number; cap?: number; cols: number }>();
 
-  constructor(data: string, fallbackColor: (s: string) => string, cols: number, short: (width: number) => string[], inset: number) {
+  constructor(
+    drew: { key: string; theme: Theme },
+    data: string,
+    fallbackColor: (s: string) => string,
+    cols: number,
+    short: (width: number) => string[],
+    inset: number,
+  ) {
     const options = { maxWidthCells: cols };
     super(data, "image/png", { fallbackColor }, options);
+    this.drew = drew;
     this.#options = options;
     this.#cols = cols;
     this.#short = short;
@@ -550,11 +576,16 @@ class CardImage extends Image {
 /** What the text in place of a card says under its title. */
 const TOO_SHORT = "Window too short for this card.";
 
-/** `text` cleaned and cut to `width` columns, ending in an ellipsis where it
- * is cut and the width is at least three columns. */
+/** `text` cleaned and cut to `width` columns as `fit` cuts it, ending in an
+ * ellipsis where it is cut and the width is at least three columns. The
+ * ellipsis follows the last character shown, past any space before it, and
+ * comes before the theme's codes that close the cut text's style. */
 function elided(text: string, width: number): string {
   const cut = fit(text, width);
-  return width < 3 || cut === clean(text) ? cut : `${fit(text, width - columns("\u2026")).trimEnd()}\u2026`;
+  if (width < 3 || cut === fit(text, Infinity)) return cut;
+  const shown = fit(text, width - columns("\u2026"));
+  const tail = /(?:\s|\u001b\[[0-9;:]*m)*$/.exec(shown)?.[0] ?? "";
+  return `${shown.slice(0, shown.length - tail.length)}\u2026${tail.replace(/\s/g, "")}`;
 }
 
 /** The text in place of a card the window is too short for, within `width`
@@ -617,11 +648,12 @@ function piDrawsPictures(): boolean {
   return typeof capabilities !== "function" || Boolean(capabilities().images);
 }
 
-/** A one-line pi-tui component: render(width) returns the lines. The
- * caller cleans the untrusted parts before the theme styles them. */
+/** A one-line pi-tui component: render(width) returns the lines, cut with
+ * an ellipsis as the text in place of a card is. The caller cleans the
+ * untrusted parts before the theme styles them. */
 export function line(text: string) {
   return {
-    render: (width: number) => [fit(text, Math.max(0, width))],
+    render: (width: number) => [elided(text, Math.max(0, width))],
     invalidate: () => {},
   };
 }
@@ -645,6 +677,8 @@ interface RenderContext {
   isPartial?: boolean;
   isError?: boolean;
   outputPad?: unknown;
+  /** What this renderer returned last for the row, from Pi 1.7.0 on. */
+  lastComponent?: unknown;
 }
 
 /** The columns Pi's panel takes on each side: the user's `outputPad` where
@@ -758,15 +792,24 @@ export default function tiles(pi: any, spec?: ToolSpec) {
       // companion window, so the result's line stands there instead. Rex
       // gets the text route too, and pi-tui draws kitty pictures there.
       if (spec.env.TILES_DRAW === "text" && !piDrawsPictures()) return said(line(theme.fg("dim", first)));
-      const data = readCard(png);
-      if (data === null) return said(line(theme.fg("dim", first)));
+      const file = stamp(png);
+      if (file === null) return said(line(theme.fg("dim", first)));
       const cols = Math.min(255, Math.max(1, Math.round(Number(result.details?.cols) || 60)));
       const title = result.details?.title;
       const name = (typeof title === "string" && clean(title).trim()) || first;
-      const short = (width: number) => tooShort(name, theme, width);
       // Pi's panel takes its padding from each side of what it holds.
       const inset = context?.state?.tilesPanel === undefined ? 0 : 2 * padOf(context);
-      return new CardImage(data, (s: string) => theme.fg("toolOutput", s), cols, short, inset);
+      // Pi redraws a row by calling this again with what it returned last; the
+      // same card, file and place keep that one picture, which follows the
+      // window's share itself, so the file is not read again nor a new
+      // picture sent.
+      const drew = { key: JSON.stringify([png, file, cols, name, inset]), theme };
+      const last = context?.lastComponent;
+      if (last instanceof CardImage && last.drew.key === drew.key && last.drew.theme === theme) return last;
+      const data = readCard(png);
+      if (data === null) return said(line(theme.fg("dim", first)));
+      const short = (width: number) => tooShort(name, theme, width);
+      return new CardImage(drew, data, (s: string) => theme.fg("toolOutput", s), cols, short, inset);
     },
   };
   if (ownShell) {

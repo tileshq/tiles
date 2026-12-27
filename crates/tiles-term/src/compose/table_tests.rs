@@ -5,9 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use super::super::facts::Facts;
+use super::super::memory::Vt100Memory;
 use super::super::mirror::{self, Ledger, MAX_CLIPBOARD, MAX_DEPTH, MAX_TITLE, RESTORE, decode};
-use super::super::sniff::{Item, MAX_DCS, MAX_OSC, Splitter, Str};
-use super::super::types::CursorShape;
+use super::super::sniff::{Item, MAX_CSI, MAX_DCS, MAX_OSC, Splitter, Str};
+use super::super::types::{CursorShape, Grid, Memory};
 use super::{Action, Host, LINES, MAX_NAMES, MAX_REPLY, MAX_REQUESTS, Now, Router, TABLE};
 
 fn facts() -> Facts {
@@ -850,6 +851,70 @@ fn strings_and_floods_are_bounded() {
     lab.feed(format!("\x1b]4{}\x07", ";1;?".repeat(30_000)));
     lab.feed(format!("\x1b]10{}\x07", ";?".repeat(60_000)));
     assert!(lab.s.agent.len() <= MAX_REPLY);
+}
+
+/// The ESC mark is given only where no other item ends a character cut
+/// before the sequence, so a sequence that ends costs the sink no call more.
+#[test]
+fn an_escape_is_marked_only_where_its_sequence_gives_no_item() {
+    let items = |reads: &[&[u8]]| {
+        let mut s = Splitter::default();
+        let mut got = Vec::new();
+        for read in reads {
+            s.feed(read, &mut |item| got.push(format!("{item:?}")));
+            got.push("|".to_string());
+        }
+        got.join(" ")
+    };
+    for (reads, want) in [
+        (
+            &[&b"a\x1b[1mb\x1b7\x1b]0;t\x07"[..]][..],
+            "Text([97]) Csi([49], 109) Text([98]) Esc(None, 55) String(Osc, [48, 59, 116], true) |",
+        ),
+        (&[b"a\x1b\x18b"], "Text([97]) Escape Text([98]) |"),
+        (&[b"\x1b\xc3\xa9b"], "Escape Text([98]) |"),
+        (&[b"\x1b[\nm"], "Escape Text([10]) Csi([], 109) |"),
+        (
+            &[b"a\x1b[1", b";2H"],
+            "Text([97]) Escape | Csi([49, 59, 50], 72) |",
+        ),
+        (&[b"\x1b]0;t\x1a"], "Escape |"),
+    ] {
+        assert_eq!(items(reads), want, "{reads:?}");
+    }
+}
+
+/// A CSI's parameters are taken a run at a time, so however reads cut it,
+/// one is kept whole up to [`MAX_CSI`] bytes and cut past it, as when they
+/// were taken a byte at a time.
+#[test]
+fn a_csi_is_kept_or_cut_the_same_however_reads_cut_it() {
+    let lengths = [0, 1, MAX_CSI - 1, MAX_CSI, MAX_CSI + 1, 3 * MAX_CSI];
+    let body = |n: usize| -> Vec<u8> { b"12;3 ".iter().copied().cycle().take(n).collect() };
+    let mut stream = Vec::new();
+    let mut want = Vec::new();
+    for n in lengths {
+        stream.extend_from_slice(b"a\x1b[");
+        stream.extend(body(n));
+        stream.extend_from_slice(b"mb");
+        want.push(if n <= MAX_CSI {
+            format!("{:?}", Item::Csi(&body(n), b'm'))
+        } else {
+            format!("{:?}", Item::Cut("CSI over its limit"))
+        });
+    }
+    for step in 1..=stream.len() {
+        let mut s = Splitter::default();
+        let mut got = Vec::new();
+        for read in stream.chunks(step) {
+            s.feed(read, &mut |item| {
+                if !matches!(item, Item::Text(_) | Item::Escape) {
+                    got.push(format!("{item:?}"));
+                }
+            });
+        }
+        assert_eq!(got, want, "reads of {step} bytes");
+    }
 }
 
 #[test]
@@ -1790,4 +1855,264 @@ fn sized_text_is_text_and_a_check_for_it_draws_nothing() {
     let mut lab = Lab::new();
     lab.feed(format!("\x1b]66;s=1;{long}\x07"));
     assert_eq!(lab.drawn(), long);
+}
+
+/// The whole screen model: the router before the memory terminal.
+struct Whole(Vt100Memory, (u16, u16));
+
+impl Host for Whole {
+    fn draw(&mut self, bytes: &[u8]) {
+        self.0.feed(bytes);
+    }
+    fn now(&mut self) -> Now {
+        let (cursor, alternate) = self.0.place();
+        Now {
+            size: self.1,
+            cursor: (cursor.row, cursor.col),
+            cursor_shown: cursor.shown,
+            alternate,
+        }
+    }
+    fn answer(&mut self, _: &[u8]) {}
+    fn terminal(&mut self, _: &[u8]) {}
+    fn update(&mut self, _: bool) {}
+}
+
+/// The rows of a 4 by 20 screen model fed `bytes` in reads of `step`.
+fn modelled_rows(bytes: &[u8], step: usize) -> Vec<String> {
+    let mut r = Router::new(facts());
+    let mut w = Whole(Vt100Memory::new(4, 20), (4, 20));
+    for chunk in bytes.chunks(step) {
+        r.feed(chunk, &mut w);
+    }
+    let mut g = Grid::default();
+    w.0.grid(&mut g);
+    g.cells
+        .chunks(usize::from(g.cols))
+        .map(|row| {
+            let line: String = row
+                .iter()
+                .filter(|c| c.width > 0)
+                .map(|c| match c.text.as_str() {
+                    "" => " ",
+                    t => t,
+                })
+                .collect();
+            line.trim_end().to_string()
+        })
+        .collect()
+}
+
+/// The rows a terminal shows: it decodes UTF-8 before it reads sequences,
+/// so a broken character is a U+FFFD wherever it stands. A character after
+/// an ESC and its intermediates ends the escape, and any string it was in,
+/// and is dropped with it, as xterm 390 and kitty show; a control inside
+/// the escape is done in place. `vt100` reads past such a character, so the
+/// oracle puts a CAN, which ends all and draws nothing, there.
+/// `vt100` draws no U+FFFD, so `¿` stands for it on both sides; a
+/// character not yet whole is not drawn.
+fn shown(bytes: &[u8]) -> Vec<String> {
+    let end = (bytes.len().saturating_sub(3)..bytes.len())
+        .find(|&at| {
+            std::str::from_utf8(&bytes[at..])
+                .is_err_and(|e| e.valid_up_to() == 0 && e.error_len().is_none())
+        })
+        .unwrap_or(bytes.len());
+    let chars: Vec<char> = String::from_utf8_lossy(&bytes[..end]).chars().collect();
+    let mut text = String::new();
+    let mut at = 0;
+    while at < chars.len() {
+        if chars[at] == '\x1b' {
+            // A control inside the escape is done there, and the escape
+            // stays open; CAN, SUB and ESC end it.
+            let inside = |c: &char| {
+                (' '..='/').contains(c) || (c.is_ascii_control() && !"\x18\x1a\x1b".contains(*c))
+            };
+            let after = chars[at + 1..]
+                .iter()
+                .position(|c| !inside(c))
+                .map(|n| at + 1 + n);
+            if let Some(char_at) = after.filter(|&n| !chars[n].is_ascii()) {
+                text.extend(
+                    chars[at + 1..char_at]
+                        .iter()
+                        .filter(|c| c.is_ascii_control()),
+                );
+                text.push('\x18');
+                at = char_at + 1;
+                continue;
+            }
+        }
+        text.push(chars[at]);
+        at += 1;
+    }
+    let text = text.replace('\u{fffd}', "\u{bf}");
+    let mut p = vt100::Parser::new(4, 20, 0);
+    p.process(text.as_bytes());
+    p.screen()
+        .rows(0, 20)
+        .map(|r| r.trim_end().to_string())
+        .collect()
+}
+
+#[test]
+fn a_letter_after_a_cancelled_sequence_is_drawn() {
+    // A CAN or SUB ends any sequence or string unread, and the letter after
+    // it is text, as in xterm.
+    for cancel in ["\x18", "\x1a"] {
+        for open in [
+            "\x1b",
+            "\x1b(",
+            "\x1b#",
+            "\x1b[",
+            "\x1b[1",
+            "\x1b[?25",
+            "\x1b[1$",
+            "\x1b]0;t",
+            "\x1b]0;t\x1b",
+            "\x1bP1$q",
+            "\x1bPq#0",
+            "\x1b_Gf=1",
+            "\x1b^x",
+            "\x1bXx",
+        ] {
+            let bytes = format!("ab{open}{cancel}cd\u{e9}");
+            for step in [bytes.len(), 1, 2] {
+                let got = modelled_rows(bytes.as_bytes(), step);
+                assert_eq!(got, ["abcd\u{e9}", "", "", ""], "{bytes:?} by {step}");
+            }
+        }
+    }
+}
+
+#[test]
+fn malformed_bytes_leave_the_screen_a_terminal_shows() {
+    for (bytes, row) in [
+        // A character ends an escape and is dropped with it, as xterm and
+        // kitty do: the byte after it is text again.
+        ("ab\x1b\u{4e16}7cd".as_bytes(), "ab7cd"),
+        ("ab\x1b \u{e9}Fcd".as_bytes(), "abFcd"),
+        ("ab\x1b\u{e9}xcd".as_bytes(), "abxcd"),
+        (b"ab\x1b\xff7cd", "ab7cd"),
+        // A character cut short there ends where its bytes stop.
+        (b"ab\x1b\xe4\xb87cd", "ab7cd"),
+        (b"ab\x1b\xe4\x1b7cd", "abcd"),
+        // A character cut by a sequence is one U+FFFD there, and the bytes
+        // after it are no part of it.
+        (
+            b"ab\xe4\x1b]0;t\x07\xb8\x96cd",
+            "ab\u{fffd}\u{fffd}\u{fffd}cd",
+        ),
+        (b"ab\xe4\x1b[m\xb8\x96cd", "ab\u{fffd}\u{fffd}\u{fffd}cd"),
+        (b"ab\xe4\x1b#x\xb8\x96cd", "ab\u{fffd}\u{fffd}\u{fffd}cd"),
+        (b"ab\xe4\x1b\x18\xb8\x96cd", "ab\u{fffd}\u{fffd}\u{fffd}cd"),
+        (b"ab\xe4\x1b]0;unended", "ab\u{fffd}"),
+        (b"ab\xe4\x1b[3", "ab\u{fffd}"),
+        // So it is by a bell or a shift, which the model leaves out.
+        (b"ab\xc3\x07\xa9cd", "ab\u{fffd}\u{fffd}cd"),
+        (b"ab\xc3\x0f\xa9cd", "ab\u{fffd}\u{fffd}cd"),
+        // With autowrap off, by any byte after it.
+        (b"\x1b[?7lab\xc3Zcd", "ab\u{fffd}Zcd"),
+        (
+            b"\x1b[?7lab\xe4\x1b[m\xb8\x96cd",
+            "ab\u{fffd}\u{fffd}\u{fffd}cd",
+        ),
+        // REP repeats the U+FFFD a broken character is, wherever it ends.
+        (b"ab\xe4\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
+        (b"\x1b[?7lab\xe4\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
+        (b"ab\xff\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
+    ] {
+        for step in [bytes.len(), 1, 2] {
+            let got = modelled_rows(bytes, step);
+            assert_eq!(
+                got[0],
+                row,
+                "{:?} by {step}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+    }
+}
+
+#[test]
+fn rep_after_controls_repeats_the_last_character_drawn() {
+    // Tiles' rule, as kitty 0.32.2 shows: REP repeats the last character
+    // drawn, however many controls follow it. xterm 390 differs: it ignores
+    // a REP right after a control.
+    let bytes = "x\u{e9}\x08\x08\x08\x08\x08\x08\x08\x1b[b".as_bytes();
+    for step in [bytes.len(), 1, 2] {
+        assert_eq!(modelled_rows(bytes, step)[0], "\u{e9}\u{e9}", "by {step}");
+    }
+}
+
+/// Random streams of controls, sequences cut and cancelled and broken
+/// characters give the rows a terminal shows, whole and in small reads. Left out are what `vt100` lacks and the model has: line
+/// drawing, `REP` and the moves of `a` and `e`, a highlight `T`, autowrap
+/// off; and C1 bytes, which `vt100` reads as controls inside a character.
+#[test]
+fn random_malformed_streams_give_the_rows_a_terminal_shows() {
+    const PIECES: &[&[u8]] = &[
+        b"x",
+        b"y",
+        b"Q",
+        b"1",
+        b"9",
+        b";",
+        b":",
+        b"?",
+        b"$",
+        b"#",
+        b" ",
+        b"m",
+        b"H",
+        b"J",
+        b"K",
+        b"C",
+        b"G",
+        b"@",
+        b"\x18",
+        b"\x1a",
+        b"\x07",
+        b"\x08",
+        b"\r",
+        b"\n",
+        b"\x1b",
+        b"\x1b[",
+        b"\x1b]",
+        b"\x1bP",
+        b"\x1b_",
+        b"\x1b\\",
+        b"\x1b[2J",
+        b"\x1b[H",
+        b"\x1b]0;t",
+        b"\x1bP1$q",
+        b"\x1b[1;",
+        b"\xc3",
+        b"\xe4",
+        b"\x80",
+        b"\xff",
+        "\u{e9}".as_bytes(),
+        "\u{4e16}".as_bytes(),
+    ];
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut below = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        usize::try_from(seed % n as u64).unwrap()
+    };
+    for _ in 0..3000 {
+        let mut bytes = Vec::new();
+        for _ in 0..2 + below(12) {
+            bytes.extend_from_slice(PIECES[below(PIECES.len())]);
+        }
+        let want = shown(&bytes);
+        for step in [bytes.len(), 1, 3] {
+            let got: Vec<String> = modelled_rows(&bytes, step)
+                .iter()
+                .map(|r| r.replace('\u{fffd}', "\u{bf}"))
+                .collect();
+            assert_eq!(got, want, "{bytes:02x?} by {step}");
+        }
+    }
 }

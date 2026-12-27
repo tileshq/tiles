@@ -38,9 +38,14 @@ pub use redraw::{
     Rethemed, Shown, needs_its_session, needs_its_session_note, redraw, reopen, retheme,
     saved_call, shown,
 };
-pub use result::text_result;
+pub use request::BARE_TITLE;
+#[cfg(debug_assertions)]
+pub use result::pane_result;
+pub use result::{inline_instead, text_result};
 
+#[cfg(test)]
 use draw::draw;
+use draw::draw_new;
 use save::save;
 
 /// The terminal geometry a card is fitted to.
@@ -53,6 +58,11 @@ pub struct Look {
     /// The terminal's height in rows, where the route shows only a card's
     /// visible rows: a taller card is drawn smaller ([`Look::card_rows`]).
     pub term_rows: Option<u16>,
+    /// The terminal's height in rows on a route that scrolls a whole card,
+    /// so fits none to it, yet whose terminal can show a picture on fewer
+    /// cells (kitty's placeholder route): a card asked for the pane that is
+    /// drawn in the conversation instead is fitted to it (ADR-203).
+    pub screen_rows: Option<u16>,
     /// One cell in device pixels: width, height.
     pub cell_px: (f32, f32),
     /// Device pixels per CSS pixel.
@@ -99,6 +109,7 @@ impl Default for Look {
             theme: Theme::default(),
             term_cols: 100,
             term_rows: None,
+            screen_rows: None,
             cell_px: (16.0, 32.0),
             scale: 2.0,
             frames: 0,
@@ -293,6 +304,22 @@ pub trait Painter {
     fn scorecard(&self, _intent: &Intent) -> bool {
         false
     }
+    /// Whether the intent's form is a table, which the pane never sets
+    /// narrower than its form's own minimum (ADR-204).
+    fn table(&self, _intent: &Intent) -> bool {
+        false
+    }
+    /// Whether the intent's form draws a measure along its periods as a
+    /// line, the chart the pane puts under its scorecards (ADR-204).
+    fn trend(&self, _intent: &Intent) -> bool {
+        false
+    }
+    /// The narrowest tile the intent can be as a scorecard among others on
+    /// the pane, in CSS pixels; 0 for any other form, or where the painter
+    /// measures none.
+    fn tile(&self, _intent: &Intent) -> u16 {
+        0
+    }
     /// Draws validated intents as one picture: the heading, when there is
     /// one, then rows top to bottom, each row's cards left to right, placed
     /// by [`board::place`](crate::board::place).
@@ -335,10 +362,38 @@ pub struct Call {
     /// Each card's request as asked, before its rows were fetched, so the
     /// pane can ask its source again for a drill.
     pub requests: Vec<Request>,
+    /// Where each card's rows came from (`Omni`, `BigQuery`) when Tiles
+    /// fetched them; `None` when the call holds them.
+    pub origins: Vec<Option<String>>,
     /// The dashboard heading, when the call asks for one.
     pub heading: Option<Heading>,
     keys: Vec<String>,
     shape: Vec<usize>,
+}
+
+/// Which data sources a call's cards ask for rows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Asks {
+    /// A card names an Omni topic.
+    pub omni: bool,
+    /// A card names a warehouse query.
+    pub warehouse: bool,
+}
+
+/// The data sources the cards of call `json` ask, read as the chart tool
+/// reads it and asking none of them.
+///
+/// # Errors
+///
+/// The call breaks a rule.
+pub fn call_asks(json: &str) -> Result<Asks, IntentError> {
+    let asked = request::requests(json)?;
+    let mut asks = Asks::default();
+    for (_, r) in asked.rows.iter().flatten() {
+        asks.omni |= r.omni().is_some();
+        asks.warehouse |= r.warehouse().is_some();
+    }
+    Ok(asks)
 }
 
 impl Call {
@@ -356,9 +411,14 @@ impl Call {
         let (keys, intents, tables) = request::load(rows, painter, fetch)?;
         let mut intents = intents;
         request::label(&mut intents, asked.heading.as_mut(), &tables);
+        let origins = tables
+            .iter()
+            .map(|t| t.as_ref().map(|f| f.origin.clone()))
+            .collect();
         Ok(Self {
             intents,
             requests,
+            origins,
             heading: asked.heading,
             keys,
             shape,
@@ -408,10 +468,12 @@ impl Call {
 
     /// Lays out and places every card for the interactive pane (ADR-070):
     /// as [`Call::lay_out`] does, but over the pane's width less
-    /// [`PANE_MARGIN`] columns each side, with every line, the scorecards'
-    /// too, fitted to that whole width ([`crate::board::plan_full`]), the
-    /// heading laid out as the pane draws it, and each card moved right by
-    /// the margin.
+    /// [`PANE_MARGIN`] columns each side, arranged as the pane arranges a
+    /// page ([`crate::board::plan_pane`]): by kind, on the grid's tracks,
+    /// every line the whole width. The heading is laid out as the pane
+    /// draws it, each card is moved right by the margin, and a page within
+    /// a quarter of fitting `view` rows has its plots shortened until it
+    /// fits ([`EnginePainter::lay_out_pane`]).
     ///
     /// # Errors
     ///
@@ -421,8 +483,9 @@ impl Call {
         intents: &[Intent],
         painter: &EnginePainter,
         look: &Look,
+        view: Option<u16>,
     ) -> Result<(Laid, Vec<usize>), Refusal> {
-        let asks = request::asks(
+        let mut asks = request::asks(
             intents,
             &self.keys,
             &self.shape,
@@ -430,8 +493,11 @@ impl Call {
             #[cfg(feature = "compose")]
             look,
         )?;
+        for (ask, intent) in asks.iter_mut().flatten().zip(intents) {
+            ask.tile = painter.tile(intent);
+        }
         let room = look.term_cols.saturating_sub(2 * PANE_MARGIN).max(1);
-        let plan = crate::board::plan_full(&asks, look, room);
+        let plan = crate::board::plan_pane(&asks, look, room);
         let rows: Vec<Vec<Tile<'_>>> = plan
             .rows
             .iter()
@@ -445,7 +511,7 @@ impl Call {
                     .collect()
             })
             .collect();
-        let mut laid = painter.lay_out_pane(&rows, self.heading.as_ref(), look)?;
+        let mut laid = painter.lay_out_pane(&rows, self.heading.as_ref(), look, view)?;
         for card in &mut laid.cards {
             card.at.0 = card.at.0.saturating_add(PANE_MARGIN);
             card.x += look.width_css(PANE_MARGIN);
@@ -587,7 +653,8 @@ pub struct Card {
     pub size_px: (u32, u32),
     /// Each card on the picture.
     pub faces: Vec<Face>,
-    /// The dashboard's title, when the call gave one.
+    /// The dashboard's title on the picture, when the call gave one and the
+    /// picture kept it ([`Card::unheaded`]).
     pub heading: Option<String>,
     /// Lines of cards on the picture.
     pub lines: usize,
@@ -597,6 +664,13 @@ pub struct Card {
     /// What Tiles changed in the dashboard's heading rather than refusing
     /// it, one sentence each.
     pub notes: Vec<String>,
+    /// The sentence that says the picture was drawn without the dashboard's
+    /// heading, where it was: true of the picture alone, since the pane
+    /// lays the call out itself (ADR-203).
+    pub unheaded: Option<String>,
+    /// The dashboard's title, when the call gave one, kept or not on the
+    /// picture: the pane shows it whatever the picture did (ADR-203).
+    pub dashboard: Option<String>,
 }
 
 impl Card {
@@ -634,6 +708,10 @@ struct Drawn {
     stacked: Option<String>,
     /// What was changed in the heading, one sentence each.
     notes: Vec<String>,
+    /// That the picture was drawn without the heading, where it was.
+    unheaded: Option<String>,
+    /// The dashboard's title the call gave, kept or not on the picture.
+    dashboard: Option<String>,
     /// The rows fetched for each card, in call order; `None` for a card
     /// whose rows the model sent.
     tables: Vec<Option<Fetched>>,
@@ -652,7 +730,89 @@ fn cells_of(art: &Painted) -> (u16, u16) {
     )
 }
 
+/// The chart call's `pane` key (ADR-203), taken out of `args` so the call
+/// reads and is saved as any chart call: whether the call asks to open in
+/// the pane beside the terminal instead of the conversation. It is read at
+/// the top level of the call alone. Left out, `false` and `null` are the
+/// same.
+///
+/// # Errors
+///
+/// The key holds anything else.
+pub fn pane_key(args: &mut serde_json::Value) -> Result<bool, IntentError> {
+    use serde_json::Value;
+    let Some(call) = args.as_object_mut() else {
+        return Ok(false);
+    };
+    match call.remove(PANE_KEY) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(pane)) => Ok(pane),
+        Some(_) => Err(IntentError::new(
+            PANE_KEY,
+            "must be true or false",
+            "send pane: true to open the cards in the pane beside this terminal, or leave it out",
+        )),
+    }
+}
+
+/// The chart call's key that asks for the pane ([`pane_key`]).
+pub const PANE_KEY: &str = "pane";
+
+/// The note of a card whose call asked for the pane ([`pane_key`]) where
+/// there is none to open, a build without the pane or `tiles card`: it was
+/// drawn inline as if the key had not been sent (ADR-203).
+#[must_use]
+pub fn no_pane_note(card: &Card) -> String {
+    format!(
+        "Tiles has no pane to open here, so the {} drawn here.",
+        if card.faces.len() == 1 {
+            "chart is"
+        } else {
+            "cards are"
+        }
+    )
+}
+
+/// The note of a card whose call asked for the pane ([`pane_key`]) in a
+/// session `tiles run` did not start, whose server has the pane but opens
+/// it only through `pane_open`, which asks: it was drawn inline as if the
+/// key had not been sent, and `pane_open` takes its id (ADR-203).
+#[must_use]
+pub fn pane_only_under_run_note(card: &Card) -> String {
+    let (drawn, them) = if card.faces.len() == 1 {
+        ("chart is", "it")
+    } else {
+        ("cards are", "them")
+    };
+    format!(
+        "The pane key opens the pane only in a session tiles run started, so the {drawn} drawn \
+         here; pane_open with this card's id opens {them} in the pane."
+    )
+}
+
+/// Gives card `id`, saved for no session ([`Look::session`]), to the `tiles
+/// run` session `session`, so its wrapper draws it as any card of its own:
+/// a card made for the pane that no pane came up for (ADR-203). The
+/// geometry is written again, which the wrapper reads as a new card's.
+///
+/// # Errors
+///
+/// When the geometry cannot be read or written.
+pub fn give_to_session(cache: &Cache, id: &str, session: u64) -> Result<(), Failure> {
+    let Some(mut meta) = cache.read_meta(id).filter(serde_json::Value::is_object) else {
+        return Err(Failure::at(
+            "the card's geometry",
+            &cache.meta_path(id),
+            |file| format!("cannot read {file}"),
+        ));
+    };
+    meta["session"] = format!("{session:016x}").into();
+    cache.write_meta(id, &meta)
+}
+
 /// Makes a card from the tool's arguments: parse, fetch, size, draw, save.
+/// A call of several cards is refused without a dashboard title that can
+/// be seen (ADR-202).
 /// The call and the geometry are saved beside the card and the rows fetched
 /// from Omni or a warehouse stay in this process's memory ([`Cache::hold`]),
 /// so [`retheme`] can draw it again in another theme without fetching twice
@@ -668,7 +828,7 @@ pub fn make(
     cache: &Cache,
     look: &Look,
 ) -> Result<Card, Refusal> {
-    let drawn = draw(json, painter, fetch, look)?;
+    let drawn = draw_new(json, painter, fetch, look)?;
     let call = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
     save(&call, drawn, cache, look)
 }

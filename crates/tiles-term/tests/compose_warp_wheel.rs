@@ -743,7 +743,7 @@ fn replay(path: &str, size: Option<(u16, u16)>, wheel: &[(u64, i32)], rate: u64)
     lab
 }
 
-/// The owner's steps: up a notch at a time to the charts above, then down.
+/// ADR-115's steps: up a notch at a time to the charts above, then down.
 fn notches() -> Vec<(u64, i32)> {
     let up = (0..6).map(|n| (n * 120, 3));
     let down = (0..6).map(|n| (1_500 + n * 120, -3));

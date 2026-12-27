@@ -6,16 +6,24 @@
 //! actions it may take next, and asserts named facts after every step; a
 //! failure shrinks to the fewest steps and prints a `tpbt1_` replay token.
 //! Run with no tear channel, it serves on standard input and output.
+//!
+//! [`stream`] and [`compose`] ask whether the screen is right; [`frames`]
+//! asks what each frame of a long session costs (ADR-209).
 
+mod bounds;
 mod compose;
+mod frames;
 mod seeds;
 mod stream;
 
 use tear_host::{ErasedTest, serve_tests};
 
 fn main() {
-    let tests: Vec<Box<dyn ErasedTest>> =
-        vec![Box::new(stream::StreamTest), Box::new(compose::ScreenTest)];
+    let tests: Vec<Box<dyn ErasedTest>> = vec![
+        Box::new(stream::StreamTest),
+        Box::new(compose::ScreenTest),
+        Box::new(frames::FrameTest),
+    ];
     if let Err(err) = serve_tests(tests) {
         eprintln!("tear-models: {err}");
         std::process::exit(1);

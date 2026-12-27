@@ -205,15 +205,16 @@ impl Ends {
 }
 
 /// Waits for the process `pid`, a child of this one, to end and gives its
-/// exit code as main's wrapper does, 1 for a signal. `stopped` is called
-/// with the signal each time one stops it.
+/// exit code as main's wrapper does ([`super::exit_code`]): its own, or
+/// for a signal the shell's. `stopped` is called with the signal each time
+/// one stops it.
 pub fn follow(pid: Pid, mut stopped: impl FnMut(i32)) -> i32 {
     loop {
         match waitpid(Some(pid), WaitOptions::UNTRACED) {
             Ok(Some((_, status))) => match (status.stopping_signal(), status.exit_status()) {
                 (Some(signal), _) => stopped(signal),
                 (_, Some(code)) => return code,
-                _ => return 1,
+                _ => return status.terminating_signal().map_or(1, signal_code),
             },
             Err(rustix::io::Errno::INTR) | Ok(None) => {}
             Err(_) => return 1,
@@ -269,7 +270,8 @@ mod tests {
         };
         assert_eq!(run("exit 0"), 0);
         assert_eq!(run("exit 7"), 7);
-        assert_eq!(run("kill -9 $$"), 1);
+        assert_eq!(run("kill -9 $$"), 137);
+        assert_eq!(run("kill -TERM $$"), 143);
         assert_eq!(signal_code(SIGTERM), 143);
         assert_eq!(signal_code(SIGHUP), 129);
     }

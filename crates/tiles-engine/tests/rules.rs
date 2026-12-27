@@ -157,6 +157,7 @@ const SINGLE_EMPHASIS: &[&str] = &[
     "donut",
     "timeline",
     "table",
+    "flow",
 ];
 
 #[test]
@@ -1386,6 +1387,213 @@ fn every_pane_tooltip_leaves_the_title_and_value_labels_clear() {
     }
 }
 
+/// The box a hover tooltip covers on its tile, its hairline and shadow
+/// included, in CSS pixels: every box the tooltip's picture draws, moved to
+/// where the picture goes.
+#[allow(clippy::cast_precision_loss)] // Pixel offsets.
+fn tip_footprint(tip: &tiles_engine::pane::Piece, scale: f32) -> skia_safe::Rect {
+    let shift = (tip.left as f32 / scale, tip.top as f32 / scale);
+    tip.scene
+        .items
+        .iter()
+        .filter(|i| matches!(i.shape, Shape::Rect { .. }))
+        .map(|i| i.bounds().with_offset(shift))
+        .reduce(|a, b| {
+            skia_safe::Rect::from_ltrb(
+                a.left.min(b.left),
+                a.top.min(b.top),
+                a.right.max(b.right),
+                a.bottom.max(b.bottom),
+            )
+        })
+        .expect("a tooltip draws its box")
+}
+
+/// Every pane tooltip, its hairline and shadow included, stays inside its
+/// card's border wherever the card has a place clear of its title and
+/// value labels (ADR-070), never over the border or in the tile's margin
+/// round the card; only where the margin alone leaves the labels clear does
+/// it go there, as before. Every mark on every dashboard card and on a flow
+/// and a bar-line card, alone and among others, with the pointer at the
+/// left, middle and right of the mark and each hint the pane shows: the
+/// tooltips reach each of the card's four edges, a last column's at the
+/// right, a tall column's at the bottom, a flow's first node's at the top.
+#[test]
+#[allow(clippy::cast_precision_loss, clippy::too_many_lines)] // Pixel sizes and hit maps; one sweep.
+fn every_pane_tooltip_stays_inside_the_card_border() {
+    let e = engine();
+    let border = e.tokens().card.border;
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pane/dashboard.json");
+    let board: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut cards: Vec<_> = board["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r.as_array().unwrap().iter().cloned())
+        .collect();
+    cards.extend([fixture("flow"), fixture("bar-line")]);
+    let aligns = [
+        tiles_engine::Align::default(),
+        tiles_engine::Align {
+            among: true,
+            ..tiles_engine::Align::default()
+        },
+    ];
+    let feet = [
+        None,
+        Some("click again to clear"),
+        Some("click to focus Netherlands"),
+    ];
+    let scale = 2.0;
+    // How near each edge, left, top, right and bottom, a tooltip inside
+    // the border came.
+    let mut nearest = [f32::INFINITY; 4];
+    let mut crossed = Vec::new();
+    // How far past each edge a tooltip went.
+    let mut past = [0.0f32; 4];
+    // The cards and widths whose tooltips go in the margin, each clear of
+    // the labels.
+    let mut margin = std::collections::BTreeSet::new();
+    for card in &cards {
+        let intent = tiles_intent::parse(&card.to_string()).unwrap();
+        let widths = (280..=720).step_by(16).map(|w| w as f32);
+        let widths = widths.chain([288.0, 357.0]);
+        for (width, align) in widths.flat_map(|w| aligns.map(|a| (w, a))) {
+            let opts = Options {
+                width,
+                theme: dark(),
+                cell_height: Some(12.5),
+            };
+            let s = e.scene_aligned(&intent, &opts, align).unwrap();
+            let inner = s.card.with_inset((border, border));
+            let mut clear: Vec<_> = s.part(Part::Title).map(|t| text_box(&e, t)).collect();
+            clear.extend(s.part(Part::Value).map(|v| text_box(&e, v)));
+            let hits = hit_map(&s, scale);
+            for hit in hits.iter().filter(|h| h.row.is_some()) {
+                let (from, to) = (hit.left as f32 / scale, hit.right as f32 / scale);
+                for (pointer, hint) in [from, f32::midpoint(from, to), to - 0.5]
+                    .into_iter()
+                    .flat_map(|p| feet.map(|n| (p, n)))
+                {
+                    let cue = tiles_engine::pane::Cue {
+                        pointer_x: Some(pointer),
+                        hint,
+                        focused: false,
+                    };
+                    let foot = tip_footprint(&e.hover(&s, hit, scale, cue).tip, scale);
+                    let gaps = [
+                        foot.left - inner.left,
+                        foot.top - inner.top,
+                        inner.right - foot.right,
+                        inner.bottom - foot.bottom,
+                    ];
+                    if gaps.iter().all(|&g| g >= -0.01) {
+                        for (n, g) in nearest.iter_mut().zip(gaps) {
+                            *n = n.min(g);
+                        }
+                        continue;
+                    }
+                    let title = s.part(Part::Title).next().and_then(Item::text);
+                    let at = format!(
+                        "{title:?} at {width}{}: {:?} at x {pointer}, tooltip {foot:?} in {inner:?}",
+                        if align.among { " among others" } else { "" },
+                        hit.tip.lines().next(),
+                    );
+                    for (p, g) in past.iter_mut().zip(gaps) {
+                        *p = p.max(-g);
+                    }
+                    if clear.iter().any(|c| skia_safe::Rect::intersects2(foot, c)) {
+                        crossed.push(at);
+                    } else {
+                        margin.insert(format!("{} at {width}", card["form"].as_str().unwrap()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        crossed.is_empty(),
+        "{} tooltips cross the card's border and cover a label, and {} cards and widths put one in the margin; past the border's left, top, right and bottom by up to {past:?}, first:\n{}",
+        crossed.len(),
+        margin.len(),
+        crossed[..crossed.len().min(12)].join("\n")
+    );
+    // Only there do the card's title and value labels leave no clear place
+    // inside the card for a tooltip as wide as the one the pane draws.
+    assert_eq!(
+        margin.into_iter().collect::<Vec<_>>(),
+        [
+            "bar at 280",
+            "bar at 288",
+            "bar-line at 280",
+            "bar-line at 288",
+            "bar-line at 296",
+            "bar-line at 312",
+            "bar-line at 408",
+            "flow at 288",
+            "flow at 296",
+            "flow at 472",
+        ],
+        "the tooltips that go in the margin, clear of the labels there, past the border's left, top, right and bottom by up to {past:?}"
+    );
+    assert!(
+        nearest.iter().all(|&g| g < 1.0),
+        "a tooltip comes within a pixel of each edge: {nearest:?}"
+    );
+}
+
+/// A tooltip wider than its card's inside, a long name's on a narrow card,
+/// cannot stay inside the border across: there it keeps the tile's bound,
+/// as before, its left at the tile's edge and its right no further than the
+/// tile's, while top and bottom it still stays inside the border.
+#[test]
+#[allow(clippy::cast_precision_loss)] // Pixel sizes.
+fn a_tooltip_wider_than_its_card_stays_inside_the_tile() {
+    let e = engine();
+    let border = e.tokens().card.border;
+    let long = "Benachrichtigungseinstellungen und Datenschutzoptionen";
+    let mut card = fixture("bar");
+    card["data"]["rows"][0]["account"] = long.into();
+    let intent = tiles_intent::parse(&card.to_string()).unwrap();
+    let scale = 2.0;
+    for width in [280.0, 320.0] {
+        let opts = Options {
+            width,
+            theme: dark(),
+            cell_height: Some(12.5),
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let inner = s.card.with_inset((border, border));
+        let hits = hit_map(&s, scale);
+        let hit = hits
+            .iter()
+            .find(|h| h.tip.contains(long))
+            .expect("the long name's bar");
+        let cue = tiles_engine::pane::Cue {
+            pointer_x: Some(f32::midpoint(hit.left as f32, hit.right as f32) / scale),
+            hint: Some("click to focus Northwind"),
+            focused: false,
+        };
+        let tip = e.hover(&s, hit, scale, cue).tip;
+        let f = tip_footprint(&tip, scale);
+        // The footprint less its shadow either side: the tooltip's box.
+        let (left, right) = (f.left + 4.0, f.right - 4.0);
+        assert!(
+            right - left > inner.width() - 8.0,
+            "at {width} the tooltip {f:?} is wider than the card's inside {inner:?}"
+        );
+        assert!(
+            left.abs() < 0.01 && right <= s.width + 0.01,
+            "at {width} the tooltip {f:?} keeps to the tile, from its left edge"
+        );
+        assert!(
+            f.top >= inner.top - 0.01 && f.bottom <= inner.bottom + 0.01,
+            "at {width} the tooltip {f:?} stays inside the border top and bottom of {inner:?}"
+        );
+    }
+}
+
 /// A big number's tooltip for its sparkline's last point never covers the
 /// point's hover ring (ADR-070): the point sits in the card's bottom right
 /// corner, where the tooltip once landed on the point and its ring when
@@ -2370,7 +2578,8 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
     // "what it draws" fails.
     let whole = "it splits a whole into two to five parts";
     let shades = "it shades one value by row and column";
-    let steps = "it counts what is left at each step";
+    let split = "it draws how counts split through two to four stages";
+    let meet = "it writes each value where a row and a column meet";
     let span = "it draws each row from its start to its end";
     let rows = "it lists one labelled value per row";
     for (asked, nearest, draws) in [
@@ -2381,11 +2590,9 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         ("pie charts", "donut", whole),
         ("heatmap", "calendar-heatmap", shades),
         ("heat-map", "calendar-heatmap", shades),
-        ("matrix", "calendar-heatmap", shades),
-        ("cohort", "calendar-heatmap", shades),
-        ("sankey", "funnel", steps),
-        ("flow", "funnel", steps),
-        ("alluvial", "funnel", steps),
+        ("cohort", "matrix", meet),
+        ("sankey", "flow", split),
+        ("alluvial", "flow", split),
         ("gantt", "timeline", span),
         ("gantt charts", "timeline", span),
         ("treemap", "bar", rows),
@@ -2677,6 +2884,146 @@ fn worst_case_text_stays_on_the_card_and_axis_labels_apart() {
             }
         }
     }
+}
+
+/// A pane shortens a plot so its page fits (ADR-204): a form drawn on a
+/// plot of the theme's height gives up to the pixels asked, never to a
+/// plot under 96 px; every other form is drawn as it was. At every such
+/// height the text keeps its sizes and stays on the card, no more labels
+/// touch than touched on the whole plot, and no mark leaves the card.
+#[test]
+#[allow(clippy::too_many_lines)] // One sweep, read top to bottom.
+fn a_shorter_plot_keeps_its_text_whole_on_the_card_and_apart() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let touching = |s: &Scene| {
+        let boxes: Vec<skia_safe::Rect> = s
+            .items
+            .iter()
+            .filter(|i| i.text().is_some())
+            .map(|i| text_box(&e, i))
+            .collect();
+        let mut pairs = 0;
+        for (i, a) in boxes.iter().enumerate() {
+            pairs += boxes[i + 1..].iter().filter(|b| overlaps(a, b)).count();
+        }
+        pairs
+    };
+    let sizes = |s: &Scene| {
+        let mut sizes: Vec<u32> = s
+            .items
+            .iter()
+            .filter_map(|i| match &i.shape {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                Shape::Text { style, .. } => Some((style.size * 100.0).round() as u32),
+                _ => None,
+            })
+            .collect();
+        sizes.sort_unstable();
+        sizes.dedup();
+        sizes
+    };
+    let whole_plot = e.plot_height();
+    let mut shortened = Vec::new();
+    for form in e.forms() {
+        let intent = tiles_intent::parse(&fixture(&form.name).to_string()).unwrap();
+        for width in [280.0, 312.0, 400.0, 480.0, 640.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let Ok(whole) = e.scene_aligned(&intent, &opts, among) else {
+                continue;
+            };
+            for shorter in [17.0_f32, 34.0, 51.0, 68.0, 85.0, 102.0, 118.0, 124.0, 400.0] {
+                let at = format!("{} at {width} px, {shorter} px shorter", form.name);
+                let align = tiles_engine::Align { shorter, ..among };
+                let s = e
+                    .scene_aligned(&intent, &opts, align)
+                    .unwrap_or_else(|err| panic!("{at}: {err}"));
+                if !form.has_plot() {
+                    assert_eq!(
+                        s, whole,
+                        "{at}: a form with no such plot is drawn as it was"
+                    );
+                    continue;
+                }
+                let most = shorter.min(whole_plot - tiles_engine::MIN_PLOT);
+                let gave = whole.height - s.height;
+                assert!(
+                    (-0.5..=most + 1.0).contains(&gave),
+                    "{at}: the card is {gave} px shorter"
+                );
+                if gave > 0.5 {
+                    shortened.push(form.name.clone());
+                }
+                assert_eq!(sizes(&s), sizes(&whole), "{at}: a text changed its size");
+                for item in s.items.iter().filter(|i| i.text().is_some()) {
+                    let b = text_box(&e, item);
+                    assert!(
+                        b.left >= s.card.left - 0.5
+                            && b.right <= s.card.right + 0.5
+                            && b.top >= s.card.top - 0.5
+                            && b.bottom <= s.card.bottom + 0.5,
+                        "{at}: {:?} runs off the card",
+                        item.text()
+                    );
+                }
+                assert!(
+                    touching(&s) <= touching(&whole),
+                    "{at}: {} pairs of texts touch, {} on the whole plot",
+                    touching(&s),
+                    touching(&whole)
+                );
+                for mark in s.marks() {
+                    let b = mark.bounds();
+                    assert!(
+                        b.top >= s.card.top - 0.5 && b.bottom <= s.card.bottom + 0.5,
+                        "{at}: a mark leaves the card"
+                    );
+                }
+            }
+        }
+    }
+    // The charts on a value axis give exactly what is asked; a line chart
+    // at 68 px shorter is 68 px shorter.
+    shortened.sort();
+    shortened.dedup();
+    for name in ["line", "column", "multi-line", "bar", "bar-line", "scatter"] {
+        assert!(
+            shortened.iter().any(|f| f == name),
+            "{name} gave nothing: {shortened:?}"
+        );
+    }
+    let line = tiles_intent::parse(&fixture("line").to_string()).unwrap();
+    let opts = Options::default();
+    let whole = e.scene_aligned(&line, &opts, among).unwrap();
+    let short = e
+        .scene_aligned(
+            &line,
+            &opts,
+            tiles_engine::Align {
+                shorter: 68.0,
+                ..among
+            },
+        )
+        .unwrap();
+    assert!((whole.height - short.height - 68.0).abs() < 0.01);
+    assert!((whole.plot.height() - short.plot.height() - 68.0).abs() < 0.01);
+    let floor = e
+        .scene_aligned(
+            &line,
+            &opts,
+            tiles_engine::Align {
+                shorter: 4000.0,
+                ..among
+            },
+        )
+        .unwrap();
+    assert!((floor.plot.height() - tiles_engine::MIN_PLOT).abs() < 0.01);
 }
 
 /// Grouped columns whose values do not fit over their sub-bars take a y
@@ -6868,6 +7215,455 @@ fn a_waterfall_names_every_step_at_every_width() {
     }
 }
 
+/// A column card's middle category name too wide for its column is cut with
+/// an ellipsis as a waterfall step's is (ADR-139), not left out: the pane's
+/// orders-by-region card at 329 px names Netherlands between France and
+/// Spain.
+#[test]
+fn a_column_cards_too_wide_middle_name_is_cut_not_left_out() {
+    let e = engine();
+    let regions = [
+        ("Germany", 6900),
+        ("France", 4300),
+        ("Netherlands", 3100),
+        ("Spain", 2400),
+        ("Italy", 1700),
+    ];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .map(|(r, o)| serde_json::json!({"region": r, "orders": o}))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "column", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows},
+        "highlight": ["Germany"]
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let names: Vec<String> = regions.iter().map(|(r, _)| (*r).to_string()).collect();
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 329.0,
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let at = format!("329 px, {theme:?}");
+        let drawn = names_under_columns(&e, &s, &names, &at);
+        let read: Vec<&str> = drawn.iter().map(|(_, r)| r.as_str()).collect();
+        assert!(
+            drawn.iter().all(|(lines, _)| *lines == 1),
+            "{at}: each name is on one line, {read:?}"
+        );
+        assert!(
+            read[2].starts_with("Ne") && read[2].ends_with('…'),
+            "{at}: Netherlands is cut with an ellipsis, {read:?}"
+        );
+        assert_eq!(
+            [read[0], read[1], read[3], read[4]],
+            ["Germany", "France", "Spain", "Italy"],
+            "{at}: the names that fit stay whole"
+        );
+    }
+}
+
+/// A bar-line's category names are cut as a column card's are (ADR-139):
+/// orders and returns by region at 329 px name Netherlands, cut with an
+/// ellipsis and at least four letters, not leave its columns unnamed.
+/// France, which its room would cut to two letters, is thinned whole.
+#[test]
+fn a_bar_lines_too_wide_middle_region_is_cut_not_left_out() {
+    let e = engine();
+    let regions = ["Germany", "France", "Netherlands", "Spain", "Italy"];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .zip([6900, 4300, 3100, 2400, 1700])
+        .zip([4.1, 5.2, 6.3, 7.4, 8.5])
+        .flat_map(|((r, orders), rate)| {
+            [
+                serde_json::json!({"region": r, "measure": "Orders", "n": orders, "return rate": rate}),
+                serde_json::json!({"region": r, "measure": "Returns", "n": orders / 20}),
+            ]
+        })
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "n", "series": "measure", "line": "return rate"},
+        "line_unit": "percent",
+        "data": {"rows": rows}
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 329.0,
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let read = labels_under(&e, &s);
+        let at = format!("329 px, {theme:?}");
+        assert_eq!(
+            read,
+            ["Germany", "Neth…", "Spain", "Italy"],
+            "{at}: Netherlands is cut with an ellipsis and four letters"
+        );
+    }
+}
+
+/// Two middle category names cut so that they would read alike show
+/// instead where they differ, as waterfall steps' do (ADR-139): North
+/// America East and North America West never read the same at any width
+/// from 320 to 1000 px, checked at every pixel on a column card and every
+/// two on grouped, stacked and bar-line cards.
+#[test]
+fn a_column_cards_middle_names_cut_alike_show_where_they_differ() {
+    let e = engine();
+    let names: Vec<String> = [
+        "Germany",
+        "North America East",
+        "North America West",
+        "Spain",
+        "Italy",
+    ]
+    .map(String::from)
+    .to_vec();
+    let rows: Vec<serde_json::Value> = names
+        .iter()
+        .zip([6900, 4300, 3100, 2400, 1700])
+        .map(|(r, o)| serde_json::json!({"region": r, "orders": o}))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "column", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows},
+        "highlight": ["Germany"]
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in 320u16..=1000 {
+        let opts = Options {
+            width: f32::from(width),
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let at = format!("{width} px");
+        let drawn = names_under_columns(&e, &s, &names, &at);
+        let read: Vec<&str> = drawn.iter().map(|(_, r)| r.as_str()).collect();
+        assert_ne!(read[1], read[2], "{at}: East and West read apart, {read:?}");
+    }
+    for v in cards_over(&names).iter().skip(1) {
+        for width in (320u16..=1000).step_by(2) {
+            let (read, _) = read_under(&e, v, f32::from(width));
+            let at = format!("{} at {width} px, {read:?}", v["form"]);
+            for (k, a) in read.iter().enumerate() {
+                assert!(
+                    read[k + 1..].iter().all(|b| b != a),
+                    "{at}: no two names read alike"
+                );
+            }
+        }
+    }
+}
+
+/// A column card's times are not cut as its category names are, so each
+/// day they span is named by its date: three-hourly columns from 18:00 on
+/// 1 Dec name 2 Dec, from 320 to 360 px.
+#[test]
+fn a_column_cards_times_name_each_day_they_span() {
+    let e = engine();
+    for count in [8, 9] {
+        let rows: Vec<serde_json::Value> = (0..count)
+            .map(|k| {
+                let hour = 18 + 3 * k;
+                let at = format!("2026-12-{:02}T{:02}:00", 1 + hour / 24, hour % 24);
+                serde_json::json!({"t": at, "v": 10 + k})
+            })
+            .collect();
+        let v = serde_json::json!({
+            "v": 1, "form": "column", "title": "Orders rose overnight",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "t", "y": "v"}, "data": {"rows": rows}
+        });
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [320.0, 329.0, 340.0, 360.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let read = labels_under(&e, &s);
+            let at = format!("{count} columns at {width} px");
+            for day in ["1 Dec", "2 Dec"] {
+                assert!(
+                    read.iter().any(|r| r == day),
+                    "{at}: {day} is named, {read:?}"
+                );
+            }
+            assert!(
+                read.iter().all(|r| !r.contains('…')),
+                "{at}: no time or date is cut, {read:?}"
+            );
+        }
+    }
+}
+
+/// Periods under columns are not names: years, fiscal years, quarters and
+/// months keep ADR-051's 8 px check, as times written short do (ADR-139),
+/// so each one drawn reads whole, none cut with an ellipsis and none
+/// touching, on column, grouped, stacked and bar-line cards alike, also
+/// where the run ends on a label that is not a period, `2026E` or `YTD`.
+/// Fiscal years from 432 to 448 px, quarters from 400 to 440 px and months
+/// from 392 to 456 px take in widths where a cut keeping four letters would
+/// fit (`FY20…`, `Q3 20…`, `Aug 2…`), so only their being periods keeps them
+/// whole there.
+#[test]
+fn periods_under_columns_are_thinned_whole_not_cut() {
+    let e = engine();
+    let years = |from: u16, to: u16| (from..=to).map(|y| y.to_string()).collect::<Vec<_>>();
+    let fiscal: Vec<String> = (2019..=2026).map(|y| format!("FY{y}")).collect();
+    let quarters: Vec<String> = [
+        (1, 2025),
+        (2, 2025),
+        (3, 2025),
+        (4, 2025),
+        (1, 2026),
+        (2, 2026),
+        (3, 2026),
+    ]
+    .iter()
+    .map(|(q, y)| format!("Q{q} {y}"))
+    .collect();
+    let months: Vec<String> = ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        .iter()
+        .map(|m| format!("{m} 2025"))
+        .collect();
+    let ending = |mut run: Vec<String>, last: &str| {
+        run.push(last.to_string());
+        run
+    };
+    let mut cases = vec![
+        (years(2018, 2026), 329.0),
+        (years(2018, 2026), 400.0),
+        (years(2015, 2026), 400.0),
+        (fiscal.clone(), 329.0),
+        (quarters.clone(), 329.0),
+        (ending(years(2018, 2025), "2026E"), 329.0),
+        (ending(years(2021, 2024), "YTD"), 329.0),
+    ];
+    for (run, from, to) in [
+        (fiscal, 432u16, 448),
+        (quarters, 400, 440),
+        (months, 392, 456),
+    ] {
+        for width in (from..=to).step_by(8) {
+            cases.push((run.clone(), f32::from(width)));
+        }
+    }
+    for (periods, width) in &cases {
+        for v in &cards_over(periods) {
+            let (read, boxes) = read_under(&e, v, *width);
+            let at = format!("{} at {width} px, {read:?}", v["form"]);
+            assert!(read.len() >= 2, "{at}: the periods are named");
+            for r in &read {
+                assert!(
+                    periods.iter().any(|p| p == r),
+                    "{at}: {r:?} is a whole period, not cut"
+                );
+            }
+            assert_apart(&boxes, &at);
+        }
+    }
+}
+
+/// Labels that read as periods but are not written as ADR-139's periods
+/// are cut only where at least four letters stay before the ellipsis
+/// (ADR-139): at 329 px each drawn label of a run of estimates, quarters,
+/// halves, months, weeks or ranges is whole or keeps four letters, never a
+/// stub such as `2…` or `…5`, on column, grouped, stacked and bar-line
+/// cards alike.
+#[test]
+fn periods_spelled_as_names_are_never_cut_to_a_stub() {
+    let e = engine();
+    let run = |labels: &[&str]| labels.iter().map(|l| (*l).to_string()).collect::<Vec<_>>();
+    let runs = [
+        run(&[
+            "2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025E", "2026E",
+        ]),
+        run(&["1Q25", "2Q25", "3Q25", "4Q25", "1Q26", "2Q26", "3Q26"]),
+        run(&[
+            "Q1'25", "Q2'25", "Q3'25", "Q4'25", "Q1'26", "Q2'26", "Q3'26",
+        ]),
+        run(&["FY22A", "FY23A", "FY24A", "FY25E", "FY26E", "FY27E"]),
+        run(&["H1'24", "H2'24", "H1'25", "H2'25", "H1'26", "H2'26"]),
+        run(&[
+            "Jun 2025",
+            "Jul 2025",
+            "Aug 2025",
+            "Sept 2025",
+            "Oct 2025",
+            "Nov 2025",
+            "Dec 2025",
+        ]),
+        run(&[
+            "Week 1", "Week 2", "Week 3", "Week 4", "Week 5", "Week 6", "Week 7", "Week 8",
+        ]),
+        run(&[
+            "Q1 2025 – Q2 2025",
+            "Q2 2025 – Q3 2025",
+            "Q3 2025 – Q4 2025",
+            "Q4 2025 – Q1 2026",
+            "Q1 2026 – Q2 2026",
+        ]),
+    ];
+    for labels in &runs {
+        for v in &cards_over(labels) {
+            let (read, boxes) = read_under(&e, v, 329.0);
+            let at = format!("{} at 329 px, {read:?}", v["form"]);
+            assert!(read.len() >= 2, "{at}: the periods are named");
+            for r in &read {
+                let shown = r
+                    .chars()
+                    .filter(|&c| c != '…' && !c.is_whitespace())
+                    .count();
+                assert!(
+                    labels.iter().any(|l| l == r)
+                        || (shown >= 4 && labels.iter().any(|l| reads_as(r, l))),
+                    "{at}: {r:?} is whole or keeps four letters"
+                );
+            }
+            assert_apart(&boxes, &at);
+        }
+    }
+}
+
+/// Middle names that open with an emoji, a flag or joined emoji are cut
+/// only where four characters as a reader sees them stay before the
+/// ellipsis (ADR-139): a family, a coder with a skin tone and two flags
+/// each count once, so no such name reads as a stub like `👨‍👩‍👧‍👦…` or
+/// `🇩🇪 De…`, on column, grouped, stacked and bar-line cards from 320 to
+/// 340 px.
+#[test]
+fn names_opening_with_emoji_or_flags_are_never_cut_to_a_stub() {
+    let e = engine();
+    let run = |labels: &[&str]| labels.iter().map(|l| (*l).to_string()).collect::<Vec<_>>();
+    let runs = [
+        run(&[
+            "Fox",
+            "👨\u{200D}👩\u{200D}👧\u{200D}👦 Family",
+            "👩🏽\u{200D}💻 Developers",
+            "🇩🇪 Deutschland",
+            "Spain",
+        ]),
+        run(&[
+            "Fox",
+            "🇩🇪🇫🇷 Partners",
+            "👍🏽👍🏽 Likes",
+            "👩🏽 Priya Sharma",
+            "Spain",
+        ]),
+    ];
+    // Characters as a reader sees them (Unicode's grapheme rules for emoji):
+    // a joiner and what it joins, a skin tone and a variation selector add
+    // none, and two regional indicators make one flag.
+    let seen = |text: &str| {
+        let (mut n, mut joined, mut flag) = (0, false, false);
+        for c in text.chars().filter(|&c| c != '…' && !c.is_whitespace()) {
+            let tone = ('\u{1F3FB}'..='\u{1F3FF}').contains(&c) || c == '\u{FE0F}';
+            let indicator = ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+            if c == '\u{200D}' {
+                joined = true;
+            } else if joined || tone || (indicator && flag) {
+                joined = false;
+                flag = false;
+            } else {
+                n += 1;
+                flag = indicator;
+            }
+        }
+        n
+    };
+    for labels in &runs {
+        for v in &cards_over(labels) {
+            for width in 320u16..=340 {
+                let (read, boxes) = read_under(&e, v, f32::from(width));
+                let at = format!("{} at {width} px, {read:?}", v["form"]);
+                for r in &read {
+                    assert!(
+                        labels.iter().any(|l| l == r)
+                            || (seen(r) >= 4 && labels.iter().any(|l| reads_as(r, l))),
+                        "{at}: {r:?} is whole or keeps four characters"
+                    );
+                }
+                assert_apart(&boxes, &at);
+            }
+        }
+    }
+}
+
+/// A column, a grouped, a stacked and a bar-line card over `labels`.
+fn cards_over(labels: &[String]) -> [serde_json::Value; 4] {
+    let one: Vec<serde_json::Value> = labels
+        .iter()
+        .enumerate()
+        .map(|(i, p)| serde_json::json!({"p": p, "v": 100 + 10 * i}))
+        .collect();
+    let two: Vec<serde_json::Value> = labels
+        .iter()
+        .enumerate()
+        .flat_map(|(i, p)| {
+            [
+                serde_json::json!({"p": p, "s": "New", "v": 100 + 10 * i, "rate": 4 + i}),
+                serde_json::json!({"p": p, "s": "Returning", "v": 60 + 5 * i}),
+            ]
+        })
+        .collect();
+    [
+        intent("column", &serde_json::json!({"x": "p", "y": "v"}), &one),
+        intent(
+            "grouped-bar",
+            &serde_json::json!({"x": "p", "y": "v", "series": "s"}),
+            &two,
+        ),
+        intent(
+            "stacked-bar",
+            &serde_json::json!({"x": "p", "y": "v", "series": "s"}),
+            &two,
+        ),
+        intent(
+            "bar-line",
+            &serde_json::json!({"x": "p", "y": "v", "series": "s", "line": "rate"}),
+            &two,
+        ),
+    ]
+}
+
+/// The labels under the plot of `v` drawn `width` wide, and their boxes.
+fn read_under(
+    e: &Engine,
+    v: &serde_json::Value,
+    width: f32,
+) -> (Vec<String>, Vec<skia_safe::Rect>) {
+    let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+    let opts = Options {
+        width,
+        ..Options::default()
+    };
+    let s = e.scene(&parsed, &opts).unwrap();
+    s.part(Part::AxisLabel)
+        .filter(|t| text_box(e, t).top >= s.plot.bottom)
+        .map(|t| (t.text().unwrap().to_string(), text_box(e, t)))
+        .unzip()
+}
+
+/// Asserts no two of `boxes` touch.
+fn assert_apart(boxes: &[skia_safe::Rect], at: &str) {
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(!overlaps(a, b), "{at}: no two labels touch");
+        }
+    }
+}
+
 /// Whether `read` is `name` whole, or `name` with parts cut out where it
 /// shows an ellipsis: its start with an ellipsis, or, for names cut so that
 /// two read alike, its start, an ellipsis and its end, or a window of it
@@ -8333,6 +9129,167 @@ fn a_big_number_with_a_target_fills_a_bar_by_its_share_of_it() {
     assert!(track.is_empty() && fill.is_empty(), "no target, no bar");
 }
 
+/// T6: a big number under 10,000 is written in full, with its change and
+/// in its tooltip, alone and as a scorecard among others; from 10,000 it
+/// takes the thousands step.
+#[test]
+fn t6_a_big_number_under_ten_thousand_is_written_in_full() {
+    let e = engine();
+    let card = |rows: [u32; 3]| {
+        serde_json::json!({
+            "v": 1, "form": "big-number", "title": "Active customers",
+            "claim": { "kind": "trend", "tone": "good" },
+            "fields": { "x": "month", "y": "customers" },
+            "data": { "rows": [
+                { "month": "Oct", "customers": rows[0] },
+                { "month": "Nov", "customers": rows[1] },
+                { "month": "Dec", "customers": rows[2] }
+            ] }
+        })
+    };
+    let cases = [
+        ([1_176, 1_231, 1_284], "1,284", "+53 (+4.3%)"),
+        ([9_400, 10_200, 9_999], "9,999", "\u{2212}201 (\u{2212}2%)"),
+        ([11_760, 12_310, 12_840], "12.8K", "+0.53K (+4.3%)"),
+    ];
+    for (rows, number, change) in cases {
+        let intent = tiles_intent::parse(&card(rows).to_string()).unwrap();
+        let alone = e.scene(&intent, &Options::default()).unwrap();
+        let among = tiles_engine::Align {
+            compact: true,
+            among: true,
+            ..tiles_engine::Align::default()
+        };
+        let compact = e
+            .scene_aligned(&intent, &Options::default(), among)
+            .unwrap();
+        for (how, scene) in [("alone", &alone), ("among others", &compact)] {
+            let values = texts(scene, Part::Value);
+            assert_eq!(values[0], number, "T6: the big number {how}: {values:?}");
+            let tip = scene.items.iter().find_map(|i| i.tip.as_deref()).unwrap();
+            assert_eq!(
+                tip_value(tip, "customers").as_deref(),
+                Some(number),
+                "T6: the big number's tooltip {how}"
+            );
+        }
+        let values = texts(&compact, Part::Value);
+        assert_eq!(values[1], change, "T6: its change: {values:?}");
+    }
+}
+
+/// A scorecard among others may be a tile narrower than a card (ADR-204):
+/// as narrow as its number, its change and its target each need on a line
+/// of their own, what the change is against written under it, and no
+/// narrower than 160 px. Every line of text then ends inside the tile.
+#[test]
+fn a_scorecard_among_others_is_a_tile_as_narrow_as_its_lines() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        compact: true,
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let card = |unit: Option<&str>, rows: [f64; 3]| {
+        let mut v = serde_json::json!({
+            "v": 1, "form": "big-number", "title": "MRR reached its highest in December",
+            "claim": { "kind": "trend", "tone": "good" },
+            "fields": { "x": "month", "y": "mrr" },
+            "data": { "rows": [
+                { "month": "Oct", "mrr": rows[0] },
+                { "month": "Nov", "mrr": rows[1] },
+                { "month": "Dec", "mrr": rows[2] }
+            ] }
+        });
+        if let Some(unit) = unit {
+            v["unit"] = unit.into();
+        }
+        tiles_intent::parse(&v.to_string()).unwrap()
+    };
+    let at = |intent: &tiles_intent::Intent, width: f32| {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        e.scene_aligned(intent, &opts, among)
+    };
+    // (x, baseline, right end) of each value line.
+    let value_lines = |s: &Scene| -> Vec<(String, f32, f32, f32)> {
+        s.items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(|i| match &i.shape {
+                Shape::Text {
+                    text, x, y, style, ..
+                } => Some((text.clone(), *x, *y, x + e.text_width(text, *style))),
+                _ => None,
+            })
+            .collect()
+    };
+    let short = card(Some("usd"), [384_400.0, 398_200.0, 412_000.0]);
+    let long = card(None, [1_021_176.0, 1_106_231.0, 1_234_284.5]);
+    let (narrow, wide) = (
+        e.tile_width(&short, &Options::default()).unwrap(),
+        e.tile_width(&long, &Options::default()).unwrap(),
+    );
+    assert!(
+        (tiles_engine::MIN_TILE..tiles_engine::MIN_WIDTH).contains(&narrow),
+        "a short number's tile is narrower than a card: {narrow}"
+    );
+    assert!(
+        wide > narrow,
+        "a longer change asks for more: {wide} > {narrow}"
+    );
+    for (intent, least) in [(&short, narrow), (&long, wide)] {
+        let tile = at(intent, least).unwrap();
+        let lines = value_lines(&tile);
+        // The number, its change, and under it what the change is against.
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[2].0, "vs Nov");
+        assert!(
+            (lines[2].1 - lines[1].1).abs() < 0.01 && lines[2].2 > lines[1].2 + 10.0,
+            "what the change is against stands under it: {lines:?}"
+        );
+        let inner = least - lines[0].1;
+        for (text, _, _, end) in &lines {
+            assert!(*end <= inner + 0.5, "{text:?} ends at {end} of {inner}");
+        }
+        // One pixel narrower and a line would not be whole.
+        let widest = lines.iter().map(|l| l.3).fold(0.0, f32::max);
+        assert!(
+            widest > inner - 1.5 || (least - tiles_engine::MIN_TILE).abs() < 0.01,
+            "the tile is no wider than its widest line needs: {widest} of {inner}"
+        );
+    }
+    // At a card's width the comparison stays beside the change.
+    let card_wide = at(&short, tiles_engine::MIN_WIDTH).unwrap();
+    let lines = value_lines(&card_wide);
+    assert_eq!(lines[2].0, " vs Nov");
+    assert!(
+        (lines[2].2 - lines[1].2).abs() < 0.01 && lines[2].1 > lines[1].1,
+        "beside the change at a card's width: {lines:?}"
+    );
+    // A tile is taller by that one line, and no more.
+    let tile = at(&short, narrow).unwrap();
+    assert!(
+        tile.height > card_wide.height && tile.height < card_wide.height + 40.0,
+        "{} against {}",
+        tile.height,
+        card_wide.height
+    );
+    // Under the least tile nothing is drawn, and only a scorecard among
+    // others is a tile: alone, or any other form, keeps the card's least.
+    assert!(at(&short, tiles_engine::MIN_TILE - 1.0).is_err());
+    let opts = Options {
+        width: narrow,
+        ..Options::default()
+    };
+    assert!(e.scene(&short, &opts).is_err());
+    let column = tiles_intent::parse(&fixture("column").to_string()).unwrap();
+    assert!(e.scene_aligned(&column, &opts, among).is_err());
+    assert!(e.tile_width(&column, &Options::default()).is_err());
+}
+
 #[test]
 fn a_dumbbell_legend_keys_the_second_period_in_the_accent_its_dots_take() {
     let rows: Vec<serde_json::Value> = [
@@ -8482,7 +9439,7 @@ fn titled(title: &str, highlight: &[&str], series: bool) -> (tiles_intent::Inten
     (i, s)
 }
 
-/// K1 (owner, 21 Dec 2026): a highlight is a claim the title makes about
+/// K1 (21 Dec 2026): a highlight is a claim the title makes about
 /// the items it names. Highlighted labels the title names, as written,
 /// ignoring case unless short, as whole words, keep the accent; one or
 /// several.
@@ -8609,7 +9566,7 @@ fn periods_kept(labels: &[&str], title: &str, highlight: &[&str]) -> Vec<String>
     i.highlight
 }
 
-/// K1 (owner, 21 Dec 2026): a title names a date period, as Omni and
+/// K1 (21 Dec 2026): a title names a date period, as Omni and
 /// warehouse sources write it, by its month's name, full or three-letter,
 /// or its quarter, as a reader would, where it is the card's only period in
 /// that month or quarter and of any year the title holds; any other label
@@ -8784,7 +9741,7 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
     );
 }
 
-/// K1 (owner, 22 Dec 2026): a short label that is also a common word is not
+/// K1 (22 Dec 2026): a short label that is also a common word is not
 /// named by that word on an overview title, nor is a month that is one,
 /// "may", written in lower case; a longer label in capitals is named in any
 /// case, and a capitalized month word names its month, as the title's first
@@ -8812,7 +9769,7 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     let plans = ["A", "B", "C"];
     assert_eq!(bars(&plans, "Plan A leads revenue", "A"), ["A"], "K1");
     // A first-word letter that is one of the card's labels is ambiguous,
-    // not unnamed (owner, 22 Dec 2026): a highlight sent for it stays.
+    // not unnamed (22 Dec 2026): a highlight sent for it stays.
     assert_eq!(bars(&plans, "A look at plan revenue", "A"), ["A"], "K1");
     let months = ["2026-04", "2026-05", "2026-06"];
     let kept = periods_kept(&months, "Signups may recover", &["2026-05"]);
@@ -8976,7 +9933,7 @@ fn k1_a_dropped_highlight_gives_way_to_the_series_the_title_names() {
     assert!(e.scene(&intent, &Options::default()).is_ok());
 }
 
-/// K1 (owner, 22 Dec 2026): a single-letter series the title's first word
+/// K1 (22 Dec 2026): a single-letter series the title's first word
 /// spells is ambiguous, not unnamed: a highlight the call sent for it is
 /// kept, and with none sent the title reads nothing, never the other
 /// series the title names later.
@@ -8999,7 +9956,7 @@ fn k1_a_first_word_letter_series_is_ambiguous_not_unnamed() {
     assert_reads_nothing(grouped_as("A", "B"), "A look at plan revenue");
 }
 
-/// ADR-156 (owner, 22 Dec 2026): a bar-line line the title names takes the
+/// ADR-156 (22 Dec 2026): a bar-line line the title names takes the
 /// accent whatever series it names too, so a series letter that is the
 /// title's first word stops only the series choice, not the line.
 #[test]
@@ -10100,6 +11057,910 @@ fn m20_a_heatmap_shades_each_cell_by_value_and_writes_the_named_cells() {
 }
 
 #[test]
+fn m23_a_matrix_writes_every_cell_leaves_missing_cells_empty_and_rings_the_named_one() {
+    let s = scene("matrix");
+    let cells: Vec<&Item> = s.marks().collect();
+    assert_eq!(
+        cells.len(),
+        6 + 5 + 4 + 3 + 2 + 1,
+        "M23: a cell per cohort month"
+    );
+    let tracks = s
+        .part(Part::Guide)
+        .filter(|i| i.emphasis == Emphasis::Track)
+        .count();
+    assert_eq!(tracks, cells.len(), "M23: a missing cell stays empty");
+    let value = |c: &Item| tip_value(c.tip.as_deref().unwrap(), "active").unwrap();
+    let mut written = texts(&s, Part::Value);
+    let mut want: Vec<String> = cells.iter().map(|c| value(c)).collect();
+    written.sort();
+    want.sort();
+    assert_eq!(written, want, "M23: every cell writes its value");
+    let mut shaded: Vec<(f64, u8)> = cells
+        .iter()
+        .map(|c| (value(c).trim_end_matches('%').parse().unwrap(), c.color.a))
+        .collect();
+    shaded.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(
+        shaded.windows(2).all(|w| w[0].1 <= w[1].1),
+        "M23: a larger value is never lighter"
+    );
+    let named: Vec<&&Item> = cells.iter().filter(|c| c.highlighted).collect();
+    assert_eq!(named.len(), 1, "M23: one named cell");
+    let tip = named[0].tip.as_deref().unwrap();
+    assert!(
+        tip.contains("Oct") && tip.contains("Month 2") && value(named[0]) == "58%",
+        "M23: the cell the title names, {tip}"
+    );
+    let rings: Vec<&Item> = s
+        .part(Part::Guide)
+        .filter(|i| matches!(i.shape, Shape::Line { .. }))
+        .collect();
+    assert_eq!(rings.len(), 1, "M23: one ring");
+    let Shape::Line { points, .. } = &rings[0].shape else {
+        unreachable!()
+    };
+    let cell = rect(named[0]);
+    assert!(
+        points
+            .iter()
+            .all(|&(x, y)| !(cell.left..=cell.right).contains(&x)
+                || !(cell.top..=cell.bottom).contains(&y))
+            && points.iter().any(|&(x, y)| x < cell.left && y < cell.top)
+            && points
+                .iter()
+                .any(|&(x, y)| x > cell.right && y > cell.bottom),
+        "M23: the ring goes round the named cell"
+    );
+    assert_eq!(
+        rings[0].emphasis,
+        Emphasis::Ink,
+        "M23: a good finding rings in ink"
+    );
+    // Every value reads on its cell as drawn, in every theme.
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let e = engine();
+        let intent = tiles_intent::parse(&fixture("matrix").to_string()).unwrap();
+        let s = e.scene(&intent, &opts).unwrap();
+        let card = e.tokens().palette(theme).card;
+        for text in s.part(Part::Value) {
+            let Shape::Text { x, y, .. } = &text.shape else {
+                unreachable!()
+            };
+            let under = |i: &&Item| {
+                matches!(&i.shape, Shape::Rect { rect, .. }
+                    if rect.left < *x && *x < rect.right && rect.top < *y && *y < rect.bottom)
+            };
+            let drawn = s.items.iter().filter(under).fold(card, |below, i| {
+                below.mix(Rgba { a: 255, ..i.color }, f32::from(i.color.a) / 255.0)
+            });
+            let ratio = drawn.contrast(text.color);
+            assert!(
+                ratio >= 4.5,
+                "M23 {}: {:?} reads {ratio:.1}:1 on its cell",
+                theme.name(),
+                text.text()
+            );
+        }
+    }
+    assert!(
+        texts(&s, Part::Legend).is_empty(),
+        "M23: every value is written, so no key"
+    );
+    let mut v = fixture("matrix");
+    v["claim"]["tone"] = "bad".into();
+    let s = scene_of(&v).unwrap();
+    assert!(
+        s.part(Part::Guide)
+            .any(|i| matches!(i.shape, Shape::Line { .. }) && i.emphasis == Emphasis::Bad),
+        "M23, K2: a bad finding rings red"
+    );
+}
+
+/// CIE lightness L*, 0 to 100, of an opaque colour.
+fn lightness(c: Rgba) -> f32 {
+    // Relative luminance, from its contrast with black.
+    let y = c.contrast(Rgba::black(1.0)) * 0.05 - 0.05;
+    if y > 216.0 / 24_389.0 {
+        116.0 * y.cbrt() - 16.0
+    } else {
+        y * 24_389.0 / 27.0
+    }
+}
+
+#[test]
+fn m23_a_matrix_spreads_its_shades_over_a_tenfold_range_in_every_theme() {
+    // A year of revenue by region, 18,200 to 186,500: the lowest and the
+    // highest cell are as far apart in lightness as a reader sees at a
+    // glance, and every cell between them sits in its value's order.
+    let regions = [
+        ("North", 120_500, 6_000),
+        ("South", 80_000, 3_000),
+        ("East", 40_000, 2_000),
+        ("West", 18_200, 1_000),
+    ];
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .flat_map(|&(r, base, step)| {
+            months.iter().zip(0..).map(move |(m, i)| {
+                serde_json::json!({"month": m, "region": r, "revenue": base + step * i})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "month", "row": "region", "y": "revenue"}),
+        &rows,
+    );
+    v["title"] = "North leads every month, up to 186,500 in Dec".into();
+    let e = engine();
+    let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&parsed, &opts).unwrap();
+        let pal = e.tokens().palette(theme);
+        let track = over(pal.track, pal.card);
+        let mut shades: Vec<(f64, f32)> = s
+            .marks()
+            .map(|c| {
+                let n = tip_value(c.tip.as_deref().unwrap(), "revenue").unwrap();
+                let n: f64 = n.replace(',', "").parse().unwrap();
+                (n, lightness(over(c.color, track)))
+            })
+            .collect();
+        assert_eq!(shades.len(), 48, "M23: a cell per region and month");
+        shades.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let from_track = |l: f32| (l - lightness(track)).abs();
+        assert!(
+            shades
+                .windows(2)
+                .all(|w| from_track(w[0].1) <= from_track(w[1].1)),
+            "M23 {}: a larger value is never nearer the track, {shades:?}",
+            theme.name()
+        );
+        let (lo, hi) = (shades[0], shades[shades.len() - 1]);
+        assert_eq!((lo.0, hi.0), (18_200.0, 186_500.0));
+        let spread = (hi.1 - lo.1).abs();
+        assert!(
+            spread >= 15.0,
+            "M23 {}: 18,200 and 186,500 are only {spread:.1} L* apart",
+            theme.name()
+        );
+        // And the strongest cell still takes ink at the text floor.
+        let strongest = s.marks().map(|c| c.color).max_by_key(|c| c.a).unwrap();
+        assert!(
+            over(strongest, track).contrast(pal.ink) >= 4.5,
+            "M23 {}: ink reads on the strongest cell",
+            theme.name()
+        );
+    }
+}
+
+#[test]
+fn m23_a_matrix_reads_a_row_then_a_column_as_the_one_cell_where_they_meet() {
+    let regions = ["North", "South", "East"];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .flat_map(|from| {
+            regions
+                .iter()
+                .map(move |to| serde_json::json!({"from": from, "to": to, "moves": 10}))
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "to", "row": "from", "y": "moves"}),
+        &rows,
+    );
+    v["title"] = "North sends the most to South".into();
+    v["highlight"] = serde_json::json!(["North", "South"]);
+    let s = scene_of(&v).unwrap();
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M23: one cell, not every pairing");
+    let tip = named[0].tip.as_deref().unwrap();
+    assert!(
+        tip.lines().any(|l| l == "from: North") && tip.lines().any(|l| l == "to: South"),
+        "M23: the cell at row North, column South, {tip}"
+    );
+    let rings = s
+        .part(Part::Guide)
+        .filter(|i| matches!(i.shape, Shape::Line { .. }))
+        .count();
+    assert_eq!(rings, 1, "M23: one ring");
+    let bold: Vec<String> = s
+        .part(Part::AxisLabel)
+        .filter(|i| i.emphasis == Emphasis::Ink)
+        .filter_map(|i| i.text().map(String::from))
+        .collect();
+    assert_eq!(
+        bold,
+        ["South", "North"],
+        "M23: only the column South and the row North are named"
+    );
+    // A column then a row whose labels sit on one axis each still names
+    // the cell where they meet.
+    let mut v = fixture("matrix");
+    v["highlight"] = serde_json::json!(["Month 2", "Oct"]);
+    let s = scene_of(&v).unwrap();
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M23: one named cell");
+    let tip = named[0].tip.as_deref().unwrap();
+    assert!(
+        tip.contains("Oct") && tip.contains("Month 2"),
+        "M23: the cell at Oct and Month 2, {tip}"
+    );
+}
+
+#[test]
+fn m23_a_matrix_names_its_cell_on_the_route_a_model_takes() {
+    let e = engine();
+    let rings = |s: &Scene| {
+        s.part(Part::Guide)
+            .filter(|i| matches!(i.shape, Shape::Line { .. }))
+            .count()
+    };
+    // Through mend, as the chart tool draws it, the fixture keeps both
+    // names and rings the one cell its title names.
+    let mut fixture_intent = tiles_intent::parse(&fixture("matrix").to_string()).unwrap();
+    e.mend(&mut fixture_intent);
+    assert_eq!(
+        fixture_intent.highlight,
+        ["Oct", "Month 2"],
+        "M23: mend keeps the names the title spells, {:?}",
+        fixture_intent.notes
+    );
+    let s = e.scene(&fixture_intent, &Options::default()).unwrap();
+    assert_eq!(
+        (s.marks().filter(|m| m.highlighted).count(), rings(&s)),
+        (1, 1),
+        "M23: one named cell, one ring, after mend"
+    );
+    // One label on both axes names its row, not the one cell on the
+    // diagonal.
+    let regions = ["North", "South", "East", "West"];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .enumerate()
+        .flat_map(|(i, from)| {
+            regions.iter().enumerate().map(
+                move |(j, to)| serde_json::json!({"from": from, "to": to, "units": 5 + 10 * i + j}),
+            )
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "to", "row": "from", "y": "units"}),
+        &rows,
+    );
+    v["title"] = "North moves the most stock".into();
+    v["highlight"] = serde_json::json!(["North"]);
+    let s = scene_of(&v).unwrap();
+    let named: Vec<String> = s
+        .marks()
+        .filter(|m| m.highlighted)
+        .map(|m| tip_value(m.tip.as_deref().unwrap(), "from").unwrap())
+        .collect();
+    assert_eq!(
+        named, ["North"; 4],
+        "M23: one label on both axes names its row"
+    );
+}
+
+#[test]
+fn m23_a_matrix_names_one_diagonal_cell_through_mend_as_without() {
+    let e = engine();
+    let regions = ["North", "South", "East", "West"];
+    let pivot = |skip: Option<(&str, &str)>| {
+        let rows: Vec<serde_json::Value> = regions
+            .iter()
+            .enumerate()
+            .flat_map(|(i, from)| {
+                regions
+                    .iter()
+                    .enumerate()
+                    .filter(move |(_, to)| skip != Some((*from, **to)))
+                    .map(move |(j, to)| {
+                        serde_json::json!({"from": from, "to": to, "units": 5 + 10 * i + j})
+                    })
+            })
+            .collect();
+        let mut v = intent(
+            "matrix",
+            &serde_json::json!({"x": "to", "row": "from", "y": "units"}),
+            &rows,
+        );
+        v["title"] = "North keeps the least stock at home".into();
+        v["highlight"] = serde_json::json!(["North", "North"]);
+        v
+    };
+    let ringed = |s: &Scene| {
+        let named: Vec<(String, String)> = s
+            .marks()
+            .filter(|m| m.highlighted)
+            .map(|m| {
+                let tip = m.tip.as_deref().unwrap();
+                (
+                    tip_value(tip, "from").unwrap(),
+                    tip_value(tip, "to").unwrap(),
+                )
+            })
+            .collect();
+        let rings = s
+            .part(Part::Guide)
+            .filter(|i| matches!(i.shape, Shape::Line { .. }))
+            .count();
+        (named, rings)
+    };
+    // A from/to pivot naming `[row, column]` on the diagonal: the chart
+    // tool's route keeps both values through mend, and both routes ring
+    // the one cell where North meets North.
+    let v = pivot(None);
+    let mut mended = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut mended);
+    assert_eq!(
+        mended.highlight,
+        ["North", "North"],
+        "M23: mend keeps a [row, column] that names one label twice, {:?}",
+        mended.notes
+    );
+    let one = (vec![("North".to_string(), "North".to_string())], 1);
+    let after = e.scene(&mended, &Options::default()).unwrap();
+    assert_eq!(ringed(&after), one, "M23: one diagonal cell after mend");
+    let before = scene_of(&v).unwrap();
+    assert_eq!(ringed(&before), one, "M23: one diagonal cell unmended");
+    // The same pivot with no North-to-North row: the highlight stays two
+    // values, and the card rings no cell.
+    let v = pivot(Some(("North", "North")));
+    let mut mended = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut mended);
+    assert_eq!(
+        mended.highlight,
+        ["North", "North"],
+        "M23: mend keeps the empty diagonal's [row, column], {:?}",
+        mended.notes
+    );
+    let s = e.scene(&mended, &Options::default()).unwrap();
+    assert_eq!(ringed(&s), (vec![], 0), "M23: an empty cell rings nothing");
+    // A `[row, column]` whose column the title does not name is not one
+    // label twice: mend drops the column, as for any form, and the card
+    // names the row its note leaves.
+    let mut v = fixture("matrix");
+    v["title"] = "The Oct cohort is the best this half".into();
+    let mut mended = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut mended);
+    assert_eq!(
+        mended.highlight,
+        ["Oct"],
+        "M23: mend keeps only a diagonal's two labels, {:?}",
+        mended.notes
+    );
+}
+
+#[test]
+fn m23_a_matrix_writes_the_named_value_where_it_does_not_fit_its_cell() {
+    // A 12 by 12 pivot at the default width: no value fits its cell, so
+    // the card writes only the named cell's, in the headline's two figures.
+    let rows: Vec<serde_json::Value> = (0..12)
+        .flat_map(|i| {
+            (0..12).map(move |j| {
+                let n = 1234.0 + f64::from(i * 12 + j) * 8.6 + 0.3;
+                serde_json::json!({"store": format!("S{i:02}"), "aisle": format!("A{j:02}"), "sales": n})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "aisle", "row": "store", "y": "sales"}),
+        &rows,
+    );
+    v["title"] = "Store S05 sells most in aisle A07".into();
+    v["highlight"] = serde_json::json!(["S05", "A07"]);
+    v["unit"] = "$".into();
+    let s = scene_of(&v).unwrap();
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    assert_eq!(values.len(), 1, "M23: the named cell carries its value");
+    let Shape::Text { x, y, .. } = &values[0].shape else {
+        unreachable!()
+    };
+    let named = s
+        .marks()
+        .find(|m| m.highlighted)
+        .expect("M23: the named cell is drawn");
+    let cell = rect(named);
+    assert!(
+        cell.left <= *x && *x <= cell.right && cell.top < *y && *y < cell.bottom,
+        "M23: the named value is centred on its cell"
+    );
+    let text = values[0].text().unwrap();
+    let figures = text.chars().filter(char::is_ascii_digit).count();
+    assert!(
+        figures <= 2 && text.starts_with('$') && text.ends_with('K'),
+        "M23: {text:?} takes the headline's two figures, with its unit"
+    );
+    assert!(
+        !texts(&s, Part::Legend).is_empty(),
+        "M23: the key says what the unwritten values are"
+    );
+}
+
+#[test]
+fn m23_a_matrix_named_value_in_two_figures_may_fill_its_cell_without_the_pads() {
+    // The headline's two figures need not keep the 2 px pads the full
+    // values keep: at some width the short value is wider than its cell
+    // less the pads, and it is still written, inside its cell.
+    let rows: Vec<serde_json::Value> = (0..12)
+        .flat_map(|i| {
+            (0..12).map(move |j| {
+                let n = 1234.0 + f64::from(i * 12 + j) * 8.6 + 0.3;
+                serde_json::json!({"store": format!("S{i:02}"), "aisle": format!("A{j:02}"), "sales": n})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "aisle", "row": "store", "y": "sales"}),
+        &rows,
+    );
+    v["title"] = "Store S05 sells most in aisle A07".into();
+    v["highlight"] = serde_json::json!(["S05", "A07"]);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let e = engine();
+    let mut padless = Vec::new();
+    let mut width = tiles_engine::MIN_WIDTH;
+    while width <= 900.0 {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let cell = rect(
+            s.marks()
+                .find(|m| m.highlighted)
+                .expect("M23: the named cell is drawn"),
+        );
+        let on_named = |i: &&Item| {
+            matches!(&i.shape, Shape::Text { x, y, .. }
+                if cell.left < *x && *x < cell.right && cell.top < *y && *y < cell.bottom)
+        };
+        for value in s.part(Part::Value).filter(on_named) {
+            let b = text_box(&e, value);
+            assert!(
+                b.left >= cell.left && b.right <= cell.right,
+                "M23: the named value stays inside its cell at {width} px"
+            );
+            if b.width() > cell.width() - 4.0 {
+                padless.push(width);
+            }
+        }
+        width += 1.0;
+    }
+    assert!(
+        !padless.is_empty(),
+        "M23: the two figures may use the cell's full width, without the pads"
+    );
+}
+
+#[test]
+fn m23_a_matrix_keeps_its_text_on_the_card_and_apart_at_every_width() {
+    let e = engine();
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents");
+    let read = |p: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join(p)).unwrap()).unwrap()
+    };
+    for v in [
+        fixture("matrix"),
+        read("worst-case/matrix-worst.json"),
+        read("worst-case/matrix-one-row.json"),
+        read("worst-case/matrix-many-columns.json"),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let mut width = tiles_engine::MIN_WIDTH;
+        while width <= 900.0 {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let boxes: Vec<skia_safe::Rect> = s
+                .items
+                .iter()
+                .filter(|i| i.text().is_some() && !matches!(i.part, Part::Title | Part::Subtitle))
+                .map(|i| text_box(&e, i))
+                .collect();
+            for b in &boxes {
+                assert!(
+                    b.left >= s.card.left && b.right <= s.card.right,
+                    "M23: text runs off a {width} px card of {:?}",
+                    v["title"]
+                );
+            }
+            for (i, a) in boxes.iter().enumerate() {
+                for b in &boxes[i + 1..] {
+                    assert!(
+                        !overlaps(a, b),
+                        "M23: two texts touch on a {width} px card of {:?}",
+                        v["title"]
+                    );
+                }
+            }
+            width += 2.0;
+        }
+    }
+}
+
+/// Twelve months of revenue by four regions, every value written: no key.
+fn revenue_matrix() -> tiles_intent::Intent {
+    tiles_intent::parse(&fixture("matrix-revenue").to_string()).unwrap()
+}
+
+/// The foot of a scene's lowest cell.
+fn last_row(s: &Scene) -> f32 {
+    s.marks().map(|i| rect(i).bottom).fold(0.0, f32::max)
+}
+
+/// M23, C5: a matrix's cells take what its tile is rounded up by to whole
+/// terminal cells, so its card fills its tile and still ends as far under
+/// its last row of cells as it does at its own height, at every cell height,
+/// fractional ones included: no empty band inside the card under the grid.
+/// That margin is the one other forms keep under their lowest text, and
+/// half the gap between two cells.
+#[test]
+fn m23_a_matrix_card_ends_its_margin_under_the_last_row_at_every_cell_height() {
+    let e = engine();
+    let margin_bottom = e.tokens().card.margin_bottom;
+    let matrix = revenue_matrix();
+    let column = tiles_intent::parse(&fixture("column").to_string()).unwrap();
+    let lowest_ink = |s: &Scene| {
+        s.items
+            .iter()
+            .filter(|i| i.part != Part::Hit)
+            .map(|i| i.bounds().bottom)
+            .fold(0.0, f32::max)
+    };
+    for theme in [dark(), light()] {
+        for width in [432.0, 576.0, 640.0] {
+            let at = |cell_height| Options {
+                width,
+                theme,
+                cell_height,
+            };
+            let own = e.scene(&matrix, &at(None)).unwrap();
+            assert!(
+                texts(&own, Part::Value).len() == 48 && texts(&own, Part::Legend).is_empty(),
+                "M23: every value written at {width} px"
+            );
+            let margin = own.card.bottom - last_row(&own);
+            let col = e.scene(&column, &at(None)).unwrap();
+            assert!(
+                margin <= col.card.bottom - lowest_ink(&col) + 2.0,
+                "M23: {margin} px under the last row at {width} px is more than other forms keep"
+            );
+            let mut cell = 12.0_f32;
+            while cell <= 24.0 {
+                let s = e.scene(&matrix, &at(Some(cell))).unwrap();
+                let here = format!("{} at {width} px, {cell} px cells", theme.name());
+                assert!(
+                    (s.height / cell - (s.height / cell).round()).abs() < 1e-3,
+                    "C5: whole cells, {here}"
+                );
+                assert_eq!(s.fit, None, "ADR-211: nothing was asked, {here}");
+                let under = s.height - s.card.bottom - margin_bottom;
+                assert!(
+                    under.abs() < 1e-3,
+                    "C5: the card fills its tile, not {under} px short, {here}"
+                );
+                let left = s.card.bottom - last_row(&s);
+                assert!(
+                    (margin - 1e-3..margin + 1.0).contains(&left),
+                    "M23: the card ends {left} px under the last row, not {margin}, {here}"
+                );
+                // Only a matrix grows into its rounding: another form keeps
+                // its chart where it lies at its own height, the rest inside
+                // its card under the chart.
+                let c = e.scene(&column, &at(Some(cell))).unwrap();
+                let bars = |s: &Scene| s.marks().map(rect).collect::<Vec<_>>();
+                assert!(
+                    bars(&c) == bars(&col)
+                        && (lowest_ink(&c) - lowest_ink(&col)).abs() < 1e-3
+                        && (c.card.bottom - (c.height - margin_bottom)).abs() < 1e-3,
+                    "C5: a column chart keeps its place and its card fills its tile, {here}"
+                );
+                cell += 0.25;
+            }
+        }
+    }
+}
+
+/// M23, C5: a least height that is only a matrix's own rounding, as the
+/// pane passes when it lays the card out again, draws the same card, at
+/// whole and fractional cells; a row's taller least height fills the card,
+/// so the row's cards end on one line; an asked height over the grid grows
+/// its cells to fill the card, and one over the most they grow to leaves
+/// the rest inside the card, as for every form (ADR-211).
+#[test]
+fn m23_a_matrix_card_fills_a_least_or_asked_height() {
+    let e = engine();
+    let margin_bottom = e.tokens().card.margin_bottom;
+    let matrix = revenue_matrix();
+    for width in [432.0, 576.0, 640.0] {
+        let opts = Options {
+            width,
+            cell_height: Some(17.0),
+            ..Options::default()
+        };
+        let own = e
+            .scene(
+                &matrix,
+                &Options {
+                    cell_height: None,
+                    ..opts
+                },
+            )
+            .unwrap();
+        let margin = own.card.bottom - last_row(&own);
+        let lone = e.scene(&matrix, &opts).unwrap();
+        let again = tiles_engine::Align {
+            min_height: lone.height,
+            ..tiles_engine::Align::default()
+        };
+        let s = e.scene_aligned(&matrix, &opts, again).unwrap();
+        assert_eq!(s, lone, "C5: laid out again at its own rows at {width} px");
+        let left = s.card.bottom - last_row(&s);
+        assert!(
+            (margin - 1e-3..margin + 1.0).contains(&left),
+            "M23: laid out again, the card ends {left} px under the last row at {width} px"
+        );
+        let half = Options {
+            cell_height: Some(17.5),
+            ..opts
+        };
+        let row = e.scene(&matrix, &half).unwrap().height;
+        let s = e
+            .scene_aligned(
+                &matrix,
+                &half,
+                tiles_engine::Align {
+                    min_height: row,
+                    ..tiles_engine::Align::default()
+                },
+            )
+            .unwrap();
+        let left = s.card.bottom - last_row(&s);
+        assert!(
+            (s.card.bottom - (s.height - margin_bottom)).abs() < 1e-3
+                && (margin - 1e-3..margin + 1.0).contains(&left),
+            "C5: a {row} px row at 17.5 px cells fills the card at {width} px, \
+             {left} px under the last row"
+        );
+        let tallest = 17.0 * (own.height / 17.0 + 3.0).ceil();
+        let least = tiles_engine::Align {
+            min_height: tallest,
+            ..tiles_engine::Align::default()
+        };
+        let s = e.scene_aligned(&matrix, &opts, least).unwrap();
+        assert!(
+            (s.height - tallest).abs() < 1e-3
+                && (s.card.bottom - (tallest - margin_bottom)).abs() < 1e-3,
+            "C5: a least height fills the card at {width} px"
+        );
+        for (asked, fit) in [
+            (tallest, tiles_engine::Fit::Met),
+            (5000.0, tiles_engine::Fit::Most),
+        ] {
+            let ask = tiles_engine::Align {
+                height: Some(asked),
+                ..tiles_engine::Align::default()
+            };
+            let s = e.scene_aligned(&matrix, &opts, ask).unwrap();
+            let left = s.card.bottom - last_row(&s);
+            assert_eq!(s.fit, Some(fit), "ADR-211: asked {asked} px at {width} px");
+            if fit == tiles_engine::Fit::Met {
+                assert!(
+                    (s.card.bottom - (asked - margin_bottom)).abs() < 1e-3
+                        && (margin - 1e-3..margin + 1.0).contains(&left),
+                    "ADR-211: the card is the height asked at {width} px, \
+                     {left} px under the last row"
+                );
+            } else {
+                assert!(
+                    (margin - 1e-3..margin + 17.0).contains(&left),
+                    "ADR-211: asked {asked} px at {width} px, {left} px under the last row"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn m23_a_matrix_sums_a_pivot_and_writes_only_the_named_cells_where_not_all_fit() {
+    // A pivot sums the rows that fall in one cell.
+    let pivot = [("North", "Q1", 3), ("North", "Q1", 4), ("South", "Q1", 2)];
+    let rows: Vec<serde_json::Value> = pivot
+        .iter()
+        .map(|(r, q, n)| serde_json::json!({"region": r, "quarter": q, "deals": n}))
+        .collect();
+    let fields = serde_json::json!({"x": "quarter", "row": "region", "y": "deals"});
+    let s = scene_of(&intent("matrix", &fields, &rows)).unwrap();
+    assert_eq!(texts(&s, Part::Value), ["7", "2"], "M23: a pivot's sums");
+    // Too many columns for every value: the named cells' values over a key.
+    let rows: Vec<serde_json::Value> = (0..16)
+        .flat_map(|w| {
+            ["A", "B"].map(|r| {
+                // A's W3 fits on its own: only the named cell's value is
+                // written all the same, since not every value fits.
+                let n = match (r, w) {
+                    ("B", 15) => 7,
+                    ("A", 3) => 8,
+                    _ => 10_000 + w,
+                };
+                serde_json::json!({"week": format!("W{w}"), "team": r, "n": n})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "week", "row": "team", "y": "n"}),
+        &rows,
+    );
+    v["title"] = "Team B dips in W15".into();
+    v["highlight"] = serde_json::json!(["B", "W15"]);
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["7"],
+        "M23: only the named cell's value where not all fit"
+    );
+    for text in s.part(Part::Value) {
+        let Shape::Text { x, y, .. } = &text.shape else {
+            unreachable!()
+        };
+        let under = s
+            .marks()
+            .find(|m| {
+                matches!(&m.shape, Shape::Rect { rect, .. }
+                    if rect.left < *x && *x < rect.right && rect.top < *y && *y < rect.bottom)
+            })
+            .expect("M23: a value is written on its cell");
+        assert!(
+            under.highlighted
+                && under.tip.as_deref().is_some_and(|t| t
+                    .lines()
+                    .any(|l| l.ends_with(&format!(": {}", text.text().unwrap())))),
+            "M23: {:?} is written on a cell the highlight names, as its tip reads",
+            text.text()
+        );
+    }
+    assert_eq!(
+        texts(&s, Part::Legend).len(),
+        2,
+        "M23: a key from zero to the highest where not all fit"
+    );
+    let rows: Vec<serde_json::Value> = (0..32)
+        .map(|d| serde_json::json!({"h": "09:00", "d": format!("D{d}"), "v": d}))
+        .collect();
+    let e = scene_of(&intent(
+        "matrix",
+        &serde_json::json!({"x": "h", "row": "d", "y": "v"}),
+        &rows,
+    ))
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("more than 31 distinct rows, more than form matrix draws"),
+        "{e}"
+    );
+}
+
+#[test]
+fn m23_a_matrix_too_narrow_for_its_column_names_thins_them_and_keeps_the_named_one() {
+    // Forty weeks: no column is wide enough for its name.
+    let weeks: Vec<String> = (1..=40).map(|w| format!("W{w:02}")).collect();
+    let rows: Vec<serde_json::Value> = weeks
+        .iter()
+        .enumerate()
+        .flat_map(|(i, w)| {
+            ["A", "B"].map(|r| serde_json::json!({"week": w, "team": r, "n": 1_000 + i}))
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "week", "row": "team", "y": "n"}),
+        &rows,
+    );
+    v["title"] = "Team B peaks in W17".into();
+    v["highlight"] = serde_json::json!(["B", "W17"]);
+    let s = scene_of(&v).unwrap();
+    let e = engine();
+    // Its cells are too small even for the headline's two figures: the
+    // named cell is ringed with no number, and the key reads its shade.
+    assert_eq!(
+        s.part(Part::Guide)
+            .filter(|i| matches!(i.shape, Shape::Line { .. }))
+            .count(),
+        1,
+        "M23: the named cell is ringed"
+    );
+    assert!(
+        texts(&s, Part::Value).is_empty(),
+        "M23: a named cell too small for two figures carries no number"
+    );
+    assert!(
+        !texts(&s, Part::Legend).is_empty(),
+        "M23: the key reads the named cell's shade"
+    );
+    let names: Vec<&Item> = s
+        .part(Part::AxisLabel)
+        .filter(|i| i.text().is_some_and(|t| !["A", "B"].contains(&t)))
+        .collect();
+    let drawn: Vec<String> = names
+        .iter()
+        .filter_map(|i| i.text().map(String::from))
+        .collect();
+    assert!(
+        drawn.iter().all(|t| !t.contains('…')),
+        "M23: no column name is cut, {drawn:?}"
+    );
+    assert!(
+        drawn.len() > 1 && drawn.len() < weeks.len(),
+        "M23: the column names are thinned, {drawn:?}"
+    );
+    let inked: Vec<&&Item> = names
+        .iter()
+        .filter(|i| i.emphasis == Emphasis::Ink)
+        .collect();
+    assert_eq!(
+        inked.iter().filter_map(|i| i.text()).collect::<Vec<_>>(),
+        ["W17"],
+        "M23: the named column's name is drawn, in ink"
+    );
+    // Every n-th column is named, from the first, except where one would
+    // touch the named column's name.
+    let at = |t: &str| weeks.iter().position(|w| w == t).unwrap();
+    let others: Vec<usize> = drawn
+        .iter()
+        .filter(|t| *t != "W17")
+        .map(|t| at(t))
+        .collect();
+    let step = others[1] - others[0];
+    assert!(
+        step > 1 && others[0] == 0 && others.iter().all(|i| i % step == 0),
+        "M23: evenly thinned, every {step}th, {drawn:?}"
+    );
+    let named_at = at("W17");
+    for k in (0..weeks.len()).step_by(step) {
+        assert!(
+            others.contains(&k) || k == named_at || k.abs_diff(named_at) < step,
+            "M23: {} is left out though it is clear of W17, {drawn:?}",
+            weeks[k]
+        );
+    }
+    let boxes: Vec<skia_safe::Rect> = names.iter().map(|i| text_box(&e, i)).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(!overlaps(a, b), "M23: two column names touch, {drawn:?}");
+        }
+    }
+}
+
+#[test]
 fn m21_small_multiples_share_one_scale_with_a_panel_per_series() {
     let s = scene("small-multiples");
     assert_eq!(
@@ -10619,6 +12480,22 @@ fn t10_the_drawn_heading_has_inter_mediums_measure() {
     }
 }
 
+/// The top and bottom of a text item: its line, by its size.
+fn text_rows(item: &Item) -> (f32, f32) {
+    match &item.shape {
+        Shape::Text { y, style, .. } => (y - style.size, *y),
+        _ => panic!("not text"),
+    }
+}
+
+/// The box of the pane's chip on a heading: the one 24 px tall.
+fn chip_box(s: &Scene) -> Option<skia_safe::Rect> {
+    s.items
+        .iter()
+        .map(Item::bounds)
+        .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
+}
+
 /// The pane heading's chip keeps to the title's own lines (ADR-070,
 /// ADR-117): beside the title it is centred on the first line, and on a
 /// line of its own it moves down by exactly the title's line step for each
@@ -10627,7 +12504,6 @@ fn t10_the_drawn_heading_has_inter_mediums_measure() {
 #[test]
 fn the_panes_chip_keeps_to_the_titles_lines() {
     let e = engine();
-    let top = e.tokens().card.margin_top;
     let chip = tiles_engine::pane::Chip {
         column: "region",
         value: "France",
@@ -10649,29 +12525,24 @@ fn the_panes_chip_keeps_to_the_titles_lines() {
                 _ => None,
             })
             .collect();
-        let b = s
-            .items
-            .iter()
-            .map(Item::bounds)
-            .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
-            .expect("the chip's box");
-        (f32::midpoint(b.top, b.bottom), ys)
+        let b = chip_box(&s).expect("the chip's box");
+        (f32::midpoint(b.top, b.bottom), ys, s.card.top)
     };
     // Beside the title: centred on the first of two lines.
-    let (mid, ys) = place(long, 1000.0);
+    let (mid, ys, top) = place(long, 1000.0);
     assert!(ys.len() > 1, "the title should wrap at 1000");
     let step = ys[1] - ys[0];
     assert!(
         (mid - (top + step / 2.0)).abs() < 0.01,
-        "the chip beside the title is centred {} px under the card's top, not on its first line's middle, {}",
+        "the chip beside the title is centred {} px under the title's top, not on its first line's middle, {}",
         mid - top,
         step / 2.0
     );
-    // On its own line: one title line, then more.
+    // Under the title: one title line, then more.
     for width in [280.0, 320.0] {
-        let (one, ys) = place("Shop", width);
+        let (one, ys, _) = place("Shop", width);
         assert_eq!(ys.len(), 1, "a short title is one line at {width}");
-        let (mid, ys) = place(long, width);
+        let (mid, ys, top) = place(long, width);
         assert!(
             ys.len() > 2,
             "the long title should wrap to three lines or more at {width}"
@@ -10681,7 +12552,7 @@ fn the_panes_chip_keeps_to_the_titles_lines() {
         let want = one + (ys.len() - 1) as f32 * step;
         assert!(
             (mid - want).abs() < 0.01,
-            "under {} title lines {step} px apart at {width}, the chip's middle is {} px under the card's top, not {}",
+            "under {} title lines {step} px apart at {width}, the chip's middle is {} px under the title's top, not {}",
             ys.len(),
             mid - top,
             want - top
@@ -10689,16 +12560,91 @@ fn the_panes_chip_keeps_to_the_titles_lines() {
     }
 }
 
-/// On a pane too narrow for the chip beside the title, the heading leaves
-/// a room of its own under the title's last line whether a value is focused
-/// or not (ADR-070), and the chip sits centred in that room, not at a fixed
-/// distance that only matches one type's line (ADR-117). Without a note the
-/// heading's text ends where the room ends, so the room runs from the end of
-/// the title's lines to the bottom of the heading's text box.
+/// The pane's heading keeps no line empty for the chip (ADR-204): the note
+/// stands directly under the title, as close as under a title in a card's
+/// bar, at every width, and above the title is one row of the pane's
+/// cells, so the title is clear of the window's edge. The title is in the
+/// theme's ink.
 #[test]
-fn the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it() {
+fn the_panes_note_stands_directly_under_its_title_below_a_row_of_air() {
     let e = engine();
-    let top = e.tokens().card.margin_top;
+    let t = &e.tokens().text;
+    let long = "Payments by region and method, second quarter 2026 (EUR)";
+    // A text's baseline.
+    let base = |i: &Item| text_rows(i).1;
+    // From a title's last baseline to its note's, where the note is under
+    // it: a wrapped title in a card's bar.
+    let bar = e.heading(
+        long,
+        Some("Example data"),
+        &Options {
+            width: 320.0,
+            ..Options::default()
+        },
+    );
+    assert!(bar.part(Part::Title).count() > 1, "the bar's title wraps");
+    let under = base(bar.part(Part::Subtitle).next().unwrap())
+        - base(bar.part(Part::Title).last().unwrap());
+    for &theme in Theme::all() {
+        let ink = e.tokens().palette(theme).ink;
+        for width in [280.0, 320.0, 470.0, 632.0, 1000.0, 1600.0] {
+            for cell in [16.0, 19.0, 22.5] {
+                for title in ["Acme Cloud · Q4 2026", long] {
+                    let at = format!("{title:?} at {width} on {cell} px rows, {}", theme.name());
+                    let opts = Options {
+                        width,
+                        theme,
+                        cell_height: Some(cell),
+                    };
+                    let s = e.pane_heading(title, Some("Example data"), None, &opts);
+                    let titles: Vec<&Item> = s.part(Part::Title).collect();
+                    assert!(
+                        (s.card.top - cell).abs() < 0.01,
+                        "{at}: the title's lines begin {} px down, not one row",
+                        s.card.top
+                    );
+                    let first = text_rows(titles[0]);
+                    assert!(
+                        first.0 >= cell && first.1 <= cell + HEADING_LINE,
+                        "{at}: the title's first line ({}..{}) leaves its line under the air",
+                        first.0,
+                        first.1
+                    );
+                    let note = s.part(Part::Subtitle).next().expect("the note");
+                    let gap = base(note) - base(titles[titles.len() - 1]);
+                    assert!(
+                        (gap - under).abs() < 0.01,
+                        "{at}: the note's baseline is {gap} px under the title's, not {under}"
+                    );
+                    for title in &titles {
+                        assert_eq!(title.color, ink, "{at}: the title is in ink");
+                    }
+                    // What the heading takes: air, title, gap, note, and
+                    // less than a row, the heading's gap and the 3 px a
+                    // chip under the title is taller than the note over.
+                    #[allow(clippy::cast_precision_loss)]
+                    let text = cell
+                        + titles.len() as f32 * HEADING_LINE
+                        + t.subtitle_gap
+                        + s.part(Part::Subtitle).count() as f32 * t.subtitle_line;
+                    assert!(
+                        s.height >= text && s.height < text + 4.0 + 3.0 + cell,
+                        "{at}: {} px tall around {text} px of lines",
+                        s.height
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Where the chip has no room beside the title, it stands under it in the
+/// note's place while a value is focused (ADR-204): the note is not drawn,
+/// the chip sits inside the heading's text box, and the heading is as tall
+/// with the chip as without, so a focus moves no card.
+#[test]
+fn the_panes_chip_under_its_title_stands_in_the_notes_place() {
+    let e = engine();
     let chip = tiles_engine::pane::Chip {
         column: "region",
         value: "France",
@@ -10707,59 +12653,101 @@ fn the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it() {
                 (EUR), before refunds and chargebacks";
     for width in [280.0, 320.0] {
         for title in ["Shop", "Payments by region and method", long] {
-            let opts = Options {
-                width,
-                theme: light(),
-                cell_height: Some(19.0),
-            };
-            let s = e.pane_heading(title, None, Some(chip), &opts);
-            let bare = e.pane_heading(title, None, None, &opts);
-            assert_eq!(
-                s.card, bare.card,
-                "focusing a value moves the heading's text box at {width}"
-            );
-            let ys: Vec<f32> = s
-                .part(Part::Title)
-                .filter_map(|i| match &i.shape {
-                    Shape::Text { y, .. } => Some(*y),
-                    _ => None,
-                })
-                .collect();
-            let lines = ys.len();
-            // The title's line step, measured on the long title, which
-            // wraps at both widths.
-            let wrapped: Vec<f32> = e
-                .pane_heading(long, None, None, &opts)
-                .part(Part::Title)
-                .filter_map(|i| match &i.shape {
-                    Shape::Text { y, .. } => Some(*y),
-                    _ => None,
-                })
-                .collect();
-            assert!(wrapped.len() > 2, "the long title should wrap at {width}");
-            let step = wrapped[1] - wrapped[0];
-            #[allow(clippy::cast_precision_loss)]
-            let room_top = top + lines as f32 * step;
-            let room_bottom = s.card.bottom;
-            let b = s
-                .items
-                .iter()
-                .map(Item::bounds)
-                .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
-                .expect("the chip's box");
-            assert!(
-                b.top >= room_top - 0.01 && b.bottom <= room_bottom + 0.01,
-                "at {width} under {lines} title lines the chip ({}..{}) leaves its room ({room_top}..{room_bottom})",
-                b.top,
-                b.bottom
-            );
-            let mid = f32::midpoint(b.top, b.bottom);
-            let want = f32::midpoint(room_top, room_bottom);
-            assert!(
-                (mid - want).abs() < 0.01,
-                "at {width} under {lines} title lines the chip's middle is {mid}, not its room's middle {want}"
-            );
+            for note in [None, Some("Read from the dev build")] {
+                let opts = Options {
+                    width,
+                    theme: light(),
+                    cell_height: Some(19.0),
+                };
+                let at = format!("{title:?} with {note:?} at {width}");
+                let s = e.pane_heading(title, note, Some(chip), &opts);
+                let bare = e.pane_heading(title, note, None, &opts);
+                assert_eq!(s.card, bare.card, "{at}: a focus moves the text box");
+                assert_eq!(s.height, bare.height, "{at}: a focus changes the height");
+                assert_eq!(texts(&s, Part::Subtitle), [""; 0], "{at}");
+                assert_eq!(
+                    texts(&bare, Part::Subtitle).is_empty(),
+                    note.is_none(),
+                    "{at}: the note without a focus"
+                );
+                #[allow(clippy::cast_precision_loss)]
+                let under = s.card.top + s.part(Part::Title).count() as f32 * HEADING_LINE;
+                let b = chip_box(&s).expect("the chip's box");
+                assert!(
+                    b.top >= under - 0.01 && b.bottom <= s.height + 0.01,
+                    "{at}: the chip ({}..{}) leaves the room under the title ({under}..{})",
+                    b.top,
+                    b.bottom,
+                    s.height
+                );
+                assert!(
+                    b.top - under < 4.0,
+                    "{at}: the chip stands {} px under the title",
+                    b.top - under
+                );
+                // With a note the heading is no taller for the chip than
+                // the rows its lines take anyway.
+                if note.is_some() {
+                    let t = &e.tokens().text;
+                    #[allow(clippy::cast_precision_loss)]
+                    let lines = 19.0
+                        + s.part(Part::Title).count() as f32 * HEADING_LINE
+                        + t.subtitle_gap
+                        + t.subtitle_line;
+                    assert!(
+                        s.height < lines + 4.0 + 3.0 + 19.0,
+                        "{at}: {} px tall around {lines} px of lines",
+                        s.height
+                    );
+                }
+            }
         }
+    }
+}
+
+/// In half a window a title on one line still leaves the chip less than
+/// three fifths of the width beside it, so the chip stands under the title
+/// in the note's place while a value is focused (ADR-204): the note is not
+/// drawn, the chip is whole and clear of the title, and the heading is as
+/// tall with the chip as without.
+#[test]
+fn a_short_title_gives_the_panes_chip_the_notes_place_in_half_a_window() {
+    let e = engine();
+    let chip = tiles_engine::pane::Chip {
+        column: "plan",
+        value: "Enterprise",
+    };
+    for width in [470.0, 632.0, 800.0] {
+        let opts = Options {
+            width,
+            theme: dark(),
+            cell_height: Some(16.0),
+        };
+        let title = "Acme Cloud · Q4 2026";
+        let s = e.pane_heading(title, Some("Example data"), Some(chip), &opts);
+        let bare = e.pane_heading(title, Some("Example data"), None, &opts);
+        assert_eq!(
+            s.height, bare.height,
+            "a focus changes the height at {width}"
+        );
+        assert_eq!(s.card, bare.card, "a focus moves the text box at {width}");
+        assert_eq!(texts(&bare, Part::Subtitle), ["Example data"], "at {width}");
+        assert_eq!(texts(&s, Part::Subtitle), [""; 0], "the note at {width}");
+        assert_eq!(texts(&s, Part::Title), [title], "at {width}");
+        let seen: Vec<&str> = s.items.iter().filter_map(Item::text).collect();
+        assert!(
+            seen.contains(&"plan") && seen.contains(&"Enterprise"),
+            "at {width} the chip is cut: {seen:?}"
+        );
+        let under = s.card.top + HEADING_LINE;
+        let b = chip_box(&s).expect("the chip's box");
+        assert!(
+            b.top >= under - 0.01 && b.top - under < 4.0,
+            "at {width} the chip's top is {} px under the title's line",
+            b.top - under
+        );
+        assert!(b.bottom <= s.height + 0.01, "at {width}");
+        assert!(b.left >= 0.0 && b.right <= width, "at {width}");
     }
 }
 
@@ -11690,7 +13678,7 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
         ),
         "combo-6m at 736: every value in full, every month"
     );
-    // 12 months at 736 px, the owner's: the contacts in two figures, as three
+    // 12 months at 736 px, the trial's: the contacts in two figures, as three
     // (5.12K, 32 px) would run into the taller orders beside them; the orders
     // keep three.
     assert_eq!(
@@ -15045,6 +17033,247 @@ fn m26_a_target_draws_a_dashed_rule_at_its_value_with_its_label() {
     );
 }
 
+/// A form that refuses a target names, in its fix, every form that draws
+/// one and no other, so a model told to use another form is told all of
+/// them (ADR-165). Which forms draw one is found by sending each a target.
+#[test]
+fn m26_a_target_refusal_names_every_form_that_takes_one() {
+    let e = engine();
+    let mut takes = Vec::new();
+    let mut fixes = Vec::new();
+    for form in e.forms() {
+        let mut v = fixture(&form.name);
+        v["target"] = 1.into();
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        match e.scene(&intent, &Options::default()) {
+            Ok(_) => takes.push(form.name.clone()),
+            Err(RenderError::Intent(err)) if err.problem.ends_with("draws no target rule") => {
+                fixes.push((form.name.clone(), err.fix));
+            }
+            Err(err) => panic!("{}: {err}", form.name),
+        }
+    }
+    assert!(!fixes.is_empty(), "some form refuses a target");
+    for (form, fix) in fixes {
+        let named = fix
+            .strip_prefix("drop target, or use ")
+            .unwrap_or_else(|| panic!("{form}: {fix}"));
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" or "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        let mut want = takes.clone();
+        want.sort();
+        assert_eq!(named, want, "{form}: {fix}");
+    }
+}
+
+/// A form that refuses a step names, in its fix, every form that draws
+/// lines to step and no other, so a model told to use another form is told
+/// all of them (ADR-165). Which forms take one is found by sending each a
+/// step.
+#[test]
+fn m26_a_step_refusal_names_every_form_that_takes_one() {
+    let e = engine();
+    let mut takes = Vec::new();
+    let mut fixes = Vec::new();
+    for form in e.forms() {
+        let mut v = fixture(&form.name);
+        v["step"] = true.into();
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        match e.scene(&intent, &Options::default()) {
+            Ok(_) => takes.push(form.name.clone()),
+            Err(RenderError::Intent(err)) if err.problem.ends_with("draws no line to step") => {
+                fixes.push((form.name.clone(), err.fix));
+            }
+            Err(err) => panic!("{}: {err}", form.name),
+        }
+    }
+    assert!(!fixes.is_empty(), "some form refuses a step");
+    for (form, fix) in fixes {
+        let named = fix
+            .strip_prefix("drop step, or use ")
+            .unwrap_or_else(|| panic!("{form}: {fix}"));
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" or "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        let mut want = takes.clone();
+        want.sort();
+        assert_eq!(named, want, "{form}: {fix}");
+    }
+}
+
+/// The intent schema a model reads names, for target and for step, every
+/// form that takes one and no other, so a model is not steered off a form
+/// the engine would have drawn (ADR-165). Which forms take one is found by
+/// sending each a target, then a step.
+#[test]
+fn m26_the_schema_names_every_form_that_takes_a_target_or_a_step() {
+    let e = engine();
+    let schema = tiles_intent::schema::intent_schema(&[]);
+    let probes: [(&str, serde_json::Value, &str); 2] = [
+        ("target", 1.into(), "draws no target rule"),
+        ("step", true.into(), "draws no line to step"),
+    ];
+    for (field, value, refusal) in probes {
+        let mut takes = Vec::new();
+        for form in e.forms() {
+            let mut v = fixture(&form.name);
+            v[field] = value.clone();
+            let intent = tiles_intent::parse(&v.to_string()).unwrap();
+            match e.scene(&intent, &Options::default()) {
+                Ok(_) => takes.push(form.name.clone()),
+                Err(RenderError::Intent(err)) if err.problem.ends_with(refusal) => {}
+                Err(err) => panic!("{field} on {}: {err}", form.name),
+            }
+        }
+        takes.sort();
+        let description = schema["properties"][field]["description"].as_str().unwrap();
+        let (named, _) = description
+            .strip_prefix("Optional, for ")
+            .and_then(|d| d.split_once(':'))
+            .unwrap_or_else(|| panic!("{field}: {description}"));
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" and "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        assert_eq!(named, takes, "{field}: {description}");
+    }
+}
+
+/// A form that refuses a note, a log scale, a line unit, a today rule, a
+/// closing total or quadrants names, in its fix, every form that takes it
+/// and no other, so a model told to use another form is told all of them.
+/// Which forms take each is found by sending each form's fixture with it: a
+/// form takes it unless it is refused with that key's "draws no" problem.
+#[test]
+fn m26_every_form_list_in_a_refusal_names_every_form_that_takes_it() {
+    let e = engine();
+    let probes: [(&str, serde_json::Value, &str); 6] = [
+        ("note", "After the launch".into(), "does not draw a note"),
+        ("scale", "log".into(), "draws no log scale"),
+        (
+            "line_unit",
+            "percent".into(),
+            "draws no line on a scale of its own",
+        ),
+        ("today", 3.into(), "draws no today rule"),
+        ("total", "W3".into(), "draws no closing total"),
+        (
+            "quadrants",
+            serde_json::json!({ "x": 1, "y": 1 }),
+            "draws no quadrants",
+        ),
+    ];
+    for (field, value, refusal) in probes {
+        let mut takes = Vec::new();
+        let mut fixes = Vec::new();
+        for form in e.forms() {
+            let mut v = fixture(&form.name);
+            v[field] = value.clone();
+            // A note rides on a highlighted mark and is left out without
+            // one, so a fixture with no highlight names its first x.
+            if field == "note" && v.get("highlight").is_none() {
+                let x = v["fields"]["x"].as_str().unwrap().to_owned();
+                let first = match &v["data"]["rows"][0][x.as_str()] {
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                v["highlight"] = serde_json::json!([first]);
+            }
+            let intent = tiles_intent::parse(&v.to_string())
+                .unwrap_or_else(|err| panic!("{field} on {}: {err}", form.name));
+            assert!(
+                field != "note" || intent.note.is_some(),
+                "the note on {} is kept to be probed",
+                form.name
+            );
+            match e.scene(&intent, &Options::default()) {
+                Err(RenderError::Intent(err))
+                    if err.key == field && err.problem.ends_with(refusal) =>
+                {
+                    fixes.push((form.name.clone(), err.fix));
+                }
+                _ => takes.push(form.name.clone()),
+            }
+        }
+        assert!(!takes.is_empty(), "some form takes {field}");
+        assert!(!fixes.is_empty(), "some form refuses {field}");
+        takes.sort();
+        for (form, fix) in fixes {
+            let (_, named) = fix
+                .rsplit_once(", or use ")
+                .unwrap_or_else(|| panic!("{field} on {form}: {fix}"));
+            let mut named: Vec<String> = named
+                .split(", ")
+                .flat_map(|n| n.split(" or "))
+                .map(str::to_owned)
+                .collect();
+            named.sort();
+            assert_eq!(named, takes, "{field} on {form}: {fix}");
+        }
+    }
+}
+
+/// The intent schema a model reads names, for a log scale, a today rule, a
+/// closing total and quadrants, every form that takes one and no other, so
+/// a model is not steered off a form the engine would have drawn. Which
+/// forms take each is found as the refusal test above finds them.
+#[test]
+fn m26_the_schema_names_every_form_that_takes_scale_today_total_or_quadrants() {
+    let e = engine();
+    let schema = tiles_intent::schema::intent_schema(&[]);
+    let probes: [(&str, serde_json::Value, &str); 4] = [
+        ("scale", "log".into(), "draws no log scale"),
+        ("today", 3.into(), "draws no today rule"),
+        ("total", "W3".into(), "draws no closing total"),
+        (
+            "quadrants",
+            serde_json::json!({ "x": 1, "y": 1 }),
+            "draws no quadrants",
+        ),
+    ];
+    for (field, value, refusal) in probes {
+        let mut takes = Vec::new();
+        for form in e.forms() {
+            let mut v = fixture(&form.name);
+            v[field] = value.clone();
+            let intent = tiles_intent::parse(&v.to_string()).unwrap();
+            match e.scene(&intent, &Options::default()) {
+                Err(RenderError::Intent(err))
+                    if err.key == field && err.problem.ends_with(refusal) => {}
+                _ => takes.push(form.name.clone()),
+            }
+        }
+        takes.sort();
+        let description = schema["properties"][field]["description"].as_str().unwrap();
+        // "Optional, for line, multi-line and scatter: ..." or
+        // "Waterfall and table only. ..." / "Timeline only: ...".
+        let named = description
+            .strip_prefix("Optional, for ")
+            .and_then(|d| d.split_once(':'))
+            .or_else(|| description.split_once(" only"))
+            .map_or_else(
+                || panic!("{field}: {description}"),
+                |(named, _)| named.to_lowercase(),
+            );
+        let mut named: Vec<String> = named
+            .split(", ")
+            .flat_map(|n| n.split(" and "))
+            .map(str::to_owned)
+            .collect();
+        named.sort();
+        assert_eq!(named, takes, "{field}: {description}");
+    }
+}
+
 /// The target is a value the person typed, so its text keeps the decimals
 /// it was sent with, not the precision of the values on the card: a band
 /// line computed from one row per request, whose percentiles fall between
@@ -16168,4 +18397,1643 @@ fn m29_quadrants_stand_on_a_log_scale() {
         err.contains("quadrants.y"),
         "M29: a log scale refuses a rule at zero: {err}"
     );
+}
+
+/// A flow's node bars and ribbons: each node by the name its hover text
+/// starts with, each ribbon with its ends and thickness.
+/// A ribbon: where it leaves (x, top), where it arrives (x, top), its
+/// thickness and its item.
+type Ribbon<'a> = ((f32, f32), (f32, f32), f32, &'a Item);
+
+fn flow_parts(s: &Scene) -> (Vec<(String, skia_safe::Rect)>, Vec<Ribbon<'_>>) {
+    let nodes = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .map(|m| {
+            let tip = m.tip.as_deref().unwrap_or_default();
+            let name = tip.split(": ").next().unwrap_or_default().to_string();
+            (name, rect(m))
+        })
+        .collect();
+    let ribbons = s
+        .marks()
+        .filter_map(|m| {
+            let Shape::Path { ops } = &m.shape else {
+                return None;
+            };
+            let (
+                Some(tiles_engine::scene::PathOp::Move(x0, from)),
+                Some(tiles_engine::scene::PathOp::Cubic(_, _, (x1, to))),
+                Some(tiles_engine::scene::PathOp::Line(_, below)),
+            ) = (ops.first(), ops.get(1), ops.get(2))
+            else {
+                panic!("M25: a ribbon starts with a move, a curve and an edge");
+            };
+            Some(((*x0, *from), (*x1, *to), below - to, m))
+        })
+        .collect();
+    (nodes, ribbons)
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // One rule's parts, checked in turn.
+fn m25_a_flow_draws_its_stages_in_order_on_one_scale_with_the_named_flow_in_the_accent() {
+    let s = scene("flow");
+    let (nodes, ribbons) = flow_parts(&s);
+    let at = |name: &str| {
+        nodes
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("M25: no node {name}"))
+            .1
+    };
+    // Three stages left to right, the nodes of a stage in one column.
+    let (start, passed, failed, green, red) = (
+        at("CI runs"),
+        at("Passed first try"),
+        at("Failed first try"),
+        at("Merged green"),
+        at("Stayed red"),
+    );
+    assert!(start.right < passed.left, "M25: stages run left to right");
+    assert_eq!(passed.left, failed.left, "M25: one column a stage");
+    assert!(passed.right < green.left, "M25: stages run left to right");
+    assert_eq!(green.left, red.left, "M25: one column a stage");
+    assert!(passed.bottom < failed.top, "M25: nodes in the order sent");
+    assert!(green.bottom < red.top, "M25: nodes in the order sent");
+    // Every node written with its count and its share of the first stage.
+    let values = texts(&s, Part::Value);
+    for v in [
+        "1,240 · 100%",
+        "930 · 75%",
+        "310 · 25%",
+        "1,142 · 92%",
+        "98 · 8%",
+        "212 passed on retry",
+    ] {
+        assert!(values.iter().any(|t| t == v), "M25: {v} in {values:?}");
+    }
+    // One scale: every node and ribbon as tall as its count.
+    let k = start.height() / 1240.0;
+    for (r, v) in [
+        (passed, 930.0),
+        (failed, 310.0),
+        (green, 1142.0),
+        (red, 98.0),
+    ] {
+        assert!(
+            (r.height() - v * k).abs() < 0.5,
+            "M25: node {v} on one scale"
+        );
+    }
+    assert_eq!(ribbons.len(), 5, "M25: a ribbon a flow");
+    let mut thick: Vec<f32> = ribbons.iter().map(|r| (r.2 / k).round()).collect();
+    thick.sort_by(f32::total_cmp);
+    assert_eq!(
+        thick,
+        [98.0, 212.0, 310.0, 930.0, 930.0],
+        "M25: ribbons on one scale"
+    );
+    // Ribbons stack within the nodes they leave and reach.
+    for (node, leaving) in [(start, true), (failed, true), (green, false)] {
+        let mut spans: Vec<(f32, f32)> = ribbons
+            .iter()
+            .map(|(from, to, h, _)| if leaving { (*from, *h) } else { (*to, *h) })
+            .filter(|((x, y), _)| {
+                let side = if leaving { node.right } else { node.left };
+                (x - side).abs() < 0.01 && *y >= node.top - 0.01 && *y < node.bottom - 0.01
+            })
+            .map(|((_, y), h)| (y, h))
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut y = node.top;
+        for (top, h) in spans {
+            assert!(
+                (top - y).abs() < 0.01,
+                "M25: ribbons stack within their node"
+            );
+            y = top + h;
+        }
+        assert!(
+            (y - node.bottom).abs() < 0.5,
+            "M25: ribbons fill their node"
+        );
+    }
+    // The named flow in the accent; every other ribbon track grey and every
+    // node grey (K1).
+    let pal = engine().tokens().palette(s.theme).clone();
+    for (_, _, h, m) in &ribbons {
+        let named = (h / k - 212.0).abs() < 0.5;
+        assert_eq!(m.highlighted, named, "M25: only the named flow is named");
+        let want = if named {
+            (Emphasis::Accent, pal.accent)
+        } else {
+            (Emphasis::Track, pal.track)
+        };
+        assert_eq!(
+            (m.emphasis, m.color),
+            want,
+            "M25: the named flow alone in the accent"
+        );
+    }
+    for m in s.marks().filter(|m| matches!(m.shape, Shape::Rect { .. })) {
+        assert_eq!(
+            m.emphasis,
+            Emphasis::Grey,
+            "M25: nodes grey beside a named flow"
+        );
+    }
+    let mut v = fixture("flow");
+    v["claim"]["tone"] = "bad".into();
+    let s = scene_of(&v).unwrap();
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert!(
+        named.len() == 1 && named[0].emphasis == Emphasis::Bad,
+        "M25: a bad finding's flow is red (K2)"
+    );
+}
+
+/// Four stages of long names and large counts, to crowd every gap.
+fn four_stage_flow() -> serde_json::Value {
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let rows: Vec<serde_json::Value> = [
+        ("Website visitors", "Signed up for a trial", 4_567_890.0),
+        ("Website visitors", "Left on the first page", 7_654_321.0),
+        (
+            "Signed up for a trial",
+            "Activated a workspace",
+            3_456_789.0,
+        ),
+        ("Signed up for a trial", "Never came back", 1_111_101.0),
+        ("Activated a workspace", "Paid for a plan", 1_234_567.0),
+        (
+            "Activated a workspace",
+            "Stayed on the free plan",
+            2_222_222.0,
+        ),
+    ]
+    .iter()
+    .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+    .collect();
+    intent("flow", &fields, &rows)
+}
+
+/// Each node count written beside a bar, with the node it belongs to: the
+/// bar of that count just beside it. A count sits level with its own bar,
+/// within half its height, never beside another node's.
+fn counts_beside_own_bars(e: &Engine, s: &Scene, case: &str) -> Vec<(String, skia_safe::Rect)> {
+    let bars: Vec<(String, String, skia_safe::Rect)> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .filter_map(|m| {
+            let head = m.tip.as_deref()?.lines().next()?;
+            let (name, count) = head.rsplit_once(": ")?;
+            Some((name.to_string(), count.to_string(), rect(m)))
+        })
+        .collect();
+    s.part(Part::Value)
+        .filter_map(|i| match &i.shape {
+            Shape::Text { text, anchor, .. } if *anchor != Anchor::Middle => {
+                Some((text.clone(), *anchor, text_box(e, i)))
+            }
+            _ => None,
+        })
+        .map(|(text, anchor, b)| {
+            let count = text.split(" · ").next().unwrap_or_default();
+            let beside = |bar: &skia_safe::Rect| {
+                let d = if anchor == Anchor::End {
+                    bar.left - b.right
+                } else {
+                    b.left - bar.right
+                };
+                (0.0..20.0).contains(&d)
+            };
+            let off = |bar: &skia_safe::Rect| (b.top - bar.bottom).max(bar.top - b.bottom);
+            let (name, _, bar) = bars
+                .iter()
+                .filter(|(_, c, bar)| c == count && beside(bar))
+                .min_by(|x, y| off(&x.2).total_cmp(&off(&y.2)))
+                .unwrap_or_else(|| panic!("M25 {case}: {text:?} beside no bar of its count"));
+            assert!(
+                off(bar) < b.height() / 2.0,
+                "M25 {case}: {text:?} at {b:?} is not level with its own bar {name:?} at {bar:?}"
+            );
+            (name.clone(), b)
+        })
+        .collect()
+}
+
+/// A node left to its hover: neither its name nor its count is written,
+/// and its bar's hover text still carries its count.
+fn assert_hovered(s: &Scene, name: &str, count: &str, case: &str) {
+    assert!(
+        !s.items.iter().any(|i| {
+            let beside = matches!(
+                i.shape,
+                Shape::Text {
+                    anchor: Anchor::Start | Anchor::End,
+                    ..
+                }
+            );
+            beside
+                && (i.part == Part::AxisLabel && i.text() == Some(name)
+                    || i.part == Part::Value
+                        && i.text()
+                            .is_some_and(|t| t.split(" · ").next() == Some(count)))
+        }),
+        "M25 {case}: {name} writes no label"
+    );
+    let tip = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .find_map(|m| {
+            m.tip
+                .as_deref()
+                .filter(|t| t.starts_with(&format!("{name}: ")))
+        })
+        .unwrap_or_else(|| panic!("M25 {case}: no bar for {name}"));
+    assert!(
+        tip.starts_with(&format!("{name}: {count}\n")),
+        "M25 {case}: {name}'s hover carries its count: {tip:?}"
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // One rule's parts, checked in turn.
+fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
+    let e = engine();
+    // At every width a card is drawn at, each node's lines stay on the
+    // card, clear of every other line and of every node bar, and no patch
+    // is cut into a ribbon for a line.
+    let worst: serde_json::Value =
+        serde_json::from_str(include_str!("intents/worst-case/flow-worst.json")).unwrap();
+    let one: serde_json::Value =
+        serde_json::from_str(include_str!("intents/worst-case/flow-one-row.json")).unwrap();
+    // The first stage sends the named flow.
+    let mut first = fixture("flow");
+    first["title"] = "310 of 1,240 CI runs failed first, a quarter of them".into();
+    first["highlight"] = serde_json::json!(["failed first"]);
+    // Two sources into one node, the named flow the whole of the first.
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let rows: Vec<serde_json::Value> = [("Ads", "Signup", 500.0), ("Organic", "Signup", 750.0)]
+        .iter()
+        .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+        .collect();
+    let mut ads = intent("flow", &fields, &rows);
+    ads["title"] = "500 of 1,250 signups came from Ads".into();
+    ads["highlight"] = serde_json::json!(["Ads", "Signup"]);
+    // A big node whose named flow covers most of it, over a node of
+    // almost nothing: the first's block, level with its node, would cross
+    // the named flow, so it is left to the hover and holds no place; the
+    // next one's is written level with its own bar.
+    let most_of_a = |rows: &[(&str, &str, f64)]| {
+        let rows: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+            .collect();
+        let mut v = intent("flow", &fields, &rows);
+        v["title"] = "Most of A went to P".into();
+        v["highlight"] = serde_json::json!(["A", "P"]);
+        v
+    };
+    let mut pushed: Vec<serde_json::Value> = [875.0, 880.0, 885.0]
+        .iter()
+        .map(|&p| {
+            most_of_a(&[
+                ("A", "P", p),
+                ("A", "Q", 120.0),
+                ("B", "Q", 5.0),
+                ("C", "R", 500.0),
+            ])
+        })
+        .collect();
+    let abcd = most_of_a(&[
+        ("A", "P", 880.0),
+        ("A", "Q", 120.0),
+        ("B", "Q", 5.0),
+        ("C", "Q", 5.0),
+        ("D", "R", 500.0),
+    ]);
+    pushed.push(abcd.clone());
+    for v in [fixture("flow"), worst, one, four_stage_flow(), first, ads]
+        .into_iter()
+        .chain(pushed)
+    {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            300.0,
+            320.0,
+            345.0,
+            380.0,
+            420.0,
+            460.0,
+            540.0,
+            640.0,
+            900.0,
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let (nodes, ribbons) = flow_parts(&s);
+            counts_beside_own_bars(&e, &s, &format!("{width} px"));
+            let lines: Vec<&Item> = s
+                .items
+                .iter()
+                .filter(|i| i.text().is_some() && !matches!(i.part, Part::Title | Part::Subtitle))
+                .collect();
+            let boxes: Vec<skia_safe::Rect> = lines.iter().map(|i| text_box(&e, i)).collect();
+            for (i, b) in lines.iter().zip(&boxes) {
+                let beside = matches!(
+                    i.shape,
+                    Shape::Text {
+                        anchor: Anchor::Start | Anchor::End,
+                        ..
+                    }
+                );
+                assert!(
+                    !beside
+                        || !ribbons
+                            .iter()
+                            .any(|r| ACCENT.contains(&r.3.emphasis) && ribbon_crosses(r, b)),
+                    "M25: {:?} covers the named flow on a {width} px card",
+                    i.text()
+                );
+            }
+            assert!(
+                !s.items.iter().any(|i| i.part == Part::Knockout),
+                "M25: a patch is cut into a ribbon on a {width} px card"
+            );
+            // A name cut to nothing but its ellipsis keeps no start: it
+            // misses its room and is left to the node's hover.
+            assert!(
+                !s.items
+                    .iter()
+                    .any(|i| i.part == Part::AxisLabel && i.text() == Some("…")),
+                "M25: a node's name is written as a lone ellipsis on a {width} px card"
+            );
+            for (i, a) in boxes.iter().enumerate() {
+                assert!(
+                    a.left >= s.card.left && a.right <= s.card.right,
+                    "M25: {:?} runs off a {width} px card",
+                    lines[i].text()
+                );
+                for (name, bar) in &nodes {
+                    assert!(
+                        !overlaps(a, bar),
+                        "M25: {:?} crosses the bar of {name:?} on a {width} px card",
+                        lines[i].text()
+                    );
+                }
+                for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+                    assert!(
+                        !overlaps(a, b),
+                        "M25: {:?} and {:?} touch on a {width} px card",
+                        lines[i].text(),
+                        lines[j].text()
+                    );
+                }
+            }
+        }
+    }
+    // A, whose named flow runs through the middle of its bar, is left to
+    // its hover and pushes nothing: B and C, each a sliver under it, write
+    // their counts level with their own bars.
+    let s = scene_of(&abcd).unwrap();
+    let written: Vec<String> = counts_beside_own_bars(&e, &s, "A/B/C/D")
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    for n in ["B", "C", "D"] {
+        assert!(
+            written.iter().any(|w| w == n),
+            "M25: {n}'s count is written: {written:?}"
+        );
+    }
+    assert_hovered(&s, "A", "1,000", "A/B/C/D");
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("intents/worst-case/flow-worst.json")).unwrap();
+    let s = scene_of(&v).unwrap();
+    let (nodes, _) = flow_parts(&s);
+    // The middle stage: eight nodes, seven of them a sliver or nothing.
+    let column = nodes.iter().map(|n| n.1.left).fold(f32::MIN, f32::max);
+    let column = nodes
+        .iter()
+        .map(|n| n.1.left)
+        .filter(|l| *l > nodes[0].1.left && *l < column)
+        .fold(f32::MAX, f32::min);
+    let mut middle: Vec<skia_safe::Rect> = nodes
+        .iter()
+        .map(|n| n.1)
+        .filter(|r| (r.left - column).abs() < 0.01)
+        .collect();
+    middle.sort_by(|a, b| a.top.total_cmp(&b.top));
+    assert_eq!(middle.len(), 8, "M25: eight nodes in the middle stage");
+    let lines: Vec<&Item> = s
+        .items
+        .iter()
+        .filter(|i| matches!(i.part, Part::AxisLabel | Part::Value))
+        .collect();
+    let boxes: Vec<skia_safe::Rect> = lines.iter().map(|i| text_box(&e, i)).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        assert!(
+            a.left >= s.card.left && a.right <= s.card.right,
+            "M25: {:?} stays on the card",
+            lines[i].text()
+        );
+        for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+            assert!(
+                !overlaps(a, b),
+                "M25: {:?} and {:?} touch",
+                lines[i].text(),
+                lines[j].text()
+            );
+        }
+    }
+    // Each node's count sits level with it: the count lines just beside
+    // the column, top to bottom, one a node.
+    let mut counts: Vec<skia_safe::Rect> = lines
+        .iter()
+        .zip(&boxes)
+        .filter(|(i, b)| {
+            i.part == Part::Value
+                && ((b.right - column).abs() < 20.0 || (b.left - column).abs() < 20.0)
+        })
+        .map(|(_, b)| *b)
+        .collect();
+    counts.sort_by(|a, b| a.top.total_cmp(&b.top));
+    assert_eq!(counts.len(), 8, "M25: a count a node");
+    let line = boxes[0].height() * 1.6;
+    for (node, count) in middle.iter().zip(&counts) {
+        if node.height() < line {
+            assert!(
+                (count.center_y() - node.center_y()).abs() < line,
+                "M25: a small node's label beside it: {node:?} {count:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_flow_sent_no_subtitle_names_its_columns_unless_they_are_from_and_to() {
+    // Columns named `from` and `to` say nothing a flow does not: the line
+    // reads "runs by stage", never "runs from from to to". Other names are
+    // the line, as every form's default subtitle writes them.
+    let mut v = fixture("flow");
+    v.as_object_mut().unwrap().remove("subtitle");
+    let s = scene_of(&v).unwrap();
+    assert_eq!(texts(&s, Part::Subtitle), ["runs by stage"]);
+    let fields = serde_json::json!({"x": "From", "to": "TO", "y": "runs"});
+    let rows = [serde_json::json!({"From": "A", "TO": "B", "runs": 3})];
+    let s = scene_of(&intent("flow", &fields, &rows)).unwrap();
+    assert_eq!(texts(&s, Part::Subtitle), ["runs by stage"]);
+    let s = scene_of(&four_stage_flow()).unwrap();
+    assert_eq!(texts(&s, Part::Subtitle), ["n from a to b"]);
+}
+
+#[test]
+fn m25_a_flow_refuses_rows_it_cannot_draw_in_two_to_four_stages() {
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let flow = |pairs: &[(&str, &str, f64)]| {
+        let rows: Vec<serde_json::Value> = pairs
+            .iter()
+            .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+            .collect();
+        scene_of(&intent("flow", &fields, &rows)).map(|_| ())
+    };
+    assert!(flow(&[("A", "B", 3.0)]).is_ok(), "M25: two stages draw");
+    assert!(
+        flow(&[("A", "B", 3.0), ("B", "C", 2.0), ("C", "D", 1.0)]).is_ok(),
+        "M25: four stages draw"
+    );
+    for (pairs, says) in [
+        (
+            vec![
+                ("A", "B", 3.0),
+                ("B", "C", 2.0),
+                ("C", "D", 1.0),
+                ("D", "E", 1.0),
+            ],
+            "5 stages is more than a flow can draw (4)",
+        ),
+        (vec![("A", "B", 3.0), ("B", "A", 1.0)], "loop"),
+        (
+            vec![("A", "B", 3.0), ("B", "C", 2.0), ("A", "C", 1.0)],
+            "skips a stage",
+        ),
+        (vec![("A", "A", 3.0)], "to itself"),
+        (vec![("A", "B", -1.0)], "below zero"),
+    ] {
+        let e = flow(&pairs).unwrap_err().to_string();
+        assert!(e.contains(says), "M25: {e}");
+    }
+    // A node downstream of a loop climbs as fast as the loop's own; the
+    // refusal names a node on the loop, where the rows to mend are.
+    let e = flow(&[("A", "B", 3.0), ("B", "A", 1.0), ("B", "Z", 2.0)])
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("loop through \"A\"") || e.contains("loop through \"B\""),
+        "M25: the loop is named by a node on it: {e}"
+    );
+    let wide: Vec<(String, f64)> = (0..9).map(|i| (format!("N{i}"), 1.0)).collect();
+    let pairs: Vec<(&str, &str, f64)> = wide.iter().map(|(n, v)| ("A", n.as_str(), *v)).collect();
+    let e = flow(&pairs).unwrap_err().to_string();
+    assert!(e.contains("9 nodes in stage 2"), "M25: {e}");
+    // Two rows for one pair of nodes draw as one ribbon, so under two
+    // labels the card would write their sum beside one row's label (230
+    // retried once, when 200 were): refused, whichever label is named.
+    let labelled = serde_json::json!({"x": "a", "to": "b", "y": "n", "label": "p"});
+    let rows: Vec<serde_json::Value> = [
+        ("Runs", "Passed", 900.0, "passed"),
+        ("Runs", "Failed", 300.0, "failed"),
+        ("Passed", "Merged", 900.0, "merged"),
+        ("Failed", "Merged", 200.0, "retried once"),
+        ("Failed", "Merged", 30.0, "retried twice"),
+        ("Failed", "Red", 70.0, "stayed red"),
+    ]
+    .iter()
+    .map(|(a, b, n, p)| serde_json::json!({"a": a, "b": b, "n": n, "p": p}))
+    .collect();
+    for named in ["retried once", "retried twice"] {
+        let mut v = intent("flow", &labelled, &rows);
+        v["title"] = format!("Most failed runs merged after being {named}").into();
+        v["highlight"] = serde_json::json!([named]);
+        let e = scene_of(&v).unwrap_err().to_string();
+        assert!(
+            e.contains("both run from \"Failed\" to \"Merged\"")
+                && e.contains("\"retried once\" and \"retried twice\""),
+            "M25: two labels on one pair are refused when {named} is named: {e}"
+        );
+    }
+    // Rows for one pair under one label, or none, still sum into one flow.
+    let same: Vec<serde_json::Value> = [
+        ("Failed", "Merged", 200.0, "retried"),
+        ("Failed", "Merged", 30.0, "retried"),
+        ("Failed", "Red", 70.0, "stayed red"),
+    ]
+    .iter()
+    .map(|(a, b, n, p)| serde_json::json!({"a": a, "b": b, "n": n, "p": p}))
+    .collect();
+    let mut v = intent("flow", &labelled, &same);
+    v["title"] = "230 failed runs merged after a retry".into();
+    v["highlight"] = serde_json::json!(["retried"]);
+    let s = scene_of(&v).unwrap();
+    assert!(
+        s.items.iter().any(|i| i.text() == Some("230 retried")),
+        "M25: one label's rows sum into its flow"
+    );
+}
+
+/// Whether `r` lies wholly within the ribbon, checked along its columns.
+#[allow(clippy::many_single_char_names)] // A curve's own terms: x, y, t and u.
+fn ribbon_holds(ribbon: &Ribbon<'_>, r: &skia_safe::Rect) -> bool {
+    let ((x0, y0), (x1, y1), h, _) = *ribbon;
+    let xm = f32::midpoint(x0, x1);
+    r.left >= x0
+        && r.right <= x1
+        && (0..=400).all(|i| {
+            #[allow(clippy::cast_precision_loss)] // A step count.
+            let t = i as f32 / 400.0;
+            let u = 1.0 - t;
+            let x = u * u * u * x0 + 3.0 * u * u * t * xm + 3.0 * u * t * t * xm + t * t * t * x1;
+            let y = (u * u * u + 3.0 * u * u * t) * y0 + (3.0 * u * t * t + t * t * t) * y1;
+            x < r.left || x > r.right || (y <= r.top && r.bottom <= y + h)
+        })
+}
+
+/// Whether a ribbon, drawn as its path ops trace it, crosses `r`: its top
+/// edge eases from (x0, y0) to (x1, y1) along a cubic with both handles
+/// at the middle x, and it is `h` thick all the way.
+#[allow(clippy::many_single_char_names)] // A curve's own terms: x, y, t and u.
+fn ribbon_crosses(ribbon: &Ribbon<'_>, r: &skia_safe::Rect) -> bool {
+    let ((x0, y0), (x1, y1), h, _) = *ribbon;
+    let xm = f32::midpoint(x0, x1);
+    (0..=400).any(|i| {
+        #[allow(clippy::cast_precision_loss)] // A step count.
+        let t = i as f32 / 400.0;
+        let u = 1.0 - t;
+        let x = u * u * u * x0 + 3.0 * u * u * t * xm + 3.0 * u * t * t * xm + t * t * t * x1;
+        let y = (u * u * u + 3.0 * u * u * t) * y0 + (3.0 * u * t * t + t * t * t) * y1;
+        x >= r.left && x <= r.right && y < r.bottom && r.top < y + h
+    })
+}
+
+/// A named-flow case: its name, intent, the middle stage named flows pass
+/// through, and the node left to its hover with its count.
+type Case<'a> = (
+    &'a str,
+    serde_json::Value,
+    Option<&'a str>,
+    Option<(&'a str, &'a str)>,
+);
+
+#[test]
+#[allow(clippy::too_many_lines)] // One table of cases, checked in turn.
+fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
+    // Each middle stage writes on the side of its bars where no named
+    // flow runs: left where the named flow leaves it, right where it
+    // reaches it. Where named flows run on both sides it takes the gap
+    // before the next stage, which no other stage's labels share. No
+    // label line, of any stage, ever covers a named flow, and no patch is
+    // cut into one.
+    let e = engine();
+    let four = |title: &str, named: &[&str]| {
+        let mut v = four_stage_flow();
+        v["title"] = title.into();
+        v["highlight"] = serde_json::json!(named);
+        v
+    };
+    let mut enters = fixture("flow");
+    enters["title"] = "310 of 1,240 CI runs failed first, a quarter of them".into();
+    enters["highlight"] = serde_json::json!(["failed first"]);
+    // The first stage sends the named flow from the middle of its node,
+    // level with where its label would centre.
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let rows: Vec<serde_json::Value> = [
+        ("Visitors", "Left at once", 1_500.0),
+        ("Visitors", "Started a trial", 1_140.0),
+        ("Visitors", "Bounced later", 1_500.0),
+    ]
+    .iter()
+    .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+    .collect();
+    let mut two = intent("flow", &fields, &rows);
+    two["title"] = "1,140 of 4,140 Visitors Started a trial".into();
+    two["highlight"] = serde_json::json!(["Visitors", "Started a trial"]);
+    // (case, intent, a middle stage the named flow passes through, a node
+    // whose label level with it crosses a named flow, with its count)
+    let cases: Vec<Case<'_>> = vec![
+        (
+            "three stages, named flow leaves the middle",
+            fixture("flow"),
+            None,
+            None,
+        ),
+        (
+            "three stages, named flow enters the middle",
+            enters,
+            None,
+            None,
+        ),
+        (
+            "two stages, named flow through the middle of the first node",
+            two,
+            None,
+            Some(("Visitors", "4,140")),
+        ),
+        (
+            "four stages, named flow enters the first middle",
+            four(
+                "4.57M website visitors signed up for a trial",
+                &["Website visitors", "Signed up for a trial"],
+            ),
+            None,
+            None,
+        ),
+        (
+            "four stages, named flow from the first stage through the first middle",
+            four(
+                "4.57M website visitors signed up for a trial and 3.46M activated a workspace",
+                &[
+                    "Website visitors",
+                    "Signed up for a trial",
+                    "Activated a workspace",
+                ],
+            ),
+            Some("Signed up for a trial"),
+            Some(("Signed up for a trial", "4.57M")),
+        ),
+        (
+            "four stages, named flow from one middle to the next",
+            four(
+                "3.46M who signed up for a trial activated a workspace",
+                &["Signed up for a trial", "Activated a workspace"],
+            ),
+            None,
+            None,
+        ),
+        (
+            "four stages, named flow through the second middle",
+            four(
+                "1.23M who signed up for a trial activated a workspace and paid for a plan",
+                &[
+                    "Signed up for a trial",
+                    "Activated a workspace",
+                    "Paid for a plan",
+                ],
+            ),
+            Some("Activated a workspace"),
+            Some(("Activated a workspace", "3.46M")),
+        ),
+        (
+            "four stages, named flow through the first middle and out of its foot",
+            four(
+                "1.11M website visitors signed up for a trial and never came back",
+                &[
+                    "Website visitors",
+                    "Signed up for a trial",
+                    "Never came back",
+                ],
+            ),
+            Some("Signed up for a trial"),
+            None,
+        ),
+    ];
+    for (case, v, through, hovered) in &cases {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            300.0,
+            345.0,
+            420.0,
+            460.0,
+            540.0,
+            640.0,
+            800.0,
+            900.0,
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let (nodes, ribbons) = flow_parts(&s);
+            let named: Vec<&Ribbon<'_>> = ribbons
+                .iter()
+                .filter(|r| ACCENT.contains(&r.3.emphasis))
+                .collect();
+            assert!(!named.is_empty(), "M25 {case}: a named flow at {width} px");
+            let lines: Vec<&Item> = s
+                .items
+                .iter()
+                .filter(|i| {
+                    matches!(i.part, Part::AxisLabel | Part::Value)
+                        && !matches!(
+                            i.shape,
+                            Shape::Text {
+                                anchor: Anchor::Middle,
+                                ..
+                            }
+                        )
+                })
+                .collect();
+            let through_bar = through.and_then(|t| nodes.iter().find(|n| n.0 == t).map(|n| n.1));
+            assert!(
+                !s.items.iter().any(|i| i.part == Part::Knockout),
+                "M25 {case}: a patch is cut into a ribbon at {width} px"
+            );
+            for i in &lines {
+                let b = text_box(&e, i);
+                assert!(
+                    !named.iter().any(|r| ribbon_crosses(r, &b)),
+                    "M25 {case}: {:?} covers the named flow at {width} px",
+                    i.text()
+                );
+            }
+            let counts = counts_beside_own_bars(&e, &s, &format!("{case} at {width} px"));
+            if let (Some(t), Some(bar)) = (through, through_bar) {
+                assert!(
+                    counts
+                        .iter()
+                        .filter(|(n, _)| n == *t)
+                        .all(|(_, b)| b.left >= bar.right),
+                    "M25 {case}: the stage both named flows pass writes right of its bars at {width} px"
+                );
+            }
+            // From 800 px each node writes its count and share, but for one
+            // whose label, level with it, would cross a named flow: that one
+            // is left to its hover.
+            if width >= 800.0 {
+                let values: Vec<&str> = lines
+                    .iter()
+                    .filter(|i| i.part == Part::Value)
+                    .filter_map(|i| i.text())
+                    .collect();
+                let written: Vec<&str> = counts.iter().map(|(n, _)| n.as_str()).collect();
+                assert!(
+                    nodes.iter().all(|(n, _)| {
+                        hovered.is_some_and(|h| h.0 == n) || written.contains(&n.as_str())
+                    }) && values.iter().all(|t| t.contains(" · ")),
+                    "M25 {case}: each node's count and share at {width} px: {values:?}"
+                );
+                if let Some((name, count)) = hovered {
+                    assert_hovered(&s, name, count, &format!("{case} at {width} px"));
+                }
+            }
+        }
+    }
+    // Moving the first middle stage right leaves the second its own gap,
+    // not half of the one the first now takes.
+    let s = e
+        .scene(
+            &tiles_intent::parse(
+                &cases
+                    .iter()
+                    .find(|c| c.0 == "four stages, named flow enters the first middle")
+                    .unwrap()
+                    .1
+                    .to_string(),
+            )
+            .unwrap(),
+            &Options {
+                width: 800.0,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    let names: Vec<&str> = s
+        .items
+        .iter()
+        .filter(|i| i.part == Part::AxisLabel)
+        .filter_map(Item::text)
+        .collect();
+    for name in ["Activated a workspace", "Never came back"] {
+        assert!(
+            names.contains(&name),
+            "M25: {name} whole at 800 px: {names:?}"
+        );
+    }
+    // A fifth stage is refused, not drawn.
+    let mut five = four_stage_flow();
+    five["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"a": "Paid for a plan", "b": "Renewed", "n": 1_000_000.0}));
+    let err = scene_of(&five).unwrap_err().to_string();
+    assert!(
+        err.contains("5 stages is more than a flow can draw (4)"),
+        "M25: {err}"
+    );
+}
+
+#[test]
+fn m25_no_part_of_a_label_line_covers_the_named_flow() {
+    // Two shapes the other sweeps do not draw: a count line alone, under a
+    // name line that clears it, would cross the named flow leaving its
+    // node; and a long count line whose ends clear the named flow while a
+    // steep, thin named ribbon passes under its middle. Neither line may be
+    // written over the named flow.
+    let e = engine();
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let flow = |title: &str, highlight: &[&str], rows: &[(&str, &str, f64)]| {
+        let rows: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+            .collect();
+        let mut v = intent("flow", &fields, &rows);
+        v["title"] = title.into();
+        v["highlight"] = serde_json::json!(highlight);
+        v
+    };
+    let cases = [
+        (
+            "a count line alone",
+            flow(
+                "100 of 213 Sign-ups Paid now",
+                &["Sign-ups", "Paid now"],
+                &[
+                    ("Sign-ups", "Left now", 13.0),
+                    ("Sign-ups", "Kept", 100.0),
+                    ("Sign-ups", "Paid now", 100.0),
+                ],
+            ),
+        ),
+        (
+            "a crossing under the middle of a line",
+            flow(
+                "25,119 from Organic web traffic Opened a free trial",
+                &["Organic web traffic", "Opened a free trial"],
+                &[
+                    ("Mail", "Opened a free trial", 3_162.0),
+                    ("Partners", "Booked a demo first", 6_310.0),
+                    ("Organic web traffic", "Opened a free trial", 25_119.0),
+                    ("Booked a demo first", "Paid now", 79.0),
+                    ("Opened a free trial", "Paid now", 316_228.0),
+                ],
+            ),
+        ),
+    ];
+    for (case, v) in &cases {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            300.0,
+            345.0,
+            420.0,
+            448.0,
+            460.0,
+            504.0,
+            640.0,
+            800.0,
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let (_, ribbons) = flow_parts(&s);
+            let named: Vec<&Ribbon<'_>> = ribbons
+                .iter()
+                .filter(|r| ACCENT.contains(&r.3.emphasis))
+                .collect();
+            assert!(!named.is_empty(), "M25 {case}: a named flow at {width} px");
+            for i in s.items.iter().filter(|i| {
+                matches!(i.part, Part::AxisLabel | Part::Value)
+                    && !matches!(
+                        i.shape,
+                        Shape::Text {
+                            anchor: Anchor::Middle,
+                            ..
+                        }
+                    )
+            }) {
+                let b = text_box(&e, i);
+                assert!(
+                    !named.iter().any(|r| ribbon_crosses(r, &b)),
+                    "M25 {case}: {:?} covers the named flow at {width} px",
+                    i.text()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn m25_a_focused_flow_is_painted_under_every_label_it_meets() {
+    // Focusing "passed first" on the pane paints that ribbon over the rest
+    // (ADR-078, ADR-169 Focus). The node labels were placed clear of the
+    // call's named flow only, so "CI runs" and "Passed first try" sit on
+    // the focused ribbon; each must stay painted over it, in the same place
+    // as without the focus, and no hover target may move. Each must also
+    // still read there, in every theme: at least WCAG's 3:1 (SC 1.4.3, the
+    // least for any text) against the ribbon, and against the card too
+    // where it runs off the ribbon, not the muted ink's 1.3:1 on the accent.
+    const READS: f32 = 3.0;
+    let e = engine();
+    let v = fixture("flow");
+    let call = tiles_intent::parse(&v.to_string()).unwrap();
+    let focus = focused(&v, "passed first");
+    let texts_of = |s: &Scene| -> Vec<(Part, Shape)> {
+        s.items
+            .iter()
+            .filter(|i| matches!(i.part, Part::AxisLabel | Part::Value))
+            .map(|i| (i.part, i.shape.clone()))
+            .collect()
+    };
+    let widths = [tiles_engine::MIN_WIDTH, 360.0, 448.0, 640.0];
+    for (&theme, width) in Theme::all()
+        .iter()
+        .flat_map(|t| widths.iter().map(move |&w| (t, w)))
+    {
+        let opts = Options {
+            width,
+            theme,
+            ..Options::default()
+        };
+        let card = e.tokens().palette(theme).card;
+        let before = e.scene(&call, &opts).unwrap();
+        let after = e.scene(&focus, &opts).unwrap();
+        let (_, ribbons) = flow_parts(&after);
+        let lifted: Vec<&Ribbon<'_>> = ribbons.iter().filter(|r| r.3.lifted).collect();
+        assert_eq!(
+            lifted.len(),
+            1,
+            "M25: the focused flow is lifted at {width} px"
+        );
+        let index = |item: &Item| {
+            after
+                .items
+                .iter()
+                .position(|i| std::ptr::eq(i, item))
+                .unwrap()
+        };
+        let mut met = 0;
+        for i in after
+            .items
+            .iter()
+            .filter(|i| matches!(i.part, Part::AxisLabel | Part::Value))
+        {
+            let b = text_box(&e, i);
+            for r in lifted.iter().filter(|r| ribbon_crosses(r, &b)) {
+                met += 1;
+                assert!(
+                    i.lifted && index(i) > index(r.3),
+                    "M25: {:?} is painted over the focused flow at {width} px",
+                    i.text()
+                );
+                let on = i.color.contrast(r.3.color);
+                assert!(
+                    on >= READS,
+                    "M25: {:?} reads {on:.2}:1 on the focused flow at {width} px in {theme:?}",
+                    i.text()
+                );
+                let beside_card = !matches!(
+                    i.shape,
+                    Shape::Text {
+                        anchor: Anchor::Middle,
+                        ..
+                    }
+                );
+                if beside_card && !ribbon_holds(r, &b) {
+                    let off = i.color.contrast(card);
+                    assert!(
+                        off >= READS,
+                        "M25: {:?} reads {off:.2}:1 on the card beside the focused flow at {width} px in {theme:?}",
+                        i.text()
+                    );
+                }
+            }
+        }
+        assert!(met > 0, "M25: a label meets the focused flow at {width} px");
+        let (was, now) = (texts_of(&before), texts_of(&after));
+        let kept: Vec<_> = now.iter().filter(|t| was.contains(t)).cloned().collect();
+        assert_eq!(kept, was, "M25: a focus moves no text at {width} px");
+        for (_, shape) in now.iter().filter(|t| !was.contains(t)) {
+            assert!(
+                matches!(shape, Shape::Text { text, anchor: Anchor::Middle, .. } if text.ends_with(" passed first")),
+                "M25: a focus writes only its own flow's count at {width} px, not {shape:?}"
+            );
+        }
+        assert_eq!(
+            hit_map(&before, 2.0),
+            hit_map(&after, 2.0),
+            "M25: a focus moves no hover target at {width} px"
+        );
+    }
+}
+
+/// Checks, at a device scale, that no device pixel of a grey flow's hover
+/// target lies on a named ribbon's drawn outline, so a pointer on the named
+/// flow never reports a grey row.
+fn assert_pointer_on_named_flow_reports_it(s: &Scene, scale: f32, at: &str) {
+    let (_, ribbons) = flow_parts(s);
+    let named_paths: Vec<skia_safe::Path> = ribbons
+        .iter()
+        .filter(|r| ACCENT.contains(&r.3.emphasis))
+        .map(|r| {
+            let Shape::Path { ops } = &r.3.shape else {
+                unreachable!("a ribbon is a path")
+            };
+            let mut path = skia_safe::PathBuilder::new();
+            for op in ops {
+                match *op {
+                    PathOp::Move(x, y) => path.move_to((x, y)),
+                    PathOp::Line(x, y) => path.line_to((x, y)),
+                    PathOp::Cubic(a, b, c) => path.cubic_to(a, b, c),
+                    PathOp::Close => path.close(),
+                    PathOp::Arc { .. } => panic!("M25: a ribbon has no arc"),
+                };
+            }
+            path.detach()
+        })
+        .collect();
+    let grey_tips: Vec<&str> = s
+        .items
+        .iter()
+        .filter(|i| i.part == Part::Hit && !i.highlighted)
+        .filter_map(|i| i.tip.as_deref())
+        .collect();
+    let hits = hit_map(s, scale);
+    for grey in hits.iter().filter(|h| grey_tips.contains(&h.tip.as_str())) {
+        for y in grey.top..grey.bottom {
+            for x in grey.left..grey.right {
+                #[allow(clippy::cast_precision_loss)] // Test coordinates.
+                let centre = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+                assert!(
+                    !named_paths.iter().any(|p| p.contains(centre)),
+                    "M25: the grey flow {:?} has no hover target on the named flow's ribbon ({at}, scale {scale}, {x}, {y})",
+                    grey.tip
+                );
+            }
+        }
+    }
+}
+
+/// Checks a flow scene's named ribbon against every grey one it crosses:
+/// drawn over it, and answering hover on every pixel row of the crossing,
+/// while every grey flow still answers hover somewhere.
+fn assert_named_flow_wins_crossings(s: &Scene, at: &str) {
+    let (_, ribbons) = flow_parts(s);
+    let index = |r: &Ribbon<'_>| s.items.iter().position(|i| std::ptr::eq(i, r.3)).unwrap();
+    let named_tip = s
+        .items
+        .iter()
+        .find(|i| i.part == Part::Hit && i.highlighted)
+        .and_then(|i| i.tip.clone())
+        .expect("M25: the named flow answers hover");
+    let hits = hit_map(s, 1.0);
+    let greys: Vec<&Ribbon<'_>> = ribbons
+        .iter()
+        .filter(|r| r.3.emphasis == Emphasis::Track)
+        .collect();
+    let grey_tips: Vec<&str> = s
+        .items
+        .iter()
+        .filter(|i| i.part == Part::Hit && !i.highlighted)
+        .filter_map(|i| i.tip.as_deref())
+        .collect();
+    assert_eq!(
+        grey_tips.len(),
+        greys.len(),
+        "M25: every grey flow has a hover target ({at})"
+    );
+    for &tip in &grey_tips {
+        assert!(
+            hits.iter().filter(|h| h.tip == tip).any(|h| {
+                let centre = (
+                    i32::midpoint(h.left, h.right),
+                    i32::midpoint(h.top, h.bottom),
+                );
+                hit_at(&hits, centre.0, centre.1).is_some_and(|under| under.tip == tip)
+            }),
+            "M25: the grey flow {tip:?} answers hover somewhere ({at})"
+        );
+    }
+    assert_pointer_on_named_flow_reports_it(s, 1.0, at);
+    assert_pointer_on_named_flow_reports_it(s, 2.0, at);
+    let mut crossings = 0;
+    for named in ribbons.iter().filter(|r| ACCENT.contains(&r.3.emphasis)) {
+        for grey in &greys {
+            let same_gap = (named.0.0 - grey.0.0).abs() < 0.5 && (named.1.0 - grey.1.0).abs() < 0.5;
+            if !same_gap || (grey.0.1 < named.0.1) == (grey.1.1 < named.1.1) {
+                continue;
+            }
+            crossings += 1;
+            assert!(
+                index(named) > index(grey),
+                "M25: the named flow is drawn over a grey one it crosses ({at})"
+            );
+            let mid = |r: &Ribbon<'_>| f32::midpoint(r.0.1, r.1.1);
+            let top = mid(named).max(mid(grey));
+            let bottom = (mid(named) + named.2).min(mid(grey) + grey.2);
+            assert!(top < bottom, "M25: the two meet mid-gap");
+            #[allow(clippy::cast_possible_truncation)] // Test coordinates.
+            let (column, rows) = (
+                f32::midpoint(named.0.0, named.1.0) as i32,
+                top.ceil() as i32..bottom.floor() as i32,
+            );
+            assert!(!rows.is_empty(), "M25: the crossing spans a pixel row");
+            for row in rows {
+                let hit = hit_at(&hits, column, row).expect("M25: the crossing answers hover");
+                assert_eq!(
+                    hit.tip, named_tip,
+                    "M25: a hover where a grey flow crosses the named one reports the named one ({at}, y {row})"
+                );
+            }
+        }
+    }
+    assert!(
+        crossings > 0,
+        "M25: a grey flow crosses the named one ({at})"
+    );
+}
+
+#[test]
+fn m25_the_named_flow_is_drawn_and_hovered_over_a_grey_ribbon_it_crosses() {
+    // A grey flow that leaves above the named one and arrives below it
+    // crosses it mid-gap; the named flow stays whole in the accent there,
+    // and a hover anywhere on the crossing reports it, even where the grey
+    // flow is the thinner, while the grey flow still answers hover
+    // somewhere along its ribbon.
+    let engine = engine();
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    for (case, counts) in [
+        ("equal", [100.0, 100.0, 100.0, 100.0]),
+        ("thinner grey", [100.0, 100.0, 50.0, 150.0]),
+    ] {
+        let rows: Vec<serde_json::Value> = [("A", "P"), ("A", "Q"), ("B", "P"), ("B", "Q")]
+            .iter()
+            .zip(counts)
+            .map(|((from, to), n)| serde_json::json!({"a": from, "b": to, "n": n}))
+            .collect();
+        let mut v = intent("flow", &fields, &rows);
+        v["title"] = "100 went from A to Q".into();
+        v["highlight"] = serde_json::json!(["A", "Q"]);
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for (look, theme) in [("light", light()), ("dark", dark())] {
+            for width in [
+                tiles_engine::MIN_WIDTH,
+                300.0,
+                320.0,
+                345.0,
+                380.0,
+                420.0,
+                460.0,
+                540.0,
+                640.0,
+                900.0,
+            ] {
+                let scene = engine
+                    .scene(
+                        &intent,
+                        &Options {
+                            width,
+                            theme,
+                            ..Options::default()
+                        },
+                    )
+                    .unwrap();
+                assert_named_flow_wins_crossings(&scene, &format!("{case}, {look}, {width} px"));
+            }
+        }
+    }
+}
+
+/// A flow intent from `(from, to, count)` rows, each flow labelled
+/// `from-to`, naming the flow `named` if there is one.
+fn labelled_flow(links: &[(String, String, f64)], named: Option<&str>) -> tiles_intent::Intent {
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n", "label": "path"});
+    let rows: Vec<serde_json::Value> = links
+        .iter()
+        .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n, "path": format!("{a}-{b}")}))
+        .collect();
+    let mut v = intent("flow", &fields, &rows);
+    if let Some(named) = named {
+        v["highlight"] = serde_json::json!([named]);
+    }
+    tiles_intent::parse(&v.to_string()).unwrap()
+}
+
+/// A seeded flow of two to four stages, mostly four, of up to four nodes
+/// each, every node past the first stage fed from the one before, with
+/// counts across four orders of magnitude.
+fn generated_flow(rng: &mut Rng) -> (usize, Vec<(String, String, f64)>) {
+    let stages = [2, 3, 4, 4, 4][rng.below(5)];
+    let sizes: Vec<usize> = (0..stages).map(|_| 1 + rng.below(4)).collect();
+    let mut links: Vec<(String, String, f64)> = Vec::new();
+    for s in 1..stages {
+        for i in 0..sizes[s] {
+            let first = rng.below(sizes[s - 1]);
+            for j in 0..sizes[s - 1] {
+                if j == first || rng.below(3) == 0 {
+                    #[allow(clippy::cast_precision_loss)] // A small draw.
+                    let n = 10f64.powf(4.0 * rng.below(1000) as f64 / 1000.0).round();
+                    links.push((format!("S{}N{j}", s - 1), format!("S{s}N{i}"), n));
+                }
+            }
+        }
+    }
+    (stages, links)
+}
+
+#[test]
+fn m25_a_thin_grey_flow_beside_a_steep_named_one_answers_hover_off_it() {
+    // On a narrow four-stage card the named flow drops steeply beside a
+    // thin grey one that shares its node; the grey flow's target is
+    // narrowed and trimmed off the named ribbon rather than kept whole on
+    // it, and still answers hover beside it.
+    let e = engine();
+    let links: Vec<(String, String, f64)> = [
+        ("Visits", "Tried", 1000.0),
+        ("Visits", "Browsed", 9000.0),
+        ("Browsed", "Left", 9000.0),
+        ("Tried", "Asked", 200.0),
+        ("Tried", "Bought", 800.0),
+        ("Left", "Gone", 9000.0),
+        ("Asked", "Kept", 200.0),
+        ("Bought", "Kept", 800.0),
+    ]
+    .iter()
+    .map(|(a, b, n)| ((*a).to_string(), (*b).to_string(), *n))
+    .collect();
+    let intent = labelled_flow(&links, Some("Tried-Bought"));
+    for width in [280.0, 320.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        for scale in [1.0, 2.0] {
+            assert_pointer_on_named_flow_reports_it(
+                &s,
+                scale,
+                &format!("Visits/Tried, {width} px"),
+            );
+        }
+        assert!(
+            s.items.iter().any(|i| i.part == Part::Hit
+                && i.tip
+                    .as_deref()
+                    .is_some_and(|t| t.contains("a: Tried\nb: Asked"))),
+            "M25: the thin grey flow beside the named one keeps a hover target ({width} px)"
+        );
+    }
+}
+
+#[test]
+fn m25_a_grey_flow_answers_hover_at_its_middle_where_no_flow_is_named() {
+    // ADR-169: each ribbon carries its row through a target at its middle.
+    // With no flow named nothing moves it, so on seeded flows every grey
+    // target is centred on its gap's midpoint.
+    let e = engine();
+    let mut rng = Rng(0x6d69_6464_6c65);
+    for case in 0..60 {
+        let (stages, links) = generated_flow(&mut rng);
+        let intent = labelled_flow(&links, None);
+        for width in [280.0, 400.0, 640.0] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let (_, ribbons) = flow_parts(&s);
+            let mids: Vec<f32> = ribbons
+                .iter()
+                .map(|r| f32::midpoint(r.0.0, r.1.0))
+                .collect();
+            let targets: Vec<skia_safe::Rect> = s
+                .items
+                .iter()
+                .filter(|i| i.part == Part::Hit)
+                .map(rect)
+                .collect();
+            assert_eq!(
+                targets.len(),
+                ribbons.len(),
+                "M25: every ribbon has a hover target (case {case}, {stages} stages, {width} px)"
+            );
+            for t in targets {
+                assert!(
+                    mids.iter().any(|m| (t.center_x() - m).abs() < 0.01),
+                    "M25: a grey target at x {}..{} sits at its gap's middle (case {case}, {stages} stages, {width} px)",
+                    t.left,
+                    t.right
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn m25_no_grey_flow_answers_hover_on_the_named_flow_in_generated_flows() {
+    // Seeded two- to four-stage flows, mostly four, with counts across four
+    // orders of magnitude, one flow named, at card widths from the narrowest up: no
+    // grey flow's hover target reaches a pixel of the named ribbon.
+    let e = engine();
+    let mut rng = Rng(0x666c_6f77_6869_7473);
+    let widths = [
+        280.0, 280.0, 300.0, 320.0, 320.0, 345.0, 380.0, 420.0, 540.0, 640.0, 900.0,
+    ];
+    for case in 0..150 {
+        let (stages, links) = generated_flow(&mut rng);
+        let (a, b, _) = &links[rng.below(links.len())];
+        let intent = labelled_flow(&links, Some(&format!("{a}-{b}")));
+        for width in [
+            widths[rng.below(widths.len())],
+            widths[rng.below(widths.len())],
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            for scale in [1.0, 2.0] {
+                assert_pointer_on_named_flow_reports_it(
+                    &s,
+                    scale,
+                    &format!("case {case}, {stages} stages, {a}-{b} named, {width} px"),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn m25_a_middle_stage_beside_no_named_flow_writes_left_where_its_labels_fit_whole() {
+    // With no flow named, a middle stage writes left of its bars where
+    // every name, count and share then fits whole, leaving the gap before
+    // the next stage to its ribbons.
+    let e = engine();
+    let mut v = fixture("flow");
+    v.as_object_mut().unwrap().remove("highlight");
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [640.0, 900.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let (nodes, _) = flow_parts(&s);
+        for name in ["Passed first try", "Failed first try"] {
+            let bar = nodes
+                .iter()
+                .find(|n| n.0 == name)
+                .unwrap_or_else(|| panic!("M25: no node {name}"))
+                .1;
+            let label = s
+                .items
+                .iter()
+                .find(|i| i.part == Part::AxisLabel && i.text() == Some(name))
+                .unwrap_or_else(|| panic!("M25: {name} written whole at {width} px"));
+            let b = text_box(&e, label);
+            assert!(
+                b.right <= bar.left,
+                "M25: {name} writes left of its bar at {width} px: {b:?} {bar:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn m25_named_counts_keep_clear_of_every_other_line() {
+    // Two named flows cross at the middle of one gap, so their counts'
+    // first place is the same: the second is moved along its ribbon or
+    // left out, never written over the first or over a node's label.
+    let e = engine();
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n", "label": "p"});
+    let rows: Vec<serde_json::Value> = [
+        ("North", "Kept", 300.0, "north kept"),
+        ("North", "Moved", 300.0, "north moved"),
+        ("South", "Kept", 300.0, "south kept"),
+        ("South", "Moved", 300.0, "south moved"),
+    ]
+    .iter()
+    .map(|(a, b, n, p)| serde_json::json!({"a": a, "b": b, "n": n, "p": p}))
+    .collect();
+    let mut v = intent("flow", &fields, &rows);
+    v["title"] = "300 north moved and 300 south kept, so the two sites swapped".into();
+    v["highlight"] = serde_json::json!(["north moved", "south kept"]);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [tiles_engine::MIN_WIDTH, 420.0, 504.0, 640.0, 900.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let lines: Vec<&Item> = s
+            .items
+            .iter()
+            .filter(|i| matches!(i.part, Part::AxisLabel | Part::Value))
+            .collect();
+        let counts: Vec<&&Item> = lines
+            .iter()
+            .filter(|i| {
+                matches!(
+                    i.shape,
+                    Shape::Text {
+                        anchor: Anchor::Middle,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        if width >= 640.0 {
+            assert_eq!(
+                counts.len(),
+                2,
+                "M25: both named counts drawn at {width} px: {:?}",
+                counts.iter().map(|i| i.text()).collect::<Vec<_>>()
+            );
+        }
+        for count in &counts {
+            let a = text_box(&e, count);
+            for other in &lines {
+                if std::ptr::eq(**count, *other) {
+                    continue;
+                }
+                assert!(
+                    !overlaps(&a, &text_box(&e, other)),
+                    "M25: {:?} is written over {:?} at {width} px",
+                    count.text(),
+                    other.text()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn m25_every_node_of_four_stages_keeps_its_count_and_share() {
+    // 12,222,211 visitors: shares of the first stage, worked from the
+    // rows, for each node from the first stage to the last.
+    let s = scene_of(&four_stage_flow()).unwrap();
+    let values: Vec<&str> = s
+        .items
+        .iter()
+        .filter(|i| i.part == Part::Value)
+        .filter_map(Item::text)
+        .collect();
+    for share in ["100%", "37%", "63%", "28%", "9%", "10%", "18%"] {
+        assert!(
+            values.iter().any(|t| t.ends_with(&format!(" · {share}"))),
+            "M25: a node's count and its share {share}: {values:?}"
+        );
+    }
+    assert_eq!(values.len(), 7, "M25: a count and share a node: {values:?}");
+}
+
+#[test]
+fn m25_a_count_under_a_thousand_keeps_its_full_form_beside_compact_ones() {
+    // The fixture's nodes: 1,240 runs split 930 and 310, which end as
+    // 1,142 merged and 98 red, 212 of them passing on retry. On a card
+    // too narrow for the full counts, the counts of a thousand and over
+    // step to K as the headline writes them, and the rest read as the
+    // title writes 212.
+    let e = engine();
+    let intent = tiles_intent::parse(&fixture("flow").to_string()).unwrap();
+    for width in [420.0, 460.0, 480.0, 504.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let values: Vec<&str> = s
+            .items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(Item::text)
+            .collect();
+        assert!(
+            values.iter().any(|t| t.starts_with("1.24K")),
+            "M25: the compact form on a {width} px card: {values:?}"
+        );
+        assert!(
+            !values.iter().any(|t| t.starts_with("0.")),
+            "M25: no count under a thousand in K on a {width} px card: {values:?}"
+        );
+        for count in ["930", "310", "98"] {
+            assert!(
+                values
+                    .iter()
+                    .any(|t| *t == count || t.starts_with(&format!("{count} · "))),
+                "M25: {count} in full on a {width} px card: {values:?}"
+            );
+        }
+        if let Some(named) = values.iter().find(|t| t.ends_with("passed on retry")) {
+            assert_eq!(*named, "212 passed on retry", "M25: {width} px");
+        }
+    }
+}
+
+#[test]
+fn m25_a_flow_mended_as_a_user_sends_it_keeps_what_its_title_names() {
+    // The user route mends the intent before it draws: a highlight the
+    // title does not name as written would be dropped there and nowhere
+    // else, so each flow fixture is drawn mended too.
+    let e = engine();
+    for (v, named) in [
+        (fixture("flow"), Emphasis::Accent),
+        (
+            serde_json::from_str::<serde_json::Value>(include_str!(
+                "intents/worst-case/flow-worst.json"
+            ))
+            .unwrap(),
+            Emphasis::Bad,
+        ),
+    ] {
+        let sent = v["highlight"].clone();
+        let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+        e.mend(&mut intent);
+        assert_eq!(
+            serde_json::to_value(&intent.highlight).unwrap(),
+            sent,
+            "M25: mend keeps the highlight the title names"
+        );
+        let s = e
+            .scene(&intent, &Options::default())
+            .expect("a mended flow draws");
+        assert!(
+            s.marks().any(|m| m.emphasis == named),
+            "M25: the mended flow still draws what it names in the accent"
+        );
+    }
 }

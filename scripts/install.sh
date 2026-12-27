@@ -6,17 +6,17 @@
 # the tarball against SHA256SUMS, and puts `tiles` in ~/.local/bin. It removes the quarantine flag a browser download carries from
 # its own copy of the archive, the unpacked binary and the installed one, as
 # tiles update does (ADR-032), and calls the install done only when the
-# installed `tiles --version` prints a version. Run in a terminal, piped from
-# curl included, it then runs `tiles setup`, which asks once before it
-# changes anything (ADR-035); with no terminal it prints that next step. It
-# prints one line per step, as tiles setup does (ADR-060), and ends with the
-# one command that updates Tiles next time, tiles update.
+# installed `tiles --version` prints a version. Then it runs `tiles setup
+# --auto`, which sets Tiles up for every coding tool and shell it finds,
+# asks nothing, reads nothing and prints one line of what it set up
+# (ADR-185). It prints one line per step, as tiles setup does (ADR-060), and
+# ends with the one command that updates Tiles next time, tiles update.
 #
 # Run again, it reads the latest release's tag first, and when the tiles
 # a terminal runs already is that release, no older copy waits in
 # ~/.local/bin and Homebrew's tiles on PATH, if any, is that release too,
 # with no copy of Tiles' own beside it, it says so in one line and stops:
-# no brew, no download.
+# no brew, no download, no setup.
 # Otherwise it updates the tiles in ~/.local/bin in place, and says from
 # which version. When Homebrew has Tiles (brew install tileshq/tap/tiles),
 # it installs nothing beside it: unless Homebrew's tiles already is the
@@ -94,6 +94,19 @@ newer() { # <a> <b>
 # Next time, one command updates Tiles, however it was installed.
 next_time() {
   echo "Next time: tiles update"
+}
+# Sets Tiles up with <tiles> for every coding tool and shell on this Mac,
+# asking nothing (ADR-185). Its input is /dev/null, never the pipe this
+# script may be read from, so nothing reads the keyboard. A tiles from
+# before setup --auto, which an older tag or Homebrew's tap behind the
+# release installs, runs setup --yes, which asks nothing either. A failed
+# step's line says what to run, and the script goes on.
+set_up() { # <tiles>
+  if "$1" setup --help 2>/dev/null < /dev/null | grep -q -- --auto; then
+    "$1" setup --auto < /dev/null || true
+  else
+    "$1" setup --yes < /dev/null || true
+  fi
 }
 # $1 when it is a tag: v, a digit, then letters, digits, dots and dashes
 # only, so it names no other path; else nothing.
@@ -243,15 +256,7 @@ if [ -n "$brew" ]; then
   elif [ -n "$runs" ]; then
     step "$note_mark" PATH "a terminal runs $runs, not $brewed; tiles doctor says what to move"
   fi
-  if [ -t 0 ] && [ -t 1 ]; then
-    echo
-    "$setup_with" setup
-  elif [ -t 1 ] && (: < /dev/tty) 2>/dev/null; then
-    echo
-    "$setup_with" setup < /dev/tty
-  else
-    echo "Next: run tiles setup, which sets Tiles up for every harness it finds after one question."
-  fi
+  set_up "$setup_with"
   next_time
   exit 0
 fi
@@ -358,56 +363,16 @@ else
     step "$done_mark" Tiles "installed $dest/tiles, $version"
   fi
 fi
-# Piped from curl, the script's stdin is the pipe, so tiles setup reads its
-# one question from the terminal at /dev/tty when stdout is a terminal and
-# /dev/tty opens (ADR-059).
-if [ -t 0 ] && [ -t 1 ]; then
-  setup=terminal
-elif [ -t 1 ] && (: < /dev/tty) 2>/dev/null; then
-  setup=tty
-else
-  setup=
-fi
-# With the folder off PATH, a tiles setup run next offers to add it for
-# the shells it wires, zsh, bash and fish, so the step only says so.
-# Otherwise the hint names the startup file of the user's shell: a login
-# bash, as a Mac terminal starts it, reads the first of its three login
-# files that exists. A shell Tiles does not know gets no file name.
-case "${SHELL:-}" in
-  */zsh|*/bash|*/fish) wired=yes ;;
-  *) wired= ;;
-esac
+# With the folder off PATH, the tiles setup run next adds it for the
+# shells it wires, zsh, bash and fish, so the step only says so. A shell
+# Tiles does not know gets no file name it might not read.
 case ":$PATH:" in
   *":$dest:"*) ;;
   *)
-    if [ -n "$setup" ] && [ -n "$wired" ]; then
-      step "$pending_mark" PATH "$dest is not on PATH yet; tiles setup below offers to add it"
-    else
-      case "${SHELL:-}" in
-        */zsh) how="echo 'export PATH=\"$dest:\$PATH\"' >> ~/.zshrc" ;;
-        */bash)
-          rc='~/.bash_profile'
-          for f in .bash_profile .bash_login .profile; do
-            if [ -e "$HOME/$f" ]; then rc="~/$f"; break; fi
-          done
-          how="echo 'export PATH=\"$dest:\$PATH\"' >> $rc" ;;
-        */fish) how="fish_add_path '$dest'" ;;
-        *) how= ;;
-      esac
-      if [ -n "$how" ]; then
-        step "$note_mark" PATH "add $dest to PATH, for example: $how"
-      else
-        step "$note_mark" PATH "add $dest to PATH in your shell's startup file"
-      fi
-    fi ;;
+    case "${SHELL:-}" in
+      */zsh|*/bash|*/fish) step "$pending_mark" PATH "$dest is not on PATH yet; tiles setup below adds it" ;;
+      *) step "$note_mark" PATH "add $dest to PATH in your shell's startup file" ;;
+    esac ;;
 esac
-if [ "$setup" = terminal ]; then
-  echo
-  "$dest/tiles" setup
-elif [ "$setup" = tty ]; then
-  echo
-  "$dest/tiles" setup < /dev/tty
-else
-  echo "Next: run tiles setup, which sets Tiles up for every harness it finds after one question."
-fi
+set_up "$dest/tiles"
 next_time

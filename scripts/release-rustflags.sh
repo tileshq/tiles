@@ -10,6 +10,9 @@
 #
 # Run --map at a release's tag to read a panic location from that release.
 set -eu
+# An exported CDPATH makes `cd` to a relative folder print its path, which
+# would end up in `root` below.
+unset CDPATH
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 case "$root$cargo_home$HOME" in

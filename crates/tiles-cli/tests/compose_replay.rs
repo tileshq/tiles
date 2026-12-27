@@ -331,6 +331,8 @@ fn the_checks_see_what_they_are_for() {
         "\u{10eeee}".as_bytes(),
         "\u{9b}".as_bytes(),
         b"\x1bP1$r\x1b\\",
+        b"\x1b\xff",
+        "\x1b\u{9b}".as_bytes(),
     ] {
         assert!(wrong(bad, false).is_some(), "{bad:02x?}");
     }

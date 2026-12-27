@@ -1107,7 +1107,7 @@ fn the_agents_exit_is_mains_and_gives_the_terminal_back() {
     for (name, script, code) in [
         ("zero", "exit 0", 0),
         ("seven", "exit 7", 7),
-        ("killed", "kill -9 $$", 1),
+        ("killed", "kill -9 $$", 137),
     ] {
         let mut s = Session::start(name, &format!("{FULL}sleep 0.5; {script}"), true);
         assert_eq!(s.exit().code(), Some(code), "{name}");

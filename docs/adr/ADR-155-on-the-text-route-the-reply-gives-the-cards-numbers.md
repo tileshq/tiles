@@ -1,6 +1,6 @@
 # ADR-155: On the plain text route the reply note asks for the card's key numbers
 
-- Status: Accepted (the maintainer's task of 14 December); amends the reply note of [ADR-081](ADR-081-a-row-that-is-no-object.md) and [ADR-121](ADR-121-a-chart-result-opens-and-ends-with-lines-for-the-person.md) on the plain text route alone
+- Status: Accepted (the maintainer's task of 14 December); amends the reply note of [ADR-081](ADR-081-a-row-that-is-no-object.md) and [ADR-121](ADR-121-a-chart-result-opens-and-ends-with-lines-for-the-person.md) on the plain text route alone; its note for values kept on this machine amended 24 Dec 2026 by [ADR-195](ADR-195-a-card-that-is-no-object-is-refused-in-plain-words.md): on the plain text route it reads `Reply: 1 own line, none of its numbers, none guessed`, naming no chart
 - Date: 2026-12-14
 - Decision: Where no picture is drawn and the model was given the card's values, the reply note reads `Reply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since the user sees no chart` for one card, and `Reply: each card's label with its key number, in 1 short line or a compact list, plus 1 own line of takeaway if the cards share one, since the user sees no chart` for a dashboard or row of cards; every other route keeps its note word for word
 
@@ -15,7 +15,7 @@ On the plain text route (`TILES_DRAW=text` with no companion window: Terminal.ap
 - **The plain text route asks for the numbers.** With `Draw::Text` and no companion window, and every card's values given to the model, a single card's note reads `Reply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since the user sees no chart`. It still sits just before the two closing lines for the person (ADR-121), and the route's own note, to give the user the PNG's path, is unchanged.
 - **A dashboard or row of cards asks for every card's number.** Its cards are titled with a metric's label, such as `Monthly revenue`, not a claim (the session instructions), and the person needs each card's figure, not two in all. So with more than one card the note reads `Reply: each card's label with its key number, in 1 short line or a compact list, plus 1 own line of takeaway if the cards share one, since the user sees no chart`. It asks for no number beyond each card's key one.
 - **The picture routes keep their note.** Under `Draw::Image`, `Draw::Block` and the companion window (ADR-046) the person sees the chart, so `Reply after the chart: 1-2 own lines, none of its numbers` stays, byte for byte.
-- **Values kept on this machine keep their note on every route.** When a card's rows were fetched and its values stay here (ADR-005), the model has no numbers to state, and asking for them would ask it to guess, so `Reply after the chart: 1 own line, none of its numbers, none guessed` stays.
+- **Values kept on this machine keep their note on every route.** When a card's rows were fetched and its values stay here (ADR-005), the model has no numbers to state, and asking for them would ask it to guess, so `Reply after the chart: 1 own line, none of its numbers, none guessed` stays. (Amended 24 Dec 2026 by [ADR-195](ADR-195-a-card-that-is-no-object-is-refused-in-plain-words.md): on the plain text route, where there is no chart to reply after, it reads `Reply: 1 own line, none of its numbers, none guessed`.)
 
 ## Consequences
 

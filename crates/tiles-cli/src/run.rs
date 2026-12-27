@@ -294,6 +294,12 @@ pub fn look_env(
     if detected.route == detect::Route::KittyPrecut {
         out.push(("TILES_ROWS".to_string(), rows.to_string()));
     }
+    // The placeholder route scrolls a whole card, so it fits none to the
+    // rows; kitty shows a picture on fewer cells all the same, which a
+    // dashboard asked for the pane and drawn here instead is (ADR-203).
+    if detected.route == detect::Route::KittyPlaceholders {
+        out.push((tiles_mcp::SCREEN_ROWS_ENV.to_string(), rows.to_string()));
+    }
     out.extend(theme.map(|t| ("TILES_THEME".to_string(), t)));
     out
 }
@@ -484,6 +490,19 @@ fn claude_omni_names(files: &[PathBuf]) -> Vec<&'static str> {
         .collect()
 }
 
+/// The variables the pane's openers read (ADR-073), in a build that has the
+/// pane.
+#[cfg(debug_assertions)]
+fn opener_env(env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    crate::pane::open::server_env(env)
+}
+
+/// The variables the pane's openers read: none without the pane (ADR-070).
+#[cfg(not(debug_assertions))]
+fn opener_env(_: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    Vec::new()
+}
+
 /// What the session can fetch from: [`serve::reach`], for Claude Code with
 /// the variables its settings name ([`claude_omni_names`]), which
 /// reach the MCP server Claude Code starts and not this process (ADR-071).
@@ -557,7 +576,7 @@ fn launch_direct(launch: &wrap::Launch) -> Result<i32, String> {
         .args(&launch.args)
         .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .status()
-        .map(|s| s.code().unwrap_or(1))
+        .map(wrap::exit_code)
         .map_err(|e| format!("cannot start {}: {e}", launch.program))
 }
 
@@ -705,6 +724,7 @@ fn run_composed(
             panel: harness.side_panel(),
             ignored: setup.detected.ignored,
             cursor: None,
+            pull: wrap::pulls_back(&setup.detected),
         },
         cache: &setup.cache,
         frames: setup.motion.frames(),
@@ -747,14 +767,6 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         .map_err(Early::Failed)?
         .forms();
     let (reach, login, in_settings) = reach(args.harness, sources, serve::session_source());
-    let look_env = look_env(
-        replies.as_ref(),
-        &env,
-        &cache,
-        args.harness,
-        &detected,
-        Screen::now(),
-    );
     // Not there: said before the terminal is asked anything more or any
     // screen of Tiles' opens for it, and the keys kept for it said to be
     // lost as the session goes.
@@ -769,6 +781,24 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         .as_mut()
         .filter(|_| !args.dry_run)
         .and_then(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
+    // The invisible screen draws a terminal Tiles does not know by what it
+    // answered; main's path draws it no picture (ADR-196).
+    #[cfg(feature = "compose")]
+    let detected = if composed.is_some() {
+        detected
+    } else {
+        detected.on_main_path()
+    };
+    #[cfg(not(feature = "compose"))]
+    let detected = detected.on_main_path();
+    let look_env = look_env(
+        replies.as_ref(),
+        &env,
+        &cache,
+        args.harness,
+        &detected,
+        Screen::now(),
+    );
     #[cfg(feature = "compose")]
     let look_env = block_env(look_env, composed.is_some());
     let setup = Setup {
@@ -788,6 +818,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         allow: args.allow.clone(),
         settings,
         look_env,
+        opener_env: opener_env(&env),
         force_wrapper: args.force_wrapper,
         session: session_token(),
         opencode: asked.opencode(),
@@ -862,6 +893,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
                 panel: args.harness.side_panel(),
                 ignored: detected.ignored,
                 cursor,
+                pull: wrap::pulls_back(&detected),
             };
             wrap::run(session, &plan.launch, detected.route, motion, &cache)
                 .map_err(|e| e.to_string())
@@ -900,6 +932,10 @@ mod tests {
     use crate::harness::Harness;
 
     fn rows_for(terminal: Terminal, route: Route) -> Option<String> {
+        env_for(terminal, route, "TILES_ROWS")
+    }
+
+    fn env_for(terminal: Terminal, route: Route, name: &str) -> Option<String> {
         let detected = Detected {
             terminal,
             multiplexer: None,
@@ -922,7 +958,7 @@ mod tests {
             screen,
         )
         .into_iter()
-        .find(|(k, _)| k == "TILES_ROWS")
+        .find(|(k, _)| k == name)
         .map(|(_, v)| v)
     }
 
@@ -939,6 +975,21 @@ mod tests {
         );
         assert_eq!(rows_for(Terminal::Kitty, Route::KittyPlaceholders), None);
         assert_eq!(rows_for(Terminal::AppleTerminal, Route::Text), None);
+    }
+
+    // ADR-203: the placeholder route fits no card to the rows, and says
+    // what they are, so a dashboard asked for the pane and drawn in the
+    // conversation instead fits the screen.
+    #[test]
+    fn only_the_placeholder_route_gets_the_screens_rows_for_a_fallen_back_pane_card() {
+        let screen = |terminal, route| env_for(terminal, route, tiles_mcp::SCREEN_ROWS_ENV);
+        assert_eq!(
+            screen(Terminal::Kitty, Route::KittyPlaceholders),
+            Some("30".to_string())
+        );
+        assert_eq!(screen(Terminal::Warp, Route::KittyPrecut), None);
+        assert_eq!(screen(Terminal::Foot, Route::Sixel), None);
+        assert_eq!(screen(Terminal::AppleTerminal, Route::Text), None);
     }
 
     #[test]
@@ -1078,7 +1129,9 @@ mod tests {
         let mut pairs = vec![(r.env.0.to_string(), r.env.1.to_string())];
         pairs.extend(config.map(|c| ("TILES_CONFIG_DIR".to_string(), c.display().to_string())));
         let env = |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
-        let detected = tiles_term::detect::detect(&env, Some(&replies)).unwrap();
+        let detected = tiles_term::detect::detect(&env, Some(&replies))
+            .unwrap()
+            .on_main_path();
         let screen = Screen {
             size: (40, 120),
             window: Some(r.window),

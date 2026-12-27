@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
-use tiles_term::compose::pipe::{Deck, FLOOR, Made, Pipe};
+use tiles_term::compose::pipe::{Deck, FLOOR, GAP, Made, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::types::{Art, Band, CardId, Rec, Source};
 use tiles_term::compose::{log, sink};
@@ -250,8 +250,8 @@ struct Lab {
     /// The maker's picture, when it is done, its card, and when the maker
     /// took it.
     making: Option<(Duration, Made, Option<CardId>, Duration)>,
-    /// When each frame was made.
-    frames: Vec<Duration>,
+    /// When each frame was made, and whether it wrote to the terminal.
+    frames: Vec<(Duration, bool)>,
     /// Each card's band, its cut, and since when it is so.
     band_since: BTreeMap<CardId, (Shape, Duration)>,
     /// Each picture a frame made where ADR-144 has the maker make it: the
@@ -412,9 +412,9 @@ impl Lab {
     fn frame(&mut self, due: Duration) {
         self.now = self.now.max(due);
         let at = self.now;
-        self.frames.push(at);
         let before = self.cards.made();
         let bytes = self.pipe.frame(&mut self.cards, at);
+        self.frames.push((at, !bytes.is_empty()));
         let made = self.cards.made() - before;
         self.now += self.took(before);
         self.pipe.drawn(self.now);
@@ -916,14 +916,25 @@ fn on_foot_a_card_waits_for_the_maker_one_make_of_its_own() {
 
 /// What ADR-144 has the loop do while pictures are made away: a frame makes
 /// a picture only of a card that has waited one make of its own, not one
-/// the maker has begun as its band shows it, and no frame comes sooner than
-/// the floor after the one before.
+/// the maker has begun as its band shows it, and no frame that writes comes
+/// sooner than the floor after the last that wrote, nor any sooner than the
+/// gap after the one before.
 fn kept_to_the_rule(lab: &Lab) -> Vec<String> {
     let mut bad = lab.loop_made.clone();
     for pair in lab.frames.windows(2) {
-        if pair[1] < pair[0] + FLOOR {
+        if pair[1].0 < pair[0].0 + GAP {
             bad.push(format!(
                 "a frame at {:?}, {:?} after the one before",
+                pair[1].0,
+                pair[1].0.saturating_sub(pair[0].0)
+            ));
+        }
+    }
+    let wrote: Vec<Duration> = lab.frames.iter().filter(|f| f.1).map(|f| f.0).collect();
+    for pair in wrote.windows(2) {
+        if pair[1] < pair[0] + FLOOR {
+            bad.push(format!(
+                "a frame that wrote at {:?}, {:?} after the last that wrote",
                 pair[1],
                 pair[1].saturating_sub(pair[0])
             ));

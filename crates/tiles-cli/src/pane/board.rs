@@ -115,6 +115,11 @@ pub fn pick(shown: &[Intent], card: usize, row: usize, forms: &[Form]) -> Option
 /// value its form cannot colour, such as the month column a drilled card
 /// of weeks still holds, or a stacked bar's x, highlights nothing: the
 /// engine would refuse the card.
+///
+/// The tone is neutral, which draws a highlight in the accent and says
+/// neither good nor bad of a value the user picked. The call's note stays
+/// beside the mark the call named, through the lead [`apply`] keeps
+/// (ADR-078).
 #[must_use]
 pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -> Intent {
     let mut out = intent.clone();
@@ -128,7 +133,7 @@ pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -
     });
     if takes {
         out.highlight = vec![value.to_string()];
-        out.claim.tone = Tone::Good;
+        out.claim.tone = Tone::Neutral;
     }
     out
 }
@@ -166,11 +171,19 @@ pub fn focused(shown: &[Intent], value: &str) -> usize {
         .count()
 }
 
-/// The slot under device pixel `x`, `y` with cells `cell` pixels in size,
-/// and the pixel inside it.
+/// The slot under device pixel `x`, `y` of the view with cells `cell`
+/// pixels in size, when the page stands `offset` rows down (ADR-063's
+/// scroll), and the pixel inside it.
 #[must_use]
-pub fn slot_at(slots: &[Slot], cell: (u16, u16), x: u32, y: u32) -> Option<(usize, (i32, i32))> {
+pub fn slot_at(
+    slots: &[Slot],
+    cell: (u16, u16),
+    offset: u16,
+    x: u32,
+    y: u32,
+) -> Option<(usize, (i32, i32))> {
     let (cw, ch) = (u32::from(cell.0), u32::from(cell.1));
+    let y = y.saturating_add(u32::from(offset) * ch);
     slots.iter().enumerate().find_map(|(i, s)| {
         let left = u32::from(s.at.0) * cw;
         let top = u32::from(s.at.1) * ch;
@@ -293,7 +306,7 @@ mod tests {
         // the card's own claim is about Germany.
         assert_eq!(out[1].table.rows, base[1].table.rows);
         assert_eq!(out[1].highlight, ["France"]);
-        assert_eq!(out[1].claim.tone, tiles_intent::Tone::Good);
+        assert_eq!(out[1].claim.tone, tiles_intent::Tone::Neutral);
         assert_eq!(out[2], base[2]);
         assert_eq!(focused(&out, "France"), 2);
         assert_eq!(apply(&base, None, &forms), base);
@@ -395,10 +408,32 @@ mod tests {
     #[test]
     fn a_pixel_finds_its_slot_and_the_place_inside_it() {
         let slots = [slot((0, 0), (10, 4)), slot((11, 0), (10, 4))];
-        assert_eq!(slot_at(&slots, (8, 16), 5, 5), Some((0, (5, 5))));
-        assert_eq!(slot_at(&slots, (8, 16), 88, 63), Some((1, (0, 63))));
-        assert_eq!(slot_at(&slots, (8, 16), 80, 5), None, "the gutter");
-        assert_eq!(slot_at(&slots, (8, 16), 5, 64), None, "below");
+        assert_eq!(slot_at(&slots, (8, 16), 0, 5, 5), Some((0, (5, 5))));
+        assert_eq!(slot_at(&slots, (8, 16), 0, 88, 63), Some((1, (0, 63))));
+        assert_eq!(slot_at(&slots, (8, 16), 0, 80, 5), None, "the gutter");
+        assert_eq!(slot_at(&slots, (8, 16), 0, 5, 64), None, "below");
+    }
+
+    #[test]
+    fn a_pixel_on_a_scrolled_page_finds_the_slot_drawn_under_it() {
+        // A slot four rows tall at row 6, under one at row 0; cells of 8 by
+        // 16 pixels.
+        let slots = [slot((0, 0), (10, 4)), slot((0, 6), (10, 4))];
+        // At the top, view row 6 is the second slot's first row.
+        assert_eq!(slot_at(&slots, (8, 16), 0, 5, 6 * 16), Some((1, (5, 0))));
+        // Five rows down, the same slot's second row is at view row 2, the
+        // gap between the slots at view row 0, and the first slot above
+        // the view.
+        assert_eq!(
+            slot_at(&slots, (8, 16), 5, 5, 2 * 16 + 3),
+            Some((1, (5, 16 + 3)))
+        );
+        assert_eq!(slot_at(&slots, (8, 16), 5, 5, 0), None);
+        assert_eq!(slot_at(&slots, (8, 16), 6, 5, 0), Some((1, (5, 0))));
+        assert_eq!(slot_at(&slots, (8, 16), 6, 5, 16), Some((1, (5, 16))));
+        // Past the last slot's foot is no slot, and no offset overflows.
+        assert_eq!(slot_at(&slots, (8, 16), 5, 5, 5 * 16), None);
+        assert_eq!(slot_at(&slots, (8, 16), u16::MAX, 5, u32::MAX), None);
     }
 
     #[test]
@@ -429,5 +464,196 @@ mod tests {
         let legend = [entry(0, "Espresso"), entry(50, "Filter")];
         assert_eq!(legend_index(&legend, 60, 10), Some(1));
         assert_eq!(legend_index(&legend, 45, 10), None, "between entries");
+    }
+
+    /// `form` with the rows W1 to W5, the values `named` highlighted, and
+    /// the note "Outage" on it.
+    fn noted(form: &str, named: &[&str], tone: &str) -> Intent {
+        let rows: Vec<serde_json::Value> = [("W1", 9), ("W2", 6), ("W3", 2), ("W4", 7), ("W5", 8)]
+            .into_iter()
+            .map(|(w, n)| {
+                if form == "dumbbell" {
+                    serde_json::json!({ "week": w, "before": n, "after": n + 5 })
+                } else {
+                    serde_json::json!({ "week": w, "orders": n })
+                }
+            })
+            .collect();
+        let fields = if form == "dumbbell" {
+            serde_json::json!({ "x": "week", "lo": "before", "hi": "after" })
+        } else {
+            serde_json::json!({ "x": "week", "y": "orders" })
+        };
+        intent(
+            &serde_json::json!({
+                "v": 1, "form": form, "title": "Orders fell in W3",
+                "claim": { "kind": "compare", "tone": tone }, "fields": fields,
+                "highlight": named, "note": "Outage", "data": { "rows": rows },
+            })
+            .to_string(),
+        )
+    }
+
+    /// Two lines over three months, the `named` value highlighted, and the
+    /// note "Outage" on it.
+    fn noted_lines(named: &str) -> Intent {
+        let rows: Vec<serde_json::Value> = ["Jan", "Feb", "Mar"]
+            .into_iter()
+            .zip(1..)
+            .flat_map(|(m, n)| {
+                [("Germany", n), ("France", 9 - n)]
+                    .map(|(r, v)| serde_json::json!({ "month": m, "region": r, "revenue": v }))
+            })
+            .collect();
+        intent(
+            &serde_json::json!({
+                "v": 1, "form": "multi-line", "title": "Germany had an outage",
+                "claim": { "kind": "compare", "tone": "bad" },
+                "fields": { "x": "month", "y": "revenue", "series": "region" },
+                "highlight": [named], "note": "Outage", "data": { "rows": rows },
+            })
+            .to_string(),
+        )
+    }
+
+    /// What the engine draws of `intent`.
+    fn drawn(intent: &Intent) -> tiles_engine::Scene {
+        let engine = tiles_engine::Engine::new().unwrap();
+        engine
+            .scene(intent, &tiles_engine::Options::default())
+            .unwrap()
+    }
+
+    // A focus makes the value picked the card's one highlight, named twice
+    // or not; a value the card does not colour by changes nothing.
+    #[test]
+    fn a_focus_highlights_only_the_value_picked() {
+        use super::highlighted;
+        let forms = forms();
+        for form in [
+            "column",
+            "bar",
+            "lollipop",
+            "dot-plot",
+            "line",
+            "area",
+            "area-labelled",
+            "dumbbell",
+        ] {
+            let card = noted(form, &["W3", "W5"], "bad");
+            for value in ["W1", "W3", "W5"] {
+                let focus = highlighted(&card, &forms, "week", value);
+                assert_eq!(focus.highlight, [value], "{form}");
+            }
+            assert_eq!(highlighted(&card, &forms, "orders", "2"), card, "{form}");
+            assert_eq!(highlighted(&card, &forms, "week", "W9"), card, "{form}");
+            let twice = noted(form, &["W3", "W3"], "bad");
+            let focus = highlighted(&twice, &forms, "week", "W3");
+            assert_eq!(focus.highlight, ["W3"], "{form}");
+        }
+        let lines = noted_lines("Germany");
+        for (column, value) in [("region", "France"), ("month", "Feb")] {
+            let focus = highlighted(&lines, &forms, column, value);
+            assert_eq!(focus.highlight, [value]);
+        }
+    }
+
+    // Focusing a value is the user's pick, so it takes no side: never the
+    // call's bad red on a mark the call did not call bad, and never good.
+    #[test]
+    fn a_focus_claims_neither_good_nor_bad() {
+        use super::highlighted;
+        use tiles_engine::scene::{Emphasis, Part};
+        use tiles_intent::Tone;
+        let forms = forms();
+        let mut tried = 0;
+        for form in &forms {
+            let example = match form.name.as_str() {
+                "multi-line" => noted_lines("Germany"),
+                "column" | "bar" | "lollipop" | "dot-plot" | "line" | "area" | "area-labelled"
+                | "dumbbell" => noted(&form.name, &["W3"], "bad"),
+                _ => continue,
+            };
+            tried += 1;
+            let (column, value) = if form.name == "multi-line" {
+                ("region", "France")
+            } else {
+                ("week", "W5")
+            };
+            let focus = highlighted(&example, &forms, column, value);
+            assert_eq!(focus.claim.tone, Tone::Neutral, "{}", form.name);
+            assert_eq!(focus.claim.kind, example.claim.kind);
+            let scene = drawn(&focus);
+            let marks: Vec<_> = scene
+                .items
+                .iter()
+                .filter(|i| i.part == Part::Mark)
+                .collect();
+            assert!(marks.iter().any(|i| i.highlighted), "{}", form.name);
+            assert!(
+                scene.items.iter().all(|i| i.emphasis != Emphasis::Bad),
+                "{}: red",
+                form.name
+            );
+            // Drawn in the accent, as ADR-070 has it: what a good tone draws.
+            let mut good = focus.clone();
+            good.claim.tone = Tone::Good;
+            assert_eq!(drawn(&good).items, scene.items, "{}", form.name);
+        }
+        assert_eq!(tried, 9);
+    }
+
+    // A click on a flow's node bar focuses that node, the one its hover
+    // hint names, never the node a flow into it comes from. A node no
+    // flow leaves, the last stage's, has no row the pane can select it
+    // by, so it keeps its hover text and offers no click.
+    #[test]
+    fn a_flow_node_bar_focuses_its_own_node_or_nothing() {
+        let engine = tiles_engine::Engine::new().unwrap();
+        let forms = forms();
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents");
+        for name in ["flow", "worst-case/flow-worst", "worst-case/flow-one-row"] {
+            let text = std::fs::read_to_string(root.join(format!("{name}.json"))).unwrap();
+            let flow = intent(&text);
+            let (x, to) = (flow.column("x").unwrap(), flow.column("to").unwrap());
+            let label = |r: &Vec<tiles_intent::Cell>, c: usize| r[c].label();
+            let mut nodes: Vec<String> = flow
+                .table
+                .rows
+                .iter()
+                .flat_map(|r| [label(r, x), label(r, to)])
+                .collect();
+            nodes.sort();
+            nodes.dedup();
+            let leaves = |n: &str| flow.table.rows.iter().any(|r| label(r, x) == n);
+            for width in [280.0, 448.0, 640.0, 900.0] {
+                let opts = tiles_engine::Options {
+                    width,
+                    ..tiles_engine::Options::default()
+                };
+                let scene = engine.scene(&flow, &opts).unwrap();
+                let hits = tiles_engine::hit::hit_map(&scene, 2.0);
+                for node in &nodes {
+                    let at = format!("{name} at {width}, node {node}");
+                    let bar: Vec<&Hit> = hits
+                        .iter()
+                        .filter(|h| h.tip.starts_with(&format!("{node}: ")))
+                        .collect();
+                    assert_eq!(bar.len(), 1, "{at}: one node bar");
+                    let row = bar[0].row;
+                    if !leaves(node) {
+                        assert_eq!(row, None, "{at}: a last-stage node offers no click");
+                        continue;
+                    }
+                    let picked = row.and_then(|r| pick(std::slice::from_ref(&flow), 0, r, &forms));
+                    assert_eq!(
+                        picked.map(|s| (s.column, s.value)),
+                        Some((flow.fields["x"].clone(), node.clone())),
+                        "{at}: hover and click name the node itself"
+                    );
+                }
+            }
+        }
     }
 }

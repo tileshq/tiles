@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs as root after the Tiles package puts tiles in /usr/local/bin
 # (ADR-035). Opens Terminal as the person signed in at the screen and runs
-# tiles setup there, which lists what it will change and asks before changing
-# anything. When it cannot, it writes the next step to the install log and
+# tiles setup --auto there, which sets Tiles up for every coding tool and
+# shell it finds and asks nothing (ADR-185). When it cannot, it writes the next step to the install log and
 # the installer's last page tells the person to run tiles setup. It always
 # exits 0: tiles is installed either way.
 #

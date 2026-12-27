@@ -6,7 +6,9 @@
 //! and places several cards on one picture, [`cache`] keeps cards owner-only,
 //! [`instructions`] holds the session instruction every harness gets,
 //! [`settings`] keeps the theme the user picked and [`theme`] lists and sets
-//! it. [`source`] is the seam other data sources join through.
+//! it. [`source`] is the seam other data sources join through. `pane`, in
+//! the builds that have `tiles pane`, holds the tools that open it and read
+//! it (ADR-073).
 //! [`look_from_env`] reads the terminal geometry `tiles run` hands the
 //! server, and [`companion_from_env`] whether its companion window shows
 //! the cards.
@@ -15,7 +17,10 @@ pub mod board;
 pub mod cache;
 pub mod card;
 pub mod failure;
+pub mod grid;
 pub mod instructions;
+#[cfg(debug_assertions)]
+pub mod pane;
 pub mod server;
 pub mod settings;
 pub mod source;
@@ -49,11 +54,25 @@ pub fn current_name<'a>(name: &'a str, listed: &[&str]) -> &'a str {
     }
 }
 
+/// The tools that open the pane and read what the user picked on it
+/// (ADR-073), in the builds that have the pane; a release build has none
+/// until the pane launches (ADR-070).
+#[cfg(debug_assertions)]
+pub const PANE_TOOLS: &[&str] = &[pane::OPEN_TOOL, pane::STATE_TOOL];
+/// The tools that open the pane and read what the user picked on it
+/// (ADR-073): none in a build without the pane (ADR-070).
+#[cfg(not(debug_assertions))]
+pub const PANE_TOOLS: &[&str] = &[];
+
 /// The intent schema version the tool accepts.
 #[must_use]
 pub fn accepted_schema() -> u32 {
     tiles_intent::SCHEMA_VERSION
 }
+
+/// The terminal's rows on a route where `tiles run` fits no card to them
+/// but the terminal could show one fitted ([`card::Look::screen_rows`]).
+pub const SCREEN_ROWS_ENV: &str = "TILES_SCREEN_ROWS";
 
 /// The theme from [`settings::theme`] (`TILES_THEME`, else the settings
 /// file, else the design tokens' default theme), and the geometry from `TILES_COLS`, `TILES_ROWS`,
@@ -74,9 +93,13 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     {
         look.term_cols = cols;
     }
-    look.term_rows = env("TILES_ROWS")
-        .and_then(|v| v.parse::<u16>().ok())
-        .filter(|r| (2..=1000).contains(r));
+    let rows = |name: &str| {
+        env(name)
+            .and_then(|v| v.parse::<u16>().ok())
+            .filter(|r| (2..=1000).contains(r))
+    };
+    look.term_rows = rows("TILES_ROWS");
+    look.screen_rows = rows(SCREEN_ROWS_ENV);
     if let Some((w, h)) = env("TILES_CELL_PX").and_then(|v| {
         let (w, h) = v.split_once('x')?;
         Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
@@ -233,7 +256,10 @@ mod tests {
         assert_eq!(look.theme, Theme::from_name("light").unwrap());
         assert_eq!(look.term_cols, 120);
         assert_eq!(look.term_rows, Some(48));
+        assert_eq!(look.screen_rows, None);
         assert_eq!(look_from_env(&|_| None).term_rows, None);
+        let scrolls = look_from_env(&|k| (k == crate::SCREEN_ROWS_ENV).then(|| "45".to_string()));
+        assert_eq!((scrolls.term_rows, scrolls.screen_rows), (None, Some(45)));
         assert_eq!(look.cell_px, (18.0, 36.0));
         assert!((look.scale - 2.0).abs() < f32::EPSILON);
         assert_eq!(look.frames, 15);

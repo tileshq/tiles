@@ -880,7 +880,7 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
         Ok(Command::Shell(rest)) => return shell::main(&rest),
         Ok(Command::Doctor) => Ok(doctor_main(sources)),
         Ok(Command::Check(tag)) => return check_main(tag.as_deref()),
-        Ok(Command::Update(rest)) => return update::main(&rest),
+        Ok(Command::Update(rest)) => return update::main(&rest, sources),
         Ok(Command::Mcp) => return serve::mcp(sources),
         Ok(Command::Card(input)) => return serve::card(&input, sources),
         Ok(Command::Theme(name)) => serve::theme(name.as_deref()),

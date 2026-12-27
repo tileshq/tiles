@@ -3,7 +3,7 @@
 
 use tiles_intent::text::is_unsafe_char;
 use tiles_term::style::{Mark, Style};
-use tiles_term::{block, detect, fallback, pane, sanitize};
+use tiles_term::{block, detect, fallback, pane, sanitize, shell};
 
 fn corpus() -> Vec<String> {
     let path = concat!(
@@ -73,6 +73,16 @@ fn the_pane_status_line_holds_only_its_own_moves() {
     }
 }
 
+#[test]
+fn a_command_line_is_plain_or_refused() {
+    for e in corpus() {
+        match shell::line(&["tiles".to_string(), e.clone()]) {
+            Some(line) => assert!(plain(&line), "{e:?}"),
+            None => assert!(!plain(&e) || e.contains('\\'), "{e:?}"),
+        }
+    }
+}
+
 /// Whether every escape in `s` is one of the coloured status line's own: a
 /// cursor move, an erase or a colour (`CSI` digits and `;`, then `H`, `K` or
 /// `m`), and the rest is plain.
@@ -107,6 +117,52 @@ fn the_coloured_pane_status_line_holds_only_its_own_sequences() {
         assert!(only_own_sequences(&line), "{e:?}");
         assert!(plain(&sanitize::run(&e, 200)), "{e:?}");
     }
+}
+
+// The pane's status line on a pane of any width, down to one column: each
+// run cut short where the line ends, never inside an escape, and no wider
+// than the line less its last column.
+#[test]
+fn the_pane_status_line_cut_at_any_width_holds_only_its_own_sequences() {
+    let grey = [7, 8, 9];
+    for e in corpus() {
+        let left = [
+            pane::Span::new("tiles pane", grey),
+            pane::Span::new(&e, grey),
+            pane::Span::new("   1 value focused, 4 cards", grey),
+        ];
+        let key = pane::Span {
+            bg: Some([1, 2, 3]),
+            ..pane::Span::new(&e, grey)
+        };
+        for cols in 1..=90 {
+            let line = pane::status_spans(23, cols, &left, &[key, key]);
+            assert!(only_own_sequences(&line), "{e:?} at {cols}");
+            let shown = visible(&line);
+            assert!(
+                shown.chars().count() < usize::from(cols).max(1),
+                "{e:?} at {cols}: {shown:?}"
+            );
+        }
+    }
+}
+
+/// The characters `s` puts on screen: `s` without its control sequences.
+fn visible(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[test]

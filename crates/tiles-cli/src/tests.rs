@@ -1,6 +1,6 @@
 use super::{
-    Command, Render, harness, help, install_args, named, parse, parse_args, refusal, render,
-    source_command, source_lines, version_line, write_atomic,
+    Command, Render, harness, help, install_args, named, parse, parse_args, read_input, refusal,
+    render, source_command, source_lines, version_line, write_atomic,
 };
 use tiles_engine::{Options, Theme};
 use tiles_mcp::source::Source;
@@ -237,6 +237,20 @@ fn usage_errors_are_one_line_and_clean() {
     for line in e.lines().lines() {
         assert!(!line.chars().any(tiles_intent::forbidden), "{e:?}");
     }
+}
+
+#[test]
+fn an_intent_file_of_the_payload_limit_is_read_and_one_byte_more_is_refused() {
+    let limit = tiles_intent::MAX_PAYLOAD_BYTES;
+    let dir = std::env::temp_dir().join(format!("tiles-cli-limit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (at, over) = (dir.join("at.json"), dir.join("over.json"));
+    std::fs::write(&at, " ".repeat(limit)).unwrap();
+    std::fs::write(&over, " ".repeat(limit + 1)).unwrap();
+    assert_eq!(read_input(at.to_str().unwrap()).map(|s| s.len()), Ok(limit));
+    let refused = read_input(over.to_str().unwrap()).unwrap_err();
+    assert!(refused.contains("byte limit"), "{refused}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -716,10 +730,14 @@ fn licence_takes_either_spelling() {
 fn a_refusal_about_the_whole_chart_names_the_file() {
     assert_eq!(
         named(
-            "arguments: not a valid chart: missing field `form`",
+            "arguments: not a valid chart: expected value at line 1 column 1",
             "x.json"
         ),
-        "x.json is not a valid chart: missing field `form`"
+        "x.json is not a valid chart: expected value at line 1 column 1"
+    );
+    assert_eq!(
+        named("arguments: has no form, fields or data", "x.json"),
+        "x.json: has no form, fields or data"
     );
     assert_eq!(
         named("arguments: larger than the 2 byte limit", "-"),
@@ -785,12 +803,18 @@ start one in a new terminal tab. It lists what it will change and asks once.
 
 usage: tiles setup [--yes] [--dry-run] [--verbose]
        tiles setup --scale <1|2|3|4|auto> [--dry-run]
+       tiles setup --auto [--tools]
 
 options:
   --yes             change without asking
   --dry-run         list what would change, and change nothing
   --verbose         list each file a step changes
   --scale <n|auto>  save the display scale cards are drawn at where the terminal
-                    proves none, and set up nothing else; auto forgets it"
+                    proves none, and set up nothing else; auto forgets it
+  --auto            set up without asking, read nothing from the keyboard, and
+                    print one line of what was set up; install.sh and tiles
+                    update run it
+  --tools           with --auto, set up the coding tools alone, add no line to a
+                    startup file, and print nothing when nothing needed it"
     );
 }

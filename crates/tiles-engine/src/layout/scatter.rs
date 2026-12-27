@@ -141,7 +141,7 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
     } else {
         padded(y0, y1)
     };
-    let h = c.t.marks.plot_height;
+    let h = c.plot_height(c.t.marks.plot_height);
     let count = (h / c.t.marks.tick_spacing).ceil();
     let tick_w = if log {
         c.log_tick_label_width(ylo, yhi, h)

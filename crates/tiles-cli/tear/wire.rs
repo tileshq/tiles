@@ -159,6 +159,7 @@ fn message(kind: usize, id: u64) -> Vec<u8> {
         "chart-row" => {
             let mut first = column("Signups", 4);
             first["row"] = json!([column("Trials", 4)]);
+            first["dashboard"] = json!({ "title": "Signups and trials" });
             text(call(id, "chart", &first))
         }
         "chart-refused" => {
@@ -411,11 +412,14 @@ fn serve(root: &Path, agent: usize, pipe: &Arc<Pipe>) -> End {
         fetch,
         browse: None,
         sources: Vec::new(),
+        // No terminal to open a pane in under the tear host (ADR-070).
+        panes: None,
         cache: Cache::open(&cache_dir),
         look: &look,
         draw: Draw::from_name(env("TILES_DRAW").as_deref()),
         companion: false,
         shared: Vec::new(),
+        drawn: std::cell::RefCell::default(),
         env: &env,
     };
     let mut input = Input {

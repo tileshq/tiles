@@ -72,7 +72,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         c.t.marks.band_padding_outer,
     );
     let vs = c.value_style();
-    let h = c.t.marks.plot_height;
+    let h = c.plot_height(c.t.marks.plot_height);
     let off = c.t.marks.value_offset;
     let probe = Linear {
         d0: lo,

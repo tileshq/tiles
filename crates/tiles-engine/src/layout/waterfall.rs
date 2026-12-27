@@ -53,7 +53,7 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     );
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
-    let h = c.t.marks.plot_height;
+    let h = c.plot_height(c.t.marks.plot_height);
     let top = c.top + PAD + vs.size + off;
     let y = Linear {
         d0: lo,

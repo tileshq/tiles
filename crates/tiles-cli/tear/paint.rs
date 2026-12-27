@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 #[cfg(feature = "compose")]
-use tiles_term::compose::types::Source;
+use tiles_term::compose::types::{Source, Work};
 use tiles_term::image::Rgba;
 
 /// A card the painter can draw, as `paint.rs` declares it.
@@ -55,6 +55,14 @@ pub trait Pictures {
     fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Source> {
         let png = self.frame_band_png(id, n, first, count)?;
         Some(Box::new(move || crate::pictures::decode(&png)))
+    }
+    #[cfg(feature = "compose")]
+    fn png_work(&mut self, id: &str, frame: Option<u16>, first: u16, count: u16) -> Option<Work> {
+        let png = match frame {
+            Some(n) => self.frame_band_png(id, n, first, count)?,
+            None => self.band_png(id, first, count)?,
+        };
+        Some(Box::new(move || Some(png)))
     }
     fn cut_work(&mut self, cut: &Cut) -> Option<CutWork> {
         let pngs = (cut.first..cut.first.saturating_add(cut.count))

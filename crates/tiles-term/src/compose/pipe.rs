@@ -20,8 +20,13 @@ pub const SYNC_WAIT: Duration = Duration::from_secs(1);
 /// A frame this long goes in an update of its own, after the pictures
 /// taken away before it.
 const HEAVY: usize = 64 * 1024;
-/// Shortest time between two frames.
+/// Shortest time between two frames that write to the terminal.
 pub const FLOOR: Duration = Duration::from_millis(8);
+/// Shortest time after a frame that wrote nothing: it sent the terminal no
+/// bytes to space out, so the next waits only this long, not [`FLOOR`]. An
+/// agent that answers a key with an update that changes nothing, then one
+/// that types the key, as Codex does 2 ms apart, has the key drawn at once.
+pub const GAP: Duration = Duration::from_millis(2);
 /// How often a card named on screen and not in the cache is looked for, and
 /// how long after a frame a replaced picture is taken away.
 pub const TICK: Duration = Duration::from_millis(50);
@@ -125,9 +130,30 @@ struct Body {
     /// The blocks on the agent's own screen when `grid` was read with the
     /// view up.
     live: Vec<String>,
+    /// The main-screen line under its lowest row with text when the agent's
+    /// last synchronized update ended, by the memory's count: what it writes
+    /// there from then on, after its last frame, is its word to the person
+    /// when it stops itself. `None` before its first update, and after a
+    /// resize until its next.
+    after: Option<u64>,
+    /// An update has ended since `after` was read: it is read again, as the
+    /// update left the screen, before the first bytes drawn outside an
+    /// update or a stop, so each update does not scan the screen.
+    owed: bool,
+    /// The main-screen lines printed when the agent stopped itself, by the
+    /// memory's count, each with its row as printed: not printed again at
+    /// the exit while it stands so.
+    printed: Vec<(u64, Vec<Cell>)>,
 }
 
 impl Body {
+    /// Reads `after` where the last update left it, when owed.
+    fn settle(&mut self) {
+        if std::mem::take(&mut self.owed) {
+            self.after = Some(self.memory.end());
+        }
+    }
+
     fn read(&mut self) {
         self.memory.grid(&mut self.grid);
         self.grid.in_update = self.in_update.is_some();
@@ -163,6 +189,9 @@ struct Feeding<'a> {
 
 impl Host for Feeding<'_> {
     fn draw(&mut self, bytes: &[u8]) {
+        if self.body.in_update.is_none() {
+            self.body.settle();
+        }
         self.body.dirty = true;
         self.body.memory.feed(bytes);
     }
@@ -189,6 +218,7 @@ impl Host for Feeding<'_> {
         if !on {
             self.body.in_update = None;
             self.body.dirty |= self.body.grid.in_update;
+            self.body.owed = true;
             return;
         }
         if self.body.in_update.is_some() {
@@ -217,6 +247,8 @@ pub struct Pipe {
     sink: Box<dyn BandSink>,
     shown: Option<Frame>,
     last_frame: Option<Duration>,
+    /// When the last frame that wrote to the terminal was made.
+    last_wrote: Option<Duration>,
     changed: Duration,
     missing: bool,
     seen: u32,
@@ -292,12 +324,16 @@ impl Pipe {
                 panel,
                 typing: None,
                 live: Vec::new(),
+                after: None,
+                owed: false,
+                printed: Vec::new(),
             },
             encoder: Encoder::default(),
             uploads: Uploads::default(),
             sink,
             shown: None,
             last_frame: None,
+            last_wrote: None,
             changed: Duration::ZERO,
             missing: false,
             seen: 0,
@@ -391,6 +427,8 @@ impl Pipe {
         }
         self.body.size = (rows, cols);
         self.body.now = now;
+        self.body.after = None;
+        self.body.owed = false;
         self.body.memory.resize(rows, cols);
         self.scene.resized();
         self.over = 0;
@@ -454,8 +492,9 @@ impl Pipe {
 
     /// The person pressed a key, pasted or clicked, and its bytes go to the
     /// agent next. `true` when the frame on screen holds lines a settle
-    /// keeps back: the next frame shows them, and is written first, so that
-    /// no answer is given to text that is not on screen.
+    /// keeps back, or a block under which the agent drew text in its hold:
+    /// the next frame shows them, and is written first, so that no answer
+    /// is given to text that is not on screen.
     pub fn touched(&mut self, now: Duration) -> bool {
         self.scene.touched(now);
         let held = self.scene.settles() || self.reveal == Reveal::Owes;
@@ -638,7 +677,8 @@ impl Pipe {
     /// When the next frame may be written; `None` when nothing waits.
     #[must_use]
     pub fn due(&self) -> Option<Duration> {
-        let floor = self.last_frame.map_or(Duration::ZERO, |t| t + FLOOR);
+        let floor = self.last_wrote.map_or(Duration::ZERO, |t| t + FLOOR);
+        let floor = floor.max(self.last_frame.map_or(Duration::ZERO, |t| t + GAP));
         if let Some((_, until, _)) = &self.kept {
             return Some((*until).max(floor));
         }
@@ -690,6 +730,14 @@ impl Pipe {
     /// The bytes that bring the terminal to the screen as it stands at
     /// `now`.
     pub fn frame(&mut self, deck: &mut dyn Deck, now: Duration) -> Vec<u8> {
+        let out = self.make(deck, now);
+        if !out.is_empty() {
+            self.last_wrote = Some(now);
+        }
+        out
+    }
+
+    fn make(&mut self, deck: &mut dyn Deck, now: Duration) -> Vec<u8> {
         if let Some((kept, _, frame)) = self.kept.take() {
             self.body.now = now;
             self.sink.at(now);
@@ -907,6 +955,18 @@ impl Pipe {
         self.shown.as_ref()
     }
 
+    /// How many lines are kept above the main screen, for checks.
+    #[must_use]
+    pub fn kept_lines(&self) -> usize {
+        self.body.memory.kept()
+    }
+
+    /// How many lines have left the main screen since it began, for checks.
+    #[must_use]
+    pub fn lines_left(&self) -> u64 {
+        self.body.memory.lines()
+    }
+
     /// Attributes the memory terminal cannot hold, with how often each was
     /// asked for.
     #[must_use]
@@ -921,23 +981,51 @@ impl Pipe {
     }
 
     /// Gives the terminal back: every mode undone, every picture freed, and
-    /// the agent's main screen printed once, marker text blank. Nothing the
-    /// second time.
+    /// the agent's main screen printed once, marker text blank, but for the
+    /// rows a stop printed that stand as they were. Nothing the second time.
+    /// All in one synchronized update: a terminal that reads it in pieces
+    /// shows the last frame until the print is whole, never a print half
+    /// done, such as a lone rule of the agent's input box.
     pub fn leave(&mut self) -> Vec<u8> {
         if std::mem::replace(&mut self.left, true) {
             return Vec::new();
         }
-        let mut out = self.let_go();
+        let mut out = b"\x1b[?2026h".to_vec();
+        out.extend(self.let_go());
         out.extend_from_slice(mirror::give_back());
         let memory = &mut self.body.memory;
         let size = self.body.size;
-        let tail = contained(|| tail(memory, size)).unwrap_or_default();
-        out.extend(tail);
+        let done = &self.body.printed;
+        let tail = contained(|| {
+            let (first, lines) = memory.numbered_tail(size.0);
+            let mut notice = false;
+            let mut kept: Vec<Vec<Cell>> = (first..)
+                .zip(lines)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .filter(|(n, row)| {
+                    let stands = done.iter().any(|(m, was)| m == n && was == row);
+                    let text = row.iter().any(|c| !c.text.is_blank());
+                    notice = stands && (text || notice);
+                    !notice
+                })
+                .map(|(_, row)| row)
+                .collect();
+            kept.reverse();
+            printed(&kept, size.1)
+        });
+        out.extend(tail.unwrap_or_default());
+        out.extend_from_slice(b"\x1b[?2026l");
         out
     }
 
     /// Gives the terminal back for a while: the agent has stopped itself.
     /// The agent sets its modes again when it goes on, so none are kept.
+    /// What it wrote on its main screen below its last frame, its word on
+    /// how to come back, is printed there as it wrote it, blank rows
+    /// included, marker text blank; a full-screen agent that writes no text
+    /// there prints nothing (ADR-200).
     pub fn suspend(&mut self) -> Vec<u8> {
         if self.left {
             return Vec::new();
@@ -950,6 +1038,23 @@ impl Pipe {
         }
         let mut out = self.let_go();
         out.extend_from_slice(mirror::give_back());
+        self.body.settle();
+        if let Some(after) = self.body.after {
+            let memory = &mut self.body.memory;
+            let (rows, cols) = self.body.size;
+            let words = contained(|| {
+                let (first, lines) = memory.since(after, rows);
+                let words = printed(&lines, cols);
+                (words, (first..).zip(lines).collect::<Vec<_>>())
+            });
+            if let Some((words, lines)) = words.filter(|(words, _)| !words.is_empty()) {
+                out.extend(words);
+                self.body.printed.extend(lines);
+            }
+            // Printed once: a second stop with no frame between prints only
+            // what came after this one.
+            self.body.after = Some(self.body.memory.end());
+        }
         out
     }
 
@@ -1023,16 +1128,17 @@ fn first(gone: Vec<u8>, frame: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// The main screen down to its cursor as plain lines, marker text blank.
-/// The agent's own blank lines stay; a card's rows at the end do not.
-fn tail(memory: &mut dyn Memory, (rows, cols): (u16, u16)) -> Vec<u8> {
-    let lines = memory.tail(rows);
+/// Main-screen rows, as [`Memory::tail`] gives them, as plain lines, marker
+/// text blank. The agent's own blank lines stay; a card's rows at the end do
+/// not.
+fn printed(lines: &[Vec<Cell>], cols: u16) -> Vec<u8> {
     if lines.is_empty() {
         return Vec::new();
     }
-    let mut grid = Grid::blank(u16::try_from(lines.len()).unwrap_or(rows), cols);
+    let rows = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+    let mut grid = Grid::blank(rows, cols);
     let w = usize::from(cols);
-    for (row, line) in grid.cells.chunks_mut(w).zip(&lines) {
+    for (row, line) in grid.cells.chunks_mut(w).zip(lines) {
         for (cell, from) in row.iter_mut().zip(line) {
             *cell = *from;
         }

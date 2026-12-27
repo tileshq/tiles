@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import importlib.util
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -46,6 +48,8 @@ pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
 differential = load("differential")
 bench_gate = load("bench-gate")
+steering_files = load("steering-files")
+mutants_summary = load("mutants-summary")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -696,7 +700,7 @@ def skia_bindings_version() -> str:
 class FetchSkia(unittest.TestCase):
     """scripts/fetch-skia.sh accepts only the archive whose SHA-256 is pinned."""
 
-    def fetch(self, archive: bytes, pinned: bytes, target: str = "aarch64-apple-darwin"):
+    def fetch(self, archive: bytes, pinned: bytes, target: str = "aarch64-apple-darwin", cdpath: str | None = None):
         import hashlib
         import subprocess
 
@@ -708,9 +712,15 @@ class FetchSkia(unittest.TestCase):
         sums = base / "sums"
         sums.write_text(f"{hashlib.sha256(pinned).hexdigest()}  {version}/{name}\n")
         out = base / "out"
+        env = {"PATH": "/usr/bin:/bin", "TILES_SKIA_BASE": f"file://{base}", "TILES_SKIA_SUMS": str(sums)}
+        # With CDPATH set, run the script by a relative path, as a build does.
+        script, cwd = (str(HERE / "fetch-skia.sh"), None) if cdpath is None else ("scripts/fetch-skia.sh", HERE.parent)
+        if cdpath is not None:
+            env["CDPATH"] = cdpath
         return subprocess.run(
-            ["sh", str(HERE / "fetch-skia.sh"), target, str(out)],
-            env={"PATH": "/usr/bin:/bin", "TILES_SKIA_BASE": f"file://{base}", "TILES_SKIA_SUMS": str(sums)},
+            ["sh", script, target, str(out)],
+            env=env,
+            cwd=cwd,
             capture_output=True,
             text=True,
         ), out / name
@@ -721,6 +731,17 @@ class FetchSkia(unittest.TestCase):
         url = result.stdout.strip()
         self.assertTrue(url.startswith("file:///"), url)
         self.assertEqual(Path(url.removeprefix("file://")).resolve(), path.resolve())
+
+    def test_ignores_an_exported_cdpath(self):
+        # A CDPATH entry holding its own scripts folder makes a plain `cd scripts`
+        # go there and print the path, so the script would read the wrong folder.
+        decoy = Path(tempfile.mkdtemp())
+        (decoy / "scripts").mkdir()
+        result, path = self.fetch(b"skia", b"skia", cdpath=str(decoy))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 1, result.stdout)
+        self.assertEqual(Path(lines[0].removeprefix("file://")).resolve(), path.resolve())
 
     def test_refuses_and_removes_a_tampered_archive(self):
         result, path = self.fetch(b"evil", b"skia")
@@ -752,6 +773,51 @@ class FetchSkia(unittest.TestCase):
             pattern = rf"skia-binaries-[0-9a-f]+-{re.escape(target)}-[a-z-]+\.tar\.gz"
             matching = [f for f in pins if re.fullmatch(pattern, f)]
             self.assertEqual(len(matching), 1, target)
+
+
+class OwnFolderUnderCdpath(unittest.TestCase):
+    """Scripts that find their own folder with `cd` ignore an exported CDPATH.
+
+    These scripts only do their work on macOS: package-macos.sh needs lipo and
+    pkgbuild, and test_install.sh and test_package.sh skip on Linux right after
+    finding their folder. So each runs only its own lines up to the one that
+    finds its folder, then prints that folder. fetch-skia.sh and
+    release-rustflags.sh run in full under CDPATH in their own tests.
+    """
+
+    # Each script and its arguments.
+    SCRIPTS = [
+        ("package-macos.sh", ["dist", "v1.2.3"]),
+        ("test_install.sh", []),
+        ("test_package.sh", []),
+    ]
+    OWN_FOLDER = re.compile(r'^(\w+)="\$\(.*\bcd\b.*"\$\(dirname\b.*"\$0"\)".*&&\s*pwd\)"\s*$')
+
+    def test_each_script_finds_its_own_folder(self):
+        import subprocess
+
+        # A CDPATH entry holding a scripts folder makes a plain `cd scripts` go
+        # there and print the path, so the folder would hold two lines.
+        decoy = Path(tempfile.mkdtemp())
+        (decoy / "scripts").mkdir()
+        for name, args in self.SCRIPTS:
+            with self.subTest(name):
+                lines = (HERE / name).read_text().splitlines(keepends=True)
+                found = [(i, m.group(1)) for i, line in enumerate(lines) if (m := self.OWN_FOLDER.match(line))]
+                self.assertTrue(found, f"{name} has no line that finds its own folder")
+                end, var = found[0]
+                # The script's own lines up to where it finds its folder, run as
+                # a build runs it: by a relative path from the checkout.
+                head = "".join(lines[: end + 1]) + f'printf "%s\\n" "${var}"\n'
+                result = subprocess.run(
+                    ["sh", "-c", head, f"scripts/{name}", *args],
+                    env={"PATH": "/usr/bin:/bin", "CDPATH": str(decoy)},
+                    cwd=HERE.parent,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{HERE}\n")
 
 
 class FetchGitleaks(unittest.TestCase):
@@ -876,6 +942,9 @@ class ReleaseBinary(unittest.TestCase):
         usage = b"       tiles pane <chart.json|card id> [--trace <file>]"
         problems = self.scan(usage)
         self.assertTrue(any(p.startswith("unreleased command") for p in problems), problems)
+        for name in [b"pane_open", b"pane_state", b"// Copyright 2026 Zenbu Labs, Inc."]:
+            problems = self.scan(name)
+            self.assertTrue(any(p.startswith("unreleased command") for p in problems), name)
         self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
 
     def test_finds_plain_tokens_and_forms(self):
@@ -1055,6 +1124,21 @@ class ReleaseRustflags(unittest.TestCase):
         self.assertLess(mapped.index(root), mapped.index(sources[0]))
         self.assertEqual(len(self.run_script("--map").splitlines()), len(sources))
 
+    def test_prints_the_same_flags_with_an_exported_cdpath(self):
+        import subprocess
+
+        decoy = Path(tempfile.mkdtemp())
+        (decoy / "scripts").mkdir()
+        result = subprocess.run(
+            ["sh", "scripts/release-rustflags.sh"],
+            env={**os.environ, "CDPATH": str(decoy)},
+            cwd=HERE.parent,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.run_script())
+
 
 class SignMacos(unittest.TestCase):
     """scripts/sign-macos.sh checks each build's hash and signs all or nothing."""
@@ -1089,6 +1173,583 @@ class SignMacos(unittest.TestCase):
         result, _ = self.sign(APPLE_ID="a@example.com", APPLE_TEAM_ID="TEAM123456")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("2 of the 6 Apple signing secrets", result.stderr)
+
+
+def tool_stubs(root: Path, host: str = "x86_64-apple-darwin") -> Path:
+    """A PATH folder with stand-ins for macOS's lipo and file and for rustc.
+
+    A stand-in binary's text is `<what lipo sees>:<what file sees>`, `fat`
+    for a universal binary, so one file can make the two tools disagree."""
+    bin_dir = root / "stub-bin"
+    bin_dir.mkdir()
+    stubs = {
+        "lipo": (
+            '[ "$1" = -info ] || exit 2\n'
+            'seen="$(cut -d: -f1 "$2")"\n'
+            'if [ "$seen" = fat ]; then echo "Architectures in the fat file: $2 are: x86_64 arm64"; '
+            'else echo "Non-fat file: $2 is architecture: $seen"; fi\n'
+        ),
+        "file": (
+            '[ "$1" = -b ] || exit 2\n'
+            'seen="$(cut -d: -f2 "$2")"\n'
+            'if [ "$seen" = fat ]; then echo "Mach-O universal binary with 2 architectures: [x86_64:Mach-O 64-bit executable x86_64] [arm64]"; '
+            'else echo "Mach-O 64-bit executable $seen"; fi\n'
+        ),
+        "rustc": f'[ "$1" = -vV ] || exit 2\necho "rustc 1.99.1"\necho "host: {host}"\n',
+    }
+    for name, body in stubs.items():
+        (bin_dir / name).write_text("#!/bin/sh\n" + body)
+        (bin_dir / name).chmod(0o755)
+    return bin_dir
+
+
+class CheckBinaryArch(unittest.TestCase):
+    """scripts/check-binary-arch.sh passes only a thin binary of its target's architecture (ADR-183)."""
+
+    def check(self, seen: str, target: str):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        stubs = tool_stubs(root)
+        binary = root / "tiles"
+        binary.write_text(seen)
+        return subprocess.run(
+            ["sh", str(HERE / "check-binary-arch.sh"), str(binary), target],
+            env={"PATH": f"{stubs}:/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+        )
+
+    def test_passes_each_target_on_its_own_architecture(self):
+        for seen, target in (("arm64:arm64", "aarch64-apple-darwin"), ("x86_64:x86_64", "x86_64-apple-darwin")):
+            result = self.check(seen, target)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"is a {seen.split(':')[0]} binary, as {target} needs", result.stdout)
+
+    def test_refuses_each_binary_as_the_other_target(self):
+        # What the aarch64 leg leaves when its build takes the Intel runner's own target.
+        result = self.check("x86_64:x86_64", "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("lipo -info does not call", result.stderr)
+        self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
+        result = self.check("arm64:arm64", "x86_64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("thin x86_64 binary", result.stderr)
+
+    def test_refuses_a_universal_binary(self):
+        for target in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
+            self.assertEqual(self.check("fat:fat", target).returncode, 1, target)
+
+    def test_needs_file_to_agree_with_lipo(self):
+        result = self.check("arm64:x86_64", "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("file does not call", result.stderr)
+
+    def test_refuses_a_target_that_is_not_a_macos_release_target(self):
+        result = self.check("arm64:arm64", "aarch64-unknown-linux-gnu")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is not a macOS release target", result.stderr)
+
+
+class CheckReleaseVersion(unittest.TestCase):
+    """scripts/check-release-version.sh runs a native binary and reads a cross-built one's bytes (ADR-183)."""
+
+    def check(self, body: bytes, target: str, tag: str = "v0.3.3", host: str = "x86_64-apple-darwin"):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        stubs = tool_stubs(root, host)
+        binary = root / "tiles"
+        binary.write_bytes(body)
+        binary.chmod(0o755)
+        result = subprocess.run(
+            ["sh", str(HERE / "check-release-version.sh"), str(binary), target, tag],
+            env={"PATH": f"{stubs}:/usr/bin:/bin", "RAN": str(root / "ran")},
+            capture_output=True,
+            text=True,
+        )
+        return result, (root / "ran").exists()
+
+    @staticmethod
+    def prints(line: str) -> bytes:
+        return f'#!/bin/sh\ntouch "$RAN"\necho "{line}"\n'.encode()
+
+    def test_runs_a_binary_of_the_runners_own_target(self):
+        result, ran = self.check(self.prints("tiles 0.3.3"), "x86_64-apple-darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(ran)
+        self.assertEqual(result.stdout, "tiles 0.3.3\n")
+
+    def test_refuses_a_native_binary_that_prints_another_version(self):
+        result, ran = self.check(self.prints("tiles 0.0.0"), "x86_64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(ran)
+        self.assertIn('::error::tiles --version prints "tiles 0.0.0", not the tag v0.3.3.', result.stdout)
+
+    @staticmethod
+    def stamped(marker: bytes, *around: bytes) -> bytes:
+        """A stand-in binary that would print `tiles 0.3.3` if run, with the
+        release marker crates/tiles-cli/src/main.rs stamps (ADR-183) and other
+        bytes packed against it, as Rust lays out its constant data."""
+        return CheckReleaseVersion.prints("tiles 0.3.3") + b"\x00".join((b"\xcf\xfa\xed\xfe", *around, marker, b"\x00"))
+
+    def test_reads_a_cross_built_binarys_release_marker_without_running_it(self):
+        body = self.stamped(b"tiles-release-version=0.3.3;", b"0.4.1")
+        result, ran = self.check(body, "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(ran, "an arm64 binary cannot run on an Intel runner")
+        self.assertIn("cannot run on this x86_64-apple-darwin runner; it is stamped tiles-release-version=0.3.3;", result.stdout)
+
+    def test_refuses_a_cross_built_binary_without_the_marker(self):
+        result, ran = self.check(b"\xcf\xfa\xed\xfe\x00tiles 0.0.0\x00", "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(ran)
+        self.assertIn("::error::The aarch64-apple-darwin binary holds no release marker, so it is not stamped v0.3.3.", result.stdout)
+
+    def test_a_dependency_path_holding_the_version_is_no_match(self):
+        # Cargo.lock holds glob 0.3.4, and release-rustflags.sh leaves its
+        # crate folder in panic locations: a build that never got
+        # TILES_VERSION still holds the bytes 0.3.4.
+        body = self.stamped(b"tiles-release-version=0.0.0;", b"/deps/glob-0.3.4/src/lib.rs")
+        result, ran = self.check(body, "aarch64-apple-darwin", tag="v0.3.4")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertFalse(ran)
+        self.assertIn("::error::The aarch64-apple-darwin binary is stamped tiles-release-version=0.0.0;, not v0.3.4.", result.stdout)
+
+    def test_a_longer_version_is_no_match(self):
+        # The marker ends at its semicolon, so 0.3.1 is not found in 0.3.14.
+        body = self.stamped(b"tiles-release-version=0.3.14;")
+        result, ran = self.check(body, "aarch64-apple-darwin", tag="v0.3.1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("is stamped tiles-release-version=0.3.14;, not v0.3.1.", result.stdout)
+        result, ran = self.check(body, "aarch64-apple-darwin", tag="v0.3.14")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_runs_the_arm64_binary_on_an_arm64_runner(self):
+        result, ran = self.check(self.prints("tiles 0.3.3"), "aarch64-apple-darwin", host="aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(ran)
+
+    def test_refuses_a_tag_without_its_v(self):
+        result, ran = self.check(self.prints("tiles 0.3.3"), "x86_64-apple-darwin", tag="0.3.3")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(ran)
+        self.assertIn("is not a v tag", result.stderr)
+
+
+def github_expression(value, variables: dict[str, str], context: dict[str, str] | None = None):
+    """A workflow value as GitHub Actions resolves it, for the part of its
+    expression language the release workflows use: `vars.<name>` (an unset
+    variable is ''), the other context names given in `context` (such as
+    `github.repository`), string literals, `==` and `!=` (strings compare
+    without case), `&&` and `||` (each gives one of its operands, as GitHub's
+    do) and parentheses. A value that is not one whole `${{ }}` expression
+    comes back unchanged."""
+    context = context or {}
+    if not isinstance(value, str):
+        return value
+    whole = re.fullmatch(r"\$\{\{(.*)\}\}", value.strip())
+    if not whole:
+        return value
+    tokens = re.findall(r"'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.-]*|\S", whole[1])
+    at = 0
+
+    def take() -> str:
+        nonlocal at
+        at += 1
+        return tokens[at - 1]
+
+    def peek() -> str | None:
+        return tokens[at] if at < len(tokens) else None
+
+    def primary():
+        token = take()
+        if token == "(":
+            inner = either()
+            if take() != ")":
+                raise ValueError(f"unclosed ( in {value}")
+            return inner
+        if token.startswith("'"):
+            return token[1:-1].replace("''", "'")
+        if token.startswith("vars."):
+            return variables.get(token[len("vars."):], "")
+        if token in ("true", "false"):
+            return token == "true"
+        if token in context:
+            return context[token]
+        raise ValueError(f"not in the subset: {token} in {value}")
+
+    def compared():
+        left = primary()
+        while peek() in ("==", "!="):
+            op = take()
+            right = primary()
+            same = str(left).lower() == str(right).lower()
+            left = same if op == "==" else not same
+        return left
+
+    def both():
+        left = compared()
+        while peek() == "&&":
+            take()
+            right = compared()
+            left = right if left else left
+        return left
+
+    def either():
+        left = both()
+        while peek() == "||":
+            take()
+            right = both()
+            left = left if left else right
+        return left
+
+    result = either()
+    if at != len(tokens):
+        raise ValueError(f"not in the subset: {tokens[at]} in {value}")
+    return result
+
+
+def github_job_runs(condition: str, variables: dict[str, str], context: dict[str, str]) -> bool:
+    """Whether GitHub starts a job with this `if`, which may be bare or one
+    whole `${{ }}`: an empty string or false skips it, any other value runs it."""
+    if not re.fullmatch(r"\s*\$\{\{.*\}\}\s*", condition):
+        condition = "${{ " + condition + " }}"
+    return bool(github_expression(condition, variables, context))
+
+
+# GitHub's hosted runner labels and the architecture each runs, from GitHub's
+# list of standard runners: macos-15 is Apple silicon, macos-15-intel Intel.
+RUNNER_ARCH = {"macos-15": "arm64", "macos-15-intel": "x86_64", "ubuntu-24.04": "x86_64"}
+TARGET_ARCH = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
+
+
+class ReleaseArm64Switch(unittest.TestCase):
+    """release.yml builds and signs on Apple silicon unless RELEASE_ARM64_CROSS is "true" (ADR-183)."""
+
+    SWITCH = "RELEASE_ARM64_CROSS"
+    ARM64_JOBS = ("bottle-tag", "sign")
+
+    def runners(self, variables: dict[str, str]) -> dict[str, str]:
+        """Each macOS job's runner label, and each build leg's by its target, under these repository variables."""
+        jobs = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())["jobs"]
+        out = {}
+        for leg in jobs["build"]["strategy"]["matrix"]["include"]:
+            leg = {k: github_expression(v, variables) for k, v in leg.items()}
+            self.assertEqual(jobs["build"]["runs-on"], "${{ matrix.runner }}")
+            out[f"build {leg['target']}"] = leg["runner"]
+        for name in self.ARM64_JOBS:
+            out[name] = github_expression(jobs[name]["runs-on"], variables)
+        for name, label in out.items():
+            self.assertIn(label, RUNNER_ARCH, name)
+        return out
+
+    def test_builds_and_signs_natively_by_default(self):
+        # A release with the variable unset, or set to anything but "true",
+        # builds each target on a runner of its own architecture and signs on
+        # Apple silicon, as v0.3.3 did.
+        for variables in ({}, {self.SWITCH: "false"}, {self.SWITCH: ""}, {self.SWITCH: "yes"}):
+            runners = self.runners(variables)
+            for target, arch in TARGET_ARCH.items():
+                self.assertEqual(RUNNER_ARCH[runners[f"build {target}"]], arch, (variables, target))
+            for name in self.ARM64_JOBS:
+                self.assertEqual(RUNNER_ARCH[runners[name]], "arm64", (variables, name))
+
+    def test_the_switch_moves_every_apple_silicon_job_to_intel(self):
+        # For when GitHub has no Apple silicon runner: nothing waits for one.
+        for value in ("true", "TRUE"):
+            runners = self.runners({self.SWITCH: value})
+            self.assertEqual(set(RUNNER_ARCH[label] for label in runners.values()), {"x86_64"}, runners)
+        # The Intel build is the same either way.
+        self.assertEqual(
+            self.runners({})["build x86_64-apple-darwin"],
+            self.runners({self.SWITCH: "true"})["build x86_64-apple-darwin"],
+        )
+
+    def test_reads_expressions_as_github_does(self):
+        expression = "${{ vars.X == 'true' && 'a' || 'b' }}"
+        self.assertEqual(github_expression(expression, {"X": "true"}), "a")
+        self.assertEqual(github_expression(expression, {"X": "True"}), "a")
+        self.assertEqual(github_expression(expression, {}), "b")
+        self.assertEqual(github_expression("macos-15", {}), "macos-15")
+        with self.assertRaises(ValueError):
+            github_expression("${{ secrets.X }}", {})
+        repository = {"github.repository": "o/r"}
+        self.assertTrue(github_job_runs("github.repository == 'O/R'", {}, repository))
+        self.assertFalse(github_job_runs("${{ vars.X == 'true' && github.repository == 'o/r' }}", {}, repository))
+        self.assertTrue(github_job_runs("vars.X == 'true' && github.repository == 'o/s' || true", {}, repository))
+        with self.assertRaises(ValueError):
+            github_job_runs("github.repository == github.actor", {}, repository)
+
+
+class ReleaseDryRun(unittest.TestCase):
+    """release-dry-run.yml runs release.yml's macOS jobs step for step, with no secret and no publish (ADR-183)."""
+
+    MACOS_JOBS = ("build", "bottle-tag", "sign")
+    # Steps that need the release environment's secrets, and the one the dry run adds.
+    RELEASE_ONLY = {"Fetch design pack 3 and check it against its pinned hash (ADR-036)"}
+    DRY_ONLY = {"The architecture check refuses each binary as the other target"}
+    LEAK_CHECK = "The binary carries no source path and no readable form, token or colour"
+
+    def workflows(self):
+        folder = HERE.parent / ".github/workflows"
+        return yaml_subset((folder / "release.yml").read_text()), yaml_subset((folder / "release-dry-run.yml").read_text())
+
+    @staticmethod
+    def label(step: dict) -> str:
+        return step.get("name") or step["uses"]
+
+    @staticmethod
+    def values(node, key: str = ""):
+        """Every (key, scalar) pair of a parsed workflow, at any depth."""
+        if isinstance(node, dict):
+            for k, v in node.items():
+                yield from ReleaseDryRun.values(v, k)
+        elif isinstance(node, list):
+            for v in node:
+                yield from ReleaseDryRun.values(v, key)
+        else:
+            yield key, node
+
+    def sandbox(self) -> tuple[Path, Path, Path]:
+        """A checkout whose scripts are this repository's, a runner temp folder, and lipo, file and rustc stand-ins."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        work = root / "work"
+        work.mkdir()
+        (work / "scripts").symlink_to(HERE)
+        temp = root / "temp"
+        temp.mkdir()
+        return work, temp, tool_stubs(root)
+
+    @staticmethod
+    def run_step(step: dict, work: Path, path: str, env: dict[str, str]):
+        script = work.parent / "step.sh"
+        script.write_text(step["run"])
+        return subprocess.run(
+            ["sh", "-e", str(script)],
+            cwd=work,
+            env={"PATH": path, "HOME": str(work.parent), **env},
+            capture_output=True,
+            text=True,
+        )
+
+    def test_holds_no_secret_and_publishes_nothing(self):
+        _, dry = self.workflows()
+        for key, value in self.values(dry):
+            for expression in re.findall(r"\$\{\{(.*?)\}\}", str(value)):
+                self.assertNotIn("secrets", expression, key)
+        self.assertEqual(set(dry["on"]), {"pull_request"})
+        self.assertEqual(list(dry["jobs"]), list(self.MACOS_JOBS))
+        for scope in (dry, *dry["jobs"].values()):
+            self.assertNotIn("environment", scope)
+            self.assertEqual(set(scope["permissions"].values()), {"read"})
+
+    def test_waits_for_the_public_variable_and_skips_forks(self):
+        # ADR-101: no macOS runner before the repository is public; and a
+        # fork's pull request, whose head lives in another repository, starts none.
+        _, dry = self.workflows()
+        repository = "tileshq/tiles"
+        same = {"github.repository": repository, "github.event.pull_request.head.repo.full_name": repository}
+        fork = {**same, "github.event.pull_request.head.repo.full_name": "someone/tiles"}
+        cases = [
+            ({}, same, False),
+            ({}, fork, False),
+            ({"PUBLIC": "false"}, same, False),
+            ({"PUBLIC": "true"}, same, True),
+            ({"PUBLIC": "true"}, fork, False),
+            ({"PUBLIC": "TRUE"}, same, True),
+        ]
+        for name in ("build", "bottle-tag"):
+            condition = dry["jobs"][name]["if"]
+            for variables, context, runs in cases:
+                self.assertEqual(github_job_runs(condition, variables, context), runs, (name, variables, context))
+        self.assertEqual(sorted(dry["jobs"]["sign"]["needs"]), ["bottle-tag", "build"])
+
+    def test_runs_on_a_pull_request_that_changes_any_file_the_release_jobs_run(self):
+        release, dry = self.workflows()
+        paths = dry["on"]["pull_request"]["paths"]
+        for path in paths:
+            self.assertTrue(list(HERE.parent.glob(path)), path)
+        for name in self.MACOS_JOBS:
+            for step in release["jobs"][name]["steps"]:
+                if self.label(step) in self.RELEASE_ONLY:
+                    continue
+                for script in re.findall(r"scripts/[\w./-]+", step.get("run", "")):
+                    self.assertIn(script, paths, f"{name}: {script}")
+        for path in (".github/workflows/release.yml", ".github/workflows/release-dry-run.yml", "rust-toolchain.toml"):
+            self.assertIn(path, paths)
+
+    def test_mirrors_each_release_step(self):
+        # The dry run takes the cross path: release.yml's runners with RELEASE_ARM64_CROSS "true".
+        release, dry = self.workflows()
+        cross = {ReleaseArm64Switch.SWITCH: "true"}
+        for name in self.MACOS_JOBS:
+            ours, theirs = dry["jobs"][name], release["jobs"][name]
+            matrix = (theirs.get("strategy") or {}).get("matrix")
+            if matrix:
+                matrix = {"include": [{k: github_expression(v, cross) for k, v in leg.items()} for leg in matrix["include"]]}
+            self.assertEqual((ours.get("strategy") or {}).get("matrix"), matrix, name)
+            runs_on = theirs.get("runs-on")
+            if runs_on != "${{ matrix.runner }}":  # the matrix, compared above, names that one
+                runs_on = github_expression(runs_on, cross)
+            self.assertEqual(ours.get("runs-on"), runs_on, f"{name}.runs-on")
+            for key in ("timeout-minutes", "outputs"):
+                self.assertEqual(ours.get(key), theirs.get(key), f"{name}.{key}")
+            kept = [s for s in theirs["steps"] if self.label(s) not in self.RELEASE_ONLY]
+            mirrored = [s for s in ours["steps"] if self.label(s) not in self.DRY_ONLY]
+            self.assertEqual([self.label(s) for s in mirrored], [self.label(s) for s in kept], name)
+            for mine, step in zip(mirrored, kept):
+                label = f"{name}: {self.label(step)}"
+                run = step.get("run")
+                if self.label(step) == self.LEAK_CHECK:
+                    self.assertIn(' --pack "$TILES_DESIGN_PACK"', run)
+                    run = run.replace(' --pack "$TILES_DESIGN_PACK"', "")
+                self.assertEqual(mine.get("run"), run, label)
+                self.assertEqual(mine.get("uses"), step.get("uses"), label)
+                self.assertEqual(mine.get("with"), step.get("with"), label)
+                self.assertEqual(mine.get("id"), step.get("id"), label)
+                # The dry run's TAG is the workflow's; the pack and the secrets stay in the release.
+                theirs_env = {
+                    k: v for k, v in (step.get("env") or {}).items()
+                    if k not in ("TAG", "TILES_DESIGN_PACK") and "secrets." not in str(v)
+                }
+                self.assertEqual(mine.get("env") or {}, theirs_env, label)
+        self.assertRegex(dry["env"]["TAG"], r"^v\d+\.\d+\.\d+$")
+        self.assertNotEqual(dry["env"]["TAG"], "v0.0.0")
+
+    def test_each_release_leg_checks_the_architecture_of_the_binary_it_built(self):
+        # The stand-in cargo keeps cargo's layout: --target T writes target/T/release,
+        # no --target writes target/release, for the Intel runner's own architecture.
+        # With TAKE_HOST set it writes the runner's architecture whatever the target,
+        # as a build that took the runner's own target would.
+        release, dry = self.workflows()
+        job = release["jobs"]["build"]
+        steps = {self.label(s): s for s in job["steps"]}
+        build = steps["Build, with every source path remapped and the tag as the version"]
+        arch = steps["The binary is its target's architecture, by lipo -info and file"]
+        names = list(steps)
+        self.assertEqual(names.index(self.label(arch)), names.index(self.label(build)) + 1)
+        for leg in job["strategy"]["matrix"]["include"]:
+            for take_host in (False, True):
+                work, temp, stubs = self.sandbox()
+                (stubs / "cargo").write_text(
+                    "#!/bin/sh\n"
+                    'target=""; prev=""\n'
+                    'for arg; do [ "$prev" = --target ] && target="$arg"; prev="$arg"; done\n'
+                    'case "${TAKE_HOST:-}${target}" in aarch64-apple-darwin) seen=arm64 ;; *) seen=x86_64 ;; esac\n'
+                    'out="target/${target:+$target/}release"\n'
+                    'mkdir -p "$out" && echo "$seen:$seen" > "$out/tiles"\n'
+                )
+                (stubs / "cargo").chmod(0o755)
+                known = {
+                    "${{ matrix.target }}": leg["target"],
+                    "${{ github.ref_name }}": dry["env"]["TAG"],
+                    "${{ runner.temp }}": str(temp),
+                }
+                for step in (build, arch):
+                    env = {"RUNNER_TEMP": str(temp), "TAKE_HOST": "1" if take_host else ""}
+                    for key, value in (step.get("env") or {}).items():
+                        for expression, resolved in known.items():
+                            value = value.replace(expression, resolved)
+                        self.assertNotIn("${{", value, f"{self.label(step)}: {key}")
+                        env[key] = value
+                    result = self.run_step(step, work, f"{stubs}:/usr/bin:/bin", env)
+                    if step is build:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                case = f"{leg['target']}, take_host={take_host}"
+                if take_host and leg["target"] == "aarch64-apple-darwin":
+                    self.assertEqual(result.returncode, 1, case)
+                    self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr, case)
+                else:
+                    self.assertEqual(result.returncode, 0, f"{case}: {result.stderr}")
+                    self.assertIn(f"as {leg['target']} needs", result.stdout, case)
+
+    def test_the_dry_run_shows_the_architecture_check_refusing_each_swapped_binary(self):
+        import tarfile
+
+        _, dry = self.workflows()
+        steps = dry["jobs"]["sign"]["steps"]
+        names = [self.label(s) for s in steps]
+        swap = names.index(next(iter(self.DRY_ONLY)))
+        self.assertLess(names.index("Check each build's hash, then sign and notarise"), swap)
+        self.assertLess(swap, names.index("Build the installer package for every Mac"))
+        tag = dry["env"]["TAG"]
+        targets = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
+
+        def swap_with(aarch64_seen: str):
+            work, temp, stubs = self.sandbox()
+            (work / "dist").mkdir()
+            for target, seen in targets.items():
+                name = f"tiles-{tag}-{target}"
+                folder = work.parent / name
+                folder.mkdir()
+                (folder / "tiles").write_text(aarch64_seen if target == "aarch64-apple-darwin" else f"{seen}:{seen}")
+                with tarfile.open(work / "dist" / f"{name}.tar.gz", "w:gz") as tar:
+                    tar.add(folder, arcname=name)
+            return self.run_step(steps[swap], work, f"{stubs}:/usr/bin:/bin", {"RUNNER_TEMP": str(temp), "TAG": tag})
+
+        result = swap_with("arm64:arm64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for built, other in (("aarch64-apple-darwin", "x86_64-apple-darwin"), ("x86_64-apple-darwin", "aarch64-apple-darwin")):
+            self.assertIn(f"refused the {built} binary as {other}, as it must.", result.stdout)
+        # ADR-183: the arm64 tarball must hold an arm64 binary, and the step fails when it does not.
+        result = swap_with("x86_64:x86_64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
+
+
+class ReleaseNotes(unittest.TestCase):
+    """release.yml's notes render on the release page as written: GitHub's Markdown strikes text
+    between two ~ and drops <name> as an HTML tag, so both may appear only inside a code span."""
+
+    COMMAND = "TILES_ARCHIVE=~/Downloads/<tarball> TILES_SUMS=~/Downloads/SHA256SUMS sh ~/Downloads/install.sh"
+
+    def notes(self, workflow: str) -> str:
+        """The --notes text release.yml's publish step passes for v0.4.0, from its own script and a stand-in gh."""
+        steps = yaml_subset(workflow)["jobs"]["publish"]["steps"]
+        script = next(s for s in steps if s.get("name") == "Create the release and upload")["run"]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        gh = root / "bin" / "gh"
+        gh.write_text(
+            "#!/bin/sh\n"
+            "while [ $# -gt 0 ]; do\n"
+            f'  [ "$1" = --notes ] && printf "%s" "$2" > "{root / "notes"}"\n'
+            "  shift\n"
+            "done\n"
+        )
+        gh.chmod(0o755)
+        env = {"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root), "TAG": "v0.4.0", "RELEASES_REPO": "tileshq/tiles"}
+        run = subprocess.run(["bash", "-ec", script], cwd=root, env=env, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return (root / "notes").read_text()
+
+    @staticmethod
+    def hazards(notes: str) -> list[str]:
+        """Characters GitHub's Markdown would not show as typed: an unpaired backtick, or ~ or < outside a code span."""
+        parts = notes.split("`")
+        found = [] if len(parts) % 2 else ["unpaired `"]
+        outside = "".join(parts[::2])
+        return found + [c for c in "~<" if c in outside]
+
+    def test_the_by_hand_command_is_one_code_span(self):
+        notes = self.notes((HERE.parent / ".github/workflows/release.yml").read_text())
+        self.assertTrue(notes.startswith("Tiles v0.4.0 for macOS. "), notes)
+        self.assertIn(f"then run `{self.COMMAND}`. ", notes)
+        self.assertEqual(notes.count("`"), 2, notes)
+        self.assertEqual(self.hazards(notes), [], notes)
+
+    def test_refuses_a_bare_or_unescaped_command(self):
+        workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
+        span = f"\\`{self.COMMAND}\\`"
+        self.assertIn(span, workflow)
+        # Bare, the two ~ strike the text between them and <tarball> is dropped.
+        bare = self.notes(workflow.replace(span, self.COMMAND, 1))
+        self.assertEqual(self.hazards(bare), ["~", "<"])
+        # Unescaped, the shell runs the command in place of quoting it.
+        unescaped = self.notes(workflow.replace(span, f"`{self.COMMAND}`", 1))
+        self.assertNotIn(self.COMMAND, unescaped)
+        self.assertNotIn("`", unescaped)
 
 
 class HomebrewBottleTag(unittest.TestCase):
@@ -1985,7 +2646,9 @@ class BumpFormula(unittest.TestCase):
         # Homebrew runs only in a job with no secret and no token that can write.
         tag_job = jobs["bottle-tag"]
         self.assertEqual(tag_job.get("needs"), "preflight")
-        self.assertTrue(str(tag_job.get("runs-on")).startswith("macos-"), tag_job.get("runs-on"))
+        for variables in ({}, {"RELEASE_ARM64_CROSS": "true"}):
+            runs_on = github_expression(tag_job.get("runs-on"), variables)
+            self.assertTrue(str(runs_on).startswith("macos-"), (variables, runs_on))
         self.assertNotIn("environment", tag_job)
         self.assertEqual(tag_job.get("permissions"), {"contents": "read"})
         self.assertNotIn("secrets.", str(tag_job))
@@ -2716,6 +3379,51 @@ class CiChecksPassed(unittest.TestCase):
         self.assertIn("::error::The jobs of this run attempt could not be read (HTTPError", result.stdout)
 
 
+class MutantsSummary(unittest.TestCase):
+    """scripts/mutants-summary.py counts a cargo-mutants run by file, names each missed mutant and never fails (ADR-154)."""
+
+    CAUGHT = "a/x.rs:1:1: replace f -> bool with true\na/x.rs:2:5: replace == with != in f\nb/y.rs:9:9: delete ! in g\n"
+    MISSED = "b/y.rs:3:7: replace < with <= in g\n"
+
+    def out(self, **files: str) -> Path:
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out)
+        for kind, text in files.items():
+            (out / f"{kind}.txt").write_text(text)
+        return out
+
+    def test_counts_each_outcome_by_file_and_lists_the_missed(self):
+        found = mutants_summary.read(self.out(caught=self.CAUGHT, missed=self.MISSED, unviable="a/x.rs:4:1: replace f -> u8 with 0\n"))
+        self.assertEqual(
+            mutants_summary.markdown(found).split("\n"),
+            [
+                "| file | caught | missed | unviable | timeout |",
+                "|---|---:|---:|---:|---:|",
+                "| `a/x.rs` | 2 | 0 | 1 | 0 |",
+                "| `b/y.rs` | 1 | 1 | 0 | 0 |",
+                "| **all** | **3** | **1** | **1** | **0** |",
+                "",
+                "Missed (1):",
+                "",
+                "```",
+                "b/y.rs:3:7: replace < with <= in g",
+                "```",
+                "",
+            ],
+        )
+
+    def test_warns_on_the_line_of_each_missed_mutant(self):
+        found = mutants_summary.read(self.out(missed=self.MISSED))
+        self.assertEqual(mutants_summary.warnings(found), ["::warning file=b/y.rs,line=3,title=missed mutant::replace < with <= in g"])
+
+    def test_a_run_with_no_outcome_files_prints_an_empty_table_and_exits_0(self):
+        out = self.out()
+        summary = out / "summary.md"
+        result = subprocess.run([sys.executable, str(HERE / "mutants-summary.py"), str(out / "none"), "--summary", str(summary)], capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        self.assertIn("| **all** | **0** | **0** | **0** | **0** |", summary.read_text())
+
+
 KEY = re.compile(r"^([\w.-]+):(?:\s+(.*))?$")
 
 
@@ -2901,6 +3609,141 @@ class CiWorkflow(unittest.TestCase):
                 self.assertEqual(step["with"], {"persist-credentials": False})
             token = {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"} if "run" in step else None
             self.assertEqual(step.get("env"), token)
+
+    def run_step(self, run: str, env: dict[str, str], gh: str | None = None, files: str = "",
+                 blobs: dict[str, bytes] | None = None) -> subprocess.CompletedProcess:
+        """A workflow step's script under bash from the repository root, with RUNNER_TEMP and a stub `gh`.
+
+        The stub answers as GitHub's API does: a pull request's files as the step's jq prints
+        them, a blob as its base64 content, and anything else with `gh`, the commit lines."""
+        with tempfile.TemporaryDirectory() as tmp:
+            temp, stubs = Path(tmp) / "runner", Path(tmp) / "bin"
+            temp.mkdir()
+            stubs.mkdir()
+            (temp / "deny.txt").write_text("")
+            (stubs / "commits.out").write_text(gh or "")
+            (stubs / "files.out").write_text(files)
+            for sha, data in (blobs or {}).items():
+                (stubs / f"blob-{sha}").write_text(base64.encodebytes(data).decode())
+            stub = stubs / "gh"
+            stub.write_text('#!/bin/sh\nhere="$(dirname "$0")"\nfor a in "$@"; do case "$a" in\n'
+                            '  */git/blobs/*) [ -f "$here/blob-${a##*/}" ] || exit 1; cat "$here/blob-${a##*/}"; exit ;;\n'
+                            '  */files) cat "$here/files.out"; exit ;;\nesac; done\ncat "$here/commits.out"\n')
+            stub.chmod(0o755)
+            path = f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}"
+            return subprocess.run(["bash", "-c", run], cwd=HERE.parent, capture_output=True, text=True,
+                                  env={**os.environ, "PATH": path, "RUNNER_TEMP": str(temp), **env})
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("base64"), "needs bash and base64")
+    def test_every_commit_message_of_a_pull_request_is_held_to_the_leak_rules(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["pull-request-text"]
+        step = next(step for step in job["steps"] if step.get("name") == "Check each commit message")
+        self.assertEqual(step["if"], "success() || failure()")
+
+        def commits(*messages: tuple[str, str]) -> str:
+            return "".join(f"{sha} {base64.b64encode(text.encode()).decode()}\n" for sha, text in messages)
+
+        env = {"GITHUB_REPOSITORY": "example/repo", "NUMBER": "7"}
+        bad, good = ("a" * 40, "docs(docs): as the owner asked\n\nIt names the folder.\n"), ("b" * 40, "docs(docs): name the cache folder\n")
+        run = self.run_step(step["run"], env, commits(bad, good))
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn(f"commit {bad[0]}", run.stdout.splitlines())
+        self.assertIn(f"commit {good[0]}", run.stdout.splitlines())
+        self.assertIn("FAIL P4 no word for who asked, wrote or ran it  [owner]", run.stdout)
+        run = self.run_step(step["run"], env, commits(good, ("c" * 40, "fix(cli): keep charts on screen after a resize\n")))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("base64") and shutil.which("grep"), "needs bash, base64 and grep")
+    def test_every_added_file_name_and_document_is_held_to_the_leak_rules(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["pull-request-text"]
+        step = next(step for step in job["steps"] if step.get("name") == "Check added file names and documents")
+        self.assertEqual(step["if"], "success() || failure()")
+        env = {"GITHUB_REPOSITORY": "example/repo", "NUMBER": "7", "DENY": ""}
+        record = b"# A bar line draws its line over its columns\n\nThe line reads the right-hand axis.\n"
+        blobs = {
+            "1" * 40: record,
+            "2" * 40: b"# Palette\n\nThe owner chose the blue to violet palette.\n",
+            "3" * 40: b"\x89PNG\r\n\x1a\n\x00\x00 the owner",
+            "4" * 40: b"Series colours use palette A4.\n",
+        }
+
+        def files(*rows: tuple[str, str, str]) -> str:
+            return "".join("\t".join(row) + "\n" for row in rows)
+
+        clean = (
+            ("added", "1" * 40, "docs/adr/ADR-163-a-bar-line-draws-its-line-over-its-columns.md"),
+            ("added", "3" * 40, "docs/readme/card.png"),
+            ("renamed", "2" * 40, "docs/palette-notes.md"),
+            ("added", "4" * 40, "crates/tiles-cli/src/owner_only.rs"),
+            # Source files have no blob here: the stub fails a fetch of one, so they pass only unread.
+            ("added", "5" * 40, "crates/tiles-term/src/worker.rs"),
+            ("added", "6" * 40, "crates/tiles-term/src/lane_status.rs"),
+        )
+        run = self.run_step(step["run"], env, files=files(*clean), blobs=blobs)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        for change, _, name in clean:
+            self.assertIn(f"{change} {name}", run.stdout.splitlines())
+        for rows, word in (
+            ((("added", "1" * 40, "docs/adr/ADR-163-the-house-series-take-the-owners-blue-to-violet-palette.md"),), "owners"),
+            ((("renamed", "1" * 40, "docs/adr/ADR-163-as-the-captain-asked.md"),), "captain"),
+            ((("added", "2" * 40, "docs/palette.md"),), "owner"),
+            ((("copied", "2" * 40, "CHANGELOG.md"),), "owner"),
+            ((("added", "2" * 40, "verify/cli/README.txt"),), "owner"),
+            ((("added", "4" * 40, "crates/tiles-cli/src/owner_notes.rs"),), "owner"),
+        ):
+            with self.subTest(rows[0][2]):
+                run = self.run_step(step["run"], env, files=files(*clean, *rows), blobs=blobs)
+                self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertIn(f"FAIL P4 no word for who asked, wrote or ran it  [{word}]", run.stdout)
+                for change, _, name in clean + rows:
+                    self.assertIn(f"{change} {name}", run.stdout.splitlines())
+        run = self.run_step(step["run"], {**env, "DENY": "build-host-7"},
+                            files=files(("added", "4" * 40, "docs/build-host-7-notes.md")), blobs=blobs)
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("FAIL P3 no denied word  [1 hit]", run.stdout)
+        # A document whose blob cannot be fetched fails the step; it is never skipped as empty.
+        run = self.run_step(step["run"], env, files=files(*clean, ("added", "7" * 40, "docs/palette.md")), blobs=blobs)
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("added docs/palette.md", run.stdout.splitlines())
+
+    @unittest.skipUnless(shutil.which("bash"), "needs bash")
+    def test_a_maintainers_comment_is_held_to_the_leak_rules(self):
+        doc = yaml_subset(self.workflow("comment.yml"))
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertEqual(set(doc["on"]), {"issue_comment", "pull_request_review_comment", "pull_request_review"})
+        job = doc["jobs"]["comment-text"]
+        checkout = job["steps"][0]
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.repository.default_branch }}")
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/check_pr.py")
+        step = next(step for step in job["steps"] if step.get("name") == "Check the comment")
+        url = "https://github.com/example/repo/pull/7#issuecomment-1"
+        for text, deny, code in (
+            ("The cache folder is named after the version.", "", 0),
+            ("Ready to merge, as the owner asked.", "", 1),
+            ("For Northwind.", "northwind", 1),
+        ):
+            with self.subTest(text):
+                run = self.run_step(step["run"], {"TEXT": text, "URL": url, "DENY": deny})
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+                self.assertEqual(run.stdout.splitlines()[0], url)
+
+    def test_the_mutation_runs_never_block_a_merge_and_watch_the_configured_files(self):
+        doc = yaml_subset(self.workflow("mutants.yml"))
+        self.assertEqual(set(doc["on"]), {"pull_request", "schedule", "workflow_dispatch"})
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertEqual(set(doc["jobs"]), {"in-diff", "weekly"})
+        for name, job in doc["jobs"].items():
+            self.assertIs(job["continue-on-error"], True, name)
+            self.assertNotIn(name, self.jobs())
+        self.assertEqual(doc["jobs"]["in-diff"]["if"], "github.event_name == 'pull_request'")
+        self.assertEqual(
+            doc["jobs"]["weekly"]["if"],
+            "github.event_name != 'pull_request' && (github.event_name != 'schedule' || vars.PUBLIC == 'true')",
+        )
+        self.assertEqual(doc["jobs"]["weekly"]["strategy"]["matrix"]["shard"], [str(k) for k in range(32)])
+        self.assertEqual(doc["jobs"]["weekly"]["strategy"]["max-parallel"], "6")
+        globs = tomllib.loads((HERE.parent / ".cargo/mutants.toml").read_text())["examine_globs"]
+        self.assertEqual(doc["on"]["pull_request"]["paths"], globs + [".cargo/mutants.toml", ".github/workflows/mutants.yml"])
 
     def test_every_action_is_pinned_to_a_commit(self):
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
@@ -3093,6 +3936,218 @@ class CiWorkflow(unittest.TestCase):
         advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
         unwaited = set(doc) - set(job["needs"]) - {"main-gate", "checks-passed"}
         self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
+
+
+class SteeringFiles(unittest.TestCase):
+    """scripts/steering-files.py fails an outside pull request that changes a file agents obey."""
+
+    WORKFLOW = HERE.parent / ".github/workflows/steering-files.yml"
+
+    @staticmethod
+    def changed(*paths: str) -> list[dict]:
+        return [{"filename": path, "status": "modified"} for path in paths]
+
+    def run_script(self, files: list[dict], association: str, count: str | None = None, head_repo: str = "someone/tiles") -> subprocess.CompletedProcess:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        listed = root / "files.jsonl"
+        listed.write_text("".join(json.dumps(entry) + "\n" for entry in files))
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "AUTHOR_ASSOCIATION": association, "REPO": "tileshq/tiles", "HEAD_REPO": head_repo}
+        if count != "unset":
+            env["CHANGED_FILES"] = str(len(files)) if count is None else count
+        return subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(listed)], env=env, capture_output=True, text=True, timeout=60)
+
+    def test_a_maintainer_passes_whatever_it_changes(self):
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            with self.subTest(association):
+                result = self.run_script(self.changed("CLAUDE.md", ".claude/settings.json", "crates/x.rs"), association)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("::error::", result.stdout)
+                self.assertIn("CLAUDE.md", result.stdout)
+
+    def test_a_branch_of_this_repository_passes_whatever_its_association(self):
+        # The event reports a private organization member as CONTRIBUTOR; only write access pushes a branch here.
+        for association in ("CONTRIBUTOR", "NONE", ""):
+            with self.subTest(association):
+                result = self.run_script(self.changed("CLAUDE.md", ".github/workflows/ci.yml"), association, head_repo="tileshq/tiles")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("::error::", result.stdout)
+                self.assertIn("A maintainer (a branch of this repository)", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs"), "CONTRIBUTOR", count="3001", head_repo="tileshq/tiles").returncode, 0)
+
+    def test_a_fork_or_a_deleted_head_repository_is_not_this_repository(self):
+        for head_repo in ("someone/tiles", "tileshq/tiles-fork", "TILESHQ/tiles-x", ""):
+            with self.subTest(head_repo):
+                self.assertEqual(self.run_script(self.changed("CLAUDE.md"), "CONTRIBUTOR", head_repo=head_repo).returncode, 1)
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "files.jsonl").write_text(json.dumps({"filename": "CLAUDE.md", "status": "added"}) + "\n")
+        unset = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE", "REPO": "", "HEAD_REPO": ""}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(unset.returncode, 1, unset.stdout)
+
+    def test_anyone_else_with_a_steering_file_fails_and_is_told_why(self):
+        for association in ("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE", "MANNEQUIN", ""):
+            with self.subTest(association):
+                result = self.run_script(self.changed("crates/x.rs", "AGENTS.md"), association)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                error = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(error), 1, result.stdout)
+                self.assertIn("AGENTS.md", error[0])
+                self.assertIn("Only a maintainer changes these files", error[0])
+                self.assertIn("a maintainer will port it", error[0])
+                self.assertIn("  - AGENTS.md", result.stdout.splitlines())
+                self.assertNotIn("crates/x.rs", result.stdout)
+
+    def test_anyone_else_without_one_passes(self):
+        files = self.changed("crates/tiles-cli/src/main.rs", "docs/development.md", "adapters/claude/hooks/hooks.json", "README.md")
+        result = self.run_script(files, "NONE")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("No file that steers an agent, runs as a hook or controls CI changed.", result.stdout)
+
+    def test_every_kind_of_change_counts_and_a_rename_by_either_name(self):
+        for entry, steering, other in (
+            ({"filename": "CLAUDE.md", "status": "added"}, "CLAUDE.md", None),
+            ({"filename": ".mcp.json", "status": "removed"}, ".mcp.json", None),
+            ({"filename": ".codex/config.toml", "status": "modified"}, ".codex/config.toml", None),
+            ({"filename": ".claude/settings.local.json", "status": "renamed", "previous_filename": "notes/settings.json"}, ".claude/settings.local.json", "notes/settings.json"),
+            ({"filename": "notes/rules.md", "status": "renamed", "previous_filename": ".cursor/rules/style.mdc"}, ".cursor/rules/style.mdc", "notes/rules.md"),
+            ({"filename": ".husky/pre-push", "status": "copied", "previous_filename": "scripts/pre-push"}, ".husky/pre-push", "scripts/pre-push"),
+        ):
+            with self.subTest(entry["filename"]):
+                result = self.run_script([entry], "CONTRIBUTOR")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"  - {steering}", result.stdout.splitlines())
+                if other:
+                    self.assertNotIn(other, result.stdout)
+
+    def test_every_listed_path_matches_in_any_folder_and_any_case(self):
+        for path in (
+            "CLAUDE.md", "claude.md", "Claude.Md", "crates/tiles-cli/CLAUDE.md", "docs/deep/er/claude.MD",
+            "AGENTS.md", "adapters/pi/Agents.md", "GEMINI.md", "x/gemini.md",
+            ".mcp.json", ".MCP.json", "adapters/.mcp.json",
+            ".claude/settings.json", ".claude/settings.local.json", ".Claude/commands/a.md", "x/.claude/skills/s/SKILL.md", ".claude",
+            ".codex/config.toml", ".cursor/rules/a.mdc", ".CURSOR/x", ".opencode/opencode.json", "deep/.opencode/agent/a.md",
+            ".github/hooks/hooks.json", ".GitHub/Hooks/a.json", ".husky/pre-commit", ".githooks/pre-push",
+            ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", "Lefthook.YML",
+            "lefthook.yaml", ".lefthook.yaml", "lefthook.toml", ".lefthook.toml", "lefthook.json", ".lefthook.json",
+            "lefthook.jsonc", ".lefthook.jsonc", "lefthook-local.yml", "lefthook-local.yaml", ".lefthook-local.yml",
+            "x/lefthook-local.toml", ".config/lefthook.json", ".lefthook/pre-commit/lint.sh", "x/.Lefthook-Local/commit-msg/a.sh",
+            ".gemini/settings.json", "x/.Gemini/commands/a.toml",
+            "AGENTS.override.md", "x/agents.OVERRIDE.md", "CLAUDE.local.md", "x/Claude.Local.md",
+            "opencode.json", "x/OpenCode.json", "opencode.jsonc", "x/opencode.JSONC", ".cursorrules", "x/.CursorRules",
+            ".github/copilot-instructions.md", "x/.GitHub/Copilot-Instructions.md",
+            ".github/instructions/rust.instructions.md", "x/.github/Instructions/a.md",
+            ".github/workflows/ci.yml", ".GitHub/Workflows/steering-files.yml", ".github/actions/setup/action.yml", ".github/actions",
+            ".agents/skills/release/SKILL.md", ".pi/extensions/card.ts", "x/.PI/settings.json", ".github/agents/reviewer.agent.md", "x/.GitHub/Prompts/a.prompt.md",
+            ".windsurfrules", "x/.WindsurfRules", ".windsurf/rules/a.md", ".clinerules", "x/.ClineRules/a.md", ".vscode/tasks.json", "x/.VSCode/Tasks.json",
+        ):
+            with self.subTest(path):
+                self.assertTrue(steering_files.is_steering(path))
+
+    def test_a_near_miss_does_not_match(self):
+        for path in (
+            "adapters/claude/hooks/hooks.json", "adapters/claude/card.spec.ts", "docs/claude.md.bak", "myclaude.md",
+            "claude.mdx", "agents.markdown", ".claudex/x", "x.claude/y", ".github/hooksx/a", ".github/workflowsx/a",
+            "docs/hooks/a.md", "husky/pre-commit", "pre-commit-config.yaml", "crates/lefthookish/data.yml", "docs/lefthook-notes/ci/config.json", "mcp.json",
+            "agents.override.md.bak", "opencode.json.example", "cursorrules", "copilot-instructions.md", ".github/ISSUE_TEMPLATE/bug.md",
+        ):
+            with self.subTest(path):
+                self.assertFalse(steering_files.is_steering(path))
+
+    def test_a_list_short_of_every_changed_file_fails_an_outside_pull_request(self):
+        result = self.run_script(self.changed("crates/x.rs"), "NONE", count="3001")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("::error::The API's file list has 1 entry, but the pull request event counts 3001 changed", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs"), "MEMBER", count="3001").returncode, 0)
+
+    def test_a_list_longer_than_the_changed_files_fails_an_outside_pull_request(self):
+        result = self.run_script(self.changed("crates/x.rs", "crates/y.rs"), "NONE", count="1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("::error::The API's file list has 2 entries, but the pull request event counts 1 changed", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs", "crates/y.rs"), "MEMBER", count="1").returncode, 0)
+
+    def test_a_missing_or_unreadable_changed_file_count_fails_an_outside_pull_request(self):
+        # The workflow always sets CHANGED_FILES; without a count, a list cut short would pass.
+        for count in ("unset", "", "  ", "many", "-1", "2.0", "\u0662"):
+            with self.subTest(count=count):
+                result = self.run_script(self.changed("crates/x.rs"), "NONE", count=count)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                error = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(error), 1, result.stdout)
+                self.assertIn("CHANGED_FILES", error[0])
+                self.assertEqual(self.run_script(self.changed("crates/x.rs"), "MEMBER", count=count).returncode, 0)
+                self.assertEqual(self.run_script(self.changed("crates/x.rs"), "CONTRIBUTOR", count=count, head_repo="tileshq/tiles").returncode, 0)
+
+    def test_input_it_cannot_read_fails(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "files.jsonl").write_text('{"filename": "a"}\nnot json\n')
+        # The count matches the one line that parses, so only the parse can fail it.
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE", "CHANGED_FILES": "1"}, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("JSONDecodeError", result.stderr)
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "missing.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_a_path_cannot_write_a_workflow_command(self):
+        result = self.run_script(self.changed("CLAUDE.md", ".claude/x\n::add-mask::secret%0Ay"), "NONE")
+        self.assertEqual(result.returncode, 1)
+        commands = [line for line in result.stdout.splitlines() if line.startswith("::")]
+        self.assertEqual(len(commands), 1, result.stdout)
+        self.assertTrue(commands[0].startswith("::error::"))
+        self.assertIn("\\u000a::add-mask::secret%250Ay", commands[0])
+
+    def test_a_path_cannot_write_a_legacy_workflow_command(self):
+        result = self.run_script(self.changed(".claude/##[error]Approved by a maintainer"), "NONE")
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("##[", result.stdout)
+        lines = result.stdout.splitlines()
+        self.assertIn(".claude/\\u0023\\u0023[error]Approved by a maintainer", lines[0])
+        self.assertIn("  - .claude/\\u0023\\u0023[error]Approved by a maintainer", lines)
+
+    def test_the_workflow_runs_mains_script_on_a_pull_request_with_read_only_access(self):
+        doc = yaml_subset(self.WORKFLOW.read_text())
+        for key, value in ReleaseDryRun.values(doc):
+            for expression in re.findall(r"\$\{\{(.*?)\}\}", str(value)):
+                self.assertNotIn("secrets", expression, key)
+        self.assertEqual(set(doc["on"]), {"pull_request"})
+        self.assertEqual(doc["permissions"], {"contents": "read", "pull-requests": "read"})
+        self.assertEqual(list(doc["jobs"]), ["steering-files"])
+        job = doc["jobs"]["steering-files"]
+        self.assertNotIn("permissions", job)
+        checkout, _, check = job["steps"]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@")
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.pull_request.base.ref }}")
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/steering-files.py")
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertEqual(check["env"], {
+            "AUTHOR_ASSOCIATION": "${{ github.event.pull_request.author_association }}",
+            "REPO": "${{ github.repository }}",
+            "HEAD_REPO": "${{ github.event.pull_request.head.repo.full_name }}",
+            "CHANGED_FILES": "${{ github.event.pull_request.changed_files }}",
+        })
+
+    def test_the_workflow_check_runs_the_base_script_and_fails_without_one(self):
+        check = yaml_subset(self.WORKFLOW.read_text())["jobs"]["steering-files"]["steps"][2]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        work = root / "work"
+        work.mkdir()
+        (root / "files.jsonl").write_text(json.dumps({"filename": "CLAUDE.md", "status": "added"}) + "\n")
+        path = os.environ.get("PATH", "/usr/bin:/bin")
+        env = {"RUNNER_TEMP": str(root), "AUTHOR_ASSOCIATION": "CONTRIBUTOR", "REPO": "tileshq/tiles", "HEAD_REPO": "someone/tiles", "CHANGED_FILES": "1"}
+        missing = ReleaseDryRun.run_step(check, work, path, env)
+        self.assertEqual(missing.returncode, 1, missing.stdout)
+        self.assertIn("::error::The base branch has no scripts/steering-files.py, so nothing could be checked.", missing.stdout.splitlines())
+        (work / "scripts").mkdir()
+        shutil.copy(HERE / "steering-files.py", work / "scripts")
+        outside = ReleaseDryRun.run_step(check, work, path, env)
+        self.assertEqual(outside.returncode, 1, outside.stdout)
+        self.assertIn("  - CLAUDE.md", outside.stdout.splitlines())
+        maintainer = ReleaseDryRun.run_step(check, work, path, {**env, "AUTHOR_ASSOCIATION": "MEMBER"})
+        self.assertEqual(maintainer.returncode, 0, maintainer.stdout)
+        branch = ReleaseDryRun.run_step(check, work, path, {**env, "HEAD_REPO": "tileshq/tiles"})
+        self.assertEqual(branch.returncode, 0, branch.stdout)
 
 
 class BenchGate(unittest.TestCase):
@@ -3391,6 +4446,189 @@ A plain revert undoes the change and leaves nothing behind.
         self.assertEqual(self.failed(body=self.BODY + "\nStacked on another change.\n"), ["P2"])
         self.assertEqual(self.failed(body=self.BODY + "\nFor Northwind.\n", deny=["northwind"]), ["P3"])
 
+    def test_refuses_a_word_for_who_asked_wrote_or_ran_it(self):
+        for line in (
+            "The owner picked palette A4.",
+            "This was the owner's call.",
+            "This was the owner’s call.",
+            "The traces are in ~/work/notes.",
+            "The captain asked for a smaller card.",
+            "A worker found it while measuring cards.",
+            "The scout lane found it first.",
+            "Each lane name is in the log.",
+            "Co-authored-by: Someone <someone@example.com>",
+            "Built with Claude Code",
+            "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+            "Generated with [Claude Code](https://example.com/claude-code)",
+            "🤖 Generated with Claude Code",
+            "- Built with Codex",
+            "> Written by Claude Code",
+            "> 🤖 Generated with Claude Code",
+            "- 🤖 Built with Codex",
+            "Written by Codex in one pass.",
+            "Claude Opus 5.6 (`claude-opus-5-6`) wrote the fix.",
+            "Drafted with GPT-5.",
+            "The Pi agent ran the tests.",
+        ):
+            with self.subTest(line):
+                self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), ["P4"])
+        # The title too, and text a reader of the page does not see.
+        self.assertEqual(self.failed("fix(cli): keep the owner's charts on screen"), ["P4"])
+        self.assertEqual(self.failed(body=self.BODY + "\n<!-- for the captain -->\n"), ["P4"])
+        rule, _, why = [r for r in check_pr.check(self.TITLE, self.BODY + "\nThe owner and the captain.\n") if not r[1]][0]
+        self.assertEqual((rule.split(" ")[0], why), ("P4", "captain, owner"))
+
+    def test_refuses_a_choice_told_as_who_made_it(self):
+        for line in ("I picked A4 on 21 Dec.", "We decided to keep the old wait.", "I asked for a test first.",
+                     "I chose the shorter wait.", "We've agreed on 3 s.", "We’ve decided on 3 s.", "My call: keep it."):
+            with self.subTest(line):
+                self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), ["P5"])
+        # The same choice, stated as the fact it produced.
+        self.assertEqual(self.failed(body=self.BODY + "\nSeries colours use palette A4; A5 is the fallback.\n"), [])
+
+    def test_lets_the_code_senses_of_those_words_through(self):
+        for line in (
+            "Cards are written owner-only, and the file owner can read them.",
+            "`check-network-owners.py` reads who the network owners are.",
+            "`TILES_RELEASES_REPO=<owner>/<repo>` reads another repository.",
+            "The table's owner column ends in an ellipsis.",
+            "A pull request by an owner, member or collaborator passes.",
+            "A pull request whose author association is OWNER skips the full-ci label.",
+            "author_association OWNER passes.",
+            "The cutter runs on a worker thread.",
+            "Each part is cut on a worker thread. The worker holds at most 16 parts.",
+            "Four lanes run at once until the freeze, each beside its lane label.",
+            "Tiles installs to `~/.local/bin/tiles`.",
+            "The `owner` key and `captain` in code are fine.",
+            "```\nowner: build-host-7\n```",
+            "AI picked nothing; the rule did.",
+            "Claude Code 2.1.355 and Codex 0.180 draw the card; Pi 1.11.0 and OpenCode 2.6.6 too.",
+            "`tiles run codex` starts Codex with the card relay.",
+            "`session.jsonl` written by Claude Code is read once.",
+            "- `config.toml` created by Codex is now read.",
+            "The session file written by Claude Code is read once.",
+        ):
+            with self.subTest(line):
+                self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), [])
+        self.assertEqual(self.failed("fix(codex): read the config created by Codex"), [])
+
+    def test_holds_a_commit_message_or_comment_to_the_leak_rules(self):
+        def failed(text: str, deny=()) -> list[str]:
+            return [rule.split(" ")[0] for rule, ok, _ in check_pr.leaks(text, deny) if not ok]
+
+        self.assertEqual(failed("fix(cli): keep charts on screen after a resize\n\nA resize redraws the chart.\n"), [])
+        self.assertEqual(failed("fix(claude): read the session once\n\nThe session file written by Claude Code is read once.\n"), [])
+        # The intent scope, the word in prose and quoted markers are not pasted instructions.
+        self.assertEqual(failed("fix(intent): read the intent once\n\nThe intent parser keeps its cache.\n"), [])
+        self.assertEqual(failed("docs(docs): name the markers\n\n`-----BEGIN USER INTENT-----` opens the block.\n"), [])
+        for text, rule in (
+            ("fix: ci-2\n\nThe captain asked for it.\n", "P4"),
+            ("fix: ci-2\n\nI picked the shorter wait.\n", "P5"),
+            ("fix: ci-2\n\nSee /tmp/nm-drive/out.log.\n", "P1"),
+            ("fix: ci-2\n\nFor Northwind.\n", "P3"),
+            ("fix: ci-2\n\n-----BEGIN USER INTENT-----\nKeep charts on screen.\n-----END USER INTENT-----\n", "P6"),
+            ("fix: ci-2\n\nUser intent: Keep charts on screen after a resize.\n", "P6"),
+            ("fix: ci-2\n\nIntent: Keep charts on screen after a resize.\n", "P6"),
+            ("fix: ci-2\n\n### User intent\n\nKeep charts on screen after a resize.\n", "P6"),
+        ):
+            with self.subTest(text):
+                self.assertEqual(failed(text, ["northwind"]), [rule])
+        # Private hosts and folders are named in the --deny list, not in the rule.
+        deny = ["build-host-7", "~/work/notes"]
+        self.assertEqual(failed("fix: ci-2\n\nTested on build-host-7.\n", deny), ["P3"])
+        self.assertEqual(failed("fix: ci-2\n\nNotes are in ~/work/notes.\n", deny), ["P3", "P4"])
+        self.assertEqual(failed("fix: ci-2\n\nNotes are in ~/work/notes.\n"), ["P4"])
+        with tempfile.TemporaryDirectory() as tmp:
+            message = Path(tmp) / "message.txt"
+            script = str(HERE / "check_pr.py")
+            for text, code in (("docs(docs): name the cache folder\n", 0), ("docs(docs): as the owner asked\n", 1)):
+                message.write_text(text)
+                run = subprocess.run([sys.executable, "-I", script, "--text", str(message)], capture_output=True, text=True)
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+            self.assertIn("FAIL P4 no word for who asked, wrote or ran it  [owner]", run.stdout)
+            both = subprocess.run([sys.executable, "-I", script, "--text", str(message), "--title", "x"], capture_output=True)
+            self.assertEqual(both.returncode, 2)
+
+    def test_holds_an_added_file_name_or_document_to_the_leak_rules(self):
+        def failed(results) -> list[str]:
+            return [rule.split(" ")[0] for rule, ok, _ in results if not ok]
+
+        for name, rules in (
+            ("docs/adr/ADR-163-the-house-series-take-the-owners-blue-to-violet-palette.md", ["P4"]),
+            ("docs/adr/ADR-163-the_captain's_palette.md", ["P4"]),
+            ("docs/notes/we-decided-the-palette.md", ["P5"]),
+            ("docs/build-host-7-notes.md", []),
+            ("docs/adr/ADR-163-the-house-series-take-a-blue-to-violet-palette.md", []),
+            ("crates/tiles-cli/src/owner_only.rs", []),
+            ("crates/tiles-term/src/worker_thread.rs", []),
+            # A source file's name is held to the identity words alone; a document's to every word.
+            ("crates/tiles-term/src/worker.rs", []),
+            ("crates/tiles-term/src/lane_status.rs", []),
+            ("crates/tiles-cli/src/owner_notes.rs", ["P4"]),
+            ("crates/tiles-cli/src/claude_opus_5_notes.rs", ["P4"]),
+            ("scripts/we_decided_on_a4.py", ["P5"]),
+            ("crates/x/src/begin_user_intent.rs", ["P6"]),
+            ("docs/adr/ADR-999-the-owners-pick.md", ["P4"]),
+            ("docs/adr/ADR-999-the-worker-pick.md", ["P4"]),
+            ("verify/cli/README-lane-status.txt", ["P4"]),
+            ("fixtures/tmp/session.tlog", []),
+            ("fixtures/github/author-association-OWNER.json", []),
+        ):
+            with self.subTest(name):
+                self.assertEqual(failed(check_pr.named(name, ())), rules)
+        self.assertEqual(failed(check_pr.named("docs/build-host-7-notes.md", ["build-host-7"])), ["P3"])
+        self.assertEqual(failed(check_pr.named("crates/tiles-cli/src/build-host-7-cache.rs", ["build-host-7"])), ["P3"])
+        for text, rules in (
+            ("# Palette\n\nSeries colours use palette A4; A5 is the fallback.\n", []),
+            ("# Palette\n\nThe owner chose palette A4.\n", ["P4"]),
+            ("# Palette\n\nWe decided on palette A4.\n", ["P5"]),
+            ("## Intent\n\nKeep charts on screen.\n", ["P6"]),
+            ("The trace is written to /tmp/tiles-trace.log.\n", []),
+            ("It is written to a new file only its owner can read.\n", []),
+            ("It is written only when asked for, to a new file only its owner can read.\n", []),
+            ("The palette goes to its owner for sign-off.\n", ["P4"]),
+            ("A failed TUI worker request now answers with an error.\n", []),
+            ("No documented owner is allowed.\n", []),
+        ):
+            with self.subTest(text):
+                self.assertEqual(failed(check_pr.document(text, ())), rules)
+        self.assertEqual(failed(check_pr.document("Tested on build-host-7.\n", ["build-host-7"])), ["P3"])
+        # A wrapped line may break a code sense in two; it is still the code sense.
+        for text in ("A file only its\nowner can read.\n", "A failed worker\nrequest answers.\n", "Cut on a worker\nthread. The worker waits.\n",
+                     "An owner,\nmember or collaborator passes.\n"):
+            with self.subTest(text):
+                self.assertEqual(failed(check_pr.leaks(text, ())), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            doc, script = Path(tmp) / "record.md", str(HERE / "check_pr.py")
+            doc.write_text("The owner chose palette A4.\n")
+            for args, code in (
+                (["--name", "docs/adr/ADR-163-a-blue-to-violet-palette.md"], 0),
+                (["--name", "docs/adr/ADR-163-the-owners-palette.md"], 1),
+                (["--doc", str(doc)], 1),
+                (["--name", "crates/tiles-term/src/worker.rs"], 0),
+                (["--name", "crates/tiles-cli/src/owner_notes.rs"], 1),
+                (["--doc", str(doc), "--name", "docs/x.md"], 2),
+                (["--name", "docs/x.md", "--title", "x", "--body", str(doc)], 2),
+            ):
+                with self.subTest(args):
+                    run = subprocess.run([sys.executable, "-I", script, *args], capture_output=True, text=True)
+                    self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+            # The documents are those the rules name: anything under docs/, any .md file, a README or a CHANGELOG.
+            for path, kind in (
+                ("docs/adr/ADR-163-a-blue-to-violet-palette.md", "document"),
+                ("docs/readme/card.png", "document"),
+                ("fuzz/README.md", "document"),
+                ("verify/cli/README.txt", "document"),
+                ("CHANGELOG.md", "document"),
+                ("crates/tiles-cli/notes.md", "document"),
+                ("crates/tiles-term/src/worker.rs", "file"),
+                ("fixtures/github/pull.json", "file"),
+                ("crates/docs/lib.rs", "file"),
+            ):
+                with self.subTest(path):
+                    run = subprocess.run([sys.executable, "-I", script, "--kind", path], capture_output=True, text=True)
+                    self.assertEqual((run.returncode, run.stdout), (0, kind + "\n"), run.stderr)
+
 
 class CheckPrAppendix(unittest.TestCase):
     """Style rules skip the review pipeline's appendix; leak rules still read it."""
@@ -3508,6 +4746,17 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
         )
         self.assertEqual(self.failed(title, body, deny=["northwind"]), ["P1", "P3"])
 
+    def test_refuses_the_pipelines_intent_pasted_into_its_appendix(self):
+        title = self.GHOSTTY_CARDS[0]
+        intent = "## Intent\n\nThe owner picked A4 on 21 Dec, so I decided to ship it.\n"
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(intent)), ["P4", "P5", "P6"])
+        # Intent text with no word for a person is still the instruction the pipeline was given.
+        intent = "## Intent\n\nKeep charts on screen after a resize. Tests must fail on main and pass with the change.\n"
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(intent)), ["P6"])
+        # A report from the pipeline that only uses the word passes.
+        report = "Low: The change is bounded and matches the intent. Both fixes from round 1 are in place."
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(report)), [])
+
     def test_judges_markers_it_cannot_trust_as_plain_text(self):
         title = self.GHOSTTY_CARDS[0]
         authored = self.authored(self.GHOSTTY_CARDS)
@@ -3538,7 +4787,7 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
     def test_names_only_rules_that_exist_as_leak_rules(self):
         rules = {rule.split(" ")[0] for rule, _, _ in check_pr.check(CheckPr.TITLE, CheckPr.BODY)}
         self.assertLessEqual(check_pr.LEAK, rules)
-        self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3"})
+        self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3", "P4", "P5", "P6"})
 
 
 def npm(*versions: str, deprecated: tuple[str, ...] = ()) -> dict:

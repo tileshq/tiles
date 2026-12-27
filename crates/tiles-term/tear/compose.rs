@@ -42,7 +42,7 @@ use tear_host::{Choice, Failure, Host, HostCtx, Hosts, Test, TestInfo, World, g}
 use tiles_term::block;
 use tiles_term::compose::Frame;
 use tiles_term::compose::frame::{self, Card};
-use tiles_term::compose::scene::{MOST, REDRAW, SETTLE, Scene, When};
+use tiles_term::compose::scene::{MOST, REDRAW, Scene, When};
 use tiles_term::compose::types::{Grid, Text, chars};
 
 use crate::seeds;
@@ -56,7 +56,7 @@ const CARD: u32 = 0x00a1_b2c3;
 const CARD_COLS: u16 = 30;
 /// The engine's frames and their spacing, as the scene's tests have them.
 const ENGINE: (u16, u16) = (10, 50);
-/// Shortest time between two frames, as the pipe's.
+/// Shortest time between two frames, as the pipe's between two that write.
 const FLOOR: Duration = Duration::from_millis(8);
 /// How long after a block is whole in view its card must stand whole: past
 /// the settle, a turn's end and the entrance.
@@ -68,49 +68,7 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// a screen drawn for another size) until that hold is over.
 /// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
-/// Known bug: while the person's wheel holds the agent's view, a frame shows
-/// the agent's screen a row lower under an old top row, a line of it twice.
-/// Only while the view is wheeled, or at the wheel that ends it.
-/// Token: `tpbt1_VFBCVAEBexeRb_4wOmwFAAgkAAAAAAAABgAEAQMAABIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAOEgAAAwAArQIAAwAABAMAAgMCAgAABAYAAw4ZDAADAACtAgACAAADAwECAAAEBgADFxkMAAMAAK0CAAIAAAMDAQIAHPOHPA`
-const WHEEL_MOVES_DOWN: &str = "row-twice-at-a-wheel";
-/// Known bug: after the window has changed size, the early card given up at
-/// its stall takes the agent's box (or cursor) up out of the room the card
-/// put it in, on that frame alone; the scene means the box to stay there.
-/// Token: `tpbt1_VFBCVAEBVdqfi3Xah54MAAAkAAcAAwACAwAAAgAABAAAIQAABAABAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAACBgAFAAMAAAMAAK0CAAYhAAACAAQAAAUDAAEDAQIDBAEAAAAHAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAcABAEDAAASAAADAACtAgADAAAEAwACAwICAAADBwACAAMAAK0CAAIAAAIDAAIAAAEHAAIBAwDwBLEJAAIAAAIDAAIAAAAHAAQAAwAABgAAAwB2rQIAAwAABAMAAgMCAgAAAwcAAgADAHKtAgACAAACAwACAAAABwADAgMAAgMAwAqVIwADAAADAwABAwECAExIukk`
-const GIVEN_UP_AFTER_RESIZE: &str = "box-moves-at-the-stall-after-a-resize";
-/// Known bug: an early card kept at a resize (the window changed size while
-/// it was shown ahead) goes on showing the agent's box where the old size had
-/// it after the agent has drawn its screen for the new one, and a frame the
-/// clock alone brings moves it to where the agent has it: soon after, or when
-/// the card is given up at its stall. Only from the keeping until the card is
-/// given up, or [`REDRAW`] after its block is whole (the longest a kept place
-/// outlasts the block's growth).
-/// Token: `tpbt1_VFBCVAEBU7-Q7RTnKhsMAAAkAAcAAwAAAwAAAgAABAABIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAAEgAAAwAArQIAAwAABAMAAgMCAgAAAgYABQADAAADAACtAgAAIQAAAgAEAAAFAwABAwECAwQBAAAGBwABANkEAAEAAAEAAAIGAAUAAwAAAwAArQIAASEAAAIABAAABQMAAQMBAgMEAQAAAAcAAwIDAAADAACtAgADAAADAwABAwECAAAGBwABANkEAAEAAAEAAAMGAAIAAwCCAa0CAAIAAAIDAAIA0CgOQg`
-const KEPT_AFTER_RESIZE: &str = "kept-box-from-the-old-size";
-/// Known bug: once a resize has been said, a later one seen only by a look is
-/// no resize to the early card, so the agent's redraw for it in the
-/// [`REDRAW`] after its first look counts as growth, and the card stands
-/// [`MOST`] past that redraw. Only a look that sees the block's last row in
-/// view change in that window, until [`MOST`] after it.
-/// Token: `tpbt1_VFBCVAEBYM1POUNZrGsJAB8kAAAAAAACBwAFAAMAAAMAK60CAAohAAACAAQAAAUDAAEDAQIDBAEAAAMHAAIAAwBirQIAAgAAAgMAAgAABAcAAw0ZDAADAEOtAgACAAADAwECAAAGBwABkwPZBAABAAABAAACBgAFAAMAAAMA6wGtAgAAIQABAgAEAAAFAwABAwECAwQBAAAGBwAB_QLZBAABAAABAAAABgAEAAMAAAYAAQMAzQexCQADAAAEAwACAwICAAADBgACAQMAsAmxCQACAAACAwACAJ_pwtQ`
-const UNSAID_RESIZE_GROWS: &str = "unsaid-resize-grows-the-block";
-/// Known bug: when the agent draws its screen for a new size with new lines
-/// under the block, the settle that holds those lines shows the agent's box
-/// where the old size had it, and the frame the clock alone brings at the
-/// settle's end moves it to where the agent has it. Only off a frame held by
-/// the settle, within the settle's longest after the agent's drawing for a
-/// new size.
-/// Token: `tpbt1_VFBCVAEBM-vJUUyj2EkbAAAkAAcAAwAAAwAAAgADBAALIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgADAgMAAAMAAK0CAAMAAAMDAAEDAQIAAAAGAAQAAwABBgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAAGAAADAACtAgADAAAEAwACAwICAAAABgAEAAMABQYAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAEBgAAAwAArQIAAwAABAMAAgMCAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAYAAwIDAAADAACtAgADAAADAwABAwECAAAABgAEAQMAARIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQAAwAABgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAADAAUGAAADAACtAgADAAAEAwACAwICAAAABgAEAQMACxIAAAMAAK0CAAMAAAQDAAIDAgIAAAAGAAQBAwAPEgAAAwAArQIAAwAABAMAAgMCAgAAAAYABAEDAAQSAAADAACtAgADAAAEAwACAwICAAACBgAFAAMAAAMAAK0CAAwhAAACAAQAAAUDAAEDAQIDBAEAAAAHAAMCAwAAAwAArQIAAwAAAwMAAQMBAgAAAAcAAwIDAAADAACtAgADAAADAwABAwECAAAABwAEAAMAAAYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAQAAwACBgAAAwAArQIAAwAABAMAAgMCAgAAAAcABAADAAMGAAADAACtAgADAAAEAwACAwICAAAABwAEAAMAAgYAAAMAAK0CAAMAAAQDAAIDAgIAAAAHAAQAAwADBgAAAwAArQIAAwAABAMAAgMCAgAAAAcABAADAAIGAAADAACtAgADAAAEAwACAwICAAAGBwABANkEAAEAAAEAAAMGAAIAAwCCAa0CAAIAAAIDAAIAvuwIEw`
-const SETTLED_AFTER_RESIZE: &str = "settle-keeps-the-old-size-box";
 
-/// Whether `shown` is the agent's `rows` a row lower down to `line`, under
-/// another row: the shape of [`WHEEL_MOVES_DOWN`].
-fn moved_down(shown: &[String], rows: &[String], line: &str) -> bool {
-    let Some(at) = rows.iter().position(|r| r == line) else {
-        return false;
-    };
-    shown.len() > at + 1 && shown[1..=at + 1] == rows[..=at]
-}
 /// Most frames the scene may ask for between two steps.
 const MOST_WAKES: usize = 2000;
 /// The block's rows typed, as the agent writes them.
@@ -447,16 +405,8 @@ struct Ahead {
     end: String,
     /// Until when a change in view is a resize's, in ms.
     redraw: u64,
-    /// A resize whose first look is still to come, and whether it was one
-    /// the window did not say after one it did.
+    /// A resize whose first look is still to come.
     resized: bool,
-    unsaid: bool,
-    /// Until when the window of a resize the scene was not told of runs, in
-    /// ms: the agent's redraw in it is growth to the scene
-    /// ([`UNSAID_RESIZE_GROWS`]); and when a look in it last saw the last
-    /// row in view change.
-    unsaid_until: Option<u64>,
-    unsaid_grew: Option<u64>,
 }
 
 fn ms(t: Duration) -> u64 {
@@ -524,13 +474,6 @@ pub struct Screen {
     early: Early,
     shot: Option<Shot>,
     whole_since: Option<Duration>,
-    /// How many times the window changed size, said or seen; a word alone
-    /// is none.
-    resizes: usize,
-    /// The window changed size and said so; and, after that, changed size
-    /// with no word of it, not looked at yet.
-    told: bool,
-    unsaid: bool,
     /// The window changed size after the agent began its block, or the
     /// agent began it on a screen drawn for another size: until the hold
     /// that follows is over ([`HELD_AFTER_RESIZE`]).
@@ -538,17 +481,6 @@ pub struct Screen {
     /// Where the agent's box stood on its screen before the window last
     /// changed size.
     old_shell: Option<usize>,
-    /// The window changed size under an early card, or the scene kept one at
-    /// a resize, and has not given it up since; and when its block was first whole after that
-    /// ([`KEPT_AFTER_RESIZE`]).
-    kept: bool,
-    kept_whole: Option<Duration>,
-    /// The last frame held lines under a block that has just ended
-    /// ([`SETTLE`]).
-    settled: bool,
-    /// When the agent last drew its screen for a size other than its last
-    /// ([`SETTLED_AFTER_RESIZE`]).
-    size_redraw: Option<Duration>,
     looks: usize,
     notes: Vec<&'static str>,
 }
@@ -579,14 +511,7 @@ impl Screen {
             shot: None,
             whole_since: None,
             held_resize: false,
-            told: false,
-            unsaid: false,
-            kept: false,
-            kept_whole: None,
-            settled: false,
-            size_redraw: None,
             old_shell: None,
-            resizes: 0,
             looks: 0,
             notes: Vec::new(),
         }
@@ -629,7 +554,6 @@ impl Screen {
     pub fn resized(&mut self) {
         self.scene.resized();
         self.word = true;
-        self.unsaid = false;
         if let Early::Ahead(a) = &mut self.early {
             a.resized = true;
         }
@@ -689,7 +613,6 @@ impl Screen {
             self.now,
         );
         let notes = self.scene.notes();
-        let settles = self.scene.settles();
         self.next = f.next;
         self.last = Some(self.now);
         self.looks += 1;
@@ -710,32 +633,14 @@ impl Screen {
         }
         self.held_resize |=
             (resized || self.agent.rows != self.term.rows) && (self.begun() || self.agent.begun());
-        self.resizes += usize::from(resized);
-        self.told |= resized && self.word;
-        // The window changed size under a card shown ahead: the scene keeps
-        // where it stood (it says so when it lays a frame out from it).
-        self.kept |= resized && matches!(self.early, Early::Ahead(_))
-            || notes.contains(&"early: kept at a resize");
         let result = self
             .twice(&shot, &rows)
-            .and_then(|()| self.still(&shot, quiet, &notes))
+            .and_then(|()| self.still(&shot, quiet))
             .and_then(|()| self.whole(&shot, &view))
             .and_then(|()| self.stall(&shot, &view, &rows, &notes));
-        self.settled = settles;
         // The hold that followed the resize is over.
         if self.shot.as_ref().is_some_and(|s| s.held) && !shot.held {
             self.held_resize = false;
-        }
-        // The card kept at the resize is given up, or its block has been
-        // whole for REDRAW.
-        if self.kept && view.last == Some(n) {
-            self.kept_whole.get_or_insert(self.now);
-        }
-        let gave_up = notes
-            .iter()
-            .any(|n| *n == "early: stalled" || *n == "early: stopped");
-        if gave_up || self.kept_whole.is_some_and(|w| self.now > w + REDRAW) {
-            (self.kept, self.kept_whole) = (false, None);
         }
         self.notes.extend(notes);
         self.word = false;
@@ -751,10 +656,6 @@ impl Screen {
         for line in rows.iter().filter(|l| l.starts_with("  line ")) {
             let times = shot.rows.iter().filter(|r| *r == line).count();
             if times > 1 {
-                let wheeled = self.wheeled || self.agent.view.is_some();
-                if wheeled && moved_down(&shot.rows, rows, line) {
-                    return Err(Failure::known_bug(WHEEL_MOVES_DOWN));
-                }
                 return Err(Failure::assert(
                     "no-row-twice",
                     format!("{line:?} shows {times} times at {at} ms: {:?}", shot.rows),
@@ -809,7 +710,7 @@ impl Screen {
 
     /// A frame the clock alone brought moves neither the box line nor the
     /// cursor.
-    fn still(&self, shot: &Shot, quiet: bool, notes: &[&str]) -> Result<(), Failure> {
+    fn still(&self, shot: &Shot, quiet: bool) -> Result<(), Failure> {
         let Some(before) = self.shot.as_ref().filter(|_| quiet) else {
             return Ok(());
         };
@@ -831,28 +732,6 @@ impl Screen {
                 && usize::from(shot.cursor.0) == row;
         if to_own && before.held && self.held_resize {
             return Err(Failure::known_bug(HELD_AFTER_RESIZE));
-        }
-        let gave_up = notes
-            .iter()
-            .any(|n| *n == "early: stalled" || *n == "early: stopped");
-        // Up, out of the room the card put it in.
-        let up =
-            moved && shot.shell < before.shell || cursor_moved && shot.cursor.0 < before.cursor.0;
-        if up && gave_up && self.resizes > 0 {
-            return Err(Failure::known_bug(GIVEN_UP_AFTER_RESIZE));
-        }
-        if moved && before.shell != own && shot.shell == own && !before.held && self.kept {
-            return Err(Failure::known_bug(KEPT_AFTER_RESIZE));
-        }
-        let after_size_redraw = self.size_redraw.is_some_and(|t| self.now <= t + SETTLE.1);
-        if moved
-            && before.shell != own
-            && shot.shell == own
-            && !before.held
-            && self.settled
-            && after_size_redraw
-        {
-            return Err(Failure::known_bug(SETTLED_AFTER_RESIZE));
         }
         if moved {
             return Err(Failure::assert(
@@ -926,7 +805,6 @@ impl Screen {
         // The look reads the window's size itself, where its view is live.
         let size = (self.term.rows, self.term.cols);
         let resized = !up && self.sized.is_some_and(|s| s != size);
-        let unsaid = resized && std::mem::take(&mut self.unsaid);
         if !up {
             self.sized = Some(size);
         }
@@ -946,9 +824,6 @@ impl Screen {
                             end: view.text.clone(),
                             redraw: now,
                             resized: false,
-                            unsaid: false,
-                            unsaid_until: None,
-                            unsaid_grew: None,
                         })
                     } else {
                         Early::Over
@@ -959,7 +834,6 @@ impl Screen {
             Early::Over => Ok(()),
             Early::Ahead(a) => {
                 a.resized |= resized;
-                a.unsaid |= unsaid;
                 if !up && ends {
                     self.early = Early::Over;
                     return Ok(());
@@ -980,12 +854,6 @@ impl Screen {
                 // the agent's drawing for the new size.
                 if std::mem::take(&mut a.resized) {
                     a.redraw = now + ms(REDRAW);
-                    if std::mem::take(&mut a.unsaid) {
-                        a.unsaid_until = Some(a.redraw);
-                    }
-                }
-                if a.unsaid_until.is_some_and(|u| now < u) && view.text != a.end {
-                    a.unsaid_grew = Some(now);
                 }
                 let more = typed > a.seen;
                 a.seen = a.seen.max(typed);
@@ -1003,9 +871,6 @@ impl Screen {
                             (self.agent.at, self.agent.part)
                         ),
                     )),
-                    (false, true) if a.unsaid_grew.is_some_and(|g| now < g + ms(MOST)) => {
-                        Err(Failure::known_bug(UNSAID_RESIZE_GROWS))
-                    }
                     (false, true) => Err(Failure::assert(
                         "resize-types-no-row",
                         format!(
@@ -1097,13 +962,10 @@ impl Screen {
                 word,
             } => {
                 self.advance(ms)?;
-                let old = (self.term.rows, self.term.cols);
                 (self.term.rows, self.term.cols) = (rows, cols);
                 self.term.fit();
                 if word {
                     self.resized();
-                } else if (rows, cols) != old {
-                    self.unsaid = self.told;
                 }
                 self.look()
             }
@@ -1114,9 +976,6 @@ impl Screen {
             }
             ScreenAction::Redraw { ms } => {
                 self.advance(ms)?;
-                if self.agent.rows != self.term.rows {
-                    self.size_redraw = Some(self.now);
-                }
                 self.agent.rows = self.term.rows;
                 self.draw();
                 self.look()
@@ -1459,221 +1318,117 @@ mod tests {
         // has it is the fault; moving away from there is not.
         s.shot = Some(shot(rows.clone(), Some(y - 1), true));
         assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y), false), true, &[])),
+            failed(s.still(&shot(rows.clone(), Some(y), false), true)),
             (true, HELD_AFTER_RESIZE.into())
         );
         s.shot = Some(shot(rows.clone(), Some(y), true));
         assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y - 1), false), true, &[])),
+            failed(s.still(&shot(rows.clone(), Some(y - 1), false), true)),
             (false, "shell-line-stays".into())
         );
         // Once the hold is over, the flag is.
         s.held_resize = false;
         s.shot = Some(shot(rows.clone(), Some(y - 1), true));
         assert_eq!(
-            failed(s.still(&shot(rows, Some(y), false), true, &[])),
+            failed(s.still(&shot(rows, Some(y), false), true)),
             (false, "shell-line-stays".into())
         );
     }
 
+    /// Pi's block of ten rows typed with its card in its own place, the
+    /// window taller before each row, those before the card's first frame
+    /// included, the rest typed on Pi's old screen within [`REDRAW`], a line
+    /// under it, then Pi's screen for the window's size: every look passes,
+    /// no known bug hit, and the settle gave the layout of the old size up.
     #[test]
-    fn wheel_mask_only_while_the_view_is_wheeled() {
-        let mut s = trial(&[start(16), ScreenAction::Type { ms: 0, chars: 5 }]);
-        let rows = s.term.shown();
-        let line = rows
-            .iter()
-            .find(|r| r.starts_with("  line "))
-            .expect("a line said")
-            .clone();
-        let at = rows.iter().position(|r| *r == line).expect("in view");
-        // The agent's screen a row lower under its old top row.
-        let mut down = vec![rows[at].clone()];
-        down.extend(rows[..rows.len() - 1].iter().cloned());
-        assert!(moved_down(&down, &rows, &line));
-        assert_eq!(
-            failed(s.twice(&shot(down.clone(), None, false), &rows)),
-            (false, "no-row-twice".into())
-        );
-        s.agent.hold_view(Some(12));
-        assert_eq!(
-            failed(s.twice(&shot(down, None, false), &rows)),
-            (true, WHEEL_MOVES_DOWN.into())
-        );
-        // Wheeled, a line twice in another shape.
-        let mut twice = rows.clone();
-        let last = twice.len() - 1;
-        twice[last].clone_from(&line);
-        assert_eq!(
-            failed(s.twice(&shot(twice, None, false), &rows)),
-            (false, "no-row-twice".into())
-        );
-    }
-
-    #[test]
-    fn given_up_after_resize_needs_a_size_change_and_the_box_going_up() {
-        let gave_up = ["early: stalled"];
-        let said = trial(&[start(20), ScreenAction::Word { ms: 0 }]);
-        assert_eq!(said.resizes, 0, "a word alone is no size change");
-        let mut s = said;
-        let (rows, y) = own(&s);
-        s.shot = Some(shot(rows.clone(), Some(y), false));
-        assert_eq!(
-            failed(s.still(&shot(rows, Some(y - 2), false), true, &gave_up)),
-            (false, "shell-line-stays".into())
-        );
-        let mut s = trial(&[
-            start(20),
-            ScreenAction::Resize {
-                ms: 0,
-                rows: 22,
-                cols: 58,
-                word: true,
-            },
-        ]);
-        assert_eq!(s.resizes, 1);
-        let (rows, y) = own(&s);
-        s.shot = Some(shot(rows.clone(), Some(y), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y - 2), false), true, &gave_up)),
-            (true, GIVEN_UP_AFTER_RESIZE.into())
-        );
-        // Down, or on a frame that gives nothing up.
-        s.shot = Some(shot(rows.clone(), Some(y - 2), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y), false), true, &gave_up)),
-            (false, "shell-line-stays".into())
-        );
-        s.shot = Some(shot(rows.clone(), Some(y), false));
-        assert_eq!(
-            failed(s.still(&shot(rows, Some(y - 2), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-    }
-
-    #[test]
-    fn kept_after_resize_only_while_the_card_is_kept() {
-        let mut s = trial(&[start(16)]);
-        let (rows, y) = own(&s);
-        s.kept = true;
-        s.shot = Some(shot(rows.clone(), Some(y - 1), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y), false), true, &[])),
-            (true, KEPT_AFTER_RESIZE.into())
-        );
-        // Away from where the agent has it.
-        s.shot = Some(shot(rows.clone(), Some(y), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y - 1), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-        // Once the card is given up, or its block whole.
-        s.kept = false;
-        s.shot = Some(shot(rows.clone(), Some(y - 1), false));
-        assert_eq!(
-            failed(s.still(&shot(rows, Some(y), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-    }
-
-    #[test]
-    fn settled_after_resize_only_off_a_settle_after_a_size_redraw() {
-        let mut s = trial(&[start(16)]);
-        let (rows, y) = own(&s);
-        let drawn = Duration::from_millis(1000);
-        s.size_redraw = Some(drawn);
-        s.now = drawn + SETTLE.0;
-        s.settled = true;
-        s.shot = Some(shot(rows.clone(), Some(y - 1), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y), false), true, &[])),
-            (true, SETTLED_AFTER_RESIZE.into())
-        );
-        // Away from where the agent has it.
-        s.shot = Some(shot(rows.clone(), Some(y), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y - 1), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-        // Off a frame the settle did not hold.
-        s.settled = false;
-        s.shot = Some(shot(rows.clone(), Some(y - 1), false));
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-        // Past the settle's longest after the drawing for the new size, or
-        // with no such drawing.
-        s.settled = true;
-        s.now = drawn + SETTLE.1 + Duration::from_millis(1);
-        assert_eq!(
-            failed(s.still(&shot(rows.clone(), Some(y), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-        s.size_redraw = None;
-        assert_eq!(
-            failed(s.still(&shot(rows, Some(y), false), true, &[])),
-            (false, "shell-line-stays".into())
-        );
-    }
-
-    #[test]
-    fn unsaid_resize_only_after_a_change_in_its_window() {
-        let mut s = trial(&[start(30), ScreenAction::Type { ms: 0, chars: 60 }]);
-        let rows = s.term.shown();
-        let view = View::of(&rows, s.n);
-        assert!(
-            view.last.is_some_and(|l| l < s.n),
-            "the block read, not whole"
-        );
-        let seen = s.agent.shown_typed(&rows);
-        // A card ahead since 0 ms, and a resize seen only by a look after a
-        // said one, its first look still to come.
-        let ahead = || {
-            Early::Ahead(Ahead {
-                grew: 0,
-                seen,
-                end: view.text.clone(),
-                redraw: 0,
-                resized: true,
-                unsaid: true,
-                unsaid_until: None,
-                unsaid_grew: None,
-            })
+    fn a_resize_while_pi_types_its_block_in_its_own_place_hits_no_known_bug() {
+        let row = |ms| ScreenAction::Type {
+            ms,
+            chars: token(1, 10).len(),
         };
-        let stands = shot(rows.clone(), None, false);
-        let first = Duration::from_millis(ms(MOST) - 100);
-        let past = Duration::from_millis(ms(MOST) + 300);
-        // The window changed width only: the last row in view reads the same,
-        // so nothing in the window was growth, and the card standing past the
-        // stall fails.
-        s.early = ahead();
-        s.now = first;
-        s.stall(&stands, &view, &rows, &[])
-            .expect("before the stall");
-        s.now = past;
-        assert_eq!(
-            failed(s.stall(&stands, &view, &rows, &[])),
-            (false, "resize-types-no-row".into())
-        );
-        // The agent's redraw changed the last row in view in the window: the
-        // card may stand until MOST after it, and no longer.
-        let redrawn = View {
-            text: "  redrawn".into(),
-            ..view.clone()
-        };
-        s.early = ahead();
-        s.now = first;
-        s.stall(&stands, &redrawn, &rows, &[])
-            .expect("before the stall");
-        s.now = past;
-        assert_eq!(
-            failed(s.stall(&stands, &redrawn, &rows, &[])),
-            (true, UNSAID_RESIZE_GROWS.into())
-        );
-        s.now = first + MOST;
-        assert_eq!(
-            failed(s.stall(&stands, &redrawn, &rows, &[])),
-            (false, "resize-types-no-row".into())
-        );
+        for (said, to) in [(40, 31), (40, 34), (4, 31), (4, 34)] {
+            for before in 0..10 {
+                let mut acts = vec![ScreenAction::Start {
+                    layout: 1,
+                    when: 0,
+                    n: 10,
+                    said,
+                    intro: 0,
+                    rows: 30,
+                    cols: 60,
+                }];
+                acts.extend((0..before).map(|_| row(45)));
+                acts.push(ScreenAction::Resize {
+                    ms: 20,
+                    rows: to,
+                    cols: 60,
+                    word: true,
+                });
+                acts.extend((before..10).map(|_| row(20)));
+                acts.extend([
+                    ScreenAction::Type { ms: 20, chars: 1 },
+                    ScreenAction::Type { ms: 20, chars: 60 },
+                    ScreenAction::Redraw { ms: 20 },
+                ]);
+                acts.extend((0..25).map(|_| ScreenAction::Look { ms: 16 }));
+                let s = trial(&acts);
+                assert!(
+                    s.notes.contains(&"settle: resized"),
+                    "{said} said, to {to} at {before}: {:?}",
+                    s.notes
+                );
+            }
+        }
+    }
+
+    /// A block that takes no row after its card's first frame, the card in
+    /// its own place over a short conversation in either layout: all its
+    /// rows but the last and half of that typed in one look, after its
+    /// first row, half its first token, both in half rows, or none of it.
+    /// The window taller before any of those looks or after that frame,
+    /// the last row typed on the agent's old screen within [`REDRAW`], a
+    /// line under it, then the agent's screen for the window's size: every
+    /// look passes, no known bug hit, and the settle gave the layout of
+    /// the old size up.
+    #[test]
+    fn a_resize_over_a_block_that_takes_no_row_under_its_card_hits_no_known_bug() {
+        let step = |chars| ScreenAction::Type { ms: 20, chars };
+        for (layout, n) in [(0, 3), (0, 6), (1, 3), (1, 6)] {
+            let row = token(1, n).len();
+            let most = row * usize::from(n - 1) + 10;
+            for first in [&[][..], &[10], &[row], &[13, 13, 13]] {
+                for at in 0..=first.len() + 1 {
+                    let typed: usize = first.iter().sum();
+                    let mut acts: Vec<_> = first.iter().copied().map(step).collect();
+                    acts.push(step(most - typed));
+                    let resize = ScreenAction::Resize {
+                        ms: 20,
+                        rows: 34,
+                        cols: 60,
+                        word: true,
+                    };
+                    acts.insert(at, resize);
+                    let start = ScreenAction::Start {
+                        layout,
+                        when: 0,
+                        n,
+                        said: 4,
+                        intro: 0,
+                        rows: 30,
+                        cols: 60,
+                    };
+                    acts.insert(0, start);
+                    acts.extend([step(row - 10), step(1), step(60)]);
+                    acts.push(ScreenAction::Redraw { ms: 20 });
+                    acts.extend((0..25).map(|_| ScreenAction::Look { ms: 16 }));
+                    let s = trial(&acts);
+                    assert!(
+                        s.notes.contains(&"settle: resized"),
+                        "layout {layout}, {n} rows after {first:?}, resize at {at}: {:?}",
+                        s.notes
+                    );
+                }
+            }
+        }
     }
 }

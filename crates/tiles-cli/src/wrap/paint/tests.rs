@@ -12,6 +12,7 @@ use tiles_term::{kitty, sixel};
 
 use super::{
     CardInfo, Cut, CutWork, FIRST_IMAGE, LAST_SESSION_IMAGE, Painter, Pictures, SESSION_IMAGES,
+    SYNC_WAIT,
 };
 use crate::wrap::cutter::Cutter;
 
@@ -34,6 +35,8 @@ struct Fake {
     rows: u16,
     /// Columns the card covers; 20 when 0.
     cols: u16,
+    /// Columns [`SECOND`] covers; as the others when 0.
+    second_cols: u16,
     /// Cards [`Pictures::fresh`] reports next.
     fresh: Vec<String>,
     /// Cards [`Pictures::redrawn`] reports next.
@@ -110,7 +113,11 @@ impl Pictures for Fake {
         let rows = if self.rows == 0 { 3 } else { self.rows };
         let known = id == "a1b2c3" || id == SECOND || NEIGHBOURS.contains(&id);
         (known && !self.pending).then(|| CardInfo {
-            cols: if self.cols == 0 { 20 } else { self.cols },
+            cols: match (self.cols, self.second_cols) {
+                (_, c) if c != 0 && id == SECOND => c,
+                (0, _) => 20,
+                (c, _) => c,
+            },
             rows,
             png: Arc::new(self.png.clone().unwrap_or_else(|| PNG.to_vec())),
             size_px: (40, u32::from(rows) * 6),
@@ -474,6 +481,36 @@ fn precut_places_the_whole_card_then_a_cut_under_a_new_id() {
     assert!(contains(&paint, &kitty::delete(FIRST_IMAGE + 8)));
 }
 
+/// The harness clears its screen (`CSI 2J`) and draws it again with the
+/// block where it stood, as Claude Code does at a resize: the clear took
+/// the card's pictures off the terminal's screen (the kitty graphics
+/// protocol has the clear take every image off), so the paint that draws
+/// the block again places the card again, and the old pictures go. Placed
+/// only at the next move, a recorded session's card stood blank 2.3 s.
+#[test]
+fn precut_a_card_is_placed_again_when_the_harness_clears_and_draws_its_screen() {
+    let mut p = painter(Route::KittyPrecut);
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    assert!(sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1));
+    let old = row_images(&p, "a1b2c3");
+    let again = [SYNC_ON, b"\x1b[2J\x1b[H", BLOCK, b"\x1b[?2026l"].concat();
+    let out = p.feed(&again);
+    assert!(
+        sends_card(&out, FIRST_IMAGE + 6, 1..=3, 20),
+        "placed again in the frame that draws its block again: {}",
+        String::from_utf8_lossy(&out)
+    );
+    // The pictures the clear took off go once the new ones stand.
+    let mut gone = deleted(&out);
+    gone.extend(deleted(&p.tick(Duration::from_millis(50))));
+    gone.sort_unstable();
+    assert_eq!(gone, old);
+    assert_eq!(
+        row_images(&p, "a1b2c3"),
+        [FIRST_IMAGE + 6, FIRST_IMAGE + 8, FIRST_IMAGE + 10]
+    );
+}
+
 #[test]
 fn sixel_draws_a_picture_and_never_reaches_the_last_row() {
     let mut p = Painter::new(4, 40, Route::Sixel, Fake::default());
@@ -611,6 +648,62 @@ fn only_one_copy_of_a_card_is_drawn() {
     assert_eq!(rows_placed(&paint), [3], "one card, a picture a row");
 }
 
+/// Of two copies of a whole card cut by the screen's edges, the one that
+/// shows more of its rows is drawn and the other is blanked: its first
+/// three rows at the foot beat its last two at the top, and its last four
+/// or five at the top beat its first three at the foot, wherever the rows
+/// fall in the block. Each case runs in 16 painters, so it holds whatever
+/// order a painter's maps hold the two copies in.
+#[test]
+fn of_two_cut_copies_of_a_card_the_one_showing_more_rows_is_drawn() {
+    // (rows at the top, rows at the foot, the copy drawn starts at this row)
+    let cases = [
+        (7..=8u16, 1..=3u16, 27u16),
+        (5..=8, 1..=3, 0),
+        (4..=8, 1..=3, 0),
+    ];
+    for (top, foot, drawn) in cases.iter().cloned().cycle().take(48) {
+        let fake = Fake {
+            rows: 8,
+            ..Fake::default()
+        };
+        let mut p = Painter::new(30, 60, Route::KittyPlaceholders, fake);
+        let mut term = vt100::Parser::new(30, 60, 0);
+        let mut block = String::new();
+        for r in 1..=8u16 {
+            let _ = write!(block, "\x1b[{r};1H[tile:a1b2c3 {r:02}/08]");
+        }
+        term.process(&p.feed(block.as_bytes()));
+        assert!(p.whole.contains("a1b2c3"));
+        let mut screen = String::from("\x1b[2J");
+        for (y, r) in top.clone().enumerate() {
+            let _ = write!(screen, "\x1b[{};1H[tile:a1b2c3 {r:02}/08]", y + 1);
+        }
+        for (y, r) in foot.clone().enumerate() {
+            let _ = write!(screen, "\x1b[{};1H[tile:a1b2c3 {r:02}/08]", y + 28);
+        }
+        term.process(&p.feed(screen.as_bytes()));
+        let card = |y: u16| {
+            term.screen()
+                .cell(y, 0)
+                .is_some_and(|c| c.contents().contains('\u{10EEEE}'))
+        };
+        let other = if drawn == 0 { 27 } else { 0 };
+        assert!(
+            card(drawn),
+            "{top:?} and {foot:?}: the copy at row {drawn} drawn"
+        );
+        assert!(
+            !card(other),
+            "{top:?} and {foot:?}: not the copy at row {other}"
+        );
+        assert!(
+            !term.screen().contents().contains("[tile:"),
+            "{top:?} and {foot:?}: the other copy's tokens blanked"
+        );
+    }
+}
+
 #[test]
 fn the_alternate_screen_drops_placements() {
     let mut p = in_cache(
@@ -671,11 +764,73 @@ fn the_paint_writes_only_its_own_sequences() {
 }
 
 #[test]
-fn an_unknown_card_is_left_as_text() {
+fn an_unknown_card_is_not_drawn() {
     let mut p = painter(Route::KittyPlaceholders);
     let chunk = b"[tile:ffffff 01/01] other machine\r\n";
     let paint = added(chunk, &p.feed(chunk));
     assert!(!contains(&paint, b"\x1b_G"));
+}
+
+#[test]
+fn a_whole_block_whose_card_is_refused_is_blanked_and_keeps_its_title() {
+    // A resumed session prints again a block whose card an earlier session
+    // drew, which this session may not draw: its tokens are blanked as a
+    // half-seen block's are, while its title, the text beside its rows and
+    // a card drawn below it stay as they were.
+    let refused =
+        b"[tile:dddddd 01/03] Old chart\r\n[tile:dddddd 02/03] beside\r\n[tile:dddddd 03/03]\r\n";
+    let blank = " ".repeat(20);
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = painter(route);
+        let mut term = vt100::Parser::new(10, 40, 0);
+        term.process(&p.feed(refused));
+        let paint = p.feed(BLOCK);
+        term.process(&paint);
+        let rows = screen_rows(&term);
+        let rows: Vec<&str> = rows.iter().map(|r| r.trim_end()).collect();
+        assert_eq!(
+            rows[..3],
+            [
+                format!("{blank}Old chart").as_str(),
+                &format!("{blank}beside"),
+                ""
+            ],
+            "{route:?}"
+        );
+        assert!(
+            contains(&paint, b"\x1b_G") || contains(&paint, b"\x1bP"),
+            "{route:?}: the other card is drawn"
+        );
+    }
+    // Once the card may be drawn, it is.
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = painter(route);
+        p.pictures.pending = true;
+        let mut term = vt100::Parser::new(10, 40, 0);
+        let paint = p.feed(BLOCK);
+        term.process(&paint);
+        assert!(
+            !contains(&paint, b"\x1b_G") && !contains(&paint, b"\x1bP"),
+            "{route:?}: not drawn"
+        );
+        assert_eq!(tokens_shown(&term), Vec::<usize>::new(), "{route:?}");
+        assert_eq!(
+            screen_rows(&term)[0].trim_end(),
+            format!("{blank}Signups dipped"),
+            "{route:?}"
+        );
+        p.pictures.pending = false;
+        p.pictures.fresh = vec!["a1b2c3".into()];
+        let mut paint = p.tick(Duration::from_millis(50));
+        p.settle_cuts();
+        paint.extend(p.tick(Duration::from_millis(100)));
+        paint.extend(p.feed(b"\x1b[?25h"));
+        term.process(&paint);
+        assert!(
+            contains(&paint, b"\x1b_G") || contains(&paint, b"\x1bP"),
+            "{route:?}: drawn once it may be"
+        );
+    }
 }
 
 #[test]
@@ -684,6 +839,25 @@ fn a_copy_with_more_rows_than_its_card_is_not_drawn() {
     for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
         let mut p = painter(route);
         let paint = added(chunk, &p.feed(chunk));
+        assert!(
+            !contains(&paint, b"\x1b_G") && !contains(&paint, b"\x1bP"),
+            "{route:?}"
+        );
+    }
+}
+
+/// The same block while it is still being typed: its first two rows say
+/// the block has four, the card has three, so no row of it is drawn.
+#[test]
+fn a_copy_typed_with_more_rows_than_its_card_is_not_drawn_while_it_grows() {
+    let chunk = b"[tile:a1b2c3 01/04] t\r\n[tile:a1b2c3 02/04]\r\n";
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = painter(route);
+        let mut paint = added(chunk, &p.feed(chunk));
+        for ms in [100, 200, 400] {
+            paint.extend(cut_by(&mut p, ms));
+        }
+        assert!(!p.whole.contains("a1b2c3"), "{route:?}");
         assert!(
             !contains(&paint, b"\x1b_G") && !contains(&paint, b"\x1bP"),
             "{route:?}"
@@ -1231,6 +1405,331 @@ fn a_broken_painter_removes_an_entrance_placed_early() {
     );
 }
 
+/// The bytes of `out` that are not kitty graphics commands.
+fn not_graphics(out: &[u8]) -> Vec<u8> {
+    let mut rest = out;
+    let mut kept = Vec::new();
+    while let Some(at) = rest.windows(3).position(|w| w == b"\x1b_G") {
+        kept.extend_from_slice(&rest[..at]);
+        let end = rest[at..]
+            .windows(2)
+            .position(|w| w == b"\x1b\\")
+            .map_or(rest.len(), |e| at + e + 2);
+        rest = &rest[end..];
+    }
+    kept.extend_from_slice(rest);
+    kept
+}
+
+/// A harness leaves the alternate screen inside an update it opened and
+/// dies. The paint the leave owes waits for the update to end, which never
+/// comes; [`Painter::finish`] ends it, with the deletes of every picture
+/// placed on the screen left before its end, and nothing else, not even a
+/// second leave.
+#[test]
+fn a_harness_that_dies_inside_its_update_has_it_ended_and_its_pictures_deleted() {
+    let mut p = on_alternate(Route::KittyPrecut);
+    let _ = p.feed(BLOCK);
+    let up = row_images(&p, "a1b2c3");
+    assert_eq!(up.len(), 3, "a picture a row");
+    let chunk = b"\x1b[?2026h\x1b[?1049l";
+    assert_eq!(p.feed(chunk), chunk, "the paint waits for the update's end");
+    let end = p.finish(true);
+    let mut gone = deleted(&end);
+    gone.sort_unstable();
+    assert_eq!(gone, up);
+    // The paint that deletes them puts the cursor back where the model
+    // has it, as at any leave, and opens no update of its own.
+    let rest = not_graphics(&end);
+    assert!(
+        rest.ends_with(b"\x1b[?2026l"),
+        "{:?}",
+        String::from_utf8_lossy(&rest)
+    );
+    assert!(!contains(&rest, b"\x1b[?2026h") && !contains(&rest, b"\x1b[?1049"));
+    assert_eq!(p.finish(true), b"", "nothing is owed twice");
+}
+
+/// A harness that dies on the alternate screen, in an update of its own,
+/// with kitty keys pushed there: kitty keeps a stack of key flags for each
+/// screen and keeps the alternate one when the screen is left, so
+/// [`Painter::finish`] empties it while that screen still shows, ends the
+/// update before, and leaves only then.
+#[test]
+fn a_harness_that_dies_on_the_alternate_screen_has_its_keys_popped_there() {
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut] {
+        let mut p = on_alternate(route);
+        let _ = p.feed(b"\x1b[>1u");
+        let _ = p.feed(BLOCK);
+        let _ = p.feed(b"\x1b[?2026hhalf");
+        let end = not_graphics(&p.finish(true));
+        let at = |sent: &[u8]| end.windows(sent.len()).position(|w| w == sent);
+        let (update, pop, leave) = (
+            at(b"\x1b[?2026l"),
+            at(b"\x1b[<16u\x1b[=0;1u"),
+            at(b"\x1b[?1049l"),
+        );
+        assert!(
+            matches!((update, pop, leave), (Some(u), Some(k), Some(l)) if u < k && k < l),
+            "{route:?}: update end {update:?}, pop {pop:?}, leave {leave:?} in {:?}",
+            String::from_utf8_lossy(&end)
+        );
+    }
+}
+
+/// Whether `out` sends or places a picture on any route: a kitty upload or
+/// placement, a sixel, or a placeholder cell.
+fn shows_a_picture(out: &[u8]) -> bool {
+    [&b"a=T"[..], b"a=p", b"\x1bP", "\u{10EEEE}".as_bytes()]
+        .iter()
+        .any(|sent| contains(out, sent))
+}
+
+/// A harness killed on the alternate screen inside an update it holds,
+/// with a card's block written in it: the leave that follows deletes
+/// whatever a paint of that frame would place, so [`Painter::finish`] ends
+/// the update, pops the keys and leaves the screen, in that order, and
+/// sends and places no picture. So too when the harness was cut off
+/// inside a title once the update was held past [`SYNC_WAIT`], when the
+/// end of that title would otherwise call for the paint.
+#[test]
+fn a_harness_killed_inside_its_update_has_the_frame_it_held_left_unpainted() {
+    let routes = [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel];
+    for (route, cut) in routes.into_iter().flat_map(|r| [(r, false), (r, true)]) {
+        let mut p = on_alternate(route);
+        let _ = p.feed(b"\x1b[>1u");
+        let held = [SYNC_ON, BLOCK].concat();
+        assert_eq!(p.feed(&held), held, "{route:?}: the paint waits");
+        if cut {
+            let _ = p.feed(b"\x1b]0;half a ti");
+            p.set_now(SYNC_WAIT);
+        }
+        let end = p.finish(true);
+        assert!(
+            !shows_a_picture(&end),
+            "{route:?} cut {cut}: {:?}",
+            String::from_utf8_lossy(&end)
+        );
+        let at = |sent: &[u8]| end.windows(sent.len()).position(|w| w == sent);
+        let (update, pop, leave) = (
+            at(b"\x1b[?2026l"),
+            at(b"\x1b[<16u\x1b[=0;1u"),
+            at(b"\x1b[?1049l"),
+        );
+        assert!(
+            matches!((update, pop, leave), (Some(u), Some(k), Some(l)) if u < k && k < l),
+            "{route:?}: update end {update:?}, pop {pop:?}, leave {leave:?} in {:?}",
+            String::from_utf8_lossy(&end)
+        );
+        assert!(!p.parser.screen().alternate_screen(), "{route:?}");
+    }
+}
+
+/// The same frame held by a harness that exits on its own: its screen
+/// stays, so [`Painter::finish`] paints the frame before it ends the update.
+#[test]
+fn a_harness_that_exits_inside_its_update_has_the_frame_it_held_painted() {
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = on_alternate(route);
+        let held = [SYNC_ON, BLOCK].concat();
+        assert_eq!(p.feed(&held), held, "{route:?}: the paint waits");
+        let end = p.finish(false);
+        let update = end.windows(8).position(|w| w == b"\x1b[?2026l");
+        assert!(
+            update.is_some_and(|u| shows_a_picture(&end[..u])),
+            "{route:?}: {:?}",
+            String::from_utf8_lossy(&end)
+        );
+        assert!(p.parser.screen().alternate_screen(), "{route:?}");
+    }
+}
+
+/// A harness that exits on its own on the alternate screen, inside an
+/// update of its own: [`Painter::finish`] ends the update, which the
+/// terminal would otherwise hold for good, and leaves the screen and the
+/// keys as the harness did.
+#[test]
+fn a_harness_that_exits_inside_its_update_has_only_the_update_ended() {
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut] {
+        let mut p = on_alternate(route);
+        let _ = p.feed(b"\x1b[>1u");
+        let _ = p.feed(BLOCK);
+        let _ = p.feed(b"\x1b[?2026hhalf");
+        let end = p.finish(false);
+        let rest = not_graphics(&end);
+        assert!(
+            contains(&rest, b"\x1b[?2026l"),
+            "{route:?}: {:?}",
+            String::from_utf8_lossy(&rest)
+        );
+        assert!(
+            !contains(&rest, b"\x1b[?1049l") && !contains(&rest, b"\x1b[<"),
+            "{route:?}: {:?}",
+            String::from_utf8_lossy(&rest)
+        );
+        assert_eq!(deleted(&end), Vec::<u32>::new(), "{route:?}");
+        assert!(p.parser.screen().alternate_screen(), "{route:?}");
+    }
+}
+
+/// A harness that dies on the main screen while it types a card's block a
+/// row at a time (`drive-kitty-stream.sh`): the card placed early over the
+/// rows the block would take, and its backing, would hide whatever the
+/// shell writes there next, so [`Painter::finish`] removes both, on a
+/// signal or not.
+#[test]
+fn a_harness_that_dies_mid_block_leaves_no_early_card() {
+    for killed in [true, false] {
+        let mut p = animated(3);
+        let id = FIRST_CARD;
+        let first = b"[tile:a1b2c3 01/03] Signups\r\n";
+        let paint = added(first, &p.feed(first));
+        assert!(
+            contains(&paint, &kitty::place(id, 2, 20, 3, 2, Some(crop(18)))),
+            "placed early over the block's three rows"
+        );
+        let backing = FIRST_IMAGE + 2;
+        assert!(
+            contains(&paint, format!("a=p,q=2,C=1,i={backing},p=1,").as_bytes()),
+            "its backing under it: {}",
+            String::from_utf8_lossy(&paint)
+        );
+        let end = p.finish(killed);
+        assert!(
+            contains(
+                &end,
+                &[kitty::delete_placement(id, 2), kitty::delete(backing)].concat()
+            ),
+            "killed {killed}: {}",
+            String::from_utf8_lossy(&end)
+        );
+        assert_eq!(not_graphics(&end), b"", "killed {killed}");
+        assert_eq!(p.finish(killed), b"", "nothing is owed twice");
+    }
+}
+
+/// Pre-cut: a harness that dies on the main screen while it types a card's
+/// block a row at a time. The card went up whole over the rows the block
+/// would take, one picture a row; the pictures over rows never typed would
+/// hide whatever the shell writes there next, so [`Painter::finish`]
+/// deletes them, on a signal or not, and keeps the typed row's beside its
+/// text.
+#[test]
+fn a_harness_that_dies_mid_block_leaves_no_precut_row_it_never_typed() {
+    for killed in [true, false] {
+        let mut p = painter(Route::KittyPrecut);
+        let first = b"[tile:a1b2c3 01/03] Signups\r\n";
+        let paint = added(first, &p.feed(first));
+        assert!(
+            sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1),
+            "the whole card over the block's three rows, a picture a row"
+        );
+        let end = p.finish(killed);
+        let mut gone = deleted(&end);
+        gone.sort_unstable();
+        assert_eq!(
+            gone,
+            vec![FIRST_IMAGE + 2, FIRST_IMAGE + 4],
+            "killed {killed}: rows 2 and 3, never typed, go; row 1 stays"
+        );
+        assert_eq!(not_graphics(&end), b"", "killed {killed}");
+        assert_eq!(p.finish(killed), b"", "nothing is owed twice");
+    }
+}
+
+/// Pre-cut, as above, but the harness dies once it has typed the block's
+/// second row: the pictures over both typed rows stay beside their text and
+/// only the third row's, never typed, goes.
+#[test]
+fn a_harness_that_dies_past_a_blocks_first_row_keeps_its_typed_rows() {
+    for killed in [true, false] {
+        let mut p = painter(Route::KittyPrecut);
+        let first = b"[tile:a1b2c3 01/03] Signups\r\n";
+        let paint = added(first, &p.feed(first));
+        assert!(
+            sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1),
+            "the whole card over the block's three rows, a picture a row"
+        );
+        let second = b"[tile:a1b2c3 02/03]\r\n";
+        let paint = p.feed(second);
+        assert_eq!(deleted(&paint), Vec::<u32>::new(), "killed {killed}");
+        let end = p.finish(killed);
+        assert_eq!(
+            deleted(&end),
+            vec![FIRST_IMAGE + 4],
+            "killed {killed}: row 3, never typed, goes; rows 1 and 2 stay: {}",
+            String::from_utf8_lossy(&end)
+        );
+        assert_eq!(not_graphics(&end), b"", "killed {killed}");
+        assert_eq!(p.finish(killed), b"", "nothing is owed twice");
+    }
+}
+
+/// A harness that dies once its card's block is typed whole, while the
+/// entrance still plays over it: the card stays beside its text, as after
+/// any exit.
+#[test]
+fn a_harness_that_dies_after_its_block_is_whole_keeps_its_card() {
+    for killed in [true, false] {
+        let mut p = sent_ahead(3);
+        let block =
+            b"[tile:a1b2c3 01/03] Signups\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
+        let paint = added(block, &p.feed(block));
+        assert!(contains(&paint, b"a=p,"), "placed early");
+        assert!(!p.early.is_empty(), "the entrance still plays");
+        let end = p.finish(killed);
+        assert_eq!(
+            deleted(&end),
+            Vec::<u32>::new(),
+            "killed {killed}: {}",
+            String::from_utf8_lossy(&end)
+        );
+        assert!(!contains(&end, b"a=d,"), "killed {killed}");
+    }
+}
+
+/// A harness that dies, on a signal or not, on the main screen just after
+/// its card moved: the card's pictures from before the move, which waited
+/// a tick to go, go now. The card itself stays beside its text, as after any exit, and the
+/// screen is left as the harness left it.
+#[test]
+fn a_harness_that_dies_after_its_card_moved_leaves_no_old_picture() {
+    let before = [
+        "header",
+        "[tile:a1b2c3 01/03] Signups dipped",
+        "[tile:a1b2c3 02/03]",
+        "[tile:a1b2c3 03/03]",
+        "",
+    ];
+    let after = [
+        "[tile:a1b2c3 01/03] Signups dipped",
+        "[tile:a1b2c3 02/03]",
+        "[tile:a1b2c3 03/03]",
+        "",
+        "",
+    ];
+    for killed in [true, false] {
+        let mut p = in_cache(
+            Painter::new(10, 40, Route::KittyPrecut, Fake::default()),
+            &["a1b2c3"],
+        );
+        let _ = p.feed(&diff_frame(&[""; 5], &before));
+        let shown = row_images(&p, "a1b2c3");
+        p.set_now(Duration::from_millis(100));
+        let moved = deleted(&p.feed(&diff_frame(&before, &after)));
+        let now = row_images(&p, "a1b2c3");
+        let mut old: Vec<u32> = shown.into_iter().filter(|i| !now.contains(i)).collect();
+        old.sort_unstable();
+        let end = p.finish(killed);
+        let at_end = deleted(&end);
+        assert!(!at_end.is_empty(), "killed {killed}: an old picture waited");
+        let mut gone = [moved, at_end].concat();
+        gone.sort_unstable();
+        assert_eq!(gone, old, "killed {killed}");
+        assert_eq!(not_graphics(&end), b"", "killed {killed}");
+    }
+}
+
 /// A small deterministic generator, so a failure names its seed.
 struct XorShift(u64);
 
@@ -1698,6 +2197,50 @@ fn a_cut_picture_blanks_only_the_columns_it_covers() {
     }
 }
 
+/// A block erased and written again inside the harness's side panel in one
+/// read, right of the conversation's edge, has no column to draw in: its
+/// tokens are blanked there, as a half-seen block's are, and the card it
+/// showed in the conversation is taken off, not left over the harness's
+/// new text.
+#[test]
+fn a_copy_written_inside_the_side_panel_is_blanked_and_its_card_goes() {
+    // `OpenCode` at 130 columns: its panel takes the last 42, from column 88.
+    let at = |col: u16| -> Vec<u8> {
+        (1..=3u16)
+            .flat_map(|row| format!("\x1b[{row};{col}H[tile:a1b2c3 {row:02}/03]").into_bytes())
+            .collect()
+    };
+    let erase = b"\x1b[1;1H\x1b[2K\x1b[2;1H\x1b[2K\x1b[3;1H\x1b[2K";
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = in_cache(
+            Painter::new(10, 130, route, Fake::default()).with_panel(Some((120, 42))),
+            &["a1b2c3"],
+        );
+        let mut term = vt100::Parser::new(10, 130, 0);
+        term.process(&p.feed(&at(3)));
+        let images: Vec<u32> = p
+            .strips
+            .get("a1b2c3")
+            .map(|s| s.iter().flat_map(|s| s.images.clone()).collect())
+            .unwrap_or_default();
+        let moved = [erase.as_slice(), &at(91)].concat();
+        let paint = p.feed(&moved);
+        term.process(&paint);
+        let rows = screen_rows(&term);
+        for (y, row) in rows[..3].iter().enumerate() {
+            assert!(
+                !row.contains("[tile:"),
+                "{route:?}: row {y} blanked: {row:?}"
+            );
+        }
+        assert!(!p.strips.contains_key("a1b2c3"), "{route:?}: card dropped");
+        let gone = deleted(&paint);
+        for image in images {
+            assert!(gone.contains(&image), "{route:?}: picture {image} deleted");
+        }
+    }
+}
+
 #[test]
 fn the_early_card_stops_at_the_harness_footer() {
     let mut p = animated(6);
@@ -1734,6 +2277,32 @@ fn an_early_card_whose_block_leaves_the_screen_is_removed() {
     assert!(contains(&paint, &kitty::delete_placement(id, 2)));
     // The backing: the card's queued entrance took the first id.
     assert!(contains(&paint, &kitty::delete(FIRST_IMAGE + 2)));
+}
+
+/// The harness clears its screen and draws it again with the block, still
+/// being typed, where it stood: the clear took the early card and its
+/// backing off kitty's screen, so the paint places them again.
+#[test]
+fn an_early_card_is_placed_again_when_the_harness_clears_and_draws_its_screen() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups\r\n";
+    let placed = format!("a=p,q=2,C=1,i={id},p=2,");
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, placed.as_bytes()));
+    let again = [SYNC_ON, b"\x1b[2J\x1b[H", first, b"\x1b[?2026l"].concat();
+    let out = p.feed(&again);
+    assert!(
+        contains(&out, placed.as_bytes()),
+        "placed again in the frame that draws its block again: {}",
+        String::from_utf8_lossy(&out)
+    );
+    // On a new backing, the old one gone.
+    assert!(contains(&out, &kitty::delete(FIRST_IMAGE + 2)));
+    assert!(contains(
+        &out,
+        &kitty::transmit_png(FIRST_IMAGE + 4, b"flat 40 18 (30, 30, 30)")
+    ));
 }
 
 // A resize that comes while the harness's read ended inside a sequence: the
@@ -2463,6 +3032,31 @@ fn a_typed_row_never_shows_on_the_default_background_in_a_dark_conversation() {
     let out = p.feed(b"\x1b[0m\x1b[2J\x1b[H[tile:a1b2c3 01/03]");
     term.process(&out);
     all_dark(&term, 0..1, 20, "a fresh screen");
+}
+
+/// The conversation's colour is also learnt from a screen that already
+/// holds a whole block: `OpenCode`'s first frame paints its screen #0a0a0a and
+/// types the block on default-background rows in the same update, and the
+/// blank over the block takes the conversation's colour, not the default.
+#[test]
+fn a_first_paint_holding_a_whole_block_blanks_it_in_the_conversations_colour() {
+    for route in [Route::KittyPrecut, Route::KittyPlaceholders] {
+        let mut p = Painter::new(12, 40, route, Fake::default());
+        let mut term = vt100::Parser::new(12, 40, 0);
+        let mut frame = String::from("\x1b[48;2;10;10;10m\x1b[2J");
+        for row in 1..=3u16 {
+            let _ = write!(frame, "\x1b[{row};1H\x1b[0m\x1b[K[tile:a1b2c3 {row:02}/03]");
+        }
+        term.process(&p.feed(frame.as_bytes()));
+        assert!(p.whole.contains("a1b2c3"), "{route:?}");
+        assert_eq!(p.conversation, Some(DARK), "{route:?}");
+        for y in 0..3u16 {
+            for x in 0..19u16 {
+                let cell = term.screen().cell(y, x).expect("on screen");
+                assert_eq!(cell.bgcolor(), DARK, "{route:?}: row {y}, column {x}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -4145,9 +4739,18 @@ fn precut_a_card_moved_mid_entrance_keeps_its_frame_and_never_restarts() {
     assert!((1..500).any(again), "{:?}", String::from_utf8_lossy(&paint));
     assert!(!contains(&paint, &kitty::delete(frame_image(3))));
     // The next tick goes on from frame 4, sent ahead and never placed, and
-    // frame 3 goes.
+    // frame 3 goes, its data kept while frame 4 still waits: kitty frees
+    // with any image's data that of every image with no placement.
     let paint = p.tick(Duration::from_millis(200));
     assert!(places(&paint, frame_image(4), 3));
+    assert!(contains(&paint, &kitty::unplace(frame_image(3))));
+    assert!(
+        deleted(&paint).is_empty(),
+        "no data freed while a frame waits"
+    );
+    // Its data goes once the entrance is over and frame 2, skipped and
+    // never placed, is deleted: no frame waits.
+    let paint = p.tick(Duration::from_millis(250));
     assert!(contains(&paint, &kitty::delete(frame_image(3))));
     // Once over, a resize places the crisp card, not the entrance again.
     let _ = p.tick(Duration::from_millis(400));
@@ -4156,6 +4759,146 @@ fn precut_a_card_moved_mid_entrance_keeps_its_frame_and_never_restarts() {
     assert!(contains(&paint, b"a=T"));
     assert!(!contains(&paint, b"a=p,"));
     assert_eq!(p.strips["a1b2c3"][0].frame, None);
+}
+
+/// kitty frees at a delete of any image's data (`d=I`) every image with no
+/// placement: a card's entrance dropped while another card's waits, sent
+/// and not shown yet, goes with its data kept (`d=i`), and its data goes at
+/// the first tick none waits.
+#[test]
+fn an_entrance_dropped_while_another_waits_keeps_its_data_until_none_does() {
+    let mut p = painter(Route::KittyPlaceholders).with_motion(None);
+    let ready = |image| super::Entrance {
+        image,
+        size_px: (40, 30),
+        last: 4,
+        frame_ms: 50,
+        shown: 1,
+        state: super::Play::Ready,
+        queued: Duration::ZERO,
+    };
+    p.entrances.insert("aaaaaa".into(), ready(FIRST_IMAGE));
+    p.entrances.insert("bbbbbb".into(), ready(FIRST_IMAGE + 2));
+    let mut out = Vec::new();
+    p.settle(&mut out, "aaaaaa");
+    assert_eq!(out, kitty::unplace(FIRST_IMAGE), "the other still waits");
+    assert!(!contains(&p.tick(Duration::from_millis(50)), b"d=I"));
+    let mut out = Vec::new();
+    p.settle(&mut out, "bbbbbb");
+    assert_eq!(out, kitty::delete(FIRST_IMAGE + 2), "none waits now");
+    let paint = p.tick(Duration::from_millis(100));
+    assert!(contains(&paint, &kitty::delete(FIRST_IMAGE)), "{paint:?}");
+    assert!(p.tick(Duration::from_millis(150)).is_empty(), "freed once");
+}
+
+/// Placeholders: a narrowing that rewraps a card's copies past the new
+/// width ([`super::Painter::rewrap`]) while another card's entrance is
+/// sent and not shown yet deletes the card's picture with its data kept
+/// (`d=i`), as kitty frees at a `d=I` every image with no placement, the
+/// waiting entrance with them; the data goes at the first tick none waits.
+#[test]
+fn a_rewrap_while_an_entrance_waits_keeps_its_data_until_none_does() {
+    let mut p = painter(Route::KittyPlaceholders).with_motion(None);
+    p.entrances.insert(
+        "bbbbbb".into(),
+        super::Entrance {
+            image: FIRST_IMAGE,
+            size_px: (40, 30),
+            last: 4,
+            frame_ms: 50,
+            shown: 1,
+            state: super::Play::Ready,
+            queued: Duration::ZERO,
+        },
+    );
+    let card = p.cards.id("aaaaaa");
+    p.uploaded.insert("aaaaaa".into());
+    p.wide.insert(card, ("aaaaaa".into(), 41));
+    let out = p.rewrap(30);
+    assert!(contains(&out, &kitty::unplace(card)), "{out:?}");
+    assert!(!contains(&out, b"d=I"), "the entrance waits: {out:?}");
+    let mut out = Vec::new();
+    p.settle(&mut out, "bbbbbb");
+    let paint = p.tick(Duration::from_millis(50));
+    assert!(contains(&paint, &kitty::delete(card)), "{paint:?}");
+    assert!(p.tick(Duration::from_millis(100)).is_empty(), "freed once");
+}
+
+/// A card whose entrance is sent ahead and whose block is not typed:
+/// while its frames wait, a delete keeps the image's data (`d=i`), and
+/// [`super::AHEAD_WAIT`], 10 s, after they were queued at 50 ms the
+/// entrance is dropped, its frames deleted, and the data kept goes.
+#[test]
+fn precut_an_entrance_whose_card_does_not_show_in_10_s_is_dropped() {
+    let mut p = entering(4);
+    assert!(p.reels["a1b2c3"].waits(), "frames 1 and 2 sent ahead");
+    let mut out = Vec::new();
+    p.delete_image(&mut out, 999);
+    assert_eq!(out, kitty::unplace(999), "its frames wait");
+    let paint = p.tick(Duration::from_millis(10_000));
+    assert!(deleted(&paint).is_empty(), "kept within 10 s: {paint:?}");
+    let paint = p.tick(Duration::from_millis(10_050));
+    let mut gone = deleted(&paint);
+    gone.sort_unstable();
+    let mut expected = [frame_rows(1), frame_rows(2), vec![999]].concat();
+    expected.sort_unstable();
+    assert_eq!(gone, expected, "its frames, then the data kept");
+    assert!(p.unfreed.is_empty() && p.reels.is_empty());
+    assert!(
+        p.tick(Duration::from_millis(10_100)).is_empty(),
+        "freed once"
+    );
+}
+
+/// A block typed after its entrance sent ahead was dropped
+/// ([`precut_an_entrance_whose_card_does_not_show_in_10_s_is_dropped`])
+/// shows the crisp card, its rows sent then, and no entrance frame.
+#[test]
+fn precut_a_block_typed_after_its_entrance_was_dropped_shows_the_crisp_card() {
+    let mut p = entering(4);
+    let _ = p.tick(Duration::from_millis(10_050));
+    assert!(p.reels.is_empty());
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    let images = row_images(&p, "a1b2c3");
+    assert_eq!(images.len(), 3, "{:?}", p.strips);
+    assert!(p.strips["a1b2c3"].iter().all(|s| s.frame.is_none()));
+    for (row, image) in images.into_iter().enumerate() {
+        let png = format!("band {row} 1");
+        assert!(
+            (1..500).any(|z| contains(
+                &paint,
+                &kitty::show_png_over(image, png.as_bytes(), 20, 1, None, z)
+            )),
+            "row {row} sent under {image}: {:?}",
+            String::from_utf8_lossy(&paint)
+        );
+    }
+}
+
+/// Placeholders: an entrance sent ahead whose card has not shown in
+/// [`super::AHEAD_WAIT`], 10 s, after it was queued at 50 ms is dropped
+/// with the data kept meanwhile, and a block typed then shows the settled
+/// card through its placeholder cells, no entrance frame cued.
+#[test]
+fn an_entrance_whose_card_does_not_show_in_10_s_is_dropped() {
+    let mut p = sent_ahead(3);
+    let anim = FIRST_IMAGE;
+    let mut out = Vec::new();
+    p.delete_image(&mut out, 999);
+    assert_eq!(out, kitty::unplace(999), "the entrance waits");
+    let paint = p.tick(Duration::from_millis(10_000));
+    assert!(!contains(&paint, b"d=I"), "kept within 10 s: {paint:?}");
+    let paint = p.tick(Duration::from_millis(10_050));
+    assert_eq!(deleted(&paint), vec![anim, 999]);
+    assert!(p.unfreed.is_empty() && p.entrances.is_empty());
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    assert!(
+        !contains(&paint, &kitty::show_frame(anim, 2)),
+        "no entrance"
+    );
+    for row in kitty::placeholder_rows(FIRST_CARD, 20, 3) {
+        assert!(contains(&paint, row.as_bytes()), "{paint:?}");
+    }
 }
 
 /// The entrance frames trace lines say were placed, in order.
@@ -5055,29 +5798,87 @@ fn recorded_opencode_sessions_never_show_a_token_or_lose_a_letter() {
     }
 }
 
-/// Takes `term` to `rows` by `cols` as Ghostty does with a screen that
-/// loses rows: its blank rows at the foot go first, then the rows at the
-/// top, so the cursor and the rows under it stay. A placeholder cell is
-/// text, so a card moves up with the rows around it.
+/// Takes `term` to `rows` by `cols` as Ghostty does ([`resize_as`]): a
+/// grow with the cursor on the last row pulls rows back from the
+/// scrollback.
 fn resize_as_ghostty(term: &mut vt100::Parser, rows: u16, cols: u16) {
-    let (old, _) = term.screen().size();
-    let blank = (0..old)
+    resize_as(term, rows, cols, true);
+}
+
+/// Takes `term` to `rows` by `cols` as kitty 0.32.2 does ([`resize_as`]):
+/// a screen that loses rows as in Ghostty, and one that grows takes blank
+/// rows at its foot, never rows from the scrollback
+/// (`scrollback_fill_enlarged_window` is off by default; measured live with
+/// 30 lines on 20 rows, shrunk to 14 and grown back).
+fn resize_as_kitty(term: &mut vt100::Parser, rows: u16, cols: u16) {
+    resize_as(term, rows, cols, false);
+}
+
+/// Takes `term` to `rows` by `cols` as a terminal with placeholders does.
+/// A screen that loses rows drops its blank rows at the foot under the
+/// cursor's row first (the cursor's row stays even when blank: Ghostty's
+/// trim of blank rows stops at the cursor's tracked pin, and kitty keeps a
+/// blank cursor row at column 0 as content), then the rows at the top, as
+/// many as it still loses, past the cursor's row too: the screen keeps its
+/// last rows, and a cursor above them goes to the top row (Ghostty's
+/// `resizeWithoutReflow` and `cursorReload`; kitty 0.32.2, measured live,
+/// keeps the same rows). A placeholder cell is text, so a card moves up
+/// with the rows around it.
+///
+/// A screen that grows with its cursor on its last row pulls rows back
+/// from its scrollback, as many as it holds up to the rows grown, when
+/// `pull` (Ghostty's `resizeWithoutReflow`), the text and cursor moving
+/// down with them; otherwise it takes blank rows at its foot. A pulled row
+/// also stays in `term`'s scrollback, so each test pulls once.
+///
+/// The terminal's resize does not go through its parser, so the rig's own
+/// writes go to `term`'s screen through a parser of their own, and a
+/// sequence `term` holds open ends on the screen they made.
+fn resize_as(term: &mut vt100::Parser, rows: u16, cols: u16, pull: bool) {
+    let mut beside = vt100::Parser::new(1, 1, 0);
+    std::mem::swap(term.screen_mut(), beside.screen_mut());
+    let (old, old_cols) = beside.screen().size();
+    let (y, x) = beside.screen().cursor_position();
+    let blank = (y + 1..old)
         .rev()
-        .take_while(|&y| {
-            (0..term.screen().size().1)
-                .all(|x| term.screen().cell(y, x).is_none_or(|c| !c.has_contents()))
+        .take_while(|&r| {
+            (0..old_cols).all(|c| beside.screen().cell(r, c).is_none_or(|c| !c.has_contents()))
         })
         .count();
     let off = old
         .saturating_sub(rows)
         .saturating_sub(u16::try_from(blank).unwrap());
     if off > 0 {
-        let (y, x) = term.screen().cursor_position();
-        term.process(format!("\x1b[{old};1H").as_bytes());
-        term.process(&b"\n".repeat(usize::from(off)));
-        term.process(format!("\x1b[{};{}H", y.saturating_sub(off) + 1, x + 1).as_bytes());
+        beside.process(format!("\x1b[{old};1H").as_bytes());
+        beside.process(&b"\n".repeat(usize::from(off)));
+        beside.process(format!("\x1b[{};{}H", y.saturating_sub(off) + 1, x + 1).as_bytes());
     }
-    term.screen_mut().set_size(rows, cols);
+    let screen = beside.screen_mut();
+    screen.set_scrollback(usize::MAX);
+    let kept = u16::try_from(screen.scrollback()).unwrap_or(u16::MAX);
+    let n = if pull && y + 1 >= old {
+        rows.saturating_sub(old).min(kept)
+    } else {
+        0
+    };
+    screen.set_scrollback(usize::from(n));
+    let back: Vec<Vec<u8>> = screen
+        .rows_formatted(0, u16::MAX)
+        .take(usize::from(n))
+        .collect();
+    screen.set_scrollback(0);
+    let pen = screen.attributes_formatted();
+    screen.set_size(rows, cols);
+    if n > 0 {
+        beside.process(format!("\x1b[{n}T").as_bytes());
+        for (r, row) in (1..).zip(&back) {
+            beside.process(format!("\x1b[m\x1b[{r};1H").as_bytes());
+            beside.process(row);
+        }
+        beside.process(format!("\x1b[{};{}H", y + n + 1, x + 1).as_bytes());
+        beside.process(&pen);
+    }
+    std::mem::swap(term.screen_mut(), beside.screen_mut());
 }
 
 /// Each card row the screen shows by `image`'s placeholder cells, with the
@@ -5150,7 +5951,7 @@ fn logged_card(log: &str) -> LoggedCard {
 }
 
 /// Each card row of `id`'s block on the model's screen, with its screen row.
-fn block_rows(p: &Painter<Named>, id: &str) -> HashMap<usize, Vec<u16>> {
+fn block_rows<P: Pictures>(p: &Painter<P>, id: &str) -> HashMap<usize, Vec<u16>> {
     screen_rows(&p.parser)
         .iter()
         .zip(0..)
@@ -5389,14 +6190,20 @@ fn the_cursor_and_colours_stay_when_the_screen_lost_rows() {
 
 #[test]
 fn placeholders_draw_the_card_again_after_a_resize_that_keeps_every_row() {
-    // Wider, then taller, on either screen: the terminal and the model keep
+    // Taller on either screen, and wider on the alternate one, which has
+    // no wrapped rows to put back together: the terminal and the model keep
     // every row where it was, so the paint at the harness's next write
-    // draws the card on its block, its rows not written again.
-    for (screen, start) in [
-        ("main", painter as fn(Route) -> Painter<Fake>),
-        ("alternate", on_alternate),
+    // draws the card on its block, its rows not written again. (A change of
+    // width on the main screen rewraps it: `reflow`.)
+    for (screen, start, sizes) in [
+        (
+            "main",
+            painter as fn(Route) -> Painter<Fake>,
+            &[(12, 40)][..],
+        ),
+        ("alternate", on_alternate, &[(10, 50), (12, 50)][..]),
     ] {
-        for (rows, cols) in [(10, 50), (12, 50)] {
+        for &(rows, cols) in sizes {
             let mut p = start(Route::KittyPlaceholders);
             let _ = p.feed(BLOCK);
             let _ = p.resize(rows, cols);
@@ -5511,6 +6318,635 @@ fn a_card_whose_picture_comes_after_a_split_below_is_drawn_once_and_whole() {
             assert_eq!(tokens_shown(&term), Vec::<usize>::new(), "{n}");
         }
     }
+}
+
+#[test]
+fn a_split_below_an_inline_harness_keeps_one_card_on_its_block() {
+    // An inline harness on the main screen, started below a shell's lines
+    // (in the middle of the screen, or on its last row), types a reply, a
+    // block and some lines under it; then a split opens below and the
+    // terminal drops rows as Ghostty does, blank rows at the foot first,
+    // then rows off its top, moving the block and its placeholder cells up.
+    // The model pushes the same rows off its top, so the paint the resize
+    // owes draws the card again where the terminal moved it, never a second
+    // copy on the block's old rows, and a picture that comes after the
+    // split is drawn on the block instead of leaving its tokens as text.
+    // Checked after the resize, after the tick that takes in a late
+    // picture, and after the owed paint at the harness's next write.
+    let (rows, cols, split) = (20u16, 40u16, 14u16);
+    let mut faults = Vec::new();
+    // The last two end on a line of their own, the cursor on a blank row:
+    // the terminal keeps that row, so it is not one of the blank rows lost.
+    for (pos, shell_lines, after_lines, tail) in [
+        ("mid", 6, 6, "> "),
+        ("last", 30, 3, "> "),
+        ("last", 30, 6, "> "),
+        ("mid", 6, 6, ""),
+        ("last", 30, 6, ""),
+    ] {
+        let shell = (1..=shell_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "{n}\r\n");
+            s
+        });
+        let after = (0..after_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "after {n}\r\n");
+            s
+        });
+        let harness = [
+            b"reply\r\n".as_slice(),
+            BLOCK,
+            after.as_bytes(),
+            tail.as_bytes(),
+        ]
+        .concat();
+        for late in [false, true] {
+            let case = format!(
+                "{pos}, {after_lines} lines after, tail {tail:?}, picture {}",
+                if late { "after the split" } else { "ready" }
+            );
+            let mut term = vt100::Parser::new(rows, cols, 0);
+            term.process(format!("{shell}$ ").as_bytes());
+            let (y, x) = term.screen().cursor_position();
+            let fake = Fake {
+                pending: late,
+                ..Fake::default()
+            };
+            let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, fake).with_cursor(y, x);
+            term.process(&p.feed(&harness));
+            resize_as_ghostty(&mut term, split, cols);
+            for stage in ["after the resize", "after the tick", "after the owed paint"] {
+                let out = match stage {
+                    "after the resize" => p.resize(split, cols),
+                    "after the tick" => {
+                        if late {
+                            p.pictures.pending = false;
+                            p.pictures.fresh = vec!["a1b2c3".into()];
+                        }
+                        p.tick(Duration::from_millis(50))
+                    }
+                    _ => p.feed(b"\x1b[?25h"),
+                };
+                term.process(&out);
+                let screen = screen_rows(&term);
+                let block = screen
+                    .iter()
+                    .position(|r| r.contains("reply"))
+                    .map(|y| y + 1);
+                let Some(block) = block.and_then(|y| u16::try_from(y).ok()) else {
+                    faults.push(format!("{case}, {stage}: the reply is off the screen"));
+                    continue;
+                };
+                let shown = card_rows_shown(&term, FIRST_CARD);
+                let tokens = tokens_shown(&term);
+                let on_block: HashMap<usize, Vec<u16>> = (0..3u16)
+                    .map(|r| (usize::from(r), vec![block + r]))
+                    .collect();
+                let mut wrong = Vec::new();
+                if shown.values().any(|ys| ys.len() > 1) {
+                    wrong.push("a card row on two screen rows");
+                }
+                if card_offsets(&shown).len() > 1 {
+                    wrong.push("two copies of the card");
+                }
+                if !shown.is_empty() && card_offsets(&shown) != [i64::from(block)] {
+                    wrong.push("a card off its block");
+                }
+                if !shown.is_empty() && !tokens.is_empty() {
+                    wrong.push("token text beside a card");
+                }
+                if stage == "after the owed paint" && (shown != on_block || !tokens.is_empty()) {
+                    wrong.push("not one whole card on its block");
+                }
+                if !wrong.is_empty() {
+                    faults.push(format!(
+                        "{case}, {stage}: {}; block at {block}, card {shown:?}, \
+                         tokens on {tokens:?}",
+                        wrong.join(", ")
+                    ));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn a_split_below_an_inline_harness_inside_a_sequence_keeps_one_card_on_its_block() {
+    // The split opens below an inline harness while its read ends inside a
+    // sequence: a colour the next read ends and writes a letter in, or an
+    // erase below the cursor (`CSI J`, ECMA-48 ED 0) the harness sends
+    // after moving up. The terminal's resize does not go through its
+    // parser: it pushes rows off its top, and the sequence then ends on the
+    // rows as they stand. The model pushes as many beside its parser, so
+    // the sequence acts as the harness sent it, never as text, and the card
+    // is drawn once, on its block where the terminal moved it (on main the
+    // model pushed nothing there and the terminal showed a second copy).
+    let (rows, cols, split) = (20u16, 40u16, 14u16);
+    let mut faults = Vec::new();
+    for (shell_lines, after_lines) in [(6, 6), (30, 3), (30, 6)] {
+        let shell = (1..=shell_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "{n}\r\n");
+            s
+        });
+        let after = (0..after_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "after {n}\r\n");
+            s
+        });
+        let harness = [b"reply\r\n".as_slice(), BLOCK, after.as_bytes(), b"> "].concat();
+        for (open, rest) in [
+            (b"\x1b[38;2;1".as_slice(), b"0;20;30mX".as_slice()),
+            (b"\x1b[11;1H\x1b[".as_slice(), b"J".as_slice()),
+        ] {
+            let case = format!(
+                "{shell_lines} shell lines, {after_lines} lines after, then {:?}",
+                String::from_utf8_lossy(rest)
+            );
+            let mut term = vt100::Parser::new(rows, cols, 0);
+            term.process(format!("{shell}$ ").as_bytes());
+            let (y, x) = term.screen().cursor_position();
+            let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default())
+                .with_cursor(y, x)
+                .with_trace();
+            term.process(&p.feed(&harness));
+            term.process(&p.feed(open));
+            let before = screen_rows(&p.parser);
+            let by = p.parser.screen().cursor_position().0;
+            let blank = before[usize::from(by) + 1..]
+                .iter()
+                .rev()
+                .take_while(|r| r.trim().is_empty())
+                .count();
+            let pushed = usize::from(rows - split) - blank;
+            let _ = p.take_trace();
+            resize_as_ghostty(&mut term, split, cols);
+            term.process(&p.resize(split, cols));
+            let (cy, cx) = p.parser.screen().cursor_position();
+            term.process(&p.feed(rest));
+            let trace = p.take_trace();
+            let line = format!("{pushed} rows pushed off the top before the resize");
+            assert!(trace.iter().any(|l| l.contains(&line)), "{case}: {trace:?}");
+            let model = screen_rows(&p.parser);
+            assert_eq!(model.len(), usize::from(split), "{case}");
+            assert_eq!(usize::from(cy), usize::from(by) - pushed, "{case}");
+            assert_eq!(
+                model[..usize::from(cy)],
+                before[pushed..usize::from(by)],
+                "{case}: the rows above the cursor moved up as the terminal's"
+            );
+            for (screen, name) in [(&model, "model"), (&screen_rows(&term), "terminal")] {
+                assert!(
+                    screen
+                        .iter()
+                        .all(|r| !r.contains("0;20;30m") && !r.contains('J')),
+                    "{case}: the sequence is text on the {name}: {screen:?}"
+                );
+            }
+            if rest == b"J" {
+                assert!(
+                    model[usize::from(cy)..].iter().all(|r| r.trim().is_empty()),
+                    "{case}: the erase clears from the cursor down: {model:?}"
+                );
+            } else {
+                let letter = p.parser.screen().cell(cy, cx).unwrap();
+                assert_eq!(letter.contents(), "X", "{case}: {model:?}");
+                assert_eq!(letter.fgcolor(), vt100::Color::Rgb(10, 20, 30), "{case}");
+            }
+            term.process(&p.tick(Duration::from_millis(50)));
+            term.process(&p.feed(b"\x1b[?25h"));
+            if block_rows(&p, "a1b2c3").len() == 3 {
+                if let Some(wrong) = card_faults(&term, true) {
+                    faults.push(format!("{case}: {wrong}"));
+                }
+            } else if !card_rows_shown(&term, FIRST_CARD).is_empty()
+                || !tokens_shown(&term).is_empty()
+            {
+                // The erase cleared the block, in the terminal too.
+                faults.push(format!(
+                    "{case}: a card or tokens where the erase cleared the block"
+                ));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// What is wrong with the card `term` shows for the block under the line
+/// that says `reply`, if anything: a card row on two screen rows, two
+/// copies, a card off its block, token text beside a card, and, when
+/// `whole`, anything but one whole card on its block without token text.
+fn card_faults(term: &vt100::Parser, whole: bool) -> Option<String> {
+    let screen = screen_rows(term);
+    let Some(block) = screen
+        .iter()
+        .position(|r| r.contains("reply"))
+        .and_then(|y| u16::try_from(y + 1).ok())
+    else {
+        return Some("the reply is off the screen".to_string());
+    };
+    let shown = card_rows_shown(term, FIRST_CARD);
+    let tokens = tokens_shown(term);
+    let on_block: HashMap<usize, Vec<u16>> = (0..3u16)
+        .map(|r| (usize::from(r), vec![block + r]))
+        .collect();
+    let mut wrong = Vec::new();
+    if shown.values().any(|ys| ys.len() > 1) {
+        wrong.push("a card row on two screen rows");
+    }
+    if card_offsets(&shown).len() > 1 {
+        wrong.push("two copies of the card");
+    }
+    if !shown.is_empty() && card_offsets(&shown) != [i64::from(block)] {
+        wrong.push("a card off its block");
+    }
+    if !shown.is_empty() && !tokens.is_empty() {
+        wrong.push("token text beside a card");
+    }
+    if whole && (shown != on_block || !tokens.is_empty()) {
+        wrong.push("not one whole card on its block");
+    }
+    (!wrong.is_empty()).then(|| {
+        format!(
+            "{}; block at {block}, card {shown:?}, tokens on {tokens:?}",
+            wrong.join(", ")
+        )
+    })
+}
+
+#[test]
+fn a_split_closed_below_an_inline_harness_keeps_one_card_on_its_block() {
+    // A split opens below an inline harness and closes again: the screen
+    // loses rows, then gets them back. With its cursor on its last row,
+    // Ghostty pulls rows back from its scrollback as the screen grows, the
+    // newest first: those the harness scrolled up while the split was
+    // open, then those the shrink pushed, so the block and its card move
+    // down; the model pulls back the rows that went off its top, so the
+    // card is drawn there, not again rows above. kitty takes blank rows at
+    // its foot instead, and so does the model of a painter not told the
+    // terminal pulls rows back. With the cursor above the last row (the
+    // shrink dropped only blank rows) both terminals take blank rows at the
+    // foot. So does Ghostty when the harness writes a footer under its
+    // prompt and puts its cursor back up a row, as a composer above a
+    // status line does: the shrink pushed rows, but the cursor no longer
+    // stands on the last row, and Ghostty pulls only from there
+    // (`PageList.resizeWithoutReflow`). Checked after the grow, after the
+    // next tick, and after the owed paint at the harness's next write.
+    let (rows, cols, split) = (20u16, 40u16, 14u16);
+    let mut faults = Vec::new();
+    for (pos, shell_lines, after_lines, tail, between) in [
+        ("mid", 6, 6, "> ", ""),
+        ("mid", 6, 6, "", ""),
+        ("mid", 6, 6, "> ", "\r\nmore\r\n> "),
+        ("mid", 6, 0, "> ", ""),
+        ("last", 30, 3, "> ", ""),
+        ("last", 30, 6, "> ", ""),
+        ("last", 30, 6, "> ", "\r\nmore\r\n> "),
+        ("last", 30, 6, "> ", "\r\nstatus\x1b[1A\x1b[3G"),
+        ("last", 30, 6, "> ", "\x1b[?1049h\x1b[2J\x1b[?1049l"),
+        ("last", 30, 6, "> ", "\x1b[?1049h\x1b[3S\x1b[?1049l"),
+        (
+            "last",
+            30,
+            6,
+            "> ",
+            "\x1b[?1049h\x1b[14;1Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyz\x1b[?1049l",
+        ),
+    ] {
+        let shell = (1..=shell_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "{n}\r\n");
+            s
+        });
+        let after = (0..after_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "after {n}\r\n");
+            s
+        });
+        let harness = [
+            b"reply\r\n".as_slice(),
+            BLOCK,
+            after.as_bytes(),
+            tail.as_bytes(),
+        ]
+        .concat();
+        for (terminal, pulls) in [("Ghostty", true), ("kitty", false)] {
+            let case = format!(
+                "{terminal}, {pos}, {after_lines} lines after, tail {tail:?}, then {between:?}"
+            );
+            let mut term = vt100::Parser::new(rows, cols, 100);
+            term.process(format!("{shell}$ ").as_bytes());
+            let (y, x) = term.screen().cursor_position();
+            let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default())
+                .with_cursor(y, x)
+                .with_pull(pulls);
+            let resize = if pulls {
+                resize_as_ghostty
+            } else {
+                resize_as_kitty
+            };
+            term.process(&p.feed(&harness));
+            resize(&mut term, split, cols);
+            term.process(&p.resize(split, cols));
+            term.process(&p.tick(Duration::from_millis(50)));
+            term.process(&p.feed(b"\x1b[?25h"));
+            term.process(&p.feed(between.as_bytes()));
+            if let Some(wrong) = card_faults(&term, true) {
+                faults.push(format!("{case}, split open: {wrong}"));
+                continue;
+            }
+            resize(&mut term, rows, cols);
+            for stage in ["after the grow", "after the tick", "after the owed paint"] {
+                let out = match stage {
+                    "after the grow" => p.resize(rows, cols),
+                    "after the tick" => p.tick(Duration::from_millis(100)),
+                    _ => p.feed(b"\x1b[?25l"),
+                };
+                term.process(&out);
+                if let Some(wrong) = card_faults(&term, stage == "after the owed paint") {
+                    faults.push(format!("{case}, {stage}: {wrong}"));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn an_inline_harness_on_the_last_row_keeps_one_card_on_its_block_as_the_screen_grows() {
+    // An inline harness started on a full screen's last row scrolls rows
+    // up as it writes; then the window grows. Ghostty pulls those rows back
+    // from its scrollback and the model pulls back the rows it saw go off
+    // its top; kitty and a painter not told the terminal pulls take blank
+    // rows at the foot. Known limit, not checked here: a grow by more rows
+    // than the model saw go off its top pulls back the shell's rows too in
+    // Ghostty, which the model does not know of, so the card stands off its
+    // block until the harness draws it again (a reply and a block alone,
+    // four rows, under a grow by six).
+    let (rows, cols, tall) = (14u16, 40u16, 20u16);
+    let mut faults = Vec::new();
+    for after_lines in [3, 6] {
+        let after = (0..after_lines).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "after {n}\r\n");
+            s
+        });
+        let harness = [b"reply\r\n".as_slice(), BLOCK, after.as_bytes(), b"> "].concat();
+        for (terminal, pulls) in [("Ghostty", true), ("kitty", false)] {
+            let case = format!("{terminal}, {after_lines} lines after");
+            let mut term = vt100::Parser::new(rows, cols, 100);
+            term.process(
+                (1..=30)
+                    .fold(String::new(), |s, n| s + &format!("{n}\r\n"))
+                    .as_bytes(),
+            );
+            term.process(b"$ ");
+            let (y, x) = term.screen().cursor_position();
+            let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default())
+                .with_cursor(y, x)
+                .with_pull(pulls);
+            term.process(&p.feed(&harness));
+            term.process(&p.tick(Duration::from_millis(50)));
+            if let Some(wrong) = card_faults(&term, true) {
+                faults.push(format!("{case}, before the grow: {wrong}"));
+                continue;
+            }
+            if pulls {
+                resize_as_ghostty(&mut term, tall, cols);
+            } else {
+                resize_as_kitty(&mut term, tall, cols);
+            }
+            for stage in ["after the grow", "after the tick", "after the owed paint"] {
+                let out = match stage {
+                    "after the grow" => p.resize(tall, cols),
+                    "after the tick" => p.tick(Duration::from_millis(100)),
+                    _ => p.feed(b"\x1b[?25l"),
+                };
+                term.process(&out);
+                if let Some(wrong) = card_faults(&term, stage == "after the owed paint") {
+                    faults.push(format!("{case}, {stage}: {wrong}"));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn rows_whose_scroll_is_not_known_are_not_pulled_back() {
+    // Text that wraps on the last row may scroll lines no sequence counts,
+    // whether a terminal keeps the rows `CSI S` scrolls up or the screen
+    // `CSI 2 J` erases is not known, and `CSI 3 J` and a reset clear its
+    // scrollback: the model then pulls nothing back, as before it pulled at
+    // all.
+    for (n, after) in [
+        b"\x1b[10;1Hxxxxxxxxxxxxxxxxxxxxxyz".as_slice(),
+        b"\x1b[2S".as_slice(),
+        b"\x1b[2J".as_slice(),
+        b"\x1b[3J".as_slice(),
+        b"\x1bc\x1b[10;1H".as_slice(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut p = Painter::new(10, 20, Route::KittyPlaceholders, Fake::default())
+            .with_pull(true)
+            .with_trace();
+        let _ = p.feed(
+            &(0..10)
+                .map(|n| format!("line {n}"))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+                .into_bytes(),
+        );
+        let _ = p.resize(7, 20);
+        let _ = p.feed(after);
+        let _ = p.take_trace();
+        let _ = p.resize(10, 20);
+        let trace = p.take_trace();
+        assert!(
+            trace.iter().all(|l| !l.contains("pulled back")),
+            "{n}: {trace:?}"
+        );
+    }
+}
+
+#[test]
+fn rows_scrolled_on_the_alternate_screen_leave_the_pushed_rows_to_pull_back() {
+    // The alternate screen has no scrollback of its own: text that wraps on
+    // its last row, `CSI S`, `CSI 2 J` and line feeds at its foot there
+    // leave the main screen's scrollback as it was, so the rows the shrink
+    // pushed come back, not the alternate screen's.
+    for (n, alt) in [
+        b"\x1b[7;1Hxxxxxxxxxxxxxxxxxxxxxyz".as_slice(),
+        b"\x1b[2S".as_slice(),
+        b"\x1b[2J".as_slice(),
+        b"\x1b[7;1Halt a\nalt b\n".as_slice(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut p = Painter::new(10, 20, Route::KittyPlaceholders, Fake::default())
+            .with_pull(true)
+            .with_trace();
+        let _ = p.feed(
+            &(0..10)
+                .map(|n| format!("line {n}"))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+                .into_bytes(),
+        );
+        let _ = p.resize(7, 20);
+        let _ = p.feed(&[b"\x1b[?1049h".as_slice(), alt, b"\x1b[?1049l"].concat());
+        let _ = p.take_trace();
+        let _ = p.resize(10, 20);
+        let trace = p.take_trace();
+        assert!(
+            trace.iter().any(|l| l.contains("3 rows pulled back")),
+            "{n}: {trace:?}"
+        );
+        let shown = screen_rows(&p.parser);
+        for (y, row) in shown.iter().enumerate() {
+            assert_eq!(row.trim_end(), format!("line {y}"), "{n}: {shown:?}");
+        }
+    }
+}
+
+#[test]
+fn rows_pushed_by_a_resize_that_rewraps_are_not_pulled_back() {
+    // A shrink that also narrows the screen pushes rows the terminal then
+    // rewraps in its scrollback, to a number of rows not known: a later
+    // grow at the new width pulls none of them back, the old width's rows
+    // never written again across the narrower screen, and takes blank rows
+    // at the foot.
+    let mut p = Painter::new(10, 40, Route::KittyPlaceholders, Fake::default())
+        .with_pull(true)
+        .with_trace();
+    let lines: Vec<String> = (0..10)
+        .map(|n| format!("line {n} {}", "x".repeat(25)))
+        .collect();
+    let _ = p.feed(lines.join("\r\n").as_bytes());
+    let _ = p.resize(7, 20);
+    let _ = p.take_trace();
+    let _ = p.resize(10, 20);
+    let trace = p.take_trace();
+    assert!(
+        trace.iter().all(|l| !l.contains("pulled back")),
+        "{trace:?}"
+    );
+    let shown = screen_rows(&p.parser);
+    for (y, row) in shown.iter().enumerate().take(7) {
+        assert_eq!(row.trim_end(), &lines[y + 3][..20], "{shown:?}");
+    }
+    assert!(shown[7..].iter().all(|r| r.trim().is_empty()), "{shown:?}");
+}
+
+#[test]
+fn a_grow_inside_a_sequence_of_the_harnesss_leaves_the_sequence_whole() {
+    // The split closes while the harness's read ends inside a colour: the
+    // rows pulled back go to the model's screen beside its parser, so the
+    // colour ends as the harness sent it and colours the letter after it,
+    // never shows as text.
+    let mut p = Painter::new(10, 20, Route::KittyPlaceholders, Fake::default())
+        .with_pull(true)
+        .with_trace();
+    let _ = p.feed(
+        &(0..10)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\r\n")
+            .into_bytes(),
+    );
+    let _ = p.resize(7, 20);
+    let _ = p.feed(b"\x1b[38;2;10;20");
+    let _ = p.take_trace();
+    let _ = p.resize(10, 20);
+    let trace = p.take_trace();
+    assert!(
+        trace.iter().any(|l| l.contains("3 rows pulled back")),
+        "{trace:?}"
+    );
+    let _ = p.feed(b";30mX");
+    let shown = screen_rows(&p.parser);
+    assert!(shown.iter().all(|r| !r.contains("30m")), "{shown:?}");
+    let (y, x) = p.parser.screen().cursor_position();
+    let letter = p.parser.screen().cell(y, x - 1).unwrap();
+    assert_eq!(letter.contents(), "X", "{shown:?}");
+    assert_eq!(letter.fgcolor(), vt100::Color::Rgb(10, 20, 30), "{shown:?}");
+}
+
+#[test]
+fn a_split_closed_below_an_inline_harness_gives_back_the_rows_pushed() {
+    // The rows the model pushed off its top come back whole, colour and
+    // all, the newest first, and its cursor and pen stand where they did
+    // on its rows; a grow past them takes blank rows at the foot.
+    let (rows, cols) = (10u16, 20u16);
+    let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default()).with_pull(true);
+    let lines: Vec<String> = (0..10)
+        .map(|n| format!("\x1b[38;2;1;2;{n}mline {n}"))
+        .collect();
+    let _ = p.feed(lines.join("\r\n").as_bytes());
+    let _ = p.feed(b"\x1b[1;4m");
+    let pen = p.parser.screen().attributes_formatted();
+    let _ = p.resize(7, cols);
+    let _ = p.resize(8, cols);
+    let _ = p.resize(12, cols);
+    let screen = p.parser.screen();
+    let shown = screen_rows(&p.parser);
+    for (y, row) in shown.iter().enumerate().take(10) {
+        assert_eq!(row.trim_end(), format!("line {y}"), "{shown:?}");
+        let cell = screen.cell(u16::try_from(y).unwrap(), 0).unwrap();
+        assert_eq!(
+            cell.fgcolor(),
+            vt100::Color::Rgb(1, 2, u8::try_from(y).unwrap())
+        );
+    }
+    assert!(shown[10..].iter().all(|r| r.trim().is_empty()), "{shown:?}");
+    assert_eq!(screen.cursor_position(), (9, 6));
+    assert_eq!(screen.attributes_formatted(), pen);
+}
+
+#[test]
+fn a_split_below_text_under_a_high_cursor_keeps_one_card_on_its_block() {
+    // An inline harness writes its reply, a block and lines down to the
+    // screen's last row, then puts its cursor up near the top; a split
+    // opens below. With no blank row to drop, the terminal keeps its last
+    // rows and pushes the rest off its top, past the cursor's row: kitty
+    // 0.32.2 (measured live: 20 rows of text, the cursor on row 3, 6 rows
+    // lost, rows 7 to 20 kept) and Ghostty (its active area is the last
+    // rows; a cursor whose row went to the scrollback goes to the top). The
+    // model pushes as many, so the card is drawn on the block where the
+    // terminal moved it.
+    let (rows, cols, split) = (20u16, 40u16, 14u16);
+    let mut faults = Vec::new();
+    for up in [1u16, 3, 5] {
+        let after = (0..8).fold(String::new(), |mut s, n| {
+            let _ = write!(s, "\r\nafter {n}");
+            s
+        });
+        let harness = [
+            b"1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\nreply\r\n".as_slice(),
+            BLOCK,
+            &after.as_bytes()[2..],
+            format!("\x1b[{up};1H").as_bytes(),
+        ]
+        .concat();
+        let mut term = vt100::Parser::new(rows, cols, 0);
+        let mut p = Painter::new(rows, cols, Route::KittyPlaceholders, Fake::default());
+        term.process(&p.feed(&harness));
+        assert!(
+            !screen_rows(&term)[19].trim().is_empty(),
+            "the text reaches the last row"
+        );
+        resize_as_ghostty(&mut term, split, cols);
+        for stage in ["after the resize", "after the tick", "after the owed paint"] {
+            let out = match stage {
+                "after the resize" => p.resize(split, cols),
+                "after the tick" => p.tick(Duration::from_millis(50)),
+                _ => p.feed(b"\x1b[?25h"),
+            };
+            term.process(&out);
+            if let Some(wrong) = card_faults(&term, stage == "after the owed paint") {
+                faults.push(format!("cursor on row {up}, {stage}: {wrong}"));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
 #[test]
@@ -7452,6 +8888,54 @@ fn a_whole_card_with_one_visible_row_at_the_viewport_edge_stays_drawn() {
     }
 }
 
+/// The other edge: a whole card pushed down until only its first row is
+/// left on screen, above two rows the harness keeps, still draws that row on
+/// every route instead of turning its token row blank.
+#[test]
+fn a_whole_card_with_only_its_first_row_left_on_screen_stays_drawn() {
+    for route in [Route::KittyPrecut, Route::KittyPlaceholders, Route::Sixel] {
+        let fake = Fake {
+            rows: 24,
+            ..Fake::default()
+        };
+        let mut p = Painter::new(30, 60, route, fake);
+        let mut term = vt100::Parser::new(30, 60, 0);
+        let mut block = String::new();
+        for r in 1..=24u16 {
+            let _ = write!(block, "\x1b[{r};1H[tile:a1b2c3 {r:02}/24]");
+        }
+        term.process(&p.feed(block.as_bytes()));
+        assert!(p.whole.contains("a1b2c3"), "{route:?}");
+        // Push the conversation (rows 1 to 28) down 27 rows: row 1 of the
+        // block ends on screen row 27, the rest goes under the region.
+        let push = format!("\x1b[1;28r\x1b[1;1H{}\x1b[r", "\x1bM".repeat(27));
+        term.process(&p.feed(push.as_bytes()));
+        for ms in [100, 200] {
+            term.process(&cut_by(&mut p, ms));
+        }
+        assert!(
+            !term.screen().contents().contains("[tile:"),
+            "{route:?}: no token shows beside the card"
+        );
+        match route {
+            Route::KittyPrecut => {
+                let strips = p.strips.get("a1b2c3").expect("first row still drawn");
+                assert_eq!((strips[0].y, strips[0].lo, strips[0].hi), (27, 1, 1));
+            }
+            Route::KittyPlaceholders => assert!(
+                term.screen()
+                    .cell(27, 0)
+                    .is_some_and(|c| c.contents().contains('\u{10EEEE}')),
+                "first row still drawn"
+            ),
+            _ => {
+                let copy = p.placed.get("a1b2c3").expect("first row still drawn").copy;
+                assert_eq!((copy.y, copy.lo, copy.hi), (27, 1, 1));
+            }
+        }
+    }
+}
+
 /// On the sixel route (`foot`, Windows Terminal) a slow 25-row block typed at
 /// the foot above a harness footer (400 ms after row 1, 180 ms per later row)
 /// shows its typed rows from row 1: main kept every typed row blank until the
@@ -7882,7 +9366,7 @@ fn opencode_drawn(p: &Painter<Fake>, route: Route) -> Option<(u16, u16)> {
 type Moment = (u64, std::ops::RangeInclusive<u16>, Option<(u16, u16)>, bool);
 
 /// Types [`opencode_screen`]'s block a row each 209 ms, as `OpenCode` did in
-/// the owner's trial, with the 50 ms ticks between, through a painter on
+/// the trial of ADR-160, with the 50 ms ticks between, through a painter on
 /// `route`, and gives each moment's time in ms, the screen rows the block's
 /// typed tokens show on, the rows the card is drawn over, and whether a
 /// part may still be being cut. On pre-cut each part asked for is made
@@ -7933,7 +9417,7 @@ fn opencode_typed(
     seen
 }
 
-/// The `OpenCode` screens the owner's trial could have shown: a full and a
+/// The `OpenCode` screens ADR-160's trial could have shown: a full and a
 /// short conversation (the block typed at the foot, or with room for the
 /// whole card), each of [`Under`] under the block, and the input box with
 /// and without a background of its own.
@@ -7951,7 +9435,7 @@ fn opencode_cases() -> Vec<(usize, Under, bool)> {
 
 #[test]
 fn opencode_card_lands_above_its_input_box_from_its_first_frame() {
-    // ADR-145: a card stops above a pinned footer. In the owner's trial the
+    // ADR-145: a card stops above a pinned footer. In ADR-160's trial the
     // card's first frames drew over OpenCode's input box for 0.23 s, then
     // vanished for 0.37 s and drew again above it.
     for (name, route, motion) in OPENCODE_ROUTES {
@@ -8283,3 +9767,4 @@ mod composed {
 
 mod edge;
 mod grow;
+mod reflow;

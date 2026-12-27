@@ -1,0 +1,134 @@
+{
+ "v": 1,
+ "form": "big-number",
+ "title": "Revenue reached $522K in December",
+ "claim": {
+  "kind": "trend",
+  "tone": "good"
+ },
+ "fields": {
+  "x": "month",
+  "y": "revenue"
+ },
+ "data": {
+  "rows": [
+   {
+    "month": "Jul",
+    "revenue": 412000
+   },
+   {
+    "month": "Aug",
+    "revenue": 438500
+   },
+   {
+    "month": "Sep",
+    "revenue": 455200
+   },
+   {
+    "month": "Oct",
+    "revenue": 471800
+   },
+   {
+    "month": "Nov",
+    "revenue": 498300
+   },
+   {
+    "month": "Dec",
+    "revenue": 521900
+   }
+  ]
+ },
+ "unit": "usd",
+ "rows": [
+  [
+   {
+    "form": "donut",
+    "title": "Enterprise brings 45% of revenue",
+    "claim": {
+     "kind": "share",
+     "tone": "neutral"
+    },
+    "fields": {
+     "x": "plan",
+     "y": "revenue"
+    },
+    "highlight": [
+     "Enterprise"
+    ],
+    "data": {
+     "rows": [
+      {
+       "plan": "Enterprise",
+       "revenue": 2651600,
+       "orders": 17630,
+       "new_customers": 1404,
+       "aov": 150.4
+      },
+      {
+       "plan": "Team",
+       "revenue": 1773000,
+       "orders": 12721,
+       "new_customers": 965,
+       "aov": 139.38
+      },
+      {
+       "plan": "Starter",
+       "revenue": 1472800,
+       "orders": 10519,
+       "new_customers": 881,
+       "aov": 140.01
+      }
+     ]
+    },
+    "unit": "usd"
+   },
+   {
+    "form": "table",
+    "title": "Plans by revenue",
+    "claim": {
+     "kind": "rank",
+     "tone": "neutral"
+    },
+    "fields": {
+     "x": "plan",
+     "y": "revenue",
+     "columns": [
+      "orders",
+      "new_customers",
+      "aov"
+     ]
+    },
+    "data": {
+     "rows": [
+      {
+       "plan": "Enterprise",
+       "revenue": 2651600,
+       "orders": 17630,
+       "new_customers": 1404,
+       "aov": 150.4
+      },
+      {
+       "plan": "Team",
+       "revenue": 1773000,
+       "orders": 12721,
+       "new_customers": 965,
+       "aov": 139.38
+      },
+      {
+       "plan": "Starter",
+       "revenue": 1472800,
+       "orders": 10519,
+       "new_customers": 881,
+       "aov": 140.01
+      }
+     ]
+    },
+    "unit": "usd"
+   }
+  ]
+ ],
+ "dashboard": {
+  "title": "Plans in 2026",
+  "note": "Simulated data, July to December 2026"
+ }
+}

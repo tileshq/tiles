@@ -30,8 +30,8 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
         .filter_map(|(r, row)| row[ycol].number().map(|v| (r, v)))
         .collect();
     let values: Vec<f64> = rows.iter().map(|(_, v)| *v).collect();
-    let nf = NumberFormat::for_headline(&values).with_unit(c.intent.unit);
     let (last_row, last) = rows[rows.len() - 1];
+    let nf = NumberFormat::for_big_number(&values, last).with_unit(c.intent.unit);
     let tip = c.tip(&[last_row], &nf);
     let big = Style::new(c.t.text.big_size, c.t.text.big_weight).tabular();
     let top = c.top + PAD;
@@ -59,6 +59,11 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
         (Emphasis::Accent, c.pal.accent)
     };
     let mut spark_top = top;
+    // Where the sparkline's highest point may reach, clear under the bar.
+    let mut clear = None;
+    let (room_under, room_over) = KPI_SPARK_ROOM;
+    #[allow(clippy::cast_possible_truncation)] // A share of the chart height.
+    let crest = (room_over / (1.0 + room_under + room_over)) as f32;
     if let Some(tc) = c.col("target")
         && let Some(target) = c.intent.table.rows[last_row][tc]
             .number()
@@ -106,10 +111,8 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
         y += 6.0;
         // The sparkline keeps its height and drops until its highest point
         // sits clear under the bar.
-        let (under, over) = KPI_SPARK_ROOM;
-        #[allow(clippy::cast_possible_truncation)] // A share of the chart height.
-        let reach = KPI_HEIGHT * (over / (1.0 + under + over)) as f32;
-        spark_top = (y + 10.0 - reach).max(top);
+        clear = Some(y + 10.0);
+        spark_top = (y + 10.0 - KPI_HEIGHT * crest).max(top);
     }
     if rows.len() < 3 {
         return y + PAD - c.top;
@@ -117,7 +120,19 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
     // The sparkline fills the chart under and behind the number, its line
     // in the lower half and its fill down to the chart's foot, as the
     // gallery's big number draws it.
-    let bottom = (spark_top + KPI_HEIGHT).max(y + c.t.marks.spark_height);
+    // An asked height moves the chart's foot, and the sparkline with it:
+    // it keeps its top, and never less than its own height under the
+    // number. A number without a sparkline has nothing to give or take.
+    let least = y + c.t.marks.spark_height - top;
+    let own = (spark_top + KPI_HEIGHT - top).max(least);
+    let bottom = top + c.plot_height_over(own, least);
+    // A shorter chart lifts the highest point with its foot: its top then
+    // drops as far as keeps that point clear under the bar.
+    if let Some(clear) = clear
+        && bottom < top + own
+    {
+        spark_top = spark_top.max((clear - crest * bottom) / (1.0 - crest));
+    }
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let range = if max > min { max - min } else { 1.0 };
@@ -248,8 +263,8 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         .filter_map(|(r, row)| row[ycol].number().map(|v| (r, v)))
         .collect();
     let values: Vec<f64> = rows.iter().map(|(_, v)| *v).collect();
-    let nf = NumberFormat::for_headline(&values).with_unit(c.intent.unit);
     let (last_row, last) = rows[rows.len() - 1];
+    let nf = NumberFormat::for_big_number(&values, last).with_unit(c.intent.unit);
     let tip = c.tip(&[last_row], &nf);
     let big = Style::new(c.t.text.big_size, c.t.text.big_weight).tabular();
     let line_h = c.t.text.big_size * 1.15;
@@ -310,10 +325,23 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         );
         let w = c.width_of(&text, ds);
         let muted = (Emphasis::Muted, c.pal.muted);
+        // A tile narrower than a card stands alone sets what the change is
+        // against on a line of its own, in every tile of its row alike.
+        let under = c.under || c.width + 2.0 * c.left < crate::MIN_WIDTH;
+        let (vs, x, base) = if under {
+            y += ds.size * 1.3;
+            (
+                vs.trim_start().to_string(),
+                c.left + PAD,
+                base + ds.size * 1.3,
+            )
+        } else {
+            (vs, c.left + PAD + w, base)
+        };
         c.text(
             Part::Value,
             vs,
-            c.left + PAD + w,
+            x,
             base,
             Style::new(ds.size, 400).tabular(),
             Anchor::Start,
@@ -377,7 +405,7 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
     }
     if rows.len() >= 3 {
         y += COMPACT_SPARK_GAP;
-        let h = COMPACT_SPARK;
+        let h = c.plot_height(COMPACT_SPARK);
         let min = values.iter().copied().fold(f64::INFINITY, f64::min);
         let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let r = c.t.marks.point_radius;

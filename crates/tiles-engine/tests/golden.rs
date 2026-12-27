@@ -11,9 +11,11 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use tiles_engine::{Engine, Options, Theme};
+use tiles_engine::{Align, Engine, Fit, Options, Theme};
 
-use skia_safe::{AlphaType, ColorType, Data, EncodedImageFormat, Image, ImageInfo, images};
+use skia_safe::{
+    AlphaType, Color, ColorType, Data, EncodedImageFormat, Image, ImageInfo, images, surfaces,
+};
 
 /// Largest per-channel difference allowed between machines (ADR-006).
 const CHANNEL_TOLERANCE: u8 = 1;
@@ -224,6 +226,43 @@ fn bar_line_combo_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A column card of five regions at 329 px, the width a half-width card
+/// takes on a 100-column pane with a 7 px cell, where `Netherlands` is
+/// wider than its column (ADR-139), in every theme, at scale 1.
+#[test]
+fn a_column_card_with_a_too_wide_middle_name_matches_its_baselines() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let rows: Vec<serde_json::Value> = [
+        ("Germany", 6900),
+        ("France", 4300),
+        ("Netherlands", 3100),
+        ("Spain", 2400),
+        ("Italy", 1700),
+    ]
+    .iter()
+    .map(|(r, o)| serde_json::json!({"region": r, "orders": o}))
+    .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "column", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows},
+        "highlight": ["Germany"]
+    });
+    let intent = tiles_intent::parse(&json.to_string()).expect("the card should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 329.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("the card should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("column-cut-label-{}", theme.name()), &png);
+    }
+}
+
 /// The timeline of work to a release, on dates, with progress and today
 /// (ADR-167), in every theme, at scale 1.
 #[test]
@@ -280,6 +319,58 @@ fn developer_data_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A card at an asked height (ADR-211): one form of each family, by what
+/// the height changes in it, shorter than its form draws it and half as
+/// tall again. A plot of a set height without and with a value axis, rows
+/// that step, a table's rows, a grid's cells, a scorecard's sparkline, a
+/// donut's ring, panels one above another and a flow's nodes. Each is
+/// drawn at the share of its own height beside its name, a height its form
+/// can meet; a table draws its rows no closer, so it is drawn taller only.
+#[test]
+fn a_form_of_each_family_matches_its_baselines_at_an_asked_height() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let opts = Options::default();
+    for (name, short) in [
+        ("column", Some(0.75)),
+        ("line", Some(0.75)),
+        ("bar", Some(0.8)),
+        ("table", None),
+        ("calendar-heatmap", Some(0.8)),
+        ("big-number", Some(0.92)),
+        ("donut", Some(0.9)),
+        ("small-multiples", Some(0.8)),
+        ("flow", Some(0.75)),
+    ] {
+        let intent =
+            tiles_intent::parse(&intent_json(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let own = engine
+            .scene(&intent, &opts)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .height;
+        let heights = [("short", short), ("tall", Some(1.5))];
+        for (how, share) in heights {
+            let Some(share) = share else {
+                continue;
+            };
+            let height = (own * share).round();
+            let align = Align {
+                height: Some(height),
+                ..Align::default()
+            };
+            let scene = engine
+                .scene_aligned(&intent, &opts, align)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(
+                (scene.fit, scene.height),
+                (Some(Fit::Met), height),
+                "{name}, {how}: {own} px at its own height"
+            );
+            let png = engine.png(&scene, 1.0).expect("the card should draw");
+            assert_golden(&format!("height/{name}-{how}"), &png);
+        }
+    }
+}
+
 /// The target rule and the step line (ADR-165): a step drawing under an
 /// area with its peak named, a target over columns two of which miss it,
 /// and a target crossed by the named one of three lines, in every theme.
@@ -323,6 +414,48 @@ fn scatter_bubble_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A big number under 10,000, written in full (ADR-206): 1,284 customers
+/// over twelve months, in every theme, at scale 1.
+#[test]
+fn a_big_number_under_ten_thousand_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("big-number-count"))
+        .expect("big-number-count fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("big-number-count should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("big-number-count-{}", theme.name()), &png);
+    }
+}
+
+/// A matrix of twelve months by four regions, every value written, as a
+/// chat draws it: 576 px wide, its tile rounded up to whole 17 px cells
+/// (C5), in every theme, at scale 1.
+#[test]
+fn a_matrix_at_whole_cells_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("matrix-revenue"))
+        .expect("matrix-revenue fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 576.0,
+            theme,
+            cell_height: Some(17.0),
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("matrix-revenue should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("cells/matrix-revenue-{}", theme.name()), &png);
+    }
+}
+
 /// A dashboard's heading in every theme: its note beside its title, under
 /// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
@@ -362,6 +495,56 @@ fn every_heading_matches_its_baselines_in_every_theme() {
             let scene = engine.short_heading(title, note, give, &opts);
             let png = engine.png(&scene, 1.0).expect("the heading should draw");
             assert_golden(&format!("{name}-{}", theme.name()), &png);
+        }
+    }
+}
+
+/// The pane's heading in every theme (ADR-204): a row of air, the title and
+/// the note directly under it; with a value focused, its chip at the right
+/// of the title's first line where the title keeps three fifths of the
+/// width beside it, and otherwise under the title in the note's place.
+#[test]
+fn every_pane_heading_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let long = "Payments by region and method, second quarter 2026 (EUR)";
+    let chip = tiles_engine::pane::Chip {
+        column: "plan",
+        value: "Enterprise",
+    };
+    for (name, width, title, focused) in [
+        ("pane-heading", 632.0, "Acme Cloud · Q4 2026", false),
+        ("pane-heading-focused", 632.0, "Acme Cloud · Q4 2026", true),
+        ("pane-heading-narrow", 320.0, long, false),
+        ("pane-heading-narrow-focused", 320.0, long, true),
+    ] {
+        for &theme in Theme::all() {
+            let opts = Options {
+                width,
+                theme,
+                cell_height: Some(16.0),
+            };
+            let scene = engine.pane_heading(
+                title,
+                Some("Simulated data, September to December 2026"),
+                focused.then_some(chip),
+                &opts,
+            );
+            let png = engine.png(&scene, 1.0).expect("the heading should draw");
+            // Over the page colour the pane fills its window with: the
+            // heading is text with no box.
+            let page = engine.tokens().palette(theme).page();
+            let image = Image::from_encoded(Data::new_copy(&png)).expect("a PNG");
+            let mut surface = surfaces::raster_n32_premul((image.width(), image.height()))
+                .expect("skia should make the page");
+            surface
+                .canvas()
+                .clear(Color::from_rgb(page.r, page.g, page.b))
+                .draw_image(&image, (0, 0), None);
+            let png = surface
+                .image_snapshot()
+                .encode(None, EncodedImageFormat::PNG, None)
+                .expect("skia should encode the page");
+            assert_golden(&format!("{name}-{}", theme.name()), png.as_bytes());
         }
     }
 }

@@ -7,7 +7,7 @@
 use skia_safe::Rect;
 use tiles_intent::{Cell, Intent, IntentError, Total};
 
-use super::{Ctx, MIDDLE, f};
+use super::{Ctx, Flex, MIDDLE, f};
 use crate::format::NumberFormat;
 use crate::scale::Linear;
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
@@ -23,6 +23,9 @@ const GAP: f32 = 14.0;
 const GAP_MIN: f32 = 8.0;
 /// A row's height over the tokens' row step, so a chip has room.
 const ROW_EXTRA: f32 = 4.0;
+/// How far apart an asked height spreads the rows at most, as a multiple of
+/// their own height.
+const ROW_SPREAD: f32 = 2.0;
 /// The bar's length: what it starts at, the least it keeps and the most it
 /// grows to when the card has room.
 const BAR: f32 = 96.0;
@@ -457,7 +460,17 @@ pub(super) fn table(c: &mut Ctx) -> f32 {
     // Text cut to its column.
     let names_shown = c.fit_all(&names, bold, cols[0].width / c.width);
 
-    let row = c.t.marks.row_step + ROW_EXTRA;
+    // An asked height spreads the rows, never closer than they stand and
+    // at most twice as far apart: a table has rows to read, not a plot to
+    // fill.
+    let own = c.t.marks.row_step + ROW_EXTRA;
+    let row = c.flex(Flex {
+        natural: own,
+        per: f(shown.len()).max(1.0),
+        least: own,
+        most: own * ROW_SPREAD,
+        whole: false,
+    });
     let head_h = c.t.marks.row_step;
     let top = c.top;
     let base = |y: f32, style: Style| y + (MIDDLE * style.size).round();

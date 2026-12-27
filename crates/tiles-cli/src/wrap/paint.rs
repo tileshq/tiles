@@ -111,11 +111,43 @@
 //!   move with the text, the model then forgets every row a paint has had,
 //!   and a card is drawn again only where the harness writes its block
 //!   after the resize: a paint between the resize and `OpenCode`'s redraw
-//!   drew a second card in Ghostty where the first used to be. The main
-//!   screen keeps its old behaviour; only the alternate screen forgets: an
-//!   inline harness does not write its rows again, so a card whose picture
-//!   comes after the resize is still drawn from them (on the sixel route
-//!   the model pushes the rows lost off its top, as the terminal does);
+//!   drew a second card in Ghostty where the first used to be. Only the
+//!   alternate screen forgets: an inline harness does not write its rows
+//!   again, so a card whose picture comes after the resize is still drawn
+//!   from them. On the main screen the model instead pushes rows off its
+//!   top as the terminal does: with placeholders as Ghostty and kitty do
+//!   (blank foot rows first, then rows off the top), beside the harness's
+//!   parser so a resize inside a sequence still pushes, and a paint after
+//!   the resize draws the card where the terminal moved its block, not a
+//!   second copy on the block's old rows; a grow with the cursor on the
+//!   last row pulls those rows back in Ghostty, as it does from its
+//!   scrollback ([`Painter::with_pull`]); on the sixel route every row
+//!   lost up to the cursor's;
+//! - placeholders: when the terminal changes width, Ghostty and kitty
+//!   rewrap the main screen's rows, on screen and in the scrollback, and
+//!   the model, which keeps them where they stood, forgets every card's
+//!   rows there, so a card is drawn again only where the harness writes
+//!   its block again. A card whose picture is still to come when the
+//!   width changes, the harness on the main screen or the alternate one,
+//!   is so not drawn until the harness writes its block again; a change
+//!   of rows only still draws it, once and whole. When it narrows past a
+//!   card drawn there, as when a split opens beside it, the card's rows
+//!   each go on under themselves, and the painter deletes its picture, so
+//!   the strips stand empty, and the card's place stays blank, after a
+//!   widening back too, as when the split closes, until the harness
+//!   writes its block again, which sends it again, settled, under a new
+//!   image id. A block written into a pane narrower than its card draws
+//!   the card's left part as wide as the pane, its first row on the last
+//!   row its wrapped title goes on to, so the title shows on one row, cut
+//!   at the edge; at the next change of width, as when the split closes,
+//!   that cut card's picture goes too (ADR-193). The alternate screen
+//!   keeps its cards;
+//! - a harness that erases its whole screen (`CSI 2J`), as Claude Code does
+//!   at a resize, takes the pictures on it away with its text (the kitty
+//!   graphics protocol has the clear take every image off): each early card
+//!   and each pre-cut card is placed again by the first paint that finds its
+//!   block back on screen, and one whose block does not come back goes as
+//!   before;
 //! - while the harness holds a synchronized update, the paint waits for the
 //!   update's end and goes in just before it, so it never reads a frame the
 //!   harness has half drawn; otherwise it is wrapped in synchronized output;
@@ -139,7 +171,7 @@
 //!   deletes for pictures already placed once the stream is at ground.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::panic::{self, AssertUnwindSafe};
@@ -149,7 +181,7 @@ use std::time::Duration;
 
 use tiles_term::block::{self, Token};
 #[cfg(feature = "compose")]
-use tiles_term::compose::types::Source;
+use tiles_term::compose::types::{Source, Work};
 use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
 use tiles_term::{kitty, sixel};
@@ -225,6 +257,18 @@ pub trait Pictures {
         let png = self.frame_band_png(id, n, first, count)?;
         Some(Box::new(move || crate::wrap::pictures::decode(&png)))
     }
+    /// [`Pictures::band_png`], or of entrance frame `frame`
+    /// [`Pictures::frame_band_png`], for another thread to make, the same
+    /// bytes: what is cheap had now, the reading, decoding, cutting and
+    /// encoding left to the work (ADR-199). Here all had now.
+    #[cfg(feature = "compose")]
+    fn png_work(&mut self, id: &str, frame: Option<u16>, first: u16, count: u16) -> Option<Work> {
+        let png = match frame {
+            Some(n) => self.frame_band_png(id, n, first, count),
+            None => self.band_png(id, first, count),
+        }?;
+        Some(Box::new(move || Some(png)))
+    }
     /// `cut` for the cutter's thread to make: what is cheap had now (which
     /// file, which rows), the reading, decoding, cutting and encoding left
     /// to the work. Here all had now, through [`Pictures::band_png`] and
@@ -280,6 +324,9 @@ struct Entrance {
     /// The frame kitty shows, from 1.
     shown: u32,
     state: Play,
+    /// When it was queued, from which it waits for its card to show
+    /// [`AHEAD_WAIT`] at most.
+    queued: Duration,
 }
 
 impl Entrance {
@@ -390,6 +437,10 @@ pub(super) const TICK: Duration = Duration::from_millis(50);
 /// interrupted, or a stream the network dropped, leaves a block that never
 /// grows again under the harness's next lines.
 const STALL: Duration = Duration::from_millis(1500);
+/// Longest an entrance sent ahead waits for its card to show before it is
+/// dropped, as kitty keeps the data of every image deleted meanwhile
+/// ([`Painter::delete_image`]).
+const AHEAD_WAIT: Duration = Duration::from_secs(10);
 
 /// When an entrance first shown at `now` began, so that its first frame on
 /// screen is its second, the first visible one: the frame at 0 ms is the
@@ -481,6 +532,9 @@ struct Reel {
     frame_ms: u32,
     /// When the card first showed, which the frame on screen is timed from.
     since: Option<Duration>,
+    /// When its frames were queued, from which they wait for the card to
+    /// show [`AHEAD_WAIT`] at most.
+    queued: Duration,
     /// Since when the frame on screen has waited for its cut
     /// ([`Painter::hold_reel`]): the entrance's clock stands meanwhile.
     held: Option<Duration>,
@@ -496,6 +550,14 @@ impl Reel {
             .filter(|i| (1..=self.images.len()).contains(i))
             .and_then(|i| u16::try_from(i).ok())
             .map(|f| f.max(self.reached))
+    }
+
+    /// Whether a frame of it sent ahead is in the terminal, never placed.
+    fn waits(&self) -> bool {
+        self.images[..self.sent.min(self.images.len())]
+            .iter()
+            .zip(&self.used)
+            .any(|(frame, used)| !used && !frame.is_empty())
     }
 
     /// Whether the entrance is over at `now`: never while a frame waits
@@ -520,19 +582,60 @@ enum Scroll {
     Reverse,
     /// `CSI n S`.
     Up(u16),
-    /// `CSI T`, `CSI L` or `CSI M`: lines moved down, inserted or deleted.
-    Other,
+    /// `CSI n T`.
+    Down(u16),
+    /// `CSI n L`: lines inserted at the cursor.
+    Insert(u16),
+    /// `CSI n M`: lines deleted at the cursor.
+    Delete(u16),
     /// `CSI t ; b r`, the margins, from 1; none for the screen's edge.
     Margins(Option<u16>, Option<u16>),
     /// `ESC c`.
     Reset,
+    /// `CSI 2 J`: the whole screen erased, which a terminal may move to its
+    /// scrollback.
+    Erased,
+    /// `CSI 3 J`: the scrollback erased.
+    ScrollbackErased,
 }
 
 /// Pre-cut: where the screen's lines stood when a picture went up: the
 /// lines the whole screen had scrolled up by, which take every picture up
-/// with their text, and how many other moves of lines there had been,
-/// after which where a picture stands is not known ([`Painter::scrolled`]).
+/// with their text, and how many other moves of lines there had been
+/// ([`Painter::moves`]), each followed from there ([`Painter::now_at`]).
 type Stamp = (i64, u64);
+
+/// Pre-cut: a move of the screen's lines other than a scroll of the whole
+/// screen up, which takes the pictures on them along (ADR-194).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moved {
+    /// Lines `top` to `bottom` moved up `up` lines, down when negative: a
+    /// scroll inside the margins (a line feed at the bottom margin, a
+    /// reverse index at the top one, `CSI S` or `T`), a reverse index or
+    /// `CSI T` over the whole screen, or lines inserted or deleted from the
+    /// cursor's to the bottom margin (`CSI L`, `M`). A picture's row on one
+    /// of them goes with its text, and leaves the screen with it, as the
+    /// kitty graphics protocol asks of a scroll and as a terminal that
+    /// keeps a picture on its cells does for any move of lines (`WezTerm`,
+    /// VS Code's xterm.js); one in the scrollback stays there.
+    Lines { top: u16, bottom: u16, up: i32 },
+    /// A reset (`ESC c`) cleared every picture on screen.
+    Cleared,
+    /// A move not followed: a resize, or text that may wrap past the last
+    /// column and ends on the bottom margin. Where each picture up before
+    /// it stands is not known.
+    Unknown,
+}
+
+/// Pre-cut: the moves of lines kept ([`Painter::moves`]); a picture that
+/// went up before the oldest kept stands where is not known.
+const MOVES_KEPT: usize = 1024;
+
+/// Pre-cut: where [`Painter::now_at`] puts a picture's row that a move took
+/// off the screen for good: out of the margins it scrolled in, or cleared
+/// by a reset. Far above the screen, so it is neither on screen nor under
+/// any picture.
+const GONE: i64 = -(1 << 40);
 
 /// Pre-cut: a picture replaced on screen, deleted once its time comes: its
 /// image id, when, and for a row of a card's picture, where it went up, so
@@ -625,6 +728,23 @@ pub struct Painter<P: Pictures> {
     uploaded: HashSet<String>,
     /// The image id each card is sent and drawn under: the session's own.
     cards: kitty::CardImages,
+    /// Placeholders: each image id copies of a card were drawn under on
+    /// the main screen, with the card and the column past the right edge of
+    /// its widest copy, or of the harness's text on its rows, whose cells
+    /// the terminal rewraps when it narrows past it, the card's rows going
+    /// apart ([`Painter::rewrap`]).
+    wide: HashMap<u32, (String, u16)>,
+    /// Placeholders: the image ids of [`Painter::wide`] a copy of which was
+    /// drawn cut at the screen's right edge, narrower than its card, as in
+    /// a pane a split opened beside it. At any change of width the
+    /// terminal moves those cells, and the card is not the one a wider
+    /// screen draws, so its picture goes ([`Painter::rewrap`]).
+    edge_cut: HashSet<u32>,
+    /// Placeholders: the terminal changed width, so Ghostty and kitty
+    /// rewrapped the main screen's rows, which the model keeps where they
+    /// stood. It forgets every card's rows there at its next ground point
+    /// on it ([`Painter::forget_screen`]).
+    rewrapped: bool,
     painted: HashMap<u16, u64>,
     /// The cells the last paint blanked: row, first column, length.
     blanked: Vec<(u16, u16, u16)>,
@@ -700,9 +820,11 @@ pub struct Painter<P: Pictures> {
     /// screen so only a new row restarts its reach.
     typing: HashMap<String, Typing>,
     /// Pre-cut: cards whose pictures were on screen when the terminal
-    /// changed size. They stay until the next paint places each again over
-    /// them, wherever its block now is, since the terminal may have moved
-    /// a picture with its text.
+    /// changed size, when a reset cleared them, or when the harness
+    /// cleared the screen ([`Painter::screen_cleared`]). They stay until the
+    /// next paint places each again over them, wherever its block now is,
+    /// since the terminal may have moved a picture with its text, or
+    /// cleared it.
     resized: HashSet<String>,
     /// The alternate screen lost rows on a route that places cards by its
     /// cells: the terminal kept the rows it chose (Ghostty those at the
@@ -735,15 +857,43 @@ pub struct Painter<P: Pictures> {
     margins: Option<(u16, u16)>,
     /// Lines the whole screen has scrolled up by ([`Painter::scrolled`]).
     scroll_lines: i64,
-    /// Other moves of the screen's lines that may have moved a picture.
-    reflows: u64,
+    /// Pre-cut: the other moves of the screen's lines, the newest
+    /// [`MOVES_KEPT`], each with [`Painter::scroll_lines`] when it came
+    /// ([`Painter::now_at`]).
+    moves: std::collections::VecDeque<(i64, Moved)>,
+    /// How many moves came before the oldest in [`Painter::moves`].
+    moves_dropped: u64,
     /// Pre-cut: image ids of rows deleted while on screen in an earlier
     /// write, taken again before any new id ([`Painter::take_image_id`]).
     free_images: Vec<u32>,
     /// Pre-cut: image ids of rows deleted while on screen in this write,
     /// free from the next ([`Painter::delete_row`]).
     freed_images: Vec<u32>,
+    /// The terminal pulls rows back from its scrollback when its main
+    /// screen grows with the cursor on its last row (Ghostty), so the model
+    /// pulls back the rows that went off its top
+    /// ([`Painter::pull_rows_as_ghostty`]).
+    pulls: bool,
+    /// Placeholders, while [`Painter::pulls`]: the rows that went off the
+    /// main screen's top, pushed by a resize or scrolled up by a line feed
+    /// on the last row, newest last, as the terminal keeps them in its
+    /// scrollback: each as the bytes that write it again from its first
+    /// column, the newest [`ABOVE_KEPT`] ([`Painter::keep_above`]). On the
+    /// main screen, text that may have scrolled lines no sequence counts, a
+    /// scroll by sequence or an erase of the whole screen, and anywhere an
+    /// erase of the scrollback, a reset, the alternate screen's resize or
+    /// one that rewraps empties it: the rows the terminal keeps are no
+    /// longer known.
+    above: Vec<Vec<u8>>,
+    /// Image ids deleted while a picture sent ahead waited for its
+    /// placement, so with their data kept: each one's data goes at the
+    /// first tick nothing waits ([`Painter::delete_image`]).
+    unfreed: BTreeSet<u32>,
 }
+
+/// The most rows the model keeps of those that went off its top
+/// ([`Painter::above`]): a grow by more pulls back no more.
+const ABOVE_KEPT: usize = 512;
 
 /// First image id the painter's own pictures use (pre-cut and sixel
 /// pictures, entrances, backings); ids count up from here over even ids
@@ -776,6 +926,14 @@ fn session_first_image(session: u64) -> u32 {
     let even = u64::from((LAST_SESSION_IMAGE - SESSION_IMAGES) / 2 + 1);
     let step = u32::try_from(z % even).unwrap_or(0);
     SESSION_IMAGES + 2 * step
+}
+
+/// The bytes that scroll `pushed` rows off a screen's top and move its
+/// cursor up with them ([`Painter::push_rows`]).
+fn push_bytes(pushed: u16) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let _ = write!(Sink(&mut bytes), "\x1b[{pushed}S\x1b[{pushed}A");
+    bytes
 }
 
 fn cup(out: &mut Vec<u8>, y: u16, x: u16) {
@@ -1061,6 +1219,14 @@ pub fn conversation_cols(panel: Option<(u16, u16)>, cols: u16) -> u16 {
     }
 }
 
+/// The tokens of `found` left of the conversation's `edge`
+/// ([`conversation_cols`]): a block written at or right of a side panel's
+/// edge has no column to draw in, so it makes no copy, its tokens are
+/// blanked as a half-seen block's are, and a card it showed goes.
+fn left_of(found: &[(u16, Token)], edge: u16) -> impl Iterator<Item = &(u16, Token)> {
+    found.iter().filter(move |(_, t)| t.col < usize::from(edge))
+}
+
 impl<P: Pictures> Painter<P> {
     /// A painter for a screen of `rows` by `cols`.
     pub fn new(rows: u16, cols: u16, route: Route, pictures: P) -> Self {
@@ -1075,6 +1241,9 @@ impl<P: Pictures> Painter<P> {
             seen: HashMap::new(),
             placed: HashMap::new(),
             uploaded: HashSet::new(),
+            wide: HashMap::new(),
+            edge_cut: HashSet::new(),
+            rewrapped: false,
             cards: kitty::CardImages::default(),
             painted: HashMap::new(),
             blanked: Vec::new(),
@@ -1116,9 +1285,13 @@ impl<P: Pictures> Painter<P> {
             drift: None,
             margins: None,
             scroll_lines: 0,
-            reflows: 0,
+            moves: std::collections::VecDeque::new(),
+            moves_dropped: 0,
             free_images: Vec::new(),
             freed_images: Vec::new(),
+            pulls: false,
+            above: Vec::new(),
+            unfreed: BTreeSet::new(),
         }
     }
 
@@ -1149,6 +1322,15 @@ impl<P: Pictures> Painter<P> {
         let col = col.min(cols.saturating_sub(1));
         self.parser
             .process(format!("\x1b[{};{}H", u32::from(row) + 1, u32::from(col) + 1).as_bytes());
+        self
+    }
+
+    /// Pulls back the rows that went off the screen model's top when the
+    /// main screen grows with the cursor on its last row, as the terminal
+    /// does when `pulls` (Ghostty; [`Painter::pull_rows_as_ghostty`]).
+    #[must_use]
+    pub fn with_pull(mut self, pulls: bool) -> Self {
+        self.pulls = pulls;
         self
     }
 
@@ -1338,6 +1520,8 @@ impl<P: Pictures> Painter<P> {
             }
             // Owed deletes before anything that may place a card again.
             out.append(&mut self.pending);
+            self.expire_ahead(&mut out);
+            self.free_unfreed(&mut out, false);
             if self.precut || due {
                 self.tick_precut(&mut out);
                 return out;
@@ -1380,6 +1564,11 @@ impl<P: Pictures> Painter<P> {
 
     /// The harness's bytes, then whatever paint they call for.
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.feed_by(chunk, Self::feed_painted)
+    }
+
+    /// [`Painter::feed`], with the bytes read by `read`.
+    fn feed_by(&mut self, chunk: &[u8], read: fn(&mut Self, &[u8]) -> Vec<u8>) -> Vec<u8> {
         self.free_freed();
         if self.broken {
             self.tracker.feed(chunk);
@@ -1391,7 +1580,7 @@ impl<P: Pictures> Painter<P> {
         // still.
         let before = self.tracker.clone();
         let owed = self.pending.clone();
-        contained(|| self.feed_painted(chunk)).unwrap_or_else(|| {
+        contained(|| read(self, chunk)).unwrap_or_else(|| {
             self.tracker = before;
             self.pending = owed;
             self.tracker.feed(chunk);
@@ -1417,7 +1606,22 @@ impl<P: Pictures> Painter<P> {
     /// resize: a paint before `OpenCode` drew its screen again, at its size
     /// question (`CSI 14 t`), drew a second card in Ghostty where the first
     /// had been, under the first moved up with its text. The main screen
-    /// keeps its rows, as an inline harness does not write them again.
+    /// keeps its rows, as an inline harness does not write them again; with
+    /// placeholders it pushes off its top the rows Ghostty and kitty do
+    /// ([`Painter::push_rows_as_ghostty`]), so the block stands where the
+    /// terminal moved its card, and in Ghostty a taller one pulls them back
+    /// ([`Painter::pull_rows_as_ghostty`]). Both go to the model's screen
+    /// beside its parser ([`Painter::feed_beside`]), so a sequence of the
+    /// harness's that the resize came inside ends on the rows as they then
+    /// stand, as in the terminal.
+    ///
+    /// Placeholders: a change of width, which Ghostty and kitty rewrap the
+    /// main screen at, makes the model forget every card's rows there, so a
+    /// card is drawn again only where the harness writes its block again
+    /// ([`Painter::forget_screen`]), a card whose picture is still to come
+    /// too, on the main screen or the alternate one, which is so not drawn
+    /// until then; a narrowing past a card drawn there also deletes its
+    /// picture, with the other deletes ([`Painter::rewrap`]).
     ///
     /// Sixel: a resize of the main screen starts [`Painter::drift`], or
     /// during one starts its lowest row again from the cursor's, once a
@@ -1432,11 +1636,29 @@ impl<P: Pictures> Painter<P> {
             let screen = self.parser.screen();
             let main = !screen.alternate_screen();
             let sixel = self.route == Route::Sixel && main;
-            let lost = rows < screen.size().0 && !main;
+            let (old, old_cols) = screen.size();
+            let shorter = rows < old;
+            let lost = shorter && !main;
+            self.rewrapped |= self.route == Route::KittyPlaceholders && cols != old_cols;
+            let placeholders = main && self.route == Route::KittyPlaceholders;
+            let at_foot = screen.cursor_position().0 + 1 >= old;
+            if !placeholders {
+                self.above.clear();
+            }
             if sixel {
                 self.push_lost_rows(rows);
+            } else if shorter && placeholders {
+                self.push_rows_as_ghostty(rows);
+            }
+            if cols != old_cols {
+                // A wider or narrower screen rewraps the terminal's
+                // scrollback too.
+                self.above.clear();
             }
             self.parser.screen_mut().set_size(rows, cols);
+            if placeholders && rows > old && at_foot {
+                self.pull_rows_as_ghostty(rows - old);
+            }
             self.reader.after_text = false;
             if sixel {
                 let y = self.parser.screen().cursor_position().0;
@@ -1447,7 +1669,7 @@ impl<P: Pictures> Painter<P> {
             }
             self.painted.clear();
             self.margins = None;
-            self.reflows += 1;
+            self.moved(Moved::Unknown);
             if self.route != Route::KittyPrecut {
                 self.forget |= lost;
                 if lost {
@@ -1458,8 +1680,9 @@ impl<P: Pictures> Painter<P> {
                         )
                     });
                 }
-                self.forget_screen();
                 let mut owed = self.forget_placements();
+                owed.extend(self.rewrap(cols));
+                self.forget_screen();
                 self.pending.append(&mut owed);
                 return self.pass(&[]);
             }
@@ -1488,12 +1711,117 @@ impl<P: Pictures> Painter<P> {
         let screen = self.parser.screen();
         let lost = screen.size().0.saturating_sub(rows);
         let pushed = lost.min(screen.cursor_position().0);
+        self.push_rows(pushed);
+    }
+
+    /// Kitty placeholders, before a resize of the main screen to `rows`:
+    /// the terminal drops the blank rows at its foot first, then pushes rows
+    /// off its top into its scrollback, its text, placeholder cells and
+    /// cursor moving up together, while the model's screen drops rows at its
+    /// foot. The model pushes as many rows off its top first, so the block
+    /// stands where the terminal moved its card and a paint draws the card
+    /// there, not again on the block's old rows. A blank row counts as lost
+    /// only under the cursor's row, which the terminal keeps. The terminal
+    /// keeps its last rows, so text under a cursor high on the screen pushes
+    /// rows off past the cursor's own: Ghostty's active area is its last
+    /// rows (`PageList.resizeWithoutReflow`) and a cursor whose row went to
+    /// the scrollback goes to the top row (`Screen.cursorReload`); kitty
+    /// 0.32.2, measured live with text to the last of 20 rows and the
+    /// cursor on row 3, kept rows 7 to 20 of a split 6 rows high.
+    fn push_rows_as_ghostty(&mut self, rows: u16) {
+        let screen = self.parser.screen();
+        let (old, cols) = screen.size();
+        let cursor = screen.cursor_position().0;
+        let blank = (cursor.saturating_add(1)..old)
+            .rev()
+            .take_while(|&y| (0..cols).all(|x| screen.cell(y, x).is_none_or(|c| !c.has_contents())))
+            .count();
+        let pushed = old
+            .saturating_sub(rows)
+            .saturating_sub(u16::try_from(blank).unwrap_or(u16::MAX));
         if pushed == 0 {
             return;
         }
+        self.keep_above(pushed);
+        self.feed_beside(&push_bytes(pushed));
+        self.note(|| format!("{pushed} rows pushed off the top before the resize"));
+    }
+
+    /// Kitty placeholders in Ghostty ([`Painter::pulls`]), after a resize of
+    /// the main screen `grown` rows taller with the cursor on its last row:
+    /// Ghostty pulls rows back from its scrollback, as many as it holds up
+    /// to the rows grown (`PageList.resizeWithoutReflow`), its text,
+    /// placeholder cells and cursor moving down together, while the model's
+    /// screen adds rows at its foot. The model pulls back the newest of the
+    /// rows that went off its top ([`Painter::above`]), those a shorter
+    /// screen pushed first when a split closes again, so the block stands
+    /// where the terminal moved its card. kitty adds blank rows at its foot
+    /// (`scrollback_fill_enlarged_window` is off by default; measured live in
+    /// 0.32.2), as the model of a painter not told otherwise does. Rows the
+    /// terminal held before the harness started are not known: a terminal
+    /// pulling those too moves the block further than the model, until the
+    /// harness draws it again.
+    fn pull_rows_as_ghostty(&mut self, grown: u16) {
+        let pulled = usize::from(grown).min(self.above.len());
+        if !self.pulls || pulled == 0 {
+            return;
+        }
+        let back = self.above.split_off(self.above.len() - pulled);
+        let n = u16::try_from(pulled).unwrap_or(u16::MAX);
+        self.feed_beside(format!("\x1b[{n}T\x1b[{n}B").as_bytes());
+        let screen = self.parser.screen();
+        let state = [
+            screen.cursor_state_formatted(),
+            screen.attributes_formatted(),
+        ];
         let mut bytes = Vec::new();
-        let _ = write!(Sink(&mut bytes), "\x1b[{pushed}S\x1b[{pushed}A");
-        self.parser.process(&bytes);
+        for (y, row) in (0..).zip(&back) {
+            bytes.extend_from_slice(b"\x1b[m");
+            cup(&mut bytes, y, 0);
+            bytes.extend_from_slice(row);
+        }
+        bytes.extend(state.concat());
+        self.feed_beside(&bytes);
+        self.note(|| format!("{n} rows pulled back to the top after the resize"));
+    }
+
+    /// Keeps the model's top `count` rows, about to go off the main screen's
+    /// top into the terminal's scrollback, in [`Painter::above`] while
+    /// [`Painter::pulls`], on the placeholder route.
+    fn keep_above(&mut self, count: u16) {
+        let screen = self.parser.screen();
+        if !self.pulls || self.route != Route::KittyPlaceholders || screen.alternate_screen() {
+            return;
+        }
+        // Each row on its own (a width past the screen's keeps it from
+        // following on from a wrapped row above), to be written again from
+        // its first column on any row.
+        self.above
+            .extend(screen.rows_formatted(0, u16::MAX).take(usize::from(count)));
+        let over = self.above.len().saturating_sub(ABOVE_KEPT);
+        self.above.drain(..over);
+    }
+
+    /// Feeds the screen model `bytes` of the painter's own beside the
+    /// harness's: through a parser of their own, at ground, so a sequence
+    /// the harness's last read left open goes on where it stopped and ends
+    /// on the screen they made. A terminal's resize does not go through its
+    /// parser either: a push into the model's own ended the sequence there
+    /// and showed the rest of it as text.
+    fn feed_beside(&mut self, bytes: &[u8]) {
+        let mut beside = vt100::Parser::new(1, 1, 0);
+        std::mem::swap(self.parser.screen_mut(), beside.screen_mut());
+        beside.process(bytes);
+        std::mem::swap(self.parser.screen_mut(), beside.screen_mut());
+    }
+
+    /// Scrolls `pushed` rows off the model's top and moves its cursor up
+    /// with them.
+    fn push_rows(&mut self, pushed: u16) {
+        if pushed == 0 {
+            return;
+        }
+        self.parser.process(&push_bytes(pushed));
         self.note(|| format!("{pushed} rows pushed off the top before the resize"));
     }
 
@@ -1522,8 +1850,127 @@ impl<P: Pictures> Painter<P> {
                 self.pending.extend_from_slice(&kitty::delete(*image));
             }
         }
+        let mut freed = Vec::new();
+        self.free_unfreed(&mut freed, true);
+        self.pending.append(&mut freed);
         self.placed.clear();
         self.pass(chunk)
+    }
+
+    /// The harness ended and left the terminal as its last bytes did. When
+    /// it was `killed` by a signal: ends a sequence or string it cut short,
+    /// then its synchronized update, then its kitty keys and its alternate
+    /// screen, through the painter, so the pictures placed there go as at
+    /// any leave. A frame it held in that update is not painted, as the
+    /// leave deletes whatever the paint would place. On any exit: ends an
+    /// update it held, and deletes the pictures a move replaced that still
+    /// wait their tick to go, each card placed early over rows its block
+    /// never reached and, pre-cut, each picture of a card over rows past
+    /// its block's last typed row, ending a sequence it cut short first
+    /// only so those are not swallowed. A card whose block was typed whole
+    /// stays beside its text, as do a pre-cut card's typed rows and every
+    /// picture of a screen the harness did not leave.
+    pub fn finish(&mut self, killed: bool) -> Vec<u8> {
+        /// Ends a picture or a title cut in two, which would swallow what
+        /// follows, as the invisible screen's guard does.
+        const UNCUT: &[u8] = b"\x18\x1b\\";
+        let end: &[u8] = if self.tracker.harness_sync {
+            b"\x1b[?2026l"
+        } else {
+            b""
+        };
+        let mut leave = Vec::new();
+        if killed && self.parser.screen().alternate_screen() {
+            // kitty keeps a stack of key flags for each screen and keeps the
+            // alternate one after the leave, for the next program there.
+            leave.extend_from_slice(b"\x1b[<16u\x1b[=0;1u\x1b[?1049l");
+        }
+        let owed = killed
+            || !end.is_empty()
+            || !leave.is_empty()
+            || !self.pending.is_empty()
+            || !self.doomed.is_empty()
+            || self.early.keys().any(|id| !self.whole.contains(id))
+            || !self.untyped().is_empty();
+        let read = if end.is_empty() || leave.is_empty() {
+            Self::feed_painted
+        } else {
+            Self::feed_unpainted
+        };
+        let mut out = Vec::new();
+        if owed && !self.tracker.ground() {
+            out.extend(self.feed_by(UNCUT, read));
+        }
+        if !end.is_empty() {
+            out.extend(self.feed_by(end, read));
+        }
+        if !leave.is_empty() {
+            out.extend(self.feed(&leave));
+        }
+        let mut cut_short: Vec<String> = self
+            .early
+            .keys()
+            .filter(|id| !self.whole.contains(*id))
+            .cloned()
+            .collect();
+        cut_short.sort_unstable();
+        let mut removed = Vec::new();
+        for id in cut_short {
+            self.unplace_early(&mut removed, &id);
+        }
+        for (id, typed) in self.untyped() {
+            self.cut_to_typed(&mut removed, &id, typed);
+        }
+        for Doomed { image, .. } in std::mem::take(&mut self.doomed) {
+            removed.extend_from_slice(&kitty::delete(image));
+        }
+        // Nothing is placed after the harness's end: the data kept for a
+        // picture sent ahead goes too.
+        self.free_unfreed(&mut removed, true);
+        self.pending.append(&mut removed);
+        out.extend(self.pass(&[]));
+        out
+    }
+
+    /// Pre-cut: each card not yet whole with a picture over rows past its
+    /// block's last typed row, and that row, in id order.
+    fn untyped(&self) -> Vec<(String, u16)> {
+        let mut out: Vec<(String, u16)> = self
+            .strips
+            .iter()
+            .filter(|(id, _)| !self.whole.contains(*id))
+            .filter_map(|(id, strips)| {
+                let typed = self.typing.get(id)?.typed;
+                strips
+                    .iter()
+                    .any(|s| s.hi > typed)
+                    .then(|| (id.clone(), typed))
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Pre-cut: deletes card `id`'s pictures of rows past `typed`, its
+    /// block's last typed row: a picture of the whole card goes whole.
+    fn cut_to_typed(&mut self, out: &mut Vec<u8>, id: &str, typed: u16) {
+        let mut kept = Vec::new();
+        for mut strip in self.strips.remove(id).unwrap_or_default() {
+            if strip.hi <= typed {
+                kept.push(strip);
+            } else if strip.whole || strip.lo > typed {
+                self.delete_strip(out, &strip, false);
+            } else {
+                let past = strip.images.split_off(usize::from(typed - strip.lo + 1));
+                for image in past {
+                    self.delete_row(out, image, false);
+                }
+                strip.hi = typed;
+                kept.push(strip);
+            }
+        }
+        self.note(|| format!("{id} pictures past typed row {typed} deleted"));
+        self.keep_strips(id, kept);
     }
 
     /// `chunk` unchanged, then the deletes still owed once the stream is at
@@ -1537,6 +1984,13 @@ impl<P: Pictures> Painter<P> {
             out.append(&mut self.pending);
         }
         out
+    }
+
+    /// The harness's bytes, read with no paint.
+    fn feed_unpainted(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.tracker.feed(chunk);
+        self.follow(chunk);
+        chunk.to_vec()
     }
 
     /// While the harness holds a synchronized update its frame is half
@@ -1676,11 +2130,15 @@ impl<P: Pictures> Painter<P> {
                 let mut placed = false;
                 while !placed && at < rest.len() && !text(&self.reader, rest[at]) {
                     let scroll = self.scroll_from(rest[at]);
+                    let clear = self.clears_screen(rest[at]);
                     self.reader.feed(&rest[at..=at]);
                     if let Some(scroll) = scroll {
                         self.scrolled(scroll);
                     }
                     self.parser.process(&rest[at..=at]);
+                    if clear {
+                        self.screen_cleared();
+                    }
                     at += 1;
                     placed = self.reader.take_placed();
                 }
@@ -1714,13 +2172,17 @@ impl<P: Pictures> Painter<P> {
         if usize::from(col) + width > usize::from(cols)
             && self.parser.screen().cursor_position().0 >= bottom
         {
-            self.reflows += 1;
+            self.moved(Moved::Unknown);
+            if !self.parser.screen().alternate_screen() {
+                self.above.clear();
+            }
         }
     }
 
     /// The scroll byte `b` makes, read next at the reader's state, if any:
     /// a line feed, an index or a next line, a reverse index, the scroll,
-    /// insert and delete line sequences, margins set, a reset.
+    /// insert and delete line sequences, margins set, a reset, an erase of
+    /// the whole screen or the scrollback.
     fn scroll_from(&self, b: u8) -> Option<Scroll> {
         if self.reader.in_text() {
             return matches!(b, 0x0a..=0x0c).then_some(Scroll::Feed);
@@ -1737,16 +2199,31 @@ impl<P: Pictures> Painter<P> {
         if !(0x40..=0x7e).contains(&b) || csi.first().is_some_and(|c| (b'<'..=b'?').contains(c)) {
             return None;
         }
+        // The first parameter, 1 when none or 0, as many as a `u16` holds.
         let count = || {
             std::str::from_utf8(csi)
                 .ok()
-                .and_then(|n| n.parse::<u16>().ok())
-                .unwrap_or(1)
+                .and_then(|n| n.split(';').next()?.parse::<u32>().ok())
+                .map_or(1, |n| u16::try_from(n).unwrap_or(u16::MAX))
                 .max(1)
         };
+        if csi.iter().any(|c| !(b'0'..=b';').contains(c)) {
+            // An intermediate byte, as in `CSI SP @`: another sequence.
+            return None;
+        }
         match b {
             b'S' => Some(Scroll::Up(count())),
-            b'T' | b'L' | b'M' => Some(Scroll::Other),
+            b'T' => Some(Scroll::Down(count())),
+            b'L' => Some(Scroll::Insert(count())),
+            b'M' => Some(Scroll::Delete(count())),
+            b'J' => std::str::from_utf8(csi)
+                .ok()
+                .and_then(|n| n.split(';').next()?.parse::<u32>().ok())
+                .and_then(|n| match n {
+                    2 => Some(Scroll::Erased),
+                    3 => Some(Scroll::ScrollbackErased),
+                    _ => None,
+                }),
             b'r' => {
                 let mut n = std::str::from_utf8(csi).unwrap_or("").split(';');
                 let mut at = || {
@@ -1760,29 +2237,78 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
+    /// Whether byte `b`, read next at the reader's state, ends an erase of
+    /// the whole screen (`CSI 2J`).
+    fn clears_screen(&self, b: u8) -> bool {
+        b == b'J'
+            && self
+                .reader
+                .csi()
+                .and_then(|csi| std::str::from_utf8(csi).ok())
+                .and_then(|n| n.parse::<u16>().ok())
+                == Some(2)
+    }
+
+    /// The harness erased the whole screen (`CSI 2J`), which takes the
+    /// pictures placed on it away with its text: the kitty graphics protocol
+    /// has the clear take every image off, and Rex does so too. Each early
+    /// card and its backing are removed, their deletes owed to the next
+    /// paint, and each pre-cut card stays on record until the next paint
+    /// places it again wherever its block now is, as after a resize; a card
+    /// whose block the harness does not draw again goes then, as before.
+    /// Kept as placed, a card whose block came back where it stood was
+    /// placed again only at its next move: Claude Code clears its screen and
+    /// draws it again at a resize, and a recorded session's card stood blank
+    /// 2.3 s, until the next one.
+    fn screen_cleared(&mut self) {
+        let mut owed = Vec::new();
+        let mut early: Vec<String> = self.early.keys().cloned().collect();
+        early.sort_unstable();
+        for id in &early {
+            self.unplace_early(&mut owed, id);
+        }
+        self.pending.append(&mut owed);
+        if self.route == Route::KittyPrecut {
+            self.resized.extend(self.strips.keys().cloned());
+        }
+        let cards = early.len() + self.resized.len();
+        if cards > 0 {
+            self.note(|| format!("the harness cleared the screen; {cards} cards to place again"));
+        }
+    }
+
     /// Follows `scroll`, at the cursor where the screen model stands: the
     /// lines the whole screen has scrolled up by, which move every picture
-    /// with its text, and anything else that may have moved a picture.
+    /// with its text, and every other move of lines, each picture on them
+    /// moved with them ([`Moved`]).
     fn scrolled(&mut self, scroll: Scroll) {
         let screen = self.parser.screen();
         let rows = screen.size().0;
         let y = screen.cursor_position().0;
         let (top, bottom) = self.margins.unwrap_or((0, rows.saturating_sub(1)));
         let whole = top == 0 && bottom + 1 >= rows;
+        let main = !screen.alternate_screen();
+        let inside = (top..=bottom).contains(&y);
+        let lines = |top: u16, up: i32| Moved::Lines { top, bottom, up };
         match scroll {
-            Scroll::Feed if y == bottom && whole => self.scroll_lines += 1,
-            Scroll::Up(n) if whole => self.scroll_lines += i64::from(n),
-            Scroll::Feed => {
-                if y == bottom {
-                    self.reflows += 1;
-                }
+            Scroll::Feed if y == bottom && whole => {
+                self.keep_above(1);
+                self.scroll_lines += 1;
             }
-            Scroll::Reverse => {
-                if y == top {
-                    self.reflows += 1;
+            Scroll::Up(n) if whole => {
+                // Whether the terminal keeps these rows is not known.
+                if main {
+                    self.above.clear();
                 }
+                self.scroll_lines += i64::from(n);
             }
-            Scroll::Up(_) | Scroll::Other => self.reflows += 1,
+            Scroll::Feed if y == bottom => self.moved(lines(top, 1)),
+            Scroll::Reverse if y == top => self.moved(lines(top, -1)),
+            Scroll::Up(n) => self.moved(lines(top, i32::from(n))),
+            Scroll::Down(n) => self.moved(lines(top, -i32::from(n))),
+            Scroll::Insert(n) if inside => self.moved(lines(y, -i32::from(n))),
+            Scroll::Delete(n) if inside => self.moved(lines(y, i32::from(n))),
+            Scroll::Feed | Scroll::Reverse | Scroll::Insert(_) | Scroll::Delete(_) => {}
             Scroll::Margins(t, b) => {
                 let t = t.map_or(0, |t| t - 1);
                 let b = b.map_or(rows.saturating_sub(1), |b| {
@@ -1790,11 +2316,38 @@ impl<P: Pictures> Painter<P> {
                 });
                 self.margins = (t < b && !(t == 0 && b + 1 >= rows)).then_some((t, b));
             }
+            Scroll::Erased => {
+                if main {
+                    self.above.clear();
+                }
+            }
+            Scroll::ScrollbackErased => self.above.clear(),
             Scroll::Reset => {
+                self.above.clear();
                 self.margins = None;
-                self.reflows += 1;
+                self.moved(Moved::Cleared);
+                // The reset cleared every picture: each card goes up again,
+                // even where its block stands as it did.
+                self.resized.extend(self.strips.keys().cloned());
             }
         }
+    }
+
+    /// Notes `moved`, a move of the screen's lines ([`Painter::now_at`]),
+    /// keeping the newest [`MOVES_KEPT`].
+    fn moved(&mut self, moved: Moved) {
+        self.moves.push_back((self.scroll_lines, moved));
+        if self.moves.len() > MOVES_KEPT {
+            self.moves.pop_front();
+            self.moves_dropped += 1;
+        }
+    }
+
+    /// Pre-cut: where the screen's lines stand now, for a picture going up
+    /// ([`Stamp`]).
+    fn stamp(&self) -> Stamp {
+        let moves = u64::try_from(self.moves.len()).unwrap_or(u64::MAX);
+        (self.scroll_lines, self.moves_dropped + moves)
     }
 
     /// The harness put its cursor on a row of the main screen by number (the
@@ -1867,22 +2420,43 @@ impl<P: Pictures> Painter<P> {
     /// terminal unblanked, and the next paint blanks them. A harness that
     /// left the alternate screen before ground is back on the main screen,
     /// which keeps its rows.
+    ///
+    /// Placeholders: on the main screen, after a change of width
+    /// ([`Painter::rewrapped`]), it erases every row holding a token or a
+    /// half-typed one, so a card is drawn again only where the harness
+    /// writes its block again, and no token is blanked where the terminal
+    /// no longer has it. They wait while the harness is on the alternate
+    /// screen.
     fn forget_screen(&mut self) {
-        if !self.forget || !self.reader.ground() {
+        if !self.reader.ground() {
             return;
         }
-        self.forget = false;
         let screen = self.parser.screen();
-        if !screen.alternate_screen() {
-            return;
-        }
+        let (rows, cols) = screen.size();
+        let forgotten: Vec<u16> = if screen.alternate_screen() {
+            if !std::mem::take(&mut self.forget) {
+                return;
+            }
+            (0..rows).filter(|y| !self.written.contains(y)).collect()
+        } else {
+            self.forget = false;
+            if !std::mem::take(&mut self.rewrapped) {
+                return;
+            }
+            (0..rows)
+                .filter(|&y| {
+                    let row = Self::row_cells(screen, y, cols);
+                    !block::find(&row).is_empty() || block::partial(&row).is_some()
+                })
+                .collect()
+        };
         let back = [
             screen.cursor_state_formatted(),
             screen.attributes_formatted(),
         ]
         .concat();
         let mut erase = b"\x1b[m".to_vec();
-        for y in (0..screen.size().0).filter(|y| !self.written.contains(y)) {
+        for y in forgotten {
             cup(&mut erase, y, 0);
             erase.extend_from_slice(b"\x1b[2K");
         }
@@ -2072,21 +2646,153 @@ impl<P: Pictures> Painter<P> {
         out
     }
 
+    /// Placeholders, at a resize to `cols` columns, what the pictures of
+    /// copies drawn on the main screen need. Ghostty and kitty rewrap the
+    /// main screen's rows when it narrows, the placeholder cells too, so a
+    /// card row longer than the new width goes on under itself, its right
+    /// part under its left, on screen and in the scrollback, and every cell
+    /// still draws its part of the picture. A harness that does not write
+    /// those rows again (an inline one in its scrollback, a quiet one
+    /// anywhere) would leave the card in strips (the Mac pass of 23 Dec, a
+    /// split opened beside a dashboard). A row of the harness's text
+    /// beside the card that goes past the new width pushes the card's rows
+    /// under it apart the same way. So each picture with a copy, or text
+    /// on its rows, wider than `cols` is deleted ([`Painter::delete_image`]:
+    /// its data kept while an entrance sent ahead waits), and the strips
+    /// stand empty, as they do once the terminal puts the rows back
+    /// together at a widening, as when the split closes. The card's
+    /// entrance is dropped. A later paint
+    /// of its block written again, the only place it is drawn again
+    /// ([`Painter::forget_screen`]), sends it again, settled, under a new
+    /// image id, so the strips stay empty. A card no copy of which is
+    /// wider than `cols` keeps its picture: its cells stand where the
+    /// terminal moved them, unless a copy was drawn cut at the screen's
+    /// edge ([`Painter::edge_cut`]): at any change of width, a widening too,
+    /// as when the split closes, that picture goes, so no card cut to a
+    /// pane's width stays once the pane is gone.
+    ///
+    /// The alternate screen keeps its cards: a full-screen harness writes
+    /// its screen again at a resize and has no scrollback, and the card is
+    /// placed again there with no picture sent.
+    fn rewrap(&mut self, cols: u16) -> Vec<u8> {
+        let mut out = Vec::new();
+        if self.route != Route::KittyPlaceholders {
+            return out;
+        }
+        // In id order, not the map's, so a replay deletes them the same way
+        // every run.
+        let mut cut: Vec<u32> = self
+            .wide
+            .iter()
+            .filter(|(image, (_, reach))| {
+                *reach > cols || (self.rewrapped && self.edge_cut.contains(*image))
+            })
+            .map(|(image, _)| *image)
+            .collect();
+        cut.sort_unstable();
+        for image in cut {
+            let Some((id, _)) = self.wide.remove(&image) else {
+                continue;
+            };
+            self.edge_cut.remove(&image);
+            self.delete_image(&mut out, image);
+            if self.uploaded.contains(&id) && self.cards.id(&id) == image {
+                self.settle(&mut out, &id);
+                self.cards.forget(&id);
+                self.uploaded.remove(&id);
+            }
+            self.note(|| format!("{id} deleted: rewrapped past {cols} columns"));
+        }
+        out
+    }
+
     /// The next image id for a picture of the painter's own: one a row
     /// deleted in an earlier write gave back ([`Painter::delete_row`]),
     /// else the next of the session's run.
     fn take_image_id(&mut self) -> u32 {
-        if let Some(id) = self.free_images.pop() {
-            return id;
-        }
-        let id = self.next_image;
-        let last = if self.first_image == SESSION_IMAGES {
-            LAST_SESSION_IMAGE
-        } else {
-            LAST_IMAGE
-        };
-        self.next_image = if id >= last { self.first_image } else { id + 2 };
+        let id = self.free_images.pop().unwrap_or_else(|| {
+            let id = self.next_image;
+            let last = if self.first_image == SESSION_IMAGES {
+                LAST_SESSION_IMAGE
+            } else {
+                LAST_IMAGE
+            };
+            self.next_image = if id >= last { self.first_image } else { id + 2 };
+            id
+        });
+        // Sent again, its data is the new picture's, which a free of the
+        // old data owed would take.
+        self.unfreed.remove(&id);
         id
+    }
+
+    /// Whether a picture the painter sent ahead is in the terminal with no
+    /// placement yet: a pre-cut entrance frame never placed, or an entrance
+    /// image not shown yet.
+    fn sent_ahead(&self) -> bool {
+        self.reels.values().any(Reel::waits)
+            || !self.sending.is_empty()
+            || self.entrances.values().any(|e| e.state == Play::Ready)
+    }
+
+    /// Deletes image `image` and every placement of it. Its data goes too
+    /// (`d=I`), unless a picture sent ahead waits for its placement: kitty
+    /// 0.32.2 frees at such a delete every image that has no placement, so
+    /// the entrance's frames sent ahead went and the block stood empty
+    /// from the next frame's turn. Then the data is kept (`d=i`) until the
+    /// first tick nothing waits ([`Painter::free_unfreed`]), which an
+    /// entrance whose card has not shown in [`AHEAD_WAIT`] no longer does
+    /// ([`Painter::expire_ahead`]).
+    fn delete_image(&mut self, out: &mut Vec<u8>, image: u32) {
+        if self.sent_ahead() {
+            out.extend_from_slice(&kitty::unplace(image));
+            self.unfreed.insert(image);
+        } else {
+            out.extend_from_slice(&kitty::delete(image));
+            self.unfreed.remove(&image);
+        }
+    }
+
+    /// Drops each entrance sent ahead whose card has not shown in
+    /// [`AHEAD_WAIT`], as one shown before its entrance is in the terminal
+    /// is: the card shows settled once its block is typed.
+    fn expire_ahead(&mut self, out: &mut Vec<u8>) {
+        let now = self.now;
+        let late = |queued: Duration| now.saturating_sub(queued) >= AHEAD_WAIT;
+        let mut reels: Vec<String> = self
+            .reels
+            .iter()
+            .filter(|(_, r)| r.since.is_none() && r.waits() && late(r.queued))
+            .map(|(id, _)| id.clone())
+            .collect();
+        reels.sort();
+        let why = format!("not shown in {} s", AHEAD_WAIT.as_secs());
+        for id in reels {
+            self.drop_reel(out, &id, &why);
+        }
+        let mut entrances: Vec<String> = self
+            .sending
+            .iter()
+            .chain(&self.entrances)
+            .filter(|(_, e)| e.state == Play::Ready && late(e.queued))
+            .map(|(id, _)| id.clone())
+            .collect();
+        entrances.sort();
+        for id in entrances {
+            self.settle(out, &id);
+        }
+    }
+
+    /// Frees the data of each image deleted while a picture sent ahead
+    /// waited ([`Painter::delete_image`]), once none waits or, with
+    /// `all`, now, as nothing is placed again.
+    fn free_unfreed(&mut self, out: &mut Vec<u8>, all: bool) {
+        if self.unfreed.is_empty() || (!all && self.sent_ahead()) {
+            return;
+        }
+        for image in std::mem::take(&mut self.unfreed) {
+            out.extend_from_slice(&kitty::delete(image));
+        }
     }
 
     /// Pre-cut: the stacking order for the next picture placed, above every
@@ -2118,9 +2824,31 @@ impl<P: Pictures> Painter<P> {
 
     /// Pre-cut: the screen row a picture's row at `y` when it went up, with
     /// the screen's lines at `stamp`, stands at now, above the screen when
-    /// negative; `None` when it may have moved in a way not followed.
-    fn now_at(&self, y: u16, (lines, reflows): Stamp) -> Option<i64> {
-        (reflows == self.reflows).then(|| i64::from(y) - (self.scroll_lines - lines))
+    /// negative, [`GONE`] when a move took it off the screen for good;
+    /// `None` when it may have moved in a way not followed. Each move of
+    /// lines since takes it with its text ([`Moved`]).
+    fn now_at(&self, y: u16, (lines, moves): Stamp) -> Option<i64> {
+        let since = usize::try_from(moves.checked_sub(self.moves_dropped)?).ok()?;
+        let mut at = i64::from(y);
+        let mut scrolled = lines;
+        for &(when, moved) in self.moves.iter().skip(since) {
+            at -= when - scrolled;
+            scrolled = when;
+            match moved {
+                Moved::Lines { top, bottom, up } => {
+                    let region = i64::from(top)..=i64::from(bottom);
+                    if region.contains(&at) {
+                        at -= i64::from(up);
+                        if !region.contains(&at) {
+                            return Some(GONE);
+                        }
+                    }
+                }
+                Moved::Cleared => return Some(GONE),
+                Moved::Unknown => return None,
+            }
+        }
+        Some(at - (self.scroll_lines - scrolled))
     }
 
     /// Pre-cut: deletes `image`, a row of a picture, giving its id back
@@ -2132,7 +2860,7 @@ impl<P: Pictures> Painter<P> {
     /// its id spent, since Warp repaints every placement of an id sent
     /// again there.
     fn delete_row(&mut self, out: &mut Vec<u8>, image: u32, free: bool) {
-        out.extend_from_slice(&kitty::delete(image));
+        self.delete_image(out, image);
         if free {
             self.freed_images.push(image);
         }
@@ -2216,6 +2944,34 @@ impl<P: Pictures> Painter<P> {
             .collect()
     }
 
+    /// Placeholders, on the main screen: the screen row a copy's first
+    /// block row is drawn on, its token standing on row `y`. A first row
+    /// longer than the screen, its title past the edge, as a block written
+    /// again into a pane narrower than its card, goes on over the rows
+    /// under it, and the block's other rows follow those. The card's first
+    /// row is drawn on the last of them, over the title's end, so the title
+    /// shows on one row, cut at the edge, and the card stands whole over
+    /// its block (the Mac pass of 24 Dec, Ghostty 1.4.0, where the title
+    /// showed on two rows and the card from its second). The wrapped rows
+    /// count as the title's only when the row under the last of them holds
+    /// the block's second row, its token in the same column: a harness that
+    /// writes on past the first row's end wraps it too, its own text on the
+    /// rows under it, and the card's first row stays on its token's row.
+    fn under_title(&self, y: u16, t: &Token, found: &[(u16, Token)]) -> u16 {
+        let screen = self.parser.screen();
+        if t.row != 1 || self.route != Route::KittyPlaceholders || screen.alternate_screen() {
+            return y;
+        }
+        let mut at = y;
+        while at + 1 < screen.size().0 && screen.row_wrapped(at) {
+            at += 1;
+        }
+        let second = found
+            .iter()
+            .any(|(row, n)| *row == at + 1 && n.id == t.id && n.row == 2 && n.col == t.col);
+        if second { at } else { y }
+    }
+
     fn scan(screen: &vt100::Screen, rows: u16, cols: u16) -> Scan {
         let mut scan = Scan {
             cells: Vec::new(),
@@ -2288,12 +3044,13 @@ impl<P: Pictures> Painter<P> {
         // Group tokens into copies: same card, same first screen row, same column.
         let mut copies: Copies = HashMap::new();
         let mut totals: HashMap<String, u16> = HashMap::new();
-        for (y, t) in &found {
-            let top = i32::from(*y) - i32::from(t.row) + 1;
+        for (y, t) in left_of(&found, conversation_cols(self.panel, cols)) {
+            let y = self.under_title(*y, t, &found);
+            let top = i32::from(y) - i32::from(t.row) + 1;
             copies
                 .entry((t.id.clone(), top, t.col))
                 .or_default()
-                .push((t.row, *y));
+                .push((t.row, y));
             totals.insert(t.id.clone(), t.rows);
         }
         let mut best: HashMap<String, Copy> = HashMap::new();
@@ -2339,16 +3096,18 @@ impl<P: Pictures> Painter<P> {
         } else if (self.route == Route::KittyPlaceholders && !self.motion)
             || self.route == Route::Sixel
         {
-            let growing = self.growing_typed(&copies, &totals, &cells, rows);
-            best.extend(growing);
+            best.extend(self.growing_typed(&copies, &totals, &cells, rows));
         }
         self.above_last_row(&mut best, rows.min(self.reach().saturating_add(1)));
+        // A block whose card this session may not draw (another session's,
+        // or one this machine has not made) is blanked like a half-seen
+        // one: its markers go and its title stays as the harness wrote it.
+        best.retain(|id, _| self.pictures.card(id).is_some());
         self.give_back_left(&mut out, &best);
         self.give_back_placed(&mut out, &best);
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
-        let mut ids: Vec<&String> = best.keys().collect();
+        let mut ids: Vec<String> = best.keys().cloned().collect();
         ids.sort();
-        let ids: Vec<String> = ids.into_iter().cloned().collect();
         for id in &ids {
             let copy = best[id];
             if let Some(card) = self.pictures.card(id) {
@@ -3159,6 +3918,7 @@ impl<P: Pictures> Painter<P> {
                 frame_ms: u32::from(card.frame_ms.max(1)),
                 shown: 1,
                 state: Play::Ready,
+                queued: self.now,
             },
         );
     }
@@ -3239,7 +3999,7 @@ impl<P: Pictures> Painter<P> {
                 .copied()
         }) {
             self.entrances.remove(id);
-            out.extend(kitty::delete(e.image));
+            self.delete_image(out, e.image);
             self.note(|| format!("{id} shown settled; entrance dropped, {dropped} frames unsent"));
         }
     }
@@ -3420,9 +4180,11 @@ impl<P: Pictures> Painter<P> {
             h: crop_h,
         };
         if let Some(bytes) = backing {
+            // Its data is the new backing's now.
+            self.unfreed.remove(&mask);
             out.extend(bytes);
         } else if color.is_none() && before.is_some() {
-            out.extend(kitty::delete(mask));
+            self.delete_image(out, mask);
         }
         cup(out, first, col);
         if color.is_some() {
@@ -3445,10 +4207,10 @@ impl<P: Pictures> Painter<P> {
         if let Some(early) = self.early.remove(id) {
             self.note(|| format!("{id} early placement removed"));
             out.extend(kitty::delete_placement(early.image, EARLY_PLACEMENT));
-            out.extend(kitty::delete(early.mask));
+            self.delete_image(out, early.mask);
             if early.image != self.cards.id(id) {
-                out.extend(kitty::delete(early.image));
                 self.entrances.remove(id);
+                self.delete_image(out, early.image);
             }
         }
     }
@@ -3728,8 +4490,28 @@ impl<P: Pictures> Painter<P> {
             out.extend_from_slice(lines[usize::from(copy.lo + i - 1)].as_bytes());
             self.painted.insert(y, sigs[usize::from(y)]);
         }
+        let screen = self.parser.screen();
+        if !screen.alternate_screen() {
+            let text = (copy.y..copy.y + visible)
+                .filter_map(|y| {
+                    (0..screen.size().1)
+                        .rev()
+                        .find(|&x| screen.cell(y, x).is_some_and(vt100::Cell::has_contents))
+                })
+                .map(|x| x + 1)
+                .max()
+                .unwrap_or(0);
+            let reach = copy.col.saturating_add(width).max(text);
+            let image = self.cards.id(id);
+            let (_, widest) = self.wide.entry(image).or_insert((id.to_string(), 0));
+            *widest = (*widest).max(reach);
+            if width < card.cols && copy.col.saturating_add(width) >= screen.size().1 {
+                self.edge_cut.insert(image);
+            }
+        }
         // Remembered so an unchanged card is not repainted; placeholder
-        // images are never deleted, since scrollback still shows them.
+        // images are deleted only when a narrowing cuts them
+        // ([`Painter::rewrap`]), since scrollback still shows them.
         self.placed.insert(
             id.to_string(),
             Placed {
@@ -3775,6 +4557,8 @@ impl<P: Pictures> Painter<P> {
             self.deferred = false;
             out.extend(self.paint_now(&[]));
         }
+        // An entrance that ended in the paint deleted its last frames.
+        self.free_unfreed(out, false);
     }
 
     /// Pre-cut: a card placed whole ([`Painter::whole_picture`]) whose rows
@@ -3875,6 +4659,7 @@ impl<P: Pictures> Painter<P> {
                 reached: 0,
                 frame_ms: u32::from(card.frame_ms.max(1)),
                 since: None,
+                queued: self.now,
                 held: None,
             },
         );
@@ -4229,7 +5014,7 @@ impl<P: Pictures> Painter<P> {
             hi: piece.hi,
             width,
             images,
-            stamp: (self.scroll_lines, self.reflows),
+            stamp: self.stamp(),
             frame,
             whole,
         };

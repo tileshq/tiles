@@ -165,7 +165,7 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     assert_eq!(bare.status.code(), Some(2));
     assert_eq!(
         text(&bare),
-        "tiles: the only shell command is tiles shell off\nSee tiles shell --help.\n"
+        "tiles: the shell commands are tiles shell off and tiles shell on\nSee tiles shell --help.\n"
     );
 
     let out = tiles(&root, &["shell", "off", "--dry-run"], None);
@@ -192,6 +192,45 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
         doctor.contains("\n  shell: Tiles is not in zsh yet, "),
         "{doctor}"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// ADR-192: when `tiles shell off` cannot save that the shell is off, it
+/// still removes the wiring but never says that installs and updates leave
+/// it so: one error line says the next one adds the lines back, and it
+/// exits 1. A folder where the settings file goes makes the save fail
+/// whoever runs the test, root included.
+#[test]
+fn shell_off_that_cannot_save_the_setting_never_says_installs_leave_it_off() {
+    let root = machine("off-unsaved");
+    let zshrc = root.join("home/.zshrc");
+    let before = "export EDITOR=vim\n";
+    std::fs::write(&zshrc, before).unwrap();
+    let out = tiles(&root, &["setup"], Some("y\n"));
+    assert!(out.status.success(), "{}", text(&out));
+    std::fs::create_dir_all(root.join("config/config.json/held")).unwrap();
+
+    for removed in [true, false] {
+        let out = tiles(&root, &["shell", "off"], None);
+        let (said, err) = (
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        assert_eq!(out.status.code(), Some(1), "{said}{err}");
+        assert!(!said.contains("Installs and updates leave"), "{said}");
+        assert!(!said.contains("Open a new terminal tab"), "{said}");
+        assert_eq!(err.lines().count(), 1, "{err}");
+        assert!(
+            err.ends_with("; the next install or update adds the shell lines back\n"),
+            "{err}"
+        );
+        if removed {
+            assert!(said.contains("deleted "), "{said}");
+        } else {
+            assert_eq!(said, "", "nothing was wired the second time");
+        }
+        assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), before);
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -698,7 +737,7 @@ fn new_tab(root: &Path, shell: &str, line: &str) -> Output {
 
 /// `tiles shell off` after setup put the folder of `installed` on `PATH`:
 /// a new tab in `shell` no longer starts pi through Tiles, still finds
-/// `tiles` by name, so the last line names `tiles setup` by name, and the
+/// `tiles` by name, so the last line names `tiles shell on` by name, and the
 /// startup file `rc` keeps the lines that put the folder on `PATH`.
 fn shell_off_leaves_tiles_on_path(root: &Path, shell: &str, installed: &Path, rc: &Path) {
     let name = shell.rsplit('/').next().unwrap();
@@ -717,7 +756,7 @@ fn shell_off_leaves_tiles_on_path(root: &Path, shell: &str, installed: &Path, rc
     assert!(off.status.success(), "{name}: {said}");
     assert!(
         said.ends_with(
-            "Open a new terminal tab: claude, codex, opencode and pi start plain there. tiles setup wires them again.\n"
+            "Open a new terminal tab: claude, codex, opencode and pi start plain there. Installs and updates leave them so; tiles shell on wires them again.\n"
         ),
         "{name}: {said}"
     );
@@ -995,7 +1034,7 @@ end
 /// An update from v0.3.0 with `~/.local/bin` off `PATH`: a harness typed
 /// at a prompt brings the scripts up to date, so a new tab finds `tiles`.
 /// In that tab, whose `PATH` names the folder only through Tiles' script,
-/// `tiles shell off` names `tiles setup` by name, and `tiles setup` run
+/// `tiles shell off` names `tiles shell on` by name, and `tiles setup` run
 /// again there, answered y, leaves a new tab that still finds `tiles` and
 /// starts pi through Tiles.
 #[test]
@@ -1064,7 +1103,7 @@ fn shell_off_and_setup_again_after_an_update_from_v0_3_0_keep_tiles_on_path() {
         let said = run(&["shell", "off"], &tab_path, "");
         assert!(
             said.ends_with(
-                "Open a new terminal tab: claude, codex, opencode and pi start plain there. tiles setup wires them again.\n"
+                "Open a new terminal tab: claude, codex, opencode and pi start plain there. Installs and updates leave them so; tiles shell on wires them again.\n"
             ),
             "{name}: {said}"
         );
