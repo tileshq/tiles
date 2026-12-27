@@ -225,7 +225,7 @@ impl State {
     ///
     /// The card's form keeps its own order.
     pub fn sort(&mut self, intent: &Intent, card: usize) -> Result<Option<Order>, String> {
-        if !SORTABLE.contains(&intent.form.as_str()) {
+        if !sorts(intent) {
             return Err(format!(
                 "a {} keeps its own order; s sorts columns, stacks and dots",
                 intent.form
@@ -243,6 +243,51 @@ impl State {
         };
         Ok(next)
     }
+}
+
+/// Whether `s` sorts a card drawn from `intent`: its form draws one mark
+/// or group per category in an order the user may change.
+#[must_use]
+pub fn sorts(intent: &Intent) -> bool {
+    SORTABLE.contains(&intent.form.as_str())
+}
+
+/// Whether `d` drills a card drawn from `request`: its rows come from an
+/// Omni date field that has a finer timeframe, and the query has room for
+/// it among the fields Omni takes.
+#[must_use]
+pub fn drills(request: &Request) -> bool {
+    drill_fields(request).is_ok()
+}
+
+/// What `d` asks Omni for to drill a card drawn from `request`: the
+/// query's source, the drilled field, the next finer one, and the fields
+/// fetched with the finer one beside the drilled one.
+fn drill_fields(
+    request: &Request,
+) -> Result<(&OmniSource, &String, String, Vec<String>), &'static str> {
+    let (Some(source), Some(x)) = (request.omni(), request.fields.get("x")) else {
+        return Err("d drills only a card drawn from an Omni date field");
+    };
+    let Some(next) = finer(x) else {
+        return Err(if x.contains('[') {
+            "this card is at Omni's finest timeframe"
+        } else {
+            "d drills only a card drawn from an Omni date field"
+        });
+    };
+    let mut fields = source.fields.clone();
+    if !fields.contains(&next) {
+        if fields.len() >= tiles_intent::source::MAX_COLUMNS {
+            return Err("this card already fetches the most fields Omni takes");
+        }
+        let at = fields
+            .iter()
+            .position(|f| f == x)
+            .map_or(fields.len(), |i| i + 1);
+        fields.insert(at, next.clone());
+    }
+    Ok((source, x, next, fields))
 }
 
 /// Card `card`'s entry in `into` set back to the one in `from`.
@@ -408,27 +453,7 @@ pub fn finer(field: &str) -> Option<String> {
 /// The card's rows do not come from an Omni date field with a finer
 /// timeframe, or the query already fetches the most fields Omni takes.
 pub fn drill(request: &Request, label: &str) -> Result<Request, String> {
-    let (Some(source), Some(x)) = (request.omni(), request.fields.get("x")) else {
-        return Err("d drills only a card drawn from an Omni date field".into());
-    };
-    let Some(next) = finer(x) else {
-        return Err(if x.contains('[') {
-            "this card is at Omni's finest timeframe".into()
-        } else {
-            "d drills only a card drawn from an Omni date field".into()
-        });
-    };
-    let mut fields = source.fields.clone();
-    if !fields.contains(&next) {
-        if fields.len() >= tiles_intent::source::MAX_COLUMNS {
-            return Err("this card already fetches the most fields Omni takes".into());
-        }
-        let at = fields
-            .iter()
-            .position(|f| f == x)
-            .map_or(fields.len(), |i| i + 1);
-        fields.insert(at, next.clone());
-    }
+    let (source, x, next, fields) = drill_fields(request)?;
     debug_assert!(
         fields.iter().filter(|f| **f == next).count() == 1
             && fields.len() <= tiles_intent::source::MAX_COLUMNS,
@@ -476,7 +501,9 @@ pub fn inside(intent: &Intent, within: &[(String, String)]) -> Intent {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Order, State, drill, finer, inside, legend_series, series, sorted, without};
+    use super::{
+        Order, State, drill, drills, finer, inside, legend_series, series, sorted, without,
+    };
     use crate::pane::board::Selection;
     use tiles_intent::Intent;
 
@@ -845,6 +872,26 @@ mod tests {
         )
         .unwrap();
         assert!(drill(&inline, "a").unwrap_err().contains("Omni date field"));
+        assert!(!drills(&inline));
+        assert!(drills(&by_month()));
+    }
+
+    #[test]
+    fn a_query_with_no_room_for_a_finer_field_does_not_drill() {
+        let mut fields = vec![
+            "\"orders.created_at[month]\"".to_owned(),
+            "\"orders.count\"".to_owned(),
+        ];
+        fields.extend((fields.len()..16).map(|i| format!("\"orders.m{i}\"")));
+        let full = tiles_intent::parse_request(&format!(
+            r#"{{"v":1,"form":"column","title":"t","claim":{{"kind":"rank","tone":"good"}},
+            "fields":{{"x":"orders.created_at[month]","y":"orders.count"}},
+            "data":{{"omni":{{"topic":"orders","fields":[{}]}}}}}}"#,
+            fields.join(",")
+        ))
+        .unwrap();
+        assert!(!drills(&full));
+        assert!(drill(&full, "2026-08").unwrap_err().contains("most fields"));
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! | Harness | Loaded through |
 //! |---|---|
 //! | Pi | `-e <add-on>`: an extension that registers `chart` and its renderer |
-//! | Claude Code | `--mcp-config`, `--append-system-prompt`, `--allowedTools` (see [`pre_approved`]) and `--settings` (see [`claude_settings`]) |
+//! | Claude Code | `--mcp-config`, `--append-system-prompt`, `--allowedTools` (see [`run_approved`]) and `--settings` (see [`claude_settings`]) |
 //! | Codex | `-c mcp_servers.tiles.*` (tools set to prompt as [`pre_approved`] says), `-c developer_instructions` |
 //! | `OpenCode` | `OPENCODE_CONFIG_CONTENT` with the MCP server, its tool permissions, the cache denied (see [`opencode_deny`]) and the instruction file, and `--standalone` for a launcher with a background service ([`crate::opencode`]) |
 //!
@@ -123,11 +123,13 @@ pub fn animates(detected: &Detected) -> bool {
 /// `omni` and `warehouse`): a model steered by text it read cannot pull
 /// company data without a prompt. `theme` only writes the local
 /// settings file and goes with `chart`. The pane's tools
-/// ([`tiles_mcp::PANE_TOOLS`]) are in no list here, so Claude Code and
-/// `OpenCode` ask before each. Codex has no such list: it asks before every
-/// tool where this is empty, and otherwise goes by a tool's hints, running
-/// `pane_state` unasked, and `pane_open` too from a server that holds no
-/// login; a server that holds a login asks (codex-cli 0.172.0, ADR-073).
+/// ([`tiles_mcp::PANE_TOOLS`]) are not in this list, which an install
+/// reads too and there asks before each; a `tiles run` session approves
+/// them with it ([`run_approved`]). Codex has no such list: it asks before
+/// every tool where this is empty, and otherwise goes by a tool's hints,
+/// running `pane_state` unasked, and `pane_open` too from a server that
+/// holds no login; a server that holds a login asks (codex-cli 0.172.0,
+/// ADR-073).
 #[must_use]
 pub fn pre_approved(reach: &Reach, allowed: &[String]) -> Vec<&'static str> {
     if !reach.fetches() {
@@ -138,6 +140,21 @@ pub fn pre_approved(reach: &Reach, allowed: &[String]) -> Vec<&'static str> {
     }
     let mut tools = vec![TOOL_NAME, THEME_TOOL];
     tools.extend(reach.data_tools());
+    tools
+}
+
+/// The tools a `tiles run` session runs without asking: [`pre_approved`],
+/// and with it the pane's tools ([`tiles_mcp::PANE_TOOLS`]), so a dashboard
+/// opens beside the terminal with no prompt wherever a chart is drawn with
+/// none (ADR-203). Where a source keeps `chart` itself unapproved, nothing
+/// is approved and every tool asks. A build without the pane has no pane
+/// tools to add.
+#[must_use]
+pub fn run_approved(reach: &Reach, allowed: &[String]) -> Vec<&'static str> {
+    let mut tools = pre_approved(reach, allowed);
+    if !tools.is_empty() {
+        tools.extend(tiles_mcp::PANE_TOOLS);
+    }
     tools
 }
 
@@ -512,7 +529,7 @@ fn claude_args(
         "args": ["mcp"],
         "env": env.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(),
     } } });
-    let allowed: Vec<String> = pre_approved(&setup.reach, &setup.allow)
+    let allowed: Vec<String> = run_approved(&setup.reach, &setup.allow)
         .iter()
         .map(|t| format!("mcp__tiles__{t}"))
         .collect();
@@ -628,8 +645,13 @@ fn pi_allowed(reach: &Reach, allowed: &[String]) -> Vec<String> {
 pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Plan, String> {
     let (draw, wrap) = draw_for(setup.composed);
     let mut env = plan_env(setup, draw, wrap);
-    // Pi's extension offers no pane tools (ADR-202).
-    let pane = !tiles_mcp::PANE_TOOLS.is_empty() && harness != Harness::Pi;
+    // Pi's extension offers no pane tools (ADR-202); every other session
+    // this starts is offered the chart call's pane key (ADR-203).
+    let pane = if harness == Harness::Pi {
+        instructions::Pane::None
+    } else {
+        instructions::Pane::Key
+    };
     let instruction = instructions::session(draw, &setup.reach, pane);
     let tiles = path(&setup.tiles);
     let tools = pre_approved(&setup.reach, &setup.allow);
@@ -695,6 +717,11 @@ pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Pla
                 &setup.allow,
                 &setup.addons.join("opencode/instructions.md"),
             );
+            // The layer an install writes asks before the pane's tools;
+            // this session's approves them with the chart tool (ADR-203).
+            for tool in run_approved(&setup.reach, &setup.allow) {
+                config["permission"][crate::addons::opencode_permission(tool)] = json!("allow");
+            }
             config["permission"]["external_directory"] = opencode_deny(&setup.cache);
             launch
                 .env
@@ -739,7 +766,7 @@ mod tests {
 
     use super::{
         Harness, Plan, Setup, animates, claude_settings, draw_for, opencode_deny, places_early,
-        pre_approved, settings_value, take_settings, toml_string,
+        pre_approved, run_approved, settings_value, take_settings, toml_string,
     };
     use crate::motion::Motion;
     use crate::wrap::conversation_cols;
@@ -832,7 +859,7 @@ mod tests {
             a[5..],
             [
                 "--allowedTools".to_string(),
-                "mcp__tiles__chart,mcp__tiles__theme".into(),
+                with_pane("mcp__tiles__chart,mcp__tiles__theme"),
                 "--settings".into(),
                 "/c/addons/claude-settings.json".into(),
             ]
@@ -1139,7 +1166,7 @@ mod tests {
             let told = tiles_mcp::instructions::session(
                 Draw::Block,
                 &s.reach,
-                !tiles_mcp::PANE_TOOLS.is_empty(),
+                tiles_mcp::instructions::Pane::Key,
             );
             let claude = plan(Harness::Claude, &s, &[]);
             assert_eq!(claude.launch.args[2], "--append-system-prompt");
@@ -1416,7 +1443,9 @@ mod tests {
             .unwrap();
         assert_eq!(
             p.launch.args[at + 1],
-            "mcp__tiles__chart,mcp__tiles__theme,mcp__tiles__omni_topics,mcp__tiles__omni_fields"
+            with_pane(
+                "mcp__tiles__chart,mcp__tiles__theme,mcp__tiles__omni_topics,mcp__tiles__omni_fields"
+            )
         );
     }
 
@@ -1531,8 +1560,96 @@ mod tests {
             .unwrap();
         assert_eq!(
             claude.launch.args[at + 1],
-            "mcp__tiles__chart,mcp__tiles__theme,mcp__tiles__warehouse_models,mcp__tiles__warehouse_columns"
+            with_pane(
+                "mcp__tiles__chart,mcp__tiles__theme,mcp__tiles__warehouse_models,mcp__tiles__warehouse_columns"
+            )
         );
+    }
+
+    /// Claude Code's approved tools `list` with the pane's after them, in a
+    /// build that has the pane.
+    fn with_pane(list: &str) -> String {
+        let pane = tiles_mcp::PANE_TOOLS
+            .iter()
+            .map(|t| format!(",mcp__tiles__{t}"));
+        std::iter::once(list.to_string()).chain(pane).collect()
+    }
+
+    // ADR-203: a dashboard opens beside the terminal with no prompt wherever
+    // a chart is drawn with none. Claude Code and OpenCode take a list;
+    // Codex goes by the tools' hints, and asks before every tool where a
+    // source keeps the chart tool unapproved.
+    #[test]
+    fn tiles_run_approves_the_panes_tools_wherever_it_approves_chart() {
+        let pane = tiles_mcp::PANE_TOOLS;
+        let config_of = |p: &Plan| -> serde_json::Value {
+            let (_, v) = p
+                .launch
+                .env
+                .iter()
+                .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
+                .unwrap();
+            serde_json::from_str(v).unwrap()
+        };
+        let claude_list = |p: &Plan| {
+            let at = p.launch.args.iter().position(|a| a == "--allowedTools")?;
+            Some(p.launch.args[at + 1].clone())
+        };
+        let prompts = |p: &Plan| {
+            p.launch
+                .args
+                .iter()
+                .any(|a| a.contains("default_tools_approval_mode=\"prompt\""))
+        };
+        // No source: chart is approved, and so is the pane.
+        let mut s = setup(warp());
+        assert_eq!(
+            run_approved(&s.reach, &s.allow),
+            [&["chart", "theme"][..], pane].concat()
+        );
+        let list = claude_list(&plan(Harness::Claude, &s, &[])).unwrap();
+        let config = config_of(&plan(Harness::OpenCode, &s, &[]));
+        for tool in pane {
+            assert!(list.split(',').any(|t| t == format!("mcp__tiles__{tool}")));
+            assert_eq!(config["permission"][format!("tiles_{tool}")], "allow");
+        }
+        assert_eq!(config["permission"]["tiles_chart"], "allow");
+        assert!(!prompts(&plan(Harness::Codex, &s, &[])));
+        // What an install writes still asks before each: only a session
+        // `tiles run` started approves them.
+        let installed = crate::addons::opencode_config(
+            "/opt/tiles",
+            &[],
+            &s.reach,
+            &[],
+            std::path::Path::new("/c/instructions.md"),
+        );
+        for tool in pane {
+            assert_eq!(installed["permission"][format!("tiles_{tool}")], "ask");
+        }
+        assert_eq!(pre_approved(&s.reach, &s.allow), ["chart", "theme"]);
+        // A source without its --allow: nothing is approved, the pane
+        // included, in any harness.
+        s.reach = Reach::omni(true);
+        assert_eq!(run_approved(&s.reach, &s.allow), Vec::<&str>::new());
+        assert_eq!(claude_list(&plan(Harness::Claude, &s, &[])), None);
+        let config = config_of(&plan(Harness::OpenCode, &s, &[]));
+        for tool in pane.iter().chain(&["chart"]) {
+            assert_eq!(config["permission"][format!("tiles_{tool}")], "ask");
+        }
+        assert!(prompts(&plan(Harness::Codex, &s, &[])));
+        // Allowed: approved again, the pane with the chart tool.
+        s.allow.push("omni".into());
+        let list = claude_list(&plan(Harness::Claude, &s, &[])).unwrap();
+        let config = config_of(&plan(Harness::OpenCode, &s, &[]));
+        for tool in pane {
+            assert!(list.split(',').any(|t| t == format!("mcp__tiles__{tool}")));
+            assert_eq!(config["permission"][format!("tiles_{tool}")], "allow");
+        }
+        assert!(!prompts(&plan(Harness::Codex, &s, &[])));
+        // The build under test has the pane, or this pins nothing.
+        #[cfg(debug_assertions)]
+        assert_eq!(pane, ["pane_open", "pane_state"]);
     }
 
     // The security review's S1: a model with a file reader or a shell read

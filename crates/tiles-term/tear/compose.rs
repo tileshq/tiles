@@ -1334,4 +1334,101 @@ mod tests {
             (false, "shell-line-stays".into())
         );
     }
+
+    /// Pi's block of ten rows typed with its card in its own place, the
+    /// window taller before each row, those before the card's first frame
+    /// included, the rest typed on Pi's old screen within [`REDRAW`], a line
+    /// under it, then Pi's screen for the window's size: every look passes,
+    /// no known bug hit, and the settle gave the layout of the old size up.
+    #[test]
+    fn a_resize_while_pi_types_its_block_in_its_own_place_hits_no_known_bug() {
+        let row = |ms| ScreenAction::Type {
+            ms,
+            chars: token(1, 10).len(),
+        };
+        for (said, to) in [(40, 31), (40, 34), (4, 31), (4, 34)] {
+            for before in 0..10 {
+                let mut acts = vec![ScreenAction::Start {
+                    layout: 1,
+                    when: 0,
+                    n: 10,
+                    said,
+                    intro: 0,
+                    rows: 30,
+                    cols: 60,
+                }];
+                acts.extend((0..before).map(|_| row(45)));
+                acts.push(ScreenAction::Resize {
+                    ms: 20,
+                    rows: to,
+                    cols: 60,
+                    word: true,
+                });
+                acts.extend((before..10).map(|_| row(20)));
+                acts.extend([
+                    ScreenAction::Type { ms: 20, chars: 1 },
+                    ScreenAction::Type { ms: 20, chars: 60 },
+                    ScreenAction::Redraw { ms: 20 },
+                ]);
+                acts.extend((0..25).map(|_| ScreenAction::Look { ms: 16 }));
+                let s = trial(&acts);
+                assert!(
+                    s.notes.contains(&"settle: resized"),
+                    "{said} said, to {to} at {before}: {:?}",
+                    s.notes
+                );
+            }
+        }
+    }
+
+    /// A block that takes no row after its card's first frame, the card in
+    /// its own place over a short conversation in either layout: all its
+    /// rows but the last and half of that typed in one look, after its
+    /// first row, half its first token, both in half rows, or none of it.
+    /// The window taller before any of those looks or after that frame,
+    /// the last row typed on the agent's old screen within [`REDRAW`], a
+    /// line under it, then the agent's screen for the window's size: every
+    /// look passes, no known bug hit, and the settle gave the layout of
+    /// the old size up.
+    #[test]
+    fn a_resize_over_a_block_that_takes_no_row_under_its_card_hits_no_known_bug() {
+        let step = |chars| ScreenAction::Type { ms: 20, chars };
+        for (layout, n) in [(0, 3), (0, 6), (1, 3), (1, 6)] {
+            let row = token(1, n).len();
+            let most = row * usize::from(n - 1) + 10;
+            for first in [&[][..], &[10], &[row], &[13, 13, 13]] {
+                for at in 0..=first.len() + 1 {
+                    let typed: usize = first.iter().sum();
+                    let mut acts: Vec<_> = first.iter().copied().map(step).collect();
+                    acts.push(step(most - typed));
+                    let resize = ScreenAction::Resize {
+                        ms: 20,
+                        rows: 34,
+                        cols: 60,
+                        word: true,
+                    };
+                    acts.insert(at, resize);
+                    let start = ScreenAction::Start {
+                        layout,
+                        when: 0,
+                        n,
+                        said: 4,
+                        intro: 0,
+                        rows: 30,
+                        cols: 60,
+                    };
+                    acts.insert(0, start);
+                    acts.extend([step(row - 10), step(1), step(60)]);
+                    acts.push(ScreenAction::Redraw { ms: 20 });
+                    acts.extend((0..25).map(|_| ScreenAction::Look { ms: 16 }));
+                    let s = trial(&acts);
+                    assert!(
+                        s.notes.contains(&"settle: resized"),
+                        "layout {layout}, {n} rows after {first:?}, resize at {at}: {:?}",
+                        s.notes
+                    );
+                }
+            }
+        }
+    }
 }

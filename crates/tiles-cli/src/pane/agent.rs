@@ -931,6 +931,16 @@ impl Panes for Agent<'_> {
         Ok(self.with_owed(&text, "", tiles_mcp::pane::room(None)))
     }
 
+    fn shows(&self, id: &str) -> bool {
+        // A pane that said hello is up, whether it shows the card yet or is
+        // still loading it; one whose command the user has yet to run, or
+        // whose split has not started, is not.
+        self.open.borrow().as_ref().is_some_and(|pane| {
+            let takes = pane.turn.as_ref().is_some_and(|t| t.taken && t.card == id);
+            (pane.card == id || takes) && pane.pid.is_some() && pane.runs()
+        })
+    }
+
     fn state(
         &self,
         card: Option<&str>,

@@ -134,7 +134,11 @@ pub fn pi_tool(spec: &Spec) -> serde_json::Value {
         "description": tool["description"],
         "inputSchema": tool["inputSchema"],
         // Pi's extension offers no pane tools (ADR-202).
-        "instructions": instructions::session(spec.draw, &spec.described(), false),
+        "instructions": instructions::session(
+            spec.draw,
+            &spec.described(),
+            instructions::Pane::None,
+        ),
         "tiles": spec.tiles.display().to_string(),
         "env": env_map(&spec.env),
         "tools": tools,
@@ -211,17 +215,21 @@ pub fn opencode_config(
 /// in a build that offers its tools ([`tiles_mcp::PANE_TOOLS`]), then the
 /// call as `OpenCode`'s code makes it with the forms and keys its model
 /// would otherwise search for ([`instructions::code_mode`], ADR-202).
+/// `pane` is how the session opens the pane: by the chart call's key in a
+/// session `tiles run` starts ([`write_all`]), and from an install by the
+/// pane's tool unless the chart tool lists the key (ADR-203).
 #[must_use]
-pub fn opencode_instructions(spec: &Spec) -> String {
-    let pane = !tiles_mcp::PANE_TOOLS.is_empty();
+pub fn opencode_instructions(spec: &Spec, pane: instructions::Pane) -> String {
     let mut text = instructions::session(spec.draw, &spec.described(), pane);
     text.push_str(&instructions::code_mode(&spec.forms, pane));
     text
 }
 
-/// Writes every add-on under `dir`: Pi's `pi/tool.json` (its extension is
-/// kept at [`crate::harness::PI_EXTENSION`]), `claude/`, and the instruction
-/// as `opencode/instructions.md` for `OpenCode`'s `instructions` key.
+/// Writes every add-on a `tiles run` session reads under `dir`: Pi's
+/// `pi/tool.json` (its extension is kept at
+/// [`crate::harness::PI_EXTENSION`]), `claude/`, and the instruction as
+/// `opencode/instructions.md` for `OpenCode`'s `instructions` key, which
+/// names the chart call's pane key (ADR-203).
 pub fn write_all(dir: &Path, spec: &Spec) -> Result<(), String> {
     for (path, source) in &SOURCES[1..] {
         write_file(&dir.join(path), source.as_bytes())?;
@@ -232,7 +240,7 @@ pub fn write_all(dir: &Path, spec: &Spec) -> Result<(), String> {
     )?;
     write_file(
         &dir.join("opencode/instructions.md"),
-        opencode_instructions(spec).as_bytes(),
+        opencode_instructions(spec, instructions::Pane::Key).as_bytes(),
     )
 }
 
@@ -311,14 +319,18 @@ mod tests {
 
     /// ADR-202: `OpenCode`'s file is the session instruction and then the
     /// call as its code makes it, with the build's forms; Pi, which has
-    /// neither that code nor the pane's tools, is told of neither.
+    /// neither that code nor the pane's tools, is told of neither. ADR-203:
+    /// the file a `tiles run` session reads opens the pane by the chart
+    /// call's key, and an install's by the pane's tool after the drawing.
     #[test]
     fn opencode_s_file_alone_goes_on_with_the_call_from_code() {
+        use tiles_mcp::instructions::Pane;
         let dir = std::env::temp_dir().join(format!("tiles-addons-code-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let spec = spec();
         write_all(&dir, &spec).unwrap();
-        let pane = !tiles_mcp::PANE_TOOLS.is_empty();
+        let has_pane = !tiles_mcp::PANE_TOOLS.is_empty();
+        let pane = Pane::Key;
         let session = tiles_mcp::instructions::session(spec.draw, &spec.described(), pane);
         let opencode = std::fs::read_to_string(dir.join("opencode/instructions.md")).unwrap();
         let code = opencode.strip_prefix(&session).unwrap();
@@ -328,7 +340,30 @@ mod tests {
                 && code.ends_with(": bar (x)."),
             "{code}"
         );
-        assert_eq!(opencode.contains("pane_open"), pane);
+        assert_eq!(opencode.contains("pane_open"), has_pane);
+        assert_eq!(
+            opencode.contains("send pane: true at the top level"),
+            has_pane
+        );
+        assert_eq!(
+            opencode.contains("a call for the pane adds `pane: true` to them"),
+            has_pane
+        );
+        assert!(!opencode.contains("then at once call"), "{opencode}");
+        let installed = super::opencode_instructions(&spec, Pane::Tool);
+        assert_eq!(
+            installed.contains("then at once call Tiles' pane_open tool"),
+            has_pane
+        );
+        assert_eq!(
+            installed.contains("Where the chart tool lists a pane key, send pane: true"),
+            has_pane
+        );
+        assert_eq!(
+            installed,
+            tiles_mcp::instructions::session(spec.draw, &spec.described(), Pane::Tool)
+                + &tiles_mcp::instructions::code_mode(&spec.forms, Pane::Tool)
+        );
         // The name the code calls is the name the configuration gives.
         let config = super::opencode_config("/opt/tiles", &[], &spec.reach, &[], &dir);
         assert!(config["mcp"]["tiles"].is_object(), "{config}");
@@ -336,8 +371,47 @@ mod tests {
         assert!(!pi.contains("pane") && !pi.contains("execute tool"), "{pi}");
         assert_eq!(
             pi,
-            tiles_mcp::instructions::session(spec.draw, &spec.described(), false)
+            tiles_mcp::instructions::session(spec.draw, &spec.described(), Pane::None)
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ADR-203: `OpenCode` joins every `instructions` file it is given
+    /// (ADR-029), so under `tiles run` an install's file is read beside the
+    /// session's. Read together, in either order, they say to send the key
+    /// on a dashboard's one chart call, and name `pane_open` only for a
+    /// chart already drawn, to say not to call it, or where the chart tool
+    /// lists no key: never as the next step after drawing a dashboard the
+    /// key could have opened.
+    #[test]
+    fn an_install_s_file_read_beside_a_run_s_opens_a_dashboard_by_the_key_alone() {
+        use tiles_mcp::instructions::Pane;
+        if tiles_mcp::PANE_TOOLS.is_empty() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("tiles-addons-both-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let spec = spec();
+        write_all(&dir, &spec).unwrap();
+        let run = std::fs::read_to_string(dir.join("opencode/instructions.md")).unwrap();
+        let installed = super::opencode_instructions(&spec, Pane::Tool);
+        for joined in [format!("{installed}\n{run}"), format!("{run}\n{installed}")] {
+            assert_eq!(
+                joined
+                    .matches("send pane: true at the top level of that one chart call")
+                    .count(),
+                2,
+                "{joined}"
+            );
+            for sentence in joined.split(". ").filter(|s| s.contains("pane_open")) {
+                assert!(
+                    ["already drawn", "do not call", "lists none", "otherwise"]
+                        .iter()
+                        .any(|but| sentence.contains(but)),
+                    "pane_open is told for a dashboard the key opens: {sentence}"
+                );
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

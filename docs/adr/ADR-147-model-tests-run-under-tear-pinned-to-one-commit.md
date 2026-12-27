@@ -1,6 +1,6 @@
 # ADR-147: Model tests run under tear, pinned to one commit, and a bug they find is fixed with its replay token
 
-- Status: Accepted; amended by [ADR-184](ADR-184-the-tear-models-host-runs-its-own-unit-tests.md): the `tear-models` example builds with `test = true`, so `cargo test` with the `compose` feature runs its modules' unit tests
+- Status: Accepted; amended by [ADR-184](ADR-184-the-tear-models-host-runs-its-own-unit-tests.md): the `tear-models` example builds with `test = true`, so `cargo test` with the `compose` feature runs its modules' unit tests; amended by [ADR-209](ADR-209-frame-bounds-are-model-tested-in-bytes-pictures-cards-and-memory-held.md): `tear-models` also serves `screen-frames` and `tear-mcp` `pane-frames`, which CI runs apart from `tear-mcp`'s other tests, with a minute a step there and in the replay of `tear-mcp`'s tokens
 - Date: 2026-12-14
 - Decision: model tests of state that lives across steps run under tear, whose `tear-host` crate is a dev-dependency of tiles-term and tiles-cli pinned to commit `d1cb093381c114b1cdd38c99385efd85478fdabc` in Cargo.lock and allowed alone as a git source in deny.toml; CI replays every pinned token and runs the tests on each pull request at a fixed budget and daily at a larger one, and a bug they find is fixed in a pull request of its own that pins the token that found it
 
