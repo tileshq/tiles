@@ -17,7 +17,6 @@
 //! cards while the new ones are typed below it. As the person sends `/quit`,
 //! Pi draws its screen at the latest message and moves its view a row, then
 //! two more, as the last chart's card enters.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::time::Duration;

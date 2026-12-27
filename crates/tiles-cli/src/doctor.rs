@@ -13,8 +13,9 @@
 //! `setup:` line names the harnesses `tiles setup` would set up (ADR-035),
 //! and a `shell:` line says whether a harness typed at a zsh, bash or fish
 //! prompt starts through `tiles run`, and through which files (ADR-069). On
-//! the text route a `pictures:` line says cards will not draw inline there
-//! and how they open instead (ADR-046).
+//! the text route a `pictures:` line says the terminal shows no pictures, so
+//! `tiles run` draws each card as text in its place, and where else they
+//! show (ADR-046).
 
 use std::path::PathBuf;
 
@@ -119,7 +120,8 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let mut out = Vec::new();
     let mut cards = None;
-    let terminal = match detect::detect(i.env, i.replies).map(detect::Detected::on_main_path) {
+    let drawn = |d| crate::run::drawn(Harness::Claude, d, i.replies);
+    let terminal = match detect::detect(i.env, i.replies).map(drawn) {
         Ok(d) => {
             out.push(format!("terminal: {d}"));
             cards = crate::companion::text_route_line(&d, i.env);
@@ -803,11 +805,49 @@ mod tests {
         );
     }
 
+    /// What `tiles run` draws with is what doctor reports: Konsole, which
+    /// Tiles does not know, by the kitty graphics it answered, and a herdr
+    /// pane as text, though herdr passes kitty graphics on.
+    #[test]
+    fn doctor_reports_the_route_tiles_run_draws_with() {
+        let konsole = run_answered(
+            &[("TERM", "xterm-256color"), ("KONSOLE_VERSION", "230805")],
+            &Store(None),
+            None,
+            b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c",
+            (9, 18),
+        );
+        assert!(
+            konsole.contains("terminal: unknown, route kitty-precut ("),
+            "{konsole}"
+        );
+        assert!(!konsole.contains("  pictures: "), "{konsole}");
+        let herdr = run_answered(
+            &[("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1-t1-p2")],
+            &Store(None),
+            None,
+            b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c",
+            (9, 18),
+        );
+        let terminal = herdr
+            .lines()
+            .find(|l| l.starts_with("terminal: "))
+            .unwrap_or_default();
+        assert!(
+            terminal.starts_with("terminal: unknown inside herdr, route text (")
+                && terminal.contains("drawn as text: herdr is between Tiles and the terminal"),
+            "{herdr}"
+        );
+    }
+
     #[test]
     fn doctor_names_rex_and_gives_no_pictures_line() {
-        let text = run(
+        let text = run_answered(
             &[("TERM_PROGRAM", "rex"), ("GHOSTTY_RESOURCES_DIR", "/g")],
             &Store(None),
+            None,
+            b"\x1b_Gi=31;OK\x1b\\\x1bP>|rex 0.0.1\x1b\\\x1b[?62;22c",
+            (8, 16),
         );
         assert!(
             text.contains("terminal: rex, route kitty-precut (TERM_PROGRAM=rex or TERM=xterm-rex)"),
@@ -817,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn on_the_text_route_a_line_says_cards_will_not_draw_inline() {
+    fn on_the_text_route_a_line_says_cards_are_drawn_as_text() {
         let text = run(&[("TERM_PROGRAM", "Apple_Terminal")], &Store(None));
         let lines: Vec<&str> = text.lines().collect();
         let at = lines
@@ -829,7 +869,7 @@ mod tests {
             .find(|l| l.starts_with("  pictures: "))
             .unwrap_or_else(|| panic!("{text}"));
         assert!(
-            pictures.starts_with("  pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here "),
+            pictures.starts_with("  pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here "),
             "{pictures}"
         );
         assert_eq!(text.matches("  pictures: ").count(), 1, "{text}");

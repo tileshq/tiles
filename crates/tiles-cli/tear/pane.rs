@@ -335,7 +335,6 @@ impl Board {
                     table: painter.table(i),
                     trend: painter.trend(i),
                     tile: painter.tile(i),
-                    #[cfg(feature = "compose")]
                     alone: false,
                 })
             })

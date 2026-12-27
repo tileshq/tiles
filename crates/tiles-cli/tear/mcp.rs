@@ -12,10 +12,7 @@
 //! It also serves [`pane`]: what a dashboard's frames cost in the pane while
 //! it is resized, scrolled and its tiles dragged (ADR-209).
 
-// Only what the reader uses of the painter's declarations is used here.
-#[allow(dead_code)]
-mod paint;
-// The wrapper's own reader of the card cache, compiled here whole, so the
+// The composed screen's own reader of the card cache, compiled here whole, so the
 // model lists cards exactly as `tiles run` does.
 #[path = "../src/wrap/pictures.rs"]
 #[allow(dead_code)]

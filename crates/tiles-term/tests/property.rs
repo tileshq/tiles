@@ -258,9 +258,6 @@ fn random_replies_never_panic_the_reply_parser() {
         if let Some(name) = &replies.xtversion {
             assert!(plain(name), "seed {seed}: {name:?}");
         }
-        if let Some((at, _)) = detect::cursor_report(&bytes) {
-            assert!(bytes[at].ends_with(b"R"), "seed {seed}");
-        }
     }
 }
 

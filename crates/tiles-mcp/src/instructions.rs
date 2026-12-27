@@ -74,11 +74,11 @@ pub enum Reader {
 
 impl Reader {
     /// Whether the result names the saved file: always for
-    /// [`Reader::ByPath`], and on the plain text route, where the person is
-    /// given it.
+    /// [`Reader::ByPath`], and on the text route, where the person is given
+    /// it.
     #[must_use]
-    pub fn given_path(self, draw: Draw, companion: bool) -> bool {
-        self == Reader::ByPath || (draw == Draw::Text && !companion)
+    pub fn given_path(self, draw: Draw) -> bool {
+        self == Reader::ByPath || draw == Draw::Text
     }
 }
 
@@ -144,15 +144,11 @@ fn say_pane(text: &mut String, pane: Pane) {
 }
 
 /// The instruction text, with a sentence for Omni and each configured
-/// source in `reach`. Under [`Draw::Text`] with `companion`, where `tiles
-/// run`'s companion window shows the cards ([`crate::companion_from_env`],
-/// ADR-046), it says the chart shows there and asks for no PNG path, which
-/// [`Reader::ByPath`] alone is told is there for reference. With a `pane`,
-/// where the harness is offered the pane tools ([`crate::PANE_TOOLS`]), it
-/// asks for a dashboard to be shown in the pane. Under
-/// [`Pane::Key`] the dashboard's own chart call opens it there, with
-/// `pane: true` and nothing drawn in the conversation (ADR-203), and the
-/// pane's tool is for a chart drawn before; under [`Pane::Tool`] the
+/// source in `reach`. With a `pane`, where the harness is offered the pane
+/// tools ([`crate::PANE_TOOLS`]), it asks for a dashboard to be shown in the
+/// pane. Under [`Pane::Key`] the dashboard's own chart call opens it there,
+/// with `pane: true` and nothing drawn in the conversation (ADR-203), and
+/// the pane's tool is for a chart drawn before; under [`Pane::Tool`] the
 /// dashboard is drawn and then opened with the pane's tool (ADR-202), or
 /// sent with the key where the chart tool lists it (ADR-203). Pi's
 /// extension is offered the pane's tools under [`Pane::Tool`] (ADR-213).
@@ -162,8 +158,6 @@ fn say_pane(text: &mut String, pane: Pane) {
 #[must_use]
 pub fn session(
     draw: Draw,
-    companion: bool,
-    reader: Reader,
     reach: &Reach,
     #[cfg_attr(not(debug_assertions), allow(unused_variables))] pane: Pane,
 ) -> String {
@@ -228,16 +222,6 @@ pub fn session(
             #[cfg(debug_assertions)]
             if pane == Pane::Key {
                 text.push_str(PANE_HAS_NO_BLOCK);
-            }
-        }
-        Draw::Text if companion => {
-            text.push_str(
-                " This terminal shows no pictures, but the Tiles window beside it shows each \
-                 chart the tool draws: tell the user in two or three lines what it shows and \
-                 that it is in that window, and do not ask them to open anything.",
-            );
-            if reader == Reader::ByPath {
-                text.push_str(" The PNG path in the result is for reference.");
             }
         }
         Draw::Text => text.push_str(
@@ -351,9 +335,9 @@ mod tests {
     use super::{Draw, Pane, Reader};
     use crate::source::{Offer, Reach};
 
-    /// The instruction a reader given no path gets, with no pane.
-    fn session(draw: Draw, companion: bool, reach: &Reach) -> String {
-        session_for(draw, companion, Reader::ById, reach, Pane::None)
+    /// The instruction with no pane.
+    fn session(draw: Draw, reach: &Reach) -> String {
+        session_for(draw, reach, Pane::None)
     }
 
     /// The pane's sentence where the pane's tool opens it (ADR-202), which
@@ -386,7 +370,7 @@ mod tests {
     #[test]
     fn a_plain_ask_for_numbers_is_answered_with_the_chart_tool() {
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
-            let t = session(draw, false, &Reach::default());
+            let t = session(draw, &Reach::default());
             assert!(
                 t.contains(
                     "Answer with Tiles' chart tool whenever your answer would show figures that \
@@ -422,7 +406,7 @@ mod tests {
     #[test]
     fn a_plain_numbers_ask_is_charted_and_no_table_follows_the_chart() {
         for pane in [Pane::None, Pane::Tool, Pane::Key] {
-            let text = session_for(Draw::Block, false, Reader::ById, &Reach::default(), pane);
+            let text = session_for(Draw::Block, &Reach::default(), pane);
             let ask = text
                 .split(". ")
                 .find(|s| s.contains("a plain ask to show, compare or list numbers"));
@@ -461,7 +445,7 @@ mod tests {
             as a cohort by month since signup.";
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
             for reach in [Reach::default(), Reach::omni(true)] {
-                let t = session(draw, false, &reach);
+                let t = session(draw, &reach);
                 assert_eq!(t.matches(STEER).count(), 1, "{t}");
                 let at = t.find(STEER).unwrap();
                 assert!(
@@ -490,18 +474,16 @@ mod tests {
     fn the_pane_is_named_only_where_its_tools_are() {
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
             for reach in [Reach::default(), Reach::omni(true)] {
-                for reader in [Reader::ById, Reader::ByPath] {
-                    let without = session_for(draw, true, reader, &reach, Pane::None);
-                    let with = session_for(draw, true, reader, &reach, Pane::Tool);
-                    assert!(!without.contains("pane"), "{without}");
-                    if !cfg!(debug_assertions) {
-                        assert_eq!(with, without);
-                        continue;
-                    }
-                    assert_eq!(with.matches(PANE).count(), 1, "{with}");
-                    assert_eq!(with.replacen(PANE, "", 1), without);
-                    assert!(with.contains("call it again. When the user asks for a dashboard"));
+                let without = session_for(draw, &reach, Pane::None);
+                let with = session_for(draw, &reach, Pane::Tool);
+                assert!(!without.contains("pane"), "{without}");
+                if !cfg!(debug_assertions) {
+                    assert_eq!(with, without);
+                    continue;
                 }
+                assert_eq!(with.matches(PANE).count(), 1, "{with}");
+                assert_eq!(with.replacen(PANE, "", 1), without);
+                assert!(with.contains("call it again. When the user asks for a dashboard"));
             }
         }
     }
@@ -516,24 +498,22 @@ mod tests {
     fn the_key_is_named_where_the_chart_call_opens_the_pane() {
         for draw in [Draw::Image, Draw::Block, Draw::Text] {
             for reach in [Reach::default(), Reach::omni(true)] {
-                for reader in [Reader::ById, Reader::ByPath] {
-                    let without = session_for(draw, true, reader, &reach, Pane::None);
-                    let with = session_for(draw, true, reader, &reach, Pane::Key);
-                    if !cfg!(debug_assertions) {
-                        assert_eq!(with, without);
-                        continue;
-                    }
-                    assert_eq!(with.matches(KEY).count(), 1, "{with}");
-                    assert!(with.contains("call it again. When the user asks for a dashboard"));
-                    assert!(!with.contains("draw it with that one chart call"), "{with}");
-                    assert!(!with.contains("then at once call"), "{with}");
-                    let rest = with.replacen(KEY, "", 1);
-                    if draw == Draw::Block {
-                        assert!(rest.ends_with(NO_BLOCK), "{rest}");
-                        assert_eq!(rest.replacen(NO_BLOCK, "", 1), without);
-                    } else {
-                        assert_eq!(rest, without);
-                    }
+                let without = session_for(draw, &reach, Pane::None);
+                let with = session_for(draw, &reach, Pane::Key);
+                if !cfg!(debug_assertions) {
+                    assert_eq!(with, without);
+                    continue;
+                }
+                assert_eq!(with.matches(KEY).count(), 1, "{with}");
+                assert!(with.contains("call it again. When the user asks for a dashboard"));
+                assert!(!with.contains("draw it with that one chart call"), "{with}");
+                assert!(!with.contains("then at once call"), "{with}");
+                let rest = with.replacen(KEY, "", 1);
+                if draw == Draw::Block {
+                    assert!(rest.ends_with(NO_BLOCK), "{rest}");
+                    assert_eq!(rest.replacen(NO_BLOCK, "", 1), without);
+                } else {
+                    assert_eq!(rest, without);
                 }
             }
         }
@@ -634,10 +614,8 @@ mod tests {
     #[test]
     fn the_block_sentence_excepts_a_call_that_opened_in_the_pane() {
         const EXCEPT: &str = "returns no block: put none in your reply for it.";
-        let told = |draw, companion, pane| {
-            session_for(draw, companion, Reader::ById, &Reach::default(), pane)
-        };
-        let block = told(Draw::Block, false, Pane::Key);
+        let told = |draw, pane| session_for(draw, &Reach::default(), pane);
+        let block = told(Draw::Block, Pane::Key);
         assert_eq!(block.contains(EXCEPT), cfg!(debug_assertions), "{block}");
         if cfg!(debug_assertions) {
             assert!(
@@ -646,41 +624,16 @@ mod tests {
             );
         }
         for pane in [Pane::None, Pane::Tool] {
-            assert!(!told(Draw::Block, false, pane).contains("no block"));
+            assert!(!told(Draw::Block, pane).contains("no block"));
         }
-        for (draw, companion) in [
-            (Draw::Image, false),
-            (Draw::Text, false),
-            (Draw::Text, true),
-        ] {
-            assert!(!told(draw, companion, Pane::Key).contains("no block"));
-        }
-    }
-
-    /// ADR-084: Claude Code's result keeps the path, so its instruction still
-    /// says what it is there for; every other word is the same.
-    #[test]
-    fn the_companion_instruction_names_the_path_to_claude_code_alone() {
-        for draw in [Draw::Image, Draw::Block, Draw::Text] {
-            for companion in [false, true] {
-                let reach = Reach::default();
-                let by_id = session(draw, companion, &reach);
-                let told = if draw == Draw::Text && companion {
-                    format!("{by_id} The PNG path in the result is for reference.")
-                } else {
-                    by_id
-                };
-                assert_eq!(
-                    session_for(draw, companion, Reader::ByPath, &reach, Pane::None),
-                    told
-                );
-            }
+        for draw in [Draw::Image, Draw::Text] {
+            assert!(!told(draw, Pane::Key).contains("no block"));
         }
     }
 
     #[test]
     fn the_block_instruction_asks_for_the_block() {
-        let t = session(Draw::Block, false, &Reach::default());
+        let t = session(Draw::Block, &Reach::default());
         assert!(t.contains("Tiles' chart tool") && t.contains("block of [tile:] lines"));
         // OpenCode draws a bare [tile:] line as a link without its brackets,
         // so the block must reach every harness inside a fence (ADR-052).
@@ -709,39 +662,19 @@ mod tests {
     }
 
     #[test]
-    fn the_text_route_names_the_companion_window_only_when_it_is_on() {
-        let off = session(Draw::Text, false, &Reach::default());
+    fn the_text_route_asks_for_the_png_path() {
+        let text = session(Draw::Text, &Reach::default());
         assert!(
-            off.ends_with("give the PNG path from the result, so they can open or share it."),
-            "{off}"
+            text.ends_with("give the PNG path from the result, so they can open or share it."),
+            "{text}"
         );
-        assert!(!off.contains("Tiles window"), "{off}");
-        let on = session(Draw::Text, true, &Reach::default());
-        assert!(
-            on.ends_with(
-                " This terminal shows no pictures, but the Tiles window beside it shows each \
-                 chart the tool draws: tell the user in two or three lines what it shows and \
-                 that it is in that window, and do not ask them to open anything."
-            ),
-            "{on}"
-        );
-        assert!(
-            !on.contains("so they can open") && !on.contains("PNG"),
-            "{on}"
-        );
-        for draw in [Draw::Image, Draw::Block] {
-            assert_eq!(
-                session(draw, true, &Reach::default()),
-                session(draw, false, &Reach::default()),
-                "{draw:?} has no companion window"
-            );
-        }
+        assert!(!text.contains("Tiles window"), "{text}");
     }
 
     #[test]
     fn omni_is_mentioned_only_when_configured() {
-        assert!(session(Draw::Image, false, &Reach::omni(true)).contains("Tiles' omni_topics"));
-        assert!(!session(Draw::Image, false, &Reach::omni(true)).contains("```tiles"));
+        assert!(session(Draw::Image, &Reach::omni(true)).contains("Tiles' omni_topics"));
+        assert!(!session(Draw::Image, &Reach::omni(true)).contains("```tiles"));
     }
 
     #[test]
@@ -757,12 +690,12 @@ mod tests {
                 tool_timeout: std::time::Duration::from_secs(300),
             }],
         };
-        let t = session(Draw::Image, false, &reach);
+        let t = session(Draw::Image, &reach);
         assert!(
             t.contains("call it again. Pass data.warehouse for warehouse rows. The chart"),
             "{t}"
         );
         assert!(!t.contains("data.omni"));
-        assert!(!session(Draw::Image, false, &Reach::default()).contains("data.warehouse"));
+        assert!(!session(Draw::Image, &Reach::default()).contains("data.warehouse"));
     }
 }

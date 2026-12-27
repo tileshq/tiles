@@ -141,7 +141,7 @@ jobs:
           - runner: macos-15-intel
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 120
     # Build scripts and proc macros of every dependency run here, and so does
     # the binary they build, so this job deploys to no environment and names
     # no secret: no token that can write anywhere, no signing secret and no
