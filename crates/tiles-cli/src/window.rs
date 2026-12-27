@@ -11,8 +11,12 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const SCRIPT: &str = include_str!("window.js");
-const OSASCRIPT: &str = "/usr/bin/osascript";
+pub(crate) const SCRIPT: &str = include_str!("window.js");
+pub(crate) const OSASCRIPT: &str = "/usr/bin/osascript";
+
+/// How `window.js` starts, so `tiles copy` and `tiles save` know the window
+/// that runs them for a button (ADR-217).
+pub(crate) const MARK: &str = "// tiles open";
 
 /// The environment variable that, set to `off`, `0`, `false` or `no`, keeps
 /// `tiles open` and `tiles run` from opening a window, for scripts, tests
@@ -157,10 +161,12 @@ mod tests {
         assert_eq!(args[7], "/opt/my tools/tiles");
         assert_eq!(args[8], "a1b2c3");
         assert_eq!(args.len(), 9);
-        // They run as the person's, outside any session.
+        // They run as the person's, outside any session, and the commands
+        // know the window by how its script starts.
         for k in ["TILES_RUN", "TILES_DRAW"] {
             assert!(cmd.get_envs().any(|(n, v)| n == k && v.is_none()), "{k}");
         }
+        assert!(args[3].starts_with(super::MARK), "{}", &args[3][..40]);
     }
 
     #[test]

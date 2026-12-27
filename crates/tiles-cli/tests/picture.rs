@@ -6,7 +6,7 @@
 //! fetched rows is left to the person (ADR-028).
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, ExitStatus, Output, Stdio};
 
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
@@ -106,6 +106,74 @@ fn off_macos_copy_points_to_save() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `tiles` as [`tiles`] runs it, but with a terminal for its input and
+/// output, as a person's own terminal gives it, and with only the processes
+/// this test starts counted as above it; with `under`, run by the program
+/// at that path, a shell under another name. Its exit status and what it
+/// wrote to stderr.
+fn at_a_terminal(
+    dir: &Path,
+    args: &[&str],
+    extra: &[(&str, &str)],
+    under: Option<&Path>,
+) -> (ExitStatus, String) {
+    use rustix::fs::{Mode, OFlags};
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&master).unwrap();
+    unlockpt(&master).unwrap();
+    let path = ptsname(&master, Vec::new()).unwrap();
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
+    let slave =
+        std::fs::File::from(rustix::fs::open(path.as_c_str(), flags, Mode::empty()).unwrap());
+    let mut cmd = if let Some(shell) = under {
+        let mut cmd = Command::new(shell);
+        cmd.args(["-c", "\"$0\" \"$@\"; exit $?", TILES]).args(args);
+        cmd
+    } else {
+        let mut cmd = Command::new(TILES);
+        cmd.args(args);
+        cmd
+    };
+    cmd.env_clear()
+        .env("HOME", dir.join("home"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("TILES_CACHE_DIR", dir.join("cache"))
+        .env("TILES_CONFIG_DIR", dir.join("config"))
+        .env("TILES_UPDATE_CHECK", "off")
+        .env("TILES_WINDOW", "off")
+        .env("TILES_TEST_ABOVE_STOP", std::process::id().to_string())
+        .stdin(Stdio::from(slave.try_clone().unwrap()))
+        .stdout(Stdio::from(slave))
+        .stderr(Stdio::piped());
+    for (k, v) in extra {
+        cmd.env(k, v);
+    }
+    let out = cmd.output().unwrap();
+    drop(master);
+    (
+        out.status,
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// A card's Omni-drawn twin: `id`'s saved call marked as drawn from Omni
+/// rows, so `tiles` takes it for a card whose values the result withholds.
+fn from_omni(dir: &Path, id: &str) {
+    let call = dir.join(format!("cache/cards/{id}.call.json"));
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&call).unwrap()).unwrap();
+    saved["fetched"] = serde_json::json!(["Omni"]);
+    std::fs::write(&call, saved.to_string()).unwrap();
+}
+
+/// The files saved to `dir`'s Downloads.
+fn downloaded(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir.join("home/Downloads"))
+        .map(|d| d.map(|e| e.unwrap().path()).collect())
+        .unwrap_or_default()
+}
+
 /// A card drawn from Omni rows shows values the chart result keeps from the
 /// model (ADR-028), so a model's shell in a `tiles run` session neither
 /// saves nor copies it, and says to run the command in a terminal of the
@@ -113,12 +181,7 @@ fn off_macos_copy_points_to_save() {
 #[test]
 fn in_a_session_a_card_drawn_from_omni_rows_is_left_to_the_person() {
     let (dir, id) = with_card("omni");
-    let call = dir.join(format!("cache/cards/{id}.call.json"));
-    let mut saved: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&call).unwrap()).unwrap();
-    saved["fetched"] = serde_json::json!(["Omni"]);
-    std::fs::write(&call, saved.to_string()).unwrap();
-    let downloads = dir.join("home/Downloads");
+    from_omni(&dir, &id);
 
     for (command, inside) in [
         ("save", [("TILES_RUN", "1")]),
@@ -133,12 +196,81 @@ fn in_a_session_a_card_drawn_from_omni_rows_is_left_to_the_person() {
                 e.contains(&format!("run tiles {command} {id} in your own terminal")),
                 "{e}"
             );
+            // A terminal of its own does not lift it in a session.
+            let (status, e) = at_a_terminal(&dir, args, &inside, None);
+            assert_eq!(status.code(), Some(1), "{e}");
+            assert!(e.contains("runs in a tiles run session"), "{e}");
         }
     }
-    assert!(!downloads.exists(), "nothing saved");
+    assert!(downloaded(&dir).is_empty(), "nothing saved");
 
-    let path = saved_to(&tiles(&dir, &["save", &id], &[]), &id);
-    assert_eq!(std::fs::read(&path).unwrap(), cached(&dir, &id));
+    for args in [&["save", &id][..], &["save"][..]] {
+        let (status, e) = at_a_terminal(&dir, args, &[], None);
+        assert!(status.success(), "{e}");
+    }
+    let saved = downloaded(&dir);
+    assert_eq!(saved.len(), 2, "{saved:?}");
+    for path in saved {
+        assert_eq!(std::fs::read(&path).unwrap(), cached(&dir, &id));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A model's shell that unsets the session's variables, `env -u TILES_RUN
+/// -u TILES_DRAW tiles save <id>`, or that runs in a coding tool started
+/// without `tiles run`, still does not get a card drawn from Omni rows: its
+/// command has no terminal for its input and output, or runs under its
+/// coding tool when it has one. Every other card it gets.
+#[test]
+fn with_the_session_unset_a_card_drawn_from_omni_rows_is_still_the_persons() {
+    let (dir, ordinary) = with_card("unset");
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let id = draw(&dir, "line", &[]);
+    from_omni(&dir, &id);
+    let stop = std::process::id().to_string();
+    let here = [("TILES_TEST_ABOVE_STOP", stop.as_str())];
+
+    for command in ["save", "copy"] {
+        for args in [&[command, &id][..], &[command][..]] {
+            let out = tiles(&dir, args, &here);
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
+            let e = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                e.contains("this command has no terminal for its input and output")
+                    && e.contains(&format!("run tiles {command} {id} in your own terminal")),
+                "{e}"
+            );
+        }
+    }
+
+    // A coding tool that gives its shell a terminal is still above it.
+    let tool = dir.join("bin/claude");
+    std::fs::create_dir_all(tool.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink("/bin/bash", &tool).unwrap();
+    for (command, args) in [("save", &["save", &id][..]), ("copy", &["copy"][..])] {
+        let (status, e) = at_a_terminal(&dir, args, &[], Some(&tool));
+        assert_eq!(status.code(), Some(1), "{e}");
+        assert!(
+            e.contains("this command runs under claude")
+                && e.contains(&format!("run tiles {command} {id} in your own terminal")),
+            "{e}"
+        );
+    }
+    assert!(downloaded(&dir).is_empty(), "nothing saved");
+
+    // The ordinary card goes, with no terminal and under the tool.
+    let path = saved_to(&tiles(&dir, &["save", &ordinary], &here), &ordinary);
+    assert_eq!(std::fs::read(&path).unwrap(), cached(&dir, &ordinary));
+    let (status, e) = at_a_terminal(&dir, &["save", &ordinary], &[], Some(&tool));
+    assert!(status.success(), "{e}");
+    assert_eq!(downloaded(&dir).len(), 2);
+
+    // Off macOS copy reaches its own refusal only once the card is allowed.
+    if !cfg!(target_os = "macos") {
+        let (status, e) = at_a_terminal(&dir, &["copy", &id], &[], None);
+        assert_eq!(status.code(), Some(1), "{e}");
+        assert!(e.contains("macOS only"), "{e}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

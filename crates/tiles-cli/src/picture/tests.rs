@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 use tiles_mcp::cache::Cache;
 use tiles_mcp::card::{EnginePainter, Theme};
 
+use super::caller::Process;
 use super::{
-    Action, Clipboard, Picture, act, allowed, downloads, file_name, find, pasteboard_command, run,
-    save, which,
+    Action, Caller, Clipboard, Picture, act, allowed, downloads, file_name, find,
+    pasteboard_command, run, save, which,
 };
 
 /// A folder of its own for test `name`, emptied.
@@ -232,12 +233,31 @@ fn off_macos_copy_points_to_save() {
     assert!(e.contains("macOS only") && e.contains("tiles save"), "{e}");
 }
 
-/// Inside a `tiles run` session, where the model runs the commands, a card
-/// drawn from fetched rows is neither copied nor saved, since the result
-/// keeps its values from the model (ADR-028); in the person's own terminal
-/// it is, and so is every other card in a session.
+/// A caller with a terminal or not, under the processes `above`.
+fn caller(terminal: bool, above: &[&str]) -> Caller {
+    Caller {
+        terminal,
+        above: above
+            .iter()
+            .zip(1..)
+            .map(|(c, pid)| Process {
+                pid,
+                argv: c.split_whitespace().map(String::from).collect(),
+                exe: None,
+            })
+            .collect(),
+        unknown: None,
+    }
+}
+
+/// A card drawn from fetched rows shows values the result keeps from the
+/// model (ADR-028), so it is neither copied nor saved inside a `tiles run`
+/// session, whatever the caller, nor outside one unless the person runs the
+/// command: typed in a terminal with no coding tool above it, or a button
+/// of the window. Every other card goes everywhere, and the process tree is
+/// read for none of them.
 #[test]
-fn in_a_session_a_card_drawn_from_fetched_rows_is_left_to_the_person() {
+fn a_card_drawn_from_fetched_rows_is_left_to_the_person() {
     let dir = scratch("allowed");
     let cache = cache_with(&dir, "a1b2c3", "Orders by week", "obsidian");
     cache
@@ -258,23 +278,70 @@ fn in_a_session_a_card_drawn_from_fetched_rows_is_left_to_the_person() {
         .unwrap();
 
     let own = env_of(&[("HOME", "/home/ana")]);
+    let person = || {
+        caller(
+            true,
+            &["-zsh", "login -pfl alice", "Terminal", "/sbin/launchd"],
+        )
+    };
+    let window = || {
+        let script = format!(
+            "/usr/bin/osascript -l JavaScript -e {}",
+            crate::window::SCRIPT
+        );
+        caller(false, &[&script, "/sbin/launchd"])
+    };
+    let unasked = || -> Caller { panic!("the process tree is read for this card") };
     for action in [Action::Copy, Action::Save] {
-        assert_eq!(allowed(action, "a1b2c3", &cache, &own), Ok(()));
-        for session in [&[("TILES_RUN", "1")][..], &[("TILES_DRAW", "block")][..]] {
-            let env = env_of(session);
-            assert_eq!(allowed(action, "d4e5f6", &cache, &env), Ok(()));
-            let e = allowed(action, " a1b2c3\n", &cache, &env).unwrap_err();
-            let command = if action == Action::Copy {
-                "copy"
-            } else {
-                "save"
-            };
+        let command = if action == Action::Copy {
+            "copy"
+        } else {
+            "save"
+        };
+        let refused = |e: &str, why: &str| {
             assert!(
                 e.contains("Omni")
-                    && e.contains(&format!("run tiles {command} a1b2c3 in your own terminal")),
+                    && e.contains(&format!(
+                        "this command {why}, so run tiles {command} a1b2c3 in your own terminal"
+                    )),
                 "{e}"
             );
+        };
+        assert_eq!(allowed(action, "a1b2c3", &cache, &own, &person), Ok(()));
+        assert_eq!(allowed(action, "a1b2c3", &cache, &own, &window), Ok(()));
+        assert_eq!(allowed(action, "d4e5f6", &cache, &own, &unasked), Ok(()));
+
+        // A session's variables refuse it whoever runs the command.
+        for session in [&[("TILES_RUN", "1")][..], &[("TILES_DRAW", "block")][..]] {
+            let env = env_of(session);
+            assert_eq!(allowed(action, "d4e5f6", &cache, &env, &unasked), Ok(()));
+            let e = allowed(action, " a1b2c3\n", &cache, &env, &person).unwrap_err();
+            refused(&e, "runs in a tiles run session");
         }
+
+        // With them unset, as `env -u TILES_RUN -u TILES_DRAW` leaves a
+        // model's shell, the model's command is still not the person's.
+        let model = || caller(false, &["/bin/zsh -c tiles save", "claude", "-zsh"]);
+        let e = allowed(action, "a1b2c3", &cache, &own, &model).unwrap_err();
+        refused(&e, "runs under claude");
+        let in_a_pty = || caller(true, &["/bin/bash -lc tiles save", "codex"]);
+        let e = allowed(action, "a1b2c3", &cache, &own, &in_a_pty).unwrap_err();
+        refused(&e, "runs under codex");
+        let wrapped = || caller(true, &["sh", "odd-agent", "tiles run odd-agent", "-zsh"]);
+        let e = allowed(action, "a1b2c3", &cache, &own, &wrapped).unwrap_err();
+        refused(&e, "runs under tiles run");
+        let piped = || caller(false, &["-zsh", "Terminal"]);
+        let e = allowed(action, "a1b2c3", &cache, &own, &piped).unwrap_err();
+        refused(&e, "has no terminal for its input and output");
+        let unknown = || Caller {
+            unknown: Some("process 7 could not be read: gone".into()),
+            ..person()
+        };
+        let e = allowed(action, "a1b2c3", &cache, &own, &unknown).unwrap_err();
+        refused(
+            &e,
+            "cannot tell which programs run it, since process 7 could not be read: gone",
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
