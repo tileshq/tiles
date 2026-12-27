@@ -45,7 +45,7 @@ use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
-use crate::text::{Fonts, Style};
+use crate::text::{Fonts, Style, cut as cut_at, first_end, least_cut, whole};
 use crate::tokens::{Palette, Tokens};
 
 use bandline::bandline;
@@ -3452,7 +3452,7 @@ impl Ctx<'_> {
         }
         let rtl = starts_right_to_left(&text);
         let cut = |n: usize| {
-            let kept = chars[..n].iter().collect::<String>();
+            let kept = chars[..cut_at(chars, 0, n)].iter().collect::<String>();
             if rtl {
                 format!("…{}", kept.trim_end())
             } else {
@@ -3474,14 +3474,14 @@ impl Ctx<'_> {
             return text;
         }
         let rtl = starts_right_to_left(&text);
-        let d = d.min(chars.len() - 1);
+        let d = whole(chars, d.min(chars.len() - 1));
         let word = chars[..d]
             .iter()
             .rposition(|ch| ch.is_whitespace())
             .map_or(0, |w| w + 1);
         let tail: String = chars[word..].iter().collect();
         let middle = |n: usize| {
-            let start = chars[..n].iter().collect::<String>();
+            let start = chars[..whole(chars, n)].iter().collect::<String>();
             let start = start.trim_end();
             if rtl && start.is_empty() {
                 format!("{tail}…")
@@ -3493,7 +3493,12 @@ impl Ctx<'_> {
             return middle(longest(word, |n| fits(&middle(n))));
         }
         let window = |start: usize, n: usize| {
-            let (mut before, mut after) = (start > 0, start + n < chars.len());
+            // Always more than nothing.
+            let end = match cut_at(chars, start, n) {
+                end if end > start => end,
+                _ => first_end(chars, start),
+            };
+            let (mut before, mut after) = (start > 0, end < chars.len());
             if rtl && before != after {
                 (before, after) = (after, before);
             }
@@ -3501,18 +3506,13 @@ impl Ctx<'_> {
             if before {
                 s.push('…');
             }
-            s.push_str(
-                chars[start..start + n]
-                    .iter()
-                    .collect::<String>()
-                    .trim_end(),
-            );
+            s.push_str(chars[start..end].iter().collect::<String>().trim_end());
             if after {
                 s.push('…');
             }
             s
         };
-        let start = if fits(&window(word, d + 1 - word)) {
+        let start = if fits(&window(word, first_end(chars, d) - word)) {
             word
         } else {
             d
@@ -4329,14 +4329,15 @@ impl Ctx<'_> {
         let (last, x_last) = labels.last()?;
         // The total's name first. Where its share cuts it, it takes the
         // least more room that sets it whole, wrapped before on one line, up
-        // to what leaves the step before it one letter and an ellipsis.
+        // to what leaves the step before it its first whole character
+        // (`least_cut`) and an ellipsis.
         let from = labels.len().checked_sub(2).map_or(lo, |j| {
             let (name, x) = &labels[j];
-            let one_letter = name
-                .trim()
-                .chars()
-                .next()
-                .map_or(String::new(), |c| format!("{c}…"));
+            let chars: Vec<char> = name.trim().chars().collect();
+            let one_letter = match least_cut(&chars) {
+                0 => String::new(),
+                end => format!("{}…", chars[..end].iter().collect::<String>()),
+            };
             x + self.width_of(&one_letter, style) / 2.0 + LABEL_GAP
         });
         // Kept on the card, it may sit in from its column's centre.
@@ -4503,9 +4504,10 @@ impl Ctx<'_> {
             }
         }
         let chars: Vec<char> = name.trim().chars().collect();
-        let Some(&letter) = chars.first() else {
+        let letter: String = chars[..least_cut(&chars)].iter().collect();
+        if letter.is_empty() {
             return vec![name.to_string()];
-        };
+        }
         let one = self.fit_end(&chars, style, room);
         if one.chars().count() > 1 {
             vec![one]

@@ -1016,6 +1016,7 @@ impl Test for PaneTest {
             concurrency: None,
             allow_pending: None,
             processes: None,
+            cover: None,
         }
     }
 
