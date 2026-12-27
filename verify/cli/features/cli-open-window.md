@@ -23,6 +23,7 @@ Preconditions:
 - **Window.** Run `TILES_CACHE_DIR='$OUT/cache' tiles open <id>`. Exit 0 within about 2 s with the two lines above. A window titled with the card's title shows the card on the dark window background (light for the light theme). Find it with `osascript -l JavaScript` and `CGWindowListCopyWindowInfo` by its title, capture it with `screencapture -l <window id>`, and check the picture is the card's PNG. Cmd-W closes it and its `osascript` process ends (`pgrep -f "function run(argv)"` finds none).
 - **Dashboard.** In a live OpenCode dashboard run (see [terminal routes](./terminal-routes.md)), run `tiles open <id>` with the dashboard's id and the session's `TILES_CACHE_DIR`. The window shows the heading, the scorecard row and the chart below it, laid out as in the terminal.
 - **Result line.** `cargo test -p tiles-mcp a_card_for_a_window_is_its_own_picture_unless_the_theme_changed` checks the line and that a card in the theme in force is shown as itself.
+- **Comes up or says so.** `tiles open` prints its lines only once the window's script says the window is in front. A script that hangs, as one that registered an Objective-C class did on macOS 13 on Intel, is stopped after 10 s and the command exits 1 with `the window did not open`. `cargo test -p tiles-cli window::tests` checks this with stand-in scripts, and CI's macOS step `tiles open window` opens the real window.
 - **Off.** Run the window command with `TILES_WINDOW=off`. Exit 0, one line, no window. `cargo test -p tiles-cli --test open` runs this way.
 
 ## Gotchas

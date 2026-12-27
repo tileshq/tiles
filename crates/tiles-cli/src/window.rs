@@ -4,11 +4,15 @@
 //! `window.js`, a native window around the card's PNG, so nothing is
 //! compiled or installed for it. `tiles open`'s window outlives the command
 //! and closes with Cmd-W; its Copy and Download buttons, and Cmd-C and
-//! Cmd-S, run `tiles copy <id>` and `tiles save <id>` (ADR-217).
+//! Cmd-S, run `tiles copy <id>` and `tiles save <id>` (ADR-217). `tiles
+//! open` says the window opened only once the script prints [`READY`].
 
+use std::fs::File;
+use std::io::{BufRead as _, BufReader, Read as _, Seek as _};
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 const SCRIPT: &str = include_str!("window.js");
@@ -30,9 +34,12 @@ pub fn on(env: &dyn Fn(&str) -> Option<String>) -> bool {
     })
 }
 
-/// How long a window that fails takes to say so: a script error ends
-/// `osascript` at once, a window keeps it running.
-const SETTLE: Duration = Duration::from_millis(1500);
+/// The line `window.js` prints once `tiles open`'s window is up.
+const READY: &str = "tiles window ready";
+
+/// How long `tiles open` waits for [`READY`] before it says the window did
+/// not open: `osascript` starts and loads `AppKit` in a second or two.
+const READY_WITHIN: Duration = Duration::from_secs(10);
 
 /// Whether `tiles open` opens a window: on macOS, in a plain shell, unless
 /// [`ENV_WINDOW`] turns windows off ([`on`]). Inside `tiles run`, where `TILES_DRAW` is set, a
@@ -83,11 +90,12 @@ pub fn follow_command(file: &Path, bundle: &str) -> Command {
 ///
 /// # Errors
 ///
-/// When `osascript` cannot start or ends with an error.
+/// When `osascript` cannot start, ends with an error, or does not say the
+/// window is up within [`READY_WITHIN`], when it is stopped.
 pub fn show(png: &Path, title: &str, light: bool, id: &str) -> Result<(), String> {
     let tiles = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
     let log = png.with_file_name(format!(".window.{}.err", std::process::id()));
-    let mut err = std::fs::File::options()
+    let err = File::options()
         .read(true)
         .write(true)
         .create(true)
@@ -95,43 +103,196 @@ pub fn show(png: &Path, title: &str, light: bool, id: &str) -> Result<(), String
         .open(&log)
         .map_err(|e| format!("cannot start {OSASCRIPT}: {e}"))?;
     let _ = std::fs::remove_file(&log);
-    let mut cmd = command(png, title, light, &tiles, id);
+    launch(command(png, title, light, &tiles, id), err, READY_WITHIN).map(drop)
+}
+
+/// Starts `cmd` in a process group of its own, its stderr into `err`, and
+/// returns it once it prints [`READY`] as its first line. It is stopped,
+/// by its own handle, when it has not said so after `within`.
+///
+/// # Errors
+///
+/// When it cannot start, ends or prints something else first (with what
+/// it wrote to `err`), or is stopped for taking too long.
+fn launch(mut cmd: Command, mut err: File, within: Duration) -> Result<Child, String> {
+    let program = cmd.get_program().to_string_lossy().into_owned();
     cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(
             err.try_clone()
-                .map_err(|e| format!("cannot start {OSASCRIPT}: {e}"))?,
+                .map_err(|e| format!("cannot start {program}: {e}"))?,
         )
         .process_group(0);
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("cannot start {OSASCRIPT}: {e}"))?;
+        .map_err(|e| format!("cannot start {program}: {e}"))?;
+    let Some(out) = child.stdout.take() else {
+        return Err(format!("cannot read {program}"));
+    };
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(out).read_line(&mut line);
+        let _ = tx.send(line);
+    });
     let start = Instant::now();
-    while start.elapsed() < SETTLE {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(status)) => {
-                let mut said = String::new();
-                if std::io::Seek::rewind(&mut err).is_ok() {
-                    let _ = std::io::Read::read_to_string(&mut err, &mut said);
-                }
-                return Err(format!(
-                    "the window did not open ({status}): {}",
-                    tiles_term::sanitize::line(said.trim(), 300)
-                ));
+    let step = Duration::from_millis(50);
+    let mut ending = false;
+    loop {
+        if ending {
+            std::thread::sleep(step);
+        } else {
+            match rx.recv_timeout(step) {
+                Ok(line) if line.trim_end() == READY => return Ok(child),
+                Ok(_) | Err(RecvTimeoutError::Disconnected) => ending = true,
+                Err(RecvTimeoutError::Timeout) => {}
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(format!("cannot follow {OSASCRIPT}: {e}")),
+        }
+        if ending
+            && let Some(status) = child
+                .try_wait()
+                .map_err(|e| format!("cannot follow {program}: {e}"))?
+        {
+            let mut said = String::new();
+            if err.rewind().is_ok() {
+                let _ = err.read_to_string(&mut said);
+            }
+            return Err(format!(
+                "the window did not open ({status}): {}",
+                tiles_term::sanitize::line(said.trim(), 300)
+            ));
+        }
+        if start.elapsed() >= within {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "the window did not open: {program} gave no sign of it within {} s, \
+                 and was stopped",
+                within.as_secs_f32().round()
+            ));
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use super::{ENV_WINDOW, command, follow_command, on, wanted};
+    use std::fs::File;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use super::{ENV_WINDOW, READY, command, follow_command, launch, on, wanted};
+
+    /// A file for a child's stderr, already unlinked.
+    fn stderr_file(name: &str) -> File {
+        let path = std::env::temp_dir().join(format!("tiles-window-{name}-{}", std::process::id()));
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        file
+    }
+
+    fn sh(script: &str) -> Command {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", script]);
+        cmd
+    }
+
+    #[test]
+    fn the_window_is_up_only_once_the_script_says_so() {
+        let mut child = launch(
+            sh(&format!("sleep 0.3; echo '{READY}'; sleep 30")),
+            stderr_file("up"),
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert!(child.try_wait().unwrap().is_none(), "the window stays open");
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_script_that_fails_says_why() {
+        let e = launch(
+            sh("echo 'execution error: cannot read the card picture' >&2; exit 1"),
+            stderr_file("fails"),
+            Duration::from_secs(10),
+        )
+        .unwrap_err();
+        assert!(e.starts_with("the window did not open"), "{e}");
+        assert!(e.contains("cannot read the card picture"), "{e}");
+        let e = launch(
+            sh("echo hello; exit 0"),
+            stderr_file("other"),
+            Duration::from_secs(10),
+        )
+        .unwrap_err();
+        assert!(e.starts_with("the window did not open"), "{e}");
+    }
+
+    #[test]
+    fn a_window_that_never_comes_up_is_stopped_and_reported() {
+        // As the script hung on some Macs: running, silent, no window.
+        let pid_file =
+            std::env::temp_dir().join(format!("tiles-window-hang-{}", std::process::id()));
+        let started = Instant::now();
+        let e = launch(
+            sh(&format!("echo $$ > '{}'; sleep 30", pid_file.display())),
+            stderr_file("hang"),
+            Duration::from_millis(500),
+        )
+        .unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "it did not wait the hang out"
+        );
+        assert!(e.contains("did not open") && e.contains("stopped"), "{e}");
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        std::fs::remove_file(&pid_file).unwrap();
+        let alive = Command::new("kill")
+            .args(["-0", pid.trim()])
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "the silent script was stopped");
+    }
+
+    /// The real window, under the system's `osascript`, with a card from
+    /// the goldens: it must say it is up. CI runs it on a throwaway macOS
+    /// runner with `TILES_WINDOW_TEST` set; anywhere else it does nothing.
+    #[test]
+    #[ignore = "opens a window: run by CI's window step on a throwaway macOS runner"]
+    #[cfg(target_os = "macos")]
+    fn the_real_window_says_it_is_up() {
+        if std::env::var_os("TILES_WINDOW_TEST").is_none() {
+            return;
+        }
+        let png = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tiles-engine/tests/golden-plain/area-dark.png");
+        assert!(png.is_file(), "{}", png.display());
+        let started = Instant::now();
+        let mut child = launch(
+            command(
+                &png,
+                "Window check",
+                false,
+                std::path::Path::new("/usr/bin/true"),
+                "a1b2c3",
+            ),
+            stderr_file("real"),
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        println!("the window was up after {:?}", started.elapsed());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
 
     #[test]
     fn the_path_and_title_go_as_arguments_after_the_script() {

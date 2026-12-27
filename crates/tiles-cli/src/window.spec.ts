@@ -3,7 +3,9 @@
 // Runs window.js as osascript would for tiles open, over a stand-in for the
 // AppKit and Foundation objects it uses, and checks the window's Copy and
 // Download buttons and their keys (ADR-217): each runs the tiles program on
-// the card, shows what it printed, and nothing opens a right-click menu.
+// the card, shows what it printed, and nothing opens a right-click menu. The
+// script registers no Objective-C class, which hangs on some Macs, and says
+// it is up only after the window is.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -50,7 +52,7 @@ type Answer = { status: number; out?: string; err?: string };
 
 // Opens card a1b2c3's window with tiles at TILES answering each run by
 // `answer`, and returns what was made: the buttons, the menu items, every
-// property set, the runs of tiles, the timers, and the registered actions.
+// property set, the runs of tiles, the timers, and what happened in order.
 function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" })) {
   const sets: Sets = [];
   const buttons: any[] = [];
@@ -58,9 +60,12 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
   const runs: Ran[] = [];
   const timers: { seconds: number; repeats: boolean; block: () => void }[] = [];
   const views: any[] = [];
-  let registered: any = null;
-  const instance = objc("actions", sets);
-  const bridge: any = Object.assign((list: unknown) => list, {
+  const events: string[] = [];
+  // $(text) is an NSString; $(list) an NSArray.
+  const bridge: any = Object.assign(
+    (value: unknown) =>
+      typeof value === "string" ? { dataUsingEncoding: () => value } : value,
+    {
     NSMakeRect: rect,
     NSMakeSize: (width: number, height: number) => ({ width, height }),
     NSMakePoint: (x: number, y: number) => ({ x, y }),
@@ -98,7 +103,7 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
       },
     },
     NSButton: {
-      buttonWithTitleTargetAction: (title: string, target: unknown, action: string) => {
+      buttonWithTitleTargetAction: (title: string, target: unknown, action: unknown) => {
         const button = objc(`button ${title}`, sets, {
           title,
           target,
@@ -106,6 +111,9 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
           frame: rect(0, 0, title.length * 10, 24),
           setFrameOrigin: (p: { x: number }) => {
             button.at = p.x;
+          },
+          setButtonType: (type: number) => {
+            button.type = type;
           },
         });
         buttons.push(button);
@@ -135,7 +143,10 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
       },
     },
     NSWindow: {
-      alloc: { initWithContentRectStyleMaskBackingDefer: (f: unknown) => objc("window", sets, { frame: f }) },
+      alloc: {
+        initWithContentRectStyleMaskBackingDefer: (f: unknown) =>
+          objc("window", sets, { frame: f, makeKeyAndOrderFront: () => events.push("window front") }),
+      },
     },
     NSTimer: {
       scheduledTimerWithTimeIntervalRepeatsBlock: (seconds: number, repeats: boolean, block: () => void) => {
@@ -154,7 +165,10 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
         return pipe;
       },
     },
-    NSFileHandle: { fileHandleWithNullDevice: "null" },
+    NSFileHandle: {
+      fileHandleWithNullDevice: "null",
+      fileHandleWithStandardOutput: { writeData: (data: string) => events.push(`printed ${JSON.stringify(data)}`) },
+    },
     NSString: { alloc: { initWithDataEncoding: (data: string) => ({ js: data }) } },
     NSTask: {
       alloc: {
@@ -178,16 +192,20 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
   const context: any = vm.createContext({
     ObjC: {
       import: () => {},
-      registerSubclass: (spec: any) => {
-        registered = spec;
-        bridge[spec.name] = { alloc: { init: instance } };
+      registerSubclass: () => {
+        throw new Error("registerSubclass hangs on macOS 13 on Intel");
       },
     },
     $: bridge,
   });
   vm.runInContext(SCRIPT, context);
   context.run(["/c/a1b2c3.png", "Signups dipped in W3", "dark", TILES, "a1b2c3"]);
-  const press = (selector: string) => registered.methods[selector].implementation(instance);
+  // A click or its key turns the button on; the window's timer then looks.
+  const look = timers.find((t) => t.repeats && t.seconds === 0.25);
+  const press = (title: string) => {
+    buttons.find((b) => b.title === title).state = 1;
+    look?.block();
+  };
   return {
     sets,
     buttons,
@@ -195,8 +213,7 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
     runs,
     timers,
     views,
-    registered,
-    instance,
+    events,
     press,
     // Every line shown beside the buttons so far, in order.
     get line() {
@@ -205,30 +222,41 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
   };
 }
 
-test("the window shows two buttons, Copy then Download, sent to the card's actions", () => {
-  const { buttons, instance, registered } = open();
+test("the window shows two buttons, Copy then Download, that stay on until looked at", () => {
+  const { buttons } = open();
   const shown = [...buttons].sort((a, b) => a.at - b.at);
   assert.deepEqual(
-    shown.map((b) => [b.title, b.action]),
-    [
-      ["Copy", "copyCard:"],
-      ["Download", "saveCard:"],
-    ],
+    shown.map((b) => b.title),
+    ["Copy", "Download"],
   );
-  for (const b of shown) assert.equal(b.target, instance);
-  assert.deepEqual(Object.keys(registered.methods).sort(), ["copyCard:", "saveCard:"]);
+  for (const b of shown) {
+    assert.equal(b.target, null, "no object to send to: that needs a class of our own");
+    assert.equal(b.type, 1, "push on, push off");
+  }
 });
 
-test("Cmd-C and Cmd-S run the same actions, and Cmd-W and Cmd-Q stay", () => {
-  const { items, instance } = open();
-  const keys = items.map((i) => [i.key, i.action]);
-  assert.deepEqual(keys, [
-    ["c", "copyCard:"],
-    ["s", "saveCard:"],
-    ["w", "performClose:"],
-    ["q", "terminate:"],
-  ]);
-  for (const item of items.slice(0, 2)) assert.equal(item.target, instance);
+test("Cmd-C and Cmd-S are the buttons' keys, and Cmd-W and Cmd-Q stay in the menu", () => {
+  const { buttons, items } = open();
+  const keys = buttons.map((b) => [b.title, b.keyEquivalent, b.keyEquivalentModifierMask]);
+  assert.deepEqual(
+    keys.sort(),
+    [
+      ["Copy", "c", 1 << 20],
+      ["Download", "s", 1 << 20],
+    ],
+  );
+  assert.deepEqual(
+    items.map((i) => [i.key, i.action]),
+    [
+      ["w", "performClose:"],
+      ["q", "terminate:"],
+    ],
+  );
+});
+
+test("the script says it is up after the window is put in front", () => {
+  const { events } = open();
+  assert.deepEqual(events, ["window front", 'printed "tiles window ready\\n"']);
 });
 
 test("each action runs the tiles program on the card and shows what it printed", () => {
@@ -237,8 +265,8 @@ test("each action runs the tiles program on the card and shows what it printed",
     save: { status: 0, out: `Saved card a1b2c3 to ${HOME}/Downloads/signups-dipped-in-w3-a1b2c3.png\n` },
   };
   const opened = open((args) => answers[args[0]]);
-  opened.press("copyCard:");
-  opened.press("saveCard:");
+  opened.press("Copy");
+  opened.press("Download");
   assert.deepEqual(opened.runs, [
     { path: TILES, args: ["copy", "a1b2c3"] },
     { path: TILES, args: ["save", "a1b2c3"] },
@@ -247,16 +275,19 @@ test("each action runs the tiles program on the card and shows what it printed",
     "Copied card a1b2c3's picture to the clipboard.",
     "Saved card a1b2c3 to ~/Downloads/signups-dipped-in-w3-a1b2c3.png",
   ]);
+  for (const b of opened.buttons) assert.equal(b.state, 0, `${b.title} is off again`);
+  opened.timers.find((t) => t.repeats)?.block();
+  assert.equal(opened.runs.length, 2, "a button runs once a press");
 });
 
 test("a refusal is shown in its own words, and what was said clears unless something newer was", () => {
   const opened = open(() => ({ status: 1, err: "tiles: no card a1b2c3 in the cache\n" }));
-  opened.press("copyCard:");
+  opened.press("Copy");
   assert.deepEqual(opened.line, ["no card a1b2c3 in the cache"]);
   const clears = opened.timers.filter((t) => !t.repeats);
   assert.equal(clears.length, 1);
   assert.equal(clears[0].seconds, 4);
-  opened.press("saveCard:");
+  opened.press("Download");
   clears[0].block();
   assert.deepEqual(opened.line, ["no card a1b2c3 in the cache", "no card a1b2c3 in the cache"], "the newer stays");
   opened.timers.filter((t) => !t.repeats)[1].block();

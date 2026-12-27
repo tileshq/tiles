@@ -222,6 +222,18 @@ jobs:
           name: golden-diff-macOS
           path: target/tmp/golden-diff
           if-no-files-found: ignore
+      # tiles open's real window under osascript, on a card from the goldens
+      # (ADR-217): it fails unless the script says the window is up, so a
+      # window script that hangs, as one did on macOS 13, fails here. This
+      # step alone sets the variable the test requires.
+      - name: tiles open window
+        timeout-minutes: 5
+        shell: bash
+        env:
+          TILES_WINDOW_TEST: on-a-throwaway-runner
+        run: |
+          cargo test --workspace --locked --lib -- --ignored --exact window::tests::the_real_window_says_it_is_up --nocapture | tee "$RUNNER_TEMP/window.txt"
+          grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/window.txt"
       # A Keychain that is locked or refuses (ADR-074), with a throwaway
       # keychain. This step alone sets the variable the test requires, and
       # fails unless the test ran.
