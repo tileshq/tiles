@@ -66,13 +66,17 @@
 // only what it opens itself, in the split the pane before it had. This file
 // names none of those tools: tool.json does.
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as tui from "@earendil-works/pi-tui";
 import { Box, Image } from "@earendil-works/pi-tui";
+
+/** The child process `spawn` gives; scripts/check-network-owners.py takes
+ * child_process imported by plain names only. */
+type ChildProcess = ReturnType<typeof spawn>;
 
 /** What `tiles run` or `tiles install` writes beside this file. */
 export interface ToolSpec {
@@ -864,7 +868,7 @@ export default function tiles(pi: any, spec?: ToolSpec) {
   const omni = { allowed: false };
   const warehouse = { allowed: false };
   // The cards this session's chart tool drew, each with its call: the ones a
-  // pane may open, and what such a pane would fetch (ADR-213).
+  // pane may open, and what such a pane would fetch again (ADR-213).
   const drew = new Map<string, unknown>();
   // Pi 1.0.0's fullscreen walk crops a picture whose first rows have scrolled
   // off only where the rows under it are empty, and its tool panel pads each
