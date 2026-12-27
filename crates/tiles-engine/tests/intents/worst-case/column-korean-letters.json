@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "form": "column",
+  "title": "\u1109\u1165\u110b\u116e\u11af\u1110\u1173\u11a8\u1107\u1167\u11af\u1109\u1175\u1100\u1161\u11bc\u1102\u1161\u11b7\u1100\u116e\u110e\u1165\u11bc\u1103\u1161\u11b7\u1103\u1169\u11bc\u110c\u1175\u110c\u1165\u11b7\u110b\u1167\u11bc\u110b\u1165\u11b8\u1107\u1169\u11ab\u1107\u116e\u1106\u1162\u110e\u116e\u11af\u110b\u1175\u110c\u1161\u11a8\u1102\u1167\u11ab\u1107\u1169\u1103\u1161\u1102\u1173\u11af\u110b\u1165\u11bb\u1109\u1173\u11b8\u1102\u1175\u1103\u1161",
+  "claim": {
+    "kind": "rank",
+    "tone": "good"
+  },
+  "highlight": [
+    "Gangnam"
+  ],
+  "fields": {
+    "x": "branch",
+    "y": "sales"
+  },
+  "data": {
+    "rows": [
+      {
+        "branch": "Jongno",
+        "sales": 42
+      },
+      {
+        "branch": "Mapo",
+        "sales": 57
+      },
+      {
+        "branch": "Gangnam",
+        "sales": 96
+      },
+      {
+        "branch": "Songpa",
+        "sales": 63
+      }
+    ]
+  }
+}
