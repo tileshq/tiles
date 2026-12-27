@@ -33,6 +33,8 @@ use tiles_term::compose::memory::Vt100Memory;
 use tiles_term::compose::table::{self, Now, Router};
 use tiles_term::compose::types::Grid;
 
+use crate::cover;
+
 /// The host's name in the test.
 const HOST: &str = "stream";
 /// The memory terminals' rows and columns: small, so text wraps and
@@ -82,6 +84,20 @@ const MAYBE: &[&[u8]] = &[
 ];
 /// The bell, alone.
 const BELL: &[u8] = b"\x07";
+/// The characters of [`PIECES`] drawn two columns wide; `é` is drawn one
+/// column wide, so it is not here.
+const WIDE: &[char] = &['界'];
+/// The shapes the pinned faults of this model need, each required of a
+/// share of the passing trials (tear's `cover`): a read that ends inside a
+/// wide character with autowrap off, the two sides compared after one, and
+/// a theme switch told. Each share is about half what the pull request's
+/// 300 trials from seed 1 reach, and a shape they reach in only a few
+/// trials is required once (ADR-208).
+const COVER: &[(&str, f64)] = &[
+    ("wide-character-cut", 0.0),
+    ("agreed-after-a-wide-character-cut", 0.0),
+    ("theme-told", 5.0),
+];
 
 /// What the terminal may send Tiles: theme reports, the colours it asks
 /// for at a switch, and the status answer that ends them.
@@ -240,6 +256,13 @@ pub struct Stream {
     told: usize,
     /// Backgrounds the terminal gave: at the start and in replies since.
     given: Vec<(u8, u8, u8)>,
+    /// A read ended inside a wide character, autowrap off, since the two
+    /// sides last agreed.
+    cut: bool,
+    /// Autowrap is off as of the pieces read whole.
+    wrap_off: bool,
+    /// What this step reached, as labels for tear's coverage report.
+    labels: Vec<&'static str>,
 }
 
 impl Stream {
@@ -258,6 +281,9 @@ impl Stream {
             taken: Vec::new(),
             told: 0,
             given: background,
+            cut: false,
+            wrap_off: false,
+            labels: Vec::new(),
         }
     }
 
@@ -288,9 +314,27 @@ impl Stream {
             self.ends.pop_front();
             let bytes = PIECES[piece];
             self.whole.feed(bytes);
+            if bytes == b"\x1b[?7l" || bytes == b"\x1b[?7h" {
+                self.wrap_off = bytes == b"\x1b[?7l";
+            }
             self.always += usize::from(ALWAYS.contains(&bytes));
             self.maybe += usize::from(MAYBE.contains(&bytes));
             reply.bell_read |= bytes == BELL;
+        }
+        // The next piece began before this read's end and the read cut a
+        // wide character of it in two, with autowrap off: one drawn two
+        // columns wide, not a narrow one such as `é`.
+        if let Some(&(end, piece)) = self.ends.front()
+            && end - PIECES[piece].len() < self.read
+            && self.wrap_off
+            && std::str::from_utf8(PIECES[piece]).is_ok_and(|s| {
+                let at = self.read + PIECES[piece].len() - end;
+                s.char_indices()
+                    .any(|(i, c)| i < at && at < i + c.len_utf8() && WIDE.contains(&c))
+            })
+        {
+            self.cut = true;
+            self.labels.push("wide-character-cut");
         }
         reply.bells = self.split.screen.terminal[sent..]
             .iter()
@@ -301,6 +345,9 @@ impl Stream {
         }
         if self.pending.is_empty() {
             self.agree()?;
+            if std::mem::take(&mut self.cut) {
+                self.labels.push("agreed-after-a-wide-character-cut");
+            }
         }
         Ok(reply)
     }
@@ -350,6 +397,9 @@ impl Stream {
             rest = &rest[at + 7..];
         }
         self.told += reply.told.len();
+        if !reply.told.is_empty() {
+            self.labels.push("theme-told");
+        }
         Ok(reply)
     }
 
@@ -449,6 +499,7 @@ impl Host for StreamHost {
         action: StreamAction,
         _ctx: &HostCtx,
     ) -> Result<StreamReply, Failure> {
+        app.labels.clear();
         match action {
             StreamAction::Write { piece } => app.write(piece),
             StreamAction::Read { len } => app.read(len),
@@ -488,6 +539,7 @@ impl Test for StreamTest {
             concurrency: None,
             allow_pending: None,
             processes: None,
+            cover: Some(cover(COVER)),
         }
     }
 
@@ -573,6 +625,9 @@ impl Test for StreamTest {
 
     fn check(&self, w: &World<'_, ()>) -> Result<(), Failure> {
         let app = w.app::<Stream>(HOST);
+        for tag in &app.labels {
+            w.collect(*tag);
+        }
         let answers = app.split.screen.answers.len();
         if answers < app.always || answers > app.always + app.maybe {
             return Err(Failure::assert(
