@@ -660,9 +660,10 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
         .into_iter()
         .rev()
         .filter(|id| {
-            read_json(&cards.join(format!("{id}.json")))
-                .and_then(|m| m.get("session")?.as_str().map(|s| s == session))
-                .unwrap_or(false)
+            read_json(&cards.join(format!("{id}.json"))).is_some_and(|m| {
+                m.get("session").and_then(serde_json::Value::as_str) == Some(session.as_str())
+                    && m.get("text_route") != Some(&serde_json::Value::Bool(true))
+            })
         })
         .collect();
     // A session that gave up drew no card from then on, whatever it saw
@@ -1420,6 +1421,61 @@ mod tests {
         );
         let lines = run(&[("TILES_TRACE", "/nonexistent/trace")], &dir, None);
         assert!(!lines.iter().any(|l| l.contains("trace:")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A card that takes the text route is drawn by no screen, so no trace
+    /// says it whole: the session's other cards alone are counted.
+    #[test]
+    fn the_trace_check_counts_no_card_that_takes_the_text_route() {
+        let dir = cache("trace-text-route");
+        for id in ["dddddd", "eeeeee"] {
+            card(
+                &dir,
+                id,
+                Theme::default().name(),
+                "neutral",
+                20,
+                "00000000000000dd",
+            );
+        }
+        let geometry = dir.join("cards").join("dddddd.json");
+        let mut meta: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&geometry).unwrap()).unwrap();
+        meta["text_route"] = true.into();
+        std::fs::write(&geometry, meta.to_string()).unwrap();
+        let trace = dir.join("trace.txt");
+        let header =
+            crate::wrap::trace_header(0xdd, tiles_term::detect::Route::Text, (50, 154), None);
+        let path = trace.display().to_string();
+        let vars = [
+            ("TERM_PROGRAM", "Apple_Terminal"),
+            ("TILES_TRACE", path.as_str()),
+        ];
+        std::fs::write(
+            &trace,
+            format!("{header}\n   12.0 eeeeee whole: its block is on screen with its card\n"),
+        )
+        .unwrap();
+        let lines = run(&vars, &dir, None);
+        assert!(
+            has(
+                &lines,
+                &format!("pass trace: the last session in {path} saw its 1 card whole: eeeeee")
+            ),
+            "{lines:#?}"
+        );
+        std::fs::write(&trace, format!("{header}\n")).unwrap();
+        let lines = run(&vars, &dir, None);
+        assert!(
+            has(
+                &lines,
+                &format!(
+                    "fail trace: the last session in {path} made 1 card and never saw eeeeee whole, so it stayed blank"
+                )
+            ),
+            "{lines:#?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

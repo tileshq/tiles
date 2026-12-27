@@ -114,7 +114,8 @@ fn list_values(
 /// values stay here names no chart to reply after (ADR-195). Its notes to
 /// the model come before its last two lines, which are for the person
 /// ([`closing`]). A card that takes the text route ([`Card::text_route`])
-/// gets the [`Draw::Text`] result of a session with no companion window.
+/// gets the [`Draw::Text`] result: with `companion`, it says the card is in
+/// the window beside the terminal and sends the person to no other window.
 #[must_use]
 pub fn text_result(
     card: &Card,
@@ -241,22 +242,21 @@ fn result(
     reader: Reader,
     aside: Option<&str>,
 ) -> String {
-    let (draw, companion) = if card.text_route {
-        (Draw::Text, false)
+    let draw = if card.text_route { Draw::Text } else { draw };
+    let names_file = if draw == Draw::Text && companion {
+        reader == Reader::ByPath
     } else {
-        (draw, companion)
+        reader.given_path(draw)
     };
-    let names_file = reader.given_path(draw);
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));
-    let rows = card.block.1;
     // First what the person may read: what was drawn, where else to see
     // it, its values and, for a reader given one, its file: a person who
     // opens Claude Code's full transcript reads a result's first lines
     // before the rest (ADR-121).
     let mut out = opening(card);
     out.push('\n');
-    out.push_str(&seen_at(card, companion));
+    out.push_str(&seen_at(card, draw, companion));
     out.push('\n');
     let path = card.path.display().to_string();
     list_values(&mut out, card, &path, &shared, names_file);
@@ -277,20 +277,7 @@ fn result(
         said.push(' ');
         said.push_str(&clean(note));
     }
-    if draw == Draw::Block {
-        let lines = block_lines(card, &|k| std::env::var(k).ok());
-        let _ = write!(
-            said,
-            " Put all {rows} lines of this block in your reply exactly as written and in order, \
-             inside the ```tiles code fence shown, fence lines included; the terminal draws the \
-             chart in their place, so no link, file or artifact is needed.\n\n```tiles\n{}\n```\n",
-            lines.join("\n")
-        );
-    } else if draw == Draw::Text {
-        said.push_str(" This terminal shows no pictures, so the card was saved as a PNG; give the user its path.\n");
-    } else {
-        said.push_str(" The user sees the chart below this result.\n");
-    }
+    said.push_str(&drawn_note(card, draw, companion, names_file));
     out.push('\n');
     out.push_str(said.trim_start());
     if cfg!(target_os = "macos") && !companion {
@@ -318,7 +305,7 @@ fn result(
     }
     // On the plain text route the person sees no chart, so the reply
     // carries what it would have shown them (ADR-155).
-    if card.faces.iter().all(shared) && draw == Draw::Text {
+    if card.faces.iter().all(shared) && draw == Draw::Text && !companion {
         if card.faces.len() == 1 {
             out.push_str(
                 "\nReply: 1-2 own lines stating the title's claim and its 1-2 key numbers, \
@@ -333,21 +320,52 @@ fn result(
         }
     } else if card.faces.iter().all(shared) {
         out.push_str("\nReply after the chart: 1-2 own lines, none of its numbers\n");
-    } else if draw == Draw::Text {
+    } else if draw == Draw::Text && !companion {
         // No chart to reply after, and no numbers to give (ADR-195).
         out.push_str("\nReply: 1 own line, none of its numbers, none guessed\n");
     } else {
         out.push_str("\nReply after the chart: 1 own line, none of its numbers, none guessed\n");
     }
     out.push('\n');
-    out.push_str(&closing(card, companion));
+    out.push_str(&closing(card, draw, companion));
     out
+}
+
+/// The note to the model on how the card reaches the person: the block to
+/// copy, the window beside the terminal that shows a card on the text
+/// route, the PNG's path to give, or the chart below the result.
+fn drawn_note(card: &Card, draw: Draw, companion: bool, names_file: bool) -> String {
+    if draw == Draw::Block {
+        let rows = card.block.1;
+        let lines = block_lines(card, &|k| std::env::var(k).ok());
+        format!(
+            " Put all {rows} lines of this block in your reply exactly as written and in order, \
+             inside the ```tiles code fence shown, fence lines included; the terminal draws the \
+             chart in their place, so no link, file or artifact is needed.\n\n```tiles\n{}\n```\n",
+            lines.join("\n")
+        )
+    } else if draw == Draw::Text && companion {
+        let mut note =
+            " The user already sees the card in the Tiles window beside this terminal; say \
+                        so in one line and do not ask them to open anything."
+                .to_string();
+        if names_file {
+            note.push_str(" The PNG path above is for reference.");
+        }
+        note.push('\n');
+        note
+    } else if draw == Draw::Text {
+        " This terminal shows no pictures, so the card was saved as a PNG; give the user its path.\n"
+            .to_string()
+    } else {
+        " The user sees the chart below this result.\n".to_string()
+    }
 }
 
 /// The result's last two lines, written for the person: Codex shows a
 /// result's last two lines under its `Called` row, so they say what was
 /// drawn and where to see it, and nothing to the model (ADR-121).
-fn closing(card: &Card, companion: bool) -> String {
+fn closing(card: &Card, draw: Draw, companion: bool) -> String {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let what = match (card.faces.as_slice(), &card.heading) {
         ([face], _) => format!(
@@ -362,12 +380,14 @@ fn closing(card: &Card, companion: bool) -> String {
         ),
         (faces, None) => format!("Tiles drew {} cards as one picture.", faces.len()),
     };
-    format!("{what}\n{}", seen_at(card, companion))
+    format!("{what}\n{}", seen_at(card, draw, companion))
 }
 
 /// Where the person sees the card besides the terminal, in one line.
-fn seen_at(card: &Card, companion: bool) -> String {
-    if companion {
+fn seen_at(card: &Card, draw: Draw, companion: bool) -> String {
+    if draw == Draw::Text && companion {
+        "It is in the Tiles window beside this terminal.".to_string()
+    } else if companion {
         "It is drawn as text in this terminal.".to_string()
     } else if cfg!(target_os = "macos") {
         format!("`tiles open {}` shows it in a window of its own.", card.id)

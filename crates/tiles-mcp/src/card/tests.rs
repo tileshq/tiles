@@ -978,6 +978,35 @@ fn column_named(title: &str, week: &str) -> String {
 /// the text route gets, with the PNG's path, so the model writes its title
 /// and values in the person's own script.
 fn takes_the_text_route(title: &str, week: &str, own: &str) {
+    let (card, meta) = in_a_text_session(&column_named(title, week));
+    assert!(card.text_route, "{title} {week}");
+    assert_eq!(meta["text_route"], true, "{meta}");
+    assert!(meta.get("block").is_none(), "{meta}");
+    let told = super::text_result(&card, Draw::Block, false, &[], Reader::ById);
+    assert!(!told.contains("```tiles"), "{told}");
+    assert!(!told.contains("[tile:"), "{told}");
+    assert!(
+        told.contains(&format!("PNG: {}", card.path.display())),
+        "{told}"
+    );
+    assert!(told.contains(title) && told.contains(own), "{told}");
+    assert!(
+        told.contains("This terminal shows no pictures, so the card was saved as a PNG"),
+        "{told}"
+    );
+    let on_the_text_route = Card {
+        text_route: false,
+        ..card
+    };
+    assert_eq!(
+        told,
+        super::text_result(&on_the_text_route, Draw::Text, false, &[], Reader::ById)
+    );
+}
+
+/// The card `json` made in a session that draws each card as text, and
+/// its saved geometry.
+fn in_a_text_session(json: &str) -> (Card, serde_json::Value) {
     let painter = EnginePainter::new().unwrap();
     let cache = cache();
     let text = Look {
@@ -985,40 +1014,110 @@ fn takes_the_text_route(title: &str, week: &str, own: &str) {
         term_cols: 60,
         ..Look::default()
     };
-    let card = make(
-        &column_named(title, week),
-        &painter,
-        &no_omni,
-        &cache,
-        &text,
-    )
-    .unwrap();
-    assert!(card.text_route, "{title} {week}");
+    let card = make(json, &painter, &no_omni, &cache, &text).unwrap();
     let meta = cache.read_meta(&card.id).unwrap();
-    assert_eq!(meta["text_route"], true, "{meta}");
-    assert!(meta.get("block").is_none(), "{meta}");
-    for companion in [false, true] {
-        let told = super::text_result(&card, Draw::Block, companion, &[], Reader::ById);
-        assert!(!told.contains("```tiles"), "{told}");
-        assert!(!told.contains("[tile:"), "{told}");
+    (card, meta)
+}
+
+/// With the window beside the terminal open, a card on the text route is
+/// in that window: the result says so in main's words for its text route,
+/// and sends the person to no other window. The PNG's path is named for a
+/// reader given it alone, for reference.
+#[test]
+fn a_text_route_card_beside_the_window_sends_the_person_to_no_other_window() {
+    let (card, _) = in_a_text_session(&column_named(KOREAN, "W1"));
+    for reader in [Reader::ById, Reader::ByPath] {
+        let told = super::text_result(&card, Draw::Block, true, &[], reader);
         assert!(
-            told.contains(&format!("PNG: {}", card.path.display())),
+            told.contains("It is in the Tiles window beside this terminal."),
             "{told}"
         );
-        assert!(told.contains(title) && told.contains(own), "{told}");
         assert!(
-            told.contains("This terminal shows no pictures, so the card was saved as a PNG"),
+            told.contains(
+                "The user already sees the card in the Tiles window beside this terminal; say so \
+                 in one line and do not ask them to open anything."
+            ),
             "{told}"
         );
-        let on_the_text_route = Card {
-            text_route: false,
-            ..card.clone()
-        };
+        for absent in [
+            "```tiles",
+            "[tile:",
+            "window of its own",
+            "Tell them so in a few words.",
+            "It is drawn as text in this terminal.",
+            "This terminal shows no pictures",
+            "since the user sees no chart",
+        ] {
+            assert!(!told.contains(absent), "{absent}\n{told}");
+        }
+        assert!(told.contains(KOREAN), "{told}");
+        let png = format!("PNG: {}", card.path.display());
+        assert_eq!(told.contains(&png), reader == Reader::ByPath, "{told}");
         assert_eq!(
-            told,
-            super::text_result(&on_the_text_route, Draw::Text, false, &[], Reader::ById)
+            told.contains("The PNG path above is for reference."),
+            reader == Reader::ByPath,
+            "{told}"
+        );
+        assert!(
+            told.contains("Reply after the chart: 1-2 own lines, none of its numbers"),
+            "{told}"
         );
     }
+}
+
+/// Without the window, a card on the text route gets main's plain text
+/// route: its path to give, and where `tiles open` shows it.
+#[test]
+fn a_text_route_card_without_the_window_gives_its_path() {
+    let (card, _) = in_a_text_session(&column_named(KOREAN, "W1"));
+    let told = super::text_result(&card, Draw::Block, false, &[], Reader::ById);
+    assert!(
+        told.contains(
+            "This terminal shows no pictures, so the card was saved as a PNG; give the user its path."
+        ),
+        "{told}"
+    );
+    assert!(
+        told.contains(&format!("PNG: {}", card.path.display())),
+        "{told}"
+    );
+    assert!(
+        !told.contains("Tiles window beside this terminal"),
+        "{told}"
+    );
+    let id = &card.id;
+    if cfg!(target_os = "macos") {
+        assert!(
+            told.contains(&format!(
+                "The user can open this card in a window of its own by running `tiles open {id}`. \
+                 Tell them so in a few words."
+            )),
+            "{told}"
+        );
+    } else {
+        assert!(
+            told.contains(&format!("`tiles open {id}` prints its file's path.")),
+            "{told}"
+        );
+    }
+}
+
+/// A card the text sink shows whole is drawn as text in the terminal with
+/// the window open as without it: its block, and where it is drawn.
+#[test]
+fn a_text_card_beside_the_window_is_drawn_as_text() {
+    let (card, _) = in_a_text_session(&column_named("Signups by week", "W1"));
+    assert!(!card.text_route);
+    let told = super::text_result(&card, Draw::Block, true, &[], Reader::ById);
+    assert!(told.contains("```tiles\n[tile:"), "{told}");
+    assert!(
+        told.contains("It is drawn as text in this terminal."),
+        "{told}"
+    );
+    assert!(
+        !told.contains("Tiles window beside this terminal"),
+        "{told}"
+    );
 }
 
 const KOREAN: &str = "\u{c6d4}\u{bcc4} \u{ac00}\u{c785}\u{c790}";
