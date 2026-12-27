@@ -98,7 +98,7 @@ Installing or updating sets Tiles up for each coding tool on your `PATH`, asking
 | Coding tool | What Tiles adds |
 |---|---|
 | Claude Code, Codex, OpenCode | An MCP server; `tiles run` draws the card |
-| Pi | An extension |
+| Pi | An extension; `tiles run` draws the card |
 
 ## Privacy
 

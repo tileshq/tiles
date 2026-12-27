@@ -10,7 +10,7 @@ Your harness (Claude Code, Codex, OpenCode or Pi) sends every tool result to its
 - the path of the saved PNG on this machine, for Claude Code and a client Tiles does not know, and on the plain text route; OpenCode, Codex and Pi get none where the card shows ([ADR-084](adr/ADR-084-a-chart-result-names-its-file-only-to-a-reader-that-needs-it.md));
 - a line saying the values stayed on this machine.
 
-It holds no picture of the card and no row, label or number from Omni. The card is drawn from the saved file: by `tiles run`'s wrapper, the Claude Code mod or Pi's extension. The model can still see Omni metadata it asks for: topic names and labels from `omni_topics`, and field names and types from `omni_fields`. A refusal names the model's own highlights and column names, so a model can learn whether a value it guessed exists in a topic, one call at a time.
+It holds no picture of the card and no row, label or number from Omni. The card is drawn from the saved file: under `tiles run` by its composed screen, and outside it by the Claude Code mod or Pi's extension. The model can still see Omni metadata it asks for: topic names and labels from `omni_topics`, and field names and types from `omni_fields`. A refusal names the model's own highlights and column names, so a model can learn whether a value it guessed exists in a topic, one call at a time.
 
 To let the values on an Omni card reach the model too, so it can talk about the numbers, start the harness with `TILES_OMNI_VALUES_TO_MODEL=1` in its environment. Do that only if your company's AI policy allows Omni data in that provider. Charts of rows the model typed itself always list their values.
 
