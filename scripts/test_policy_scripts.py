@@ -1710,7 +1710,8 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
     them, and a step that runs code it did not write can read the runner's
     memory and files. So the rule is per job: a job that runs cargo or
     rustup, Homebrew, a script that runs the built binary or Homebrew, or a
-    built `tiles` has no `environment` and names no `secrets.`. An `env:` at
+    built `tiles` has no `environment` and names no secret anywhere, as
+    secrets.X, secrets['X'] or the whole context. An `env:` at
     the top of the workflow reaches every job, and a job's own `env:` every
     step of it, so the workflow's names no secret and only the jobs in
     SECRET_HOLDERS may name one in theirs.
@@ -1735,12 +1736,12 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
 
     @staticmethod
     def holds_secrets(job: dict) -> bool:
-        return "environment" in job or "secrets." in str(job)
+        return "environment" in job or ReleaseSecretsStayOffDependencyCode.names_a_secret(job)
 
     @staticmethod
-    def names_a_secret(env) -> bool:
-        """Whether an `env:` mapping reads the secrets context, as secrets.X, secrets['X'] or whole."""
-        expressions = re.findall(r"\$\{\{(.*?)\}\}", str(env or {}), re.S)
+    def names_a_secret(value) -> bool:
+        """Whether any expression in a job, an `env:` mapping or other value reads the secrets context, as secrets.X, secrets['X'] or whole."""
+        expressions = re.findall(r"\$\{\{(.*?)\}\}", str(value or {}), re.S)
         return any(re.search(r"\bsecrets\b", expression) for expression in expressions)
 
     def runs_untrusted_code(self, job: dict) -> list[str]:
@@ -1797,6 +1798,11 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             "workflow env names a secret": (
                 "  TAP_REPO: tileshq/homebrew-tap\n",
                 "  TAP_REPO: tileshq/homebrew-tap\n  DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n",
+            ),
+            # A build step's env names a secret by the bracket spelling.
+            "build step names a secret by brackets": (
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          KEY: ${{ secrets['APPLE_ID'] }}\n        run: TILES_VERSION=",
             ),
             # The build job's env names a secret, so every step of it gets it.
             "build env names a secret": (
