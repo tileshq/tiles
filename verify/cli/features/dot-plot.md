@@ -8,7 +8,7 @@
 - `dot-plot-dark` draws it in the dark theme with the same geometry.
 - `dot-plot-obsidian` draws it in Obsidian, the default theme, with the same geometry.
 - `dot-plot-frames` writes the 10-frame entrance ending on the settled card.
-- `dot-plot-zero` covers dots set from zero.
+- `dot-plot-zero` covers dots set from zero, and the rule at the value the title names.
 - `dot-plot-tone` covers tone bad.
 
 ## How a user gets there
@@ -25,7 +25,7 @@ Preconditions:
 - The run id is new, so `target/verify/<run>/` holds only this run's evidence.
 
 - **Light card.** Run `verify/cli/scripts/drive.sh <run> dot-plot-light render crates/tiles-engine/tests/intents/dot-plot.json -o '$OUT/card.png' --theme light`. Exit 0; the transcript names `dot-plot form, light theme, 1280x` and the PNG is 1280 px wide.
-- **What the card shows.** Open `card.png`. Five ranked dots on faint tracks, APAC first with a red dot and its value 5.6 in ink at regular weight; the others grey with muted values. The dots are set from zero: North America's 2.4 sits a little over half as far along as LATAM's 3.8.
+- **What the card shows.** Open `card.png`. Five ranked dots on faint tracks, APAC first with a red dot and its value 5.6 in ink at regular weight; the others grey with muted values. The dots are set from zero: North America's 2.4 sits a little over half as far along as LATAM's 3.8. A dashed rule stands at 4, named `4 hours` above the rows, and LATAM's 3.8 is written just past it.
 - **Dark card.** Run the same with name `dot-plot-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `dot-plot-obsidian` and `--theme obsidian`. The transcript names `dot-plot form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
 - **Entrance.** Run the light command with name `dot-plot-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
