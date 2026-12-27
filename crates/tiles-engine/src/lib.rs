@@ -445,6 +445,37 @@ impl Engine {
         opts: &Options,
         align: Align,
     ) -> Result<Scene, RenderError> {
+        self.scene_of(intent, opts, align, None)
+    }
+
+    /// [`Engine::scene_aligned`] for `intent`, a card `all` draws with some
+    /// of its series hidden through the legend: each series left takes the
+    /// colour it has on `all`, and where `all` names a series this card
+    /// hides, the rest keep the look they had beside it, so hiding a series
+    /// never recolours another (ADR-214). `all` is the card as drawn with
+    /// every series: focused where `intent` is. Where the engine would
+    /// refuse `all`, `intent` is laid out as [`Engine::scene_aligned`] does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Engine::scene`].
+    pub fn scene_keeping(
+        &self,
+        intent: &Intent,
+        all: &Intent,
+        opts: &Options,
+        align: Align,
+    ) -> Result<Scene, RenderError> {
+        self.scene_of(intent, opts, align, Some(all))
+    }
+
+    fn scene_of(
+        &self,
+        intent: &Intent,
+        opts: &Options,
+        align: Align,
+        all: Option<&Intent>,
+    ) -> Result<Scene, RenderError> {
         let form = self.form(&intent.form)?;
         // A scorecard among others may be a tile narrower than a card.
         let least = if align.compact && form.is_scorecard() {
@@ -481,6 +512,7 @@ impl Engine {
             intent,
             opts,
             align,
+            all,
         )?)
     }
 
