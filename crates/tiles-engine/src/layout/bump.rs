@@ -101,11 +101,11 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let ys = points(n, top, top + h, 0.5);
     let xpos = points(xs.len(), left, right, 0.3);
     // The names start a gap past the last point, which sits inside the plot's
-    // right edge, so their room to the card's padding is wider than the share
+    // right edge, so their room to the view's padding is wider than the share
     // they were first cut to: cut them again to that room, still in the
     // weight a focus may draw any of them in, so no name is cut while card
     // room beside it goes unused.
-    let room = c.left + c.width - (xpos[end] + END_LABEL_GAP);
+    let room = c.left + c.width - PAD - (xpos[end] + END_LABEL_GAP);
     let names = if room > c.width * LABEL_SHARE / 2.0 {
         c.fit_all(&series, ls.with_weight(600), room / c.width)
     } else {

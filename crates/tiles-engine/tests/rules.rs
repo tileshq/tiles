@@ -11199,19 +11199,20 @@ fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
         "Buy now pay later",
         "Direct debit",
     ];
-    for width in (432..=856).step_by(8) {
+    let check = |width: u16, at: &str| {
         let s = e
             .scene(
                 &parsed,
                 &Options {
-                    width: f32::from(u16::try_from(width).unwrap()),
+                    width: f32::from(width),
                     ..Options::default()
                 },
             )
             .unwrap();
-        let end = s.card.right() - card.border - card.padding;
+        // The layout keeps its 5 px view padding inside the card's padding.
+        let end = s.card.right() - card.border - card.padding - 5.0;
         let names = texts(&s, Part::Legend);
-        assert_eq!(names.len(), whole_names.len(), "M18 at {width} px");
+        assert_eq!(names.len(), whole_names.len(), "M18 {at}");
         for item in s.part(Part::Legend) {
             let Shape::Text { text, x, style, .. } = &item.shape else {
                 unreachable!()
@@ -11223,17 +11224,17 @@ fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
             let whole = whole_names
                 .iter()
                 .find(|n| **n == text || (kept != text && n.starts_with(kept)))
-                .unwrap_or_else(|| panic!("M18 at {width} px: {text:?} names no line"));
+                .unwrap_or_else(|| panic!("M18 {at}: {text:?} names no line"));
             if e.text_width(whole, bold) <= room {
                 assert_eq!(
                     text, *whole,
-                    "M18 at {width} px: {whole:?} is cut to {text:?} with {room} px of room past its line"
+                    "M18 {at}: {whole:?} is cut to {text:?} with {room} px of room past its line"
                 );
                 continue;
             }
             assert!(
                 kept != text && e.text_width(text, bold) <= room + 0.01,
-                "M18 at {width} px: {text:?} runs past its {room} px of room"
+                "M18 {at}: {text:?} runs past its {room} px of room"
             );
             // One character more, with its ellipsis, would not fit.
             let chars: Vec<char> = whole.chars().collect();
@@ -11243,9 +11244,16 @@ fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
                 .unwrap();
             assert!(
                 e.text_width(&format!("{longer}\u{2026}"), bold) > room,
-                "M18 at {width} px: {whole:?} is cut to {text:?} though {longer:?}\u{2026} fits in its {room} px of room"
+                "M18 {at}: {whole:?} is cut to {text:?} though {longer:?}\u{2026} fits in its {room} px of room"
             );
         }
+    };
+    check(
+        432,
+        "on the gallery bump at 432 px, the width the craft review saw",
+    );
+    for width in (440..=856).step_by(8) {
+        check(width, &format!("at {width} px"));
     }
 }
 
