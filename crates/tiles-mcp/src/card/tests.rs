@@ -1730,6 +1730,203 @@ fn beside_the_companion_window_no_line_sends_the_person_to_tiles_open() {
     }
 }
 
+/// The pane's words where the user is given its command to run by hand, as
+/// every opener writes them (`tiles-cli`'s `pane::agent`).
+const NO_PANE_BY_HAND: &str = "No pane came up beside this terminal, so Tiles drew this here \
+    instead.\nTiles could not split iTerm2: iTerm2 lists no session on this terminal. Ask the \
+    user to open a split beside this one and run this command there, exactly as \
+    written:\n\ntiles pane a1b2c3 --agent /dev/ttys006:5dcefbbce520ab31\n\nOnce it runs, \
+    pane_state reads what they pick.";
+
+/// The pane's words where it was refused, with no command to run.
+const NO_PANE_REFUSED: &str = "Tiles could not open the pane, so it drew this here instead: \
+    the pane closed: it ended as it opened";
+
+/// A card on every route, as its own reader is given it.
+fn every_route() -> Vec<(Card, Draw, bool, Reader)> {
+    let kept = Card {
+        faces: vec![Face {
+            fetched: Some("Omni".into()),
+            ..face()
+        }],
+        ..card()
+    };
+    let dashboard = Card {
+        title: "Q3".into(),
+        heading: Some("Q3".into()),
+        faces: vec![face(), face()],
+        ..card()
+    };
+    let mut out = Vec::new();
+    for card in [card(), kept, dashboard] {
+        for (draw, companion, reader) in [
+            (Draw::Image, false, Reader::ByPath),
+            (Draw::Block, false, Reader::ById),
+            (Draw::Text, false, Reader::ByPath),
+            (Draw::Text, true, Reader::ById),
+            // Beside the companion window of a composed session (ADR-201).
+            (Draw::Block, true, Reader::ById),
+        ] {
+            out.push((card.clone(), draw, companion, reader));
+        }
+    }
+    out
+}
+
+// ADR-203: a harness folds a result away, so the person reads why a card
+// asked for the pane is here, and the command that opens the pane, only in
+// the reply. A reply held to a line or two gave `tiles open` and left the
+// command out (seen with OpenCode in iTerm2). So that card's reply note asks
+// for the reason in plain words, and for the command as written where the
+// pane's words hold one, and the result no longer asks the reply to tell
+// `tiles open` beside them. Nothing else in the result changes, on either
+// system, and a card drawn inline in the first place reads as it did.
+#[test]
+fn a_card_drawn_for_want_of_a_pane_asks_the_reply_for_the_reason_and_the_command() {
+    const OPEN: &str = "The user can open this card in a window of its own by running";
+    const WHY: &str = "; then tell the user in plain words why it is not in the pane";
+    const COMMAND: &str = ", and give them the command to run in a split, on a line of its own, \
+                           exactly as written above";
+    let reply = |text: &str| -> String {
+        let mut lines = text.lines().filter(|l| l.starts_with("Reply"));
+        let line = lines
+            .next()
+            .unwrap_or_else(|| panic!("no reply note: {text}"));
+        assert_eq!(lines.next(), None, "{text}");
+        line.to_string()
+    };
+    for (card, draw, companion, reader) in every_route() {
+        for window in [false, true] {
+            let result =
+                |aside| super::result::result(&card, draw, companion, &[], reader, aside, window);
+            let inline = result(None);
+            let who = format!("{draw:?} {companion} {window}: {inline}");
+            // Drawn inline in the first place: no word of a pane, and
+            // `tiles open` told as before.
+            assert!(!inline.contains("not in the pane"), "{who}");
+            assert_eq!(inline.contains(OPEN), window && !companion, "{who}");
+            assert_eq!(
+                inline.contains(" Tell them so in a few words."),
+                inline.contains(OPEN) && (card.faces.len() > 1 || draw == Draw::Text),
+                "{who}"
+            );
+            for (aside, asked) in [
+                (NO_PANE_BY_HAND, format!("{WHY}{COMMAND}")),
+                (NO_PANE_REFUSED, WHY.to_string()),
+            ] {
+                let text = result(Some(aside));
+                let who = format!("{draw:?} {companion} {window}: {text}");
+                // The note asks for what the inline one does, then for
+                // the reason, and for the command only where there is one.
+                assert_eq!(reply(&text), format!("{}{asked}", reply(&inline)), "{who}");
+                // The reply is asked to tell no `tiles open`: the line
+                // that says so is gone, and the rest names it only as
+                // what the person may run and what answers where the
+                // file is.
+                assert!(
+                    !text.contains(OPEN) && !text.contains("Tell them so"),
+                    "{who}"
+                );
+                // Else it is the inline result with the pane's words in a
+                // paragraph of their own before the note.
+                let mut same: Vec<&str> = inline.lines().filter(|l| !l.starts_with(OPEN)).collect();
+                let at = same.iter().position(|l| l.starts_with("Reply")).unwrap();
+                let note = format!("{}{asked}", same[at]);
+                same[at] = &note;
+                let pane: Vec<&str> = aside.lines().chain([""]).collect();
+                same.splice(at..at, pane);
+                assert_eq!(text.lines().collect::<Vec<_>>(), same, "{who}");
+            }
+            // The command stands on a line of its own, once.
+            let text = result(Some(NO_PANE_BY_HAND));
+            let command = "\n\ntiles pane a1b2c3 --agent /dev/ttys006:5dcefbbce520ab31\n\n";
+            assert_eq!(text.matches(command).count(), 1, "{text}");
+            assert!(text.find(command) < text.find("\nReply"), "{text}");
+        }
+        // What every other caller gets is the inline result of this system.
+        assert_eq!(
+            super::text_result(&card, draw, companion, &[], reader),
+            super::result::result(
+                &card,
+                draw,
+                companion,
+                &[],
+                reader,
+                None,
+                cfg!(target_os = "macos")
+            ),
+        );
+        assert_eq!(
+            super::inline_instead(&card, draw, companion, &[], reader, NO_PANE_BY_HAND),
+            super::result::result(
+                &card,
+                draw,
+                companion,
+                &[],
+                reader,
+                Some(NO_PANE_BY_HAND),
+                cfg!(target_os = "macos")
+            ),
+        );
+    }
+}
+
+// ADR-203: the reply is asked for a command only where the pane's words hold
+// one, which every opener writes on a line of its own after a colon.
+#[test]
+fn only_words_that_hold_a_command_ask_the_reply_for_one() {
+    const ASKED: &str = "give them the command to run in a split";
+    const OWED: &str = "On card d4e5f6, \"Orders\" (1 card), the user picked:\n- card 1 \
+                        \"Orders\": focused a mark by region, row 2 of its data.rows, from 1";
+    let asks = |why: &str| {
+        super::inline_instead(&card(), Draw::Block, false, &[], Reader::ById, why).contains(ASKED)
+    };
+    let line = "/usr/bin/env TILES_SCALE=1 /opt/tiles pane a1b2c3 --agent /dev/pts/7:0f";
+    for by_hand in [
+        format!(
+            "Tiles could not split VS Code: it has no command for one. Ask the user to open a \
+             split beside this one and run this command there, exactly as written:\n\n{line}\n\n\
+             Once it runs, pane_state reads what they pick."
+        ),
+        format!(
+            "Tiles asked kitty for a split, and it did not answer in time, so a split may have \
+             opened with no pane started in it yet. If the user sees no pane in a window beside \
+             this one, ask them to open a split beside this one and run this command there, \
+             exactly as written:\n\n{line}\n\nOnce it runs, pane_state reads what they pick."
+        ),
+        format!(
+            "herdr opened a split, and the pane in it has not started yet. If the user sees \
+             none, ask them to run this command in a split, exactly as written:\n\n{line}\n\n\
+             Once it runs, pane_state reads what they pick."
+        ),
+    ] {
+        assert!(asks(&by_hand), "{by_hand}");
+        let after = format!("No pane came up beside this terminal.\n{by_hand}");
+        assert!(asks(&after), "{after}");
+        // Picks owed from a pane closed before they were read, told after it.
+        let owed = format!("{by_hand}\n{OWED}");
+        assert!(asks(&owed), "{owed}");
+    }
+    // A command line with another directly under it is not one to give.
+    let run_on = format!(
+        "herdr opened a split, and the pane in it has not started yet. If the user sees none, \
+         ask them to run this command in a split, exactly as written:\n\n{line}\n{OWED}"
+    );
+    assert!(!asks(&run_on), "{run_on}");
+    for none in [
+        NO_PANE_REFUSED,
+        "No pane came up beside this terminal, so Tiles drew this here instead.\nThe pane is \
+         loading card a1b2c3, and shows card d4e5f6 until it is drawn.",
+        // A line of its own after no colon, and lines after one.
+        "Tiles could not open the pane.\n\nThe pane closed as it opened.",
+        "Tiles could not open the pane:\n\nit is in tmux, which Tiles does not split.\nRun it \
+         outside tmux.",
+        "",
+    ] {
+        assert!(!asks(none), "{none}");
+    }
+}
+
 #[test]
 fn the_text_route_gives_the_user_the_path() {
     let text = text_result(&card(), Draw::Text, &[]);

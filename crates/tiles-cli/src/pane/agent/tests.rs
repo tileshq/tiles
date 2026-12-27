@@ -13,7 +13,7 @@ use super::super::link::Guest;
 use super::super::open::Cmd;
 use super::super::session::Sessions as _;
 use super::super::wire::{Ask, Pick, Report, Say, What};
-use super::{Agent, Omni, run, split, start};
+use super::{Agent, Omni, by_hand, run, split, start};
 
 const ID: &str = "a1b2c3";
 
@@ -1292,6 +1292,53 @@ fn a_pane_closed_as_it_changes_leaves_what_was_read_of_its_picks() {
     });
 }
 
+// ADR-203: the command stays a paragraph of its own, so picks told after it
+// are never read as part of it.
+#[test]
+fn a_split_that_started_no_pane_gives_the_command_apart_from_picks_told_after_it() {
+    let first = RefCell::new(None);
+    let start = |cmd: &Cmd| {
+        if let Some(said) = sits(cmd) {
+            return Ok(said);
+        }
+        let mut first = first.borrow_mut();
+        if first.is_none() {
+            *first = Some(pane_that(
+                cmd.args.last().unwrap(),
+                focus(),
+                Takes::Quits,
+                std::process::id(),
+            ));
+        }
+        Ok(String::new())
+    };
+    let agent = Agent::new(&herdr, &start, tiles(), None);
+    agent.open(ID, ROWS, &[]).unwrap();
+    let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
+    let parts: Vec<&str> = said.split("\n\n").collect();
+    let [reason, line, after] = parts[..] else {
+        panic!("{said}");
+    };
+    assert_eq!(
+        reason,
+        "herdr opened a split, and the pane in it has not started yet. If the user sees none, \
+         ask them to run this command in a split, exactly as written:"
+    );
+    assert!(
+        line.starts_with("/opt/tiles pane d4e5f6 --agent ") && !line.contains('\n'),
+        "{said}"
+    );
+    assert_eq!(
+        after,
+        format!(
+            "Once it runs, pane_state reads what they pick.\n{OLD_PICKS}\nWhat they picked on it \
+             since could not be read; ask them."
+        )
+    );
+    drop(agent);
+    first.into_inner().unwrap().join().unwrap();
+}
+
 /// A herdr session whose first pane does with another card as `takes` says,
 /// and whose next split takes a second.
 fn slow_split(
@@ -2175,6 +2222,333 @@ fn the_command_names_the_servers_directories_wherever_they_came_from() {
     let home = |k: &str| (k == "HOME").then(|| "/home/u".into());
     let w = start("/opt/tiles", ID, "/dev/pts/7:1", &home).words();
     assert_eq!(w[2], "TILES_CONFIG_DIR=/home/u/.config/tiles");
+}
+
+/// An environment that holds `set` and nothing else.
+fn env_of(set: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
+    let set: Vec<(String, String)> = set
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    move |k: &str| set.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone())
+}
+
+/// A file named `tiles` in a new folder `name` of `root`: one a shell can
+/// run, or not.
+fn a_tiles_in(root: &std::path::Path, name: &str, runs: bool) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = root.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("tiles");
+    std::fs::write(&file, format!("#!/bin/sh\n# {name}\n")).unwrap();
+    let mode = if runs { 0o755 } else { 0o644 };
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+    file
+}
+
+/// The line's address in the commands below.
+const ADDRESS: &str = "/dev/pts/7:00000000000000ff";
+
+/// The cache a user at `/home/u` has with nothing set.
+const CACHE: &str = if cfg!(target_os = "macos") {
+    "/home/u/Library/Caches/tiles"
+} else {
+    "/home/u/.cache/tiles"
+};
+
+/// The command the user is given to run by hand for the `tiles` at `tiles`,
+/// by a server with what a session `tiles run` started without Omni, on a
+/// screen drawn at the usual scale, gives it: its `PATH` leads to `path`,
+/// and `set` is set over that, or taken out where its value is empty. The
+/// split's own command is checked to stay whole.
+fn given_by_hand(tiles: &str, path: &str, set: &[(&str, &str)]) -> String {
+    let usual = [
+        ("HOME", "/home/u"),
+        ("PATH", path),
+        ("TILES_CACHE_DIR", CACHE),
+        ("TILES_SCALE", "2"),
+        ("TILES_RUN_OMNI", "0"),
+    ];
+    let mut all: Vec<(&str, &str)> = usual
+        .iter()
+        .filter(|(k, _)| !set.iter().any(|(key, _)| key == k))
+        .copied()
+        .collect();
+    all.extend(set.iter().filter(|(_, v)| !v.is_empty()));
+    let env = env_of(&all);
+    let split = start(tiles, ID, ADDRESS, &env);
+    let words = split.words();
+    assert_eq!(words[0], "/usr/bin/env", "{words:?}");
+    for dir in ["TILES_CACHE_DIR=/", "TILES_CONFIG_DIR=/"] {
+        assert!(
+            words.iter().any(|w| w.starts_with(dir)),
+            "{dir} in {words:?}"
+        );
+    }
+    for key in ["TILES_THEME", "TILES_SCALE", "TILES_RUN_OMNI"] {
+        if let Some(value) = env(key) {
+            let var = format!("{key}={value}");
+            assert!(words.contains(&var), "{var} in {words:?}");
+        }
+    }
+    assert_eq!(
+        words[words.len() - 5..],
+        [tiles, "pane", ID, "--agent", ADDRESS]
+    );
+    by_hand(&split, std::path::Path::new(tiles), &env)
+        .words()
+        .join(" ")
+}
+
+/// The settings directory a user at `/home/u` has with nothing set.
+const CONFIG: &str = "/home/u/.config/tiles";
+
+/// The start of every command given by hand in a session with the usual
+/// directories: both of them, named.
+fn usual_dirs() -> String {
+    format!("/usr/bin/env TILES_CACHE_DIR={CACHE} TILES_CONFIG_DIR={CONFIG}")
+}
+
+// ADR-203: the user types the command by hand from a reply that wraps it, so
+// it is the shortest that starts the same pane from any shell of their own:
+// only a scale of 2 and `TILES_RUN_OMNI=0` are left out, and each variable
+// that says something a shell would not is kept. The line's address is in
+// every one, since only it names the session's line.
+#[test]
+fn the_command_given_by_hand_leaves_out_only_what_any_shell_does_anyway() {
+    let root = std::env::temp_dir().join(format!("tiles-by-hand-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let tiles = a_tiles_in(&root, "bin", true);
+    let (tiles, bin) = (tiles.to_str().unwrap(), root.join("bin"));
+    let given = |set: &[(&str, &str)]| given_by_hand(tiles, bin.to_str().unwrap(), set);
+    let rest = format!("tiles pane {ID} --agent {ADDRESS}");
+    let shortest = format!("{} {rest}", usual_dirs());
+    assert_eq!(given(&[]), shortest);
+    for (set, kept) in [
+        // A theme set for the session, a scale other than the usual, and a
+        // session that reaches Omni through the Omni CLI's login.
+        (&[("TILES_THEME", "light")][..], "TILES_THEME=light"),
+        (&[("TILES_SCALE", "1")], "TILES_SCALE=1"),
+        (&[("TILES_RUN_OMNI", "1")], "TILES_RUN_OMNI=1"),
+    ] {
+        assert_eq!(
+            given(set),
+            format!("{} {kept} {rest}", usual_dirs()),
+            "{set:?}"
+        );
+    }
+    // The usual scale spelled another way, or no scale and no Omni word at
+    // all, says nothing new.
+    for set in [
+        &[("TILES_SCALE", "2.0")][..],
+        &[("TILES_SCALE", "")],
+        &[("TILES_RUN_OMNI", "")],
+    ] {
+        assert_eq!(given(set), shortest, "{set:?}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// ADR-203: Codex starts its MCP servers with a trimmed environment, so the
+// server cannot vouch that the user's shell finds its cache and settings
+// directories. The command given by hand names both in every case, each
+// as the split's command does: the usual ones, others set by hand, and
+// ones that come from `XDG_*` variables or from none.
+#[test]
+fn the_command_given_by_hand_always_names_the_sessions_directories() {
+    let root = std::env::temp_dir().join(format!("tiles-by-hand-dirs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let tiles = a_tiles_in(&root, "bin", true);
+    let (tiles, bin) = (tiles.to_str().unwrap(), root.join("bin"));
+    let given = |set: &[(&str, &str)]| given_by_hand(tiles, bin.to_str().unwrap(), set);
+    let mut cases = vec![
+        (vec![], CACHE, CONFIG),
+        (vec![("TILES_CACHE_DIR", "")], CACHE, CONFIG),
+        (
+            vec![("TILES_CACHE_DIR", "/elsewhere/cards")],
+            "/elsewhere/cards",
+            CONFIG,
+        ),
+        (
+            vec![("TILES_CONFIG_DIR", "/elsewhere/config")],
+            CACHE,
+            "/elsewhere/config",
+        ),
+        (
+            vec![("XDG_CONFIG_HOME", "/x/config")],
+            CACHE,
+            "/x/config/tiles",
+        ),
+        (
+            vec![
+                ("XDG_CONFIG_HOME", "/x/config"),
+                ("TILES_CONFIG_DIR", "/elsewhere/config"),
+            ],
+            CACHE,
+            "/elsewhere/config",
+        ),
+    ];
+    if !cfg!(target_os = "macos") {
+        cases.extend([
+            (vec![("XDG_CACHE_HOME", "/x/cache")], CACHE, CONFIG),
+            (
+                vec![("XDG_CACHE_HOME", "/x/cache"), ("TILES_CACHE_DIR", "")],
+                "/x/cache/tiles",
+                CONFIG,
+            ),
+        ]);
+    }
+    for (set, cache, config) in cases {
+        assert_eq!(
+            given(&set),
+            format!(
+                "/usr/bin/env TILES_CACHE_DIR={cache} TILES_CONFIG_DIR={config} \
+                 tiles pane {ID} --agent {ADDRESS}"
+            ),
+            "{set:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// ADR-203: in that command `tiles` goes by its name only where the user's
+// shell would run this file: through a link to it, and past a file of that
+// name it cannot run. Else it keeps its whole path.
+#[test]
+fn the_command_given_by_hand_names_tiles_only_where_a_shell_finds_this_one() {
+    let root = std::env::temp_dir().join(format!("tiles-by-name-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let tiles = a_tiles_in(&root, "bin", true);
+    let tiles = tiles.to_str().unwrap();
+    let dir = |name: &str| root.join(name).to_str().unwrap().to_string();
+    std::fs::create_dir_all(dir("linked")).unwrap();
+    std::os::unix::fs::symlink(tiles, root.join("linked/tiles")).unwrap();
+    a_tiles_in(&root, "other", true);
+    a_tiles_in(&root, "unrun", false);
+    std::fs::create_dir_all(dir("empty")).unwrap();
+    let (bin, linked, other) = (dir("bin"), dir("linked"), dir("other"));
+    let (unrun, empty) = (dir("unrun"), dir("empty"));
+    let short = format!("{} tiles pane {ID} --agent {ADDRESS}", usual_dirs());
+    let whole = format!("{} {tiles} pane {ID} --agent {ADDRESS}", usual_dirs());
+    for (path, named) in [
+        (bin.clone(), true),
+        (linked, true),
+        (format!("{empty}:{unrun}:{bin}"), true),
+        (format!("{bin}:{other}"), true),
+        // Another `tiles` comes first, or none is there.
+        (format!("{other}:{bin}"), false),
+        (empty, false),
+        (String::new(), false),
+        // A folder named from where the shell stands may hold one.
+        (format!("bin:{bin}"), false),
+        (format!(":{bin}"), false),
+    ] {
+        let said = given_by_hand(tiles, &path, &[]);
+        assert_eq!(said, *if named { &short } else { &whole }, "PATH={path}");
+    }
+    // A `tiles` that is no file here, as a test's is, keeps its path.
+    assert_eq!(
+        given_by_hand("/opt/tiles", &bin, &[]),
+        format!("{} /opt/tiles pane {ID} --agent {ADDRESS}", usual_dirs())
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// ADR-203: only the command given by hand is short. A terminal starts a
+// split in an environment of its own, so the command it is asked to run
+// still holds every variable and the whole path of `tiles`.
+#[test]
+fn a_split_is_still_started_with_the_whole_command() {
+    let root = std::env::temp_dir().join(format!("tiles-split-whole-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let tiles = a_tiles_in(&root, "bin", true);
+    let bin = root.join("bin");
+    let env = env_of(&[
+        ("TERM", "xterm-kitty"),
+        ("KITTY_WINDOW_ID", "2"),
+        ("KITTY_LISTEN_ON", "unix:/tmp/kitty-9"),
+        ("HOME", "/home/u"),
+        ("PATH", bin.to_str().unwrap()),
+        ("TILES_CACHE_DIR", CACHE),
+        ("TILES_SCALE", "2"),
+        ("TILES_RUN_OMNI", "0"),
+    ]);
+    let asked = RefCell::new(Vec::new());
+    let held = RefCell::new(None);
+    let run = |cmd: &Cmd| {
+        let (card, address) = named(&cmd.args[cmd.args.len() - 5..].join(" "));
+        asked.borrow_mut().push(cmd.args.clone());
+        let g = Guest::open(&address, &card).unwrap();
+        g.say(&Say::Ready);
+        *held.borrow_mut() = Some(g);
+        Ok(String::new())
+    };
+    let said = Agent::new(&env, &run, tiles.clone(), None)
+        .open(ID, ROWS, &[])
+        .unwrap();
+    assert_eq!(
+        said,
+        "The pane is open on card a1b2c3, in a window beside this one in kitty."
+    );
+    let asked = asked.borrow();
+    let [args] = &asked[..] else {
+        panic!("one command: {asked:?}");
+    };
+    let whole = start(tiles.to_str().unwrap(), ID, args.last().unwrap(), &env).words();
+    assert_eq!(
+        whole[..5],
+        [
+            "/usr/bin/env".to_string(),
+            format!("TILES_CACHE_DIR={CACHE}"),
+            "TILES_CONFIG_DIR=/home/u/.config/tiles".to_string(),
+            "TILES_SCALE=2".to_string(),
+            "TILES_RUN_OMNI=0".to_string(),
+        ]
+    );
+    assert_eq!(whole[5], tiles.to_str().unwrap());
+    assert!(args.ends_with(&whole), "{args:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// ADR-203: the user is given the short command where nothing splits, and it
+// still opens this session's pane: the address in it is the line's.
+#[test]
+fn the_short_command_given_by_hand_still_opens_the_sessions_pane() {
+    let root = std::env::temp_dir().join(format!("tiles-by-hand-opens-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let tiles = a_tiles_in(&root, "bin", true);
+    let bin = root.join("bin");
+    let env = env_of(&[
+        ("TERM_PROGRAM", "vscode"),
+        ("HOME", "/home/u"),
+        ("PATH", bin.to_str().unwrap()),
+        ("TILES_SCALE", "2"),
+        ("TILES_RUN_OMNI", "0"),
+    ]);
+    let never = |_: &Cmd| -> Result<String, String> { panic!("ran") };
+    let agent = Agent::new(&env, &never, tiles, None);
+    let said = agent.open(ID, ROWS, &[]).unwrap();
+    let line = said
+        .lines()
+        .find(|l| l.contains(" --agent "))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        line.starts_with(&format!("{} tiles pane a1b2c3 --agent /dev/", usual_dirs())),
+        "{said}"
+    );
+    // On a line of its own, after words that end in a colon: how the chart
+    // result finds it.
+    assert!(
+        said.contains(&format!("exactly as written:\n\n{line}\n\nOnce it runs, ")),
+        "{said}"
+    );
+    assert!(!agent.shows(ID));
+    let (card, address) = named(line);
+    let guest = Guest::open(&address, &card).unwrap();
+    guest.say(&Say::Ready);
+    let state = agent.state(None, &[]).unwrap().0;
+    assert!(agent.shows(ID), "{state}");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
