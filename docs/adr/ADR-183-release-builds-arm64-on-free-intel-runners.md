@@ -1,6 +1,6 @@
 # ADR-183: The release can build the arm64 binary on GitHub's free Intel runners, and checks its architecture
 
-- Status: Accepted; amends [ADR-007](ADR-007-stack-and-delivery.md)'s release runners and the runner [ADR-136](ADR-136-release-builds-ship-macos-homebrew-bottles.md)'s `bottle-tag` job uses, when the switch is on, and how [ADR-025](ADR-025-warp-cell-size-rows-and-laptop-check.md)'s release check reads a cross-built binary's version
+- Status: Accepted; amends [ADR-007](ADR-007-stack-and-delivery.md)'s release runners and the runner [ADR-136](ADR-136-release-builds-ship-macos-homebrew-bottles.md)'s `bottle-tag` job uses, when the switch is on, and how [ADR-025](ADR-025-warp-cell-size-rows-and-laptop-check.md)'s release check reads a cross-built binary's version; [ADR-216](ADR-216-release-jobs-that-run-dependency-code-hold-no-secret.md) adds a `package` job, on `sign`'s runner, to the switch and to the dry run, which then has four jobs
 - Date: 2026-12-23
 - Decision: `.github/workflows/release.yml` builds and signs on Apple silicon (`macos-15`) as before, unless the repository variable `RELEASE_ARM64_CROSS` is `true`; then every job that would run there runs on the free `macos-15-intel` runner, which cross-compiles `aarch64-apple-darwin`. Each build checks with `lipo -info` and `file` that its binary is its target's architecture, a binary the runner cannot run has its version read from a marker stamped in its bytes, and `.github/workflows/release-dry-run.yml` runs the same steps without secrets on a pull request that changes them
 
@@ -22,7 +22,7 @@ Two free routes were open: the `macos-14` arm64 label, which draws on the same a
 ## Consequences
 
 - By default a release is what v0.3.3's was: the arm64 binary built, tested and run on Apple silicon.
-- With the switch on, nothing executes the arm64 binary before it ships: `sign`'s `package-macos.sh` runs the universal binary's x86_64 half, and the first run is on an Apple silicon Mac. The dry run's `unsigned-aarch64-apple-darwin` artifact can be run on one first.
+- With the switch on, nothing executes the arm64 binary before it ships: `package-macos.sh`, in `package` since [ADR-216](ADR-216-release-jobs-that-run-dependency-code-hold-no-secret.md), runs the universal binary's x86_64 half, and the first run is on an Apple silicon Mac. The dry run's `unsigned-aarch64-apple-darwin` artifact can be run on one first.
 - Codesigning and notarisation on Intel run only in a real release with the switch on, because the Apple secrets live in the `release` environment.
 - The switch stays on until someone turns it off. With it on, both builds and `sign` then share Intel capacity, three macOS jobs at most at once, under the free plan's five.
 - When GitHub retires `macos-15-intel`, the arm64 builds go back to an arm64 label, and the x86_64 one needs the reverse cross-compile.

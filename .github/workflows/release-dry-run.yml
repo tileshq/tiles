@@ -3,14 +3,15 @@
 # runners release.yml takes when RELEASE_ARM64_CROSS is "true" (all Intel,
 # the arm64 binary cross-compiled), with none of its secrets and nothing
 # published. Design pack 3 needs the `release` environment's deploy key,
-# which only `v*` tags may use, so the builds take the plain set, as CI does,
-# and skip the pack's leak needles. The Apple secrets live there too, so
-# sign-macos.sh passes the tarballs through unsigned: codesign and notarytool
-# do not run here. One step release.yml lacks hands each built binary to the
-# architecture check under the other target, which must refuse it. Every job
-# only reads; the binaries, installer package and bottles stay in this run's
-# artifacts. scripts/test_policy_scripts.py fails when a step here differs
-# from release.yml's.
+# which only `v*` tags may use, so there is no design-pack job, and the builds
+# take the plain set, as CI does, and skip the pack's leak needles. The Apple
+# secrets live there too, so sign-macos.sh passes the tarballs through
+# unsigned: codesign and notarytool do not run here. One step release.yml
+# lacks hands each built binary to the architecture check under the other
+# target, which must refuse it. Every job only reads; the binaries, installer
+# package and bottles stay in this run's artifacts.
+# scripts/test_policy_scripts.py fails when a step here differs from
+# release.yml's.
 name: Release dry run
 
 on:
@@ -135,7 +136,7 @@ jobs:
           echo "codename=$codename" >> "$GITHUB_OUTPUT"
 
   sign:
-    needs: [build, bottle-tag]
+    needs: build
     runs-on: macos-15-intel
     timeout-minutes: 30
     permissions:
@@ -170,6 +171,26 @@ jobs:
             fi
             echo "check-binary-arch.sh refused the $built binary as $other, as it must."
           done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: dist/
+          if-no-files-found: error
+
+  package:
+    needs: [sign, bottle-tag]
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: dist
       - name: Build the installer package for every Mac
         run: sh scripts/package-macos.sh dist "$TAG"
       - name: Build the Homebrew bottles for every Mac
