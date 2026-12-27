@@ -12,9 +12,7 @@
 
 use std::io::IsTerminal as _;
 
-/// The coding tools whose processes a person's own command never runs
-/// under: [`crate::harness::Harness`]'s programs.
-const HARNESSES: [&str; 4] = ["claude", "codex", "opencode", "pi"];
+use crate::harness::Harness;
 
 /// Programs that run a coding tool's script, whose name is then the
 /// script's: `node …/bin/codex.js`, `node …/bin/pi`.
@@ -97,7 +95,7 @@ impl Caller {
 
 /// The coding tool `p` is, or `tiles run`, by its program's name: its first
 /// argument's file name, or its script's for an interpreter, or its
-/// executable's path.
+/// executable's path. The coding tools are [`Harness`]'s programs.
 fn harness(p: &Process) -> Option<&'static str> {
     let mut words = p.argv.iter().map(String::as_str);
     let program = words.next()?;
@@ -113,17 +111,14 @@ fn harness(p: &Process) -> Option<&'static str> {
         .into_iter()
         .flatten()
         .find_map(|path| {
-            let name = stem(path);
-            HARNESSES
-                .iter()
-                .find(|h| **h == name)
+            Harness::from_name(&stem(path))
+                .map(Harness::name)
                 .or_else(|| {
                     HARNESS_PATHS
                         .iter()
                         .find(|(part, _)| path.contains(part))
-                        .map(|(_, h)| h)
+                        .map(|(_, h)| *h)
                 })
-                .copied()
         })
 }
 
@@ -518,6 +513,12 @@ mod tests {
     #[test]
     #[cfg(debug_assertions)]
     fn here_reads_this_processs_own_tree() {
+        if proc_hides_pids() {
+            println!(
+                "skipped: /proc is mounted with hidepid, so processes of other users above this one cannot be read"
+            );
+            return;
+        }
         let parent = std::os::unix::process::parent_id().to_string();
         let stopped = Caller::here(&|k| (k == "TILES_TEST_ABOVE_STOP").then(|| parent.clone()));
         assert_eq!(stopped.unknown, None);
@@ -528,5 +529,27 @@ mod tests {
         let whole = Caller::here(&|_| None);
         assert_eq!(whole.unknown, None, "{whole:?}");
         assert!(!whole.above.is_empty(), "{whole:?}");
+    }
+
+    /// Whether `/proc` is mounted with a `hidepid` other than 0 or off, as
+    /// `/proc/self/mountinfo` gives its mount's options after the ` - `.
+    fn proc_hides_pids() -> bool {
+        let Ok(info) = std::fs::read_to_string("/proc/self/mountinfo") else {
+            return false;
+        };
+        info.lines().any(|line| {
+            let Some((front, back)) = line.split_once(" - ") else {
+                return false;
+            };
+            let mut back = back.split_whitespace();
+            front.split_whitespace().nth(4) == Some("/proc")
+                && back.next() == Some("proc")
+                && back.nth(1).is_some_and(|options| {
+                    options.split(',').any(|o| {
+                        o.strip_prefix("hidepid=")
+                            .is_some_and(|v| v != "0" && v != "off")
+                    })
+                })
+        })
     }
 }
