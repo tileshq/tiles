@@ -5,7 +5,7 @@
 //!
 //! | Harness | Loaded through |
 //! |---|---|
-//! | Pi | `-e <add-on>`: an extension that registers `chart` and its renderer |
+//! | Pi | `-e <add-on>`: an extension that registers `chart` and its renderer, and the pane's tools in a build that has them (ADR-213) |
 //! | Claude Code | `--mcp-config`, `--append-system-prompt`, `--allowedTools` (see [`run_approved`]) and `--settings` (see [`claude_settings`]) |
 //! | Codex | `-c mcp_servers.tiles.*` (tools set to prompt as [`pre_approved`] says), `-c developer_instructions` |
 //! | `OpenCode` | `OPENCODE_CONFIG_CONTENT` with the MCP server, its tool permissions, the cache denied (see [`opencode_deny`]) and the instruction file, and `--standalone` for a launcher with a background service ([`crate::opencode`]) |
@@ -645,12 +645,15 @@ fn pi_allowed(reach: &Reach, allowed: &[String]) -> Vec<String> {
 pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Plan, String> {
     let (draw, wrap) = draw_for(setup.composed);
     let mut env = plan_env(setup, draw, wrap);
-    // Pi's extension offers no pane tools (ADR-202); every other session
-    // this starts is offered the chart call's pane key (ADR-203).
-    let pane = if harness == Harness::Pi {
-        instructions::Pane::None
-    } else {
-        instructions::Pane::Key
+    // Pi's extension is offered the pane's tools in a build that has them,
+    // and its chart tool lists no pane key, so a dashboard is drawn and then
+    // opened with the pane's tool (ADR-213); a build without the pane's tools
+    // offers Pi none. Every other session this starts is offered the chart
+    // call's pane key (ADR-203).
+    let pane = match harness {
+        Harness::Pi if tiles_mcp::PANE_TOOLS.is_empty() => instructions::Pane::None,
+        Harness::Pi => instructions::Pane::Tool,
+        Harness::Claude | Harness::OpenCode | Harness::Codex => instructions::Pane::Key,
     };
     let instruction = instructions::session(draw, &setup.reach, pane);
     let tiles = path(&setup.tiles);

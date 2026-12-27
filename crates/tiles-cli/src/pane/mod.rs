@@ -38,6 +38,7 @@ pub mod open;
 mod report;
 mod screen;
 mod scroll;
+pub mod session;
 mod size;
 mod state;
 #[cfg(test)]
@@ -2832,6 +2833,14 @@ fn cell_rows(height: f32, cell: f32) -> u16 {
 /// exit code.
 pub fn main(words: &[String], sources: &[&dyn Source]) -> ExitCode {
     let started = Instant::now();
+    // The session's side, for an add-on with no MCP server (ADR-213).
+    if words.first().map(String::as_str) == Some(session::FLAG) {
+        if words.len() > 1 {
+            let why = format!("pane {} takes no arguments", session::FLAG);
+            return crate::help::Misuse::of("pane", why).exit();
+        }
+        return crate::serve::pane_session(sources);
+    }
     let args = match parse_args(words) {
         Ok(args) => args,
         Err(why) => return crate::help::Misuse::of("pane", why).exit(),
@@ -3219,7 +3228,7 @@ fn serve(
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args};
+    use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     fn usage() -> String {
         TAKES_ONE.to_string()
@@ -3250,6 +3259,57 @@ mod tests {
                 .contains("standard input"),
             "standard input is the keyboard"
         );
+    }
+
+    #[test]
+    fn a_fixture_file_is_read_and_a_missing_one_refused() {
+        let dir = std::env::temp_dir().join(format!("tiles-pane-call-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sales.json");
+        std::fs::write(&path, "{\"data\": 1}").unwrap();
+        assert_eq!(
+            read_call(path.to_str().unwrap(), false),
+            Ok("{\"data\": 1}".to_string())
+        );
+        // A path that is no card id and no file is a file that cannot be
+        // opened, never a card looked up in the cache.
+        let gone = dir.join("gone.json");
+        let refused = read_call(gone.to_str().unwrap(), false).unwrap_err();
+        assert!(refused.starts_with("cannot open"), "{refused}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A file in the working directory whose name is also a card id is the
+    /// file for a person, and never for the agent, which opens only a card
+    /// (ADR-073). The working directory belongs to the whole test process, so
+    /// the check runs in a child copy of this test binary started in a
+    /// scratch folder, with a scratch cache that holds no card.
+    #[test]
+    fn a_file_named_like_a_card_id_is_read_as_the_file() {
+        const CHILD: &str = "TILES_TEST_CARD_ID_FILE";
+        if std::env::var_os(CHILD).is_some() {
+            assert_eq!(read_call("a1b2c3", false), Ok("{}".to_string()));
+            let refused = read_call("a1b2c3", true).unwrap_err();
+            assert!(refused.contains("no card a1b2c3"), "{refused}");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("tiles-pane-card-id-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a1b2c3"), "{}").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "pane::tests::a_file_named_like_a_card_id_is_read_as_the_file",
+                "--exact",
+            ])
+            .current_dir(&dir)
+            .env(CHILD, "1")
+            .env("TILES_CACHE_DIR", dir.join("cache"))
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let out = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success(), "{out}");
+        assert!(out.contains("1 passed"), "{out}");
     }
 
     #[test]

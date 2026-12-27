@@ -5,7 +5,7 @@
 //! font scaler (Core Text on macOS, `FreeType` on Linux) never touches a pixel
 //! and the same intent draws the same text on every machine (ADR-002). Inter
 //! sets every character it has a glyph for. On macOS a character it lacks
-//! comes from one of three system fonts, [`SYSTEM_FAMILIES`], and from no
+//! comes from one of four system fonts, [`SYSTEM_FAMILIES`], and from no
 //! other: Skia's own fallback stays off (playbook T1, ADR-050). Their glyphs
 //! are outlines too, except Apple Color Emoji's, which are pictures drawn as
 //! they are.
@@ -24,9 +24,16 @@ const INTER_500: &[u8] = include_bytes!("../assets/fonts/Inter-Medium.ttf");
 const INTER_600: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 const FAMILY: &str = "Inter";
 /// The macOS fonts that set a character Inter has no glyph for, tried in
-/// this order: Chinese, Japanese and Korean, then Arabic, then emoji
-/// (ADR-050).
-pub const SYSTEM_FAMILIES: [&str; 3] = ["PingFang SC", "Geeza Pro", "Apple Color Emoji"];
+/// this order: Chinese and Japanese, then Arabic, then emoji, then Korean
+/// (ADR-050). `PingFang SC` has no Hangul, and on some macOS releases no
+/// kana, so those come from Apple SD Gothic Neo, tried last so that every
+/// character an earlier font sets stays in that font.
+pub const SYSTEM_FAMILIES: [&str; 4] = [
+    "PingFang SC",
+    "Geeza Pro",
+    "Apple Color Emoji",
+    "Apple SD Gothic Neo",
+];
 /// The one system font whose glyphs are colour pictures, not outlines.
 const EMOJI_FAMILY: &str = "Apple Color Emoji";
 /// Words that separate the parts of a title or subtitle, kept on the line of
@@ -1028,5 +1035,51 @@ mod tests {
             b.width() > 5.0 && b.left >= -1.0 && b.bottom <= 1.0 && b.top < -5.0,
             "{b:?}"
         );
+    }
+
+    /// The families `text` is drawn in, in order, each once.
+    fn families_of(fonts: &Fonts, text: &str) -> Vec<String> {
+        let mut p = fonts.paragraph(text, Style::new(12.0, 400), 100_000.0);
+        let mut families: Vec<String> = Vec::new();
+        p.visit(|_, info| {
+            let Some(info) = info else { return };
+            let family = info.font().typeface().family_name();
+            if families.last() != Some(&family) {
+                families.push(family);
+            }
+        });
+        families
+    }
+
+    /// On macOS, Korean (syllables, conjoining letters and compatibility
+    /// letters) is set in Apple SD Gothic Neo, since `PingFang SC` has no
+    /// Hangul, while Chinese stays in `PingFang SC` (ADR-050). Kana stays in
+    /// `PingFang SC` where it has them; the macOS 15 runner's has none, so
+    /// there they are set in Apple SD Gothic Neo. Elsewhere no system font is
+    /// loaded, and all of them draw as Inter's empty boxes, as before.
+    #[test]
+    fn korean_sets_in_apple_sd_gothic_neo_and_chinese_in_pingfang() {
+        let fonts = Fonts::new().unwrap();
+        let (korean, chinese) = if cfg!(target_os = "macos") {
+            ("Apple SD Gothic Neo", "PingFang SC")
+        } else {
+            ("Inter", "Inter")
+        };
+        for text in ["강남구", "\u{1112}\u{1161}\u{11AB}", "ㅎㅏㄴ"] {
+            assert!(fonts.beyond_inter(text), "{text}");
+            assert_eq!(families_of(&fonts, text), [korean], "{text}");
+        }
+        for text in ["王秀英", "中文"] {
+            assert_eq!(families_of(&fonts, text), [chinese], "{text}");
+        }
+        let kana = families_of(&fonts, "ひらがな");
+        if cfg!(target_os = "macos") {
+            assert!(
+                kana == ["PingFang SC"] || kana == ["Apple SD Gothic Neo"],
+                "{kana:?}"
+            );
+        } else {
+            assert_eq!(kana, ["Inter"]);
+        }
     }
 }

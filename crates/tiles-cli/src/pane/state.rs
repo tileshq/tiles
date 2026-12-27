@@ -566,6 +566,47 @@ mod tests {
     }
 
     #[test]
+    fn the_status_line_names_each_sort() {
+        assert_eq!(Order::Desc.name(), "largest first");
+        assert_eq!(Order::Asc.name(), "smallest first");
+    }
+
+    #[test]
+    fn a_state_is_empty_only_with_nothing_picked() {
+        assert!(State::default().is_empty());
+        let level = super::Drilled {
+            request: by_month(),
+            within: ("orders.created_at[month]".into(), "2026-08-01".into()),
+            intent: line(),
+        };
+        let picked = [
+            State {
+                focus: Some(Selection {
+                    card: 0,
+                    column: "month".into(),
+                    value: "Jan".into(),
+                }),
+                ..State::default()
+            },
+            State {
+                hidden: [(0, BTreeSet::from(["Filter".to_string()]))].into(),
+                ..State::default()
+            },
+            State {
+                sorts: [(0, Order::Desc)].into(),
+                ..State::default()
+            },
+            State {
+                drills: [(0, vec![level])].into(),
+                ..State::default()
+            },
+        ];
+        for state in picked {
+            assert!(!state.is_empty(), "{state:?}");
+        }
+    }
+
+    #[test]
     fn a_legend_entry_hides_its_series_and_never_the_last() {
         let call = [grouped()];
         let mut state = State::default();

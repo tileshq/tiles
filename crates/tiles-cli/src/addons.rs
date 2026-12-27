@@ -115,8 +115,51 @@ fn env_map(env: &[(String, String)]) -> serde_json::Map<String, serde_json::Valu
 /// never reads this name (ADR-116).
 pub const PI_TOOL_NAME: &str = "tiles_chart";
 
-/// The Pi extension's `tool.json`: the chart tool as [`PI_TOOL_NAME`], and
-/// each configured source's tools, which the extension asks before it runs.
+/// What Pi's name of a tool of the pane starts with, for the reason
+/// [`PI_TOOL_NAME`] keeps it: `tiles_pane_open`, as `OpenCode` lists it.
+#[cfg(debug_assertions)]
+pub const PI_PANE_PREFIX: &str = "tiles_";
+
+/// The pane's tools as Pi's extension offers them (ADR-213), in a build
+/// that has the pane: the command the extension keeps running while Pi
+/// runs ([`crate::pane::session`]), and each tool by Pi's name for it,
+/// the server's, and the title, description and schema the server lists it
+/// with. Pi's chart tool lists no `pane` key, so opening is described as
+/// the step after drawing a dashboard ([`pi_pane_mode`]). `readOnly` is the
+/// server's hint: before a tool without it the extension asks as it asks
+/// before the card's chart call.
+#[cfg(debug_assertions)]
+fn pi_pane(reach: &Reach) -> serde_json::Value {
+    let tools: Vec<serde_json::Value> = tiles_mcp::pane::tools(reach.fetches(), false)
+        .iter()
+        .map(|t| {
+            json!({
+                "name": format!("{PI_PANE_PREFIX}{}", t["name"].as_str().unwrap_or_default()),
+                "tool": t["name"],
+                "label": t["title"],
+                "description": t["description"],
+                "inputSchema": t["inputSchema"],
+                "readOnly": t["annotations"]["readOnlyHint"],
+            })
+        })
+        .collect();
+    json!({ "command": ["pane", crate::pane::session::FLAG], "tools": tools })
+}
+
+/// How Pi's session opens the pane: by the pane's tool after the drawing
+/// in a build that has the pane's tools, since its chart tool lists no
+/// `pane` key (ADR-213), and not at all in a build without them.
+fn pi_pane_mode() -> instructions::Pane {
+    if tiles_mcp::PANE_TOOLS.is_empty() {
+        instructions::Pane::None
+    } else {
+        instructions::Pane::Tool
+    }
+}
+
+/// The Pi extension's `tool.json`: the chart tool as [`PI_TOOL_NAME`], each
+/// configured source's tools, which the extension asks before it runs, and
+/// in a build that has the pane its two tools ([`pi_pane`]).
 #[must_use]
 pub fn pi_tool(spec: &Spec) -> serde_json::Value {
     // Pi checks each call against this schema and refuses it itself where
@@ -129,20 +172,26 @@ pub fn pi_tool(spec: &Spec) -> serde_json::Value {
         .flat_map(|o| &o.tools)
         .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.input }))
         .collect();
-    json!({
+    #[allow(unused_mut)] // Only a build with the pane adds to it.
+    let mut made = json!({
         "name": PI_TOOL_NAME,
         "description": tool["description"],
         "inputSchema": tool["inputSchema"],
-        // Pi's extension offers no pane tools (ADR-202).
+        // The pane is named where its tools are (ADR-202, ADR-213).
         "instructions": instructions::session(
             spec.draw,
             &spec.described(),
-            instructions::Pane::None,
+            pi_pane_mode(),
         ),
         "tiles": spec.tiles.display().to_string(),
         "env": env_map(&spec.env),
         "tools": tools,
-    })
+    });
+    #[cfg(debug_assertions)]
+    {
+        made["pane"] = pi_pane(&spec.described());
+    }
+    made
 }
 
 /// What every `OpenCode` permission key for a Tiles tool starts with.
@@ -318,10 +367,13 @@ mod tests {
     }
 
     /// ADR-202: `OpenCode`'s file is the session instruction and then the
-    /// call as its code makes it, with the build's forms; Pi, which has
-    /// neither that code nor the pane's tools, is told of neither. ADR-203:
-    /// the file a `tiles run` session reads opens the pane by the chart
-    /// call's key, and an install's by the pane's tool after the drawing.
+    /// call as its code makes it, with the build's forms; Pi, which has no
+    /// such code, is told the session instruction alone, with the pane's
+    /// sentence where the build has the pane's tools (ADR-213): its chart
+    /// tool lists no pane key, so a dashboard is drawn and then opened with
+    /// the pane's tool. ADR-203: the file a `tiles run` session reads opens
+    /// the pane by the chart call's key, and an install's by the pane's tool
+    /// after the drawing.
     #[test]
     fn opencode_s_file_alone_goes_on_with_the_call_from_code() {
         use tiles_mcp::instructions::Pane;
@@ -368,10 +420,19 @@ mod tests {
         let config = super::opencode_config("/opt/tiles", &[], &spec.reach, &[], &dir);
         assert!(config["mcp"]["tiles"].is_object(), "{config}");
         let pi = pi_tool(&spec)["instructions"].as_str().unwrap().to_string();
-        assert!(!pi.contains("pane") && !pi.contains("execute tool"), "{pi}");
+        assert!(!pi.contains("execute tool"), "{pi}");
+        assert_eq!(pi.contains("pane_open"), has_pane);
+        assert_eq!(
+            pi.contains("then at once call Tiles' pane_open tool"),
+            has_pane
+        );
         assert_eq!(
             pi,
-            tiles_mcp::instructions::session(spec.draw, &spec.described(), Pane::None)
+            tiles_mcp::instructions::session(
+                spec.draw,
+                &spec.described(),
+                if has_pane { Pane::Tool } else { Pane::None },
+            )
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -413,6 +474,44 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ADR-213: in a build that has the pane, Pi's `tool.json` lists the
+    /// pane's two tools as the server lists them, under Pi's names, with the
+    /// command that answers them; `fixtures/pi/pane.json` holds that list
+    /// for the extension's own test. A build without the pane writes no
+    /// such key, and none of its words.
+    #[test]
+    fn pi_is_given_the_panes_tools_only_in_a_build_that_has_the_pane() {
+        let tool = pi_tool(&spec());
+        #[cfg(not(debug_assertions))]
+        assert!(
+            tool.get("pane").is_none() && !tool.to_string().contains("pane"),
+            "{tool}"
+        );
+        #[cfg(debug_assertions)]
+        {
+            let fixture: Value =
+                serde_json::from_str(include_str!("../../../fixtures/pi/pane.json")).unwrap();
+            assert_eq!(tool["pane"], fixture["pane"], "{:#}", tool["pane"]);
+            assert_eq!(tool["pane"]["command"], json!(["pane", "--session"]));
+            // Pi's chart tool lists no pane key (ADR-213), so opening is
+            // described as the step after drawing a dashboard.
+            let listed = tiles_mcp::pane::tools(false, false);
+            let tools = tool["pane"]["tools"].as_array().unwrap();
+            assert_eq!(tools.len(), tiles_mcp::PANE_TOOLS.len());
+            for ((ours, theirs), name) in tools.iter().zip(&listed).zip(tiles_mcp::PANE_TOOLS) {
+                assert_eq!(ours["tool"], *name);
+                assert_eq!(ours["name"], format!("tiles_{name}"));
+                assert_eq!(ours["label"], theirs["title"]);
+                assert_eq!(ours["description"], theirs["description"]);
+                assert_eq!(ours["inputSchema"], theirs["inputSchema"]);
+            }
+            // Only reading the pane is marked as that: opening one asks as
+            // the card's chart call did.
+            let read_only: Vec<&Value> = tools.iter().map(|t| &t["readOnly"]).collect();
+            assert_eq!(read_only, [&json!(false), &json!(true)]);
+        }
     }
 
     #[test]

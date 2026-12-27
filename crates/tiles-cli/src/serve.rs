@@ -1,7 +1,9 @@
 //! `tiles mcp` (the MCP server on stdio), `tiles card` (one intent to one
-//! saved card, for the Pi extension), `tiles theme` and `tiles open`. Both
-//! wire the engine, the card cache, the Omni source and the registered
-//! sources ([`tiles_mcp::source::Source`]) into `tiles-mcp`; the Omni client
+//! saved card, for the Pi extension), `tiles pane --session` (the pane's
+//! tools for that extension, in a build that has the pane), `tiles theme`
+//! and `tiles open`. The first two wire the engine, the card cache, the Omni
+//! source and the registered sources ([`tiles_mcp::source::Source`]) into
+//! `tiles-mcp`; the Omni client
 //! is built only when an intent or a browse tool needs it, and only from the
 //! user's own configuration (ADR-005, ADR-008), and a source only serves a
 //! session while the user has configured it.
@@ -591,10 +593,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
     };
     let started = this_session();
     #[cfg(debug_assertions)]
-    let session = match &started {
-        Ok((_, Login::Found(login))) => Some(session_of(login)),
-        _ => None,
-    };
+    let pane = session_pane(&started);
     let (offers_omni, login) = session_omni(started);
     let omni = Omni::started(login);
     // A source configured after the session started stays off until the
@@ -605,13 +604,6 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         Query::Warehouse(source) => fetch_warehouse(&offered, source, started),
         Query::File(source) => crate::file_rows::fetch(source),
     };
-    #[cfg(debug_assertions)]
-    let pane = crate::pane::agent::Agent::new(
-        &env,
-        &crate::pane::agent::run,
-        crate::this_tiles(),
-        session,
-    );
     let server = Server {
         painter: &painter,
         fetch: &fetch,
@@ -634,6 +626,45 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let _ = writeln!(log, "tiles: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The pane of a session that found `started` as it began: it reads this
+/// process's variables and tells the panes it opens which Omni login the
+/// session has, if any (ADR-073).
+#[cfg(debug_assertions)]
+fn session_pane(
+    started: &Result<(Option<bool>, Login<OmniConfig>), String>,
+) -> crate::pane::agent::Agent<'static> {
+    let session = match started {
+        Ok((_, Login::Found(login))) => Some(session_of(login)),
+        _ => None,
+    };
+    crate::pane::agent::Agent::new(&env, &crate::pane::agent::run, crate::this_tiles(), session)
+}
+
+/// `tiles pane --session`: the session's side of the pane for an add-on with
+/// no MCP server ([`crate::pane::session`], ADR-213), until standard input
+/// closes. Its pane is the one `tiles mcp` has ([`session_pane`]), with the
+/// Omni login found once, as it starts, and its answers are the server's on
+/// the block route too ([`Draw::Block`]).
+#[cfg(debug_assertions)]
+pub fn pane_session(sources: &[&dyn Source]) -> ExitCode {
+    let pane = session_pane(&this_session());
+    let served = crate::pane::session::serve(
+        &mut io::stdin().lock(),
+        &mut io::stdout().lock(),
+        &pane,
+        &session_cache(),
+        &shared(&offered(sources)),
+        draw() == Draw::Block,
+    );
+    match served {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            let _ = writeln!(io::stderr(), "tiles: {e}");
             ExitCode::FAILURE
         }
     }
@@ -666,8 +697,9 @@ pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
         let fetch = |query: Query<'_>, started: Instant| fetcher.fetch(query, started);
         let cache = session_cache().map_err(|e| e.to_string())?;
         let draw = draw();
-        // This route has no pane: a call that asks for one is drawn as if
-        // it had not, and its result says so (ADR-203).
+        // The key opens no pane on this route, Pi's included (ADR-213): a
+        // call that sends it is drawn as if it had not, and its result says
+        // so (ADR-203).
         let (json, for_pane) = without_pane_key(json)?;
         card::make(&json, &painter, &fetch, &cache, &look())
             .map(|mut c| {
