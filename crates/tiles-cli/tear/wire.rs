@@ -56,18 +56,13 @@ const AGENTS: usize = SESSIONS.len();
 /// Longest a line may wait for its reply, or a server for its end, before
 /// it counts as hung: far past any card this test asks for.
 const BOUND: Duration = Duration::from_secs(30);
-/// The shapes the pinned faults of this model need, each required of a
-/// share of the passing trials (tear's `cover`): servers given bytes in one
-/// step, two servers carrying out theme sets in one, an agent that dies or
-/// stops reading with replies owed, and a card answered. Each share is about
-/// half what the pull request's 300 trials from seed 1 reach, and a shape
-/// they reach in only a few trials is required once (ADR-208).
-const COVER: &[(&str, f64)] = &[
-    ("servers-at-once", 20.0),
-    ("theme-sets-at-once", 0.0),
-    ("cut-off-with-replies-owed", 10.0),
-    ("card-answered", 15.0),
-];
+/// The shape a pinned fault of this model needs, required of a share of
+/// the passing trials (tear's `cover`): an agent that dies with replies
+/// owed, about half what the pull request's 300 trials from seed 1 reach.
+/// The two pinned tokens guard the fault of two servers carrying out theme
+/// sets in one step, a shape those trials reach too rarely for cover
+/// (ADR-208).
+const COVER: &[(&str, f64)] = &[("died-with-replies-owed", 5.0)];
 
 /// What the server owes a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1021,10 +1016,6 @@ impl Host for WireHost {
             .collect();
         app.raced |= busy.len() > 1;
         app.labels.clear();
-        if busy.len() > 1 {
-            app.labels.push("servers-at-once");
-        }
-        let (cards, mut themes) = (app.cards.len(), 0);
         let mut replies: Vec<WireReply> = actions.iter().map(|_| WireReply::default()).collect();
         for (n, action) in actions.iter().enumerate() {
             let agent = agent_of(action);
@@ -1034,7 +1025,9 @@ impl Host for WireHost {
             if matches!(action, WireAction::Deaf { .. } | WireAction::Die { .. })
                 && app.agents.get(agent).is_some_and(|a| !a.owed.is_empty())
             {
-                app.labels.push("cut-off-with-replies-owed");
+                if matches!(action, WireAction::Die { .. }) {
+                    app.labels.push("died-with-replies-owed");
+                }
                 let first = actions.iter().position(|a| agent_of(a) == agent);
                 app.settle(agent, &mut replies[first.unwrap_or(n)])?;
             }
@@ -1045,20 +1038,13 @@ impl Host for WireHost {
             // file is saved through; servers apart, as `tiles run` starts
             // them, never do.
             if app.sets_theme(agent) {
-                themes += 1;
                 app.settle(agent, &mut replies[n])?;
             }
-        }
-        if themes > 1 {
-            app.labels.push("theme-sets-at-once");
         }
         for (action, reply) in actions.iter().zip(&mut replies) {
             app.settle(agent_of(action), reply)?;
         }
         app.cards_hold()?;
-        if app.cards.len() > cards {
-            app.labels.push("card-answered");
-        }
         Ok(replies)
     }
 

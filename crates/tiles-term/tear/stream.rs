@@ -84,14 +84,17 @@ const MAYBE: &[&[u8]] = &[
 ];
 /// The bell, alone.
 const BELL: &[u8] = b"\x07";
+/// The characters of [`PIECES`] drawn two columns wide (`é` is one).
+const WIDE: &[char] = &['界'];
 /// The shapes the pinned faults of this model need, each required of a
 /// share of the passing trials (tear's `cover`): a read that ends inside a
-/// piece, the two sides compared after one, and a theme switch told. Each
-/// share is about half what the pull request's 300 trials from seed 1 reach
-/// (ADR-208).
+/// wide character with autowrap off, the two sides compared after one, and
+/// a theme switch told. Each share is about half what the pull request's
+/// 300 trials from seed 1 reach, and a shape they reach in only a few
+/// trials is required once (ADR-208).
 const COVER: &[(&str, f64)] = &[
-    ("read-inside-a-piece", 50.0),
-    ("agreed-after-a-cut", 50.0),
+    ("wide-character-cut", 0.0),
+    ("agreed-after-a-wide-character-cut", 0.0),
     ("theme-told", 5.0),
 ];
 
@@ -252,8 +255,11 @@ pub struct Stream {
     told: usize,
     /// Backgrounds the terminal gave: at the start and in replies since.
     given: Vec<(u8, u8, u8)>,
-    /// A read ended inside a piece since the two sides last agreed.
+    /// A read ended inside a wide character, autowrap off, since the two
+    /// sides last agreed.
     cut: bool,
+    /// Autowrap is off as of the pieces read whole.
+    wrap_off: bool,
     /// What this step reached, as labels for tear's coverage report.
     labels: Vec<&'static str>,
 }
@@ -275,6 +281,7 @@ impl Stream {
             told: 0,
             given: background,
             cut: false,
+            wrap_off: false,
             labels: Vec::new(),
         }
     }
@@ -306,16 +313,27 @@ impl Stream {
             self.ends.pop_front();
             let bytes = PIECES[piece];
             self.whole.feed(bytes);
+            if bytes == b"\x1b[?7l" || bytes == b"\x1b[?7h" {
+                self.wrap_off = bytes == b"\x1b[?7l";
+            }
             self.always += usize::from(ALWAYS.contains(&bytes));
             self.maybe += usize::from(MAYBE.contains(&bytes));
             reply.bell_read |= bytes == BELL;
         }
-        // The next piece began before this read's end: the read cut it.
+        // The next piece began before this read's end and the read cut a
+        // wide character of it in two, with autowrap off: one drawn two
+        // columns wide, not a narrow one such as `é`.
         if let Some(&(end, piece)) = self.ends.front()
             && end - PIECES[piece].len() < self.read
+            && self.wrap_off
+            && std::str::from_utf8(PIECES[piece]).is_ok_and(|s| {
+                let at = self.read + PIECES[piece].len() - end;
+                s.char_indices()
+                    .any(|(i, c)| i < at && at < i + c.len_utf8() && WIDE.contains(&c))
+            })
         {
             self.cut = true;
-            self.labels.push("read-inside-a-piece");
+            self.labels.push("wide-character-cut");
         }
         reply.bells = self.split.screen.terminal[sent..]
             .iter()
@@ -327,7 +345,7 @@ impl Stream {
         if self.pending.is_empty() {
             self.agree()?;
             if std::mem::take(&mut self.cut) {
-                self.labels.push("agreed-after-a-cut");
+                self.labels.push("agreed-after-a-wide-character-cut");
             }
         }
         Ok(reply)

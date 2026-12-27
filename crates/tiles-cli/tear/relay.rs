@@ -58,14 +58,12 @@ const MAX_TICK: i64 = 3000;
 const MAX_JUMP: i64 = 5000;
 /// The shapes the pinned fault of this model needs, each required of a
 /// share of the passing trials (tear's `cover`): a save stamped with the
-/// wall clock set back, a card told new and one told drawn again, and a
-/// settle whose check held a card of this session bound to be listed. Each
-/// share is about half what the pull request's 300 trials from seed 1 reach,
-/// and a shape they reach in only a few trials is required once (ADR-208).
+/// wall clock set back, a card so saved told new, and a settle whose check
+/// held a card of this session bound to be listed. Each share is about half
+/// what the pull request's 300 trials from seed 1 reach (ADR-208).
 const COVER: &[(&str, f64)] = &[
     ("stamped-set-back", 20.0),
-    ("told-new", 20.0),
-    ("told-drawn-again", 0.0),
+    ("told-new-after-a-set-back", 5.0),
     ("settled-with-a-card", 15.0),
 ];
 
@@ -253,6 +251,8 @@ pub struct Relay {
     order: Vec<String>,
     /// Cards the wrapper was told are new.
     listed: BTreeSet<String>,
+    /// Cards a put stamped with the wall clock set back.
+    set_back: BTreeSet<String>,
     /// This session's cards drawn again since they were listed, not yet
     /// told.
     untold: BTreeSet<String>,
@@ -311,6 +311,7 @@ impl Relay {
             saved: BTreeMap::new(),
             order: Vec::new(),
             listed: BTreeSet::new(),
+            set_back: BTreeSet::new(),
             untold: BTreeSet::new(),
             due: BTreeMap::new(),
             looked: (WALL_START, Duration::ZERO),
@@ -436,6 +437,7 @@ impl Relay {
         self.folder = at;
         if self.behind() > SET_BACK {
             self.put_back = true;
+            self.set_back.insert(id.clone());
             self.labels.push("stamped-set-back");
         }
         for due in self.due.values_mut() {
@@ -615,11 +617,8 @@ impl Relay {
                 }
             }
         }
-        if !reply.fresh.is_empty() {
-            self.labels.push("told-new");
-        }
-        if !reply.redrawn.is_empty() {
-            self.labels.push("told-drawn-again");
+        if reply.fresh.iter().any(|id| self.set_back.contains(id)) {
+            self.labels.push("told-new-after-a-set-back");
         }
         Ok(reply)
     }

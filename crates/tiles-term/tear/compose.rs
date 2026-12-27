@@ -77,9 +77,9 @@ const COVER: &[(&str, f64)] = &[
     ("shown-ahead", 35.0),
     ("resized-while-ahead", 25.0),
     ("kept-at-a-resize", 15.0),
-    ("given-up-at-the-stall", 25.0),
+    ("given-up-at-the-stall-after-a-resize", 15.0),
     ("redrawn-for-a-new-size", 50.0),
-    ("wheeled", 50.0),
+    ("wheeled-over-a-block", 50.0),
 ];
 
 /// Most frames the scene may ask for between two steps.
@@ -499,6 +499,8 @@ pub struct Screen {
     /// What this step reached of the shapes the pinned faults need, as
     /// labels for tear's cover ([`COVER`]).
     labels: Vec<&'static str>,
+    /// The window changed size under the card shown ahead now.
+    resized_ahead: bool,
 }
 
 impl Screen {
@@ -531,6 +533,7 @@ impl Screen {
             looks: 0,
             notes: Vec::new(),
             labels: Vec::new(),
+            resized_ahead: false,
         }
     }
 
@@ -654,11 +657,14 @@ impl Screen {
         // where it stood (it says so when it lays a frame out from it).
         if resized && matches!(self.early, Early::Ahead(_)) {
             self.labels.push("resized-while-ahead");
+            self.resized_ahead = true;
         }
         for note in &notes {
             match *note {
                 "early: kept at a resize" => self.labels.push("kept-at-a-resize"),
-                "early: stalled" => self.labels.push("given-up-at-the-stall"),
+                "early: stalled" if self.resized_ahead => {
+                    self.labels.push("given-up-at-the-stall-after-a-resize");
+                }
                 _ => {}
             }
         }
@@ -859,6 +865,7 @@ impl Screen {
                     };
                     if matches!(self.early, Early::Ahead(_)) {
                         self.labels.push("shown-ahead");
+                        self.resized_ahead = false;
                     }
                 }
                 Ok(())
@@ -1009,14 +1016,20 @@ impl Screen {
             }
             ScreenAction::Redraw { ms } => {
                 self.advance(ms)?;
-                self.labels.push("redrawn-for-a-new-size");
+                // Only a redraw for a size the agent had not drawn for.
+                if self.agent.rows != self.term.rows {
+                    self.labels.push("redrawn-for-a-new-size");
+                }
                 self.agent.rows = self.term.rows;
                 self.draw();
                 self.look()
             }
             ScreenAction::Wheel { ms, by } => {
                 self.advance(ms)?;
-                self.labels.push("wheeled");
+                // Only a wheel over the agent's block or its fence.
+                if self.agent.begun() {
+                    self.labels.push("wheeled-over-a-block");
+                }
                 self.scene.wheel(self.now);
                 self.agent.wheel(by);
                 self.wheeled = true;
