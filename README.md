@@ -24,7 +24,7 @@ The script then sets Tiles up for every coding tool on your `PATH` and for your 
 | Installer package | `tiles-<tag>-macos.pkg` on the [Releases page](https://github.com/tileshq/tiles/releases). Apple has not signed it, so macOS asks you to allow it once. |
 | Source | [docs/development.md](docs/development.md). A build from source draws the plain theme. |
 
-Releases are for macOS only. On Linux, build Tiles from source ([docs/development.md](docs/development.md)).
+Releases are for macOS only. On Linux, build Tiles from source ([docs/development.md](docs/development.md)), then run `./target/release/tiles setup`, which sets Tiles up for your coding tools and your shell and puts that `tiles` on your `PATH`.
 
 [docs/install.md](docs/install.md) has each route in detail, and how to check a download by hand.
 
