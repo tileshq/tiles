@@ -63,6 +63,8 @@ pub struct Composed {
     cell: CellSize,
     /// Whose cards show at their block's first row.
     early: When,
+    /// The harness stops at a second Escape only, as `OpenCode`.
+    twice: bool,
     /// The terminal, and its first round of answers, which with a cell
     /// answered late prove the display's scale ([`Composed::late_scale`]).
     terminal: Terminal,
@@ -159,6 +161,7 @@ pub fn choose(
                 sink,
                 cell,
                 early: early_cards(harness),
+                twice: harness == Harness::OpenCode,
                 terminal: detected.terminal,
                 first: replies.cloned().unwrap_or_default(),
                 proven: tiles_term::detect::scale(detected.terminal, replies, winsize_cell_px())
@@ -620,7 +623,11 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     if let Some(guard) = &mut screen.guard {
         guard.stands();
     }
-    let mut input = Input::default();
+    let mut input = if composed.twice {
+        Input::twice()
+    } else {
+        Input::default()
+    };
     // The keys typed while the first round was answered, then the second's.
     let early = input.take(&kept, &mut screen.pipe, Duration::ZERO);
     if !early.is_empty() {
