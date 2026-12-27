@@ -24,7 +24,7 @@ serde.workspace = true
 serde_json.workspace = true
 # Model tests (ADR-147): a test-only host binary that `tear test` drives.
 # Pinned to one commit, the same one CI builds the tear command from.
-tear-host = { git = "https://github.com/anomalyco/tear", rev = "d1cb093381c114b1cdd38c99385efd85478fdabc" }
+tear-host = { git = "https://github.com/anomalyco/tear", rev = "5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434" }
 
 # The host binary serving this crate's tear model tests (ADR-147). An
 # example, so it may use dev-dependencies and no release build links it.
