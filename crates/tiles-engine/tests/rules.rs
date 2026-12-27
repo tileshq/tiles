@@ -11606,6 +11606,189 @@ fn m23_a_matrix_keeps_its_text_on_the_card_and_apart_at_every_width() {
     }
 }
 
+/// Twelve months of revenue by four regions, every value written: no key.
+fn revenue_matrix() -> tiles_intent::Intent {
+    tiles_intent::parse(&fixture("matrix-revenue").to_string()).unwrap()
+}
+
+/// The foot of a scene's lowest cell.
+fn last_row(s: &Scene) -> f32 {
+    s.marks().map(|i| rect(i).bottom).fold(0.0, f32::max)
+}
+
+/// M23, C5: a matrix's cells take what its tile is rounded up by to whole
+/// terminal cells, so its card fills its tile and still ends as far under
+/// its last row of cells as it does at its own height, at every cell height,
+/// fractional ones included: no empty band inside the card under the grid.
+/// That margin is the one other forms keep under their lowest text, and
+/// half the gap between two cells.
+#[test]
+fn m23_a_matrix_card_ends_its_margin_under_the_last_row_at_every_cell_height() {
+    let e = engine();
+    let margin_bottom = e.tokens().card.margin_bottom;
+    let matrix = revenue_matrix();
+    let column = tiles_intent::parse(&fixture("column").to_string()).unwrap();
+    let lowest_ink = |s: &Scene| {
+        s.items
+            .iter()
+            .filter(|i| i.part != Part::Hit)
+            .map(|i| i.bounds().bottom)
+            .fold(0.0, f32::max)
+    };
+    for theme in [dark(), light()] {
+        for width in [432.0, 576.0, 640.0] {
+            let at = |cell_height| Options {
+                width,
+                theme,
+                cell_height,
+            };
+            let own = e.scene(&matrix, &at(None)).unwrap();
+            assert!(
+                texts(&own, Part::Value).len() == 48 && texts(&own, Part::Legend).is_empty(),
+                "M23: every value written at {width} px"
+            );
+            let margin = own.card.bottom - last_row(&own);
+            let col = e.scene(&column, &at(None)).unwrap();
+            assert!(
+                margin <= col.card.bottom - lowest_ink(&col) + 2.0,
+                "M23: {margin} px under the last row at {width} px is more than other forms keep"
+            );
+            let mut cell = 12.0_f32;
+            while cell <= 24.0 {
+                let s = e.scene(&matrix, &at(Some(cell))).unwrap();
+                let here = format!("{} at {width} px, {cell} px cells", theme.name());
+                assert!(
+                    (s.height / cell - (s.height / cell).round()).abs() < 1e-3,
+                    "C5: whole cells, {here}"
+                );
+                assert_eq!(s.fit, None, "ADR-211: nothing was asked, {here}");
+                let under = s.height - s.card.bottom - margin_bottom;
+                assert!(
+                    under.abs() < 1e-3,
+                    "C5: the card fills its tile, not {under} px short, {here}"
+                );
+                let left = s.card.bottom - last_row(&s);
+                assert!(
+                    (margin - 1e-3..margin + 1.0).contains(&left),
+                    "M23: the card ends {left} px under the last row, not {margin}, {here}"
+                );
+                // Only a matrix grows into its rounding: another form keeps
+                // its chart where it lies at its own height, the rest inside
+                // its card under the chart.
+                let c = e.scene(&column, &at(Some(cell))).unwrap();
+                let bars = |s: &Scene| s.marks().map(rect).collect::<Vec<_>>();
+                assert!(
+                    bars(&c) == bars(&col)
+                        && (lowest_ink(&c) - lowest_ink(&col)).abs() < 1e-3
+                        && (c.card.bottom - (c.height - margin_bottom)).abs() < 1e-3,
+                    "C5: a column chart keeps its place and its card fills its tile, {here}"
+                );
+                cell += 0.25;
+            }
+        }
+    }
+}
+
+/// M23, C5: a least height that is only a matrix's own rounding, as the
+/// pane passes when it lays the card out again, draws the same card, at
+/// whole and fractional cells; a row's taller least height fills the card,
+/// so the row's cards end on one line; an asked height over the grid grows
+/// its cells to fill the card, and one over the most they grow to leaves
+/// the rest inside the card, as for every form (ADR-211).
+#[test]
+fn m23_a_matrix_card_fills_a_least_or_asked_height() {
+    let e = engine();
+    let margin_bottom = e.tokens().card.margin_bottom;
+    let matrix = revenue_matrix();
+    for width in [432.0, 576.0, 640.0] {
+        let opts = Options {
+            width,
+            cell_height: Some(17.0),
+            ..Options::default()
+        };
+        let own = e
+            .scene(
+                &matrix,
+                &Options {
+                    cell_height: None,
+                    ..opts
+                },
+            )
+            .unwrap();
+        let margin = own.card.bottom - last_row(&own);
+        let lone = e.scene(&matrix, &opts).unwrap();
+        let again = tiles_engine::Align {
+            min_height: lone.height,
+            ..tiles_engine::Align::default()
+        };
+        let s = e.scene_aligned(&matrix, &opts, again).unwrap();
+        assert_eq!(s, lone, "C5: laid out again at its own rows at {width} px");
+        let left = s.card.bottom - last_row(&s);
+        assert!(
+            (margin - 1e-3..margin + 1.0).contains(&left),
+            "M23: laid out again, the card ends {left} px under the last row at {width} px"
+        );
+        let half = Options {
+            cell_height: Some(17.5),
+            ..opts
+        };
+        let row = e.scene(&matrix, &half).unwrap().height;
+        let s = e
+            .scene_aligned(
+                &matrix,
+                &half,
+                tiles_engine::Align {
+                    min_height: row,
+                    ..tiles_engine::Align::default()
+                },
+            )
+            .unwrap();
+        let left = s.card.bottom - last_row(&s);
+        assert!(
+            (s.card.bottom - (s.height - margin_bottom)).abs() < 1e-3
+                && (margin - 1e-3..margin + 1.0).contains(&left),
+            "C5: a {row} px row at 17.5 px cells fills the card at {width} px, \
+             {left} px under the last row"
+        );
+        let tallest = 17.0 * (own.height / 17.0 + 3.0).ceil();
+        let least = tiles_engine::Align {
+            min_height: tallest,
+            ..tiles_engine::Align::default()
+        };
+        let s = e.scene_aligned(&matrix, &opts, least).unwrap();
+        assert!(
+            (s.height - tallest).abs() < 1e-3
+                && (s.card.bottom - (tallest - margin_bottom)).abs() < 1e-3,
+            "C5: a least height fills the card at {width} px"
+        );
+        for (asked, fit) in [
+            (tallest, tiles_engine::Fit::Met),
+            (5000.0, tiles_engine::Fit::Most),
+        ] {
+            let ask = tiles_engine::Align {
+                height: Some(asked),
+                ..tiles_engine::Align::default()
+            };
+            let s = e.scene_aligned(&matrix, &opts, ask).unwrap();
+            let left = s.card.bottom - last_row(&s);
+            assert_eq!(s.fit, Some(fit), "ADR-211: asked {asked} px at {width} px");
+            if fit == tiles_engine::Fit::Met {
+                assert!(
+                    (s.card.bottom - (asked - margin_bottom)).abs() < 1e-3
+                        && (margin - 1e-3..margin + 1.0).contains(&left),
+                    "ADR-211: the card is the height asked at {width} px, \
+                     {left} px under the last row"
+                );
+            } else {
+                assert!(
+                    (margin - 1e-3..margin + 17.0).contains(&left),
+                    "ADR-211: asked {asked} px at {width} px, {left} px under the last row"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn m23_a_matrix_sums_a_pivot_and_writes_only_the_named_cells_where_not_all_fit() {
     // A pivot sums the rows that fall in one cell.
