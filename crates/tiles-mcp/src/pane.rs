@@ -24,26 +24,43 @@ const MAX_RESULT_CHARS: usize = 8000;
 /// What ends words cut to fit.
 pub const CUT: &str = "\n(The rest was cut: the answer was too long.)";
 
+/// When the model calls `pane_open` where it is the one way to the pane
+/// (ADR-202): after a dashboard, and to explore a chart.
+const OPEN_AFTER_DRAWING: &str = "Call it at once, without asking, right after drawing a dashboard \
+    (a chart call with row or rows) the user asked for, and when the user asks to explore, click \
+    into or keep a chart open. Draw it with the chart tool first and pass that result's card id.";
+/// When the model calls `pane_open` where the chart call's `pane` key
+/// opens a new dashboard there itself (ADR-203): only for a chart already
+/// in the conversation.
+const OPEN_AN_EARLIER_CHART: &str = "Call it when the user asks to explore, click into or keep \
+    open a chart already drawn, and pass that chart result's card id. A new dashboard needs no \
+    call to this tool: its own chart call opens it in the pane with pane: true.";
+
 /// Both tools' `tools/list` entries. Opening starts a program in the user's
 /// terminal, so it is never marked read-only; a server that holds a login
 /// (`fetches`) marks it open-world, since the pane may ask for the card's rows
-/// again, and a client that goes by the hints asks.
+/// again, and a client that goes by the hints asks. With `key`, where the
+/// chart tool lists its `pane` key, opening is described as the way to the
+/// pane for a chart drawn before, and otherwise as the step after a
+/// dashboard.
 #[must_use]
-pub fn tools(fetches: bool) -> Vec<Value> {
+pub fn tools(fetches: bool, key: bool) -> Vec<Value> {
+    let when = if key {
+        OPEN_AN_EARLIER_CHART
+    } else {
+        OPEN_AFTER_DRAWING
+    };
     vec![
         json!({
             "name": OPEN_TOOL,
             "title": "Open a card in the pane",
-            "description": "Opens a card you drew with Tiles' chart tool as an interactive pane beside \
+            "description": format!("Opens a card you drew with Tiles' chart tool as an interactive pane beside \
                 this terminal, where the user can hover, focus a value, hide series, sort and \
-                drill. Call it at once, without asking, right after drawing a dashboard (a chart \
-                call with row or rows) the user asked for, and when the user asks to explore, click \
-                into or keep a chart open. Draw it with the chart tool first and pass that result's \
-                card id. \
+                drill. {when} \
                 One pane at a time: another card takes the place of the one in the pane this \
                 session opened before, and the result says what the user had picked there. When \
                 nothing can be opened, the result holds the reason and one command; \
-                show the user both, the command exactly as written.",
+                show the user both, the command exactly as written."),
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
@@ -112,7 +129,7 @@ pub(crate) fn list(listed: &mut Value, fetches: bool, key: bool) {
         );
     }
     if let Some(list) = listed["tools"].as_array_mut() {
-        list.extend(tools(fetches));
+        list.extend(tools(fetches, key));
     }
 }
 

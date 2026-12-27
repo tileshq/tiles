@@ -744,12 +744,12 @@ fn a_dropped_key_is_named_in_the_note_and_in_a_refusal() {
 
 #[test]
 fn no_model_facing_text_calls_the_arguments_an_intent() {
-    use crate::instructions::{Reader, session};
+    use crate::instructions::{Pane, Reader, session};
     use crate::source::Reach;
     for reach in [Reach::default(), Reach::omni(true)] {
         for draw in [Draw::Block, Draw::Text, Draw::Image] {
             for companion in [false, true] {
-                for pane in [false, true] {
+                for pane in [Pane::None, Pane::Tool, Pane::Key] {
                     let text = session(draw, companion, Reader::ByPath, &reach, pane);
                     assert!(!text.to_lowercase().contains("intent"), "{text}");
                 }
@@ -2773,7 +2773,8 @@ fn a_call_for_the_pane_opens_there_and_returns_nothing_to_draw() {
             assert_eq!(panes.asked.borrow().len(), 2);
         });
     }
-    // One card alone, and cards under no heading.
+    // One card alone; several cards under no title are refused as any such
+    // call is (ADR-202), once, with nothing saved or opened.
     let panes = FakePanes::default();
     with_run_panes("opens-one", Draw::Block, Some(&panes), |s, cache| {
         let mut one: Value = serde_json::from_str(INTENT).unwrap();
@@ -2795,15 +2796,20 @@ fn a_call_for_the_pane_opens_there_and_returns_nothing_to_draw() {
             "{text}"
         );
         assert!(!draws_inline(&text), "{text}");
+        let (saved, asked) = (cards_in(cache), panes.asked.borrow().len());
         let mut row = dashboard();
         row.as_object_mut().unwrap().remove("dashboard");
         row["pane"] = json!(true);
-        let text = text_of(&call(s, row));
-        assert!(
-            text.starts_with("Tiles opened 3 cards in the pane beside this terminal (card "),
-            "{text}"
+        let r = call(s, row);
+        let text = text_of(&r);
+        assert_eq!(r["result"]["isError"], true, "{text}");
+        assert_eq!(
+            text,
+            "Tiles' chart refused: dashboard.title: a dashboard of several cards needs a \
+             title; give the dashboard a short title"
         );
-        assert!(!draws_inline(&text), "{text}");
+        assert_eq!(cards_in(cache), saved);
+        assert_eq!(panes.asked.borrow().len(), asked);
     });
 }
 
@@ -3041,6 +3047,83 @@ fn only_a_session_tiles_run_started_lists_and_honours_the_pane_key() {
         assert!(!text.contains(NO_PANE), "{text}");
         assert_eq!(*run.asked.borrow(), [format!("open {id}")]);
     });
+}
+
+// ADR-203: what a model is told of the pane goes by how its session opens
+// it. Where the chart call's key is listed, in a session `tiles run`
+// started, the server's instruction says to send the key on the
+// dashboard's one call and `pane_open` is described as the way in for a
+// chart already drawn. A server given a pane outside `tiles run` lists no
+// key, so both say to draw the dashboard and then call `pane_open`
+// (ADR-202). A server with no pane names none of it.
+#[cfg(debug_assertions)]
+#[test]
+fn the_instruction_and_pane_open_name_the_key_only_where_it_is_listed() {
+    const BY_KEY: &str = "show it in the pane beside this terminal: send pane: true at the top \
+                          level of that one chart call, without asking";
+    const BY_TOOL: &str = "draw it with that one chart call, then at once call Tiles' pane_open \
+                           tool with the card id from the chart result, without asking";
+    const FOR_EARLIER: &str = "Call it when the user asks to explore, click into or keep open a \
+                               chart already drawn, and pass that chart result's card id. A new \
+                               dashboard needs no call to this tool: its own chart call opens it \
+                               in the pane with pane: true.";
+    const AFTER_DRAWING: &str = "Call it at once, without asking, right after drawing a dashboard";
+    let told = |s: &Server<'_>| {
+        ask(s, "initialize", json!({}))["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let open_says = |s: &Server<'_>| {
+        let tools = s.tools();
+        let open = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "pane_open")
+            .unwrap();
+        open["description"].as_str().unwrap().to_string()
+    };
+    let panes = FakePanes::default();
+    for draw in [Draw::Block, Draw::Image, Draw::Text] {
+        with_run_panes("told-run", draw, Some(&panes), |s, _| {
+            let (told, open) = (told(s), open_says(s));
+            assert!(told.contains(BY_KEY) && !told.contains(BY_TOOL), "{told}");
+            assert!(
+                told.contains("A chart already drawn opens there with Tiles' pane_open tool"),
+                "{told}"
+            );
+            assert_eq!(
+                told.contains("returns no block: put none in your reply for it."),
+                draw == Draw::Block,
+                "{told}"
+            );
+            assert!(
+                open.contains(FOR_EARLIER) && !open.contains(AFTER_DRAWING),
+                "{open}"
+            );
+        });
+        with_session_panes(
+            "told-installed",
+            (&look, &no_env),
+            draw,
+            Some(&panes),
+            |s, _| {
+                let (told, open) = (told(s), open_says(s));
+                assert!(told.contains(BY_TOOL) && !told.contains(BY_KEY), "{told}");
+                assert!(!told.contains("pane: true"), "{told}");
+                assert!(!told.contains("returns no block"), "{told}");
+                assert!(
+                    open.contains(AFTER_DRAWING) && !open.contains("pane: true"),
+                    "{open}"
+                );
+            },
+        );
+        with_run_panes("told-none", draw, None, |s, _| {
+            let told = told(s);
+            assert!(!told.contains("pane"), "{told}");
+        });
+    }
 }
 
 // ADR-203: the key is offered only where it can open a pane, takes true or

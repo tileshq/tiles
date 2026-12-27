@@ -599,15 +599,29 @@ impl Server<'_> {
                 self.companion,
                 self.reader(),
                 &self.reach(),
-                self.has_panes(),
+                self.pane_route(),
             ),
         })
     }
 
-    /// Whether this server lists the pane tools: in a build with the pane,
-    /// when it was given one.
-    fn has_panes(&self) -> bool {
-        cfg!(debug_assertions) && self.panes.is_some()
+    /// How this server's session opens the pane, for its instruction: by
+    /// the chart call's key where that is listed ([`Self::chart_pane`]),
+    /// by the pane's tool where only the tools are, and not at all without
+    /// a pane.
+    #[cfg(debug_assertions)]
+    fn pane_route(&self) -> instructions::Pane {
+        match (self.panes, self.chart_pane()) {
+            (None, _) => instructions::Pane::None,
+            (Some(_), None) => instructions::Pane::Tool,
+            (Some(_), Some(_)) => instructions::Pane::Key,
+        }
+    }
+
+    /// A build without the pane (ADR-070) has no way to open one.
+    #[cfg(not(debug_assertions))]
+    #[allow(clippy::unused_self)]
+    fn pane_route(&self) -> instructions::Pane {
+        instructions::Pane::None
     }
 
     /// Who reads the results ([`crate::reader_from_env`]).

@@ -665,8 +665,13 @@ pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Pla
         Harness::Claude => Reader::ByPath,
         Harness::Pi | Harness::OpenCode | Harness::Codex => Reader::ById,
     };
-    // Pi's extension offers no pane tools (ADR-202).
-    let pane = !tiles_mcp::PANE_TOOLS.is_empty() && harness != Harness::Pi;
+    // Pi's extension offers no pane tools (ADR-202); every other session
+    // this starts is offered the chart call's pane key (ADR-203).
+    let pane = if harness == Harness::Pi {
+        instructions::Pane::None
+    } else {
+        instructions::Pane::Key
+    };
     let instruction = instructions::session(draw, setup.companion, reader, &setup.reach, pane);
     let tiles = path(&setup.tiles);
     let tools = pre_approved(&setup.reach, &setup.allow);
@@ -1238,7 +1243,7 @@ mod tests {
                     companion,
                     reader,
                     &s.reach,
-                    !tiles_mcp::PANE_TOOLS.is_empty(),
+                    tiles_mcp::instructions::Pane::Key,
                 )
             };
             let instruction = told(Reader::ById);
