@@ -15,7 +15,6 @@
 //! Pi has it, and never blank; a row Pi draws its own line over, as 'Jump to
 //! latest message', shows that line. Pi's screen is judged as a terminal
 //! shows it: an update Pi has begun, at its end.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::time::Duration;

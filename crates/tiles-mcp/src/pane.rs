@@ -220,7 +220,7 @@ pub(crate) fn chart(
         card::inline_instead(
             &card,
             server.draw,
-            server.companion,
+            crate::companion_from_env(server.env),
             &server.shared,
             server.reader(),
             &why,

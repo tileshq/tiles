@@ -1,7 +1,6 @@
 //! A card once shown stays: a frame of the screen's end drawn from a whole
 //! screen shows every card the session has shown (the frame model's
 //! `CardStays`, verify/formal/pipe).
-#![cfg(feature = "compose")]
 #![allow(clippy::format_push_string, clippy::format_collect)]
 
 use std::time::Duration;

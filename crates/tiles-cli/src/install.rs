@@ -1232,7 +1232,6 @@ pub fn spec(
     Spec {
         tiles,
         draw,
-        companion: false,
         reach,
         env,
         describe_omni: described,
@@ -1365,7 +1364,6 @@ mod tests {
         Spec {
             tiles: PathBuf::from("/opt/tiles"),
             draw: installed_draw(h),
-            companion: false,
             reach: tiles_mcp::source::Reach::default(),
             env: vec![("TILES_DRAW".into(), installed_draw(h).name().into())],
             forward: false,

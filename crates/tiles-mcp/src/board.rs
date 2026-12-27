@@ -48,7 +48,6 @@ pub struct Ask {
     pub tile: u16,
     /// Whether it stands in a row of its own: a before or an after that
     /// cannot share its scale with the other.
-    #[cfg(feature = "compose")]
     pub alone: bool,
 }
 
@@ -217,7 +216,6 @@ fn arrange(rows: &[Vec<Ask>]) -> Vec<Vec<usize>> {
 }
 
 /// Most charts side by side in the invisible screen.
-#[cfg(feature = "compose")]
 const ABREAST: usize = 3;
 
 /// Narrowest chart among others, in the invisible screen and on the
@@ -226,7 +224,6 @@ const ABREAST: usize = 3;
 const CLOSE: u16 = 35;
 
 /// `rows` with each card that stands alone in a row of its own.
-#[cfg(feature = "compose")]
 fn alone(rows: Vec<Vec<usize>>, asks: &[Ask]) -> Vec<Vec<usize>> {
     rows.into_iter()
         .flat_map(|row| {
@@ -254,7 +251,6 @@ fn close(asks: &[Ask], i: usize, look: &Look, kept: bool) -> Widths {
 
 /// Whether a row is one chart that asks for the whole width, such as a line
 /// over months, under charts that do not: it keeps its row.
-#[cfg(feature = "compose")]
 fn apart(row: &[usize], over: Option<&[usize]>, asks: &[Ask]) -> bool {
     let wide = |i: &usize| asks[*i].fit.ideal >= CARD_COLS.1;
     matches!(row, [i] if wide(i)) && !over.is_some_and(|o| o.len() > 1 && o.iter().all(wide))
@@ -264,7 +260,6 @@ fn apart(row: &[usize], over: Option<&[usize]>, asks: &[Ask]) -> bool {
 /// row where three do not fit. Rows that fit as they were asked for stay as
 /// they are; where one does not, its neighbours are packed with it, so two
 /// rows of three become three of two and not four of two and one.
-#[cfg(feature = "compose")]
 fn repack(
     rows: &[Vec<usize>],
     asks: &[Ask],
@@ -319,11 +314,8 @@ pub fn plan(rows: &[Vec<Ask>], look: &Look) -> Plan {
         at += row.len();
     }
     let moved = arranged != asked;
-    #[cfg(feature = "compose")]
     let grid = look.beside;
-    #[cfg(feature = "compose")]
     let arranged = alone(arranged, &asks);
-    #[cfg(feature = "compose")]
     let arranged = if grid {
         let min = |i: usize| close(&asks, i, look, false).0;
         repack(&arranged, &asks, &min, room)
@@ -337,7 +329,6 @@ pub fn plan(rows: &[Vec<Ask>], look: &Look) -> Plan {
             .iter()
             .map(|i| (*i, widths(asks[*i].fit, look)))
             .collect();
-        #[cfg(feature = "compose")]
         let cards = if grid {
             row.iter()
                 .map(|i| (*i, close(&asks, *i, look, false)))
@@ -361,14 +352,12 @@ pub fn plan(rows: &[Vec<Ask>], look: &Look) -> Plan {
     }
     let ideal = |line: &[(usize, Widths)]| span(&line.iter().map(|(_, w)| w.1).collect::<Vec<_>>());
     let width = lines.iter().map(|l| ideal(l)).max().unwrap_or(0).min(room);
-    #[cfg(feature = "compose")]
     let width = if grid {
         even(&lines, &asks, width)
     } else {
         width
     };
     // No line asks for more than that.
-    #[cfg(feature = "compose")]
     let ideal = |line: &[(usize, Widths)]| {
         let ideal = ideal(line);
         if grid { ideal.min(width) } else { ideal }
@@ -383,7 +372,6 @@ pub fn plan(rows: &[Vec<Ask>], look: &Look) -> Plan {
                 .collect()
         })
         .collect();
-    #[cfg(feature = "compose")]
     let rows = if grid { in_column(rows, &asks) } else { rows };
     Plan { rows, split, moved }
 }
@@ -456,10 +444,7 @@ pub fn arrange_pane(rows: &[Vec<Ask>], look: &Look, room: u16) -> Vec<Spot> {
             (min, ideal)
         }
     };
-    #[cfg(feature = "compose")]
     let single = |i: usize| asks[i].alone;
-    #[cfg(not(feature = "compose"))]
-    let single = |_: usize| false;
     let fits = |line: &[usize], tracks: &[u16]| {
         let widths = crate::grid::widths(tracks, room);
         line.iter().zip(widths).all(|(i, w)| w >= asked(*i).0)
@@ -598,7 +583,6 @@ pub fn plan_pane(rows: &[Vec<Ask>], look: &Look, room: u16) -> Plan {
 /// `width`, or a few columns less, so that the cards of each line of charts
 /// are equally wide and the lines' edges meet: a chart a column narrower
 /// than its neighbours names other labels on its axis.
-#[cfg(feature = "compose")]
 fn even(lines: &[Vec<(usize, Widths)>], asks: &[Ask], width: u16) -> u16 {
     let alike = |line: &&Vec<(usize, Widths)>| {
         line.len() > 1
@@ -630,7 +614,6 @@ fn even(lines: &[Vec<(usize, Widths)>], asks: &[Ask], width: u16) -> u16 {
 
 /// `rows` with a chart left alone in the last line as wide as the chart
 /// over it: stretched under three it reads as a chart of another kind.
-#[cfg(feature = "compose")]
 fn in_column(mut rows: Vec<Vec<(usize, u16)>>, asks: &[Ask]) -> Vec<Vec<(usize, u16)>> {
     if let [.., over, last] = &mut rows[..]
         && let ([(first, width), _, ..], [(i, own)]) = (&over[..], &mut last[..])
@@ -683,7 +666,6 @@ mod tests {
     }
 
     /// A composed session's look.
-    #[cfg(feature = "compose")]
     fn beside(cols: u16) -> Look {
         Look {
             beside: true,
@@ -737,7 +719,6 @@ mod tests {
             table: f == TABLE,
             trend: [LINE, SHORT_LINE, COMBO].contains(&f),
             tile: if f == KPI { 168 } else { 0 },
-            #[cfg(feature = "compose")]
             alone: false,
         }
     }
@@ -761,7 +742,6 @@ mod tests {
     }
 
     /// A column chart of five bars.
-    #[cfg(feature = "compose")]
     const COLUMN: Fit = Fit {
         min: 40,
         ideal: 58,
@@ -769,7 +749,6 @@ mod tests {
         wide: false,
     };
 
-    #[cfg(feature = "compose")]
     #[test]
     fn charts_stand_three_in_a_row_and_the_rest_beneath() {
         // (asked rows, columns of the terminal, cards a line)
@@ -813,7 +792,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "compose")]
     #[test]
     fn a_chart_alone_in_the_last_row_is_as_wide_as_the_one_over_it() {
         for cols in [120, 160, 200] {

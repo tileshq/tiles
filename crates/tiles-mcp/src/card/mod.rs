@@ -7,7 +7,6 @@
 //! change without touching a surface. The data sources sit behind [`Fetch`],
 //! injected by the binary, so this crate never reaches the network (ADR-005).
 
-#[cfg(feature = "compose")]
 mod compare;
 mod draw;
 mod painter;
@@ -31,8 +30,7 @@ use crate::failure::Failure;
 
 pub use tiles_engine::Theme;
 
-pub use painter::{EnginePainter, Laid, LaidCard};
-#[cfg(feature = "compose")]
+pub use painter::{EnginePainter, Laid, LaidCard, forms};
 pub use redraw::refit;
 pub use redraw::{
     Rethemed, Shown, needs_its_session, needs_its_session_note, redraw, reopen, retheme,
@@ -82,12 +80,13 @@ pub struct Look {
     /// Several charts stand three in a row and share a scale where they show
     /// one measure, as the invisible screen draws them
     /// ([`crate::BESIDE_ENV`]).
-    #[cfg(feature = "compose")]
     pub beside: bool,
     /// The entrance's frames drawn to each of main's 50 ms (ADR-104): 3
     /// where `tiles run` asks for 60 fps ([`crate::FPS_ENV`]), else 1.
-    #[cfg(feature = "compose")]
     pub split: u8,
+    /// The session draws each card as its text, so a card's block is its
+    /// text's rows and not its picture's ([`crate::TEXT_BLOCK_ENV`]).
+    pub text: bool,
 }
 
 impl Look {
@@ -115,10 +114,9 @@ impl Default for Look {
             frames: 0,
             entrance: tiles_engine::Entrance::Full,
             session: None,
-            #[cfg(feature = "compose")]
             beside: false,
-            #[cfg(feature = "compose")]
             split: 1,
+            text: false,
         }
     }
 }
@@ -439,14 +437,7 @@ impl Call {
         painter: &EnginePainter,
         look: &Look,
     ) -> Result<(Laid, Vec<usize>), Refusal> {
-        let asks = request::asks(
-            intents,
-            &self.keys,
-            &self.shape,
-            painter,
-            #[cfg(feature = "compose")]
-            look,
-        )?;
+        let asks = request::asks(intents, &self.keys, &self.shape, painter, look)?;
         let plan = crate::board::plan(&asks, look);
         let rows: Vec<Vec<Tile<'_>>> = plan
             .rows
@@ -485,14 +476,7 @@ impl Call {
         look: &Look,
         view: Option<u16>,
     ) -> Result<(Laid, Vec<usize>), Refusal> {
-        let mut asks = request::asks(
-            intents,
-            &self.keys,
-            &self.shape,
-            painter,
-            #[cfg(feature = "compose")]
-            look,
-        )?;
+        let mut asks = request::asks(intents, &self.keys, &self.shape, painter, look)?;
         for (ask, intent) in asks.iter_mut().flatten().zip(intents) {
             ask.tile = painter.tile(intent);
         }
@@ -649,6 +633,16 @@ pub struct Card {
     pub title: String,
     /// Columns and rows the picture covers.
     pub cells: (u16, u16),
+    /// Columns and rows of the block the model copies: the picture's, or
+    /// in a session that draws each card as text ([`Look::text`]) those of
+    /// its text.
+    pub block: (u16, u16),
+    /// In a session that draws each card as text ([`Look::text`]), the
+    /// card's text holds a character the text card cannot show
+    /// ([`tiles_term::compose::sink::text::kept`]): it takes the text
+    /// route instead, with no block, so the model writes its title and
+    /// values in the person's own script.
+    pub text_route: bool,
     /// Pixel size.
     pub size_px: (u32, u32),
     /// Each card on the picture.

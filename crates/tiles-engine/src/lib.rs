@@ -206,7 +206,7 @@ pub struct Options {
 /// How a card lines up with the other cards of its row, so their titles,
 /// headline numbers, change lines and sparklines sit on the same lines.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-#[cfg_attr(feature = "compose", allow(clippy::struct_excessive_bools))] // One answer each.
+#[allow(clippy::struct_excessive_bools)] // One answer each.
 pub struct Align {
     /// A scorecard among others ([`Form::is_scorecard`]): no default
     /// subtitle, a tighter gap under the header, a short sparkline and no
@@ -240,19 +240,15 @@ pub struct Align {
     /// The lowest and highest value its scale reaches at least, shared with
     /// a card beside it that shows the same measure (`columns`, `bars` and
     /// `line` layouts).
-    #[cfg(feature = "compose")]
     pub reach: Option<(f64, f64)>,
     /// CSS pixels its plot begins lower, so a row's charts stand on one
     /// line.
-    #[cfg(feature = "compose")]
     pub drop: f32,
     /// Where its bars begin at least and how long its scale is at most, in
     /// CSS pixels (`bars` layout), shared with another card.
-    #[cfg(feature = "compose")]
     pub bars: Option<(f32, f32)>,
     /// It stands among charts of its form that show something else: its
     /// default subtitle names its measure, and columns carry an axis.
-    #[cfg(feature = "compose")]
     pub own: bool,
 }
 
@@ -619,7 +615,6 @@ impl Engine {
                 self.tokens.motion.duration_ms + self.start_ms(n.saturating_sub(1), n)
             }
             Entrance::Reduced => self.tokens.motion.reduce_ms,
-            #[cfg(feature = "compose")]
             Entrance::Whole => self.tokens.motion.duration_ms,
         }
     }
@@ -690,9 +685,7 @@ impl Engine {
                     .map(|k| {
                         let start = match entrance {
                             Entrance::Full => self.start_ms(k, n),
-                            Entrance::Reduced => 0.0,
-                            #[cfg(feature = "compose")]
-                            Entrance::Whole => 0.0,
+                            Entrance::Reduced | Entrance::Whole => 0.0,
                         };
                         entrance.at(motion, at - start)
                     })
@@ -707,7 +700,6 @@ impl Engine {
     /// Frames, the settled picture included, of a board's `entrance` drawn
     /// `split` to each of [`Engine::board_frame_count`]'s (ADR-104): 3 for
     /// 60 fps, every third of them one of main's.
-    #[cfg(feature = "compose")]
     #[must_use]
     pub fn board_frame_count_paced(&self, board: &Board, entrance: Entrance, split: u8) -> usize {
         let main = self.board_frame_count(board, entrance);
@@ -721,7 +713,6 @@ impl Engine {
     /// # Errors
     ///
     /// As [`Engine::board_png`].
-    #[cfg(feature = "compose")]
     pub fn board_entrance_paced(
         &self,
         board: &Board,
@@ -938,6 +929,18 @@ fn check_board(board: &Board) -> Result<(), RenderError> {
         )));
     }
     Ok(())
+}
+
+/// The forms alone, as [`Engine::new`] loads them and in its order, with no
+/// token read and no font loaded: for a caller that only lists them, such as
+/// `tiles run` before it starts a harness, where the system's font manager
+/// (fontconfig, Core Text) costs more than everything else it does.
+///
+/// # Errors
+///
+/// When a form fails to parse or check.
+pub fn listed_forms() -> Result<Vec<Form>, RenderError> {
+    forms::load(dev_dir().as_deref()).map_err(RenderError::Engine)
 }
 
 #[cfg(debug_assertions)]
