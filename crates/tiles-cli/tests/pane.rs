@@ -2181,7 +2181,12 @@ fn a_new_session_reads_no_pane_and_shows_its_first_card_in_the_one_before() {
         "{opened}"
     );
     assert!(!session.refused);
-    pane.wait_from(from, b"\x1b[?2026l");
+    // The card's update ends with the pane's question to its terminal, and
+    // a press that comes before the answer is taken as meant for the card
+    // before: this test answers as a terminal does, so its click counts
+    // however soon it comes.
+    pane.wait_from(from, b"\x1b[?2026l\x1b[c");
+    pane.send(b"\x1b[?62;22c");
     assert!(pane.child.try_wait().unwrap().is_none(), "the same process");
     let said = session.call("pane_state", &nothing);
     assert!(
