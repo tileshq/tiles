@@ -812,12 +812,18 @@ fn one_syllable(before: char, after: char) -> bool {
         || ((last(before) || syllable(before)) && last(after))
 }
 
-/// Whether the first letter of `text` is of a right-to-left script: Hebrew,
-/// Arabic, Syriac, Thaana, N'Ko and their presentation forms.
-fn starts_right_to_left(text: &str) -> bool {
-    text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| {
-        matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
-    })
+/// Whether `c` is of a right-to-left script: Hebrew, Arabic, Syriac,
+/// Thaana, N'Ko and their presentation forms.
+pub(crate) fn right_to_left(c: char) -> bool {
+    matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+}
+
+/// Whether the first letter of `text` is of a right-to-left script
+/// ([`right_to_left`]).
+pub(crate) fn starts_right_to_left(text: &str) -> bool {
+    text.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(right_to_left)
 }
 
 /// Hex SHA-256 of a typeface's `head` table, or of nothing when it has none.
@@ -1753,6 +1759,49 @@ mod tests {
                 wrapped >= 3 && notes > 0,
                 "{text}: {wrapped} wrapped, {notes} notes"
             );
+        }
+    }
+
+    /// The pane's title kept at the top of its window draws its words in the
+    /// order its heading does: a right-to-left title from the right, its
+    /// first word rightmost (UAX 9, rules P2 and P3), not flipped once the
+    /// page scrolls.
+    #[test]
+    fn the_panes_kept_title_runs_as_its_heading() {
+        use crate::scene::{Part, Shape};
+        let engine = crate::Engine::new().unwrap();
+        let opts = crate::Options {
+            width: 800.0,
+            ..crate::Options::default()
+        };
+        let line = |scene: &crate::scene::Scene| -> Vec<(String, Style)> {
+            scene
+                .part(Part::Title)
+                .filter_map(|i| match &i.shape {
+                    Shape::Text { text, style, .. } => Some((text.clone(), *style)),
+                    _ => None,
+                })
+                .collect()
+        };
+        for title in ["הכנסות Q3 2026", "المبيعات حسب المدينة EUR 2026"] {
+            let words: Vec<&str> = title.split(' ').collect();
+            let order = |(text, style): &(String, Style)| -> Vec<&str> {
+                let mut at: Vec<(f32, &str)> = words
+                    .iter()
+                    .map(|w| (x_of(&engine.fonts, text, w, *style), *w))
+                    .collect();
+                at.sort_by(|a, b| a.0.total_cmp(&b.0));
+                at.into_iter().map(|a| a.1).collect()
+            };
+            let heading = line(&engine.pane_heading(title, None, None, &opts));
+            let kept = line(&engine.pane_title(title, &opts));
+            assert_eq!(heading.len(), 1, "{title}: {heading:?}");
+            assert_eq!(kept.len(), 1, "{title}: {kept:?}");
+            assert_eq!(heading[0].0, title);
+            assert_eq!(kept[0].0, title);
+            let drawn = order(&heading[0]);
+            assert_eq!(drawn.last(), Some(&words[0]), "{title}: {drawn:?}");
+            assert_eq!(order(&kept[0]), drawn, "{title}");
         }
     }
 

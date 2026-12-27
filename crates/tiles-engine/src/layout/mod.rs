@@ -45,7 +45,7 @@ use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
-use crate::text::{Fonts, Style, cut as cut_at, first_end, least_cut, whole};
+use crate::text::{Fonts, Style, cut as cut_at, first_end, least_cut, starts_right_to_left, whole};
 use crate::tokens::{Palette, Tokens};
 
 use bandline::bandline;
@@ -336,20 +336,10 @@ fn month_ticks(
     Some(out)
 }
 
-/// Whether `text` holds a letter of a right-to-left script: Hebrew, Arabic,
-/// Syriac, Thaana, N'Ko and their presentation forms.
+/// Whether `text` holds a letter of a right-to-left script
+/// ([`crate::text::right_to_left`]).
 fn right_to_left(text: &str) -> bool {
-    text.chars().any(|c| {
-        matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
-    })
-}
-
-/// Whether the first letter of `text` is of a right-to-left script
-/// ([`right_to_left`]).
-fn starts_right_to_left(text: &str) -> bool {
-    text.chars()
-        .find(|c| c.is_alphabetic())
-        .is_some_and(|c| right_to_left(c.encode_utf8(&mut [0; 4])))
+    text.chars().any(crate::text::right_to_left)
 }
 
 /// The radius of a Vega circle of symbol `size` (its square's area), so a
@@ -1154,7 +1144,7 @@ pub(crate) fn heading_kept(tokens: &Tokens, fonts: &Fonts, title: &str, opts: &O
     let pal = tokens.palette(opts.theme);
     let left = tokens.card.margin_x + tokens.card.border;
     let width = opts.width - 2.0 * left;
-    let style = heading_style();
+    let style = heading_style().running_as(title);
     let first = fonts
         .wrap_balanced(title, style, f32::MAX)
         .into_iter()
