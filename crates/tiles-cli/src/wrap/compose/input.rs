@@ -908,8 +908,9 @@ mod tests {
 
     /// `OpenCode`'s first Escape shows "esc again to interrupt" and goes on:
     /// only a second within 5 s stops it, so only that one is told, and a
-    /// card whose rows still come is not cut. Ctrl-C stops it at once, as
-    /// any key stops every other agent.
+    /// card whose rows still come is not cut. Tiles tells Ctrl-C as a stop
+    /// at once for every agent, `OpenCode` included; a known gap, as
+    /// `OpenCode`'s Ctrl-C that only clears its prompt is told as a stop too.
     #[test]
     fn opencodes_first_escape_is_no_stop_and_a_second_within_5_s_is() {
         let s = Duration::from_secs;
