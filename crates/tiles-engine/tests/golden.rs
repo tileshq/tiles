@@ -682,7 +682,7 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
     let mut drawn = 0;
     for name in &worst_case_names(&engine) {
         let json = worst_case_json(name);
-        if !engine.beyond_inter(&json) {
+        if !holds_beyond_inter(&engine, &json) {
             continue;
         }
         let Ok(scene) = tiles_intent::parse(&json)
@@ -699,6 +699,63 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
         drawn += 1;
     }
     assert!(drawn > 0, "no worst case holds a character beyond Inter");
+}
+
+/// Whether an intent, `json`, holds a character Inter lacks in any of its
+/// strings, keys included, read as the text the intent decodes to, so a
+/// character written as a `\u` escape counts as itself. JSON that does not
+/// parse holds none: no card draws from it.
+fn holds_beyond_inter(engine: &Engine, json: &str) -> bool {
+    fn any_text(value: &serde_json::Value, beyond: &dyn Fn(&str) -> bool) -> bool {
+        match value {
+            serde_json::Value::String(s) => beyond(s),
+            serde_json::Value::Array(items) => items.iter().any(|v| any_text(v, beyond)),
+            serde_json::Value::Object(map) => {
+                map.iter().any(|(k, v)| beyond(k) || any_text(v, beyond))
+            }
+            _ => false,
+        }
+    }
+    serde_json::from_str(json).is_ok_and(|value| any_text(&value, &|s| engine.beyond_inter(s)))
+}
+
+/// A worst case is drawn against `worst-case-macos/` by the text its intent
+/// decodes to: Korean or Tamil written as `\u` escapes is beyond Inter, as
+/// it is written plain, and Latin is not, escaped or plain.
+#[test]
+fn worst_cases_are_beyond_inter_by_their_decoded_text() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    for json in [
+        r#"{"title": "\uac15\ub0a8 \uc9c0\uc810"}"#,
+        r#"{"title": "\u1100\u1161\u11bc"}"#,
+        r#"{"title": "\u0b95\u0bbe"}"#,
+        r#"{"data": {"rows": [{"\uc9c0\uc810": 1}]}}"#,
+        "{\"title\": \"\u{ac15}\u{b0a8}\"}",
+    ] {
+        assert!(
+            holds_beyond_inter(&engine, json),
+            "not beyond Inter: {json}"
+        );
+    }
+    for json in [
+        r#"{"title": "Gangnam branch sales", "data": {"rows": [{"sales": 42}]}}"#,
+        r#"{"title": "\u0047angnam caf\u00e9"}"#,
+        "not json \u{ac15}",
+    ] {
+        assert!(!holds_beyond_inter(&engine, json), "beyond Inter: {json}");
+    }
+    assert!(
+        holds_beyond_inter(&engine, &worst_case_json("column-korean-letters")),
+        "column-korean-letters, its Korean written as escapes, is not beyond Inter"
+    );
+    assert!(
+        holds_beyond_inter(&engine, &worst_case_json("column-mark-chain")),
+        "column-mark-chain, its Tamil written as escapes, is not beyond Inter"
+    );
+    assert!(
+        !holds_beyond_inter(&engine, &worst_case_json("column-one-row")),
+        "column-one-row, Latin only, is beyond Inter"
+    );
 }
 
 /// Whether this machine checks the macOS baselines: only when its system
