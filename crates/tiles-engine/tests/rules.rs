@@ -5750,6 +5750,49 @@ fn m4_m8_a_named_slope_line_leads_by_weight_as_a_named_multi_line_does() {
     }
 }
 
+/// Each line's name sits 5 px past its line's end, at every width, with no
+/// gap that the gridlines run through (M8).
+#[test]
+fn m8_each_name_sits_five_px_past_its_lines_end() {
+    let e = engine();
+    for v in [fixture("multi-line"), gallery("multi-line")] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [432.0, 640.0, 856.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let end = s
+                .marks()
+                .filter_map(|m| match &m.shape {
+                    Shape::Line { points, .. } => points.last().map(|p| p.0),
+                    _ => None,
+                })
+                .fold(f32::NEG_INFINITY, f32::max);
+            assert!(end.is_finite(), "{}: lines are drawn", v["title"]);
+            let names: Vec<&Item> = s.part(Part::Legend).collect();
+            assert!(!names.is_empty(), "{}: lines are named", v["title"]);
+            for n in names {
+                let Shape::Text { x, .. } = n.shape else {
+                    panic!("{:?} is text", n.text())
+                };
+                assert!(
+                    (x - end - 5.0).abs() < 0.5,
+                    "M8 at {width}: {:?} starts {} px past the lines' end, not 5",
+                    n.text(),
+                    x - end
+                );
+            }
+            assert!(
+                s.plot.right <= end + 0.5,
+                "M8 at {width}: the plot runs {} px past the lines' end",
+                s.plot.right - end
+            );
+        }
+    }
+}
+
 #[test]
 fn m8_several_lines_are_named_at_their_ends_without_a_legend() {
     let e = engine();
@@ -5972,7 +6015,7 @@ fn m9_a_note_sits_beside_its_mark_on_the_card_and_clear_of_other_text() {
         (fixture("lollipop"), [0, 2, 1, 1]),
         (fixture("dot-plot"), [0, 2, 2, 1]),
         (fixture("dumbbell"), [0, 0, 1, 1]),
-        (fixture("multi-line"), [0, 0, 0, 2]),
+        (fixture("multi-line"), [0, 0, 2, 2]),
     ] {
         v["note"] = long.into();
         for (width, n) in [280.0, 340.0, 400.0, wide].into_iter().zip(lines) {
