@@ -3299,49 +3299,6 @@ fn an_early_card_is_cut_when_its_rows_stop_at_once_when_the_person_stops_them() 
     }
 }
 
-/// `OpenCode`'s first Escape does not stop it: it shows "esc again to
-/// interrupt" right under the block and goes on typing, and the person's
-/// stop is told only at a second Escape (`wrap/compose/input.rs`). A line
-/// under the block with no stop told cuts nothing, whether it comes before
-/// the next row or with it: the card stays whole while the rows come. The
-/// second Escape, told, cuts it at once.
-#[test]
-fn an_early_card_stays_whole_while_its_rows_come_under_opencodes_first_escape() {
-    // The row under the block's last.
-    let under = |s: &[String]| {
-        let mut s = s.to_vec();
-        s[34] = "  esc again to interrupt".into();
-        s
-    };
-    for first in [false, true] {
-        let mut lab = Lab::new(40, 60);
-        lab.scene.early(When::Always);
-        lab.cursor = (INPUT, true);
-        let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
-        assert_eq!(s.bands[0].2, N);
-        if first {
-            // The line before the next row.
-            let f = lab.step(&under(&all[34]));
-            assert_eq!((f.held, f.bands[0].2), (false, N), "{first}");
-        }
-        // Five more rows typed, the last of them whole.
-        for (i, s) in all[35..50].iter().enumerate() {
-            let f = lab.step(&under(s));
-            assert_eq!((f.held, f.bands[0].2), (false, N), "{first} {i}");
-        }
-        assert!(!lab.scene.notes().contains(&"early: stopped"), "{first}");
-        lab.scene.interrupt(lab.now);
-        let s = lab.step(&under(&all[49]));
-        assert_eq!(
-            (s.held, s.bands[0].2, s.bands[0].3),
-            (false, 15, 9),
-            "{first}"
-        );
-        assert_eq!(s.next, None, "{first}");
-        assert!(lab.scene.notes().contains(&"early: stopped"), "{first}");
-    }
-}
-
 #[test]
 fn a_resize_under_an_early_card_plans_anew_without_a_second_entrance() {
     let mut lab = Lab::new(40, 60);

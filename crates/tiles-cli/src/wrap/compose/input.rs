@@ -175,11 +175,13 @@ impl Input {
         }
     }
 
-    /// Whether `stop`, pressed at `now`, stops the agent: Ctrl-C does, and
+    /// Whether `stop`, pressed at `now`, is told as a stop: Ctrl-C is, and
     /// Escape, but for an agent that waits for a second ([`Input::twice`]),
-    /// where only one within [`AGAIN`] of the last that did not stop it
-    /// does. A stop the agent never takes would cut a card while its rows
-    /// still come.
+    /// where only one within [`AGAIN`] of the last that was not told is. A
+    /// stop the agent never takes would cut a card while its rows still
+    /// come. Every Escape counts, though the agent counts none that closes
+    /// its autocomplete or a dialog, or comes at an idle prompt: after one,
+    /// the person's first Escape to stop it is told, and the card is cut.
     fn stops(&mut self, stop: Stop, now: Duration) -> bool {
         if !self.twice || stop == Stop::CtrlC {
             return true;
@@ -926,6 +928,105 @@ mod tests {
         assert!(twice.stops(Stop::Esc, s(25) + Duration::from_millis(300)));
         assert!(twice.stops(Stop::CtrlC, s(40)), "Ctrl-C");
         assert!(!twice.stops(Stop::Esc, s(41)), "Ctrl-C is no first Escape");
+    }
+
+    /// The card `a1b2c3`, 30 columns by 22 rows.
+    struct Tall;
+
+    impl tiles_term::compose::types::Art for Tall {
+        fn png(&mut self, _: u32, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+            Some(vec![1; 16])
+        }
+        fn size(&mut self, _: u32) -> Option<(u16, u16)> {
+            Some((30, 22))
+        }
+    }
+
+    impl tiles_term::compose::pipe::Deck for Tall {
+        fn card(&mut self, id: &str) -> Option<tiles_term::compose::frame::Card> {
+            (id == "a1b2c3").then(|| tiles_term::compose::frame::Card {
+                id: tiles_term::kitty::image_id(0x00a1_b2c3),
+                cols: 30,
+                rows: 22,
+            })
+        }
+        fn missing(&mut self) -> bool {
+            false
+        }
+        fn fresh(&mut self) -> Vec<u32> {
+            Vec::new()
+        }
+    }
+
+    /// `OpenCode`'s screen, 40 rows, its reply's block of 22 rows typed to
+    /// row `k`, `under` on the row right under it, and its box pinned to
+    /// the foot with the cursor in it.
+    fn opencode(k: u16, under: &str) -> Vec<u8> {
+        let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+        talk.push("  Here is the chart.".into());
+        talk.push("  ```tiles".into());
+        talk.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/22]")));
+        let mut rows: Vec<String> = talk.split_off(talk.len() - 34);
+        rows.push(under.into());
+        rows.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "  esc interrupt"].map(String::from));
+        let mut out = Vec::new();
+        for (y, row) in rows.iter().enumerate() {
+            out.extend(format!("\x1b[{};1H\x1b[2K{row}", y + 1).into_bytes());
+        }
+        out.extend(b"\x1b[37;7H\x1b[?25h");
+        out
+    }
+
+    /// The rows of the card the frame shows once `OpenCode`'s screen is
+    /// typed to the block's row `k` with `under` under it.
+    fn rows(pipe: &mut Pipe, k: u16, under: &str, now: Duration) -> Option<u16> {
+        pipe.feed(&opencode(k, under), now);
+        let _ = pipe.frame(&mut Tall, now);
+        pipe.shown().and_then(|f| f.bands.first()).map(|b| b.rows)
+    }
+
+    /// An early `OpenCode` card stays whole while its rows come under the
+    /// "esc again to interrupt" its first Escape writes, and the second
+    /// Escape within 5 s cuts it at its typed rows: `OpenCode` stops at the
+    /// second only. An agent any Escape stops has its card cut at once.
+    #[test]
+    fn opencodes_first_escape_typed_leaves_its_early_card_whole_and_the_second_cuts_it() {
+        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
+        const AGAIN_LINE: &str = "  esc again to interrupt";
+        for twice in [true, false] {
+            let facts = Facts::default();
+            let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+            let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+            pipe.scene.early(When::Always);
+            let mut input = if twice {
+                Input::twice()
+            } else {
+                Input::default()
+            };
+            let mut now = Duration::ZERO;
+            for k in 1..=10 {
+                now += Duration::from_millis(45);
+                rows(&mut pipe, k, "", now);
+            }
+            assert_eq!(rows(&mut pipe, 10, "", now), Some(22), "shown ahead");
+            assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+            now += Duration::from_millis(45);
+            let first = rows(&mut pipe, 10, AGAIN_LINE, now);
+            if !twice {
+                assert_eq!(first, Some(10), "any Escape a stop: cut at once");
+                continue;
+            }
+            assert_eq!(first, Some(22), "the first Escape");
+            for k in 11..=15 {
+                now += Duration::from_millis(45);
+                assert_eq!(rows(&mut pipe, k, AGAIN_LINE, now), Some(22), "row {k}");
+            }
+            now += Duration::from_secs(1);
+            assert_eq!(rows(&mut pipe, 15, AGAIN_LINE, now), Some(22), "no stop");
+            assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
+            now += Duration::from_millis(45);
+            assert_eq!(rows(&mut pipe, 15, AGAIN_LINE, now), Some(15), "the second");
+        }
     }
 
     #[test]
