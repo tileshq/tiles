@@ -263,37 +263,6 @@ mod tests {
         assert!(!alive, "the silent script was stopped");
     }
 
-    /// The real window, under the system's `osascript`, with a card from
-    /// the goldens: it must say it is up. CI runs it on a throwaway macOS
-    /// runner with `TILES_WINDOW_TEST` set; anywhere else it does nothing.
-    #[test]
-    #[ignore = "opens a window: run by CI's window step on a throwaway macOS runner"]
-    #[cfg(target_os = "macos")]
-    fn the_real_window_says_it_is_up() {
-        if std::env::var_os("TILES_WINDOW_TEST").is_none() {
-            return;
-        }
-        let png = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tiles-engine/tests/golden-plain/area-dark.png");
-        assert!(png.is_file(), "{}", png.display());
-        let started = Instant::now();
-        let mut child = launch(
-            command(
-                &png,
-                "Window check",
-                false,
-                std::path::Path::new("/usr/bin/true"),
-                "a1b2c3",
-            ),
-            stderr_file("real"),
-            Duration::from_secs(60),
-        )
-        .unwrap();
-        println!("the window was up after {:?}", started.elapsed());
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
-
     #[test]
     fn the_path_and_title_go_as_arguments_after_the_script() {
         let cmd = command(

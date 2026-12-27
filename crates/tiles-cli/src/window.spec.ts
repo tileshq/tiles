@@ -5,7 +5,8 @@
 // Download buttons and their keys (ADR-217): each runs the tiles program on
 // the card, shows what it printed, and nothing opens a right-click menu. The
 // script registers no Objective-C class, which hangs on some Macs, and says
-// it is up only after the window is.
+// it is up only after the window is. As in JavaScript for Automation, a
+// button's state and a task's exit status read as strings.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -53,7 +54,10 @@ type Answer = { status: number; out?: string; err?: string };
 // Opens card a1b2c3's window with tiles at TILES answering each run by
 // `answer`, and returns what was made: the buttons, the menu items, every
 // property set, the runs of tiles, the timers, and what happened in order.
-function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" })) {
+function open(
+  answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }),
+  env: Record<string, string> = {},
+) {
   const sets: Sets = [];
   const buttons: any[] = [];
   const items: any[] = [];
@@ -72,7 +76,17 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
     NSHomeDirectory: () => ({ js: HOME }),
     NSUTF8StringEncoding: 4,
     NSLineBreakByTruncatingMiddle: 5,
-    NSApplication: { sharedApplication: objc("app", sets) },
+    NSApplication: {
+      sharedApplication: objc("app", sets, { terminate: () => events.push("terminate") }),
+    },
+    NSProcessInfo: {
+      processInfo: {
+        environment: {
+          objectForKey: (key: string) =>
+            key in env ? { isNil: () => false, js: env[key] } : { isNil: () => true },
+        },
+      },
+    },
     NSScreen: {
       mainScreen: {
         frame: rect(0, 0, 1512, 982),
@@ -114,6 +128,12 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
           },
           setButtonType: (type: number) => {
             button.type = type;
+          },
+          state: "0",
+          // A click on a button that stays on: it turns on, as a string.
+          performClick: () => {
+            events.push(`click ${title}`);
+            button.state = "1";
           },
         });
         buttons.push(button);
@@ -180,7 +200,7 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
               const { status, out = "", err = "" } = answer(args);
               task.standardOutput.text = out;
               task.standardError.text = err;
-              task.terminationStatus = status;
+              task.terminationStatus = String(status);
               return true;
             },
           };
@@ -200,10 +220,11 @@ function open(answer: (args: string[]) => Answer = () => ({ status: 0, out: "" }
   });
   vm.runInContext(SCRIPT, context);
   context.run(["/c/a1b2c3.png", "Signups dipped in W3", "dark", TILES, "a1b2c3"]);
-  // A click or its key turns the button on; the window's timer then looks.
+  // A click or its key turns the button on ("1", a string, as JavaScript
+  // for Automation reads it); the window's timer then looks.
   const look = timers.find((t) => t.repeats && t.seconds === 0.25);
   const press = (title: string) => {
-    buttons.find((b) => b.title === title).state = 1;
+    buttons.find((b) => b.title === title).state = "1";
     look?.block();
   };
   return {
@@ -275,7 +296,7 @@ test("each action runs the tiles program on the card and shows what it printed",
     "Copied card a1b2c3's picture to the clipboard.",
     "Saved card a1b2c3 to ~/Downloads/signups-dipped-in-w3-a1b2c3.png",
   ]);
-  for (const b of opened.buttons) assert.equal(b.state, 0, `${b.title} is off again`);
+  for (const b of opened.buttons) assert.equal(Number(b.state), 0, `${b.title} is off again`);
   opened.timers.find((t) => t.repeats)?.block();
   assert.equal(opened.runs.length, 2, "a button runs once a press");
 });
@@ -310,4 +331,34 @@ test("the card keeps its size above the bar, and the window holds both", () => {
   assert.equal(rest.length, 3, "two buttons and the line");
   const window = sets.find((s) => s.on === "window" && s.key === "contentAspectRatio");
   assert.deepEqual(window?.value, { width: 320, height: 240 });
+});
+
+test("a button whose state reads as the string \"1\" runs its action once, and \"0\" runs nothing", () => {
+  const opened = open(() => ({ status: 0, out: "Copied card a1b2c3's picture to the clipboard.\n" }));
+  const look = opened.timers.find((t) => t.repeats && t.seconds === 0.25)!;
+  look.block();
+  assert.deepEqual(opened.runs, [], "both read \"0\"");
+  opened.buttons.find((b) => b.title === "Copy").state = "1";
+  look.block();
+  look.block();
+  assert.deepEqual(opened.runs, [{ path: TILES, args: ["copy", "a1b2c3"] }]);
+  assert.deepEqual(opened.line, ["Copied card a1b2c3's picture to the clipboard."]);
+});
+
+test("CI's check presses the button it names after the window is up, and the window closes once it ran", () => {
+  const opened = open(() => ({ status: 0, out: "Saved card a1b2c3 to /tmp/x.png\n" }), { TILES_WINDOW_PRESS: "save" });
+  const once = opened.timers.filter((t) => !t.repeats && t.seconds === 0.5);
+  assert.equal(once.length, 1);
+  once[0].block();
+  opened.timers.find((t) => t.repeats && t.seconds === 0.25)!.block();
+  assert.deepEqual(opened.runs, [{ path: TILES, args: ["save", "a1b2c3"] }]);
+  assert.deepEqual(opened.events, ["window front", 'printed "tiles window ready\\n"', "click Download", "terminate"]);
+});
+
+test("without the check, nothing is pressed and nothing closes the window", () => {
+  const opened = open(() => ({ status: 0, out: "" }), { TILES_WINDOW_PRESS: "rm" });
+  assert.equal(opened.timers.filter((t) => !t.repeats && t.seconds === 0.5).length, 0);
+  opened.timers.find((t) => t.repeats && t.seconds === 0.25)!.block();
+  assert.deepEqual(opened.runs, []);
+  assert.ok(!opened.events.includes("terminate"));
 });

@@ -16,7 +16,13 @@
 // two buttons, Copy and Download, also on Cmd-C and Cmd-S, which run the
 // tiles program at TILES as `tiles copy ID` and `tiles save ID` (ADR-217);
 // there is no right-click menu. Once the window is up the script prints
-// READY on its own line, which tiles open waits for.
+// READY on its own line, which tiles open waits for. With TILES_WINDOW_PRESS
+// set to copy or save in its environment, as only CI's window check sets it,
+// the window presses that button itself and closes once its command ran.
+//
+// A value read from an Objective-C object can come back as a string (a
+// button's state reads "1"), so a number read from one is compared through
+// Number().
 //
 // The second is the companion window: FILE holds three lines, the PNG, the
 // title and light or dark, which tiles run rewrites for each card of its
@@ -46,7 +52,7 @@ function cardSize(px, screen) {
 
 function readCard(png) {
   const image = $.NSImage.alloc.initWithContentsOfFile(png);
-  if (image.isNil() || image.representations.count === 0) {
+  if (image.isNil() || Number(image.representations.count) === 0) {
     return null;
   }
   const rep = image.representations.objectAtIndex(0);
@@ -104,23 +110,38 @@ function runTiles(tiles, command, id) {
     pipe.fileHandleForReading.readDataToEndOfFile, $.NSUTF8StringEncoding).js;
   const printed = text(out), failed = text(err);
   task.waitUntilExit;
-  const said = task.terminationStatus === 0 ? printed : failed.replace(/^tiles: /, '');
+  const said = Number(task.terminationStatus) === 0 ? printed : failed.replace(/^tiles: /, '');
   const home = $.NSHomeDirectory().js;
   return said.split('\n')[0].split(home + '/').join('~/');
 }
 
 // Runs the action of each of `buttons` (one per ACTIONS entry) that was
-// pressed since the last look, turning it off again first, and hands what
-// it printed to `said`. A button has no target: a class of our own to send
-// to would need ObjC.registerSubclass, which hangs on some Macs (macOS 13
-// on Intel), so a timer looks at the buttons instead.
+// pressed since the last look, turning it off again first, hands what it
+// printed to `said`, and returns how many ran. A button has no target: a
+// class of our own to send to would need ObjC.registerSubclass, which hangs
+// on some Macs (macOS 13 on Intel), so a timer looks at the buttons instead.
+// Their state reads as a string, so it is compared as a number.
 function pressed(buttons, tiles, id, said) {
+  let ran = 0;
   ACTIONS.forEach((a, i) => {
-    if (buttons[i].state === 1) {
+    if (Number(buttons[i].state) === 1) {
       buttons[i].state = 0;
       said(runTiles(tiles, a.command, id));
+      ran++;
     }
   });
+  return ran;
+}
+
+// The command TILES_WINDOW_PRESS names in this process's environment, for
+// CI's window check: null when unset or not one of ACTIONS'.
+function pressedByCheck() {
+  const value = $.NSProcessInfo.processInfo.environment.objectForKey('TILES_WINDOW_PRESS');
+  if (value.isNil()) {
+    return null;
+  }
+  const command = value.js;
+  return ACTIONS.some(a => a.command === command) ? command : null;
 }
 
 // The window's content: the card `w` by `h` points over a bar with the
@@ -211,15 +232,25 @@ function run(argv) {
   win.center;
   win.makeKeyAndOrderFront(null);
   app.activateIgnoringOtherApps(true);
+  const check = pressedByCheck();
   $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(0.25, true, function () {
     if (!win.isVisible && !win.isMiniaturized) {
       app.terminate(null);
       return;
     }
-    pressed(content.buttons, tiles, id, said);
+    if (pressed(content.buttons, tiles, id, said) > 0 && check !== null) {
+      app.terminate(null);
+    }
   });
   $.NSFileHandle.fileHandleWithStandardOutput.writeData(
     $(READY + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
+  if (check !== null) {
+    // As a click would: the button turns on, and the timer above runs it.
+    const button = content.buttons[ACTIONS.findIndex(a => a.command === check)];
+    $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(0.5, false, function () {
+      button.performClick(null);
+    });
+  }
   app.run;
 }
 
@@ -388,7 +419,7 @@ function follow(file, bundle) {
   }
   $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(0.25, true, function () {
     const text = read();
-    if (text === null || $.getppid() === 1 || (!win.isVisible && !win.isMiniaturized)) {
+    if (text === null || Number($.getppid()) === 1 || (!win.isVisible && !win.isMiniaturized)) {
       app.terminate(null);
       return;
     }
