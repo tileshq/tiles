@@ -643,6 +643,60 @@ fn m2_bars_start_at_zero_with_softened_ends() {
     );
 }
 
+/// The dots of a dot plot, as (centre x, value), in the fixture's row order.
+fn dots(s: &Scene) -> Vec<(f32, f64)> {
+    s.marks()
+        .map(|m| {
+            let Shape::Circle { cx, .. } = m.shape else {
+                panic!("a dot plot draws dots: {:?}", m.shape)
+            };
+            let tip = m.tip.as_deref().expect("a dot carries its tip");
+            let value: f64 = tip
+                .rsplit(' ')
+                .next()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or_else(|| panic!("a tip ending in its value: {tip:?}"));
+            (cx, value)
+        })
+        .collect()
+}
+
+#[test]
+fn m10_a_dot_plot_sets_each_dot_from_zero() {
+    // A dot's distance along the row reads as its value, so two hours sit
+    // half as far along as four: the scale starts at zero.
+    for width in [640.0, 432.0] {
+        let intent = tiles_intent::parse(&fixture("dot-plot").to_string()).unwrap();
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let s = engine().scene(&intent, &opts).unwrap();
+        let dots = dots(&s);
+        assert_eq!(dots.len(), 5, "one dot a region");
+        let (far, top) = dots
+            .iter()
+            .copied()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        let k = (far - s.plot.left) / f32_of(top);
+        for (cx, v) in dots {
+            assert!(
+                (cx - s.plot.left - f32_of(v) * k).abs() < 0.5,
+                "M10 at {width} px: the dot for {v} sits {} px along, not {} (its share of {top}'s)",
+                cx - s.plot.left,
+                f32_of(v) * k
+            );
+        }
+    }
+}
+
+fn f32_of(v: f64) -> f32 {
+    #[allow(clippy::cast_possible_truncation)] // A fixture's small value.
+    let v = v as f32;
+    v
+}
+
 #[test]
 fn m4_lines_are_firm_with_points_and_areas_are_light_from_zero() {
     let marks = engine().tokens().marks.clone();

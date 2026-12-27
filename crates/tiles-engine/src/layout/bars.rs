@@ -67,18 +67,14 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     } else {
         None
     };
-    let (lo, hi) = if style == BarStyle::Dot {
-        let min = values.iter().copied().fold(f64::INFINITY, f64::min);
-        let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        nice(min, max, 10.0)
-    } else {
-        let scaled = values.iter().copied().chain(average);
-        nice(
-            scaled.clone().fold(0.0, f64::min),
-            scaled.fold(0.0, f64::max),
-            if lollipop { LOLLIPOP_TICKS } else { 10.0 },
-        )
-    };
+    // Bars, stems and dots all start their scale at zero, so a dot's
+    // distance along its row reads as its value, as a bar's length does.
+    let scaled = values.iter().copied().chain(average);
+    let (lo, hi) = nice(
+        scaled.clone().fold(0.0, f64::min),
+        scaled.fold(0.0, f64::max),
+        if lollipop { LOLLIPOP_TICKS } else { 10.0 },
+    );
     let (lo, hi) = match c.reach {
         Some((low, high)) if style == BarStyle::Bar => nice(lo.min(low), hi.max(high), 10.0),
         _ => (lo, hi),

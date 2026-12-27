@@ -305,6 +305,27 @@ fn a_calendar_heatmap_at_432_px_matches_its_baselines() {
     }
 }
 
+/// The dot-plot fixture at 432 px, a narrow card's width, where its values
+/// sit closest together, in every theme, at scale 1.
+#[test]
+fn a_narrow_dot_plot_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent =
+        tiles_intent::parse(&intent_json("dot-plot")).expect("dot-plot fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 432.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("the dot plot should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("dot-plot-432-{}", theme.name()), &png);
+    }
+}
+
 /// The timeline of work to a release, on dates, with progress and today
 /// (ADR-167), in every theme, at scale 1.
 #[test]
