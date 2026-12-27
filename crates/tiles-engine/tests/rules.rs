@@ -10820,27 +10820,9 @@ fn m23_a_matrix_keeps_its_text_on_the_card_and_apart_at_every_width() {
     }
 }
 
-/// Twelve months by four regions, every value written: no key.
+/// Twelve months of revenue by four regions, every value written: no key.
 fn revenue_matrix() -> tiles_intent::Intent {
-    let regions = ["North America", "Europe", "Asia Pacific", "Latin America"];
-    let rows: Vec<serde_json::Value> = (1..=12)
-        .flat_map(|m| {
-            regions.iter().enumerate().map(move |(i, r)| {
-                serde_json::json!({
-                    "month": format!("2026-{m:02}"),
-                    "region": r,
-                    "revenue": 18_000 + 35_000 * (3 - i) + 1_500 * m,
-                })
-            })
-        })
-        .collect();
-    let mut v = intent(
-        "matrix",
-        &serde_json::json!({"x": "region", "row": "month", "y": "revenue"}),
-        &rows,
-    );
-    v["title"] = "Monthly revenue by region in 2026".into();
-    tiles_intent::parse(&v.to_string()).unwrap()
+    tiles_intent::parse(&fixture("matrix-revenue").to_string()).unwrap()
 }
 
 /// The foot of a scene's lowest cell.
