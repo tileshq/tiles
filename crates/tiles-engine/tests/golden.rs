@@ -11,9 +11,11 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use tiles_engine::{Engine, Options, Theme};
+use tiles_engine::{Align, Engine, Fit, Options, Theme};
 
-use skia_safe::{AlphaType, ColorType, Data, EncodedImageFormat, Image, ImageInfo, images};
+use skia_safe::{
+    AlphaType, Color, ColorType, Data, EncodedImageFormat, Image, ImageInfo, images, surfaces,
+};
 
 /// Largest per-channel difference allowed between machines (ADR-006).
 const CHANNEL_TOLERANCE: u8 = 1;
@@ -224,6 +226,65 @@ fn bar_line_combo_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A column card of five regions at 329 px, the width a half-width card
+/// takes on a 100-column pane with a 7 px cell, where `Netherlands` is
+/// wider than its column (ADR-139), in every theme, at scale 1.
+#[test]
+fn a_column_card_with_a_too_wide_middle_name_matches_its_baselines() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let rows: Vec<serde_json::Value> = [
+        ("Germany", 6900),
+        ("France", 4300),
+        ("Netherlands", 3100),
+        ("Spain", 2400),
+        ("Italy", 1700),
+    ]
+    .iter()
+    .map(|(r, o)| serde_json::json!({"region": r, "orders": o}))
+    .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "column", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows},
+        "highlight": ["Germany"]
+    });
+    let intent = tiles_intent::parse(&json.to_string()).expect("the card should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 329.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("the card should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("column-cut-label-{}", theme.name()), &png);
+    }
+}
+
+/// The calendar heatmap at 432 px, the narrowest width a card is drawn,
+/// where a cell is narrower than its named value, in every theme, at
+/// scale 1.
+#[test]
+fn a_calendar_heatmap_at_432_px_matches_its_baselines() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("calendar-heatmap"))
+        .expect("calendar-heatmap fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 432.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("calendar-heatmap should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("calendar-heatmap-432-{}", theme.name()), &png);
+    }
+}
+
 /// The timeline of work to a release, on dates, with progress and today
 /// (ADR-167), in every theme, at scale 1.
 #[test]
@@ -280,6 +341,58 @@ fn developer_data_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A card at an asked height (ADR-211): one form of each family, by what
+/// the height changes in it, shorter than its form draws it and half as
+/// tall again. A plot of a set height without and with a value axis, rows
+/// that step, a table's rows, a grid's cells, a scorecard's sparkline, a
+/// donut's ring, panels one above another and a flow's nodes. Each is
+/// drawn at the share of its own height beside its name, a height its form
+/// can meet; a table draws its rows no closer, so it is drawn taller only.
+#[test]
+fn a_form_of_each_family_matches_its_baselines_at_an_asked_height() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let opts = Options::default();
+    for (name, short) in [
+        ("column", Some(0.75)),
+        ("line", Some(0.75)),
+        ("bar", Some(0.8)),
+        ("table", None),
+        ("calendar-heatmap", Some(0.8)),
+        ("big-number", Some(0.92)),
+        ("donut", Some(0.9)),
+        ("small-multiples", Some(0.8)),
+        ("flow", Some(0.75)),
+    ] {
+        let intent =
+            tiles_intent::parse(&intent_json(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let own = engine
+            .scene(&intent, &opts)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .height;
+        let heights = [("short", short), ("tall", Some(1.5))];
+        for (how, share) in heights {
+            let Some(share) = share else {
+                continue;
+            };
+            let height = (own * share).round();
+            let align = Align {
+                height: Some(height),
+                ..Align::default()
+            };
+            let scene = engine
+                .scene_aligned(&intent, &opts, align)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(
+                (scene.fit, scene.height),
+                (Some(Fit::Met), height),
+                "{name}, {how}: {own} px at its own height"
+            );
+            let png = engine.png(&scene, 1.0).expect("the card should draw");
+            assert_golden(&format!("height/{name}-{how}"), &png);
+        }
+    }
+}
+
 /// The target rule and the step line (ADR-165): a step drawing under an
 /// area with its peak named, a target over columns two of which miss it,
 /// and a target crossed by the named one of three lines, in every theme.
@@ -323,6 +436,76 @@ fn scatter_bubble_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A big number under 10,000, written in full (ADR-206): 1,284 customers
+/// over twelve months, in every theme, at scale 1.
+#[test]
+fn a_big_number_under_ten_thousand_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("big-number-count"))
+        .expect("big-number-count fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("big-number-count should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("big-number-count-{}", theme.name()), &png);
+    }
+}
+
+/// The multi-line fixture's card with the series it names left out, as a
+/// pane draws a card whose legend hid that series: laid out against the
+/// card with every series, the two lines left keep the greys they had
+/// beside it (ADR-214). In every theme, at scale 1.
+#[test]
+fn a_card_without_the_series_it_names_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let all =
+        tiles_intent::parse(&intent_json("multi-line")).expect("multi-line fixture should parse");
+    let series = all.column("series").expect("multi-line has series");
+    let mut left = all.clone();
+    left.table
+        .rows
+        .retain(|r| r[series].label() != "Self-serve");
+    left.highlight.clear();
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene_keeping(&left, &all, &opts, Align::default())
+            .expect("the series left should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("multi-line-named-hidden-{}", theme.name()), &png);
+    }
+}
+
+/// A matrix of twelve months by four regions, every value written, as a
+/// chat draws it: 576 px wide, its tile rounded up to whole 17 px cells
+/// (C5), in every theme, at scale 1.
+#[test]
+fn a_matrix_at_whole_cells_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("matrix-revenue"))
+        .expect("matrix-revenue fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 576.0,
+            theme,
+            cell_height: Some(17.0),
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("matrix-revenue should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("cells/matrix-revenue-{}", theme.name()), &png);
+    }
+}
+
 /// A dashboard's heading in every theme: its note beside its title, under
 /// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
@@ -362,6 +545,56 @@ fn every_heading_matches_its_baselines_in_every_theme() {
             let scene = engine.short_heading(title, note, give, &opts);
             let png = engine.png(&scene, 1.0).expect("the heading should draw");
             assert_golden(&format!("{name}-{}", theme.name()), &png);
+        }
+    }
+}
+
+/// The pane's heading in every theme (ADR-204): a row of air, the title and
+/// the note directly under it; with a value focused, its chip at the right
+/// of the title's first line where the title keeps three fifths of the
+/// width beside it, and otherwise under the title in the note's place.
+#[test]
+fn every_pane_heading_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let long = "Payments by region and method, second quarter 2026 (EUR)";
+    let chip = tiles_engine::pane::Chip {
+        column: "plan",
+        value: "Enterprise",
+    };
+    for (name, width, title, focused) in [
+        ("pane-heading", 632.0, "Acme Cloud · Q4 2026", false),
+        ("pane-heading-focused", 632.0, "Acme Cloud · Q4 2026", true),
+        ("pane-heading-narrow", 320.0, long, false),
+        ("pane-heading-narrow-focused", 320.0, long, true),
+    ] {
+        for &theme in Theme::all() {
+            let opts = Options {
+                width,
+                theme,
+                cell_height: Some(16.0),
+            };
+            let scene = engine.pane_heading(
+                title,
+                Some("Simulated data, September to December 2026"),
+                focused.then_some(chip),
+                &opts,
+            );
+            let png = engine.png(&scene, 1.0).expect("the heading should draw");
+            // Over the page colour the pane fills its window with: the
+            // heading is text with no box.
+            let page = engine.tokens().palette(theme).page();
+            let image = Image::from_encoded(Data::new_copy(&png)).expect("a PNG");
+            let mut surface = surfaces::raster_n32_premul((image.width(), image.height()))
+                .expect("skia should make the page");
+            surface
+                .canvas()
+                .clear(Color::from_rgb(page.r, page.g, page.b))
+                .draw_image(&image, (0, 0), None);
+            let png = surface
+                .image_snapshot()
+                .encode(None, EncodedImageFormat::PNG, None)
+                .expect("skia should encode the page");
+            assert_golden(&format!("{name}-{}", theme.name()), png.as_bytes());
         }
     }
 }
@@ -471,7 +704,7 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
     let mut drawn = 0;
     for name in &worst_case_names(&engine) {
         let json = worst_case_json(name);
-        if !engine.beyond_inter(&json) {
+        if !holds_beyond_inter(&engine, &json) {
             continue;
         }
         let Ok(scene) = tiles_intent::parse(&json)
@@ -488,6 +721,63 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
         drawn += 1;
     }
     assert!(drawn > 0, "no worst case holds a character beyond Inter");
+}
+
+/// Whether an intent, `json`, holds a character Inter lacks in any of its
+/// strings, keys included, read as the text the intent decodes to, so a
+/// character written as a `\u` escape counts as itself. JSON that does not
+/// parse holds none: no card draws from it.
+fn holds_beyond_inter(engine: &Engine, json: &str) -> bool {
+    fn any_text(value: &serde_json::Value, beyond: &dyn Fn(&str) -> bool) -> bool {
+        match value {
+            serde_json::Value::String(s) => beyond(s),
+            serde_json::Value::Array(items) => items.iter().any(|v| any_text(v, beyond)),
+            serde_json::Value::Object(map) => {
+                map.iter().any(|(k, v)| beyond(k) || any_text(v, beyond))
+            }
+            _ => false,
+        }
+    }
+    serde_json::from_str(json).is_ok_and(|value| any_text(&value, &|s| engine.beyond_inter(s)))
+}
+
+/// A worst case is drawn against `worst-case-macos/` by the text its intent
+/// decodes to: Korean or Tamil written as `\u` escapes is beyond Inter, as
+/// it is written plain, and Latin is not, escaped or plain.
+#[test]
+fn worst_cases_are_beyond_inter_by_their_decoded_text() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    for json in [
+        r#"{"title": "\uac15\ub0a8 \uc9c0\uc810"}"#,
+        r#"{"title": "\u1100\u1161\u11bc"}"#,
+        r#"{"title": "\u0b95\u0bbe"}"#,
+        r#"{"data": {"rows": [{"\uc9c0\uc810": 1}]}}"#,
+        "{\"title\": \"\u{ac15}\u{b0a8}\"}",
+    ] {
+        assert!(
+            holds_beyond_inter(&engine, json),
+            "not beyond Inter: {json}"
+        );
+    }
+    for json in [
+        r#"{"title": "Gangnam branch sales", "data": {"rows": [{"sales": 42}]}}"#,
+        r#"{"title": "\u0047angnam caf\u00e9"}"#,
+        "not json \u{ac15}",
+    ] {
+        assert!(!holds_beyond_inter(&engine, json), "beyond Inter: {json}");
+    }
+    assert!(
+        holds_beyond_inter(&engine, &worst_case_json("column-korean-letters")),
+        "column-korean-letters, its Korean written as escapes, is not beyond Inter"
+    );
+    assert!(
+        holds_beyond_inter(&engine, &worst_case_json("column-mark-chain")),
+        "column-mark-chain, its Tamil written as escapes, is not beyond Inter"
+    );
+    assert!(
+        !holds_beyond_inter(&engine, &worst_case_json("column-one-row")),
+        "column-one-row, Latin only, is beyond Inter"
+    );
 }
 
 /// Whether this machine checks the macOS baselines: only when its system

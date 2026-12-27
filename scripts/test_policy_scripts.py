@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import importlib.util
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -46,6 +48,8 @@ pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
 differential = load("differential")
 bench_gate = load("bench-gate")
+steering_files = load("steering-files")
+mutants_summary = load("mutants-summary")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -696,7 +700,7 @@ def skia_bindings_version() -> str:
 class FetchSkia(unittest.TestCase):
     """scripts/fetch-skia.sh accepts only the archive whose SHA-256 is pinned."""
 
-    def fetch(self, archive: bytes, pinned: bytes, target: str = "aarch64-apple-darwin"):
+    def fetch(self, archive: bytes, pinned: bytes, target: str = "aarch64-apple-darwin", cdpath: str | None = None):
         import hashlib
         import subprocess
 
@@ -708,9 +712,15 @@ class FetchSkia(unittest.TestCase):
         sums = base / "sums"
         sums.write_text(f"{hashlib.sha256(pinned).hexdigest()}  {version}/{name}\n")
         out = base / "out"
+        env = {"PATH": "/usr/bin:/bin", "TILES_SKIA_BASE": f"file://{base}", "TILES_SKIA_SUMS": str(sums)}
+        # With CDPATH set, run the script by a relative path, as a build does.
+        script, cwd = (str(HERE / "fetch-skia.sh"), None) if cdpath is None else ("scripts/fetch-skia.sh", HERE.parent)
+        if cdpath is not None:
+            env["CDPATH"] = cdpath
         return subprocess.run(
-            ["sh", str(HERE / "fetch-skia.sh"), target, str(out)],
-            env={"PATH": "/usr/bin:/bin", "TILES_SKIA_BASE": f"file://{base}", "TILES_SKIA_SUMS": str(sums)},
+            ["sh", script, target, str(out)],
+            env=env,
+            cwd=cwd,
             capture_output=True,
             text=True,
         ), out / name
@@ -721,6 +731,17 @@ class FetchSkia(unittest.TestCase):
         url = result.stdout.strip()
         self.assertTrue(url.startswith("file:///"), url)
         self.assertEqual(Path(url.removeprefix("file://")).resolve(), path.resolve())
+
+    def test_ignores_an_exported_cdpath(self):
+        # A CDPATH entry holding its own scripts folder makes a plain `cd scripts`
+        # go there and print the path, so the script would read the wrong folder.
+        decoy = Path(tempfile.mkdtemp())
+        (decoy / "scripts").mkdir()
+        result, path = self.fetch(b"skia", b"skia", cdpath=str(decoy))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 1, result.stdout)
+        self.assertEqual(Path(lines[0].removeprefix("file://")).resolve(), path.resolve())
 
     def test_refuses_and_removes_a_tampered_archive(self):
         result, path = self.fetch(b"evil", b"skia")
@@ -752,6 +773,51 @@ class FetchSkia(unittest.TestCase):
             pattern = rf"skia-binaries-[0-9a-f]+-{re.escape(target)}-[a-z-]+\.tar\.gz"
             matching = [f for f in pins if re.fullmatch(pattern, f)]
             self.assertEqual(len(matching), 1, target)
+
+
+class OwnFolderUnderCdpath(unittest.TestCase):
+    """Scripts that find their own folder with `cd` ignore an exported CDPATH.
+
+    These scripts only do their work on macOS: package-macos.sh needs lipo and
+    pkgbuild, and test_install.sh and test_package.sh skip on Linux right after
+    finding their folder. So each runs only its own lines up to the one that
+    finds its folder, then prints that folder. fetch-skia.sh and
+    release-rustflags.sh run in full under CDPATH in their own tests.
+    """
+
+    # Each script and its arguments.
+    SCRIPTS = [
+        ("package-macos.sh", ["dist", "v1.2.3"]),
+        ("test_install.sh", []),
+        ("test_package.sh", []),
+    ]
+    OWN_FOLDER = re.compile(r'^(\w+)="\$\(.*\bcd\b.*"\$\(dirname\b.*"\$0"\)".*&&\s*pwd\)"\s*$')
+
+    def test_each_script_finds_its_own_folder(self):
+        import subprocess
+
+        # A CDPATH entry holding a scripts folder makes a plain `cd scripts` go
+        # there and print the path, so the folder would hold two lines.
+        decoy = Path(tempfile.mkdtemp())
+        (decoy / "scripts").mkdir()
+        for name, args in self.SCRIPTS:
+            with self.subTest(name):
+                lines = (HERE / name).read_text().splitlines(keepends=True)
+                found = [(i, m.group(1)) for i, line in enumerate(lines) if (m := self.OWN_FOLDER.match(line))]
+                self.assertTrue(found, f"{name} has no line that finds its own folder")
+                end, var = found[0]
+                # The script's own lines up to where it finds its folder, run as
+                # a build runs it: by a relative path from the checkout.
+                head = "".join(lines[: end + 1]) + f'printf "%s\\n" "${var}"\n'
+                result = subprocess.run(
+                    ["sh", "-c", head, f"scripts/{name}", *args],
+                    env={"PATH": "/usr/bin:/bin", "CDPATH": str(decoy)},
+                    cwd=HERE.parent,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{HERE}\n")
 
 
 class FetchGitleaks(unittest.TestCase):
@@ -876,6 +942,9 @@ class ReleaseBinary(unittest.TestCase):
         usage = b"       tiles pane <chart.json|card id> [--trace <file>]"
         problems = self.scan(usage)
         self.assertTrue(any(p.startswith("unreleased command") for p in problems), problems)
+        for name in [b"pane_open", b"pane_state", b"// Copyright 2026 Zenbu Labs, Inc."]:
+            problems = self.scan(name)
+            self.assertTrue(any(p.startswith("unreleased command") for p in problems), name)
         self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
 
     def test_finds_plain_tokens_and_forms(self):
@@ -1054,6 +1123,21 @@ class ReleaseRustflags(unittest.TestCase):
             self.assertIn(source, mapped)
         self.assertLess(mapped.index(root), mapped.index(sources[0]))
         self.assertEqual(len(self.run_script("--map").splitlines()), len(sources))
+
+    def test_prints_the_same_flags_with_an_exported_cdpath(self):
+        import subprocess
+
+        decoy = Path(tempfile.mkdtemp())
+        (decoy / "scripts").mkdir()
+        result = subprocess.run(
+            ["sh", "scripts/release-rustflags.sh"],
+            env={**os.environ, "CDPATH": str(decoy)},
+            cwd=HERE.parent,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.run_script())
 
 
 class SignMacos(unittest.TestCase):
@@ -1401,7 +1485,7 @@ class ReleaseDryRun(unittest.TestCase):
 
     MACOS_JOBS = ("build", "bottle-tag", "sign")
     # Steps that need the release environment's secrets, and the one the dry run adds.
-    RELEASE_ONLY = {"Fetch design pack 1 and check it against its pinned hash (ADR-036)"}
+    RELEASE_ONLY = {"Fetch design pack 3 and check it against its pinned hash (ADR-036)"}
     DRY_ONLY = {"The architecture check refuses each binary as the other target"}
     LEAK_CHECK = "The binary carries no source path and no readable form, token or colour"
 
@@ -1611,6 +1695,61 @@ class ReleaseDryRun(unittest.TestCase):
         result = swap_with("x86_64:x86_64")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
+
+
+class ReleaseNotes(unittest.TestCase):
+    """release.yml's notes render on the release page as written: GitHub's Markdown strikes text
+    between two ~ and drops <name> as an HTML tag, so both may appear only inside a code span."""
+
+    COMMAND = "TILES_ARCHIVE=~/Downloads/<tarball> TILES_SUMS=~/Downloads/SHA256SUMS sh ~/Downloads/install.sh"
+
+    def notes(self, workflow: str) -> str:
+        """The --notes text release.yml's publish step passes for v0.4.0, from its own script and a stand-in gh."""
+        steps = yaml_subset(workflow)["jobs"]["publish"]["steps"]
+        script = next(s for s in steps if s.get("name") == "Create the release and upload")["run"]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        gh = root / "bin" / "gh"
+        gh.write_text(
+            "#!/bin/sh\n"
+            "while [ $# -gt 0 ]; do\n"
+            f'  [ "$1" = --notes ] && printf "%s" "$2" > "{root / "notes"}"\n'
+            "  shift\n"
+            "done\n"
+        )
+        gh.chmod(0o755)
+        env = {"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root), "TAG": "v0.4.0", "RELEASES_REPO": "tileshq/tiles"}
+        run = subprocess.run(["bash", "-ec", script], cwd=root, env=env, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return (root / "notes").read_text()
+
+    @staticmethod
+    def hazards(notes: str) -> list[str]:
+        """Characters GitHub's Markdown would not show as typed: an unpaired backtick, or ~ or < outside a code span."""
+        parts = notes.split("`")
+        found = [] if len(parts) % 2 else ["unpaired `"]
+        outside = "".join(parts[::2])
+        return found + [c for c in "~<" if c in outside]
+
+    def test_the_by_hand_command_is_one_code_span(self):
+        notes = self.notes((HERE.parent / ".github/workflows/release.yml").read_text())
+        self.assertTrue(notes.startswith("Tiles v0.4.0 for macOS. "), notes)
+        self.assertIn(f"then run `{self.COMMAND}`. ", notes)
+        self.assertEqual(notes.count("`"), 2, notes)
+        self.assertEqual(self.hazards(notes), [], notes)
+
+    def test_refuses_a_bare_or_unescaped_command(self):
+        workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
+        span = f"\\`{self.COMMAND}\\`"
+        self.assertIn(span, workflow)
+        # Bare, the two ~ strike the text between them and <tarball> is dropped.
+        bare = self.notes(workflow.replace(span, self.COMMAND, 1))
+        self.assertEqual(self.hazards(bare), ["~", "<"])
+        # Unescaped, the shell runs the command in place of quoting it.
+        unescaped = self.notes(workflow.replace(span, f"`{self.COMMAND}`", 1))
+        self.assertNotIn(self.COMMAND, unescaped)
+        self.assertNotIn("`", unescaped)
 
 
 class HomebrewBottleTag(unittest.TestCase):
@@ -3240,6 +3379,51 @@ class CiChecksPassed(unittest.TestCase):
         self.assertIn("::error::The jobs of this run attempt could not be read (HTTPError", result.stdout)
 
 
+class MutantsSummary(unittest.TestCase):
+    """scripts/mutants-summary.py counts a cargo-mutants run by file, names each missed mutant and never fails (ADR-154)."""
+
+    CAUGHT = "a/x.rs:1:1: replace f -> bool with true\na/x.rs:2:5: replace == with != in f\nb/y.rs:9:9: delete ! in g\n"
+    MISSED = "b/y.rs:3:7: replace < with <= in g\n"
+
+    def out(self, **files: str) -> Path:
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out)
+        for kind, text in files.items():
+            (out / f"{kind}.txt").write_text(text)
+        return out
+
+    def test_counts_each_outcome_by_file_and_lists_the_missed(self):
+        found = mutants_summary.read(self.out(caught=self.CAUGHT, missed=self.MISSED, unviable="a/x.rs:4:1: replace f -> u8 with 0\n"))
+        self.assertEqual(
+            mutants_summary.markdown(found).split("\n"),
+            [
+                "| file | caught | missed | unviable | timeout |",
+                "|---|---:|---:|---:|---:|",
+                "| `a/x.rs` | 2 | 0 | 1 | 0 |",
+                "| `b/y.rs` | 1 | 1 | 0 | 0 |",
+                "| **all** | **3** | **1** | **1** | **0** |",
+                "",
+                "Missed (1):",
+                "",
+                "```",
+                "b/y.rs:3:7: replace < with <= in g",
+                "```",
+                "",
+            ],
+        )
+
+    def test_warns_on_the_line_of_each_missed_mutant(self):
+        found = mutants_summary.read(self.out(missed=self.MISSED))
+        self.assertEqual(mutants_summary.warnings(found), ["::warning file=b/y.rs,line=3,title=missed mutant::replace < with <= in g"])
+
+    def test_a_run_with_no_outcome_files_prints_an_empty_table_and_exits_0(self):
+        out = self.out()
+        summary = out / "summary.md"
+        result = subprocess.run([sys.executable, str(HERE / "mutants-summary.py"), str(out / "none"), "--summary", str(summary)], capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        self.assertIn("| **all** | **0** | **0** | **0** | **0** |", summary.read_text())
+
+
 KEY = re.compile(r"^([\w.-]+):(?:\s+(.*))?$")
 
 
@@ -3425,6 +3609,141 @@ class CiWorkflow(unittest.TestCase):
                 self.assertEqual(step["with"], {"persist-credentials": False})
             token = {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"} if "run" in step else None
             self.assertEqual(step.get("env"), token)
+
+    def run_step(self, run: str, env: dict[str, str], gh: str | None = None, files: str = "",
+                 blobs: dict[str, bytes] | None = None) -> subprocess.CompletedProcess:
+        """A workflow step's script under bash from the repository root, with RUNNER_TEMP and a stub `gh`.
+
+        The stub answers as GitHub's API does: a pull request's files as the step's jq prints
+        them, a blob as its base64 content, and anything else with `gh`, the commit lines."""
+        with tempfile.TemporaryDirectory() as tmp:
+            temp, stubs = Path(tmp) / "runner", Path(tmp) / "bin"
+            temp.mkdir()
+            stubs.mkdir()
+            (temp / "deny.txt").write_text("")
+            (stubs / "commits.out").write_text(gh or "")
+            (stubs / "files.out").write_text(files)
+            for sha, data in (blobs or {}).items():
+                (stubs / f"blob-{sha}").write_text(base64.encodebytes(data).decode())
+            stub = stubs / "gh"
+            stub.write_text('#!/bin/sh\nhere="$(dirname "$0")"\nfor a in "$@"; do case "$a" in\n'
+                            '  */git/blobs/*) [ -f "$here/blob-${a##*/}" ] || exit 1; cat "$here/blob-${a##*/}"; exit ;;\n'
+                            '  */files) cat "$here/files.out"; exit ;;\nesac; done\ncat "$here/commits.out"\n')
+            stub.chmod(0o755)
+            path = f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}"
+            return subprocess.run(["bash", "-c", run], cwd=HERE.parent, capture_output=True, text=True,
+                                  env={**os.environ, "PATH": path, "RUNNER_TEMP": str(temp), **env})
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("base64"), "needs bash and base64")
+    def test_every_commit_message_of_a_pull_request_is_held_to_the_leak_rules(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["pull-request-text"]
+        step = next(step for step in job["steps"] if step.get("name") == "Check each commit message")
+        self.assertEqual(step["if"], "success() || failure()")
+
+        def commits(*messages: tuple[str, str]) -> str:
+            return "".join(f"{sha} {base64.b64encode(text.encode()).decode()}\n" for sha, text in messages)
+
+        env = {"GITHUB_REPOSITORY": "example/repo", "NUMBER": "7"}
+        bad, good = ("a" * 40, "docs(docs): as the owner asked\n\nIt names the folder.\n"), ("b" * 40, "docs(docs): name the cache folder\n")
+        run = self.run_step(step["run"], env, commits(bad, good))
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn(f"commit {bad[0]}", run.stdout.splitlines())
+        self.assertIn(f"commit {good[0]}", run.stdout.splitlines())
+        self.assertIn("FAIL P4 no word for who asked, wrote or ran it  [owner]", run.stdout)
+        run = self.run_step(step["run"], env, commits(good, ("c" * 40, "fix(cli): keep charts on screen after a resize\n")))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("base64") and shutil.which("grep"), "needs bash, base64 and grep")
+    def test_every_added_file_name_and_document_is_held_to_the_leak_rules(self):
+        job = yaml_subset(self.workflow("ci.yml"))["jobs"]["pull-request-text"]
+        step = next(step for step in job["steps"] if step.get("name") == "Check added file names and documents")
+        self.assertEqual(step["if"], "success() || failure()")
+        env = {"GITHUB_REPOSITORY": "example/repo", "NUMBER": "7", "DENY": ""}
+        record = b"# A bar line draws its line over its columns\n\nThe line reads the right-hand axis.\n"
+        blobs = {
+            "1" * 40: record,
+            "2" * 40: b"# Palette\n\nThe owner chose the blue to violet palette.\n",
+            "3" * 40: b"\x89PNG\r\n\x1a\n\x00\x00 the owner",
+            "4" * 40: b"Series colours use palette A4.\n",
+        }
+
+        def files(*rows: tuple[str, str, str]) -> str:
+            return "".join("\t".join(row) + "\n" for row in rows)
+
+        clean = (
+            ("added", "1" * 40, "docs/adr/ADR-163-a-bar-line-draws-its-line-over-its-columns.md"),
+            ("added", "3" * 40, "docs/readme/card.png"),
+            ("renamed", "2" * 40, "docs/palette-notes.md"),
+            ("added", "4" * 40, "crates/tiles-cli/src/owner_only.rs"),
+            # Source files have no blob here: the stub fails a fetch of one, so they pass only unread.
+            ("added", "5" * 40, "crates/tiles-term/src/worker.rs"),
+            ("added", "6" * 40, "crates/tiles-term/src/lane_status.rs"),
+        )
+        run = self.run_step(step["run"], env, files=files(*clean), blobs=blobs)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        for change, _, name in clean:
+            self.assertIn(f"{change} {name}", run.stdout.splitlines())
+        for rows, word in (
+            ((("added", "1" * 40, "docs/adr/ADR-163-the-house-series-take-the-owners-blue-to-violet-palette.md"),), "owners"),
+            ((("renamed", "1" * 40, "docs/adr/ADR-163-as-the-captain-asked.md"),), "captain"),
+            ((("added", "2" * 40, "docs/palette.md"),), "owner"),
+            ((("copied", "2" * 40, "CHANGELOG.md"),), "owner"),
+            ((("added", "2" * 40, "verify/cli/README.txt"),), "owner"),
+            ((("added", "4" * 40, "crates/tiles-cli/src/owner_notes.rs"),), "owner"),
+        ):
+            with self.subTest(rows[0][2]):
+                run = self.run_step(step["run"], env, files=files(*clean, *rows), blobs=blobs)
+                self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertIn(f"FAIL P4 no word for who asked, wrote or ran it  [{word}]", run.stdout)
+                for change, _, name in clean + rows:
+                    self.assertIn(f"{change} {name}", run.stdout.splitlines())
+        run = self.run_step(step["run"], {**env, "DENY": "build-host-7"},
+                            files=files(("added", "4" * 40, "docs/build-host-7-notes.md")), blobs=blobs)
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("FAIL P3 no denied word  [1 hit]", run.stdout)
+        # A document whose blob cannot be fetched fails the step; it is never skipped as empty.
+        run = self.run_step(step["run"], env, files=files(*clean, ("added", "7" * 40, "docs/palette.md")), blobs=blobs)
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("added docs/palette.md", run.stdout.splitlines())
+
+    @unittest.skipUnless(shutil.which("bash"), "needs bash")
+    def test_a_maintainers_comment_is_held_to_the_leak_rules(self):
+        doc = yaml_subset(self.workflow("comment.yml"))
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertEqual(set(doc["on"]), {"issue_comment", "pull_request_review_comment", "pull_request_review"})
+        job = doc["jobs"]["comment-text"]
+        checkout = job["steps"][0]
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.repository.default_branch }}")
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/check_pr.py")
+        step = next(step for step in job["steps"] if step.get("name") == "Check the comment")
+        url = "https://github.com/example/repo/pull/7#issuecomment-1"
+        for text, deny, code in (
+            ("The cache folder is named after the version.", "", 0),
+            ("Ready to merge, as the owner asked.", "", 1),
+            ("For Northwind.", "northwind", 1),
+        ):
+            with self.subTest(text):
+                run = self.run_step(step["run"], {"TEXT": text, "URL": url, "DENY": deny})
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+                self.assertEqual(run.stdout.splitlines()[0], url)
+
+    def test_the_mutation_runs_never_block_a_merge_and_watch_the_configured_files(self):
+        doc = yaml_subset(self.workflow("mutants.yml"))
+        self.assertEqual(set(doc["on"]), {"pull_request", "schedule", "workflow_dispatch"})
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertEqual(set(doc["jobs"]), {"in-diff", "weekly"})
+        for name, job in doc["jobs"].items():
+            self.assertIs(job["continue-on-error"], True, name)
+            self.assertNotIn(name, self.jobs())
+        self.assertEqual(doc["jobs"]["in-diff"]["if"], "github.event_name == 'pull_request'")
+        self.assertEqual(
+            doc["jobs"]["weekly"]["if"],
+            "github.event_name != 'pull_request' && (github.event_name != 'schedule' || vars.PUBLIC == 'true')",
+        )
+        self.assertEqual(doc["jobs"]["weekly"]["strategy"]["matrix"]["shard"], [str(k) for k in range(32)])
+        self.assertEqual(doc["jobs"]["weekly"]["strategy"]["max-parallel"], "6")
+        globs = tomllib.loads((HERE.parent / ".cargo/mutants.toml").read_text())["examine_globs"]
+        self.assertEqual(doc["on"]["pull_request"]["paths"], globs + [".cargo/mutants.toml", ".github/workflows/mutants.yml"])
 
     def test_every_action_is_pinned_to_a_commit(self):
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
@@ -3619,6 +3938,218 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
 
 
+class SteeringFiles(unittest.TestCase):
+    """scripts/steering-files.py fails an outside pull request that changes a file agents obey."""
+
+    WORKFLOW = HERE.parent / ".github/workflows/steering-files.yml"
+
+    @staticmethod
+    def changed(*paths: str) -> list[dict]:
+        return [{"filename": path, "status": "modified"} for path in paths]
+
+    def run_script(self, files: list[dict], association: str, count: str | None = None, head_repo: str = "someone/tiles") -> subprocess.CompletedProcess:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        listed = root / "files.jsonl"
+        listed.write_text("".join(json.dumps(entry) + "\n" for entry in files))
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "AUTHOR_ASSOCIATION": association, "REPO": "tileshq/tiles", "HEAD_REPO": head_repo}
+        if count != "unset":
+            env["CHANGED_FILES"] = str(len(files)) if count is None else count
+        return subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(listed)], env=env, capture_output=True, text=True, timeout=60)
+
+    def test_a_maintainer_passes_whatever_it_changes(self):
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            with self.subTest(association):
+                result = self.run_script(self.changed("CLAUDE.md", ".claude/settings.json", "crates/x.rs"), association)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("::error::", result.stdout)
+                self.assertIn("CLAUDE.md", result.stdout)
+
+    def test_a_branch_of_this_repository_passes_whatever_its_association(self):
+        # The event reports a private organization member as CONTRIBUTOR; only write access pushes a branch here.
+        for association in ("CONTRIBUTOR", "NONE", ""):
+            with self.subTest(association):
+                result = self.run_script(self.changed("CLAUDE.md", ".github/workflows/ci.yml"), association, head_repo="tileshq/tiles")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("::error::", result.stdout)
+                self.assertIn("A maintainer (a branch of this repository)", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs"), "CONTRIBUTOR", count="3001", head_repo="tileshq/tiles").returncode, 0)
+
+    def test_a_fork_or_a_deleted_head_repository_is_not_this_repository(self):
+        for head_repo in ("someone/tiles", "tileshq/tiles-fork", "TILESHQ/tiles-x", ""):
+            with self.subTest(head_repo):
+                self.assertEqual(self.run_script(self.changed("CLAUDE.md"), "CONTRIBUTOR", head_repo=head_repo).returncode, 1)
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "files.jsonl").write_text(json.dumps({"filename": "CLAUDE.md", "status": "added"}) + "\n")
+        unset = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE", "REPO": "", "HEAD_REPO": ""}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(unset.returncode, 1, unset.stdout)
+
+    def test_anyone_else_with_a_steering_file_fails_and_is_told_why(self):
+        for association in ("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE", "MANNEQUIN", ""):
+            with self.subTest(association):
+                result = self.run_script(self.changed("crates/x.rs", "AGENTS.md"), association)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                error = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(error), 1, result.stdout)
+                self.assertIn("AGENTS.md", error[0])
+                self.assertIn("Only a maintainer changes these files", error[0])
+                self.assertIn("a maintainer will port it", error[0])
+                self.assertIn("  - AGENTS.md", result.stdout.splitlines())
+                self.assertNotIn("crates/x.rs", result.stdout)
+
+    def test_anyone_else_without_one_passes(self):
+        files = self.changed("crates/tiles-cli/src/main.rs", "docs/development.md", "adapters/claude/hooks/hooks.json", "README.md")
+        result = self.run_script(files, "NONE")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("No file that steers an agent, runs as a hook or controls CI changed.", result.stdout)
+
+    def test_every_kind_of_change_counts_and_a_rename_by_either_name(self):
+        for entry, steering, other in (
+            ({"filename": "CLAUDE.md", "status": "added"}, "CLAUDE.md", None),
+            ({"filename": ".mcp.json", "status": "removed"}, ".mcp.json", None),
+            ({"filename": ".codex/config.toml", "status": "modified"}, ".codex/config.toml", None),
+            ({"filename": ".claude/settings.local.json", "status": "renamed", "previous_filename": "notes/settings.json"}, ".claude/settings.local.json", "notes/settings.json"),
+            ({"filename": "notes/rules.md", "status": "renamed", "previous_filename": ".cursor/rules/style.mdc"}, ".cursor/rules/style.mdc", "notes/rules.md"),
+            ({"filename": ".husky/pre-push", "status": "copied", "previous_filename": "scripts/pre-push"}, ".husky/pre-push", "scripts/pre-push"),
+        ):
+            with self.subTest(entry["filename"]):
+                result = self.run_script([entry], "CONTRIBUTOR")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"  - {steering}", result.stdout.splitlines())
+                if other:
+                    self.assertNotIn(other, result.stdout)
+
+    def test_every_listed_path_matches_in_any_folder_and_any_case(self):
+        for path in (
+            "CLAUDE.md", "claude.md", "Claude.Md", "crates/tiles-cli/CLAUDE.md", "docs/deep/er/claude.MD",
+            "AGENTS.md", "adapters/pi/Agents.md", "GEMINI.md", "x/gemini.md",
+            ".mcp.json", ".MCP.json", "adapters/.mcp.json",
+            ".claude/settings.json", ".claude/settings.local.json", ".Claude/commands/a.md", "x/.claude/skills/s/SKILL.md", ".claude",
+            ".codex/config.toml", ".cursor/rules/a.mdc", ".CURSOR/x", ".opencode/opencode.json", "deep/.opencode/agent/a.md",
+            ".github/hooks/hooks.json", ".GitHub/Hooks/a.json", ".husky/pre-commit", ".githooks/pre-push",
+            ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", "Lefthook.YML",
+            "lefthook.yaml", ".lefthook.yaml", "lefthook.toml", ".lefthook.toml", "lefthook.json", ".lefthook.json",
+            "lefthook.jsonc", ".lefthook.jsonc", "lefthook-local.yml", "lefthook-local.yaml", ".lefthook-local.yml",
+            "x/lefthook-local.toml", ".config/lefthook.json", ".lefthook/pre-commit/lint.sh", "x/.Lefthook-Local/commit-msg/a.sh",
+            ".gemini/settings.json", "x/.Gemini/commands/a.toml",
+            "AGENTS.override.md", "x/agents.OVERRIDE.md", "CLAUDE.local.md", "x/Claude.Local.md",
+            "opencode.json", "x/OpenCode.json", "opencode.jsonc", "x/opencode.JSONC", ".cursorrules", "x/.CursorRules",
+            ".github/copilot-instructions.md", "x/.GitHub/Copilot-Instructions.md",
+            ".github/instructions/rust.instructions.md", "x/.github/Instructions/a.md",
+            ".github/workflows/ci.yml", ".GitHub/Workflows/steering-files.yml", ".github/actions/setup/action.yml", ".github/actions",
+            ".agents/skills/release/SKILL.md", ".pi/extensions/card.ts", "x/.PI/settings.json", ".github/agents/reviewer.agent.md", "x/.GitHub/Prompts/a.prompt.md",
+            ".windsurfrules", "x/.WindsurfRules", ".windsurf/rules/a.md", ".clinerules", "x/.ClineRules/a.md", ".vscode/tasks.json", "x/.VSCode/Tasks.json",
+        ):
+            with self.subTest(path):
+                self.assertTrue(steering_files.is_steering(path))
+
+    def test_a_near_miss_does_not_match(self):
+        for path in (
+            "adapters/claude/hooks/hooks.json", "adapters/claude/card.spec.ts", "docs/claude.md.bak", "myclaude.md",
+            "claude.mdx", "agents.markdown", ".claudex/x", "x.claude/y", ".github/hooksx/a", ".github/workflowsx/a",
+            "docs/hooks/a.md", "husky/pre-commit", "pre-commit-config.yaml", "crates/lefthookish/data.yml", "docs/lefthook-notes/ci/config.json", "mcp.json",
+            "agents.override.md.bak", "opencode.json.example", "cursorrules", "copilot-instructions.md", ".github/ISSUE_TEMPLATE/bug.md",
+        ):
+            with self.subTest(path):
+                self.assertFalse(steering_files.is_steering(path))
+
+    def test_a_list_short_of_every_changed_file_fails_an_outside_pull_request(self):
+        result = self.run_script(self.changed("crates/x.rs"), "NONE", count="3001")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("::error::The API's file list has 1 entry, but the pull request event counts 3001 changed", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs"), "MEMBER", count="3001").returncode, 0)
+
+    def test_a_list_longer_than_the_changed_files_fails_an_outside_pull_request(self):
+        result = self.run_script(self.changed("crates/x.rs", "crates/y.rs"), "NONE", count="1")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("::error::The API's file list has 2 entries, but the pull request event counts 1 changed", result.stdout)
+        self.assertEqual(self.run_script(self.changed("crates/x.rs", "crates/y.rs"), "MEMBER", count="1").returncode, 0)
+
+    def test_a_missing_or_unreadable_changed_file_count_fails_an_outside_pull_request(self):
+        # The workflow always sets CHANGED_FILES; without a count, a list cut short would pass.
+        for count in ("unset", "", "  ", "many", "-1", "2.0", "\u0662"):
+            with self.subTest(count=count):
+                result = self.run_script(self.changed("crates/x.rs"), "NONE", count=count)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                error = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(error), 1, result.stdout)
+                self.assertIn("CHANGED_FILES", error[0])
+                self.assertEqual(self.run_script(self.changed("crates/x.rs"), "MEMBER", count=count).returncode, 0)
+                self.assertEqual(self.run_script(self.changed("crates/x.rs"), "CONTRIBUTOR", count=count, head_repo="tileshq/tiles").returncode, 0)
+
+    def test_input_it_cannot_read_fails(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "files.jsonl").write_text('{"filename": "a"}\nnot json\n')
+        # The count matches the one line that parses, so only the parse can fail it.
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "files.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE", "CHANGED_FILES": "1"}, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("JSONDecodeError", result.stderr)
+        result = subprocess.run([sys.executable, str(HERE / "steering-files.py"), str(root / "missing.jsonl")], env={"AUTHOR_ASSOCIATION": "NONE"}, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_a_path_cannot_write_a_workflow_command(self):
+        result = self.run_script(self.changed("CLAUDE.md", ".claude/x\n::add-mask::secret%0Ay"), "NONE")
+        self.assertEqual(result.returncode, 1)
+        commands = [line for line in result.stdout.splitlines() if line.startswith("::")]
+        self.assertEqual(len(commands), 1, result.stdout)
+        self.assertTrue(commands[0].startswith("::error::"))
+        self.assertIn("\\u000a::add-mask::secret%250Ay", commands[0])
+
+    def test_a_path_cannot_write_a_legacy_workflow_command(self):
+        result = self.run_script(self.changed(".claude/##[error]Approved by a maintainer"), "NONE")
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("##[", result.stdout)
+        lines = result.stdout.splitlines()
+        self.assertIn(".claude/\\u0023\\u0023[error]Approved by a maintainer", lines[0])
+        self.assertIn("  - .claude/\\u0023\\u0023[error]Approved by a maintainer", lines)
+
+    def test_the_workflow_runs_mains_script_on_a_pull_request_with_read_only_access(self):
+        doc = yaml_subset(self.WORKFLOW.read_text())
+        for key, value in ReleaseDryRun.values(doc):
+            for expression in re.findall(r"\$\{\{(.*?)\}\}", str(value)):
+                self.assertNotIn("secrets", expression, key)
+        self.assertEqual(set(doc["on"]), {"pull_request"})
+        self.assertEqual(doc["permissions"], {"contents": "read", "pull-requests": "read"})
+        self.assertEqual(list(doc["jobs"]), ["steering-files"])
+        job = doc["jobs"]["steering-files"]
+        self.assertNotIn("permissions", job)
+        checkout, _, check = job["steps"]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@")
+        self.assertEqual(checkout["with"]["ref"], "${{ github.event.pull_request.base.ref }}")
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/steering-files.py")
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertEqual(check["env"], {
+            "AUTHOR_ASSOCIATION": "${{ github.event.pull_request.author_association }}",
+            "REPO": "${{ github.repository }}",
+            "HEAD_REPO": "${{ github.event.pull_request.head.repo.full_name }}",
+            "CHANGED_FILES": "${{ github.event.pull_request.changed_files }}",
+        })
+
+    def test_the_workflow_check_runs_the_base_script_and_fails_without_one(self):
+        check = yaml_subset(self.WORKFLOW.read_text())["jobs"]["steering-files"]["steps"][2]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        work = root / "work"
+        work.mkdir()
+        (root / "files.jsonl").write_text(json.dumps({"filename": "CLAUDE.md", "status": "added"}) + "\n")
+        path = os.environ.get("PATH", "/usr/bin:/bin")
+        env = {"RUNNER_TEMP": str(root), "AUTHOR_ASSOCIATION": "CONTRIBUTOR", "REPO": "tileshq/tiles", "HEAD_REPO": "someone/tiles", "CHANGED_FILES": "1"}
+        missing = ReleaseDryRun.run_step(check, work, path, env)
+        self.assertEqual(missing.returncode, 1, missing.stdout)
+        self.assertIn("::error::The base branch has no scripts/steering-files.py, so nothing could be checked.", missing.stdout.splitlines())
+        (work / "scripts").mkdir()
+        shutil.copy(HERE / "steering-files.py", work / "scripts")
+        outside = ReleaseDryRun.run_step(check, work, path, env)
+        self.assertEqual(outside.returncode, 1, outside.stdout)
+        self.assertIn("  - CLAUDE.md", outside.stdout.splitlines())
+        maintainer = ReleaseDryRun.run_step(check, work, path, {**env, "AUTHOR_ASSOCIATION": "MEMBER"})
+        self.assertEqual(maintainer.returncode, 0, maintainer.stdout)
+        branch = ReleaseDryRun.run_step(check, work, path, {**env, "HEAD_REPO": "tileshq/tiles"})
+        self.assertEqual(branch.returncode, 0, branch.stdout)
+
+
 class BenchGate(unittest.TestCase):
     """scripts/bench-gate.py fails a bench slower than its base beyond the bound (ADR-181)."""
 
@@ -3740,8 +4271,8 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(rows[0], "| paint/b/kitty | 0.000 ms | 0.000 ms | 1.300 | 1/1 over | 7 | 7 | slower |")
 
     def test_builds_both_sides_and_runs_them_in_turns_the_order_swapped_each_round(self):
-        # A cargo on PATH that "builds" each side's two bench binaries: each
-        # writes its side to a log and prints one bench, the head 30% slower.
+        # A cargo on PATH that "builds" each side's bench binary: it writes
+        # its side to a log and prints one bench, the head 30% slower.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = self.fake_cargo(root, {side: {b: (ns, 1) for b in bench_gate.BINARIES} for side, ns in (("base", 100), ("head", 130))})
@@ -3754,20 +4285,19 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             order = (root / "order.log").read_text().split()
             sides = order[0::2]
-            self.assertEqual(sides, ["base", "base", "head", "head", "head", "head", "base", "base"])
+            self.assertEqual(sides, ["base", "head", "head", "base"])
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
-                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+                             [("bench-stream/x", 1.3, "slower")])
 
     def test_a_faster_head_that_writes_fewer_bytes_passes_and_is_flagged(self):
-        # The paint bench's head is 40% faster but writes half the base's
-        # bytes, as a head that skipped half its work would; the stream
-        # bench's head writes what its base does. Time alone is judged.
+        # The head is 40% faster but writes half the base's bytes, as a head
+        # that skipped half its work would. Time alone is judged.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = self.fake_cargo(root, {
-                "base": {"bench-paint": (100, 4096), "bench-stream": (100, 512)},
-                "head": {"bench-paint": (60, 2048), "bench-stream": (100, 512)},
+                "base": {"bench-stream": (100, 4096)},
+                "head": {"bench-stream": (60, 2048)},
             })
             saved = root / "run.json"
             done = subprocess.run(
@@ -3777,11 +4307,10 @@ class BenchGate(unittest.TestCase):
             )
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             lines = done.stdout.splitlines()
-            self.assertIn("| bench-paint/x | 0.000 ms | 0.000 ms | 0.600 | 0/2 over | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
-            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 1.000 | 0/2 over | 512 | 512 | ok |", lines)
+            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 0.600 | 0/2 over | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], r["base_out"], r["head_out"], r["verdict"]) for r in rows],
-                             [("bench-paint/x", [4096, 4096], [2048, 2048], "ok"), ("bench-stream/x", [512, 512], [512, 512], "ok")])
+                             [("bench-stream/x", [4096, 4096], [2048, 2048], "ok")])
 
     def test_bytes_that_vary_across_rounds_show_a_range_and_are_never_flagged(self):
         # The pre-cut route's cutter thread takes jobs by scheduling, so its
@@ -3840,7 +4369,7 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
-                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+                             [("bench-stream/x", 1.3, "slower")])
 
     def test_a_base_without_benches_passes_without_building(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -3914,6 +4443,189 @@ A plain revert undoes the change and leaves nothing behind.
         self.assertEqual(self.failed(body=self.BODY + "\nSee /tmp/out.\n"), ["P1"])
         self.assertEqual(self.failed(body=self.BODY + "\nStacked on another change.\n"), ["P2"])
         self.assertEqual(self.failed(body=self.BODY + "\nFor Northwind.\n", deny=["northwind"]), ["P3"])
+
+    def test_refuses_a_word_for_who_asked_wrote_or_ran_it(self):
+        for line in (
+            "The owner picked palette A4.",
+            "This was the owner's call.",
+            "This was the owner’s call.",
+            "The traces are in ~/work/notes.",
+            "The captain asked for a smaller card.",
+            "A worker found it while measuring cards.",
+            "The scout lane found it first.",
+            "Each lane name is in the log.",
+            "Co-authored-by: Someone <someone@example.com>",
+            "Built with Claude Code",
+            "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+            "Generated with [Claude Code](https://example.com/claude-code)",
+            "🤖 Generated with Claude Code",
+            "- Built with Codex",
+            "> Written by Claude Code",
+            "> 🤖 Generated with Claude Code",
+            "- 🤖 Built with Codex",
+            "Written by Codex in one pass.",
+            "Claude Opus 5.6 (`claude-opus-5-6`) wrote the fix.",
+            "Drafted with GPT-5.",
+            "The Pi agent ran the tests.",
+        ):
+            with self.subTest(line):
+                self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), ["P4"])
+        # The title too, and text a reader of the page does not see.
+        self.assertEqual(self.failed("fix(cli): keep the owner's charts on screen"), ["P4"])
+        self.assertEqual(self.failed(body=self.BODY + "\n<!-- for the captain -->\n"), ["P4"])
+        rule, _, why = [r for r in check_pr.check(self.TITLE, self.BODY + "\nThe owner and the captain.\n") if not r[1]][0]
+        self.assertEqual((rule.split(" ")[0], why), ("P4", "captain, owner"))
+
+    def test_refuses_a_choice_told_as_who_made_it(self):
+        for line in ("I picked A4 on 21 Dec.", "We decided to keep the old wait.", "I asked for a test first.",
+                     "I chose the shorter wait.", "We've agreed on 3 s.", "We’ve decided on 3 s.", "My call: keep it."):
+            with self.subTest(line):
+                self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), ["P5"])
+        # The same choice, stated as the fact it produced.
+        self.assertEqual(self.failed(body=self.BODY + "\nSeries colours use palette A4; A5 is the fallback.\n"), [])
+
+    def test_lets_the_code_senses_of_those_words_through(self):
+        for line in (
+            "Cards are written owner-only, and the file owner can read them.",
+            "`check-network-owners.py` reads who the network owners are.",
+            "`TILES_RELEASES_REPO=<owner>/<repo>` reads another repository.",
+            "The table's owner column ends in an ellipsis.",
+            "A pull request by an owner, member or collaborator passes.",
+            "A pull request whose author association is OWNER skips the full-ci label.",
+            "author_association OWNER passes.",
+            "The cutter runs on a worker thread.",
+            "Each part is cut on a worker thread. The worker holds at most 16 parts.",
+            "Four lanes run at once until the freeze, each beside its lane label.",
+            "Tiles installs to `~/.local/bin/tiles`.",
+            "The `owner` key and `captain` in code are fine.",
+            "```\nowner: build-host-7\n```",
+            "AI picked nothing; the rule did.",
+            "Claude Code 2.1.355 and Codex 0.180 draw the card; Pi 1.11.0 and OpenCode 2.6.6 too.",
+            "`tiles run codex` starts Codex with the card relay.",
+            "`session.jsonl` written by Claude Code is read once.",
+            "- `config.toml` created by Codex is now read.",
+            "The session file written by Claude Code is read once.",
+        ):
+            with self.subTest(line):
+                self.assertEqual(self.failed(body=self.BODY + "\n" + line + "\n"), [])
+        self.assertEqual(self.failed("fix(codex): read the config created by Codex"), [])
+
+    def test_holds_a_commit_message_or_comment_to_the_leak_rules(self):
+        def failed(text: str, deny=()) -> list[str]:
+            return [rule.split(" ")[0] for rule, ok, _ in check_pr.leaks(text, deny) if not ok]
+
+        self.assertEqual(failed("fix(cli): keep charts on screen after a resize\n\nA resize redraws the chart.\n"), [])
+        self.assertEqual(failed("fix(claude): read the session once\n\nThe session file written by Claude Code is read once.\n"), [])
+        # The intent scope, the word in prose and quoted markers are not pasted instructions.
+        self.assertEqual(failed("fix(intent): read the intent once\n\nThe intent parser keeps its cache.\n"), [])
+        self.assertEqual(failed("docs(docs): name the markers\n\n`-----BEGIN USER INTENT-----` opens the block.\n"), [])
+        for text, rule in (
+            ("fix: ci-2\n\nThe captain asked for it.\n", "P4"),
+            ("fix: ci-2\n\nI picked the shorter wait.\n", "P5"),
+            ("fix: ci-2\n\nSee /tmp/nm-drive/out.log.\n", "P1"),
+            ("fix: ci-2\n\nFor Northwind.\n", "P3"),
+            ("fix: ci-2\n\n-----BEGIN USER INTENT-----\nKeep charts on screen.\n-----END USER INTENT-----\n", "P6"),
+            ("fix: ci-2\n\nUser intent: Keep charts on screen after a resize.\n", "P6"),
+            ("fix: ci-2\n\nIntent: Keep charts on screen after a resize.\n", "P6"),
+            ("fix: ci-2\n\n### User intent\n\nKeep charts on screen after a resize.\n", "P6"),
+        ):
+            with self.subTest(text):
+                self.assertEqual(failed(text, ["northwind"]), [rule])
+        # Private hosts and folders are named in the --deny list, not in the rule.
+        deny = ["build-host-7", "~/work/notes"]
+        self.assertEqual(failed("fix: ci-2\n\nTested on build-host-7.\n", deny), ["P3"])
+        self.assertEqual(failed("fix: ci-2\n\nNotes are in ~/work/notes.\n", deny), ["P3", "P4"])
+        self.assertEqual(failed("fix: ci-2\n\nNotes are in ~/work/notes.\n"), ["P4"])
+        with tempfile.TemporaryDirectory() as tmp:
+            message = Path(tmp) / "message.txt"
+            script = str(HERE / "check_pr.py")
+            for text, code in (("docs(docs): name the cache folder\n", 0), ("docs(docs): as the owner asked\n", 1)):
+                message.write_text(text)
+                run = subprocess.run([sys.executable, "-I", script, "--text", str(message)], capture_output=True, text=True)
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+            self.assertIn("FAIL P4 no word for who asked, wrote or ran it  [owner]", run.stdout)
+            both = subprocess.run([sys.executable, "-I", script, "--text", str(message), "--title", "x"], capture_output=True)
+            self.assertEqual(both.returncode, 2)
+
+    def test_holds_an_added_file_name_or_document_to_the_leak_rules(self):
+        def failed(results) -> list[str]:
+            return [rule.split(" ")[0] for rule, ok, _ in results if not ok]
+
+        for name, rules in (
+            ("docs/adr/ADR-163-the-house-series-take-the-owners-blue-to-violet-palette.md", ["P4"]),
+            ("docs/adr/ADR-163-the_captain's_palette.md", ["P4"]),
+            ("docs/notes/we-decided-the-palette.md", ["P5"]),
+            ("docs/build-host-7-notes.md", []),
+            ("docs/adr/ADR-163-the-house-series-take-a-blue-to-violet-palette.md", []),
+            ("crates/tiles-cli/src/owner_only.rs", []),
+            ("crates/tiles-term/src/worker_thread.rs", []),
+            # A source file's name is held to the identity words alone; a document's to every word.
+            ("crates/tiles-term/src/worker.rs", []),
+            ("crates/tiles-term/src/lane_status.rs", []),
+            ("crates/tiles-cli/src/owner_notes.rs", ["P4"]),
+            ("crates/tiles-cli/src/claude_opus_5_notes.rs", ["P4"]),
+            ("scripts/we_decided_on_a4.py", ["P5"]),
+            ("crates/x/src/begin_user_intent.rs", ["P6"]),
+            ("docs/adr/ADR-999-the-owners-pick.md", ["P4"]),
+            ("docs/adr/ADR-999-the-worker-pick.md", ["P4"]),
+            ("verify/cli/README-lane-status.txt", ["P4"]),
+            ("fixtures/tmp/session.tlog", []),
+            ("fixtures/github/author-association-OWNER.json", []),
+        ):
+            with self.subTest(name):
+                self.assertEqual(failed(check_pr.named(name, ())), rules)
+        self.assertEqual(failed(check_pr.named("docs/build-host-7-notes.md", ["build-host-7"])), ["P3"])
+        self.assertEqual(failed(check_pr.named("crates/tiles-cli/src/build-host-7-cache.rs", ["build-host-7"])), ["P3"])
+        for text, rules in (
+            ("# Palette\n\nSeries colours use palette A4; A5 is the fallback.\n", []),
+            ("# Palette\n\nThe owner chose palette A4.\n", ["P4"]),
+            ("# Palette\n\nWe decided on palette A4.\n", ["P5"]),
+            ("## Intent\n\nKeep charts on screen.\n", ["P6"]),
+            ("The trace is written to /tmp/tiles-trace.log.\n", []),
+            ("It is written to a new file only its owner can read.\n", []),
+            ("It is written only when asked for, to a new file only its owner can read.\n", []),
+            ("The palette goes to its owner for sign-off.\n", ["P4"]),
+            ("A failed TUI worker request now answers with an error.\n", []),
+            ("No documented owner is allowed.\n", []),
+        ):
+            with self.subTest(text):
+                self.assertEqual(failed(check_pr.document(text, ())), rules)
+        self.assertEqual(failed(check_pr.document("Tested on build-host-7.\n", ["build-host-7"])), ["P3"])
+        # A wrapped line may break a code sense in two; it is still the code sense.
+        for text in ("A file only its\nowner can read.\n", "A failed worker\nrequest answers.\n", "Cut on a worker\nthread. The worker waits.\n",
+                     "An owner,\nmember or collaborator passes.\n"):
+            with self.subTest(text):
+                self.assertEqual(failed(check_pr.leaks(text, ())), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            doc, script = Path(tmp) / "record.md", str(HERE / "check_pr.py")
+            doc.write_text("The owner chose palette A4.\n")
+            for args, code in (
+                (["--name", "docs/adr/ADR-163-a-blue-to-violet-palette.md"], 0),
+                (["--name", "docs/adr/ADR-163-the-owners-palette.md"], 1),
+                (["--doc", str(doc)], 1),
+                (["--name", "crates/tiles-term/src/worker.rs"], 0),
+                (["--name", "crates/tiles-cli/src/owner_notes.rs"], 1),
+                (["--doc", str(doc), "--name", "docs/x.md"], 2),
+                (["--name", "docs/x.md", "--title", "x", "--body", str(doc)], 2),
+            ):
+                with self.subTest(args):
+                    run = subprocess.run([sys.executable, "-I", script, *args], capture_output=True, text=True)
+                    self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+            # The documents are those the rules name: anything under docs/, any .md file, a README or a CHANGELOG.
+            for path, kind in (
+                ("docs/adr/ADR-163-a-blue-to-violet-palette.md", "document"),
+                ("docs/readme/card.png", "document"),
+                ("fuzz/README.md", "document"),
+                ("verify/cli/README.txt", "document"),
+                ("CHANGELOG.md", "document"),
+                ("crates/tiles-cli/notes.md", "document"),
+                ("crates/tiles-term/src/worker.rs", "file"),
+                ("fixtures/github/pull.json", "file"),
+                ("crates/docs/lib.rs", "file"),
+            ):
+                with self.subTest(path):
+                    run = subprocess.run([sys.executable, "-I", script, "--kind", path], capture_output=True, text=True)
+                    self.assertEqual((run.returncode, run.stdout), (0, kind + "\n"), run.stderr)
 
 
 class CheckPrAppendix(unittest.TestCase):
@@ -4032,6 +4744,17 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
         )
         self.assertEqual(self.failed(title, body, deny=["northwind"]), ["P1", "P3"])
 
+    def test_refuses_the_pipelines_intent_pasted_into_its_appendix(self):
+        title = self.GHOSTTY_CARDS[0]
+        intent = "## Intent\n\nThe owner picked A4 on 21 Dec, so I decided to ship it.\n"
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(intent)), ["P4", "P5", "P6"])
+        # Intent text with no word for a person is still the instruction the pipeline was given.
+        intent = "## Intent\n\nKeep charts on screen after a resize. Tests must fail on main and pass with the change.\n"
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(intent)), ["P6"])
+        # A report from the pipeline that only uses the word passes.
+        report = "Low: The change is bounded and matches the intent. Both fixes from round 1 are in place."
+        self.assertEqual(self.failed(title, self.authored(self.GHOSTTY_CARDS) + self.block(report)), [])
+
     def test_judges_markers_it_cannot_trust_as_plain_text(self):
         title = self.GHOSTTY_CARDS[0]
         authored = self.authored(self.GHOSTTY_CARDS)
@@ -4062,7 +4785,7 @@ Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
     def test_names_only_rules_that_exist_as_leak_rules(self):
         rules = {rule.split(" ")[0] for rule, _, _ in check_pr.check(CheckPr.TITLE, CheckPr.BODY)}
         self.assertLessEqual(check_pr.LEAK, rules)
-        self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3"})
+        self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3", "P4", "P5", "P6"})
 
 
 def npm(*versions: str, deprecated: tuple[str, ...] = ()) -> dict:

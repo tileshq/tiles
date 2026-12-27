@@ -7,6 +7,9 @@
 # the next step and still exits 0. Run: sh scripts/test_package.sh (CI job
 # `rust`, macOS only).
 set -eu
+# An exported CDPATH makes `cd` to a relative folder print its path, which
+# would end up in `here` below.
+unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)"
 [ "$(uname -s)" = Darwin ] || { echo "skip: the package builds on macOS only"; exit 0; }
 work="$(mktemp -d)"

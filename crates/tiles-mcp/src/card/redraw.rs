@@ -140,16 +140,17 @@ fn draw_saved(
             term_rows: num(geometry, "term_rows")
                 .filter(|r| (2.0..=1000.0).contains(r))
                 .map(|r| r as u16),
+            screen_rows: None,
             cell_px: (w as f32, h as f32),
             scale: scale as f32,
             frames: 0,
             entrance: tiles_engine::Entrance::Full,
             session: None,
-            #[cfg(feature = "compose")]
             beside: geometry["beside"] == true,
             // Drawn anew without an entrance.
-            #[cfg(feature = "compose")]
             split: 1,
+            // The picture is drawn again, whatever block its text has.
+            text: false,
         })
     };
     let look = match look {
@@ -322,7 +323,6 @@ pub fn redraw(id: &str, painter: &dyn Painter, cache: &Cache, theme: Theme) -> R
 /// When the card was saved without its call or geometry, was drawn from
 /// fetched rows this process does not hold (ADR-027), no longer draws, or
 /// does not fit `cols` and `rows`.
-#[cfg(feature = "compose")]
 pub fn refit(
     id: &str,
     painter: &dyn Painter,

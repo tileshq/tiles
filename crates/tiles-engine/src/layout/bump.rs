@@ -72,7 +72,7 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let ls = c.label_style();
     let n = rank.iter().flatten().flatten().copied().max().unwrap_or(1);
     let (colors, hl) = series_colors(c, &series, false);
-    let spotlight = hl.iter().any(|h| *h);
+    let spotlight = hl.iter().any(|h| *h) || c.highlight_hidden();
     let rank_labels: Vec<String> = (1..=n).map(|r| format!("#{r}")).collect();
     let rank_w = rank_labels
         .iter()
@@ -94,9 +94,10 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let left = c.left + PAD + rank_w + c.t.marks.label_padding;
     let right = (c.left + c.width - PAD - name_room).max(left + 1.0);
     let top = c.top + PAD + (ls.size * 0.5).ceil();
-    let h = HEIGHT
-        .max(RANK_STEP * f(n))
-        .max((ls.size + 2.0) * f(column.len()));
+    // Two ranks, and two names at the lines' ends, stand no closer at any
+    // height.
+    let least = (RANK_STEP * f(n)).max((ls.size + 2.0) * f(column.len()));
+    let h = c.plot_height_over(HEIGHT.max(least), least);
     let ys = points(n, top, top + h, 0.5);
     let xpos = points(xs.len(), left, right, 0.3);
     let muted = (Emphasis::Muted, c.pal.muted);
@@ -114,7 +115,7 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let mut order: Vec<usize> = (0..series.len()).collect();
     // Stacked as the call named them, so a focus changes no target.
     let leads: Vec<bool> = series.iter().map(|s| c.leads(s)).collect();
-    let lead_any = leads.iter().any(|l| *l);
+    let lead_any = leads.iter().any(|l| *l) || c.named_hidden();
     order.sort_by_key(|&i| leads[i]);
     let x_name = c.column_name("x");
     let s_name = c.column_name("series");

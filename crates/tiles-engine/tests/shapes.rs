@@ -25,6 +25,7 @@ fn scene(items: Vec<Item>) -> Scene {
         boxed: false,
         plot: Rect::from_xywh(0.0, 0.0, 200.0, 100.0),
         y_axis: false,
+        fit: None,
         items,
     }
 }

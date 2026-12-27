@@ -1,6 +1,5 @@
 //! The compositor prototype through a real pseudo-terminal: what reaches
 //! the terminal is composed, and the terminal comes back on every exit.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -55,7 +54,6 @@ fn run_with(
         .args(["run", "--terminal", "kitty", "codex"])
         .env("PATH", path)
         .env("HOME", dir)
-        .env("TILES_COMPOSE", "1")
         .envs(env.iter().copied())
         .env("TILES_CACHE_DIR", dir.join("cache"))
         .env("TILES_CELL_PX", "16x32")
@@ -113,8 +111,8 @@ fn the_terminal_receives_the_card_and_none_of_the_harnesss_bytes() {
     assert_eq!(out.matches("\x1b[?1049l").count(), 1, "and given back");
     let (_, after) = out.split_once("\x1b[?1049l").unwrap();
     assert!(
-        after.contains("before\r\n") && after.ends_with("\x1b[?7h"),
-        "the main screen's text stays, autowrap on: {after:?}"
+        after.contains("before\r\n") && after.ends_with("\x1b[?7h\x1b[?2026l"),
+        "the main screen's text stays, autowrap on, in the leave's update: {after:?}"
     );
     for mode in [
         "\x1b[?1003l",
@@ -147,18 +145,37 @@ fn a_killed_session_gives_the_terminal_back() {
 }
 
 #[test]
-fn a_failed_screen_is_handed_to_the_painter_and_the_harness_goes_on() {
+fn a_screen_that_gives_up_passes_the_session_through_and_says_so() {
     let dir = lab(
         "over",
         "printf '\\005'; sleep 1; printf '\\033[2J\\033[Hstill here'; sleep 1; exit 7",
     );
-    let (out, code, _) = run_with(&dir, None, &[("TILES_COMPOSE_FAIL", "1")]);
+    let trace = dir.join("trace");
+    let (out, code, _) = run_with(
+        &dir,
+        None,
+        &[
+            ("TILES_COMPOSE_FAIL", "1"),
+            ("TILES_TRACE", trace.to_str().unwrap()),
+        ],
+    );
     let out = text(&out);
     assert_eq!(code, Some(7), "the harness's own exit");
+    let written = std::fs::read_to_string(&trace).unwrap_or_default();
+    assert!(
+        written
+            .lines()
+            .any(|l| l == "compose: gave up, a test asked for it"),
+        "{written:?}"
+    );
     let (_, after) = out
         .rsplit_once("\x1b[H\x1b[2J")
-        .expect("the screen is cleared for the painter");
-    assert!(after.contains("still here"), "{after:?}");
-    assert!(after.contains("the invisible screen failed"), "{after:?}");
+        .expect("the screen is cleared for the harness");
+    // The harness's own bytes, untouched.
+    assert!(after.contains("\x1b[2J\x1b[Hstill here"), "{after:?}");
+    assert!(
+        after.contains("the invisible screen gave up (a test asked for it)"),
+        "{after:?}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

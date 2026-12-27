@@ -250,16 +250,16 @@ fn permission(dirs: &Dirs) -> serde_json::Value {
 }
 
 fn asks() -> serde_json::Value {
-    serde_json::json!({
+    crate::install::with_pane(serde_json::json!({
         "tiles_chart": "ask",
         "tiles_theme": "ask",
         "tiles_omni_topics": "ask",
         "tiles_omni_fields": "ask",
-    })
+    }))
 }
 
 fn allows() -> serde_json::Value {
-    serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
+    crate::install::with_pane(serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" }))
 }
 
 fn codex(dirs: &Dirs) -> String {
@@ -398,7 +398,6 @@ fn an_absent_login_installs_as_with_no_omni() {
             let spec = crate::addons::Spec {
                 tiles: crate::this_tiles(),
                 draw: install::installed_draw(h),
-                companion: false,
                 reach: Reach::default(),
                 env: vec![(
                     "TILES_DRAW".into(),

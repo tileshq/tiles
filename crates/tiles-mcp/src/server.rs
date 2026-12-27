@@ -18,6 +18,8 @@
 //! drawn from rows Tiles fetched from Omni or a warehouse
 //! ([`card::text_result`]).
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 
 use serde_json::{Value, json};
@@ -50,6 +52,37 @@ pub trait Browse {
     fn fields(&self, topic: &str) -> Result<String, String>;
 }
 
+/// The interactive pane beside the agent (ADR-073): opens it on a card and
+/// reads what the user picked on it. The binary implements it.
+pub trait Panes {
+    /// Opens the pane on card `id`, whose call is in the cache and asks for
+    /// rows as `asks` says, and says where it is or what the user has to run,
+    /// and what the user had picked on the card it takes the place of, with
+    /// labels as [`Panes::state`] gives them.
+    ///
+    /// # Errors
+    ///
+    /// Why no pane could be opened.
+    fn open(&self, id: &str, asks: card::Asks, shared: &[String]) -> Result<String, String>;
+    /// Whether a pane of this session is up beside the terminal on card
+    /// `id`, showing it or loading it. It is not where the user has yet to
+    /// run its command or its split has not started, and a chart call made
+    /// for the pane is then drawn inline instead (ADR-203).
+    fn shows(&self, id: &str) -> bool;
+    /// What the user picked in words, and where card `card` is given, that
+    /// card's picks as JSON keyed by its id. A label read from a row is in
+    /// them only when its card's origin is in `shared` ([`Server::shared`]).
+    ///
+    /// # Errors
+    ///
+    /// Why the pane could not be read, or that no pane shows `card`.
+    fn state(
+        &self,
+        card: Option<&str>,
+        shared: &[String],
+    ) -> Result<(String, Option<serde_json::Value>), String>;
+}
+
 /// Everything a session of the server needs.
 pub struct Server<'a> {
     /// The engine.
@@ -61,15 +94,17 @@ pub struct Server<'a> {
     /// Each registered source that is configured, with what it offered
     /// when the session started: its tools and instruction sentences.
     pub sources: Vec<(&'a dyn Source, Offer)>,
+    /// The pane, in a build that has it (ADR-070).
+    pub panes: Option<&'a dyn Panes>,
     /// The card cache, or why it could not be opened.
     pub cache: Result<Cache, Failure>,
+    /// The ids of the cards this session drew, the only ones it may open in
+    /// the pane (ADR-073).
+    pub drawn: RefCell<BTreeSet<String>>,
     /// The terminal geometry, read on every call so a resize applies.
     pub look: &'a dyn Fn() -> Look,
     /// How the card reaches the user.
     pub draw: Draw,
-    /// Whether `tiles run`'s companion window shows the cards
-    /// ([`crate::companion_from_env`]).
-    pub companion: bool,
     /// The origins whose rows' values go to the model in a chart result:
     /// `Omni` with `TILES_OMNI_VALUES_TO_MODEL=1`, a file's with
     /// `TILES_FILE_VALUES_TO_MODEL=1` (ADR-170), a source's origin with its
@@ -89,7 +124,7 @@ fn error(id: &Value, code: i64, message: &str) -> Value {
 }
 
 #[allow(clippy::needless_pass_by_value)] // Every caller formats the text for this call.
-fn tool_text(text: String, is_error: bool) -> Value {
+pub(crate) fn tool_text(text: String, is_error: bool) -> Value {
     json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
 }
 
@@ -236,7 +271,6 @@ fn annotations(fetches: bool, title: &str) -> Value {
 }
 
 /// When a model makes one call for several charts.
-#[cfg(feature = "compose")]
 const BESIDE: &str = "\nTwo or more charts asked for together, or a before and an after \
      (title them Before and After): one call, the others under row, past four under rows. \
      Charts of separate calls never share a row.";
@@ -251,8 +285,9 @@ pub fn chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> V
     let mut description = format!(
         "Draws a chart card inline in the user's terminal. Send title, form, claim, fields and \
          data, in that order, as the call's own top-level arguments, never nested under another key. Use it to \
-         answer any chart, graph or plot request instead of an artifact, web page, image file or \
-         ASCII chart. Pick a form, name the column for each of its roles under fields, write the \
+         answer any chart, graph or plot request, and any ask to show, compare or list numbers \
+         that compare, rank, break down or change over time, even when the user names no tool, \
+         instead of an artifact, web page, image file, ASCII chart or table. Pick a form, name the column for each of its roles under fields, write the \
          finding as the title, and highlight only when the title makes a claim about items it \
          names: \"Signups dropped in W3\" highlights W3, while a plain trend or overview such \
          as \"Monthly signups\" gets no highlight, so one series draws every mark in the accent \
@@ -267,7 +302,7 @@ pub fn chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> V
          sorting, colours, labels and axes. When the user asks for several metrics at once (a \
          dashboard, KPIs, an overview), make one call that draws them all as a dashboard: the \
          first card's keys at the top level, up to 3 more cards beside it under row, further rows under rows, and \
-         dashboard {{title, note}} for the shared headline and data note. Give each scorecard \
+         always dashboard {{title, note}} for the shared headline and data note. Give each scorecard \
          its recent periods (12 months), not one value. Title each card with a short metric \
          label (Monthly revenue) and no subtitle. Forms (roles; ? marks \
          optional):\n{}",
@@ -327,7 +362,9 @@ fn unversioned(mut schema: Value) -> Value {
 /// is required of the call or of a card under `row` or `rows`, since the
 /// server lifts one nested under a lone `intent` key (ADR-045); an empty
 /// `row` or `rows` is none; and a `dashboard` may leave out its title, the
-/// server drawing no heading, though a note still needs one.
+/// server drawing no heading over one card, though a note still needs one
+/// and so do several cards, which the server refuses without it in its own
+/// words (ADR-202), or be the title as text (ADR-207).
 fn taken_board(mut schema: Value) -> Value {
     let free = |card: &mut Value| {
         if let Some(o) = card.as_object_mut() {
@@ -345,9 +382,11 @@ fn taken_board(mut schema: Value) -> Value {
     free(&mut props["rows"]["items"]["items"]);
     if let Some(o) = props["dashboard"].as_object_mut() {
         o.remove("required");
+        // Text under dashboard is read as its title (ADR-207).
+        o.insert("type".into(), json!(["object", "string"]));
     }
     props["dashboard"]["description"] = format!(
-        "{}. A note needs a title",
+        "{}. Several cards need its title, and so does a note",
         props["dashboard"]["description"]
             .as_str()
             .unwrap_or_default()
@@ -412,7 +451,7 @@ fn with_row(mut schema: Value) -> Value {
                     "title": { "type": "string", "maxLength": tiles_intent::MAX_TITLE_CHARS },
                     "note": { "type": "string", "maxLength": tiles_intent::MAX_SUBTITLE_CHARS },
                 },
-                "description": "For several cards: the dashboard's title (the headline, such as Business, last 12 months) and an optional note the cards share (data source, date range, Example data), drawn once above the cards",
+                "description": "Always send it with several cards: the dashboard's title (the headline, such as Business, last 12 months) and an optional note the cards share (data source, date range, Example data), drawn once above the cards",
             }),
         );
     }
@@ -462,6 +501,23 @@ fn log_for_person(log: &mut dyn Write, e: &Failure) {
     let _ = writeln!(log, "tiles: {said}");
 }
 
+/// The chart tool's result for a call it refused, with a failure of the
+/// engine or the cache named in the server's log, which is the user's own,
+/// so a cache failure keeps its file there.
+pub(crate) fn refused(refusal: &Refusal, log: &mut dyn Write) -> Value {
+    if matches!(refusal, Refusal::Internal(_) | Refusal::Cache(_)) {
+        let said = refusal.to_person();
+        let _ = writeln!(log, "{}", tiles_term::sanitize::line(&said, 300));
+    }
+    tool_text(
+        format!(
+            "Tiles' {TOOL_NAME} refused: {}",
+            tiles_term::sanitize::line(&refusal.to_string(), 600)
+        ),
+        true,
+    )
+}
+
 impl Server<'_> {
     /// What this session can fetch from: Omni when it is configured, and
     /// each configured source.
@@ -482,14 +538,6 @@ impl Server<'_> {
 
     /// The tools this server offers.
     #[must_use]
-    #[cfg(not(feature = "compose"))]
-    pub fn tools(&self) -> Value {
-        tools(&self.painter.forms(), &self.reach())
-    }
-
-    /// The tools this server offers.
-    #[must_use]
-    #[cfg(feature = "compose")]
     pub fn tools(&self) -> Value {
         let mut tools = tools(&self.painter.forms(), &self.reach());
         if (self.look)().beside
@@ -497,7 +545,22 @@ impl Server<'_> {
         {
             said.push_str(BESIDE);
         }
+        #[cfg(debug_assertions)]
+        if self.panes.is_some() {
+            let key = self.chart_pane().is_some();
+            crate::pane::list(&mut tools, self.reach().fetches(), key);
+        }
         tools
+    }
+
+    /// The pane a chart call's `pane` key opens: only in a session `tiles
+    /// run` started, which names its harness ([`crate::HARNESS_ENV`]) and
+    /// pre-approves opening the pane. Elsewhere opening it asks, through
+    /// `pane_open`, so the key is neither listed nor honoured (ADR-203).
+    #[cfg(debug_assertions)]
+    fn chart_pane(&self) -> Option<&dyn Panes> {
+        self.panes
+            .filter(|_| (self.env)(crate::HARNESS_ENV).is_some())
     }
 
     fn initialize(&self, params: &Value) -> Value {
@@ -512,12 +575,32 @@ impl Server<'_> {
                 "prompts": { "listChanged": false },
             },
             "serverInfo": { "name": "tiles", "title": "Tiles", "version": tiles_intent::TILES_VERSION },
-            "instructions": instructions::session(self.draw, self.companion, self.reader(), &self.reach()),
+            "instructions": instructions::session(self.draw, &self.reach(), self.pane_route()),
         })
     }
 
+    /// How this server's session opens the pane, for its instruction: by
+    /// the chart call's key where that is listed ([`Self::chart_pane`]),
+    /// by the pane's tool where only the tools are, and not at all without
+    /// a pane.
+    #[cfg(debug_assertions)]
+    fn pane_route(&self) -> instructions::Pane {
+        match (self.panes, self.chart_pane()) {
+            (None, _) => instructions::Pane::None,
+            (Some(_), None) => instructions::Pane::Tool,
+            (Some(_), Some(_)) => instructions::Pane::Key,
+        }
+    }
+
+    /// A build without the pane (ADR-070) has no way to open one.
+    #[cfg(not(debug_assertions))]
+    #[allow(clippy::unused_self)]
+    fn pane_route(&self) -> instructions::Pane {
+        instructions::Pane::None
+    }
+
     /// Who reads the results ([`crate::reader_from_env`]).
-    fn reader(&self) -> Reader {
+    pub(crate) fn reader(&self) -> Reader {
         crate::reader_from_env(self.env)
     }
 
@@ -529,35 +612,42 @@ impl Server<'_> {
                 return tool_text(format!("Tiles' {TOOL_NAME} failed: {e}"), true);
             }
         };
-        let json = arguments.to_string();
+        // The pane key is the call's, not a card's: it is taken out, so the
+        // call is read and saved as any chart call (ADR-203).
+        let mut call = arguments.clone();
+        let for_pane = match card::pane_key(&mut call) {
+            Ok(for_pane) => for_pane,
+            Err(e) => return refused(&Refusal::Intent(e), log),
+        };
+        #[cfg(debug_assertions)]
+        if let (true, Some(panes)) = (for_pane, self.chart_pane()) {
+            return crate::pane::chart(&call, panes, self, cache, log);
+        }
+        let json = call.to_string();
         match card::make(&json, self.painter, self.fetch, cache, &(self.look)()) {
-            Ok(card) => {
+            Ok(mut card) => {
                 let _ = writeln!(log, "tiles: drew card {} ({})", card.id, card.forms());
+                self.drawn.borrow_mut().insert(card.id.clone());
+                if for_pane {
+                    let note = if cfg!(debug_assertions) && self.panes.is_some() {
+                        card::pane_only_under_run_note(&card)
+                    } else {
+                        card::no_pane_note(&card)
+                    };
+                    card.notes.insert(0, note);
+                }
                 tool_text(
                     card::text_result(
                         &card,
                         self.draw,
-                        self.companion,
+                        crate::companion_from_env(self.env),
                         &self.shared,
                         self.reader(),
                     ),
                     false,
                 )
             }
-            Err(refusal) => {
-                // The log is the user's own, so a cache failure keeps its file.
-                if matches!(refusal, Refusal::Internal(_) | Refusal::Cache(_)) {
-                    let said = refusal.to_person();
-                    let _ = writeln!(log, "{}", tiles_term::sanitize::line(&said, 300));
-                }
-                tool_text(
-                    format!(
-                        "Tiles' {TOOL_NAME} refused: {}",
-                        tiles_term::sanitize::line(&refusal.to_string(), 600)
-                    ),
-                    true,
-                )
-            }
+            Err(refusal) => refused(&refusal, log),
         }
     }
 
@@ -611,11 +701,27 @@ impl Server<'_> {
                 true,
             ),
         };
+        #[cfg(debug_assertions)]
+        if let Some(panes) = self.panes
+            && crate::PANE_TOOLS.contains(&name)
+        {
+            let session = crate::pane::Session {
+                drawn: &self.drawn.borrow(),
+                cache: &self.cache,
+                shared: &self.shared,
+                block: self.draw == Draw::Block,
+            };
+            return crate::pane::call(name, &args, panes, &session);
+        }
         match (name, self.browse) {
             (TOOL_NAME, _) if args.is_object() => Ok(self.chart(&args, log)),
             (TOOL_NAME, _) => Err((
                 -32602,
-                "arguments must be an object holding the chart's keys".into(),
+                format!(
+                    "arguments are {}, but the chart tool takes an object holding the chart's \
+                     keys: form, title, claim, fields and data",
+                    tiles_intent::what(&args)
+                ),
             )),
             (THEME_TOOL, _) if args.is_object() => self.theme(&args, log),
             (THEME_TOOL, _) => Err((-32602, "arguments must be an object".into())),

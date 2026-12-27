@@ -10,7 +10,6 @@
 //! The conversation stands as held while the block is typed, never blank,
 //! and the card comes whole with its block's last row, entering: it never
 //! comes as far as its block is typed, growing a row at a time.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;

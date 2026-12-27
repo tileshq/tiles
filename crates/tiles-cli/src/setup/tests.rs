@@ -1764,7 +1764,7 @@ fn step_lines_are_one_plain_line_each() {
 }
 
 #[test]
-fn on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open() {
+fn on_the_text_route_setup_says_cards_are_drawn_as_text_and_where_else_they_show() {
     let env = |vars: &'static [(&'static str, &'static str)]| {
         move |k: &str| {
             vars.iter()
@@ -1778,12 +1778,12 @@ fn on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open() {
     let (text, _, _) = drive(Args::default(), &shown, None);
     assert!(
         text.contains(
-            "  Pictures       (cards will not draw inline here; tiles doctor says how they open)\n"
+            "  Pictures       (no pictures here, so tiles run draws cards as text; tiles doctor says more)\n"
         ),
         "{text}"
     );
     let here = if cfg!(target_os = "macos") {
-        "tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed)"
+        "tiles run also shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed)"
     } else {
         "each reply gives the card's PNG path"
     };
@@ -1794,7 +1794,7 @@ fn on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open() {
     let (text, _, _) = drive(verbose, &shown, None);
     assert!(
         text.contains(&format!(
-            "      pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here {here}.\n"
+            "      pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here {here}.\n"
         )),
         "{text}"
     );
@@ -2274,6 +2274,46 @@ fn a_move_that_fails_keeps_its_copy_ahead() {
     assert!(text.contains("could not move "), "{text}");
     assert!(text.contains("is later on PATH than this one)\n"), "{text}");
     assert!(!text.contains("runs this"), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn with_this_one_off_path_the_copy_on_path_is_named_and_older_only_when_it_is() {
+    for (version, said) in [
+        ("0.1.9", "is the same version as this one and "),
+        ("0.2.0", "is newer than this one and "),
+        ("0.1.2", "is older than this one and "),
+        ("dev", ""),
+    ] {
+        let root = several(
+            &format!("only-{version}"),
+            &[("local", version), ("later", "0.1.2")],
+        );
+        // The running one, in usr, is not on PATH.
+        let copies = copies_in(&root, &["local", "later"]);
+        for tty in [true, false] {
+            let (text, asked, _) = drive_copies(Args::default(), &copies, tty, Some("y\n"));
+            assert!(!asked, "{text}");
+            assert!(
+                text.contains(&format!(
+                    "  Other tiles    ({}, version {version}, {said}comes first on PATH, so a terminal runs it; this one is not on PATH)\n  Other tiles    ({}, version 0.1.2, is older than this one and also on PATH)\n",
+                    root.join("local/tiles").display(),
+                    root.join("later/tiles").display(),
+                )),
+                "{text}"
+            );
+            assert!(root.join("local/tiles").exists() && root.join("later/tiles").exists());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    // On PATH, no line says this one is not.
+    let (root, _, copies) = shadowed("only-on", "0.1.9");
+    let (text, _, _) = drive_copies(Args::default(), &copies, false, None);
+    assert!(
+        text.contains("comes first on PATH, so a terminal runs it)\n"),
+        "{text}"
+    );
+    assert!(!text.contains("not on PATH"), "{text}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

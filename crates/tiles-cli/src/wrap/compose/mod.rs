@@ -1,6 +1,6 @@
 //! The invisible screen: the harness draws on a screen only Tiles sees, and
-//! the terminal receives finished frames, cards included. Built with the
-//! `compose` feature and chosen by `TILES_COMPOSE=1`.
+//! the terminal receives finished frames, cards included. Every session in
+//! a terminal runs on it; [`route`] picks only the sink.
 //!
 //! No byte of the harness's reaches the terminal: [`Pipe`] builds every one.
 //! This file is the part that cannot be pure: the pseudo-terminal, the
@@ -63,6 +63,8 @@ pub struct Composed {
     cell: CellSize,
     /// Whose cards show at their block's first row.
     early: When,
+    /// The harness stops at a second Escape only, as `OpenCode`.
+    twice: bool,
     /// The terminal, and its first round of answers, which with a cell
     /// answered late prove the display's scale ([`Composed::late_scale`]).
     terminal: Terminal,
@@ -72,6 +74,13 @@ pub struct Composed {
 }
 
 impl Composed {
+    /// Whether each card is drawn as text, in a terminal that shows no
+    /// picture.
+    #[must_use]
+    pub fn as_text(&self) -> bool {
+        self.sink == Sink::Text
+    }
+
     /// The display's scale, a whole number, that the first round's answers
     /// prove with the terminal's late answer `reply` to `CSI 16 t`, in a
     /// window of `window` px a cell ([`tiles_term::detect::scale`]); `None`
@@ -110,20 +119,17 @@ impl Composed {
     }
 }
 
-/// Whether the run is composed, and how: `TILES_COMPOSE=1`, and a harness
-/// and terminal [`route`] takes. Only a terminal it takes is asked the
-/// second round of questions: others may print them. Keys typed while it
-/// answers are kept in `session` with the first round's, whichever way the
-/// run goes on. A refusal goes to the trace only.
+/// How the run is composed: by the sink [`route`] takes for the harness in
+/// the terminal that answered `replies`. Only a terminal shown pictures is
+/// asked the second round of questions: others may print them. Keys typed
+/// while it answers are kept in `session` with the first round's. Why a
+/// terminal is drawn as text goes to the trace only.
 pub fn choose(
     session: &mut Session,
     harness: Harness,
     detected: &Detected,
     replies: Option<&Replies>,
-) -> Option<Composed> {
-    if std::env::var_os("TILES_COMPOSE").is_none_or(|v| v != "1") {
-        return None;
-    }
+) -> Composed {
     let mut facts = known(replies);
     // The person's own size, or the first round's, is in the server's
     // environment already.
@@ -152,35 +158,25 @@ pub fn choose(
         }
         choice = route(harness.name(), detected, &facts);
     }
-    match choice {
-        Choice::Compose(sink) => {
-            let mut composed = Composed {
-                facts,
-                sink,
-                cell,
-                early: early_cards(harness),
-                terminal: detected.terminal,
-                first: replies.cloned().unwrap_or_default(),
-                proven: tiles_term::detect::scale(detected.terminal, replies, winsize_cell_px())
-                    .is_some(),
-            };
-            if let Some(answer) = late {
-                composed.cell = composed.late(answer, winsize_cell_px(), None);
-            }
-            Some(composed)
-        }
-        Choice::Refused(why) => {
-            if let Some(path) = std::env::var_os("TILES_TRACE")
-                && let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)
-            {
-                let _ = writeln!(file, "compose: refused, {why}");
-            }
-            None
-        }
+    if let Choice::Text(why) = choice
+        && let Some(mut file) = super::trace_file()
+    {
+        let _ = writeln!(file, "compose: as text, {why}");
     }
+    let mut composed = Composed {
+        facts,
+        sink: choice.sink(),
+        cell,
+        early: early_cards(harness),
+        twice: harness == Harness::OpenCode,
+        terminal: detected.terminal,
+        first: replies.cloned().unwrap_or_default(),
+        proven: tiles_term::detect::scale(detected.terminal, replies, winsize_cell_px()).is_some(),
+    };
+    if let Some(answer) = late {
+        composed.cell = composed.late(answer, winsize_cell_px(), None);
+    }
+    composed
 }
 
 /// What the run needs beyond the terminal.
@@ -522,9 +518,14 @@ fn watch(
 ///
 /// # Errors
 ///
-/// When the pseudo-terminal cannot be opened or the harness cannot start.
+/// When the harness cannot start, or its pseudo-terminal cannot be read.
 #[allow(clippy::too_many_lines)] // One loop, read in one go.
-pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i32> {
+pub fn run(
+    session: Session,
+    standby: job::Held,
+    composed: &Composed,
+    run: &Run<'_>,
+) -> io::Result<i32> {
     let (raw, kept) = session.into_parts();
     let Run {
         launch,
@@ -538,30 +539,23 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     // two of them (ADR-104).
     let frames = frames.map(|(n, ms)| (sink::drawn(n, split), ms));
     let mut at = life::fit(size());
-    let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
-    pty.resize(pty_process::Size::new(at.0, at.1))
-        .map_err(io::Error::other)?;
-    super::keys_input(&pts, !kept.is_empty())?;
-    // First, so that it stands by the time the harness has something to show.
-    let scroll_off = composed.facts.alternate_scroll == Some(false);
-    let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));
     // Before the harness starts, so every card it makes counts as this run's.
     let mut cards = Cards::new(
-        CachePictures::new(cache, motion.session),
+        CachePictures::new(cache, motion.session).for_text(composed.as_text()),
         cache,
         motion.session,
     );
-    let child = pty_process::blocking::Command::new(std::env::current_exe()?)
-        .args(["run", job::JOB, &launch.program])
-        .args(&launch.args)
-        .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .spawn(pts)
-        .map_err(|e| {
-            io::Error::other(format!(
-                "cannot start {}: {e}",
-                tiles_term::sanitize::line(&launch.program, 80)
-            ))
-        })?;
+    // The harness first: its job leader has stood by since the terminal
+    // was asked, and it starts while the guard does.
+    let (pty, child) = standby.launch(launch, at, !kept.is_empty()).map_err(|e| {
+        io::Error::other(format!(
+            "cannot start {}: {e}",
+            tiles_term::sanitize::line(&launch.program, 80)
+        ))
+    })?;
+    // Nothing is set on the terminal before it stands.
+    let scroll_off = composed.facts.alternate_scroll == Some(false);
+    let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));
     let recorder = Recorder::open();
     recorder.write(&Rec::Facts(&composed.facts.to_json()));
     recorder.write(&Rec::Resize {
@@ -600,7 +594,8 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let sink = sink::make_paced(composed.sink, steps, split, motion.session, &composed.facts);
     if let Some(file) = &mut trace {
         let _ = writeln!(file, "compose: drawn by the {} sink", sink.name());
-        if let Some((n, ms)) = frames {
+        // The text sink plays no frame, so it says nothing of an entrance.
+        if let Some((n, ms)) = frames.filter(|_| sink.name() != "text") {
             let fps = if split > 1 { 60 } else { 20 };
             let _ = writeln!(
                 file,
@@ -620,7 +615,11 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     if let Some(guard) = &mut screen.guard {
         guard.stands();
     }
-    let mut input = Input::default();
+    let mut input = if composed.twice {
+        Input::twice()
+    } else {
+        Input::default()
+    };
     // The keys typed while the first round was answered, then the second's.
     let early = input.take(&kept, &mut screen.pipe, Duration::ZERO);
     if !early.is_empty() {
@@ -643,7 +642,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let mut code = None;
     let mut until: Option<Instant> = None;
     let mut closed = false;
-    let mut over = false;
+    let mut over: Option<GiveUp> = None;
     let mut stopping: Option<Instant> = None;
     // The maker is making a picture.
     let mut busy = false;
@@ -712,8 +711,12 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
                     if !screen.write(&effects.to_terminal) {
                         break 'run;
                     }
-                    if screen.pipe.failed() || (made && chunk.contains(&0x05)) {
-                        over = true;
+                    if screen.pipe.failed() {
+                        over = Some(GiveUp::Model);
+                        break 'run;
+                    }
+                    if made && chunk.contains(&0x05) {
+                        over = Some(GiveUp::Asked);
                         break 'run;
                     }
                     if effects.redraw {
@@ -874,6 +877,14 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
                     for note in pipe.scene.notes() {
                         let _ = writeln!(file, "{:9.1} {note}", now.as_secs_f64() * 1000.0);
                     }
+                    // What `tiles check` reads to say a card was seen.
+                    for id in pipe.scene.wholes() {
+                        let _ = writeln!(
+                            file,
+                            "{:9.1} {id} whole: its block is on screen with its card",
+                            now.as_secs_f64() * 1000.0
+                        );
+                    }
                     let took = started.elapsed().saturating_sub(wrote);
                     if took >= Duration::from_millis(20) {
                         let _ = writeln!(
@@ -891,7 +902,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             End::Goes => {}
             End::Gone => break,
             End::Failed => {
-                over = true;
+                over = Some(GiveUp::Model);
                 break;
             }
         }
@@ -918,11 +929,16 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             let _ = writeln!(file, "compose: the screen model failed {failures} times");
         }
     }
-    if over && code.is_none() {
+    if let Some(why) = over.filter(|_| code.is_none()) {
+        // Each give-up is a fault of the composed screen's: it is counted in
+        // the trace and said, so that none passes unseen.
+        if let Some(file) = &mut trace {
+            let _ = writeln!(file, "compose: gave up, {}", why.name());
+        }
         let bytes = screen.pipe.hand_over();
         screen.write(&bytes);
-        // What waited for a frame kept back is not lost: the painter shows
-        // the screen as the agent draws it.
+        // What waited for a frame kept back is not lost: the harness's own
+        // screen shows it.
         let waited = input.waited();
         if !waited.is_empty() {
             to_agent.key(waited);
@@ -936,12 +952,10 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             to_agent: &to_agent,
             agent,
         };
-        let code = painted(&wires, run, cards.into_pictures(), at);
+        let code = passed(&wires, run, at);
         drop(raw);
         drop(pty);
-        eprintln!(
-            "tiles: the invisible screen failed, so cards were drawn over the session instead; the harness was not affected"
-        );
+        eprintln!("{}", why.line());
         // A signal ended it with the agent's modes still on: the guard
         // undoes them.
         // "Clean" comes only once the terminal took the bytes, as in `give_back`.
@@ -999,7 +1013,7 @@ fn give(pipe: &mut Pipe, deck: &mut dyn Deck, maker: Option<&mpsc::Sender<Job>>,
 /// Writes the conversation's size and what is known of the cell's for the
 /// MCP server, as `note_size` does for main's wrapper.
 fn note(run: &Run<'_>, (rows, cols): (u16, u16), cell: CellSize) {
-    let width = super::paint::conversation_cols(run.motion.panel, cols);
+    let width = super::conversation_cols(run.motion.panel, cols);
     let file = super::conversation_file(run.cache, run.motion.session);
     let _ = std::fs::write(file, cell.text(width, rows));
 }
@@ -1023,7 +1037,7 @@ enum End {
     Goes,
     /// The harness or the terminal is gone.
     Gone,
-    /// The pipe failed: the painter takes the screen over.
+    /// The pipe failed: the session goes on without it.
     Failed,
 }
 
@@ -1176,7 +1190,7 @@ fn keys(tx: &mpsc::SyncSender<Event>) -> mpsc::Receiver<Vec<u8>> {
     out
 }
 
-/// What the loop hands to main's painter.
+/// What the loop hands to the pass-through ([`passed`]).
 struct Wires<'a> {
     pty: &'a pty_process::blocking::Pty,
     rx: &'a mpsc::Receiver<Event>,
@@ -1185,26 +1199,48 @@ struct Wires<'a> {
     agent: Pid,
 }
 
-/// The rest of the session through main's painter, from an empty screen:
-/// the harness's bytes pass through, cards are drawn over its blocks.
-fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u16, u16)) -> i32 {
-    use super::paint::{Painter, TICK};
-    let motion = run.motion;
-    let mut painter = Painter::new(at.0, at.1, run.route, pictures)
-        .with_panel(motion.panel)
-        .with_session(motion.session);
-    if motion.on {
-        painter = painter.with_motion(motion.background);
+/// Why the composed screen gave a session up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GiveUp {
+    /// The screen model kept failing.
+    Model,
+    /// A test build asked for it.
+    Asked,
+}
+
+impl GiveUp {
+    /// Its name in the trace.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Model => "the screen model kept failing",
+            Self::Asked => "a test asked for it",
+        }
     }
+
+    /// The line said once the session is over.
+    fn line(self) -> String {
+        format!(
+            "tiles: the invisible screen gave up ({}), so the rest of the session showed no cards; the harness was not affected",
+            self.name()
+        )
+    }
+}
+
+/// How often the pass-through looks at the window's size with nothing
+/// else to do.
+const LOOK: Duration = Duration::from_millis(50);
+
+/// The rest of the session with the harness's bytes passed through
+/// untouched, from an empty screen: no card is drawn.
+fn passed(wires: &Wires<'_>, run: &Run<'_>, mut at: (u16, u16)) -> i32 {
+    let motion = run.motion;
     life::nudge(wires.pty, at);
-    let started = Instant::now();
     let mut out = io::stdout().lock();
     let mut code = None;
     let mut until: Option<Instant> = None;
     loop {
-        painter.set_now(started.elapsed());
-        let bytes = match wires.rx.recv_timeout(TICK) {
-            Ok(Event::Output(chunk)) => painter.feed(&chunk),
+        let bytes = match wires.rx.recv_timeout(LOOK) {
+            Ok(Event::Output(chunk)) => chunk,
             Ok(Event::Signal(s)) => return job::signal_code(s),
             Ok(Event::Exited(c)) => {
                 code = Some(c);
@@ -1215,13 +1251,13 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
                 until.get_or_insert(Instant::now() + GRACE);
                 Vec::new()
             }
-            // It goes on at once: the terminal is the painter's.
+            // It goes on at once: the terminal is the harness's.
             Ok(Event::Stopped) => {
                 let _ = kill_process(wires.agent, Signal::CONT);
                 Vec::new()
             }
-            Ok(Event::Keys | Event::Resize | Event::Drawn | Event::Made(_)) => Vec::new(),
-            Err(mpsc::RecvTimeoutError::Timeout) => painter.tick(started.elapsed()),
+            Ok(Event::Keys | Event::Resize | Event::Drawn | Event::Made(_))
+            | Err(mpsc::RecvTimeoutError::Timeout) => Vec::new(),
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
         while let Ok(bytes) = wires.keys.try_recv() {
@@ -1237,10 +1273,6 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
             at = real;
             let _ = wires.pty.resize(pty_process::Size::new(at.0, at.1));
             note_size(run.cache, motion.session, motion.panel, at);
-            let bytes = painter.resize(at.0, at.1);
-            if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
-                break;
-            }
         }
         if until.is_some_and(|u| Instant::now() >= u) {
             break;
@@ -1314,6 +1346,56 @@ mod tests {
     }
 
     #[test]
+    fn every_harness_is_composed_wherever_it_runs() {
+        use tiles_term::detect::{Replies, detect};
+
+        use crate::harness::Harness;
+        let chosen = |h, env: &[(&str, &str)], r: Option<&Replies>| {
+            let d = detect(
+                &|k: &str| {
+                    env.iter()
+                        .find(|(n, _)| *n == k)
+                        .map(|(_, v)| (*v).to_string())
+                },
+                r,
+            )
+            .unwrap();
+            let mut session = crate::wrap::Session {
+                raw: crate::wrap::RawGuard(None),
+                typed: Vec::new(),
+            };
+            super::choose(&mut session, h, &d, r).sink
+        };
+        let kitty = [("TERM", "xterm-kitty")];
+        let konsole =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c");
+        let cut = Replies::parse(b"\x1bP>|Konsole 23.08.5\x1b\\");
+        for h in Harness::ALL {
+            assert_eq!(chosen(h, &kitty, None), Sink::PlaceholderKitty, "{h:?}");
+            // A terminal whose own answer names another is composed by what
+            // it answered, not by the variables it inherited; answers the
+            // time-out cut prove nothing.
+            assert_eq!(chosen(h, &kitty, Some(&konsole)), Sink::Precut, "{h:?}");
+            assert_eq!(
+                chosen(h, &kitty, Some(&cut)),
+                Sink::PlaceholderKitty,
+                "{h:?}"
+            );
+            // Pictures or none, every terminal is.
+            assert_eq!(
+                chosen(h, &[("TERM_PROGRAM", "Apple_Terminal")], None),
+                Sink::Text,
+                "{h:?}"
+            );
+            assert_eq!(
+                chosen(h, &[("TERM", "xterm-kitty"), ("TMUX", "/t,1,0")], None),
+                Sink::Text,
+                "{h:?}"
+            );
+        }
+    }
+
+    #[test]
     fn an_unknown_terminal_is_routed_by_whether_its_answers_ended() {
         use tiles_term::compose::route::{Choice, Sink, route};
         use tiles_term::detect::{Replies, detect};
@@ -1330,7 +1412,7 @@ mod tests {
         assert_eq!(choose(&whole), Choice::Compose(Sink::Precut));
         assert_eq!(
             choose(&cut),
-            Choice::Refused("the terminal did not answer in time")
+            Choice::Text("the terminal did not answer in time")
         );
     }
 
@@ -1594,6 +1676,109 @@ mod tests {
             panic!("the maker's picture");
         };
         assert_eq!(*made.lock().unwrap(), ["tiles-maker"], "made by the maker");
+    }
+
+    /// One card, 40 columns by 9 rows, whose PNGs are made only where the
+    /// work is called, each time with the name of the thread that called
+    /// it: the cut-picture route's bands (ADR-199).
+    struct Bands(Vec<CardId>, Arc<Mutex<Vec<String>>>);
+
+    impl Art for Bands {
+        fn png(&mut self, _: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
+            // The whole card is the cached picture as it is: a band of it
+            // is made.
+            if (first, count) != (0, 9) {
+                self.1.lock().ok()?.push("the loop".into());
+            }
+            Some(format!("{step}:{first}+{count}").into_bytes())
+        }
+        fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+            Some((40, 9))
+        }
+        fn png_work(
+            &mut self,
+            _: CardId,
+            step: u8,
+            first: u16,
+            count: u16,
+        ) -> Option<tiles_term::compose::types::Work> {
+            let made = Arc::clone(&self.1);
+            Some(Box::new(move || {
+                let here = std::thread::current().name().unwrap_or("").to_string();
+                made.lock().ok()?.push(here);
+                Some(format!("{step}:{first}+{count}").into_bytes())
+            }))
+        }
+    }
+
+    impl Deck for Bands {
+        fn card(&mut self, id: &str) -> Option<Card> {
+            (id == "a1b2c3").then(|| Card {
+                id: kitty::image_id(0x00a1_b2c3),
+                cols: 40,
+                rows: 9,
+            })
+        }
+        fn missing(&mut self) -> bool {
+            false
+        }
+        fn fresh(&mut self) -> Vec<CardId> {
+            std::mem::take(&mut self.0)
+        }
+    }
+
+    /// On the cut-picture route a card that stands in its block from the
+    /// block's second row is a band of its own, its picture decoded, cut
+    /// and encoded again (ADR-137): the maker makes it, never the loop
+    /// (ADR-199). Its block comes before the maker ran: the frame writes
+    /// the agent's text at once and owes the band, the maker makes it, and
+    /// the next frame places it.
+    #[test]
+    fn on_the_cut_route_the_maker_makes_the_second_row_band_and_the_text_waits_for_none() {
+        let made = Arc::new(Mutex::new(Vec::new()));
+        let mut deck = Bands(vec![kitty::image_id(0x00a1_b2c3)], Arc::clone(&made));
+        let facts = Facts::default();
+        let sink = sink::make_for(Sink::Precut, 10, 0, &facts);
+        let (entrance, steps) = sink::entrance(sink.as_ref(), Some((10, 50)));
+        let mut pipe = Pipe::new((24, 80), facts, sink, None);
+        pipe.scene.entrance(entrance, steps);
+        pipe.scene
+            .early(tiles_term::compose::scene::When::ByDefault);
+        pipe.owing(true);
+        let _ = pipe.frame(&mut deck, Duration::ZERO);
+        while pipe.upload().is_some() {}
+        let mut block = b"READY\r\n".to_vec();
+        for row in 1..=9 {
+            let title = if row == 1 { " Signups" } else { "" };
+            block.extend(format!("[tile:a1b2c3 {row:02}/09]{title}\r\n").into_bytes());
+        }
+        block.extend(b"BLOCKEND\r\n");
+        pipe.feed(&block, Duration::from_millis(1));
+        let now = pipe.due().expect("a frame for the block");
+        let first = String::from_utf8_lossy(&pipe.frame(&mut deck, now)).into_owned();
+        assert!(first.contains("BLOCKEND"), "the agent's text at once");
+        assert!(!first.contains("a=T"), "its band owed, not made: {first:?}");
+        assert!(made.lock().unwrap().is_empty(), "nothing made on the loop");
+        assert_eq!(pipe.making(), Some(true), "the second-row band");
+        let (tx, rx) = mpsc::sync_channel(4);
+        let maker = super::maker(tx).expect("a thread");
+        let mut busy = false;
+        super::give(&mut pipe, &mut deck, Some(&maker), &mut busy);
+        assert!(busy, "handed to the maker");
+        let Ok(Event::Made(one)) = rx.recv_timeout(Duration::from_secs(10)) else {
+            panic!("the maker's picture");
+        };
+        pipe.made(one);
+        let now = pipe.due().expect("a frame for the band made");
+        let next = String::from_utf8_lossy(&pipe.frame(&mut deck, now)).into_owned();
+        assert!(next.contains("a=T"), "placed once made: {next:?}");
+        let payload = tiles_term::b64::encode(b"1:1+8");
+        assert!(next.contains(&payload), "the band's own bytes: {next:?}");
+        assert!(
+            made.lock().unwrap().iter().all(|t| t == "tiles-maker"),
+            "made by the maker: {:?}",
+            made.lock().unwrap()
+        );
     }
 
     /// The terminal, as it shows what it is sent.

@@ -11,7 +11,10 @@
 //! stay 8 apart and carry no colour (ADR-047); no house or plain category
 //! is red, orange or magenta, each replaced one stays 10 apart from its
 //! neighbours with tritanopia too, no category sits near a context grey,
-//! and no series takes a text or axis colour.
+//! and no series takes a text or axis colour. A value written in a series
+//! colour stands 4.5:1 as text does, and the house series after the accent
+//! keep to a band of blue-to-violet hues, the line apart from its columns by
+//! hue and, on Obsidian and light, from the accent by lightness (ADR-163).
 // The formulas keep the published papers' one-letter names and averages.
 #![allow(
     clippy::many_single_char_names,
@@ -179,20 +182,27 @@ fn themes_in(file: &str) -> Vec<Palette> {
 }
 
 /// The house and the plain themes, both checked whichever one the build
-/// seals.
+/// seals. A build that took a design pack, in a tree without the house
+/// file, checks the pack's own themes as the house ones.
 fn house_and_plain_themes() -> Vec<(&'static str, Palette)> {
-    ["tokens.json", "plain/tokens.json"]
+    let mut themes: Vec<(&'static str, Palette)> = ["tokens.json", "plain/tokens.json"]
         .into_iter()
         .flat_map(|file| themes_in(file).into_iter().map(move |p| (file, p)))
-        .collect()
+        .collect();
+    if tiles_engine::SEAL_SOURCE != "assets" && themes_in("tokens.json").is_empty() {
+        let e = Engine::new().unwrap();
+        themes.extend(e.tokens().themes.all().map(|p| ("tokens.json", p.clone())));
+    }
+    themes
 }
 
-/// ADR-047: the categorical slots, counted from 1, that took a new colour,
-/// by tokens file and theme.
+/// ADR-047, ADR-163: the categorical slots, counted from 1, that took a new
+/// colour, by tokens file and theme. The house themes keep only the accent
+/// in slot 1 from before ADR-163's palette.
 const REPLACED_SLOTS: [(&str, &str, &[usize]); 5] = [
-    ("tokens.json", "obsidian", &[3, 4]),
-    ("tokens.json", "light", &[4]),
-    ("tokens.json", "dark", &[2, 4]),
+    ("tokens.json", "obsidian", &[2, 3, 4, 5]),
+    ("tokens.json", "light", &[2, 3, 4, 5]),
+    ("tokens.json", "dark", &[2, 3, 4, 5]),
     ("plain/tokens.json", "dark", &[3, 4]),
     ("plain/tokens.json", "light", &[3, 4]),
 ];
@@ -346,6 +356,185 @@ fn a_near_context_slot_past_the_categories_fails() {
             ),
         ]
     );
+}
+
+/// Least contrast of a value written in a series colour on its card: the
+/// text floor `ink` and `muted` meet (ADR-163). A bar-line writes its line's
+/// values and right-hand axis in the line's colour.
+const LABEL_CONTRAST: f64 = 4.5;
+
+/// ADR-163: the categories, counted from 1, that stand under
+/// `LABEL_CONTRAST` on their card, by tokens file and theme. Obsidian's is
+/// its accent (4.05:1, ADR-047), left to a call of its own; plain's are
+/// colours ADR-037 and ADR-047 chose to meet 3:1 as marks.
+const CATEGORIES_UNDER_LABEL_CONTRAST: [(&str, &str, &[usize]); 3] = [
+    ("tokens.json", "obsidian", &[1]),
+    ("plain/tokens.json", "dark", &[3]),
+    ("plain/tokens.json", "light", &[3, 5]),
+];
+
+/// The slots `list` names for `theme` of `file`, or none.
+fn listed(list: &[(&str, &str, &'static [usize])], file: &str, theme: &str) -> &'static [usize] {
+    list.iter()
+        .find(|(f, name, _)| *f == file && *name == theme)
+        .map_or(&[], |(_, _, slots)| slots)
+}
+
+/// Every way the categories of `p` miss the label floor, where `under` lists
+/// the slots that stand under it.
+fn label_failures(p: &Palette, under: &[usize]) -> Vec<String> {
+    let mut failures = Vec::new();
+    for (i, c) in p.categorical.iter().enumerate() {
+        let r = contrast(*c, p.card);
+        match (under.contains(&(i + 1)), r >= LABEL_CONTRAST) {
+            (true, true) => failures.push(format!(
+                "{}: cat_{} stands {r:.2}:1 on the card; drop it from the list",
+                p.name,
+                i + 1
+            )),
+            (false, false) => failures.push(format!(
+                "{}: a value in cat_{} is {r:.2}:1 on the card",
+                p.name,
+                i + 1
+            )),
+            _ => {}
+        }
+    }
+    failures
+}
+
+/// ADR-163: a value written in a series colour reads as text does, at 4.5:1
+/// on the card, but for the listed categories, each of which still does not.
+#[test]
+fn a_value_in_a_series_colour_stands_four_and_a_half_to_one() {
+    for (file, p) in house_and_plain_themes() {
+        let under = listed(&CATEGORIES_UNDER_LABEL_CONTRAST, file, &p.name);
+        let failures = label_failures(&p, under);
+        assert!(failures.is_empty(), "{file} {}", failures.join("\n"));
+    }
+}
+
+#[test]
+fn a_series_under_four_and_a_half_to_one_fails_unless_listed() {
+    let mut light = themes_in("plain/tokens.json")
+        .into_iter()
+        .find(|p| p.name == "light")
+        .unwrap();
+    let under = listed(
+        &CATEGORIES_UNDER_LABEL_CONTRAST,
+        "plain/tokens.json",
+        "light",
+    );
+    assert_eq!(label_failures(&light, under), Vec::<String>::new());
+    light.categorical[1] = Rgba::parse("#3a7fb8").unwrap();
+    light.categorical[2] = Rgba::parse("#2a5a73").unwrap();
+    let (blue, slate) = (
+        contrast(light.categorical[1], light.card),
+        contrast(light.categorical[2], light.card),
+    );
+    assert!(blue < LABEL_CONTRAST && slate >= LABEL_CONTRAST);
+    assert_eq!(
+        label_failures(&light, under),
+        [
+            format!("light: a value in cat_2 is {blue:.2}:1 on the card"),
+            format!("light: cat_3 stands {slate:.2}:1 on the card; drop it from the list"),
+        ]
+    );
+}
+
+/// ADR-163: the house themes whose series after the accent take palette A4,
+/// dark with shades of its own.
+const BAND_THEMES: [(&str, &str); 3] = [
+    ("tokens.json", "obsidian"),
+    ("tokens.json", "light"),
+    ("tokens.json", "dark"),
+];
+/// ADR-163: the `CIELCh` hues those series keep to, about 212 to 312
+/// degrees, blue to violet: no red, orange or magenta (ADR-047), and no
+/// yellow, lime, green or mint. The floor sits at 210 so that the
+/// fallback palette's pale ice series 4 still passes.
+const BAND_HUES: std::ops::RangeInclusive<f64> = 210.0..=312.0;
+/// ADR-163: least hue angle between a bar-line's line (`cat_3`) and the
+/// columns it crosses (`cat_2`).
+const LINE_HUE_GAP: f64 = 60.0;
+/// ADR-163: least contrast between the line and the accent's columns
+/// (`cat_1`), whose hue family it shares, so lightness tells them apart.
+const LINE_OVER_ACCENT: f64 = 2.0;
+/// ADR-163: the themes whose line stands `LINE_OVER_ACCENT` over the accent:
+/// palette A4, which names no shades for dark.
+const LINE_OVER_ACCENT_THEMES: [(&str, &str); 2] =
+    [("tokens.json", "obsidian"), ("tokens.json", "light")];
+
+/// Every way the series of `p` after the accent leave ADR-163's limits; the
+/// line's contrast over the accent counts only `over_accent`.
+fn band_failures(p: &Palette, over_accent: bool) -> Vec<String> {
+    let mut failures = Vec::new();
+    let cat = &p.categorical;
+    for (i, c) in cat.iter().enumerate().skip(1) {
+        let (_, chroma, hue) = lch(*c);
+        if chroma >= CONTEXT_CHROMA && !BAND_HUES.contains(&hue) {
+            failures.push(format!("{}: cat_{} has hue {hue:.0}", p.name, i + 1));
+        }
+    }
+    let gap = (lch(cat[2]).2 - lch(cat[1]).2).abs();
+    let gap = gap.min(360.0 - gap);
+    if gap < LINE_HUE_GAP {
+        failures.push(format!("{}: cat_3 is {gap:.0} degrees from cat_2", p.name));
+    }
+    let r = contrast(cat[2], cat[0]);
+    if over_accent && r < LINE_OVER_ACCENT {
+        failures.push(format!("{}: cat_3 is {r:.2}:1 over cat_1", p.name));
+    }
+    failures
+}
+
+#[test]
+fn the_house_series_keep_to_the_blue_to_violet_band_and_the_line_stands_apart() {
+    for (file, p) in house_and_plain_themes() {
+        if BAND_THEMES.contains(&(file, p.name.as_str())) {
+            let over = LINE_OVER_ACCENT_THEMES.contains(&(file, p.name.as_str()));
+            let failures = band_failures(&p, over);
+            assert!(failures.is_empty(), "{file} {}", failures.join("\n"));
+        }
+    }
+}
+
+#[test]
+fn a_mint_series_or_a_line_near_its_columns_leaves_the_band_limits() {
+    let mut p = themes_in("plain/tokens.json")
+        .into_iter()
+        .find(|p| p.name == "light")
+        .unwrap();
+    for (i, hex) in ["#1d6f8f", "#3f2370", "#2a5a73", "#3d4f9a"]
+        .into_iter()
+        .enumerate()
+    {
+        p.categorical[i + 1] = Rgba::parse(hex).unwrap();
+    }
+    assert!(
+        band_failures(&p, true).is_empty(),
+        "{:?}",
+        band_failures(&p, true)
+    );
+    let mut mint = p.clone();
+    mint.categorical[3] = Rgba::parse("#3f8f80").unwrap();
+    assert_eq!(band_failures(&mint, true), ["light: cat_4 has hue 179"]);
+    let mut blue_line = p.clone();
+    blue_line.categorical[2] = Rgba::parse("#2b6a9a").unwrap();
+    let failures = band_failures(&blue_line, true);
+    assert!(
+        failures.iter().any(|f| f.contains("degrees from cat_2"))
+            && failures.iter().any(|f| f.contains("over cat_1")),
+        "{failures:?}"
+    );
+    let mut pale_line = p;
+    pale_line.categorical[2] = Rgba::parse("#6a4fa8").unwrap();
+    let r = contrast(pale_line.categorical[2], pale_line.categorical[0]);
+    assert_eq!(
+        band_failures(&pale_line, true),
+        [format!("light: cat_3 is {r:.2}:1 over cat_1")]
+    );
+    assert_eq!(band_failures(&pale_line, false), Vec::<String>::new());
 }
 
 /// ADR-047: a series never draws in its theme's text or axis colour, so a

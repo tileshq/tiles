@@ -40,7 +40,7 @@ Blocks == 1..N
 Is(b) == Bug = b
 
 Shows == {"none", "held", "blank", "card"}
-Lives == {"composed", "stopping", "stopped", "painter", "over", "killed"}
+Lives == {"composed", "stopping", "stopped", "passed", "over", "killed"}
 Fates == {"open", "cut", "reserved", "done"}
 Ents == {"no", "on", "over"}
 \* What the person sends: a key, a paste or a click for the harness; Esc or
@@ -788,11 +788,12 @@ End ==
     /\ pp' = PpLeft /\ term' = Blank
     /\ UNCHANGED <<mem, grid, dirty, ready, size, rz, sc, out, key, ever, made>>
 
-\* The pipe failed past MAX_REBUILDS: Pipe::hand_over to the painter, every
-\* picture deleted, the screen cleared, the harness's modes as they are.
+\* The pipe failed past MAX_REBUILDS: Pipe::hand_over, every picture
+\* deleted, the screen cleared, the harness's modes as they are; the rest of
+\* the session passes through.
 Fail ==
     /\ Loop
-    /\ life' = "painter"
+    /\ life' = "passed"
     /\ pics' = IF Is("handover-keeps-pictures") THEN pics ELSE {}
     /\ alt' = IF Main THEN FALSE ELSE alt
     /\ pp' = PpLeft /\ term' = Blank
@@ -807,7 +808,7 @@ Kill9 ==
                    ever, made>>
 
 Over ==
-    /\ life \in {"over", "killed", "painter"}
+    /\ life \in {"over", "killed", "passed"}
     /\ UNCHANGED vars
 
 Next ==
@@ -828,12 +829,27 @@ NoWheel == key \notin {"up", "down"}
 NoEsc == key # "esc"
 OnlyKeys == key \in {"none", "key", "waits"}
 
+\* ENABLED <<Frame>>_vars and ENABLED <<PassKey>>_vars, as state predicates.
+\* Frame's and PassKey's branches only give each variable its next value,
+\* over choices that are never empty, so each is enabled exactly when its
+\* guard holds; and no step of either stutters: a Frame step sets `out`, or
+\* clears `ready` or `dirty`, whichever made it due, and a PassKey step
+\* changes `key`, or, where what waited waits again, keeps back the frame it
+\* has just drawn (`pp.kept` from FALSE to TRUE).
+FrameOn == Loop /\ Due
+PassKeyOn == Loop /\ key \in Sends /\ (~Withholds \/ Is("keys-past-held"))
+
 \* The loop keeps going and time passes; what the person sent is taken
 \* whenever it may be. The harness may stop typing, or hold its update, for
-\* good.
-FairSpec ==
-    /\ Spec
-    /\ SF_vars(Frame) /\ WF_vars(Land) /\ SF_vars(PassKey) /\ SF_vars(PassWheel)
+\* good. SF_vars(Frame) and SF_vars(PassKey) are written out with the two
+\* predicates above in place of their ENABLED: TLC otherwise works out
+\* ENABLED in every state by building the frame again, every choice of it,
+\* which kept the first liveness runs from ending (README.md).
+Fairness ==
+    /\ <>[]~FrameOn \/ []<>(<<Frame>>_vars)
+    /\ WF_vars(Land)
+    /\ <>[]~PassKeyOn \/ []<>(<<PassKey>>_vars)
+    /\ SF_vars(PassWheel)
     \* PassKey in the turn that writes the kept frame: turn_end, checked by
     \* a_key_waits_for_the_kept_frame_that_shows_the_held_lines.
     /\ SF_vars(KeyMid)
@@ -841,6 +857,8 @@ FairSpec ==
     /\ WF_vars(ElapseSpace) /\ WF_vars(ElapseSync) /\ WF_vars(ElapseKept)
     /\ WF_vars(ElapseTick)
     /\ \A b \in Blocks : WF_vars(ElapseEnt(b))
+
+FairSpec == Spec /\ Fairness
 
 (***************************************************************************)
 (* The properties.                                                         *)
@@ -899,10 +917,10 @@ EntersOnce == [][\A b \in Blocks : sc.ent[b] = "over" => sc'.ent[b] = "over"]_va
 PlacedPicturesExist ==
     life \in {"composed", "stopping"} => CardsOf(term) \subseteq pics
 
-\* A give-up leaves the older path a cleared screen: no picture of the
-\* pipe's, and the harness's main screen back where it has one.
+\* A give-up leaves the session passed through a cleared screen: no picture
+\* of the pipe's, and the harness's main screen back where it has one.
 GaveUpCleanly ==
-    life = "painter" => (pics = {} /\ ~term.drawn /\ (Main => ~alt))
+    life = "passed" => (pics = {} /\ ~term.drawn /\ (Main => ~alt))
 
 \* Every end gives the terminal back: every mode undone, the alternate
 \* screen left, every picture deleted; after kill -9 the guard undoes the
@@ -911,10 +929,18 @@ TerminalGivenBack ==
     /\ life \in {"over", "stopped"} => (~modes /\ ~alt /\ pics = {})
     /\ life = "killed" => (~modes /\ ~alt)
 
-\* Liveness, under FairSpec with no end: every hold ends, every entrance
-\* settles, every line the harness writes is shown, and what the person
-\* sends is taken.
-HoldEnds == \A b \in Blocks : sc.still = b ~> sc.still # b
+\* Liveness, under FairSpec with no end: every hold ends once the person's
+\* view is back at the screen's end, every entrance settles, every line the
+\* harness writes is shown, and what the person sends is taken. While the
+\* person reads above, in the harness's own lines (`grid.up`), the scene
+\* shows them as they stand and leaves its hold as it is (Scene::arrange
+\* with `grid.up`): the held block stays blank there, as long as they read,
+\* since a card shown above would be taken away at the end (finding F4,
+\* ADR-026, by design). So HoldEnds is judged on the behaviours whose view
+\* comes back to the end and stays there; with no wheel the view never
+\* leaves the end, and it says that every hold ends.
+HoldEnds ==
+    (<>[]~grid.up) => \A b \in Blocks : sc.still = b ~> sc.still # b
 EntranceEnds == \A b \in Blocks : sc.ent[b] = "on" ~> sc.ent[b] = "over"
 LinesShow ==
     \A b \in Blocks : \A k \in 1..Lines : mem.under[b] >= k ~> term.under[b] >= k

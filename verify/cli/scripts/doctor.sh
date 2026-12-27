@@ -15,7 +15,7 @@ case "$version" in "tiles "*" "*) fail "unexpected version line: $version";; "ti
 forms="$("$bin" forms | grep -c '^[a-z]')"
 [ "$forms" -ge 25 ] || fail "tiles forms lists $forms forms, want at least 25"
 echo "doctor: ok $forms forms"
-# The design the binary carries (ADR-037): design pack 1 for the house
+# The design the binary carries (ADR-037): design pack 3 for the house
 # feature files, built from source for the plain theme.
 design="$("$bin" --licence | sed -n 2p | cut -d: -f1)"
 echo "doctor: ok carries $design"

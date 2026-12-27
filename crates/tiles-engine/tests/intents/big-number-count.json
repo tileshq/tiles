@@ -1,0 +1,66 @@
+{
+  "v": 1,
+  "form": "big-number",
+  "title": "Active customers reached 1,284 in December",
+  "claim": {
+    "kind": "trend",
+    "tone": "good"
+  },
+  "fields": {
+    "x": "month",
+    "y": "customers"
+  },
+  "subtitle": "Customers with an active plan, month end",
+  "data": {
+    "rows": [
+      {
+        "month": "2026-01",
+        "customers": 1012
+      },
+      {
+        "month": "2026-02",
+        "customers": 1038
+      },
+      {
+        "month": "2026-03",
+        "customers": 1061
+      },
+      {
+        "month": "2026-04",
+        "customers": 1079
+      },
+      {
+        "month": "2026-05",
+        "customers": 1104
+      },
+      {
+        "month": "2026-06",
+        "customers": 1127
+      },
+      {
+        "month": "2026-07",
+        "customers": 1139
+      },
+      {
+        "month": "2026-08",
+        "customers": 1168
+      },
+      {
+        "month": "2026-09",
+        "customers": 1196
+      },
+      {
+        "month": "2026-10",
+        "customers": 1217
+      },
+      {
+        "month": "2026-11",
+        "customers": 1231
+      },
+      {
+        "month": "2026-12",
+        "customers": 1284
+      }
+    ]
+  }
+}

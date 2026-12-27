@@ -21,7 +21,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | `crates/tiles-mcp` | The MCP server |
 | `crates/tiles-cli` | The `tiles` command, `tiles run` and the installers |
 | `crates/tiles-net`, `crates/tiles-omni` | The only crates that reach the network |
-| `crates/tiles-bench` | The paint and stream benches on the recorded sessions in `fixtures/compose/` |
+| `crates/tiles-bench` | The stream bench on the recorded sessions in `fixtures/compose/` |
 | `adapters/` | The Claude Code, Codex and Pi add-ons |
 | `verify/cli/` | Steps to check each form and surface by hand |
 | `verify/formal/` | The formal proofs |
@@ -31,21 +31,24 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 
 | Job | What to run |
 |---|---|
-| title and description | `python3 scripts/check_pr.py --title "..." --body body.md` |
+| title and description | `python3 scripts/check_pr.py --title "..." --body body.md`, then `python3 scripts/check_pr.py --text message.txt` for each commit's message, `--name PATH` for each file it adds or renames and `--doc FILE` for each document it adds |
+| comment text | `python3 scripts/check_pr.py --text comment.md`, for a maintainer's comment, review or review reply on a pull request (`.github/workflows/comment.yml`) |
 | lint | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | test | `cargo test --workspace --locked`; on a Mac also `sh scripts/test_install.sh` and `sh scripts/test_package.sh` |
 | add-ons | `node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts` and `claude plugin test adapters/claude` |
-| recorded sessions | `TILES_CUT_INLINE=1 TILES_DIFF_OUT=<dir> cargo test -p tiles-cli --features compose --lib wrap::differential::tests::recorded_sessions -- --ignored`, on main and on the branch, then `python3 scripts/differential.py <main dir> <branch dir>`. To see a difference, `TILES_CUT_INLINE=1 TILES_DIFF_SHOW='<log>|<path name>|<from ms>|<to ms>' cargo test -p tiles-cli --features compose --lib wrap::differential::tests::show -- --ignored --nocapture` prints that path's frames in the span, row by row, with their cursor and pictures, and the card rows at each quiet point |
-| bench | `python3 scripts/bench-gate.py --base <a checkout of main> --head .`; one side alone: `cargo run --release -p tiles-bench --features compose --bin bench-paint -- --bench` (or `bench-stream`) |
+| recorded sessions | `TILES_DIFF_OUT=<dir> cargo test -p tiles-cli --lib wrap::differential::tests::recorded_sessions -- --ignored`, on main and on the branch, then `python3 scripts/differential.py <main dir> <branch dir>`. To see a difference, `TILES_DIFF_SHOW='<log>|<path name>|<from ms>|<to ms>' cargo test -p tiles-cli --lib wrap::differential::tests::show -- --ignored --nocapture` prints that path's frames in the span, row by row, with their cursor and pictures, and the card rows at each quiet point |
+| bench | `python3 scripts/bench-gate.py --base <a checkout of main> --head .`; one side alone: `cargo run --release -p tiles-bench --bin bench-stream -- --bench` |
 | release build | `TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli`, then `python3 scripts/check-release-binary.py target/release/tiles` |
 | no network | `scripts/no-network.py`, on Linux with strace |
-| licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 scripts/check-words.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
+| licences and advisories | `cargo deny check`, `cargo audit`, `cargo machete`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 scripts/check-words.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
 | secrets | gitleaks, from `scripts/fetch-gitleaks.sh`, over the tree and every commit |
 | fuzz | the targets in [fuzz/README.md](../fuzz/README.md), 60 seconds each |
-| model tests | `cargo build -p tiles-term --features compose --example tear-models` and `cargo build -p tiles-cli --example tear-mcp`; for each host, its pinned tokens through `sh crates/tiles-term/tear/replay.sh <host> [its list]`, then `tear test --host target/debug/examples/<host> --runs 300 --seed 1`, with the tear command at the pinned commit ([ADR-147](adr/ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)) |
-| proofs | `sh verify/formal/painter/check.sh` and `sh verify/formal/kitty/check.sh` |
+| model tests | `cargo build -p tiles-term --example tear-models` and `cargo build -p tiles-cli --example tear-mcp`; for each host, its pinned tokens through `sh crates/tiles-term/tear/replay.sh <host> [its list]` (for `tear-mcp`, `TEAR_CALL_TIMEOUT_MS=60000 sh crates/tiles-term/tear/replay.sh target/debug/examples/tear-mcp crates/tiles-cli/tear/mcp-replays.txt`), then `tear test --host target/debug/examples/tear-models --runs 300 --seed 1`, with the tear command at the pinned commit ([ADR-147](adr/ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)); for `tear-mcp`, as CI runs it, `tear test --host target/debug/examples/tear-mcp --test mcp-wire --test card-relay --runs 300 --seed 1`, then `pane-frames`, which draws real cards, for 60 trials with a minute a step (`TEAR_CALL_TIMEOUT_MS=60000 tear test --host target/debug/examples/tear-mcp --test pane-frames --runs 60 --seed 1`) ([ADR-209](adr/ADR-209-frame-bounds-are-model-tested-in-bytes-pictures-cards-and-memory-held.md)) |
+| proofs | `sh verify/formal/kitty/check.sh` |
 | frame model | `sh verify/formal/pipe/check.sh` |
+| steering files | `AUTHOR_ASSOCIATION=NONE CHANGED_FILES=<n> python3 scripts/steering-files.py <changed files>`, the files as the API lists them, one JSON object a line, and `<n>` the number of lines in that list. It fails a pull request from anyone but a maintainer (OWNER, MEMBER or COLLABORATOR, or a branch of this repository: set `REPO` and `HEAD_REPO` the same) that touches a file agents read as instructions or run as hooks, or a workflow or action file under `.github/workflows/` or `.github/actions/`. Its own workflow, `.github/workflows/steering-files.yml`, runs the base branch's copy of the script but is itself read from the pull request, and `checks passed` does not wait for it |
 | checks passed | the one required check; it waits for the rest and fails when any job of the run, each matrix leg on its own, did not pass or skip (`scripts/ci-checks-passed.py`, [ADR-180](adr/ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md)), except the advisory jobs it names: time budget, and bench until its noise on a hosted runner is measured ([ADR-181](adr/ADR-181-a-pull-request-is-benched-against-its-base-on-one-runner.md)) |
+| mutants (not required) | `cargo mutants --in-diff <diff>` on a pull request that changes a file `.cargo/mutants.toml` names; every Sunday at 07:17 UTC `cargo mutants --shard <k>/32` for k from 0 to 31, six shards at a time ([ADR-154](adr/ADR-154-mutation-testing-names-the-changes-the-tests-miss.md)) |
 
 A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)). A pull request that changes a file the release's macOS jobs run also gets the release dry run, `.github/workflows/release-dry-run.yml`: the release's build, bottle-tag and sign steps with no secret and nothing published ([ADR-183](adr/ADR-183-release-builds-arm64-on-free-intel-runners.md)).
 

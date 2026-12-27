@@ -15,6 +15,9 @@
 # TILES_SKIA_BASE and TILES_SKIA_SUMS override the download base and the
 # pinned list, for scripts/test_policy_scripts.py.
 set -eu
+# An exported CDPATH makes `cd` to a relative folder print its path, which
+# would end up in `here` and `dir` below.
+unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)"
 target="${1:?usage: fetch-skia.sh <target> <dir>}"
 dir="${2:?usage: fetch-skia.sh <target> <dir>}"

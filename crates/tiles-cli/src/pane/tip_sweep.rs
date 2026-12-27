@@ -5,6 +5,7 @@
 //! mark stays under the pointer, its tooltip moves exactly with the page
 //! or goes with its ring; it never takes a new spot on its tile.
 
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -13,7 +14,7 @@ use tiles_term::detect::Terminal;
 
 use super::scroll::{self, Moves, Page};
 use super::trace::Trace;
-use super::{App, Content, OVERLAY_IDS, TIP_OFFSET, content};
+use super::{App, Content, Load, Not, OVERLAY_IDS, TIP_OFFSET, content, screen, wire};
 
 const TALL: &str = include_str!("../../../../fixtures/pane/tall-dashboard.json");
 
@@ -41,14 +42,45 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         lost: Vec::new(),
         overlay: None,
         pointer: None,
-        name: String::new(),
+        narrow: None,
+        kept: None,
+        kept_sent: None,
+        offered: Cell::default(),
         note: None,
+        focus: None,
+        arrived: false,
+        pressed: false,
+        keeps_presses: false,
+        card: String::new(),
+        before: None,
+        loading: None,
+        opening: false,
+        leaving: false,
+        fence: None,
+        answers_due: 0,
+        // No agent and nothing written: the sweep reads each update's bytes.
+        tty: &screen::Held,
+        load: no_load(),
+        quotes_rows: Box::leak(Box::new(Cell::new(false))),
+        omni: Box::leak(Box::new(RefCell::new(None))),
+        order: wire::Order::default(),
+        agent: Box::leak(Box::new(RefCell::new(None))),
         trace: Arc::new(Trace::open(None, Instant::now()).unwrap()),
         update: 0,
     };
     app.lay_out().unwrap();
     app.draw_all("first").unwrap();
     app
+}
+
+/// A load that finds no card: the sweep shows no other.
+fn no_load<'a>() -> &'a Load<'a> {
+    Box::leak(Box::new(|_: &str| {
+        Err(Not {
+            why: "no card".into(),
+            elsewhere: false,
+        })
+    }))
 }
 
 /// Each overlay picture `update` places: its image id and its top on the
@@ -200,6 +232,86 @@ fn a_scroll_under_a_still_pointer_moves_the_tooltip_with_its_mark_or_takes_it_aw
         assert!(
             seen.moved > 0 && seen.kept > 100,
             "{size:?}: the sweep moves tooltips with their marks: {seen:?}"
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::cast_possible_truncation)] // Card coordinates are far below i64::MAX.
+fn a_tooltip_on_a_card_cut_at_its_top_stays_inside_the_cards_border() {
+    // Both sweep windows: every card the view cuts at its top alone, the
+    // pointer on each mark whose tooltip the engine puts inside the card's
+    // border, on a card whose part in view has room for it there.
+    let windows = [((39, 100), (8, 17), 1.0), ((40, 200), (16, 32), 2.0)];
+    for (size, cell, scale) in windows {
+        let fetch = |_: tiles_mcp::card::Query<'_>, _: Instant| Err("no fetch".to_string());
+        let mut app = app(&fetch, size, cell, scale);
+        let (rows, view) = (scroll::page_rows(&app.slots), app.card_rows());
+        let border = app.engine().tokens().card.border;
+        let ch = i64::from(cell.1);
+        let mut held = 0;
+        for offset in 0..=Page::most(rows, view) {
+            if let Content::Dashboard { page, .. } = &mut app.content {
+                *page = Page {
+                    offset,
+                    foot: false,
+                };
+            }
+            // The cards show under the title kept at the top (ADR-204).
+            let kept = app.kept_rows(offset);
+            let view = view - kept;
+            for s in 0..app.slots.len() {
+                let slot = &app.slots[s];
+                let tile = i64::from(slot.at.1) - i64::from(offset) - i64::from(kept);
+                if !slot.scene.boxed
+                    || tile >= 0
+                    || tile + i64::from(slot.cells.1) > i64::from(view)
+                {
+                    continue;
+                }
+                let card = slot.scene.card;
+                let inside = (
+                    ((card.top + border) * scale).ceil() as i64,
+                    ((card.bottom - border) * scale).floor() as i64,
+                );
+                let shown = ((-tile * ch).max(inside.0), inside.1);
+                for h in 0..slot.hits.len() {
+                    let (hint, focused) = app.hint(slot, &slot.hits[h]);
+                    let cue = tiles_engine::pane::Cue {
+                        pointer_x: None,
+                        hint: hint.as_deref(),
+                        focused,
+                    };
+                    let tip = app
+                        .engine()
+                        .hover(&slot.scene, &slot.hits[h], scale, cue)
+                        .tip;
+                    let (top, height) = (
+                        i64::from(tip.top),
+                        (tip.scene.height * scale).round() as i64,
+                    );
+                    if top < inside.0 || top + height > inside.1 || height > shown.1 - shown.0 {
+                        continue;
+                    }
+                    let Some((_, placed)) = app
+                        .overlay_bytes(s, h, OVERLAY_IDS[0], "hover", super::TipAt::Any)
+                        .unwrap()
+                    else {
+                        continue;
+                    };
+                    assert!(
+                        placed >= shown.0 && placed + height <= shown.1,
+                        "{size:?} card {s} mark {h}, offset {offset}: the tooltip at \
+                         {placed}..{} leaves the card's inside in view, {shown:?}",
+                        placed + height,
+                    );
+                    held += usize::from(placed == shown.1 - height);
+                }
+            }
+        }
+        assert!(
+            held > 0,
+            "{size:?}: some tooltip is held at its card's foot"
         );
     }
 }

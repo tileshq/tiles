@@ -1,6 +1,6 @@
 # ADR-130: Each session sends its cards to the terminal under image ids of its own
 
-- Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s "Kitty keeps its ids"
+- Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s "Kitty keeps its ids"; its "the painter never deletes a card's picture" is amended by [ADR-189](ADR-189-a-narrowing-that-rewraps-a-placeholder-card-deletes-its-picture.md), which deletes a card's picture once a narrowing rewraps it on the main screen
 - Date: 2026-12-07
 - Decision: The wrapper's painter sends and draws each card under the next of its session's card image ids (`kitty::CardImages`), a run that starts at a point drawn from the session's token, in place of an id folded from the card's own id
 

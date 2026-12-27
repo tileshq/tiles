@@ -4,7 +4,7 @@
 # verify/formal/ run with it (ADR-026); it needs a Java 11 or newer runtime:
 #
 #   jar="$(sh scripts/fetch-tla2tools.sh /tmp/tla)"
-#   sh verify/formal/painter/check.sh
+#   sh verify/formal/pipe/check.sh
 #
 # The release publishes no digest, so a new version's is taken from a
 # download of the jar and checked against a second download.

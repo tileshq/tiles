@@ -136,10 +136,6 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy, warnings as errors
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The invisible screen is a feature no release has, so the step above
-      # never compiles it.
-      - name: clippy with the invisible screen, warnings as errors
-        run: cargo clippy -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
 
   rust-test:
     name: test (${{ matrix.system.name }})
@@ -173,11 +169,6 @@ jobs:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
         run: cargo test --workspace --locked
-      - name: tests with the invisible screen
-        env:
-          PROPTEST_CASES: "256"
-          PROPTEST_RNG_SEED: "20261214"
-        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -191,18 +182,19 @@ jobs:
         run: sh scripts/test_package.sh
 
   # Every macOS step of the rust gate in one job, so a run takes one macOS
-  # runner, not two (ADR-188): clippy twice, the tests twice, the Keychain
-  # refusals and the installer tests. rustfmt reads the same files on every
-  # system, so it runs on Linux alone. It restores main's macOS `test` cache,
-  # the larger build of the two.
+  # runner, not two (ADR-188): clippy, the tests, the Keychain refusals and
+  # the installer tests. rustfmt reads the same files on every system, so it
+  # runs on Linux alone. It restores main's macOS `test` cache, the larger
+  # build of the two.
   rust-macos:
     name: lint and test (macOS)
     needs: [main-gate, plan]
     if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-build != 'true' }}
     runs-on: macos-15
     # The tests alone took about 30 minutes warm, and 25 cold, in the job
-    # this one replaces; clippy adds a few.
-    timeout-minutes: 60
+    # this one replaces; clippy adds a few, and tiles-term's compose tests
+    # about 9.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -215,22 +207,14 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: clippy, warnings as errors
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: clippy with the invisible screen, warnings as errors
-        run: cargo clippy -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
+      # Every crate's tests, tiles-term's compose integration tests
+      # included (about 9 minutes more), as the release job runs them on
+      # macOS, so a macOS-only failure shows on the pull request.
       - name: tests
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
         run: cargo test --workspace --locked
-      # tiles-term has no macOS code (no target_os) and its tests start no
-      # process, so its invisible-screen tests run in test (Linux) alone,
-      # about 9 of this pass's minutes. Its compose code is still built here
-      # through tiles-cli/compose, and linted by the clippy step above.
-      - name: tests with the invisible screen
-        env:
-          PROPTEST_CASES: "256"
-          PROPTEST_RNG_SEED: "20261214"
-        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -254,7 +238,7 @@ jobs:
       - name: installer package
         run: sh scripts/test_package.sh
 
-  # The paint and stream benches of a pull request against its base, both
+  # The stream bench of a pull request against its base's, both
   # built here and run in turns on this one runner (ADR-181). It fails when a
   # bench is slower than the base's by more than the noise bound measured on
   # repeated runs of one commit against itself, in most rounds. On main there
@@ -289,13 +273,14 @@ jobs:
           path: ${{ runner.temp }}/bench.json
           if-no-files-found: ignore
 
-  # Recorded sessions drawn two ways that must draw the same (ADR-150): the
-  # composed screen and the older painter, and the text and picture routes,
-  # outside the cards' rows; then every frame this head draws against what
-  # main draws, with this head's harness on both. A pull request that means
-  # to draw otherwise is passed by a maintainer's draws-differently label,
-  # which keeps the report. TILES_CUT_INLINE has the painter's cutter cut
-  # each part where it is asked, so both sides draw the same every run.
+  # Recorded sessions drawn by every sink of the composed screen (ADR-150):
+  # the text sink and each picture sink must draw the same outside the cards'
+  # rows; then every frame this head draws against what main draws, with
+  # this head's harness on both. A pull request that means to draw otherwise
+  # is passed by a maintainer's draws-differently label, which keeps the
+  # report. TILES_CUT_INLINE keeps main's older painter, where main still
+  # has it, cutting each part where it is asked, so main draws the same
+  # every run.
   differential:
     name: recorded sessions
     needs: [plan]
@@ -322,7 +307,7 @@ jobs:
         env:
           TILES_DIFF_OUT: ${{ runner.temp }}/frames-head
         run: |
-          cargo test -p tiles-cli --features compose --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact --nocapture
+          cargo test -p tiles-cli --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact --nocapture
       # Main's tree with this head's harness, over this head's recordings.
       - name: Main's frames
         id: main
@@ -339,9 +324,14 @@ jobs:
           git worktree add --detach "$MAIN" HEAD^1
           wrap="$MAIN/crates/tiles-cli/src/wrap"
           cp crates/tiles-cli/src/wrap/differential.rs crates/tiles-cli/src/wrap/differential_tests.rs "$wrap/"
-          grep -q '^mod differential;$' "$wrap/mod.rs" || printf '\n#[cfg(all(test, feature = "compose"))]\nmod differential;\n' >> "$wrap/mod.rs"
+          grep -q '^mod differential;$' "$wrap/mod.rs" || printf '\n#[cfg(test)]\nmod differential;\n' >> "$wrap/mod.rs"
           cd "$MAIN"
-          cargo test -p tiles-cli --features compose --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact
+          # A main from before the composed screen was in every build has it
+          # behind a feature.
+          features=""
+          if grep -q '^compose = ' crates/tiles-cli/Cargo.toml; then features="--features compose"; fi
+          # shellcheck disable=SC2086 # Empty or one flag.
+          cargo test -p tiles-cli $features --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact
       - name: Every frame this head draws against main's
         env:
           MAIN_BUILT: ${{ steps.main.outcome }}
@@ -412,7 +402,7 @@ jobs:
         with:
           node-version: 22.22.0
       - name: Harness add-on tests
-        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts
+        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts crates/tiles-cli/src/pane/open/ghostty.spec.ts
       # The mod's hooks need Claude Code's own test kit, which ships in its
       # binary. Pinned to the newest version in crates/tiles-cli/src/proved.rs.
       - name: Claude Code mod tests
@@ -475,13 +465,16 @@ jobs:
         run: rustup toolchain install
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
-          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+          tool: cargo-deny@0.20.2,cargo-audit@0.22.2,cargo-machete@0.10.1
       - name: Licences, advisories, bans and sources
         run: cargo deny check
       # A second reader of the RustSec database, over every package in
       # Cargo.lock whatever its target (ADR-024).
       - name: Known vulnerabilities (cargo-audit)
         run: cargo audit
+      # Every dependency a manifest names is used (ADR-154).
+      - name: No unused dependency (cargo-machete)
+        run: cargo machete
       - name: Every definition-of-done point and playbook rule names a real check
         run: python3 scripts/check-docs.py
       - name: Only the data source crates reach the network, and nothing sends telemetry
@@ -503,7 +496,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [block, compose_stream, file_rows, intent, pane_input, terminal_replies, terminal_stream, update_release, warehouse_rows, warehouse_source, wrap_input]
+        target: [block, compose_stream, file_rows, intent, pane_input, pane_line, terminal_replies, update_release, warehouse_rows, warehouse_source, wrap_input]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -534,9 +527,10 @@ jobs:
           if-no-files-found: ignore
 
   # The tear model tests (ADR-147): tear drives the host binaries built from
-  # crates/tiles-term/tear/ (the agent's stream and the composed screen) and
-  # crates/tiles-cli/tear/ (the MCP server on a network tear runs, and its
-  # cards' way to the wrapper) through seeded steps, checks named facts after
+  # crates/tiles-term/tear/ (the agent's stream, the composed screen and what
+  # its frames cost) and crates/tiles-cli/tear/ (the MCP server on a network
+  # tear runs, its cards' way to the wrapper, and what a dashboard's frames
+  # cost in the pane, ADR-209) through seeded steps, checks named facts after
   # each, shrinks a failure and prints its replay token. Every token pinned in
   # each host's list is replayed first and must pass. A pull request or a push
   # runs a fixed budget from one seed, so the same change always meets the same
@@ -550,7 +544,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      TEAR_REV: d1cb093381c114b1cdd38c99385efd85478fdabc
+      TEAR_REV: 5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434
       TEAR_HOST: target/debug/examples/tear-models
       TEAR_MCP_HOST: target/debug/examples/tear-mcp
     steps:
@@ -587,26 +581,30 @@ jobs:
           if grep 'anomalyco/tear' Cargo.lock | grep -v "anomalyco/tear?rev=$TEAR_REV#$TEAR_REV\""; then exit 1; fi
       - name: Build the hosts
         run: |
-          cargo build --locked -p tiles-term --features compose --example tear-models
+          cargo build --locked -p tiles-term --example tear-models
           cargo build --locked -p tiles-cli --example tear-mcp
       - name: Every pinned replay token passes
         run: |
           sh crates/tiles-term/tear/replay.sh "$TEAR_HOST"
-          sh crates/tiles-term/tear/replay.sh "$TEAR_MCP_HOST" crates/tiles-cli/tear/mcp-replays.txt
+          TEAR_CALL_TIMEOUT_MS=60000 sh crates/tiles-term/tear/replay.sh "$TEAR_MCP_HOST" crates/tiles-cli/tear/mcp-replays.txt
       - name: The model tests, the pull request's budget
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         run: |
           tear test --host "$TEAR_HOST" --runs 300 --seed 1
-          tear test --host "$TEAR_MCP_HOST" --runs 300 --seed 1
+          tear test --host "$TEAR_MCP_HOST" --test mcp-wire --test card-relay --runs 300 --seed 1
+          # It paints and compresses real cards in an unoptimized build: fewer
+          # trials, and a minute for a step that draws a whole dashboard.
+          TEAR_CALL_TIMEOUT_MS=60000 tear test --host "$TEAR_MCP_HOST" --test pane-frames --runs 60 --seed 1
       - name: The model tests, the daily budget
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
           tear test --host "$TEAR_HOST" --runs 1000000 --time 20m --seed "$GITHUB_RUN_ID"
-          tear test --host "$TEAR_MCP_HOST" --runs 1000000 --time 15m --seed "$GITHUB_RUN_ID"
+          tear test --host "$TEAR_MCP_HOST" --test mcp-wire --test card-relay --runs 1000000 --time 15m --seed "$GITHUB_RUN_ID"
+          TEAR_CALL_TIMEOUT_MS=60000 tear test --host "$TEAR_MCP_HOST" --test pane-frames --runs 1000000 --time 5m --seed "$GITHUB_RUN_ID"
 
-  # The formal proofs (ADR-026): the painter's TLA+ model under TLC, which
-  # fails the job on a counterexample, and the Kani proofs of the kitty
-  # payload encoder, which fail it on a failed proof or a failed install.
+  # The formal proofs (ADR-026): the Kani proofs of the kitty payload
+  # encoder, which fail the job on a failed proof or a failed install. The
+  # composed screen's TLA+ model runs in the frame model job.
   formal:
     name: proofs
     needs: [main-gate, plan]
@@ -664,8 +662,6 @@ jobs:
             ~/.cargo/bin/kani
             ~/.cargo/bin/cargo-kani
           key: kani-${{ env.KANI_VERSION }}-${{ runner.os }}
-      - name: Model-check the painter (TLC)
-        run: sh verify/formal/painter/check.sh
       - name: Prove the kitty payload encoder (Kani)
         run: sh verify/formal/kitty/check.sh
 
@@ -710,8 +706,9 @@ jobs:
       - name: The tree
         run: '"$GITLEAKS" dir --no-banner --redact --exit-code 1 .'
 
-  # A title and description a stranger can read (docs/commit-and-title-rules.md).
-  # It asks for the pull request as it stands now, so a re-run reads an edit.
+  # A title, description, commit messages, file names and documents a stranger
+  # can read (docs/commit-and-title-rules.md). It asks for the pull request as it
+  # stands now, so a re-run reads an edit.
   # The private word list is a secret, which a fork's run does not receive.
   pull-request-text:
     name: title and description
@@ -738,6 +735,49 @@ jobs:
           jq -r '.body // ""' "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/body.md"
           printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
           python3 scripts/check_pr.py --title "$(jq -r .title "$RUNNER_TEMP/pr.json")" --body "$RUNNER_TEMP/body.md" --deny "$RUNNER_TEMP/deny.txt"
+      # Each commit's message too, with the leak rules alone: a branch's commits
+      # show on the pull request, though only its title reaches main.
+      - name: Check each commit message
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/commits" --jq '.[] | .sha + " " + (.commit.message | @base64)' > "$RUNNER_TEMP/commits.txt"
+          status=0
+          while read -r sha message; do
+            printf '%s' "$message" | base64 -d > "$RUNNER_TEMP/message.txt"
+            echo "commit $sha"
+            python3 scripts/check_pr.py --text "$RUNNER_TEMP/message.txt" --deny "$RUNNER_TEMP/deny.txt" || status=1
+          done < "$RUNNER_TEMP/commits.txt"
+          exit "$status"
+      # The name of each file it adds or renames, and the text of each document it
+      # adds, with the same leak rules: both reach main as they are written. A
+      # renamed document keeps its text, and a picture has none to read.
+      - name: Check added file names and documents
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          DENY: ${{ secrets.PR_DENY_WORDS }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[] | select(.status == "added" or .status == "renamed" or .status == "copied") | [.status, .sha, .filename] | @tsv' > "$RUNNER_TEMP/files.tsv"
+          status=0
+          while IFS=$'\t' read -r change sha name; do
+            echo "$change $name"
+            python3 scripts/check_pr.py --name "$name" --deny "$RUNNER_TEMP/deny.txt" || status=1
+            kind="$(python3 scripts/check_pr.py --kind "$name")"
+            if [ "$change" != renamed ] && [ "$kind" = document ]; then
+              gh api "repos/$GITHUB_REPOSITORY/git/blobs/$sha" --jq .content | base64 -d > "$RUNNER_TEMP/document.txt"
+              if grep -Iq . "$RUNNER_TEMP/document.txt"; then
+                python3 scripts/check_pr.py --doc "$RUNNER_TEMP/document.txt" --deny "$RUNNER_TEMP/deny.txt" || status=1
+              fi
+            fi
+          done < "$RUNNER_TEMP/files.tsv"
+          exit "$status"
 
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.

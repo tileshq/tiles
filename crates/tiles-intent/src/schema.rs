@@ -312,6 +312,16 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
     schema
 }
 
+/// Lets the file source of `data`'s schema be text: text under `data.file`
+/// is read as the file's path (ADR-207).
+fn file_as_text(data: &mut Value) {
+    for source in data["oneOf"].as_array_mut().into_iter().flatten() {
+        if let Some(file) = source["properties"].get_mut("file") {
+            file["type"] = json!(["object", "string"]);
+        }
+    }
+}
+
 /// The intent schema as a harness that checks each call against it before
 /// Tiles reads the call must hold it (Pi 1.7.0 refuses such a call itself):
 /// it refuses nothing [`crate::parse_request`] takes. Where the parser fills
@@ -320,8 +330,9 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
 /// required; any key is let through, since Tiles leaves out the ones it does
 /// not take; `v`, `claim` and `unit` take any value; the texts Tiles cuts
 /// state their limit in words, and those but the title may be null, as may
-/// `total` and `today`; and `highlight` takes null, one value or any number
-/// of them of any kind, Tiles keeping the first it can draw.
+/// `total` and `today`; `data.file` may be the path as text (ADR-207); and
+/// `highlight` takes null, one value or any number of them of any kind, Tiles
+/// keeping the first it can draw.
 #[must_use]
 pub fn taken_schema(forms: &[FormEntry]) -> Value {
     let mut schema = intent_schema(forms);
@@ -368,6 +379,7 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
             branches.push(json!({ "type": "null" }));
         }
     }
+    file_as_text(&mut props["data"]);
     if let Some(branches) = props["target"]["oneOf"].as_array_mut() {
         if let Some(label) = branches
             .get_mut(1)
@@ -575,17 +587,12 @@ mod tests {
             target = &mut target[*k];
         }
         target["zz_probe"] = json!(1);
-        let problem = parse_request(&probe.to_string()).unwrap_err().problem;
-        let list = problem
-            .split("expected one of ")
-            .nth(1)
-            .or_else(|| problem.split("expected ").nth(1))
-            .unwrap();
-        let list = list.split(" at line").next().unwrap();
+        let fix = parse_request(&probe.to_string()).unwrap_err().fix;
+        let list = fix.strip_prefix("use ").unwrap();
         let mut keys: Vec<String> = list
             .split(", ")
-            .flat_map(|k| k.split(" or "))
-            .map(|k| k.trim_matches('`').to_string())
+            .flat_map(|k| k.split(" and "))
+            .map(str::to_string)
             .collect();
         keys.sort();
         keys
@@ -752,7 +759,21 @@ mod tests {
         // What the parser refuses stays refused.
         assert_eq!(p["form"], intent_schema(&forms())["properties"]["form"]);
         assert_eq!(p["fields"], intent_schema(&forms())["properties"]["fields"]);
-        assert_eq!(p["data"], intent_schema(&forms())["properties"]["data"]);
+        // Text under data.file is read as its path (ADR-207), so the file
+        // source alone may be text; the rest of data is as the parser asks.
+        let mut data = p["data"].clone();
+        let file = &mut data["oneOf"][3]["properties"]["file"];
+        assert_eq!(file["type"], json!(["object", "string"]));
+        file["type"] = json!("object");
+        assert_eq!(data, intent_schema(&forms())["properties"]["data"]);
+        let mut intent = full();
+        intent["data"] = json!({ "file": "rows.csv" });
+        let read = parse_request(&intent.to_string()).unwrap();
+        assert_eq!(read.file().map(|f| f.path.as_str()), Some("rows.csv"));
+        for other in ["rows", "omni", "warehouse"] {
+            intent["data"] = json!({ other: "rows.csv" });
+            assert!(parse_request(&intent.to_string()).is_err(), "{other}");
+        }
     }
 
     #[test]
