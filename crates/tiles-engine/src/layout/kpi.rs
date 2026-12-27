@@ -87,7 +87,14 @@ pub(super) fn kpi(c: &mut Ctx) -> f32 {
             muted,
         );
         y += 15.0 + 6.0;
-        let w = c.width - 2.0 * PAD;
+        // The bar ends where the sparkline under it ends, at its last point;
+        // with no sparkline it runs the full width.
+        let full = c.width - 2.0 * PAD;
+        let w = if rows.len() < 3 {
+            full
+        } else {
+            full / KPI_SPARK_REACH
+        };
         let track = Shape::Rect {
             rect: Rect::from_xywh(c.left + PAD, y, w, 6.0),
             radius: 3.0,
