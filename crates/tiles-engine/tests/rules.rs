@@ -5819,16 +5819,16 @@ fn m8_a_step_multi_line_named_at_its_ends_holds_its_last_period() {
             .collect();
         assert_eq!(lines.len(), 3, "at {width}: one line per service");
         for pts in lines {
-            let [.., a, b] = pts[..] else {
+            let [.., corner, end] = pts[..] else {
                 panic!("at {width}: a step line has corners: {pts:?}")
             };
             assert!(
-                (a.1 - b.1).abs() < 0.01 && b.0 - a.0 > 1.0,
-                "ADR-165 at {width}: the last period is held level, not {a:?} to {b:?}"
+                (corner.1 - end.1).abs() < 0.01 && end.0 - corner.0 > 1.0,
+                "ADR-165 at {width}: the last period is held level, not {corner:?} to {end:?}"
             );
             assert!(
-                (b.0 - s.plot.right).abs() < 0.5,
-                "ADR-165 at {width}: the hold runs to the plot's end, not {b:?}"
+                (end.0 - s.plot.right).abs() < 0.5,
+                "ADR-165 at {width}: the hold runs to the plot's end, not {end:?}"
             );
         }
     }
