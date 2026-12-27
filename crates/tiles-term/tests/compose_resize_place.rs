@@ -3,7 +3,6 @@
 //! then goes where the block ends. It never stops at a third place, which
 //! would be one read from a screen the agent had not yet drawn again, and it
 //! moves once, however long the agent takes to draw.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

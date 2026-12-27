@@ -335,7 +335,6 @@ impl Board {
                     table: painter.table(i),
                     trend: painter.trend(i),
                     tile: painter.tile(i),
-                    #[cfg(feature = "compose")]
                     alone: false,
                 })
             })
@@ -1017,6 +1016,7 @@ impl Test for PaneTest {
             concurrency: None,
             allow_pending: None,
             processes: None,
+            cover: None,
         }
     }
 

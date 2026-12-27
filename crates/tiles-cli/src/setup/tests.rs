@@ -1764,7 +1764,7 @@ fn step_lines_are_one_plain_line_each() {
 }
 
 #[test]
-fn on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open() {
+fn on_the_text_route_setup_says_cards_are_drawn_as_text_and_where_else_they_show() {
     let env = |vars: &'static [(&'static str, &'static str)]| {
         move |k: &str| {
             vars.iter()
@@ -1778,12 +1778,12 @@ fn on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open() {
     let (text, _, _) = drive(Args::default(), &shown, None);
     assert!(
         text.contains(
-            "  Pictures       (cards will not draw inline here; tiles doctor says how they open)\n"
+            "  Pictures       (no pictures here, so tiles run draws cards as text; tiles doctor says more)\n"
         ),
         "{text}"
     );
     let here = if cfg!(target_os = "macos") {
-        "tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed)"
+        "tiles run also shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed)"
     } else {
         "each reply gives the card's PNG path"
     };
@@ -1794,7 +1794,7 @@ fn on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open() {
     let (text, _, _) = drive(verbose, &shown, None);
     assert!(
         text.contains(&format!(
-            "      pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here {here}.\n"
+            "      pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here {here}.\n"
         )),
         "{text}"
     );

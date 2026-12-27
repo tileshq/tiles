@@ -3,7 +3,6 @@
 //! it, whether it is ever away, and whether in every frame from its first it
 //! stood where the agent's screen had the block and moved only with it. The
 //! logs are not in the repository.
-#![cfg(feature = "compose")]
 #![allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,

@@ -87,7 +87,7 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 | kitty, Ghostty, iTerm2 | Inline, placed over the reply |
 | Warp, WezTerm, VS Code, Rex | Inline, placed as the reply arrives |
 | foot, Windows Terminal | Inline, as sixel graphics |
-| Terminal.app, Alacritty, GNOME Terminal, tmux | In a window beside the terminal on macOS, otherwise as the card's file path |
+| Terminal.app, Alacritty, GNOME Terminal, tmux, GNU screen, herdr | As text in the reply: the title, the values and the card's file path; on macOS also in a window beside the terminal |
 
 `tiles doctor` prints the terminal it found, the route it picked and why. [docs/surfaces.md](docs/surfaces.md) has the routes and the overrides.
 
@@ -97,8 +97,7 @@ Installing or updating sets Tiles up for each coding tool on your `PATH`, asking
 
 | Coding tool | What Tiles adds |
 |---|---|
-| Claude Code | An MCP server; `tiles run` draws the card, through a Claude Code plugin in kitty and Ghostty |
-| Codex, OpenCode | An MCP server; `tiles run` draws the card |
+| Claude Code, Codex, OpenCode | An MCP server; `tiles run` draws the card |
 | Pi | An extension |
 
 ## Privacy

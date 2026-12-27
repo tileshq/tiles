@@ -444,16 +444,14 @@ pub(super) fn asks(
     keys: &[String],
     shape: &[usize],
     painter: &dyn Painter,
-    #[cfg(feature = "compose")] look: &super::Look,
+    look: &super::Look,
 ) -> Result<Vec<Vec<board::Ask>>, Refusal> {
     let among = intents.len() > 1;
-    #[cfg(feature = "compose")]
     let unlike = if look.beside {
         super::compare::unlike(intents)
     } else {
         Vec::new()
     };
-    #[cfg(feature = "compose")]
     let mut at = 0..;
     let mut cards = intents.iter().zip(keys).map(|(i, k)| {
         Ok(board::Ask {
@@ -464,7 +462,6 @@ pub(super) fn asks(
             table: painter.table(i),
             trend: painter.trend(i),
             tile: 0,
-            #[cfg(feature = "compose")]
             alone: at.next().is_some_and(|n| unlike.contains(&n)) && !painter.scorecard(i),
         })
     });

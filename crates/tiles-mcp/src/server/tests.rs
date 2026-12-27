@@ -65,14 +65,14 @@ fn with_settings<T>(
     omni_values: bool,
     f: impl FnOnce(&Server<'_>) -> T,
 ) -> T {
-    with_draw(browse, fetch, omni_values, (Draw::Block, false), f)
+    with_draw(browse, fetch, omni_values, Draw::Block, f)
 }
 
 fn with_draw<T>(
     browse: bool,
     fetch: &FetchFn<'_>,
     omni_values: bool,
-    (draw, companion): (Draw, bool),
+    draw: Draw,
     f: impl FnOnce(&Server<'_>) -> T,
 ) -> T {
     let painter = FakePainter;
@@ -87,7 +87,6 @@ fn with_draw<T>(
         drawn: std::cell::RefCell::default(),
         look: &look,
         draw,
-        companion,
         shared: if omni_values {
             vec!["Omni".to_string()]
         } else {
@@ -161,23 +160,16 @@ fn initialize_negotiates_the_version_and_carries_the_instruction() {
 }
 
 #[test]
-fn the_text_route_instruction_names_the_companion_window_only_when_it_is_on() {
-    for companion in [false, true] {
-        with_draw(false, &no_omni, false, (Draw::Text, companion), |s| {
-            let r = ask(s, "initialize", json!({}));
-            let text = r["result"]["instructions"].as_str().unwrap();
-            assert_eq!(
-                text.contains("the Tiles window beside it shows each chart"),
-                companion,
-                "{text}"
-            );
-            assert_eq!(
-                text.contains("give the PNG path from the result, so they can open or share it"),
-                !companion,
-                "{text}"
-            );
-        });
-    }
+fn the_text_route_instruction_asks_for_the_png_path() {
+    with_draw(false, &no_omni, false, Draw::Text, |s| {
+        let r = ask(s, "initialize", json!({}));
+        let text = r["result"]["instructions"].as_str().unwrap();
+        assert!(!text.contains("Tiles window"), "{text}");
+        assert!(
+            text.contains("give the PNG path from the result, so they can open or share it"),
+            "{text}"
+        );
+    });
 }
 
 #[test]
@@ -600,7 +592,7 @@ fn the_reply_note_comes_just_before_the_two_lines_for_the_person() {
         );
     });
     // Where no picture is drawn, the reply gives the numbers (ADR-155).
-    with_draw(true, &omni_rows, false, (Draw::Text, false), |s| {
+    with_draw(true, &omni_rows, false, Draw::Text, |s| {
         let text = text_of(&call(s, serde_json::from_str(INTENT).unwrap()));
         assert_eq!(
             before_last_two(&text),
@@ -744,15 +736,13 @@ fn a_dropped_key_is_named_in_the_note_and_in_a_refusal() {
 
 #[test]
 fn no_model_facing_text_calls_the_arguments_an_intent() {
-    use crate::instructions::{Pane, Reader, session};
+    use crate::instructions::{Pane, session};
     use crate::source::Reach;
     for reach in [Reach::default(), Reach::omni(true)] {
         for draw in [Draw::Block, Draw::Text, Draw::Image] {
-            for companion in [false, true] {
-                for pane in [Pane::None, Pane::Tool, Pane::Key] {
-                    let text = session(draw, companion, Reader::ByPath, &reach, pane);
-                    assert!(!text.to_lowercase().contains("intent"), "{text}");
-                }
+            for pane in [Pane::None, Pane::Tool, Pane::Key] {
+                let text = session(draw, &reach, pane);
+                assert!(!text.to_lowercase().contains("intent"), "{text}");
             }
         }
     }
@@ -1064,7 +1054,6 @@ fn with_theme_fetch<T>(
         drawn: std::cell::RefCell::default(),
         look: &look,
         draw: Draw::Block,
-        companion: false,
         shared: Vec::new(),
         env: &env,
     };
@@ -1131,7 +1120,6 @@ fn theme_said(vars: &[(&str, String)], args: Value) -> (String, bool) {
         drawn: std::cell::RefCell::default(),
         look: &Look::default,
         draw: Draw::Block,
-        companion: false,
         shared: Vec::new(),
         env: &env,
     };
@@ -1290,7 +1278,6 @@ fn chart_said(dir: &std::path::Path, spoil: impl FnOnce()) -> String {
         drawn: std::cell::RefCell::default(),
         look: &Look::default,
         draw: Draw::Block,
-        companion: false,
         shared: Vec::new(),
         env: &|_| None,
     };
@@ -1422,7 +1409,6 @@ fn a_cache_that_cannot_be_opened_is_named_in_the_log() {
         drawn: std::cell::RefCell::default(),
         look: &Look::default,
         draw: Draw::Block,
-        companion: false,
         shared: Vec::new(),
         env: &|_| None,
     };
@@ -1883,7 +1869,6 @@ fn with_warehouse<T>(
         drawn: std::cell::RefCell::default(),
         look: &look,
         draw: Draw::Block,
-        companion: false,
         shared: if shared {
             vec!["BigQuery".to_string()]
         } else {
@@ -2119,7 +2104,6 @@ fn fake_default() -> Vec<u8> {
     fake_in(crate::card::Theme::default().name())
 }
 
-#[cfg(feature = "compose")]
 #[test]
 fn the_tool_says_when_several_charts_are_one_call() {
     with_theme_server("beside", None, 0, |server, _| {
@@ -2138,7 +2122,6 @@ fn the_tool_says_when_several_charts_are_one_call() {
             drawn: std::cell::RefCell::default(),
             look: &look,
             draw: Draw::Block,
-            companion: false,
             shared: Vec::new(),
             env: server.env,
         }
@@ -2238,7 +2221,6 @@ fn with_panes<T>(
         drawn: std::cell::RefCell::default(),
         look: &look,
         draw: Draw::Block,
-        companion: false,
         shared: shared.iter().map(|s| (*s).to_string()).collect(),
         env: &no_env,
     };
@@ -2512,7 +2494,6 @@ fn a_card_another_session_drew_opens_no_pane() {
         drawn: std::cell::RefCell::default(),
         look: &look,
         draw: Draw::Block,
-        companion: false,
         shared: Vec::new(),
         env: &no_env,
     };
@@ -2657,7 +2638,6 @@ fn with_session_panes<T>(
         drawn: std::cell::RefCell::default(),
         look: session.0,
         draw,
-        companion: false,
         shared: Vec::new(),
         env: session.1,
     };
@@ -3312,12 +3292,7 @@ fn a_card_that_is_no_object_is_refused_in_plain_words_on_every_route() {
             "a number",
         ),
     ];
-    for route in [
-        (Draw::Block, false),
-        (Draw::Text, false),
-        (Draw::Text, true),
-        (Draw::Image, false),
-    ] {
+    for route in [Draw::Block, Draw::Text, Draw::Image] {
         with_draw(false, &no_omni, false, route, |s| {
             for (args, key, what) in &cases {
                 let r = call(s, args.clone());
@@ -3359,7 +3334,7 @@ fn an_intent_key_beside_row_rows_or_dashboard_is_a_key_tiles_does_not_take() {
         json!({ "intent": [good], "rows": [[good]] }),
         json!({ "intent": null, "dashboard": { "title": "Orders" } }),
     ];
-    with_draw(false, &no_omni, false, (Draw::Text, false), |s| {
+    with_draw(false, &no_omni, false, Draw::Text, |s| {
         for args in &cases {
             let r = call(s, args.clone());
             assert_eq!(r["result"]["isError"], true, "{args}");

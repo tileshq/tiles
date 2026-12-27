@@ -45,7 +45,7 @@ use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
-use crate::text::{Fonts, Style};
+use crate::text::{Fonts, Style, cut as cut_at, first_end, least_cut, whole};
 use crate::tokens::{Palette, Tokens};
 
 use bandline::bandline;
@@ -371,6 +371,7 @@ pub(crate) fn scene(
     intent: &Intent,
     opts: &Options,
     align: crate::Align,
+    all: Option<&Intent>,
 ) -> Result<Scene, IntentError> {
     // A plot shortened for a pane's page (ADR-204): the same layout on a
     // shorter plot, so its ticks and marks are set for that height.
@@ -381,22 +382,45 @@ pub(crate) fn scene(
             ..align
         };
         if !form.has_plot() {
-            return scene(tokens, fonts, form, intent, opts, align);
+            return scene(tokens, fonts, form, intent, opts, align, all);
         }
         let mut shortened = tokens.clone();
         let whole = tokens.marks.plot_height;
         shortened.marks.plot_height = (whole - shorter).max(crate::MIN_PLOT.min(whole));
-        return scene(&shortened, fonts, form, intent, opts, align);
+        return scene(&shortened, fonts, form, intent, opts, align, all);
     }
     let pal = tokens.palette(opts.theme);
     validate(form, intent, pal)?;
     // With no highlight sent, a grouped-bar or bar-line card's line or one
     // series the title names takes it, so the title's subject leads rather
     // than whichever series comes first. While a value is focused, the
-    // series the title names still leads (ADR-078).
+    // series the title names still leads (ADR-078). A card with series
+    // hidden reads its title as the card with them all does, focused or
+    // not, and takes no highlight of its own that card did not take. A
+    // card with them all that would be refused, as one focused past the
+    // series its form tells apart, has no colours to keep.
+    let all = all.filter(|a| validate(form, a, pal).is_ok());
+    let all_read = all.and_then(|a| match &a.lead {
+        Some(lead) => title_highlight(form, &without_focus(a, lead), pal).map(|h| Intent {
+            lead: Some(Lead {
+                highlight: vec![h],
+                tone: lead.tone,
+            }),
+            ..a.clone()
+        }),
+        None => title_highlight(form, a, pal).map(|h| Intent {
+            highlight: vec![h],
+            ..a.clone()
+        }),
+    });
+    let all = all_read.as_ref().or(all);
     let read;
+    // The title's own highlight, unless a card with series hidden would
+    // take one the card with them all did not.
+    let named =
+        |i: &Intent| title_highlight(form, i, pal).filter(|h| all.is_none_or(|a| a.leads(h)));
     let intent = match &intent.lead {
-        Some(lead) => match title_highlight(form, &without_focus(intent, lead), pal) {
+        Some(lead) => match named(&without_focus(intent, lead)) {
             Some(h) => {
                 read = Intent {
                     lead: Some(Lead {
@@ -409,7 +433,7 @@ pub(crate) fn scene(
             }
             None => intent,
         },
-        None => match title_highlight(form, intent, pal) {
+        None => match named(intent) {
             Some(h) => {
                 read = Intent {
                     highlight: vec![h],
@@ -424,7 +448,7 @@ pub(crate) fn scene(
     let note = match &intent.lead {
         Some(lead) if intent.note.is_some() => {
             let call = without_focus(intent, lead);
-            let own = scene(tokens, fonts, form, &call, opts, align)?;
+            let own = scene(tokens, fonts, form, &call, opts, align, all)?;
             Some(note_items(&own))
         }
         _ => None,
@@ -468,7 +492,6 @@ pub(crate) fn scene(
         // A subtitle that only repeats the title says nothing.
         Some(s) if s.trim().eq_ignore_ascii_case(intent.title.trim()) => String::new(),
         Some(s) => s.clone(),
-        #[cfg(feature = "compose")]
         None if align.own => default_subtitle(form, intent),
         None if align.compact || align.among => String::new(),
         None => default_subtitle(form, intent),
@@ -502,7 +525,6 @@ pub(crate) fn scene(
     } else {
         t.text.chart_gap
     };
-    #[cfg(feature = "compose")]
     let top = top + align.drop;
 
     let base = Ctx {
@@ -510,6 +532,7 @@ pub(crate) fn scene(
         pal,
         fonts,
         intent,
+        all,
         form,
         left,
         width,
@@ -524,11 +547,8 @@ pub(crate) fn scene(
         ask: None,
         flex: None,
         under: align.under,
-        #[cfg(feature = "compose")]
         reach: align.reach,
-        #[cfg(feature = "compose")]
         bars: align.bars,
-        #[cfg(feature = "compose")]
         own: align.own,
     };
     // Where the card's foot stands at the height asked for: whole pixels at
@@ -3209,6 +3229,10 @@ struct Ctx<'a> {
     pal: &'a Palette,
     fonts: &'a Fonts,
     intent: &'a Intent,
+    /// The card drawn with every series shown, when this one hides some
+    /// through its legend: each series left keeps the colour it has there
+    /// (ADR-214).
+    all: Option<&'a Intent>,
     form: &'a Form,
     left: f32,
     width: f32,
@@ -3234,13 +3258,10 @@ struct Ctx<'a> {
     /// ([`crate::Align::under`]).
     under: bool,
     /// The scale shared with another card ([`crate::Align::reach`]).
-    #[cfg(feature = "compose")]
     reach: Option<(f64, f64)>,
     /// The place and length of its bars ([`crate::Align::bars`]).
-    #[cfg(feature = "compose")]
     bars: Option<(f32, f32)>,
     /// Whether it carries an axis of its own ([`crate::Align::own`]).
-    #[cfg(feature = "compose")]
     own: bool,
 }
 
@@ -3337,6 +3358,36 @@ impl Ctx<'_> {
 
     fn is_highlight(&self, label: &str) -> bool {
         self.intent.highlight.iter().any(|h| h == label)
+    }
+
+    /// Whether the call of the card drawn with every series shown
+    /// ([`Ctx::all`]) names a series this one hides: room and targets are
+    /// set as they are beside it, focused or not (ADR-214).
+    fn named_hidden(&self) -> bool {
+        self.all.is_some_and(|all| {
+            self.hides(
+                all,
+                all.lead.as_ref().map_or(&all.highlight, |l| &l.highlight),
+            )
+        })
+    }
+
+    /// Whether what the card drawn with every series shown ([`Ctx::all`])
+    /// highlights is a series this one hides: the series left keep the look
+    /// they had beside it, as the rest of a spotlight (ADR-214).
+    fn highlight_hidden(&self) -> bool {
+        self.all.is_some_and(|all| self.hides(all, &all.highlight))
+    }
+
+    /// Whether `names` holds a series of `all` this card does not show.
+    fn hides(&self, all: &Intent, names: &[String]) -> bool {
+        let Some(sc) = all.column("series") else {
+            return false;
+        };
+        let shown = self.distinct("series");
+        names
+            .iter()
+            .any(|h| !shown.contains(h) && all.table.rows.iter().any(|r| r[sc].label() == *h))
     }
 
     /// Whether the call named `label`. Order, stacking, room and the note
@@ -3460,7 +3511,7 @@ impl Ctx<'_> {
         }
         let rtl = starts_right_to_left(&text);
         let cut = |n: usize| {
-            let kept = chars[..n].iter().collect::<String>();
+            let kept = chars[..cut_at(chars, 0, n)].iter().collect::<String>();
             if rtl {
                 format!("…{}", kept.trim_end())
             } else {
@@ -3482,14 +3533,14 @@ impl Ctx<'_> {
             return text;
         }
         let rtl = starts_right_to_left(&text);
-        let d = d.min(chars.len() - 1);
+        let d = whole(chars, d.min(chars.len() - 1));
         let word = chars[..d]
             .iter()
             .rposition(|ch| ch.is_whitespace())
             .map_or(0, |w| w + 1);
         let tail: String = chars[word..].iter().collect();
         let middle = |n: usize| {
-            let start = chars[..n].iter().collect::<String>();
+            let start = chars[..whole(chars, n)].iter().collect::<String>();
             let start = start.trim_end();
             if rtl && start.is_empty() {
                 format!("{tail}…")
@@ -3501,7 +3552,12 @@ impl Ctx<'_> {
             return middle(longest(word, |n| fits(&middle(n))));
         }
         let window = |start: usize, n: usize| {
-            let (mut before, mut after) = (start > 0, start + n < chars.len());
+            // Always more than nothing.
+            let end = match cut_at(chars, start, n) {
+                end if end > start => end,
+                _ => first_end(chars, start),
+            };
+            let (mut before, mut after) = (start > 0, end < chars.len());
             if rtl && before != after {
                 (before, after) = (after, before);
             }
@@ -3509,18 +3565,13 @@ impl Ctx<'_> {
             if before {
                 s.push('…');
             }
-            s.push_str(
-                chars[start..start + n]
-                    .iter()
-                    .collect::<String>()
-                    .trim_end(),
-            );
+            s.push_str(chars[start..end].iter().collect::<String>().trim_end());
             if after {
                 s.push('…');
             }
             s
         };
-        let start = if fits(&window(word, d + 1 - word)) {
+        let start = if fits(&window(word, first_end(chars, d) - word)) {
             word
         } else {
             d
@@ -4337,14 +4388,15 @@ impl Ctx<'_> {
         let (last, x_last) = labels.last()?;
         // The total's name first. Where its share cuts it, it takes the
         // least more room that sets it whole, wrapped before on one line, up
-        // to what leaves the step before it one letter and an ellipsis.
+        // to what leaves the step before it its first whole character
+        // (`least_cut`) and an ellipsis.
         let from = labels.len().checked_sub(2).map_or(lo, |j| {
             let (name, x) = &labels[j];
-            let one_letter = name
-                .trim()
-                .chars()
-                .next()
-                .map_or(String::new(), |c| format!("{c}…"));
+            let chars: Vec<char> = name.trim().chars().collect();
+            let one_letter = match least_cut(&chars) {
+                0 => String::new(),
+                end => format!("{}…", chars[..end].iter().collect::<String>()),
+            };
             x + self.width_of(&one_letter, style) / 2.0 + LABEL_GAP
         });
         // Kept on the card, it may sit in from its column's centre.
@@ -4511,9 +4563,10 @@ impl Ctx<'_> {
             }
         }
         let chars: Vec<char> = name.trim().chars().collect();
-        let Some(&letter) = chars.first() else {
+        let letter: String = chars[..least_cut(&chars)].iter().collect();
+        if letter.is_empty() {
             return vec![name.to_string()];
-        };
+        }
         let one = self.fit_end(&chars, style, room);
         if one.chars().count() > 1 {
             vec![one]
@@ -5019,12 +5072,47 @@ fn too_many_measures(
 }
 
 /// The series of a two-role chart, their colours from [`series_scheme`]
-/// and which the highlight names.
+/// and which the highlight names. On a card with series hidden
+/// ([`Ctx::all`]), each series takes the colour it has among every series of
+/// the card drawn with them all, by its name and not by its place among
+/// those left, so hiding one never recolours another (ADR-214); a name
+/// that card lists as no series (bar-line's line) comes after its series.
 fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rgba)>, Vec<bool>) {
     let hl: Vec<bool> = series.iter().map(|s| c.is_highlight(s)).collect();
-    let colors = series_scheme(&hl, names_line(c.form, c.intent), filled)
-        .into_iter()
-        .map(|colour| colour.resolve(c.pal, c.intent.claim.tone))
+    let Some(all) = c.all else {
+        let colors = series_scheme(&hl, names_line(c.form, c.intent), filled)
+            .into_iter()
+            .map(|colour| colour.resolve(c.pal, c.intent.claim.tone))
+            .collect();
+        return (colors, hl);
+    };
+    // In the order the layout lists them: bump, like bar-line, lists only
+    // series that hold a value.
+    let mut every: Vec<String> = Vec::new();
+    if let Some(sc) = all.column("series") {
+        let y = all
+            .column("y")
+            .filter(|_| matches!(c.form.layout, Layout::BarLine | Layout::Bump));
+        for row in &all.table.rows {
+            let l = row[sc].label();
+            if y.is_none_or(|y| row[y].number().is_some()) && !every.contains(&l) {
+                every.push(l);
+            }
+        }
+    }
+    for s in series {
+        if !every.contains(s) {
+            every.push(s.clone());
+        }
+    }
+    let named: Vec<bool> = every.iter().map(|s| all.highlight.contains(s)).collect();
+    let scheme = series_scheme(&named, names_line(c.form, all), filled);
+    let colors = series
+        .iter()
+        .map(|s| {
+            let i = every.iter().position(|n| n == s).unwrap_or(0);
+            scheme[i].resolve(c.pal, all.claim.tone)
+        })
         .collect();
     (colors, hl)
 }

@@ -2,7 +2,6 @@
 //! terminal's answers and card files can make Tiles write, hide, keep or
 //! spend. A test that is ignored is a finding that still stands; its message
 //! says which. Run them with `--ignored`.
-#![cfg(feature = "compose")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;

@@ -3,7 +3,6 @@
 //! Tiles moves no row of its own, and no row of the card is taken back. The
 //! screen is drawn with each agent's own input box, the card shown early by
 //! default and never.
-#![cfg(feature = "compose")]
 #![allow(
     clippy::too_many_lines,
     clippy::format_push_string,
