@@ -3926,6 +3926,110 @@ fn a_block_scrolled_in_a_hold_enters_whole_with_its_last_row() {
     assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9));
 }
 
+/// Codex in a 40-row window, as [`codex`] lays it out: its prompt pinned on
+/// the first row, 33 rows of the conversation, and its box under them; the
+/// reply's 43-row block typed to its row `last`, the view scrolled `up`
+/// lines back.
+fn codex_tall(last: u16, up: usize) -> Vec<String> {
+    let mut talk: Vec<String> = (1..=40).map(|i| format!("  said {i}")).collect();
+    talk.extend(["\u{2022} Here is the chart.".to_owned(), String::new()]);
+    talk.extend((1..=last).map(|r| format!("  [tile:a1b2c3 {r:02}/43]")));
+    let end = talk.len() - up;
+    let mut out = vec!["\u{203a} chart first please".to_owned()];
+    out.extend_from_slice(&talk[end - 33..end]);
+    out.push(if up > 0 {
+        format!("{:41}New activity \u{b7} Back to bottom \u{b7} esc", "")
+    } else {
+        String::new()
+    });
+    out.extend([
+        String::new(),
+        "\u{203a} Ask Codex to do anything".to_owned(),
+        String::new(),
+        "  scripted default".to_owned(),
+        String::new(),
+    ]);
+    out
+}
+
+/// A settled card taller than Codex's view, its top under the pinned
+/// prompt, stays drawn when the person scrolls the view back a few lines:
+/// the block's rows in view no longer end it, and no piece of it stands
+/// over them, but they are no row a resize left at the foot.
+#[test]
+fn a_card_taller_than_the_view_scrolled_back_under_a_pinned_row_stays_drawn() {
+    let id = 0x00a1_b2c3;
+    let mut lab = Lab::new(40, 120);
+    lab.card_rows = 43;
+    lab.cursor = (36, true);
+    for last in 0..=43 {
+        lab.step(&codex_tall(last, 0));
+    }
+    let s = lab.at(lab.now + 2 * STEADY, &codex_tall(43, 0));
+    assert!(s.bands.iter().any(|b| b.0 == id), "settled: {:?}", s.bands);
+    for up in 1..=3 {
+        lab.step(&codex_tall(43, up));
+        let s = lab.at(lab.now + 2 * STEADY, &codex_tall(43, up));
+        assert!(s.bands.iter().any(|b| b.0 == id), "{up} up: {:?}", s.bands);
+    }
+}
+
+/// A bare stream's 40-row screen: its prompt pinned on the first row, and
+/// under it the conversation down to `under` rows over the foot; the
+/// reply's 43-row block typed to its row `last`, the view scrolled `up`
+/// lines back.
+fn bare_tall(last: u16, up: usize, under: usize) -> Vec<String> {
+    let mut talk: Vec<String> = (1..=40).map(|i| format!("  said {i}")).collect();
+    talk.extend(["\u{2022} Here is the chart.".to_owned(), String::new()]);
+    talk.extend((1..=last).map(|r| format!("  [tile:a1b2c3 {r:02}/43]")));
+    let end = talk.len() - up;
+    let mut out = vec!["\u{203a} chart first please".to_owned()];
+    out.extend_from_slice(&talk[end - (39 - under)..end]);
+    out.extend(std::iter::repeat_n(String::new(), under));
+    out
+}
+
+/// The same card scrolled back under a pinned row where the conversation
+/// reaches the screen's last row, or the one over it: the block's rows in
+/// view then end at the foot, but a view's worth of them is no row a
+/// resize left there, and the card stays where it was drawn.
+#[test]
+fn a_card_taller_than_a_view_to_the_foot_scrolled_back_under_a_pinned_row_stays_drawn() {
+    let id = 0x00a1_b2c3;
+    for (under, alternate) in [(0u16, false), (0, true), (1, false), (1, true)] {
+        let rows = usize::from(under);
+        let mut lab = Lab::new(40, 120);
+        lab.alternate = alternate;
+        lab.card_rows = 43;
+        lab.cursor = (39, true);
+        for last in 0..=43 {
+            lab.step(&bare_tall(last, 0, rows));
+        }
+        let s = lab.at(lab.now + 2 * STEADY, &bare_tall(43, 0, rows));
+        let settled: Vec<_> = s
+            .bands
+            .iter()
+            .filter(|b| b.0 == id)
+            .map(|b| (b.1, b.2))
+            .collect();
+        assert_eq!(settled, [(1, 39 - under)], "{under} under, settled");
+        for up in 1..=3 {
+            lab.step(&bare_tall(43, up, rows));
+            let s = lab.at(lab.now + 2 * STEADY, &bare_tall(43, up, rows));
+            let drawn: Vec<_> = s
+                .bands
+                .iter()
+                .filter(|b| b.0 == id)
+                .map(|b| (b.1, b.2))
+                .collect();
+            assert_eq!(
+                drawn, settled,
+                "{under} under, {up} up, alternate {alternate}"
+            );
+        }
+    }
+}
+
 /// The same screen as Pi 1.7.0 draws it while its view is scrolled: its
 /// scrollbar in the screen's last column of every row of the conversation,
 /// the thumb from row `thumb`, and its words under it.
@@ -8786,6 +8890,39 @@ fn a_row_of_the_block_left_under_it_is_a_leftover_and_a_parted_end_is_not() {
     // A block typed again under itself begins at its first row.
     let again = [rows(1, 5), vec![None], rows(1, 2)].concat();
     assert_eq!(leftover(&again), [false, false]);
+}
+
+/// A card at the screen's foot whose first row a dialog then covers keeps
+/// its band: its rows under the dialog stand where the scene saw the block.
+/// A row of the block left at the foot after the block went up and off the
+/// screen draws none: the scene saw the block's top higher.
+#[test]
+fn a_row_at_the_foot_of_a_block_seen_higher_draws_no_card_and_a_dialog_s_does() {
+    let token = |r: u16| format!("  [tile:c0ffee {r:02}/05]");
+    let talk = |n: usize| (0..n).map(|i| format!("  Line {i}.")).collect::<Vec<_>>();
+    let id = u32::from_str_radix("c0ffee", 16).unwrap();
+    let card_rows = |s: &Shown| {
+        s.bands
+            .iter()
+            .filter(|b| b.0 == id)
+            .map(|b| (b.1, b.2))
+            .collect::<Vec<_>>()
+    };
+
+    let mut lab = Lab::new(10, 60);
+    lab.card_rows = 5;
+    let whole = [talk(5), (1..=5).map(token).collect()].concat();
+    assert_eq!(card_rows(&lab.step(&whole)), [(5, 5)]);
+    let mut dialog = whole.clone();
+    dialog[5] = "  +---- allow this? ----+".into();
+    assert_eq!(card_rows(&lab.step(&dialog)), [(6, 4)]);
+
+    let mut lab = Lab::new(10, 60);
+    lab.card_rows = 5;
+    let high = [talk(1), (1..=5).map(token).collect(), talk(4)].concat();
+    assert_eq!(card_rows(&lab.step(&high)), [(1, 5)]);
+    let gone = [talk(9), vec![token(3)]].concat();
+    assert_eq!(card_rows(&lab.step(&gone)), []);
 }
 
 /// Claude Code on the main screen as [`claude_inline`], with `prompt` typed
