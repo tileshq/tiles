@@ -481,6 +481,8 @@ pub(crate) fn scene(
     let foot = align
         .height
         .map(|asked| (asked - t.card.margin_bottom).floor());
+    // The foot the card landed on, where it was laid out to meet one.
+    let mut landed = None;
     let (ctx, chart_height, fit) = if let Some(foot) = foot {
         let natural = lay(base.clone(), None, opts.width)?;
         let room = foot - inset - INLINE_GAP - top;
@@ -488,7 +490,14 @@ pub(crate) fn scene(
         let (ctx, chart_height, fit) = meet(flex, natural, room, |ask| {
             lay(base.clone(), ask, opts.width)
         })?;
+        if fit == Fit::Met {
+            landed = Some(foot);
+        }
         (ctx, chart_height, Some(fit))
+    } else if let Some(cell) = opts.cell_height.filter(|c| form.options.matrix && *c > 0.0) {
+        let (ctx, chart_height, met) = fill_cells(&base, cell, align.min_height, opts.width)?;
+        landed = met;
+        (ctx, chart_height, None)
     } else {
         let (ctx, chart_height) = lay(base, None, opts.width)?;
         (ctx, chart_height, None)
@@ -496,10 +505,8 @@ pub(crate) fn scene(
 
     let card_top = t.card.margin_top;
     // Whole CSS pixels, so the card's edge lands on a pixel at any scale.
-    let mut card_bottom = match (foot, fit) {
-        (Some(foot), Some(Fit::Met)) => foot,
-        _ => (top + chart_height + INLINE_GAP + inset).ceil(),
-    };
+    let mut card_bottom =
+        landed.unwrap_or_else(|| (top + chart_height + INLINE_GAP + inset).ceil());
     let mut height = card_bottom + t.card.margin_bottom;
     if align.min_height > height {
         // Whole pixels at or under the height asked for, so snapping to
@@ -509,13 +516,7 @@ pub(crate) fn scene(
     }
     if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
         let snapped = (height / cell - 0.01).ceil() * cell;
-        // A matrix's last row of cells is a hard edge, so what the tile is
-        // rounded up by stays under its card, as margin, rather than an
-        // empty band inside it under the grid (ADR-166). A least height
-        // still fills its card, so a row's cards end on one line.
-        if !form.options.matrix {
-            card_bottom += snapped - height;
-        }
+        card_bottom += snapped - height;
         height = snapped;
     }
     Ok(Scene {
@@ -530,6 +531,41 @@ pub(crate) fn scene(
         fit,
         items: ctx.items,
     })
+}
+
+/// A matrix's chart when nothing is asked of its height and its tile is
+/// rounded up to whole `cell`s: its cells take what the tile grows by, so
+/// the card fills its tile and still ends its margin under its last row of
+/// cells, rather than over an empty band under the grid (ADR-166). A least
+/// height that is only that rounding, as a re-layout of the same tile or a
+/// row whose tallest card this is passes, draws the same card; a taller one
+/// leaves the card its own, to fill as every form does. Returns the chart,
+/// its height, and the foot the card landed on, if it did.
+fn fill_cells<'a>(
+    base: &Ctx<'a>,
+    cell: f32,
+    min_height: f32,
+    card_width: f32,
+) -> Result<(Ctx<'a>, f32, Option<f32>), IntentError> {
+    let (t, top) = (base.t, base.top);
+    let inset = t.card.border + t.card.padding;
+    let natural = lay(base.clone(), None, card_width)?;
+    let own = (top + natural.1 + INLINE_GAP + inset).ceil() + t.card.margin_bottom;
+    let rounded = (own / cell - 0.01).ceil() * cell;
+    if min_height > rounded + 0.5 {
+        return Ok((natural.0, natural.1, None));
+    }
+    let foot = rounded - t.card.margin_bottom;
+    let room = foot - inset - INLINE_GAP - top;
+    let flex = natural.0.flex;
+    let (ctx, chart, fit) = meet(flex, natural, room, |ask| {
+        lay(base.clone(), ask, card_width)
+    })?;
+    if fit == Fit::Met {
+        return Ok((ctx, chart, Some(foot)));
+    }
+    let (ctx, chart) = lay(base.clone(), None, card_width)?;
+    Ok((ctx, chart, None))
 }
 
 /// The chart under the header `ctx` holds, laid out by its form: the

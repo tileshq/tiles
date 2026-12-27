@@ -10830,11 +10830,12 @@ fn last_row(s: &Scene) -> f32 {
     s.marks().map(|i| rect(i).bottom).fold(0.0, f32::max)
 }
 
-/// M23, C5: a matrix's card ends as far under its last row of cells as it
-/// does at its own height, at every cell height the tile is rounded up to:
-/// what the tile grows by stands under the card, not as an empty band inside
-/// it under the grid. That margin is the one other forms keep under their
-/// lowest text, and half the gap between two cells.
+/// M23, C5: a matrix's cells take what its tile is rounded up by to whole
+/// terminal cells, so its card fills its tile and still ends as far under
+/// its last row of cells as it does at its own height, at every cell height,
+/// fractional ones included: no empty band inside the card under the grid.
+/// That margin is the one other forms keep under their lowest text, and
+/// half the gap between two cells.
 #[test]
 fn m23_a_matrix_card_ends_its_margin_under_the_last_row_at_every_cell_height() {
     let e = engine();
@@ -10874,15 +10875,16 @@ fn m23_a_matrix_card_ends_its_margin_under_the_last_row_at_every_cell_height() {
                     (s.height / cell - (s.height / cell).round()).abs() < 1e-3,
                     "C5: whole cells, {here}"
                 );
-                assert!(
-                    (s.card.bottom - last_row(&s) - margin).abs() < 1e-3,
-                    "M23: the card ends {} px under the last row, not {margin}, {here}",
-                    s.card.bottom - last_row(&s)
-                );
+                assert_eq!(s.fit, None, "ADR-211: nothing was asked, {here}");
                 let under = s.height - s.card.bottom - margin_bottom;
                 assert!(
-                    (-1e-3..cell).contains(&under),
-                    "C5: {under} px rounded up under the card, {here}"
+                    under.abs() < 1e-3,
+                    "C5: the card fills its tile, not {under} px short, {here}"
+                );
+                let left = s.card.bottom - last_row(&s);
+                assert!(
+                    (margin - 1e-3..margin + 1.0).contains(&left),
+                    "M23: the card ends {left} px under the last row, not {margin}, {here}"
                 );
                 cell += 0.25;
             }
@@ -10890,10 +10892,12 @@ fn m23_a_matrix_card_ends_its_margin_under_the_last_row_at_every_cell_height() {
     }
 }
 
-/// M23, C5: a row's least height still fills a matrix's card, so the row's
-/// cards end on one line; an asked height over the grid grows its cells to
-/// fill the card, and one over the most they grow to stops the card its
-/// margin under the grid (ADR-211).
+/// M23, C5: a least height that is only a matrix's own rounding, as the
+/// pane passes when it lays the card out again, draws the same card, at
+/// whole and fractional cells; a row's taller least height fills the card,
+/// so the row's cards end on one line; an asked height over the grid grows
+/// its cells to fill the card, and one over the most they grow to leaves
+/// the rest inside the card, as for every form (ADR-211).
 #[test]
 fn m23_a_matrix_card_fills_a_least_or_asked_height() {
     let e = engine();
@@ -10915,6 +10919,40 @@ fn m23_a_matrix_card_fills_a_least_or_asked_height() {
             )
             .unwrap();
         let margin = own.card.bottom - last_row(&own);
+        let lone = e.scene(&matrix, &opts).unwrap();
+        let again = tiles_engine::Align {
+            min_height: lone.height,
+            ..tiles_engine::Align::default()
+        };
+        let s = e.scene_aligned(&matrix, &opts, again).unwrap();
+        assert_eq!(s, lone, "C5: laid out again at its own rows at {width} px");
+        let left = s.card.bottom - last_row(&s);
+        assert!(
+            (margin - 1e-3..margin + 1.0).contains(&left),
+            "M23: laid out again, the card ends {left} px under the last row at {width} px"
+        );
+        let half = Options {
+            cell_height: Some(17.5),
+            ..opts
+        };
+        let row = e.scene(&matrix, &half).unwrap().height;
+        let s = e
+            .scene_aligned(
+                &matrix,
+                &half,
+                tiles_engine::Align {
+                    min_height: row,
+                    ..tiles_engine::Align::default()
+                },
+            )
+            .unwrap();
+        let left = s.card.bottom - last_row(&s);
+        assert!(
+            (s.card.bottom - (s.height - margin_bottom)).abs() < 1e-3
+                && (margin - 1e-3..margin + 1.0).contains(&left),
+            "C5: a {row} px row at 17.5 px cells fills the card at {width} px, \
+             {left} px under the last row"
+        );
         let tallest = 17.0 * (own.height / 17.0 + 3.0).ceil();
         let least = tiles_engine::Align {
             min_height: tallest,
@@ -10936,15 +10974,18 @@ fn m23_a_matrix_card_fills_a_least_or_asked_height() {
             };
             let s = e.scene_aligned(&matrix, &opts, ask).unwrap();
             let left = s.card.bottom - last_row(&s);
-            assert!(
-                s.fit == Some(fit) && left >= margin - 1e-3 && left < margin + 1.0,
-                "ADR-211: asked {asked} px at {width} px: {:?}, {left} px under the last row",
-                s.fit
-            );
+            assert_eq!(s.fit, Some(fit), "ADR-211: asked {asked} px at {width} px");
             if fit == tiles_engine::Fit::Met {
                 assert!(
-                    (s.card.bottom - (asked - margin_bottom)).abs() < 1e-3,
-                    "ADR-211: the card is the height asked at {width} px"
+                    (s.card.bottom - (asked - margin_bottom)).abs() < 1e-3
+                        && (margin - 1e-3..margin + 1.0).contains(&left),
+                    "ADR-211: the card is the height asked at {width} px, \
+                     {left} px under the last row"
+                );
+            } else {
+                assert!(
+                    (margin - 1e-3..margin + 17.0).contains(&left),
+                    "ADR-211: asked {asked} px at {width} px, {left} px under the last row"
                 );
             }
         }
