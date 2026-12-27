@@ -400,6 +400,19 @@ fn steps(repo: &str, target: &str, tag: Option<Version>, why: &str) -> String {
     out.join("\n")
 }
 
+/// Why the latest release could not be read, `why`, and what to do for a
+/// `tiles` installed as `installed`: the [`steps`] for a download by hand,
+/// except for cargo's, which updates only by cargo install and never from
+/// an archive, so it gets the reason alone.
+fn unread(repo: &str, cx: &Context<'_>, installed: Installed, why: &str) -> String {
+    match installed {
+        Installed::Cargo => format!("{why}; nothing was changed"),
+        Installed::InPlace | Installed::Package | Installed::Homebrew => {
+            steps(repo, cx.target, None, why)
+        }
+    }
+}
+
 /// A directory of this process's own, removed when dropped.
 struct WorkDir(PathBuf);
 
@@ -572,15 +585,17 @@ fn check_line(
 }
 
 /// That `latest` is out, and how to install it: the next package for a
-/// `tiles` the package installed, `brew upgrade` for Homebrew's, else
-/// `tiles update`, which runs cargo for cargo's.
+/// `tiles` the package installed, else `tiles update`, which runs cargo
+/// for cargo's and `brew` for Homebrew's. Never `brew upgrade` alone: run
+/// soon after another `brew`, it reads Tiles' tap only once Homebrew's
+/// auto-update is due, so it can miss the release this line names, while
+/// `tiles update` brings Tiles' tap up to date first ([`one`]).
 fn available(latest: Version, installed: Installed) -> String {
     match installed {
         Installed::Package => format!(
             "Tiles v{latest} is available; download tiles-v{latest}-macos.pkg from its release and open it"
         ),
-        Installed::Homebrew => format!("Tiles v{latest} is available; run {BREW_UPGRADE}"),
-        Installed::InPlace | Installed::Cargo => {
+        Installed::InPlace | Installed::Homebrew | Installed::Cargo => {
             format!("Tiles v{latest} is available; run tiles update")
         }
     }
@@ -950,7 +965,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let installed = installed(
         bin_dir_set(cx.env),
         cx.running.as_deref(),
-        Path::new(PACKAGE_BIN),
+        package_bin(),
         cargo_home(cx.env).as_deref(),
     );
     if args.check {
@@ -962,7 +977,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         )]);
     }
     let new = match (&source, public) {
-        (Source::Public(_), Some(read)) => read.map_err(|e| steps(&repo, cx.target, None, &e))?,
+        (Source::Public(_), Some(read)) => read.map_err(|e| unread(&repo, cx, installed, &e))?,
         _ => source.release(args.tag, cx, &repo)?,
     };
     if !worth_installing(current, new, args.allow_older)? {
@@ -1157,6 +1172,19 @@ fn unpack(work: &Path, archive: &[u8], name: &str) -> Result<PathBuf, String> {
 /// Where the macOS package installs `tiles` (ADR-035).
 pub const PACKAGE_BIN: &str = "/usr/local/bin/tiles";
 
+/// Where the Tiles package installs `tiles` on `os`, as
+/// `std::env::consts::OS` names it: [`PACKAGE_BIN`] on macOS, and nowhere
+/// on any other system, where Tiles ships no package and a `tiles` in
+/// `/usr/local/bin` is one put there by hand, such as a build from source.
+fn package_bin_on(os: &str) -> Option<&'static Path> {
+    (os == "macos").then(|| Path::new(PACKAGE_BIN))
+}
+
+/// [`package_bin_on`] this system.
+fn package_bin() -> Option<&'static Path> {
+    package_bin_on(std::env::consts::OS)
+}
+
 /// Whether `TILES_BIN_DIR` names the folder `tiles update` writes.
 fn bin_dir_set(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env("TILES_BIN_DIR").is_some_and(|d| !d.is_empty())
@@ -1314,7 +1342,8 @@ pub(crate) fn cargo_root(p: &Path) -> Option<PathBuf> {
 /// How `running` was installed: by Homebrew when its real path is in a
 /// Cellar ([`in_cellar`]), by cargo when it is in cargo's `bin` under
 /// `cargo_home` or a root that lists it ([`by_cargo`]), by the macOS
-/// package when it is the file at `package`, else in place. Homebrew comes
+/// package when it is the file at `package` ([`package_bin`]; none off
+/// macOS), else in place. Homebrew comes
 /// first: on Intel its link to the Cellar is `/usr/local/bin/tiles`, the
 /// package's path. With `TILES_BIN_DIR` set, `tiles update` writes there,
 /// so it is in place whatever `running` is.
@@ -1322,7 +1351,7 @@ pub(crate) fn cargo_root(p: &Path) -> Option<PathBuf> {
 pub fn installed(
     bin_dir_set: bool,
     running: Option<&Path>,
-    package: &Path,
+    package: Option<&Path>,
     cargo_home: Option<&Path>,
 ) -> Installed {
     let Some(real) = running
@@ -1335,7 +1364,7 @@ pub fn installed(
         Installed::Homebrew
     } else if by_cargo(&real, cargo_home).is_some() {
         Installed::Cargo
-    } else if fs::canonicalize(package).is_ok_and(|p| p == real) {
+    } else if package.is_some_and(|p| fs::canonicalize(p).is_ok_and(|p| p == real)) {
         Installed::Package
     } else {
         Installed::InPlace
@@ -1348,7 +1377,7 @@ pub fn installed_here(env: &dyn Fn(&str) -> Option<String>) -> Installed {
     installed(
         bin_dir_set(env),
         std::env::current_exe().ok().as_deref(),
-        Path::new(PACKAGE_BIN),
+        package_bin(),
         cargo_home(env).as_deref(),
     )
 }
@@ -1513,7 +1542,7 @@ fn left_in(
     let installed = installed(
         bin_dir_set(env),
         Some(&copies.this),
-        Path::new(PACKAGE_BIN),
+        package_bin(),
         cargo_home(env).as_deref(),
     );
     let running = crate::shell::installed(path, &copies.this);

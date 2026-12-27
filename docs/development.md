@@ -9,7 +9,7 @@ cargo build --release -p tiles-cli
 ./target/release/tiles render crates/tiles-engine/tests/intents/column.json -o column.png
 ```
 
-You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontconfig1-dev` and `libfreetype-dev`. The build fetches a prebuilt Skia. The house design pack ships only in official releases, so a build from source draws the plain theme ([ADR-037](adr/ADR-037-plain-theme-for-builds-from-source.md)).
+You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontconfig1-dev` and `libfreetype-dev`. To use the build, run `./target/release/tiles setup` once: it sets Tiles up for each coding tool on your `PATH` and for your shell, and puts that `tiles` on your `PATH`, as the installers do on a Mac. The build fetches a prebuilt Skia. The house design pack ships only in official releases, so a build from source draws the plain theme ([ADR-037](adr/ADR-037-plain-theme-for-builds-from-source.md)).
 
 ## Where things are
 

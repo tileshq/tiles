@@ -945,6 +945,44 @@ tiles update checks SHA256SUMS.sig against the Tiles release key and the archive
 }
 
 #[test]
+fn cargos_tiles_with_the_release_page_unread_gets_no_steps_by_hand() {
+    // On a Mac, cargo's tiles with no gh and no release page read: an
+    // archive downloaded by hand would never be used, since cargo's tiles
+    // updates only by cargo install, so the line gives the reason alone.
+    let mut m = Machine::new("cargo-unread");
+    m.gh = None;
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.3.3 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.3.3";
+    m.cargo = Some(fake_cargo(&m, &home, false));
+    let before = std::fs::read(&cargos).unwrap();
+    let e = m.run(&Args::default()).unwrap_err();
+    let url = format!("{CLOSED}/tileshq/tiles/releases/latest");
+    assert!(refused_by(&e, &url), "{e}");
+    assert!(e.ends_with("; nothing was changed"), "{e}");
+    assert!(!e.contains('\n'), "one line: {e}");
+    assert!(
+        !e.contains("by hand") && !e.contains("TILES_ARCHIVE"),
+        "{e}"
+    );
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    // Any other tiles still gets the steps by hand (as in
+    // offline_without_gh_the_steps_for_a_download_by_hand_are_printed).
+    m.running = None;
+    m.current = "0.1.4";
+    let e = m.run(&Args::default()).unwrap_err();
+    assert!(e.contains("Download it by hand:"), "{e}");
+    m.assert_clean();
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
 fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
     assert_eq!(RELEASES_HOST, "https://github.com");
     assert_eq!(CURL, "/usr/bin/curl");
@@ -1515,8 +1553,8 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
     );
     assert_eq!(
         notice("0.1.4", &state, Installed::Homebrew).as_deref(),
-        Some("Tiles v0.1.5 is available; run brew upgrade tileshq/tap/tiles"),
-        "never the tiles update that would write a second copy"
+        Some("Tiles v0.1.5 is available; run tiles update"),
+        "tiles update, which brings Tiles' tap up to date before brew upgrade"
     );
     assert_eq!(notice("0.1.5", &state, Installed::InPlace), None);
     assert_eq!(notice("0.1.5", &state, Installed::Homebrew), None);
@@ -1729,21 +1767,24 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
     let link = dir.join("link");
     std::os::unix::fs::symlink(&package, &link).unwrap();
     assert_eq!(
-        installed(false, Some(&link), &package, None),
+        installed(false, Some(&link), Some(&package), None),
         Installed::Package
     );
     assert_eq!(
-        installed(true, Some(&link), &package, None),
+        installed(true, Some(&link), Some(&package), None),
         Installed::InPlace,
         "TILES_BIN_DIR names where tiles update writes"
     );
     let other = dir.join("other");
     std::fs::write(&other, "x").unwrap();
     assert_eq!(
-        installed(false, Some(&other), &package, None),
+        installed(false, Some(&other), Some(&package), None),
         Installed::InPlace
     );
-    assert_eq!(installed(false, None, &package, None), Installed::InPlace);
+    assert_eq!(
+        installed(false, None, Some(&package), None),
+        Installed::InPlace
+    );
     let why = elsewhere(&update, Installed::Package).expect("refused");
     assert!(
         why.contains("the Tiles package in /usr/local/bin/tiles"),
@@ -1766,6 +1807,46 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
         super::PACKAGE_BIN,
         "/usr/local/bin/tiles",
         "where scripts/package-macos.sh installs it"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn off_macos_a_tiles_in_usr_local_bin_is_not_the_packages() {
+    // The package is for macOS only. On Linux, /usr/local/bin/tiles is a
+    // copy put there by hand, such as a build from source: tiles update
+    // and its notice treat it as any other copy and never name a macOS
+    // package for it.
+    assert_eq!(
+        super::package_bin_on("macos"),
+        Some(Path::new("/usr/local/bin/tiles"))
+    );
+    for os in ["linux", "freebsd", "openbsd", "netbsd", "illumos"] {
+        assert_eq!(super::package_bin_on(os), None, "{os}");
+    }
+    assert_eq!(
+        super::package_bin().is_some(),
+        cfg!(target_os = "macos"),
+        "this system's"
+    );
+    let dir = scratch("package-off-macos");
+    let tiles = dir.join("tiles");
+    std::fs::write(&tiles, "x").unwrap();
+    assert_eq!(
+        installed(false, Some(&tiles), Some(&tiles), None),
+        Installed::Package,
+        "the same file is the package's where there is a package"
+    );
+    assert_eq!(
+        installed(false, Some(&tiles), super::package_bin_on("linux"), None),
+        Installed::InPlace
+    );
+    assert_eq!(elsewhere(&Args::default(), Installed::InPlace), None);
+    let (old, new) = (Version::parse("0.1.4"), Version::parse("0.1.5").unwrap());
+    assert_eq!(
+        super::check_line(old, new, "acme/tiles", Installed::InPlace),
+        "Tiles v0.1.5 is available; run tiles update",
+        "never the macOS package"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1807,13 +1888,13 @@ fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
             dir.join(prefix).join("Cellar/tiles/0.3.1/bin/tiles"),
         ] {
             assert_eq!(
-                installed(false, Some(&running), &package, None),
+                installed(false, Some(&running), Some(&package), None),
                 Installed::Homebrew,
                 "{}",
                 running.display()
             );
             assert_eq!(
-                installed(true, Some(&running), &package, None),
+                installed(true, Some(&running), Some(&package), None),
                 Installed::InPlace,
                 "TILES_BIN_DIR names where tiles update writes"
             );
@@ -1843,21 +1924,21 @@ fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
         not_cellar.join("tiles"),
     ] {
         assert_eq!(
-            installed(false, Some(&running), &package, None),
+            installed(false, Some(&running), Some(&package), None),
             Installed::InPlace,
             "{}",
             running.display()
         );
     }
     assert_eq!(
-        installed(false, Some(&dir.join("gone/tiles")), &package, None),
+        installed(false, Some(&dir.join("gone/tiles")), Some(&package), None),
         Installed::InPlace
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_runs_it() {
+fn homebrews_tiles_is_told_tiles_update_which_runs_brew() {
     let update = Args::default();
     let check = Args {
         check: true,
@@ -1867,9 +1948,12 @@ fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_runs_it() {
     assert_eq!(elsewhere(&update, Installed::Homebrew), None);
     assert_eq!(elsewhere(&check, Installed::Homebrew), None);
     let (old, new) = (Version::parse("0.3.0"), Version::parse("0.3.1").unwrap());
+    // Not brew upgrade alone, which can miss the release until Homebrew's
+    // auto-update next reads Tiles' tap; tiles update brings that tap up to
+    // date first (one::by_brew).
     assert_eq!(
         super::check_line(old, new, "acme/tiles", Installed::Homebrew),
-        "Tiles v0.3.1 is available; run brew upgrade tileshq/tap/tiles"
+        "Tiles v0.3.1 is available; run tiles update"
     );
 }
 
@@ -2008,13 +2092,13 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
     std::os::unix::fs::symlink(home.join("bin/tiles"), dir.join("links/tiles")).unwrap();
     for running in [home.join("bin/tiles"), dir.join("links/tiles")] {
         assert_eq!(
-            installed(false, Some(&running), &package, Some(&home)),
+            installed(false, Some(&running), Some(&package), Some(&home)),
             Installed::Cargo,
             "{}",
             running.display()
         );
         assert_eq!(
-            installed(true, Some(&running), &package, Some(&home)),
+            installed(true, Some(&running), Some(&package), Some(&home)),
             Installed::InPlace,
             "TILES_BIN_DIR names where tiles update writes"
         );
@@ -2030,7 +2114,12 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
     )
     .unwrap();
     assert_eq!(
-        installed(false, Some(&root.join("bin/tiles")), &package, Some(&home)),
+        installed(
+            false,
+            Some(&root.join("bin/tiles")),
+            Some(&package),
+            Some(&home)
+        ),
         Installed::Cargo
     );
     // Not cargo's: a record of another package, a tiles beside no record,
@@ -2053,7 +2142,7 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
         home.join("bin/tiles-old"),
     ] {
         assert_eq!(
-            installed(false, Some(&running), &package, Some(&home)),
+            installed(false, Some(&running), Some(&package), Some(&home)),
             Installed::InPlace,
             "{}",
             running.display()
