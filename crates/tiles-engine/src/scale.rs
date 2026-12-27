@@ -49,6 +49,15 @@ pub fn nice(mut lo: f64, mut hi: f64, count: f64) -> (f64, f64) {
     (lo, hi)
 }
 
+/// Whether a value scale over values from `min` to `max` starts at zero.
+/// Times, counts and amounts read from zero unless the values sit far from
+/// it: some below zero, or the smallest more than half the largest, where
+/// from zero every value would bunch in the far half of the plot.
+#[must_use]
+pub fn from_zero(min: f64, max: f64) -> bool {
+    min >= 0.0 && min <= max / 2.0
+}
+
 /// Round tick values inside the domain.
 #[must_use]
 pub fn ticks(lo: f64, hi: f64, count: f64) -> Vec<f64> {
@@ -169,7 +178,25 @@ pub fn points(n: usize, r0: f32, r1: f32, padding: f32) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Band, nice, points, tick_step, ticks};
+    use super::{Band, from_zero, nice, points, tick_step, ticks};
+
+    #[test]
+    fn a_scale_starts_at_zero_unless_its_values_sit_far_from_it() {
+        // At or under half the largest, from zero; past it, near the values.
+        assert!(from_zero(3.0, 6.0));
+        assert!(!from_zero(3.01, 6.0));
+        assert!(from_zero(2.4, 5.6));
+        assert!(!from_zero(36.4, 37.9));
+        assert!(!from_zero(4.1, 4.8));
+        // Zero itself, and every value zero.
+        assert!(from_zero(0.0, 6.0));
+        assert!(from_zero(0.0, 0.0));
+        // Equal values above zero sit far from it.
+        assert!(!from_zero(5.0, 5.0));
+        // Any value below zero.
+        assert!(!from_zero(-1.0, 6.0));
+        assert!(!from_zero(-20.0, -15.0));
+    }
 
     #[test]
     fn nice_matches_d3() {

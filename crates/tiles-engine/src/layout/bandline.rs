@@ -8,7 +8,7 @@ use super::barline::segment_hits_rect;
 use super::boxes::quantile;
 use super::{Ctx, LABEL_SHARE, MIDDLE, PAD, Under, spread};
 use crate::format::NumberFormat;
-use crate::scale::{Linear, nice, points};
+use crate::scale::{Linear, from_zero, nice, points};
 use crate::scene::{Anchor, Emphasis, Grow, Item, Part, PathOp, Shape};
 
 /// The outer and inner bands' strength over the card: the accent, light
@@ -387,11 +387,7 @@ pub(super) fn bandline(c: &mut Ctx) -> f32 {
     let min = reach.iter().copied().fold(f64::INFINITY, f64::min);
     let max = reach.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     // From zero when the values sit well above it, as latencies do.
-    let from = if min >= 0.0 && min <= max / 2.0 {
-        0.0
-    } else {
-        min
-    };
+    let from = if from_zero(min, max) { 0.0 } else { min };
     let (lo, hi) = nice(from, max, 10.0);
     let h = c.plot_height(c.t.marks.plot_height);
     let count = (h / c.t.marks.tick_spacing).ceil();

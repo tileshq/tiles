@@ -5,7 +5,7 @@ use tiles_intent::Tone;
 
 use super::{Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f, shown_column, symbol_radius};
 use crate::format::NumberFormat;
-use crate::scale::{Linear, nice, ticks};
+use crate::scale::{Linear, from_zero, nice, ticks};
 use crate::scene::{Anchor, Emphasis, Grow, Item, Part, Shape};
 
 /// Two values per row joined by a bar, the named exception first and then
@@ -54,11 +54,7 @@ pub(super) fn dumbbell(c: &mut Ctx) -> f32 {
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     // Times and counts read from zero, as the gallery's minutes do, unless
     // the values sit far from it.
-    let from = if min >= 0.0 && min <= max / 2.0 {
-        0.0
-    } else {
-        min
-    };
+    let from = if from_zero(min, max) { 0.0 } else { min };
     let (lo, hi) = nice(from, max, DUMBBELL_TICKS);
     let tf = c.tick_format(&ticks(lo, hi, DUMBBELL_TICKS), true);
     // Each period is named once, over the dots of the first accented row

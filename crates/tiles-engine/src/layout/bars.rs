@@ -2,10 +2,11 @@
 
 use skia_safe::Rect;
 
-use super::{Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f};
+use super::{AXIS_TITLE_GAP, AXIS_TITLE_WEIGHT, Ctx, LABEL_SHARE, MIDDLE, PAD, TOP, Under, f};
 use crate::format::NumberFormat;
-use crate::scale::{Band, Linear, nice, ticks};
+use crate::scale::{Band, Linear, from_zero, nice, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
+use crate::text::Style;
 
 /// Space between a lollipop's average rule and text beside it.
 const RULE_GAP: f32 = 4.0;
@@ -67,14 +68,25 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     } else {
         None
     };
-    // Bars, stems and dots all start their scale at zero, so a dot's
-    // distance along its row reads as its value, as a bar's length does.
+    // Bars, stems and dots start their scale at zero, so a dot's distance
+    // along its row reads as its value, as a bar's length does. A dot plot
+    // whose values all sit well above zero, as temperatures and ratings do,
+    // starts near them instead, and a line under its rows says so: from
+    // zero, every dot would bunch at the far end of its row. It takes two
+    // different values: one dot, or dots all alike, have no spread to show.
+    let min = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let near = style == BarStyle::Dot && max > min && min > 0.0 && !from_zero(min, max);
     let scaled = values.iter().copied().chain(average);
-    let (lo, hi) = nice(
-        scaled.clone().fold(0.0, f64::min),
-        scaled.fold(0.0, f64::max),
-        if lollipop { LOLLIPOP_TICKS } else { 10.0 },
-    );
+    let (lo, hi) = if near {
+        nice(min, max, 10.0)
+    } else {
+        nice(
+            scaled.clone().fold(0.0, f64::min),
+            scaled.fold(0.0, f64::max),
+            if lollipop { LOLLIPOP_TICKS } else { 10.0 },
+        )
+    };
     let (lo, hi) = match c.reach {
         Some((low, high)) if style == BarStyle::Bar => nice(lo.min(low), hi.max(high), 10.0),
         _ => (lo, hi),
@@ -329,8 +341,41 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
             .collect();
         let below = c.bottom_labels(&tick_labels, top + span, Under::Values);
         below + c.axis_title((left, right), top + span + below)
+    } else if near {
+        scale_start(c, lo, hi, left, top + span)
     } else {
         0.0
     };
     named_room + span + below + 2.0 * PAD
+}
+
+/// The line under a dot plot's rows that says its scale starts near its
+/// values, not at zero: `Scale starts at 36.2, not zero`, the scale's start
+/// on the steps its nice domain takes, in the measure's unit. It is muted
+/// at the axis title's weight, as a log scale's line is (ADR-164), and
+/// starts where the tracks start, under the point it names, moved left
+/// only as far as the card's text edge needs; like that line, it is cut
+/// to the card's text width. Returns the height it takes.
+fn scale_start(c: &mut Ctx, lo: f64, hi: f64, left: f32, under: f32) -> f32 {
+    let start = c.tick_format(&ticks(lo, hi, 10.0), true).format(lo);
+    let words = format!("Scale starts at {start}, not zero");
+    let style = Style::new(c.t.text.label_size, AXIS_TITLE_WEIGHT);
+    let chars: Vec<char> = words.chars().collect();
+    let shown = c.fit_end(&chars, style, c.width);
+    let x = left
+        .min(c.left + c.width - c.width_of(&shown, style))
+        .max(c.left);
+    let baseline = under + AXIS_TITLE_GAP + (TOP * style.size).round();
+    let at = c.items.len();
+    c.text(
+        Part::AxisLabel,
+        shown,
+        x,
+        baseline,
+        style,
+        Anchor::Start,
+        (Emphasis::Muted, c.pal.muted),
+    );
+    c.items[at].grow = Grow::Fade;
+    AXIS_TITLE_GAP + style.size
 }

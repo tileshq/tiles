@@ -9,6 +9,7 @@
 - `dot-plot-obsidian` draws it in Obsidian, the default theme, with the same geometry.
 - `dot-plot-frames` writes the 10-frame entrance ending on the settled card.
 - `dot-plot-zero` covers dots set from zero.
+- `dot-plot-far-from-zero` draws `crates/tiles-engine/tests/intents/dot-plot-far.json` ("Ward 4 runs the warmest of the four wards"), whose temperatures all sit far from zero, on a scale that starts near them, with a line under its rows saying so.
 - `dot-plot-tone` covers tone bad.
 
 ## How a user gets there
@@ -28,6 +29,7 @@ Preconditions:
 - **What the card shows.** Open `card.png`. Five ranked dots on faint tracks, each track broken round its row's value so no line runs through the text, APAC first with a red dot and its value 5.6 in ink at regular weight; the others grey with muted values. The dots are set from zero: North America's 2.4 sits a little over half as far along as LATAM's 3.8.
 - **Dark card.** Run the same with name `dot-plot-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `dot-plot-obsidian` and `--theme obsidian`. The transcript names `dot-plot form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
+- **Far from zero.** Run `verify/cli/scripts/drive.sh <run> dot-plot-far-from-zero render crates/tiles-engine/tests/intents/dot-plot-far.json -o '$OUT/card.png' --theme light`. Exit 0. Open `card.png`: four dots spread across their rows, Ward 4's 37.9 near the far end in the accent and Ward 2's 36.4 a little way along its track; one muted line under the last row, starting where the tracks start, reads `Scale starts at 36.2, not zero`. The fixture's card above has no such line.
 - **Entrance.** Run the light command with name `dot-plot-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
 
 ## Gotchas
