@@ -224,6 +224,43 @@ fn bar_line_combo_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A column card of five regions at 329 px, the width a half-width card
+/// takes on a 100-column pane with a 7 px cell, where `Netherlands` is
+/// wider than its column (ADR-139), in every theme, at scale 1.
+#[test]
+fn a_column_card_with_a_too_wide_middle_name_matches_its_baselines() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let rows: Vec<serde_json::Value> = [
+        ("Germany", 6900),
+        ("France", 4300),
+        ("Netherlands", 3100),
+        ("Spain", 2400),
+        ("Italy", 1700),
+    ]
+    .iter()
+    .map(|(r, o)| serde_json::json!({"region": r, "orders": o}))
+    .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "column", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows},
+        "highlight": ["Germany"]
+    });
+    let intent = tiles_intent::parse(&json.to_string()).expect("the card should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 329.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("the card should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("column-cut-label-{}", theme.name()), &png);
+    }
+}
+
 /// The timeline of work to a release, on dates, with progress and today
 /// (ADR-167), in every theme, at scale 1.
 #[test]
