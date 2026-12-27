@@ -263,6 +263,26 @@ fn a_column_card_with_a_too_wide_middle_name_matches_its_baselines() {
     }
 }
 
+/// The gallery bump at 432 px, where its end names take the card's room past
+/// the lines' ends (M18), in every theme, at scale 1.
+#[test]
+fn a_bump_chart_at_432_px_matches_its_baselines() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("bump")).expect("bump fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 432.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("the card should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("bump-432-{}", theme.name()), &png);
+    }
+}
+
 /// The calendar heatmap at 432 px, the narrowest width a card is drawn,
 /// where a cell is narrower than its named value, in every theme, at
 /// scale 1.
