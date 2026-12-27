@@ -1,6 +1,6 @@
 # ADR-010: The engine draws text as glyph outlines, keeps forms and tokens as checked data, ships 15 forms, and is held to the prototype by a measured distance
 
-- Status: Accepted; amended by [ADR-012](ADR-012-prototype-parity.md); its plain embedding of forms and tokens is superseded by [ADR-022](ADR-022-sealed-assets-and-releases-only-channel.md); its entrance's frames and curves by [ADR-030](ADR-030-entrance-by-the-clock-on-every-route.md); the one grey of a spotlight line chart's unnamed lines by [ADR-047](ADR-047-context-greys-and-no-red-category.md), which gives them four ordered context greys; its "a character Inter lacks draws nothing" by [ADR-050](ADR-050-macos-system-fonts-behind-inter.md), which sets those characters with three macOS system fonts
+- Status: Accepted; amended by [ADR-012](ADR-012-prototype-parity.md); its plain embedding of forms and tokens is superseded by [ADR-022](ADR-022-sealed-assets-and-releases-only-channel.md); its entrance's frames and curves by [ADR-030](ADR-030-entrance-by-the-clock-on-every-route.md); the one grey of a spotlight line chart's unnamed lines by [ADR-047](ADR-047-context-greys-and-no-red-category.md), which gives them four ordered context greys; its "a character Inter lacks draws nothing" by [ADR-050](ADR-050-macos-system-fonts-behind-inter.md), which sets those characters with macOS system fonts
 - Date: 2026-10-18
 - Decision: Text drawn as glyph outlines, forms and tokens as checked data, 15 v0.1 forms, a measured distance to the prototype
 

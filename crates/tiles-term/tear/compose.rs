@@ -45,7 +45,7 @@ use tiles_term::compose::frame::{self, Card};
 use tiles_term::compose::scene::{MOST, REDRAW, Scene, When};
 use tiles_term::compose::types::{Grid, Text, chars};
 
-use crate::seeds;
+use crate::{cover, seeds};
 
 /// The host's name in the test.
 const HOST: &str = "screen";
@@ -68,6 +68,19 @@ const WHOLE_AFTER: Duration = Duration::from_millis(2000);
 /// a screen drawn for another size) until that hold is over.
 /// Token: `tpbt1_VFBCVAEBOLakDlgeBJgEAAAkAAcAAwAAAwABAgAABAAIIQAABAAAAgAFAAAHAwABAwIBAwMBAwUBAAAABgAEAAMAAwYAAAMAAK0CAAMAAAQDAAIDAgIAAAIGAAUAAwAAAwAArQIAByEAAAIABAAABQMAAQMBAgMEAQAABgcAAQDZBAABAAABAL3q2z8`
 const HELD_AFTER_RESIZE: &str = "held-box-from-the-old-size";
+/// The shapes every pinned fault of this model needs, each required of a
+/// share of the passing trials (tear's `cover`), so that a change to the
+/// actions that stops reaching one fails the run instead of passing it.
+/// Each share is about half what the pull request's 300 trials from seed 1
+/// reach (ADR-208).
+const COVER: &[(&str, f64)] = &[
+    ("shown-ahead", 35.0),
+    ("resized-while-ahead", 25.0),
+    ("kept-at-a-resize", 15.0),
+    ("given-up-at-the-stall-after-a-resize", 15.0),
+    ("redrawn-for-a-new-size", 50.0),
+    ("wheeled-over-a-block", 50.0),
+];
 
 /// Most frames the scene may ask for between two steps.
 const MOST_WAKES: usize = 2000;
@@ -483,6 +496,11 @@ pub struct Screen {
     old_shell: Option<usize>,
     looks: usize,
     notes: Vec<&'static str>,
+    /// What this step reached of the shapes the pinned faults need, as
+    /// labels for tear's cover ([`COVER`]).
+    labels: Vec<&'static str>,
+    /// The window changed size under the card shown ahead now.
+    resized_ahead: bool,
 }
 
 impl Screen {
@@ -514,6 +532,8 @@ impl Screen {
             old_shell: None,
             looks: 0,
             notes: Vec::new(),
+            labels: Vec::new(),
+            resized_ahead: false,
         }
     }
 
@@ -633,6 +653,21 @@ impl Screen {
         }
         self.held_resize |=
             (resized || self.agent.rows != self.term.rows) && (self.begun() || self.agent.begun());
+        // The window changed size under a card shown ahead: the scene keeps
+        // where it stood (it says so when it lays a frame out from it).
+        if resized && matches!(self.early, Early::Ahead(_)) {
+            self.labels.push("resized-while-ahead");
+            self.resized_ahead = true;
+        }
+        for note in &notes {
+            match *note {
+                "early: kept at a resize" => self.labels.push("kept-at-a-resize"),
+                "early: stalled" if self.resized_ahead => {
+                    self.labels.push("given-up-at-the-stall-after-a-resize");
+                }
+                _ => {}
+            }
+        }
         let result = self
             .twice(&shot, &rows)
             .and_then(|()| self.still(&shot, quiet))
@@ -828,6 +863,10 @@ impl Screen {
                     } else {
                         Early::Over
                     };
+                    if matches!(self.early, Early::Ahead(_)) {
+                        self.labels.push("shown-ahead");
+                        self.resized_ahead = false;
+                    }
                 }
                 Ok(())
             }
@@ -919,6 +958,7 @@ impl Screen {
                 "a trial begins with start or a seed",
             ));
         }
+        self.labels.clear();
         match *action {
             ScreenAction::Start {
                 layout,
@@ -976,12 +1016,20 @@ impl Screen {
             }
             ScreenAction::Redraw { ms } => {
                 self.advance(ms)?;
+                // Only a redraw for a size the agent had not drawn for.
+                if self.agent.rows != self.term.rows {
+                    self.labels.push("redrawn-for-a-new-size");
+                }
                 self.agent.rows = self.term.rows;
                 self.draw();
                 self.look()
             }
             ScreenAction::Wheel { ms, by } => {
                 self.advance(ms)?;
+                // Only a wheel over the agent's block or its fence.
+                if self.agent.begun() {
+                    self.labels.push("wheeled-over-a-block");
+                }
                 self.scene.wheel(self.now);
                 self.agent.wheel(by);
                 self.wheeled = true;
@@ -1106,6 +1154,7 @@ impl Test for ScreenTest {
             concurrency: None,
             allow_pending: None,
             processes: None,
+            cover: Some(cover(COVER)),
         }
     }
 
@@ -1211,6 +1260,15 @@ impl Test for ScreenTest {
 
     fn act(&self, w: &mut World<'_, ()>, action: ScreenAction) -> Result<(), Failure> {
         w.send(HOST, action);
+        Ok(())
+    }
+
+    /// The properties are held in the host's step; the check only reports
+    /// what the step reached.
+    fn check(&self, w: &World<'_, ()>) -> Result<(), Failure> {
+        for tag in &w.app::<Screen>(HOST).labels {
+            w.collect(*tag);
+        }
         Ok(())
     }
 }
@@ -1377,6 +1435,57 @@ mod tests {
                     "{said} said, to {to} at {before}: {:?}",
                     s.notes
                 );
+            }
+        }
+    }
+
+    /// A block that takes no row after its card's first frame, the card in
+    /// its own place over a short conversation in either layout: all its
+    /// rows but the last and half of that typed in one look, after its
+    /// first row, half its first token, both in half rows, or none of it.
+    /// The window taller before any of those looks or after that frame,
+    /// the last row typed on the agent's old screen within [`REDRAW`], a
+    /// line under it, then the agent's screen for the window's size: every
+    /// look passes, no known bug hit, and the settle gave the layout of
+    /// the old size up.
+    #[test]
+    fn a_resize_over_a_block_that_takes_no_row_under_its_card_hits_no_known_bug() {
+        let step = |chars| ScreenAction::Type { ms: 20, chars };
+        for (layout, n) in [(0, 3), (0, 6), (1, 3), (1, 6)] {
+            let row = token(1, n).len();
+            let most = row * usize::from(n - 1) + 10;
+            for first in [&[][..], &[10], &[row], &[13, 13, 13]] {
+                for at in 0..=first.len() + 1 {
+                    let typed: usize = first.iter().sum();
+                    let mut acts: Vec<_> = first.iter().copied().map(step).collect();
+                    acts.push(step(most - typed));
+                    let resize = ScreenAction::Resize {
+                        ms: 20,
+                        rows: 34,
+                        cols: 60,
+                        word: true,
+                    };
+                    acts.insert(at, resize);
+                    let start = ScreenAction::Start {
+                        layout,
+                        when: 0,
+                        n,
+                        said: 4,
+                        intro: 0,
+                        rows: 30,
+                        cols: 60,
+                    };
+                    acts.insert(0, start);
+                    acts.extend([step(row - 10), step(1), step(60)]);
+                    acts.push(ScreenAction::Redraw { ms: 20 });
+                    acts.extend((0..25).map(|_| ScreenAction::Look { ms: 16 }));
+                    let s = trial(&acts);
+                    assert!(
+                        s.notes.contains(&"settle: resized"),
+                        "layout {layout}, {n} rows after {first:?}, resize at {at}: {:?}",
+                        s.notes
+                    );
+                }
             }
         }
     }

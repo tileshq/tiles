@@ -1,6 +1,6 @@
 use super::{
-    Command, Render, harness, help, install_args, named, parse, parse_args, refusal, render,
-    source_command, source_lines, version_line, write_atomic,
+    Command, Render, harness, help, install_args, named, parse, parse_args, read_input, refusal,
+    render, source_command, source_lines, version_line, write_atomic,
 };
 use tiles_engine::{Options, Theme};
 use tiles_mcp::source::Source;
@@ -237,6 +237,20 @@ fn usage_errors_are_one_line_and_clean() {
     for line in e.lines().lines() {
         assert!(!line.chars().any(tiles_intent::forbidden), "{e:?}");
     }
+}
+
+#[test]
+fn an_intent_file_of_the_payload_limit_is_read_and_one_byte_more_is_refused() {
+    let limit = tiles_intent::MAX_PAYLOAD_BYTES;
+    let dir = std::env::temp_dir().join(format!("tiles-cli-limit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (at, over) = (dir.join("at.json"), dir.join("over.json"));
+    std::fs::write(&at, " ".repeat(limit)).unwrap();
+    std::fs::write(&over, " ".repeat(limit + 1)).unwrap();
+    assert_eq!(read_input(at.to_str().unwrap()).map(|s| s.len()), Ok(limit));
+    let refused = read_input(over.to_str().unwrap()).unwrap_err();
+    assert!(refused.contains("byte limit"), "{refused}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

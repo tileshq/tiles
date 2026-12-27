@@ -294,6 +294,12 @@ pub fn look_env(
     if detected.route == detect::Route::KittyPrecut {
         out.push(("TILES_ROWS".to_string(), rows.to_string()));
     }
+    // The placeholder route scrolls a whole card, so it fits none to the
+    // rows; kitty shows a picture on fewer cells all the same, which a
+    // dashboard asked for the pane and drawn here instead is (ADR-203).
+    if detected.route == detect::Route::KittyPlaceholders {
+        out.push((tiles_mcp::SCREEN_ROWS_ENV.to_string(), rows.to_string()));
+    }
     out.extend(theme.map(|t| ("TILES_THEME".to_string(), t)));
     out
 }
@@ -821,6 +827,9 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let plan = harness::plan(args.harness, &setup, &args.rest).map_err(Early::Failed)?;
     let mut spec_env = harness::server_env(plan.draw, &setup.look_env);
     spec_env.push(harness::run_omni(&reach));
+    // Pi's extension starts the pane's session itself (ADR-213), with the
+    // openers' variables the other harnesses' servers get.
+    spec_env.extend(setup.opener_env.iter().cloned());
     let spec = Spec {
         tiles,
         draw: plan.draw,
@@ -924,6 +933,10 @@ mod tests {
     use crate::harness::Harness;
 
     fn rows_for(terminal: Terminal, route: Route) -> Option<String> {
+        env_for(terminal, route, "TILES_ROWS")
+    }
+
+    fn env_for(terminal: Terminal, route: Route, name: &str) -> Option<String> {
         let detected = Detected {
             terminal,
             multiplexer: None,
@@ -946,7 +959,7 @@ mod tests {
             screen,
         )
         .into_iter()
-        .find(|(k, _)| k == "TILES_ROWS")
+        .find(|(k, _)| k == name)
         .map(|(_, v)| v)
     }
 
@@ -963,6 +976,21 @@ mod tests {
         );
         assert_eq!(rows_for(Terminal::Kitty, Route::KittyPlaceholders), None);
         assert_eq!(rows_for(Terminal::AppleTerminal, Route::Text), None);
+    }
+
+    // ADR-203: the placeholder route fits no card to the rows, and says
+    // what they are, so a dashboard asked for the pane and drawn in the
+    // conversation instead fits the screen.
+    #[test]
+    fn only_the_placeholder_route_gets_the_screens_rows_for_a_fallen_back_pane_card() {
+        let screen = |terminal, route| env_for(terminal, route, tiles_mcp::SCREEN_ROWS_ENV);
+        assert_eq!(
+            screen(Terminal::Kitty, Route::KittyPlaceholders),
+            Some("30".to_string())
+        );
+        assert_eq!(screen(Terminal::Warp, Route::KittyPrecut), None);
+        assert_eq!(screen(Terminal::Foot, Route::Sixel), None);
+        assert_eq!(screen(Terminal::AppleTerminal, Route::Text), None);
     }
 
     #[test]

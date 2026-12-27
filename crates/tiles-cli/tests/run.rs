@@ -423,10 +423,16 @@ fn claude_settings_that_set_the_omni_login_leave_every_tool_to_ask() {
     let both = settings_env(&["OMNI_BASE_URL", "OMNI_API_TOKEN"]);
     let root = machine("settings-omni");
     let (tools, env) = claude_plan(tiles_in(&root).args(DRY_RUN));
-    assert_eq!(
-        tools.as_deref(),
-        Some("mcp__tiles__chart,mcp__tiles__theme")
-    );
+    // The chart tool's list, and with it the pane's tools in a build that
+    // has the pane (ADR-203).
+    let approved: String = std::iter::once("mcp__tiles__chart,mcp__tiles__theme".to_string())
+        .chain(
+            tiles_mcp::PANE_TOOLS
+                .iter()
+                .map(|t| format!(",mcp__tiles__{t}")),
+        )
+        .collect();
+    assert_eq!(tools.as_deref(), Some(approved.as_str()));
     assert_eq!(env["TILES_RUN_OMNI"], "0");
 
     for file in [
@@ -1082,18 +1088,8 @@ fn an_opencode_install_does_not_count_the_omni_cli_login() {
 /// else. The session's other programs get no `TILES_RUN_OMNI`.
 #[test]
 fn pi_uses_the_omni_cli_login_only_in_a_tiles_run_session() {
-    use std::os::unix::fs::PermissionsExt as _;
     let root = machine("pi-omni");
-    let pi = root.join("pi");
-    std::fs::write(
-        &pi,
-        format!(
-            "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 1.7.0; exit 0; }}\ncp \"${{TILES_ADDONS}}pi/tool.json\" {0}/tool.json\necho \"[$TILES_RUN_OMNI]\" > {0}/inherited\n",
-            root.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&pi, std::fs::Permissions::from_mode(0o755)).unwrap();
+    a_pi_that_keeps_its_tool_json(&root);
     let out = with_cli_login(&mut tiles_in(&root))
         .env("PATH", format!("{}:/usr/bin:/bin", root.display()))
         .args(["run", "--terminal", "warp", "pi"])
@@ -1141,6 +1137,88 @@ fn pi_uses_the_omni_cli_login_only_in_a_tiles_run_session() {
         said.contains("tiles run started this session without Omni"),
         "{said}"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Puts a `pi` in `root` that keeps the run's `tool.json` there, and what it
+/// inherited of `TILES_RUN_OMNI`, and ends.
+fn a_pi_that_keeps_its_tool_json(root: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let pi = root.join("pi");
+    std::fs::write(
+        &pi,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 1.7.0; exit 0; }}\ncp \"${{TILES_ADDONS}}pi/tool.json\" {0}/tool.json\necho \"[$TILES_RUN_OMNI]\" > {0}/inherited\n",
+            root.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&pi, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+// ADR-213: Pi's extension is given the pane's tools with the command that
+// answers them and the variables the openers read, as the other harnesses'
+// servers are (ADR-073), and its instruction names the pane. That command,
+// run as the extension runs it, answers a call.
+#[cfg(debug_assertions)]
+#[test]
+fn pis_extension_gets_the_panes_command_and_the_terminals_own_variables() {
+    use std::io::{BufRead as _, Write as _};
+    let root = machine("pi-pane");
+    a_pi_that_keeps_its_tool_json(&root);
+    let out = tiles_in(&root)
+        .env("PATH", format!("{}:/usr/bin:/bin", root.display()))
+        .env("TERM_PROGRAM", "WezTerm")
+        .env("WEZTERM_PANE", "42")
+        .args(["run", "--terminal", "warp", "pi"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text_of(&out));
+    let tool: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("tool.json")).unwrap()).unwrap();
+    let env = tool["env"].as_object().unwrap();
+    assert_eq!(env["TERM_PROGRAM"], "WezTerm");
+    assert_eq!(env["WEZTERM_PANE"], "42");
+    assert_eq!(env["TILES_TERMINAL"], "warp");
+    assert!(!env.contains_key("HERDR_PANE_ID"));
+    let instructions = tool["instructions"].as_str().unwrap();
+    assert!(instructions.contains("pane_open"), "{instructions}");
+    let names: Vec<&str> = tool["pane"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["tiles_pane_open", "tiles_pane_state"]);
+    let command: Vec<&str> = tool["pane"]["command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w.as_str().unwrap())
+        .collect();
+    let mut session = tiles_in(&root)
+        .args(&command)
+        .envs(env.iter().map(|(k, v)| (k, v.as_str().unwrap())))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let call = serde_json::json!({ "n": 1, "tool": "pane_state", "arguments": {}, "drew": [] });
+    writeln!(session.stdin.take().unwrap(), "{call}").unwrap();
+    let mut said = String::new();
+    std::io::BufReader::new(session.stdout.take().unwrap())
+        .read_line(&mut said)
+        .unwrap();
+    let answer: serde_json::Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(answer["n"], 1, "{answer}");
+    assert_eq!(answer["isError"], false, "{answer}");
+    let text = answer["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("This session has opened no pane"),
+        "{text}"
+    );
+    assert!(session.wait().unwrap().success());
     let _ = std::fs::remove_dir_all(&root);
 }
 

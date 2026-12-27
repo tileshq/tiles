@@ -112,7 +112,7 @@ fn text_result(card: &Card, draw: Draw, companion: bool, shared: &[String]) -> S
     super::text_result(card, draw, companion, shared, reader)
 }
 
-fn card() -> Card {
+pub(crate) fn card() -> Card {
     Card {
         id: "a1b2c3".into(),
         path: PathBuf::from("/c/a1b2c3.png"),
@@ -125,6 +125,8 @@ fn card() -> Card {
         lines: 1,
         stacked: None,
         notes: Vec::new(),
+        unheaded: None,
+        dashboard: None,
     }
 }
 
@@ -349,6 +351,15 @@ impl Painter for Layout {
     }
     fn scorecard(&self, intent: &Intent) -> bool {
         self.painter.scorecard(intent)
+    }
+    fn table(&self, intent: &Intent) -> bool {
+        self.painter.table(intent)
+    }
+    fn trend(&self, intent: &Intent) -> bool {
+        self.painter.trend(intent)
+    }
+    fn tile(&self, intent: &Intent) -> u16 {
+        self.painter.tile(intent)
     }
     fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
         self.painter.fit(intent, among)
@@ -638,13 +649,38 @@ fn a_dashboard_its_least_heading_takes_over_99_is_drawn_without_it() {
     assert_eq!(card.cells, alone.cells);
     assert_eq!(card.heading, None);
     assert_eq!(card.faces.len(), 3);
+    // Said of the picture alone, apart from the notes that are true of the
+    // call wherever it is shown (ADR-203).
+    assert_eq!(card.notes, Vec::<String>::new());
     assert_eq!(
-        card.notes,
-        [
+        card.unheaded.as_deref(),
+        Some(
             "The dashboard's heading took it over the 99 rows a picture may cover in this \
           terminal, so Tiles drew its cards without it."
-        ]
+        )
     );
+    // The pane lays the call out itself, title and all, so a result that
+    // says it opened there names the dashboard by the title the call gave.
+    #[cfg(debug_assertions)]
+    {
+        let title = json["dashboard"]["title"].as_str().unwrap();
+        let opened = super::pane_result(&card, "", &[]);
+        assert!(
+            opened.starts_with(&format!(
+                "Tiles opened the dashboard \"{title}\" of 3 cards in the pane beside this \
+             terminal (card {})",
+                card.id
+            )),
+            "{opened}"
+        );
+        assert!(
+            opened.ends_with(&format!(
+                "\nTiles opened the dashboard \"{title}\", 3 cards, in the pane.\nIt is beside \
+             this terminal."
+            )),
+            "{opened}"
+        );
+    }
 }
 
 /// A dashboard drawn smaller to fit the window's rows is drawn with its
@@ -4464,6 +4500,15 @@ impl Painter for Subtitles {
     fn scorecard(&self, intent: &Intent) -> bool {
         self.painter.scorecard(intent)
     }
+    fn table(&self, intent: &Intent) -> bool {
+        self.painter.table(intent)
+    }
+    fn trend(&self, intent: &Intent) -> bool {
+        self.painter.trend(intent)
+    }
+    fn tile(&self, intent: &Intent) -> u16 {
+        self.painter.tile(intent)
+    }
     fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
         self.painter.fit(intent, among)
     }
@@ -4545,13 +4590,13 @@ fn a_dashboard_drawn_without_its_heading_keeps_its_build_on_its_cards() {
         [DEV_BUILD, own, DEV_BUILD, own].map(|s| Some(s.to_string()))
     );
     assert_eq!(
-        card.notes,
-        [
+        card.unheaded.as_deref(),
+        Some(
             "The dashboard's heading took it over the 99 rows a picture may cover in this \
           terminal, so Tiles drew its cards without it, and put its note, the build their \
           rows were read from, as the subtitle of each card read from that build that had \
           none."
-        ]
+        )
     );
 }
 
@@ -4713,6 +4758,15 @@ impl Painter for Scenes {
     }
     fn scorecard(&self, intent: &Intent) -> bool {
         self.painter.scorecard(intent)
+    }
+    fn table(&self, intent: &Intent) -> bool {
+        self.painter.table(intent)
+    }
+    fn trend(&self, intent: &Intent) -> bool {
+        self.painter.trend(intent)
+    }
+    fn tile(&self, intent: &Intent) -> u16 {
+        self.painter.tile(intent)
     }
     fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
         self.painter.fit(intent, among)

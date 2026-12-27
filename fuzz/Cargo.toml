@@ -19,6 +19,11 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
+# The targets compile the wrapper's painter from `crates/tiles-cli/src/wrap/`
+# through `#[path]`, where cargo-machete does not look.
+[package.metadata.cargo-machete]
+ignored = ["unicode-width"]
+
 [workspace]
 members = ["."]
 

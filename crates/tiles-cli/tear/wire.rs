@@ -45,6 +45,8 @@ use tiles_mcp::card::{EnginePainter, Fetch};
 use tiles_mcp::instructions::Draw;
 use tiles_mcp::server::{MAX_LINE_BYTES, Server};
 
+use crate::cover;
+
 /// The host's name in the test.
 const HOST: &str = "wire";
 /// Each agent's `tiles run` session: the first two share one.
@@ -54,6 +56,13 @@ const AGENTS: usize = SESSIONS.len();
 /// Longest a line may wait for its reply, or a server for its end, before
 /// it counts as hung: far past any card this test asks for.
 const BOUND: Duration = Duration::from_secs(30);
+/// The shape a pinned fault of this model needs, required of a share of
+/// the passing trials (tear's `cover`): an agent that dies with replies
+/// owed, about half what the pull request's 300 trials from seed 1 reach.
+/// The two pinned tokens guard the fault of two servers carrying out theme
+/// sets in one step, a shape those trials reach too rarely for cover
+/// (ADR-208).
+const COVER: &[(&str, f64)] = &[("died-with-replies-owed", 5.0)];
 
 /// What the server owes a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -577,6 +586,8 @@ pub struct Wire {
     /// Whether two servers ever worked in one step: then which theme a
     /// card must be in is no longer this test's to say.
     raced: bool,
+    /// What this step reached, as labels for tear's coverage report.
+    labels: Vec<&'static str>,
 }
 
 impl Wire {
@@ -627,6 +638,7 @@ impl Wire {
             cards: BTreeMap::new(),
             theme: theme.name().to_owned(),
             raced: false,
+            labels: Vec::new(),
         })
     }
 
@@ -1003,6 +1015,7 @@ impl Host for WireHost {
             .map(agent_of)
             .collect();
         app.raced |= busy.len() > 1;
+        app.labels.clear();
         let mut replies: Vec<WireReply> = actions.iter().map(|_| WireReply::default()).collect();
         for (n, action) in actions.iter().enumerate() {
             let agent = agent_of(action);
@@ -1012,6 +1025,9 @@ impl Host for WireHost {
             if matches!(action, WireAction::Deaf { .. } | WireAction::Die { .. })
                 && app.agents.get(agent).is_some_and(|a| !a.owed.is_empty())
             {
+                if matches!(action, WireAction::Die { .. }) {
+                    app.labels.push("died-with-replies-owed");
+                }
                 let first = actions.iter().position(|a| agent_of(a) == agent);
                 app.settle(agent, &mut replies[first.unwrap_or(n)])?;
             }
@@ -1077,6 +1093,7 @@ impl Test for WireTest {
             concurrency: Some(3),
             allow_pending: None,
             processes: None,
+            cover: Some(cover(COVER)),
         }
     }
 
@@ -1149,6 +1166,15 @@ impl Test for WireTest {
     }
 
     fn reply(&self, _w: &mut World<'_, ()>, _sent: &Sent, _reply: Value) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    /// The protocol is held in the host's step; the check only reports what
+    /// the step reached.
+    fn check(&self, w: &World<'_, ()>) -> Result<(), Failure> {
+        for tag in &w.app::<Wire>(HOST).labels {
+            w.collect(*tag);
+        }
         Ok(())
     }
 }

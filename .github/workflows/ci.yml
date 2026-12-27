@@ -475,13 +475,16 @@ jobs:
         run: rustup toolchain install
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
-          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+          tool: cargo-deny@0.20.2,cargo-audit@0.22.2,cargo-machete@0.10.1
       - name: Licences, advisories, bans and sources
         run: cargo deny check
       # A second reader of the RustSec database, over every package in
       # Cargo.lock whatever its target (ADR-024).
       - name: Known vulnerabilities (cargo-audit)
         run: cargo audit
+      # Every dependency a manifest names is used (ADR-154).
+      - name: No unused dependency (cargo-machete)
+        run: cargo machete
       - name: Every definition-of-done point and playbook rule names a real check
         run: python3 scripts/check-docs.py
       - name: Only the data source crates reach the network, and nothing sends telemetry
@@ -551,7 +554,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      TEAR_REV: d1cb093381c114b1cdd38c99385efd85478fdabc
+      TEAR_REV: 5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434
       TEAR_HOST: target/debug/examples/tear-models
       TEAR_MCP_HOST: target/debug/examples/tear-mcp
     steps:
