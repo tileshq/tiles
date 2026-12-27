@@ -273,9 +273,10 @@ impl Cache {
     }
 
     /// Where card `id`'s geometry lives: `{"cols", "rows", "title", "frames",
-    /// "frame_ms", "session", "theme"}`, which `tiles run` reads to place the
-    /// card over its block and play its entrance, and reads again when the
-    /// card is drawn in a new theme.
+    /// "frame_ms", "session", "theme", "text"}`, which `tiles run` reads to
+    /// place the card over its block and play its entrance, or to draw it as
+    /// its `text` lines where the terminal shows no picture, and reads again
+    /// when the card is drawn in a new theme.
     #[must_use]
     pub fn meta_path(&self, id: &str) -> PathBuf {
         self.cards.join(format!("{id}.json"))

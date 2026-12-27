@@ -1,6 +1,5 @@
 //! A window dragged narrower and wider with a card on screen: the card
 //! follows in every frame, and a newer picture of it takes its place in one.
-#![cfg(feature = "compose")]
 
 use std::time::Duration;
 

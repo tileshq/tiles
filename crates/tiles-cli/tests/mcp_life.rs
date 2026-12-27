@@ -263,7 +263,6 @@ fn session(dir: &Path, script: &str) -> (std::fs::File, Child) {
         .env("T", TILES)
         .env("PATH", path)
         .env("HOME", dir)
-        .env("TILES_COMPOSE", "1")
         .env("TILES_CACHE_DIR", dir.join("cache"))
         .env("TILES_CELL_PX", "16x32")
         .env("TILES_UPDATE_CHECK", "off")
@@ -283,24 +282,9 @@ fn session(dir: &Path, script: &str) -> (std::fs::File, Child) {
     )
     .unwrap();
     let mut reader = pty.try_clone().unwrap();
-    let mut answers = pty.try_clone().unwrap();
     std::thread::spawn(move || {
-        // Answers where its cursor is, when the wrapper asks just before
-        // the harness starts, as a terminal does: then device attributes.
-        let mut screen = vt100::Parser::new(24, 80, 0);
-        let (mut shown, mut reported) = (Vec::new(), 0);
         let mut buf = vec![0u8; 65536];
-        while let Ok(n @ 1..) = reader.read(&mut buf) {
-            shown.extend_from_slice(&buf[..n]);
-            screen.process(&buf[..n]);
-            let asked = shown.windows(4).filter(|w| *w == b"\x1b[6n").count();
-            while reported < asked {
-                reported += 1;
-                let (y, x) = screen.screen().cursor_position();
-                let answer = format!("\x1b[{};{}R\x1b[?62;4c", y + 1, x + 1);
-                let _ = std::io::Write::write_all(&mut answers, answer.as_bytes());
-            }
-        }
+        while let Ok(1..) = reader.read(&mut buf) {}
     });
     (pty, child)
 }

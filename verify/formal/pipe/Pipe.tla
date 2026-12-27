@@ -40,7 +40,7 @@ Blocks == 1..N
 Is(b) == Bug = b
 
 Shows == {"none", "held", "blank", "card"}
-Lives == {"composed", "stopping", "stopped", "painter", "over", "killed"}
+Lives == {"composed", "stopping", "stopped", "passed", "over", "killed"}
 Fates == {"open", "cut", "reserved", "done"}
 Ents == {"no", "on", "over"}
 \* What the person sends: a key, a paste or a click for the harness; Esc or
@@ -788,11 +788,12 @@ End ==
     /\ pp' = PpLeft /\ term' = Blank
     /\ UNCHANGED <<mem, grid, dirty, ready, size, rz, sc, out, key, ever, made>>
 
-\* The pipe failed past MAX_REBUILDS: Pipe::hand_over to the painter, every
-\* picture deleted, the screen cleared, the harness's modes as they are.
+\* The pipe failed past MAX_REBUILDS: Pipe::hand_over, every picture
+\* deleted, the screen cleared, the harness's modes as they are; the rest of
+\* the session passes through.
 Fail ==
     /\ Loop
-    /\ life' = "painter"
+    /\ life' = "passed"
     /\ pics' = IF Is("handover-keeps-pictures") THEN pics ELSE {}
     /\ alt' = IF Main THEN FALSE ELSE alt
     /\ pp' = PpLeft /\ term' = Blank
@@ -807,7 +808,7 @@ Kill9 ==
                    ever, made>>
 
 Over ==
-    /\ life \in {"over", "killed", "painter"}
+    /\ life \in {"over", "killed", "passed"}
     /\ UNCHANGED vars
 
 Next ==
@@ -916,10 +917,10 @@ EntersOnce == [][\A b \in Blocks : sc.ent[b] = "over" => sc'.ent[b] = "over"]_va
 PlacedPicturesExist ==
     life \in {"composed", "stopping"} => CardsOf(term) \subseteq pics
 
-\* A give-up leaves the older path a cleared screen: no picture of the
-\* pipe's, and the harness's main screen back where it has one.
+\* A give-up leaves the session passed through a cleared screen: no picture
+\* of the pipe's, and the harness's main screen back where it has one.
 GaveUpCleanly ==
-    life = "painter" => (pics = {} /\ ~term.drawn /\ (Main => ~alt))
+    life = "passed" => (pics = {} /\ ~term.drawn /\ (Main => ~alt))
 
 \* Every end gives the terminal back: every mode undone, the alternate
 \* screen left, every picture deleted; after kill -9 the guard undoes the

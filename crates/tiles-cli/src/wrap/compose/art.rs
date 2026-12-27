@@ -10,9 +10,9 @@ use tiles_term::compose::types::{Art, CardId, Source, Work};
 use tiles_term::image::Rgba;
 
 use super::refit::{Wanted, Zoom};
-use crate::wrap::paint::Pictures;
+use crate::wrap::pictures::Pictures;
 
-/// [`Deck`] over the painter's own [`Pictures`].
+/// [`Deck`] over the card cache's [`Pictures`].
 pub struct Cards<P> {
     pictures: P,
     /// Whose the cards on disk are; `None` to take every card as ours.
@@ -119,11 +119,6 @@ impl<P: Pictures> Cards<P> {
         self.ids.keys().copied().collect()
     }
 
-    /// The pictures again, for the painter the session is handed to.
-    pub fn into_pictures(self) -> P {
-        self.pictures
-    }
-
     /// Card `id`'s file. Only a plain file of an ordinary size is opened: a
     /// FIFO put under its name would wait for a writer for ever.
     fn meta(&self, id: &str) -> Option<serde_json::Value> {
@@ -209,6 +204,14 @@ impl<P: Pictures> Art for Cards<P> {
     fn frames(&mut self, card: CardId) -> Option<u16> {
         let id = self.ids.get(&card)?.clone();
         Some(self.pictures.card(&id)?.frames)
+    }
+
+    fn text(&mut self, card: CardId) -> Vec<String> {
+        let Some(id) = self.ids.get(&card).cloned() else {
+            return Vec::new();
+        };
+        let card = self.pictures.card(&id);
+        card.map(|c| c.text.to_vec()).unwrap_or_default()
     }
 
     /// The settled card's rows from its pixels as decoded once; an entrance
@@ -298,7 +301,7 @@ mod tests {
     use tiles_term::image::Rgba;
 
     use super::{Cards, card_id};
-    use crate::wrap::paint::{CardInfo, Pictures};
+    use crate::wrap::pictures::{CardInfo, Pictures};
 
     /// A card with this many entrance frames.
     struct One(u16);
@@ -309,9 +312,8 @@ mod tests {
                 cols: 60,
                 rows: 22,
                 png: Arc::new(b"settled".to_vec()),
-                size_px: (960, 704),
                 frames: self.0,
-                frame_ms: 50,
+                text: ["▍ Signups".into(), "  PNG: /c/5fab86.png".into()].into(),
             })
         }
         fn band(&mut self, _: &str, first: u16, count: u16) -> Option<Rgba> {
@@ -324,14 +326,8 @@ mod tests {
         fn band_png(&mut self, _: &str, first: u16, count: u16) -> Option<Vec<u8>> {
             Some(format!("band {first}+{count}").into_bytes())
         }
-        fn frames(&mut self, _: &str) -> Vec<Vec<u8>> {
-            Vec::new()
-        }
         fn frame_band_png(&mut self, _: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>> {
             Some(format!("frame {n} {first}+{count}").into_bytes())
-        }
-        fn flat_png(&mut self, _: u32, _: u32, _: (u8, u8, u8)) -> Option<Vec<u8>> {
-            None
         }
         fn fresh(&mut self) -> Vec<String> {
             vec!["5fab86".to_string(), "000000".to_string()]
@@ -453,9 +449,7 @@ mod tests {
         }
         assert_eq!(away(&mut cards, u8::MAX, 0, 22), Some(b"settled".to_vec()));
         assert!(cards.png_work(id, 0, 23, 1).is_none(), "past the card");
-        let narrow = crate::wrap::pictures::CachePictures::new(std::path::Path::new("/nowhere"), 7)
-            .flat_png(40, 44, (10, 20, 30))
-            .unwrap();
+        let narrow = crate::wrap::pictures::flat_png(40, 44, (10, 20, 30)).unwrap();
         cards.fit("5fab86", narrow, 40);
         let here = cards.png(id, u8::MAX, 1, 21);
         assert!(here.is_some(), "a band of the picture drawn again");

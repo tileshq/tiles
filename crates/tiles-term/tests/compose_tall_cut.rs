@@ -4,7 +4,6 @@
 //! draw again can still hold one of the block's tokens at the new screen's
 //! foot. That leftover piece is no block being typed: the card is the
 //! block's, and it ends where the agent's own screen has the block.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
