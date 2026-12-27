@@ -17,6 +17,7 @@ pub mod board;
 pub mod cache;
 pub mod card;
 pub mod failure;
+pub mod grid;
 pub mod instructions;
 #[cfg(debug_assertions)]
 pub mod pane;

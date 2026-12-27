@@ -18,5 +18,10 @@ tiles-engine.workspace = true
 tiles-intent.workspace = true
 tiles-term.workspace = true
 
+[dev-dependencies]
+# Decodes the pane's baseline picture (tests/pane_grid.rs), as the engine's
+# golden tests do.
+skia-safe.workspace = true
+
 [lints]
 workspace = true
