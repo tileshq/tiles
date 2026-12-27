@@ -7265,7 +7265,8 @@ fn a_column_cards_times_name_each_day_they_span() {
 /// Periods under columns are not names: years, fiscal years and quarters
 /// keep ADR-051's 8 px check, as times written short do (ADR-139), so each
 /// one drawn reads whole, none cut with an ellipsis and none touching, on
-/// column, grouped, stacked and bar-line cards alike.
+/// column, grouped, stacked and bar-line cards alike, also where the run
+/// ends on a label that is not a period, `2026E` or `YTD`.
 #[test]
 fn periods_under_columns_are_thinned_whole_not_cut() {
     let e = engine();
@@ -7283,12 +7284,18 @@ fn periods_under_columns_are_thinned_whole_not_cut() {
     .iter()
     .map(|(q, y)| format!("Q{q} {y}"))
     .collect();
+    let ending = |mut run: Vec<String>, last: &str| {
+        run.push(last.to_string());
+        run
+    };
     let cases = [
         (years(2018, 2026), 329.0),
         (years(2018, 2026), 400.0),
         (years(2015, 2026), 400.0),
         (fiscal, 329.0),
         (quarters, 329.0),
+        (ending(years(2018, 2025), "2026E"), 329.0),
+        (ending(years(2021, 2024), "YTD"), 329.0),
     ];
     for (periods, width) in &cases {
         let one: Vec<serde_json::Value> = periods

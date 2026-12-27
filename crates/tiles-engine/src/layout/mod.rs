@@ -4031,9 +4031,7 @@ impl Ctx<'_> {
         // The total's name, placed first, is always drawn (ADR-135).
         let steps = under == Under::Steps;
         // Category names as written, not periods, dates or times, are cut.
-        let names_cut = matches!(under, Under::Bands | Under::YearOnce)
-            && read.is_none()
-            && !names.iter().all(|l| written_period(l));
+        let names_cut = matches!(under, Under::Bands | Under::YearOnce) && read.is_none();
         let (slack, closing) = match (labels.last(), halves.last()) {
             (Some((_, x)), Some(&half)) if steps => {
                 let x = x.min(self.left + self.width - half).max(self.left + half);
@@ -4057,7 +4055,7 @@ impl Ctx<'_> {
                 .as_ref()
                 .map_or(half, |d| self.width_of(&d[0], style) / 2.0);
             let lines = date.as_ref().unwrap_or(lines);
-            let cut = (names_cut && 0 < i && i + 1 < count)
+            let cut = (names_cut && 0 < i && i + 1 < count && !written_period(&names[i]))
                 .then(|| self.cut_to_room(&names[i], &labels, &halves, i, drawn_to, style))
                 .flatten();
             let (lines, half) = match &cut {
