@@ -51,6 +51,8 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 
 A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)). A pull request that changes a file the release's macOS jobs run also gets the release dry run, `.github/workflows/release-dry-run.yml`: the release's build, bottle-tag and sign steps with no secret and nothing published ([ADR-183](adr/ADR-183-release-builds-arm64-on-free-intel-runners.md)).
 
+A pull request merges through the merge queue: once `checks passed` is green on it, the queue runs every job again, but title and description and bench, on the pull request as it will land on main, and merges it only if `checks passed` is green there too ([ADR-190](adr/ADR-190-pull-requests-merge-through-a-merge-queue-that-runs-the-whole-suite.md)).
+
 ## Rules that are easy to miss
 
 - A new output path to the terminal joins the hostile-text tests over `fixtures/hostile/text.json`.
