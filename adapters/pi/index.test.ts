@@ -1949,11 +1949,12 @@ done`),
 const kept: Array<() => void> = [];
 after(() => kept.forEach((end) => end()));
 
-/** The extension over `spec`: its tools by what they do, and its handlers. */
-function paneExtension(spec: ToolSpec) {
+/** The extension over `spec`, as `run` of its file makes it: its tools by
+ * what they do, and its handlers. */
+function paneExtension(spec: ToolSpec, run: typeof tiles = tiles) {
   const registered: Record<string, any> = {};
   const handlers: Record<string, Function> = {};
-  tiles({ registerTool: (t: any) => (registered[t.name] = t), registerCommand: () => {}, on: (n: string, h: Function) => (handlers[n] = h) }, spec);
+  run({ registerTool: (t: any) => (registered[t.name] = t), registerCommand: () => {}, on: (n: string, h: Function) => (handlers[n] = h) }, spec);
   const [open, state] = paneFixture.pane.tools.map((t) => registered[t.name]);
   return { names: Object.keys(registered), chart: registered.tiles_chart, open, state, handlers };
 }
@@ -2081,6 +2082,59 @@ test("a new session keeps the command, tells it a session began, and opens none 
       { n: 3, tool: "pane_open", arguments: { card: "b1b2c3" }, drew: ["b1b2c3"] },
     ],
   );
+});
+
+// Pi 1.11.0 makes a new runtime for each new, resumed or forked session
+// (dist/core/agent-session-runtime.js), which runs every extension's file
+// again, and its loader keeps no module cache (dist/core/extensions/loader.js):
+// the run after is a module of its own, and session_start follows it. On
+// 27 December the command each run kept for itself opened a second split.
+test("Pi running the extension again for a new session keeps the one command, tells it once, and opens none of the cards drawn before", WAITS, async () => {
+  const { spec, lines, starts } = paneTiles();
+  const first = paneExtension(spec);
+  first.handlers.session_start({ type: "session_start", reason: "startup" });
+  await first.chart.execute("1", { title: "a1b2c3", form: "bar" }, undefined);
+  assert.deepEqual(await first.open.execute("2", { card: "a1b2c3" }, undefined), paneText(paneFixture.answer.text));
+  const again = (await import(new URL("./index.ts?again", import.meta.url).href)) as { default: typeof tiles };
+  assert.notEqual(again.default, tiles, "a module of its own, as Pi loads it");
+  const second = paneExtension(spec, again.default);
+  second.handlers.session_start({ type: "session_start", reason: "new" });
+  assert.deepEqual(await second.state.execute("3", {}, undefined), paneText(paneFixture.answer.text));
+  assert.deepEqual(await second.open.execute("4", { card: "a1b2c3" }, undefined), paneText("no card drawn in this session", true));
+  await second.chart.execute("5", { title: "b1b2c3", form: "bar" }, undefined);
+  assert.deepEqual(await second.open.execute("6", { card: "b1b2c3" }, undefined), paneText(paneFixture.answer.text));
+  // A run that no session_start follows has told the command all the same.
+  const third = paneExtension(spec, again.default);
+  assert.deepEqual(await third.state.execute("7", {}, undefined), paneText(paneFixture.answer.text));
+  assert.equal(starts().length, 1, "one command for every run of the extension");
+  assert.deepEqual(
+    lines()
+      .slice(1)
+      .map((l) => JSON.parse(l)),
+    [
+      { n: 1, tool: "pane_open", arguments: { card: "a1b2c3" }, drew: ["a1b2c3"] },
+      paneFixture.newSession,
+      { n: 2, tool: "pane_state", arguments: {}, drew: [] },
+      { n: 3, tool: "pane_open", arguments: { card: "a1b2c3" }, drew: [] },
+      { n: 4, tool: "pane_open", arguments: { card: "b1b2c3" }, drew: ["b1b2c3"] },
+      paneFixture.newSession,
+      { n: 5, tool: "pane_state", arguments: {}, drew: [] },
+    ],
+  );
+});
+
+test("a run of the extension whose pane command is listed otherwise ends the one before and starts its own", WAITS, async () => {
+  const before = paneTiles();
+  const now = paneTiles();
+  const first = paneExtension(before.spec);
+  assert.deepEqual(await first.state.execute("1", {}, undefined), paneText(paneFixture.answer.text));
+  const second = paneExtension(now.spec);
+  await until(() => before.lines().some((l) => l.startsWith("end ")), "the command before ended");
+  assert.deepEqual(now.lines(), [], "its own is not started before its first call");
+  assert.deepEqual(await second.state.execute("2", {}, undefined), paneText(paneFixture.answer.text));
+  assert.equal(before.starts().length, 1);
+  assert.equal(now.starts().length, 1);
+  assert.deepEqual(JSON.parse(now.lines().at(-1)!), { n: 1, tool: "pane_state", arguments: {}, drew: [] });
 });
 
 test("a command that ends, or that cannot run, is a tool error, and the next call starts it again", WAITS, async () => {

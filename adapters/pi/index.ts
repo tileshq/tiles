@@ -481,6 +481,8 @@ export const NEW_SESSION = { session: "new" };
 export function paneSession(spec: ToolSpec, command: string[]) {
   let line: { child: ChildProcess; waiting: Map<number, (answer: PaneAnswer) => void> } | null = null;
   let n = 0;
+  // Whether the command has had a call since it was last told of a session.
+  let called = false;
   /** Holds Pi's event loop while an answer is awaited, and lets it go after. */
   const hold = (child: ChildProcess, on: boolean) => {
     for (const handle of [child, child.stdin, child.stdout] as Array<{ ref?: () => void; unref?: () => void } | null>) {
@@ -544,16 +546,48 @@ export function paneSession(spec: ToolSpec, command: string[]) {
         signal?.addEventListener("abort", aborted, { once: true });
         waiting.set(mine, done);
         hold(child, true);
+        called = true;
         child.stdin!.write(`${JSON.stringify({ n: mine, tool, arguments: args ?? {}, drew })}\n`);
       });
     },
     /** Tells a running command that another session began: from then on it
      * reads no pane and tells nothing picked before, until this session
-     * opens one. A command not running is not started for it. */
+     * opens one. A command not running is not started for it, and one told
+     * already, with no call since, is not told again. */
     newSession() {
+      if (!called) return;
+      called = false;
       line?.child.stdin!.write(`${JSON.stringify(NEW_SESSION)}\n`);
     },
+    /** Ends a running command, which ends when its input does. */
+    end() {
+      line?.child.stdin!.end();
+    },
   };
+}
+
+/** Where this Pi process keeps its one pane command. */
+const KEPT = Symbol.for("tiles.pi.paneSession");
+
+/** The pane command of this Pi process (ADR-213). Pi runs this file again,
+ * as a module it has not loaded, for each new, resumed or forked session,
+ * so a command kept by one run of it would be lost to the next, whose first
+ * card would open a second split. It is kept on the process instead, under
+ * the `tiles`, the arguments and the variables that start it: the run after
+ * takes the one running, told that a session began, and one listed
+ * otherwise ends the one before it. */
+export function keptPaneSession(spec: ToolSpec, command: string[]): ReturnType<typeof paneSession> {
+  const key = JSON.stringify([spec.tiles, command, spec.env]);
+  const holder = globalThis as { [KEPT]?: { key: string; pane: ReturnType<typeof paneSession> } };
+  const kept = holder[KEPT];
+  if (kept?.key === key) {
+    kept.pane.newSession();
+    return kept.pane;
+  }
+  kept?.pane.end();
+  const pane = paneSession(spec, command);
+  holder[KEPT] = { key, pane };
+  return pane;
 }
 
 /** Runs `tiles theme`, or `tiles theme <name>` when `name` is not blank,
@@ -993,7 +1027,7 @@ export default function tiles(pi: any, spec?: ToolSpec) {
   // The pane's tools, where this build of tiles has the pane (ADR-213).
   const listed = spec.pane;
   const paneTools = listed && Array.isArray(listed.tools) && Array.isArray(listed.command) ? listed.tools : [];
-  const pane = paneTools.length > 0 ? paneSession(spec, listed!.command) : null;
+  const pane = paneTools.length > 0 ? keptPaneSession(spec, listed!.command) : null;
   for (const tool of paneTools) {
     pi.registerTool({
       name: tool.name,
