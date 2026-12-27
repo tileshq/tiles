@@ -83,10 +83,10 @@ impl Block {
 }
 
 /// Whether `b` is a leftover of the piece of the same block nearest over it
-/// in `blocks`, on a grid of `rows` rows: it stands on the grid's last row,
-/// begins inside the block, and that piece already shows its rows or later
-/// ones, as a row of the old screen that a resize left at the foot. No card
-/// is drawn on it.
+/// in `blocks`, on a grid of `rows` rows: it is cut, standing on the grid's
+/// last row or not ending its block, begins inside the block, and that piece
+/// already shows its rows or later ones, as a row of the old screen that a
+/// resize left at or over the foot. No card is drawn on it.
 pub(super) fn leftover(blocks: &[Block], rows: usize, b: &Block) -> bool {
     let over = blocks
         .iter()

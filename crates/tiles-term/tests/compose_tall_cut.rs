@@ -182,6 +182,19 @@ fn agent_has(screen: &vt100::Screen) -> bool {
         })
 }
 
+/// Whether the agent's own screen has a token of the block over its input
+/// box, the six rows at its foot: a row it drew, not one the old screen left.
+fn agent_has_above(screen: &vt100::Screen) -> bool {
+    let (h, w) = screen.size();
+    screen
+        .rows(0, w)
+        .take(usize::from(h).saturating_sub(6))
+        .any(|row| {
+            let chars: Vec<char> = row.chars().collect();
+            block::find(&chars).iter().any(|t| t.id == ID)
+        })
+}
+
 /// How many of the block's rows the agent's own screen has over its last
 /// row.
 fn agent_rows(screen: &vt100::Screen) -> usize {
@@ -230,6 +243,8 @@ struct Run {
     gone: Vec<(Duration, Bands)>,
     left: Option<Duration>,
     foot: Vec<(Duration, usize, Bands)>,
+    above: Vec<(Duration, Bands)>,
+    gone_above: Option<Duration>,
 }
 
 /// Bands of the card in a frame, by their screen row and card row.
@@ -250,6 +265,7 @@ fn replay(bytes: &[u8]) -> Run {
     let mut agent = vt100::Parser::new(40, 80, 0);
     let mut out = Run::default();
     let mut seen = false;
+    let mut real = false;
     // The rows of the block typed again, once it has gone.
     let mut again = 0;
     for (n, (now, rec)) in recs.iter().enumerate() {
@@ -269,6 +285,10 @@ fn replay(bytes: &[u8]) -> Run {
                 pipe.feed(b, *now);
                 agent.process(b);
                 seen = agent_has(agent.screen());
+                real = agent_has_above(agent.screen());
+                if !real && out.last.is_some() {
+                    out.gone_above.get_or_insert(*now);
+                }
                 if !seen && out.last.is_some() {
                     out.left.get_or_insert(*now);
                 }
@@ -320,6 +340,12 @@ fn replay(bytes: &[u8]) -> Run {
                 .collect();
             if (1..=6).contains(&again) && !foot.is_empty() {
                 out.foot.push((due, again, foot));
+            }
+            // Once the agent's screen has none of the block over its input
+            // box, a band of the card on the row over its last.
+            let over: Bands = all.iter().copied().filter(|b| b.0 + 1 == last).collect();
+            if !real && out.last.is_some() && !over.is_empty() {
+                out.above.push((due, over));
             }
             if !seen && !all.is_empty() && due >= Duration::from_millis(905) {
                 out.gone.push((due, all));
@@ -489,6 +515,29 @@ fn a_row_a_cut_screen_left_over_its_foot_draws_no_slice_of_the_card() {
             off.push(format!(
                 "40 -> {h} rows, the agent silent {silent} ms, {} ms (block's last row first seen at {last:?} ms): card rows at \
                  (screen row, card row) {away:?}",
+                t.as_millis()
+            ));
+        }
+    }
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// The same, the talk going on under the block until every row of it the
+/// agent draws has gone off the top: the row of the old screen over the foot
+/// still stands, and no frame shows a slice of the card on it.
+#[test]
+fn a_row_a_cut_screen_left_over_its_foot_draws_no_card_once_the_block_is_gone() {
+    let mut off = Vec::new();
+    for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
+        let r = replay(&session(h, silent, true, true, 24, false));
+        assert!(
+            r.gone_above.is_some(),
+            "40 -> {h} rows: the block never leaves"
+        );
+        for (t, bands) in r.above {
+            off.push(format!(
+                "40 -> {h} rows, the agent silent {silent} ms, {} ms: card rows at \
+                 (screen row, card row) {bands:?}",
                 t.as_millis()
             ));
         }
