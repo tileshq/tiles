@@ -40,43 +40,53 @@ impl Text {
 }
 
 /// `c` as a text card shows it, always one character in one column: itself
-/// where every terminal draws it one column wide, else `?`. Kept are
+/// where the text card keeps it ([`kept`]), a space for a space that does
+/// not break, else `?`.
+#[must_use]
+pub fn narrow(c: char) -> char {
+    match c {
+        '\u{a0}' | '\u{202f}' => ' ',
+        c if kept(c) => c,
+        _ => '?',
+    }
+}
+
+/// Whether a text card shows `c` as what it is, in one column. Kept are
 /// printable ASCII, Latin-1 and Latin Extended-A and B, Greek, Cyrillic, and
 /// the dashes, quotes, bullets, currency signs, arrows, mathematical signs,
 /// box lines and blocks; none of them is wide, combining or without width.
 /// Some are East Asian Ambiguous, which a terminal set to draw those two
 /// columns wide would: so it would the agent's own text around the card and
 /// every coding tool's box lines, which the screen also counts as one column
-/// (ADR-201). A space that does not break is a space. Anything else, a
-/// control above all, is `?`.
+/// (ADR-201). A space that does not break is kept, as a space. Anything
+/// else, a control above all, is not: [`narrow`] writes it as `?`.
 #[must_use]
-pub fn narrow(c: char) -> char {
-    match c {
+pub fn kept(c: char) -> bool {
+    matches!(
+        c,
         ' '..='~'
-        | '\u{a1}'..='\u{ac}'
-        | '\u{ae}'..='\u{24f}'
-        | '\u{370}'..='\u{377}'
-        | '\u{37b}'..='\u{37f}'
-        | '\u{384}'..='\u{38a}'
-        | '\u{38c}'
-        | '\u{38e}'..='\u{3a1}'
-        | '\u{3a3}'..='\u{3ff}'
-        | '\u{400}'..='\u{482}'
-        | '\u{48a}'..='\u{4ff}'
-        | '\u{2010}'..='\u{2027}'
-        | '\u{2030}'..='\u{203a}'
-        | '\u{20a0}'..='\u{20bf}'
-        | '\u{2116}'
-        | '\u{2122}'
-        | '\u{2190}'..='\u{21ff}'
-        | '\u{2200}'..='\u{22ff}'
-        | '\u{2500}'..='\u{25fc}'
-        | '\u{2713}'
-        | '\u{2717}' => c,
-        // A space that does not break is a space.
-        '\u{a0}' | '\u{202f}' => ' ',
-        _ => '?',
-    }
+            | '\u{a0}'..='\u{ac}'
+            | '\u{ae}'..='\u{24f}'
+            | '\u{202f}'
+            | '\u{370}'..='\u{377}'
+            | '\u{37b}'..='\u{37f}'
+            | '\u{384}'..='\u{38a}'
+            | '\u{38c}'
+            | '\u{38e}'..='\u{3a1}'
+            | '\u{3a3}'..='\u{3ff}'
+            | '\u{400}'..='\u{482}'
+            | '\u{48a}'..='\u{4ff}'
+            | '\u{2010}'..='\u{2027}'
+            | '\u{2030}'..='\u{203a}'
+            | '\u{20a0}'..='\u{20bf}'
+            | '\u{2116}'
+            | '\u{2122}'
+            | '\u{2190}'..='\u{21ff}'
+            | '\u{2200}'..='\u{22ff}'
+            | '\u{2500}'..='\u{25fc}'
+            | '\u{2713}'
+            | '\u{2717}'
+    )
 }
 
 impl BandSink for Text {
@@ -114,7 +124,7 @@ impl BandSink for Text {
 
 #[cfg(test)]
 mod tests {
-    use super::{BandSink, Text, narrow};
+    use super::{BandSink, Text, kept, narrow};
     use crate::compose::types::{Art, Band, CardId, Colour};
 
     fn narrowed(text: &str) -> String {
@@ -144,6 +154,26 @@ mod tests {
         {
             assert_eq!(narrow(c), '?', "{c:?}");
         }
+    }
+
+    /// What the text card keeps is what it writes as itself: a character
+    /// other than `?` is written as `?` exactly where it is not kept. Latin,
+    /// Greek, Cyrillic and box lines are kept; Hangul, Arabic, an emoji,
+    /// a Vietnamese letter past Latin Extended-B and a control are not.
+    #[test]
+    fn what_is_kept_is_what_is_not_written_as_a_question_mark() {
+        let shown = "Az09~ \u{e9}\u{fc}\u{df}\u{a3} \u{3a3}\u{3b1}\u{3c9} \u{416}\u{438}\u{44f} \u{2500}\u{2502}\u{250c}\u{258d}";
+        let lost = "\u{c6d4}\u{bcc4}\u{ac00}\u{627}\u{644}\u{639}\u{1f600}\u{1f4c8}\u{1ed1}\u{1b}\u{7}\u{9b}";
+        for c in shown
+            .chars()
+            .chain(lost.chars())
+            .chain(['\u{a0}', '\u{202f}'])
+        {
+            assert_eq!(narrow(c) == '?', !kept(c), "{c:?}");
+        }
+        assert!(shown.chars().all(kept));
+        assert!(!lost.chars().any(kept));
+        assert!(kept('?') && kept('\u{a0}') && kept('\u{202f}'));
     }
 
     struct Lines(Vec<String>);

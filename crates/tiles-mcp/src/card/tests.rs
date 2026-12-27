@@ -119,6 +119,7 @@ pub(crate) fn card() -> Card {
         title: "Signups dipped in W3".into(),
         cells: (40, 3),
         block: (40, 3),
+        text_route: false,
         size_px: (640, 90),
         faces: vec![face()],
         heading: None,
@@ -958,6 +959,136 @@ fn a_text_sessions_block_is_as_tall_as_the_cards_text() {
         told.contains(&format!("Put all {} lines of this block", text.len())),
         "{told}"
     );
+}
+
+/// The column card titled `title`, its first week named `week`.
+fn column_named(title: &str, week: &str) -> String {
+    let mut card = column_card();
+    card["title"] = title.into();
+    card["data"]["rows"][0]["week"] = week.into();
+    card["highlight"] = serde_json::json!([week]);
+    card.to_string()
+}
+
+/// The text card writes a character outside the Latin, Greek and Cyrillic
+/// letters and the signs it keeps as `?`, so in a session that draws each
+/// card as text the card titled `title`, its first week named `week`, would
+/// show `?` for `own`. It takes the text route instead: no block and no
+/// `[tile:]` line, so the screen waits for none, and the result a session on
+/// the text route gets, with the PNG's path, so the model writes its title
+/// and values in the person's own script.
+fn takes_the_text_route(title: &str, week: &str, own: &str) {
+    let painter = EnginePainter::new().unwrap();
+    let cache = cache();
+    let text = Look {
+        text: true,
+        term_cols: 60,
+        ..Look::default()
+    };
+    let card = make(
+        &column_named(title, week),
+        &painter,
+        &no_omni,
+        &cache,
+        &text,
+    )
+    .unwrap();
+    assert!(card.text_route, "{title} {week}");
+    let meta = cache.read_meta(&card.id).unwrap();
+    assert_eq!(meta["text_route"], true, "{meta}");
+    assert!(meta.get("block").is_none(), "{meta}");
+    for companion in [false, true] {
+        let told = super::text_result(&card, Draw::Block, companion, &[], Reader::ById);
+        assert!(!told.contains("```tiles"), "{told}");
+        assert!(!told.contains("[tile:"), "{told}");
+        assert!(
+            told.contains(&format!("PNG: {}", card.path.display())),
+            "{told}"
+        );
+        assert!(told.contains(title) && told.contains(own), "{told}");
+        assert!(
+            told.contains("This terminal shows no pictures, so the card was saved as a PNG"),
+            "{told}"
+        );
+        let on_the_text_route = Card {
+            text_route: false,
+            ..card.clone()
+        };
+        assert_eq!(
+            told,
+            super::text_result(&on_the_text_route, Draw::Text, false, &[], Reader::ById)
+        );
+    }
+}
+
+const KOREAN: &str = "\u{c6d4}\u{bcc4} \u{ac00}\u{c785}\u{c790}";
+const ARABIC: &str = "\u{627}\u{644}\u{631}\u{64a}\u{627}\u{636}";
+const EMOJI: &str = "W1 \u{1f4c8}";
+const VIETNAMESE: &str = "S\u{1ed1} 1";
+
+#[test]
+fn a_korean_title_takes_the_text_route() {
+    takes_the_text_route(KOREAN, "W1", KOREAN);
+}
+
+#[test]
+fn an_arabic_label_takes_the_text_route() {
+    takes_the_text_route("Signups by city", ARABIC, ARABIC);
+}
+
+#[test]
+fn an_emoji_in_a_value_line_takes_the_text_route() {
+    takes_the_text_route("Signups by week", EMOJI, "\u{1f4c8}");
+}
+
+#[test]
+fn a_vietnamese_label_takes_the_text_route() {
+    takes_the_text_route("Signups by city", VIETNAMESE, VIETNAMESE);
+}
+
+/// A card whose text is Latin, Greek and Cyrillic is shown whole by the
+/// text card, so it is drawn as one through its block, as any other; in a
+/// session that draws pictures no card takes the text route.
+#[test]
+fn a_card_the_text_card_shows_whole_keeps_its_block() {
+    let painter = EnginePainter::new().unwrap();
+    let cache = cache();
+    let text = Look {
+        text: true,
+        term_cols: 60,
+        ..Look::default()
+    };
+    let shown = column_named(
+        "Caf\u{e9} \u{3a3}\u{3cd}\u{3bd}\u{3bf}\u{3bb}\u{3bf} \u{418}\u{442}\u{43e}\u{433}\u{43e}",
+        "\u{391}\u{3b8}\u{3ae}\u{3bd}\u{3b1}",
+    );
+    let card = make(&shown, &painter, &no_omni, &cache, &text).unwrap();
+    assert!(!card.text_route);
+    let meta = cache.read_meta(&card.id).unwrap();
+    assert!(meta.get("text_route").is_none(), "{meta}");
+    assert_eq!(
+        meta["block"],
+        serde_json::json!([card.block.0, card.block.1])
+    );
+    let told = text_result(&card, Draw::Block, &[]);
+    assert!(told.contains("```tiles\n[tile:"), "{told}");
+    let lost = [
+        column_named(KOREAN, "W1"),
+        column_named("Signups by city", ARABIC),
+        column_named("Signups by week", EMOJI),
+        column_named("Signups by city", VIETNAMESE),
+    ];
+    for json in lost.iter().chain([&shown]) {
+        let card = make(json, &painter, &no_omni, &cache, &Look::default()).unwrap();
+        assert!(!card.text_route);
+        assert_eq!(card.block, card.cells);
+        let meta = cache.read_meta(&card.id).unwrap();
+        assert!(meta.get("text_route").is_none() && meta.get("block").is_none());
+        let told = text_result(&card, Draw::Block, &[]);
+        assert!(told.contains("```tiles\n[tile:"), "{told}");
+        let image = text_result(&card, Draw::Image, &[]);
+        assert!(image.contains("The user sees the chart below this result."));
+    }
 }
 
 /// `tiles run` lists the forms before it starts a harness, and made an

@@ -450,12 +450,14 @@ impl CachePictures {
     /// Whether geometry `meta` names this session. The wrapper draws only
     /// such cards: a block naming any other, from an earlier session in
     /// scrollback, another `tiles run`, a file the harness shows or a model
-    /// reply, is not drawn.
+    /// reply, is not drawn. Nor, in a session that draws text, is one that
+    /// takes the text route: no block is typed for it.
     fn names_session(&self, meta: &serde_json::Value) -> bool {
         meta.get("session")
             .and_then(serde_json::Value::as_str)
             .and_then(|s| u64::from_str_radix(s, 16).ok())
             == Some(self.session)
+            && !(self.text && meta.get("text_route") == Some(&serde_json::Value::Bool(true)))
     }
 
     fn read(&self, name: &str) -> Option<Vec<u8>> {
@@ -837,7 +839,7 @@ mod tests {
     use std::time::{Duration, Instant, SystemTime};
 
     use super::Pictures as _;
-    use super::{CachePictures, CardInfo, Gate, MAX_SIDE, decode};
+    use super::{CachePictures, CardInfo, Folder, Gate, MAX_SIDE, decode};
 
     /// A card's picture's size in pixels.
     fn size_of(card: &CardInfo) -> (u32, u32) {
@@ -1193,6 +1195,32 @@ mod tests {
         let card = picture.card("a1b2c3").unwrap();
         assert_eq!((card.cols, card.rows), (61, 23));
         assert_eq!(size_of(&card), (64, 32));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A card that takes the text route has no block for the model to
+    /// type, so a session that draws text neither lists it as new, which
+    /// would keep space open for its block, nor draws it; a session that
+    /// draws pictures takes it as any card of its own.
+    #[test]
+    fn a_text_session_leaves_a_card_that_takes_the_text_route_alone() {
+        let (dir, pictures) = folder("text-route");
+        let cards = dir.join("cards");
+        for (id, route) in [("a1b2c3", r#", "text_route": true"#), ("b2c3d4", "")] {
+            std::fs::write(cards.join(format!("{id}.png")), png(64, 32)).unwrap();
+            std::fs::write(
+                cards.join(format!("{id}.json")),
+                format!(r#"{{"cols": 4, "rows": 1, "session": "0000000000000007"{route}}}"#),
+            )
+            .unwrap();
+        }
+        let mut text = pictures.for_text(true);
+        assert_eq!(text.fresh(), ["b2c3d4"]);
+        assert!(text.card("a1b2c3").is_none());
+        assert!(text.card("b2c3d4").is_some());
+        let mut picture = CachePictures::listed(Folder::new(cards), Vec::new(), 7);
+        assert_eq!(picture.fresh(), ["a1b2c3", "b2c3d4"]);
+        assert!(picture.card("a1b2c3").is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

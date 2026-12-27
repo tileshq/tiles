@@ -113,7 +113,8 @@ fn list_values(
 /// each card's label with its key number (ADR-155), and for a card whose
 /// values stay here names no chart to reply after (ADR-195). Its notes to
 /// the model come before its last two lines, which are for the person
-/// ([`closing`]).
+/// ([`closing`]). A card that takes the text route ([`Card::text_route`])
+/// gets the [`Draw::Text`] result of a session with no companion window.
 #[must_use]
 pub fn text_result(
     card: &Card,
@@ -240,6 +241,11 @@ fn result(
     reader: Reader,
     aside: Option<&str>,
 ) -> String {
+    let (draw, companion) = if card.text_route {
+        (Draw::Text, false)
+    } else {
+        (draw, companion)
+    };
     let names_file = reader.given_path(draw);
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));

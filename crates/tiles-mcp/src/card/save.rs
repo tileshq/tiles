@@ -68,13 +68,18 @@ pub(super) fn save(
     });
     let cells = cells_of(&art);
     let text = text_of(&art.faces, &path.display().to_string());
-    // Where the session draws the card as text, its block is its text's.
-    let (text, block) = if look.text {
+    // Where the session draws the card as text, its block is its text's,
+    // unless the text card cannot show its text whole.
+    let (text, block, text_route) = if look.text {
         let rows = tiles_term::fallback::block(&text, usize::from(look.room().max(10)));
-        let size = text_cells(&rows);
-        (rows, size)
+        if shown_whole(&rows) {
+            let size = text_cells(&rows);
+            (rows, size, false)
+        } else {
+            (rows, cells, true)
+        }
     } else {
-        (text, cells)
+        (text, cells, false)
     };
     macro_rules! saved {
         () => {
@@ -112,7 +117,10 @@ pub(super) fn save(
         "theme": look.theme.name(),
         "text": text,
     });
-    if look.text {
+    if text_route {
+        // No block is typed for it, so the screen draws it nowhere.
+        meta["text_route"] = true.into();
+    } else if look.text {
         // What a session that draws text covers: `cols` and `rows` stay
         // the picture's, for whoever shows the picture.
         meta["block"] = serde_json::json!([block.0, block.1]);
@@ -124,6 +132,7 @@ pub(super) fn save(
         title,
         cells,
         block,
+        text_route,
         size_px: (art.width_px, art.height_px),
         png: art.png,
         faces: art.faces,
@@ -162,6 +171,12 @@ fn text_cells(rows: &[String]) -> (u16, u16) {
     let wide = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0);
     let small = |n: usize| u16::try_from(n.max(1)).unwrap_or(u16::MAX);
     (small(wide), small(rows.len()))
+}
+
+/// Whether the text card shows every character of `rows` as itself.
+fn shown_whole(rows: &[String]) -> bool {
+    rows.iter()
+        .all(|r| r.chars().all(tiles_term::compose::sink::text::kept))
 }
 
 /// `saved` with that its charts stand beside each other, where they do: it is

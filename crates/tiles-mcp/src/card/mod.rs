@@ -637,6 +637,12 @@ pub struct Card {
     /// in a session that draws each card as text ([`Look::text`]) those of
     /// its text.
     pub block: (u16, u16),
+    /// In a session that draws each card as text ([`Look::text`]), the
+    /// card's text holds a character the text card cannot show
+    /// ([`tiles_term::compose::sink::text::kept`]): it takes the text
+    /// route instead, with no block, so the model writes its title and
+    /// values in the person's own script.
+    pub text_route: bool,
     /// Pixel size.
     pub size_px: (u32, u32),
     /// Each card on the picture.
