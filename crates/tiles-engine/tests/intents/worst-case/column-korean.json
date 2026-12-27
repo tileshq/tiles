@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "form": "column",
+  "title": "강남 지점 매출이 작년보다 늘었습니다",
+  "claim": {
+    "kind": "change",
+    "tone": "good"
+  },
+  "fields": {
+    "x": "name",
+    "y": "value"
+  },
+  "highlight": [
+    "강남"
+  ],
+  "data": {
+    "rows": [
+      {
+        "name": "종로",
+        "value": 42
+      },
+      {
+        "name": "마포",
+        "value": 57
+      },
+      {
+        "name": "강남",
+        "value": 96
+      },
+      {
+        "name": "송파",
+        "value": 63
+      }
+    ]
+  }
+}

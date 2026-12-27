@@ -1676,13 +1676,29 @@ fn a_refusal_that_echoes_hostile_text_is_one_clean_line() {
 }
 
 /// A `tiles mcp` session in a terminal nothing can split, so opening a pane
-/// starts no program; every other variable of this process is left out.
+/// starts no program; every other variable of this process is left out. Or
+/// the session of an add-on with no server ([`Session::without_a_server`]).
 #[cfg(debug_assertions)]
 struct Session {
     child: std::process::Child,
     replies: std::process::ChildStdout,
     heard: Vec<u8>,
     next: u64,
+    /// What a session with no server keeps itself.
+    own: Option<Own>,
+    /// Whether the call answered last was refused, where the session has no
+    /// server.
+    refused: bool,
+}
+
+/// What Pi's extension keeps for its session (ADR-213): the cards its chart
+/// tool drew, each with `tiles card`, whose ids go with every call.
+#[cfg(debug_assertions)]
+struct Own {
+    cache: PathBuf,
+    drew: Vec<String>,
+    /// The text of a chart drawn and not yet read.
+    drawn: Option<String>,
 }
 
 #[cfg(debug_assertions)]
@@ -1699,8 +1715,27 @@ impl Session {
     }
 
     fn start_with(cache: &Path, env: &[(&str, &str)]) -> Self {
+        let mut cmd = Self::tiles(&["mcp"], cache);
+        cmd.envs(env.iter().copied());
+        Self::started(cmd, None)
+    }
+
+    /// The session of an add-on with no server (ADR-213), as Pi's extension
+    /// keeps it: its chart tool is `tiles card`, and `tiles pane --session`
+    /// answers the pane's tools, in the same terminal.
+    fn without_a_server(cache: &Path) -> Self {
+        let own = Own {
+            cache: cache.to_path_buf(),
+            drew: Vec::new(),
+            drawn: None,
+        };
+        Self::started(Self::tiles(&["pane", "--session"], cache), Some(own))
+    }
+
+    /// `tiles <words>` as a session runs it, with the cache `cache`.
+    fn tiles(words: &[&str], cache: &Path) -> std::process::Command {
         let mut cmd = std::process::Command::new(TILES);
-        cmd.arg("mcp")
+        cmd.args(words)
             .env_clear()
             .env("HOME", cache.parent().unwrap())
             .env("TERM_PROGRAM", "vscode")
@@ -1709,8 +1744,11 @@ impl Session {
             .env("TILES_THEME", tiles_engine::Theme::default().name())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .envs(env.iter().copied());
+            .stderr(std::process::Stdio::null());
+        cmd
+    }
+
+    fn started(mut cmd: std::process::Command, own: Option<Own>) -> Self {
         let mut child = cmd.spawn().unwrap();
         let replies = child.stdout.take().unwrap();
         Self {
@@ -1718,7 +1756,26 @@ impl Session {
             replies,
             heard: Vec::new(),
             next: 1,
+            own,
+            refused: false,
         }
+    }
+
+    /// Begins another session of the add-on as Pi's extension does: it
+    /// forgets the cards it drew, and sends the line
+    /// `fixtures/pi/pane.json` holds, which is not answered.
+    fn begin_again(&mut self) {
+        let pi: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../fixtures/pi/pane.json"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        self.own.as_mut().unwrap().drew.clear();
+        let mut to = self.child.stdin.as_ref().unwrap();
+        writeln!(to, "{}", pi["newSession"]).unwrap();
     }
 
     /// Calls `tool` and returns its text.
@@ -1729,10 +1786,21 @@ impl Session {
 
     /// Calls `tool`, whose text [`Self::reply`] reads.
     fn ask(&mut self, tool: &str, args: &serde_json::Value) {
-        let request = serde_json::json!({
-            "jsonrpc": "2.0", "id": self.next, "method": "tools/call",
-            "params": { "name": tool, "arguments": args },
-        });
+        let request = match &mut self.own {
+            None => serde_json::json!({
+                "jsonrpc": "2.0", "id": self.next, "method": "tools/call",
+                "params": { "name": tool, "arguments": args },
+            }),
+            Some(own) if tool == "chart" => {
+                let (id, text) = card_of(&own.cache, args);
+                own.drew.push(id);
+                own.drawn = Some(text);
+                return;
+            }
+            Some(own) => serde_json::json!({
+                "n": self.next, "tool": tool, "arguments": args, "drew": own.drew,
+            }),
+        };
         self.next += 1;
         let mut to = self.child.stdin.as_ref().unwrap();
         writeln!(to, "{request}").unwrap();
@@ -1742,6 +1810,9 @@ impl Session {
     /// within [`SAYS_WITHIN`] fails the test, with what it said so far.
     fn reply(&mut self) -> String {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        if let Some(drawn) = self.own.as_mut().and_then(|own| own.drawn.take()) {
+            return drawn;
+        }
         let ends = Instant::now() + SAYS_WITHIN;
         let line = loop {
             if let Some(end) = self.heard.iter().position(|&b| b == b'\n') {
@@ -1767,8 +1838,17 @@ impl Session {
             );
         };
         let reply: serde_json::Value = serde_json::from_slice(&line).unwrap();
-        reply["result"]["content"][0]["text"]
-            .as_str()
+        let text = if self.own.is_some() {
+            // One line a call, with the call's number.
+            assert_eq!(reply["n"], self.next - 1, "{reply}");
+            self.refused = reply["isError"]
+                .as_bool()
+                .unwrap_or_else(|| panic!("{reply}"));
+            &reply["text"]
+        } else {
+            &reply["result"]["content"][0]["text"]
+        };
+        text.as_str()
             .unwrap_or_else(|| panic!("{reply}"))
             .to_string()
     }
@@ -1822,6 +1902,22 @@ impl Session {
     fn open(&mut self, name: &str, cache: &Path) -> (Pane, String) {
         self.open_in(name, cache, |_| cache.parent().unwrap().to_path_buf())
     }
+}
+
+/// Draws `call` with `tiles card -`, as Pi's extension does, into `cache`:
+/// the card's id and the text the model reads.
+#[cfg(debug_assertions)]
+fn card_of(cache: &Path, call: &serde_json::Value) -> (String, String) {
+    let mut child = Session::tiles(&["card", "-"], cache).spawn().unwrap();
+    write!(child.stdin.take().unwrap(), "{call}").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let said: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {:?}", String::from_utf8_lossy(&out.stdout)));
+    assert_eq!(said["ok"], true, "{said}");
+    (
+        said["card"].as_str().unwrap().to_string(),
+        said["text"].as_str().unwrap().to_string(),
+    )
 }
 
 #[cfg(debug_assertions)]
@@ -1913,6 +2009,231 @@ fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
         drop(session);
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+// ADR-213: a session whose add-on has no server, as Pi's, opens the pane on
+// a card its chart tool drew with `tiles card` and reads what the user
+// clicked there, through `tiles pane --session`, in the words and by the
+// rules of the server's two tools: only a card the session drew, the command
+// where nothing can be split, the rows by position and no label.
+#[cfg(debug_assertions)]
+#[test]
+fn a_session_with_no_server_opens_the_pane_on_its_card_and_reads_a_click() {
+    let (x, y) = first_bar();
+    let name = "no-server";
+    let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cache = dir.join("cache");
+    let mut session = Session::without_a_server(&cache);
+    let nothing = serde_json::json!({});
+    let said = session.call("pane_state", &nothing);
+    assert!(
+        said.starts_with("This session has opened no pane"),
+        "{said}"
+    );
+    assert!(!session.refused, "{said}");
+    // The cache holds every session's cards: one this session did not draw
+    // is refused, and opens nothing.
+    let column = serde_json::json!({
+        "v": 1, "form": "column", "title": "Signups dipped in W3",
+        "fields": { "x": "week", "y": "signups" },
+        "data": { "rows": [ { "week": "W1", "signups": 412 }, { "week": "W3", "signups": 298 } ] },
+    });
+    let (another, _) = card_of(&cache, &column);
+    let said = session.call("pane_open", &serde_json::json!({ "card": another }));
+    assert_eq!(
+        said,
+        format!(
+            "Tiles' pane_open refused: no card {another} drawn in this session; draw it with \
+             the chart tool and pass that result's card id"
+        )
+    );
+    assert!(session.refused);
+    let said = session.call("pane_state", &nothing);
+    assert!(
+        said.starts_with("This session has opened no pane"),
+        "{said}"
+    );
+    // Its own card opens as the server's does: here, by the command.
+    let (mut pane, id) = session.open(name, &cache);
+    assert_ne!(id, another);
+    pane.first_frame();
+    let said = session.call("pane_state", &nothing);
+    assert!(said.ends_with("The user has picked nothing."), "{said}");
+    let before = files(&dir);
+    pane.send(
+        &[
+            report(35, x, y, 'M'),
+            report(0, x, y, 'M'),
+            report(0, x, y, 'm'),
+        ]
+        .concat(),
+    );
+    pane.wait_trace("kind=click bytes", 1);
+    let said = session.call("pane_state", &nothing);
+    assert!(said.contains(&format!("card {id}")), "{said}");
+    assert!(said.contains(": focused a mark by region, row"), "{said}");
+    let unquoted: String = said.split('"').step_by(2).collect();
+    for label in ["Germany", "France", "Spain", "Italy"] {
+        assert!(!unquoted.contains(label), "{label} in {said}");
+    }
+    let said = session.call("pane_state", &serde_json::json!({ "card": id }));
+    let Some((_, json)) = said.rsplit_once("\nAs JSON: ") else {
+        panic!("{said}");
+    };
+    let read: serde_json::Value = serde_json::from_str(json).unwrap();
+    assert_eq!(read[&id]["focus"]["column"], "region", "{json}");
+    assert_eq!(
+        read[&id]["focus"]["labels"],
+        serde_json::json!([]),
+        "{json}"
+    );
+    assert!(!session.refused, "{said}");
+    let other = session.call("pane_state", &serde_json::json!({ "card": "ffffff" }));
+    assert!(other.contains("not card ffffff"), "{other}");
+    assert!(session.refused, "{other}");
+    assert!(files(&dir) == before, "a pick reached the disk");
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(updates(&trace, "agent").len(), 0, "{trace}");
+    let said = session.call("pane_state", &nothing);
+    assert!(said.starts_with("The user closed the pane"), "{said}");
+    // It ends when its input does, as it does when Pi ends.
+    drop(session.child.stdin.take());
+    let ends = Instant::now() + ENDS_WITHIN;
+    let status = loop {
+        if let Some(status) = session.child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < ends, "the session's command did not end");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(status.success(), "{status:?}");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-213: Pi's next session keeps the same command. It reads no pane and
+// nothing the user clicked on the one the session before opened, and its
+// first card is shown in that same pane, with no other one asked for; a
+// click there is read as that card's.
+#[cfg(debug_assertions)]
+#[test]
+fn a_new_session_reads_no_pane_and_shows_its_first_card_in_the_one_before() {
+    let (x, y) = first_bar();
+    let name = "new-session";
+    let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cache = dir.join("cache");
+    let mut session = Session::without_a_server(&cache);
+    let nothing = serde_json::json!({});
+    let (mut pane, old) = session.open(name, &cache);
+    pane.first_frame();
+    pane.send(
+        &[
+            report(35, x, y, 'M'),
+            report(0, x, y, 'M'),
+            report(0, x, y, 'm'),
+        ]
+        .concat(),
+    );
+    pane.wait_trace("kind=click bytes", 1);
+    let said = session.call("pane_state", &nothing);
+    assert!(said.contains(": focused a mark by region, row"), "{said}");
+    session.begin_again();
+    for args in [nothing.clone(), serde_json::json!({ "card": old })] {
+        let said = session.call("pane_state", &args);
+        assert_eq!(
+            said,
+            "This session has opened no pane; pane_open opens one."
+        );
+        assert!(!session.refused, "{said}");
+    }
+    let said = session.call("pane_open", &serde_json::json!({ "card": old }));
+    assert!(
+        said.contains(&format!("no card {old} drawn in this session")),
+        "{said}"
+    );
+    // Its own card, another dashboard.
+    let mut next: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
+    next["dashboard"]["title"] = "Orders this quarter".into();
+    let drawn = session.call("chart", &next);
+    let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
+    assert_ne!(id, old);
+    while let Ok(chunk) = pane.chunks.try_recv() {
+        pane.seen.extend_from_slice(&chunk);
+    }
+    let from = pane.seen.len();
+    // This test is the pane's terminal, so it answers while the command
+    // waits. A pane slow to draw the card is said to be loading it; either
+    // way the answer names this session's card and no other.
+    let opened = session.call("pane_open", &serde_json::json!({ "card": id }));
+    assert!(
+        [
+            format!("The pane now shows card {id}."),
+            format!("The pane is loading card {id}."),
+        ]
+        .contains(&opened),
+        "{opened}"
+    );
+    assert!(!session.refused);
+    // The card's update ends with the pane's question to its terminal, and
+    // a press that comes before the answer is taken as meant for the card
+    // before: this test answers as a terminal does, so its click counts
+    // however soon it comes.
+    pane.wait_from(from, b"\x1b[?2026l\x1b[c");
+    pane.send(b"\x1b[?62;22c");
+    assert!(pane.child.try_wait().unwrap().is_none(), "the same process");
+    let said = session.call("pane_state", &nothing);
+    assert!(
+        said.starts_with(&format!(
+            "The pane is open on card {id}, \"Orders this quarter\""
+        )),
+        "{said}"
+    );
+    assert!(said.ends_with("The user has picked nothing."), "{said}");
+    let (x, y) = first_mark(&Dashboard::of(&next.to_string()), "bar");
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 2);
+    let said = session.call("pane_state", &serde_json::json!({ "card": id }));
+    assert!(said.contains(&format!("card {id}")), "{said}");
+    assert!(!said.contains(&old), "{said}");
+    let Some((_, json)) = said.rsplit_once("\nAs JSON: ") else {
+        panic!("{said}");
+    };
+    let read: serde_json::Value = serde_json::from_str(json).unwrap();
+    assert_eq!(read[&id]["focus"]["column"], "region", "{json}");
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-213: the session's side takes no word after its flag, and says so as
+// any misuse is said.
+#[cfg(debug_assertions)]
+#[test]
+fn the_sessions_side_of_the_pane_takes_no_arguments() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-session-words-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = Session::tiles(&["pane", "--session", "a1b2c3"], &dir.join("cache"))
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.stdout, b"");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "tiles: pane --session takes no arguments\nSee tiles pane --help.\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ADR-073: the server runs no program in tmux, whatever terminal that is in,

@@ -3142,7 +3142,8 @@ fn the_pane_key_is_listed_only_with_a_pane_and_must_be_true_or_false() {
     with_server(false, &no_omni, |s| {
         assert_eq!(key(&s.tools()), Value::Null);
     });
-    // Pi's schema is the free function's, and Pi has no pane.
+    // Pi's schema is the free function's: Pi has the pane's tools and not
+    // the key (ADR-213).
     let pi = super::checked_chart_tool(
         &card::Painter::forms(&FakePainter),
         &crate::source::Reach::default(),

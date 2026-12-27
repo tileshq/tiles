@@ -925,6 +925,7 @@ impl Test for FrameTest {
             concurrency: None,
             allow_pending: None,
             processes: None,
+            cover: None,
         }
     }
 

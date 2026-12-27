@@ -5,13 +5,17 @@
 //! Opening takes a card id and nothing else, so a chart call has one way in,
 //! the chart tool. Reading returns columns, positions and counts of picks,
 //! never a label read from a row, unless the user opted in to that card's
-//! origin ([`Server::shared`], ADR-013).
+//! origin ([`crate::server::Server::shared`], ADR-013).
+
+use std::collections::BTreeSet;
 
 use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 
+use crate::cache::Cache;
 use crate::card;
+use crate::failure::Failure;
 use crate::server::{Panes, Server, tool_text};
 
 /// The tool that opens the pane on a card.
@@ -112,8 +116,9 @@ pub fn tools(fetches: bool, key: bool) -> Vec<Value> {
 /// Adds what a server with a pane lists to `listed`, a `tools/list` result
 /// whose first tool is the chart tool: both pane tools and, with `key`, in
 /// a session `tiles run` started, the chart call's `pane` key (ADR-203). A
-/// server without a pane lists none of it, and neither does the schema Pi
-/// checks its calls against.
+/// server without a pane lists none of it. The schema Pi checks its chart
+/// calls against lists no key, and Pi's add-on lists the pane tools itself
+/// (ADR-213).
 pub(crate) fn list(listed: &mut Value, fetches: bool, key: bool) {
     if key
         && let Some(keys) = listed
@@ -175,7 +180,17 @@ pub(crate) fn chart(
         card.forms()
     );
     server.drawn.borrow_mut().insert(card.id.clone());
-    let why = match open(&card.id, panes, server) {
+    let opened = {
+        let drawn = server.drawn.borrow();
+        let session = Session {
+            drawn: &drawn,
+            cache: &server.cache,
+            shared: &server.shared,
+            block: server.draw == crate::instructions::Draw::Block,
+        };
+        open(&card.id, panes, &session)
+    };
+    let why = match opened {
         Ok(said) if panes.shows(&card.id) => {
             return tool_text(
                 card::pane_result(&card, &clean(&said), &server.shared),
@@ -214,12 +229,52 @@ pub(crate) fn chart(
     )
 }
 
+/// What a call of either tool reads of its session: the server's own
+/// ([`crate::server::Server`]), or that of an add-on with no server, whose
+/// chart tool is `tiles card` (ADR-213).
+pub struct Session<'a> {
+    /// The ids of the cards the session drew, the only ones it may open.
+    pub drawn: &'a BTreeSet<String>,
+    /// The card cache, or why it could not be opened.
+    pub cache: &'a Result<Cache, Failure>,
+    /// The origins whose rows' values go to the model
+    /// ([`crate::server::Server::shared`]).
+    pub shared: &'a [String],
+    /// Whether the session's chart call returned a block for the reply
+    /// ([`crate::instructions::Draw::Block`]), which a card opened in the
+    /// pane leaves out (ADR-203).
+    pub block: bool,
+}
+
+/// Answers a call of either tool for a session with no server (ADR-213):
+/// the text its model reads, and whether it is a refusal. The words are the
+/// server's own, a refusal of the arguments included.
+#[must_use]
+pub fn told(name: &str, args: &Value, panes: &dyn Panes, session: &Session<'_>) -> (String, bool) {
+    if !crate::PANE_TOOLS.contains(&name) {
+        return (
+            format!("unknown tool {}", tiles_term::sanitize::line(name, 60)),
+            true,
+        );
+    }
+    match call(name, args, panes, session) {
+        Ok(result) => (
+            result["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            result["isError"] == true,
+        ),
+        Err((_, why)) => (why, true),
+    }
+}
+
 /// Answers a call of either tool.
 pub(crate) fn call(
     name: &str,
     args: &Value,
     panes: &dyn Panes,
-    server: &Server<'_>,
+    session: &Session<'_>,
 ) -> Result<Value, (i64, String)> {
     let Some(args) = args.as_object() else {
         return Err((
@@ -233,11 +288,11 @@ pub(crate) fn call(
     };
     let result = if name == OPEN_TOOL {
         match (args.get("card"), args.len()) {
-            (Some(Value::String(id)), 1) => open(id, panes, server).map(|mut text| {
+            (Some(Value::String(id)), 1) => open(id, panes, session).map(|mut text| {
                 // The card's chart call returned a block for the reply; the
                 // pane shows the card now, so a second copy in the
                 // conversation is not wanted (ADR-203).
-                if server.draw == crate::instructions::Draw::Block && panes.shows(id) {
+                if session.block && panes.shows(id) {
                     let _ = write!(
                         text,
                         "\nCard {id} now shows in the pane: leave its [tile:] block out of \
@@ -250,9 +305,9 @@ pub(crate) fn call(
         }
     } else {
         match (args.get("card"), args.len()) {
-            (None, 0) => panes.state(None, &server.shared),
+            (None, 0) => panes.state(None, session.shared),
             (Some(Value::String(id)), 1) if tiles_term::block::is_card_id(id) => {
-                panes.state(Some(id), &server.shared)
+                panes.state(Some(id), session.shared)
             }
             _ => return Err((-32602, not_a_card(name, args))),
         }
@@ -369,16 +424,16 @@ fn fit(text: &str, room: usize) -> String {
 /// and rows this model never saw, so none of them opens: a pick's title and
 /// row positions say only what the model itself sent, and a card's source is
 /// one this session has (ADR-013).
-fn open(id: &str, panes: &dyn Panes, server: &Server<'_>) -> Result<String, String> {
-    if !server.drawn.borrow().contains(id) {
+fn open(id: &str, panes: &dyn Panes, session: &Session<'_>) -> Result<String, String> {
+    if !session.drawn.contains(id) {
         return Err(format!(
             "no card {} drawn in this session; draw it with the chart tool and pass that \
              result's card id",
             tiles_term::sanitize::line(id, 40),
         ));
     }
-    let cache = server.cache.as_ref().map_err(ToString::to_string)?;
+    let cache = session.cache.as_ref().map_err(ToString::to_string)?;
     let call = card::saved_call(cache, id)?;
     let asks = card::call_asks(&call).map_err(|e| e.to_string())?;
-    panes.open(id, asks, &server.shared)
+    panes.open(id, asks, session.shared)
 }
