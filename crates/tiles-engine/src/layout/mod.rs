@@ -4194,7 +4194,8 @@ impl Ctx<'_> {
         let (last, x_last) = labels.last()?;
         // The total's name first. Where its share cuts it, it takes the
         // least more room that sets it whole, wrapped before on one line, up
-        // to what leaves the step before it one letter and an ellipsis.
+        // to what leaves the step before it its first whole character
+        // (`least_cut`) and an ellipsis.
         let from = labels.len().checked_sub(2).map_or(lo, |j| {
             let (name, x) = &labels[j];
             let chars: Vec<char> = name.trim().chars().collect();
