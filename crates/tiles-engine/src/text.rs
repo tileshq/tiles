@@ -8,8 +8,8 @@
 //! comes from one of three system fonts, [`SYSTEM_FAMILIES`], and from no
 //! other: Skia's own fallback stays off (playbook T1, ADR-050). Their glyphs
 //! are outlines too, except Apple Color Emoji's, which are pictures drawn as
-//! they are. A line runs from the side of its first letter, or as the whole
-//! text it was wrapped from ([`Direction`]).
+//! they are. A line runs left to right, or as the whole text it was wrapped
+//! from ([`Direction`]).
 
 use skia_safe::textlayout::{
     FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextAlign, TextDirection,
@@ -38,18 +38,17 @@ const SEPARATORS: [&str; 4] = ["·", "•", "|", "—"];
 /// side a word of the other direction follows it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Direction {
-    /// As its first letter runs (UAX 9, rules P2 and P3).
+    /// From left to right, whatever it holds: a label, and a later line of
+    /// a left-to-right text that starts with a right-to-left word.
     #[default]
-    Auto,
-    /// From left to right, whatever it holds: a later line of a
-    /// left-to-right text that starts with a right-to-left word.
     LeftToRight,
     /// From right to left: a later line of a right-to-left text.
     RightToLeft,
 }
 
 impl Direction {
-    /// The direction of the whole of `text`, for each line it is wrapped in.
+    /// The direction of the whole of `text`, for each line it is wrapped in:
+    /// as its first letter runs (UAX 9, rules P2 and P3).
     #[must_use]
     pub fn of(text: &str) -> Self {
         if starts_right_to_left(text) {
@@ -84,7 +83,7 @@ impl Style {
             weight,
             tracking_em: 0.0,
             tabular: false,
-            direction: Direction::Auto,
+            direction: Direction::LeftToRight,
         }
     }
 
@@ -317,12 +316,7 @@ impl Fonts {
         let mut ps = ParagraphStyle::new();
         ps.set_text_style(&ts);
         ps.set_max_lines(1);
-        let right_to_left = match style.direction {
-            Direction::Auto => starts_right_to_left(text),
-            Direction::LeftToRight => false,
-            Direction::RightToLeft => true,
-        };
-        if right_to_left {
+        if style.direction == Direction::RightToLeft {
             ps.set_text_direction(TextDirection::RTL);
         }
         // Where a line starts is the layout's to choose, not the shaper's.
@@ -681,18 +675,12 @@ fn jamo(c: char) -> bool {
     matches!(c, '\u{1100}'..='\u{11FF}' | '\u{A960}'..='\u{A97F}' | '\u{D7B0}'..='\u{D7FF}')
 }
 
-/// Whether `c` is a letter of a right-to-left script: Hebrew, Arabic,
-/// Syriac, Thaana, N'Ko and their presentation forms.
-pub(crate) fn right_to_left(c: char) -> bool {
-    matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
-}
-
-/// Whether the first letter of `text` is of a right-to-left script, so a
-/// line of it runs from the right ([`Direction::Auto`]).
-pub(crate) fn starts_right_to_left(text: &str) -> bool {
-    text.chars()
-        .find(|c| c.is_alphabetic())
-        .is_some_and(right_to_left)
+/// Whether the first letter of `text` is of a right-to-left script: Hebrew,
+/// Arabic, Syriac, Thaana, N'Ko and their presentation forms.
+fn starts_right_to_left(text: &str) -> bool {
+    text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| {
+        matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+    })
 }
 
 /// Hex SHA-256 of a typeface's `head` table, or of nothing when it has none.
@@ -1002,28 +990,35 @@ mod tests {
         first < last
     }
 
-    /// Text runs from the side of its first letter, whatever it holds. The
-    /// order needs no font: a box stands where its letter would.
+    /// A label runs left to right whatever its first letter, and a style
+    /// running as a right-to-left text runs from the right (UAX 9, rules P2
+    /// and P3). The order needs no font: a box stands where its letter would.
     #[test]
-    fn a_text_runs_from_the_side_of_its_first_letter() {
+    fn a_label_runs_left_to_right_and_a_right_to_left_text_from_the_right() {
         for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
-            let x = |t, part| x_of(&fonts, t, part, Style::new(18.0, 400));
+            let label = |t: &str, part: &str| x_of(&fonts, t, part, Style::new(18.0, 400));
+            let running =
+                |t: &str, part: &str| x_of(&fonts, t, part, Style::new(18.0, 400).running_as(t));
             for (text, first, second) in [
                 ("הכנסות Q3 2026", "ה", "Q3"),
                 ("الإيرادات Q3 2026", "ا", "Q3"),
             ] {
-                assert!(x(text, first) > x(text, second), "{text}");
+                assert!(label(text, first) < label(text, second), "{text}");
+                assert!(running(text, first) > running(text, second), "{text}");
             }
             // The digits of a year stay in order.
-            assert!(x("הכנסות Q3 2026", "2026") > x("הכנסות Q3 2026", "Q3"));
+            let text = "הכנסות Q3 2026";
+            assert!(running(text, "2026") > running(text, "Q3"));
             let text = "Q3 הכנסות 2026 EUR";
-            assert!(x(text, "Q3") < x(text, "ה"));
-            assert!(x(text, "ה") < x(text, "EUR"));
+            for x in [&label as &dyn Fn(&str, &str) -> f32, &running] {
+                assert!(x(text, "Q3") < x(text, "ה"));
+                assert!(x(text, "ה") < x(text, "EUR"));
+            }
         }
     }
 
-    /// A line runs the way its style says: as its first letter, or as the
-    /// whole text it was wrapped from, or one way whatever it holds.
+    /// A line runs the way its style says: left to right as a label, or as
+    /// the whole text it was wrapped from, whatever the line itself holds.
     #[test]
     fn a_line_runs_as_its_style_says() {
         use super::Direction;
@@ -1039,7 +1034,8 @@ mod tests {
             let whole = Direction::of("הכנסות Q3 2026 הכנסות");
             assert_eq!(whole, Direction::RightToLeft);
             assert!(x(line, "Q3", whole) > x(line, "ה", whole));
-            assert!(x(line, "Q3", Direction::Auto) < x(line, "ה", Direction::Auto));
+            let label = Direction::default();
+            assert!(x(line, "Q3", label) < x(line, "ה", label));
             let left = Direction::of("Sales in תל אביב");
             assert_eq!(left, Direction::LeftToRight);
             assert!(x("הכנסות Q3", "ה", left) < x("הכנסות Q3", "Q3", left));
@@ -1050,14 +1046,15 @@ mod tests {
         }
     }
 
-    /// A cut right-to-left label draws its ellipsis on its left, and a
-    /// left-to-right one on its right, whatever the other holds.
+    /// A cut label draws its ellipsis on the side it is written on: before
+    /// a right-to-left label's kept start, on its left where the cut is,
+    /// and after a left-to-right one, on its right.
     #[test]
-    fn an_ellipsis_is_drawn_where_the_label_is_cut() {
+    fn a_cut_labels_ellipsis_is_drawn_on_the_side_it_is_written() {
         for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
             for (text, rest, left) in [
-                ("عبد الرحمن…", "ع", true),
-                ("הכנסות Q3…", "Q3", true),
+                ("…عبد الرحمن", "ع", true),
+                ("…הכנסות Q3", "Q3", true),
                 ("Aleksandra…", "A", false),
                 ("Q3 הכנסות…", "Q3", false),
             ] {
@@ -1080,7 +1077,10 @@ mod tests {
             "הכנסות",
         ] {
             for weight in [400, 600] {
-                let s = Style::new(18.0, weight);
+                let s = Style {
+                    direction: super::Direction::RightToLeft,
+                    ..Style::new(18.0, weight)
+                };
                 let b = *fonts.outline(text, s).outline.bounds();
                 let w = fonts.width(text, s);
                 assert!(b.left >= -2.0 && b.right <= w + 2.0, "{text}: {b:?} in {w}");

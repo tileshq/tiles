@@ -45,7 +45,7 @@ use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
-use crate::text::{Fonts, Style, starts_right_to_left};
+use crate::text::{Fonts, Style};
 use crate::tokens::{Palette, Tokens};
 
 use bandline::bandline;
@@ -301,20 +301,17 @@ fn month_ticks(
 /// Whether `text` holds a letter of a right-to-left script: Hebrew, Arabic,
 /// Syriac, Thaana, N'Ko and their presentation forms.
 fn right_to_left(text: &str) -> bool {
-    text.chars().any(crate::text::right_to_left)
+    text.chars().any(|c| {
+        matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+    })
 }
 
-/// `kept`, the start of a label cut at its end, with the ellipsis on the
-/// side of the cut. A line runs as its first letter does, so a label that
-/// reads from the right (`rtl`) draws its ellipsis at its left, where its
-/// cut end is; only one that keeps no letter saying so needs the ellipsis
-/// first to land there.
-fn end_cut(kept: &str, rtl: bool) -> String {
-    if rtl && !starts_right_to_left(kept) {
-        format!("…{kept}")
-    } else {
-        format!("{kept}…")
-    }
+/// Whether the first letter of `text` is of a right-to-left script
+/// ([`right_to_left`]).
+fn starts_right_to_left(text: &str) -> bool {
+    text.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(|c| right_to_left(c.encode_utf8(&mut [0; 4])))
 }
 
 /// The radius of a Vega circle of symbol `size` (its square's area), so a
@@ -3281,7 +3278,8 @@ impl Ctx<'_> {
     }
 
     /// One label within `max`: whole when it fits, else its longest start
-    /// with an ellipsis on the side of the cut ([`end_cut`]).
+    /// with an ellipsis. A right-to-left label reads from the right, so its
+    /// cut end is on the left, and the ellipsis goes before it to land there.
     fn fit_end(&self, chars: &[char], style: Style, max: f32) -> String {
         let text: String = chars.iter().collect();
         if self.width_of(&text, style) <= max {
@@ -3290,7 +3288,11 @@ impl Ctx<'_> {
         let rtl = starts_right_to_left(&text);
         let cut = |n: usize| {
             let kept = chars[..n].iter().collect::<String>();
-            end_cut(kept.trim_end(), rtl)
+            if rtl {
+                format!("…{}", kept.trim_end())
+            } else {
+                format!("{}…", kept.trim_end())
+            }
         };
         cut(longest(chars.len(), |n| {
             self.width_of(&cut(n), style) <= max
@@ -3298,8 +3300,8 @@ impl Ctx<'_> {
     }
 
     /// One label within `max` that shows the word holding character `d`. A
-    /// label cut on one side only has its ellipsis on that side, as in
-    /// `fit_end`.
+    /// right-to-left label cut on one side only has its ellipsis at the other
+    /// logical end, as in `fit_end`, so it draws on the side of the cut.
     fn fit_around(&self, chars: &[char], d: usize, style: Style, max: f32) -> String {
         let fits = |s: &str| self.width_of(s, style) <= max;
         let text: String = chars.iter().collect();
@@ -3316,7 +3318,7 @@ impl Ctx<'_> {
         let middle = |n: usize| {
             let start = chars[..n].iter().collect::<String>();
             let start = start.trim_end();
-            if rtl && start.is_empty() && !starts_right_to_left(&tail) {
+            if rtl && start.is_empty() {
                 format!("{tail}…")
             } else {
                 format!("{start}…{tail}")
@@ -3326,16 +3328,20 @@ impl Ctx<'_> {
             return middle(longest(word, |n| fits(&middle(n))));
         }
         let window = |start: usize, n: usize| {
-            let kept = chars[start..start + n].iter().collect::<String>();
             let (mut before, mut after) = (start > 0, start + n < chars.len());
-            if rtl && before != after && !starts_right_to_left(&kept) {
+            if rtl && before != after {
                 (before, after) = (after, before);
             }
             let mut s = String::new();
             if before {
                 s.push('…');
             }
-            s.push_str(kept.trim_end());
+            s.push_str(
+                chars[start..start + n]
+                    .iter()
+                    .collect::<String>()
+                    .trim_end(),
+            );
             if after {
                 s.push('…');
             }
