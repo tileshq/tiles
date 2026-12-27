@@ -5793,6 +5793,43 @@ fn m8_each_name_sits_five_px_past_its_lines_end() {
     }
 }
 
+/// A one-period multi-line named at its lines' end keeps its lone point at
+/// the plot's centre, as every one-period line does, rather than pinned to
+/// the plot's right edge.
+#[test]
+fn m8_a_one_period_multi_line_keeps_its_point_centred() {
+    let e = engine();
+    let intent = tiles_intent::parse(&worst_case("multi-line-one-row").to_string()).unwrap();
+    for width in [432.0, 640.0, 856.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        assert!(
+            s.part(Part::Legend).next().is_some(),
+            "at {width}: the line is named at its end"
+        );
+        let xs: Vec<f32> = s
+            .marks()
+            .filter_map(|m| match &m.shape {
+                Shape::Line { points, .. } => Some(points.iter().map(|p| p.0).collect::<Vec<_>>()),
+                Shape::Circle { cx, .. } => Some(vec![*cx]),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert!(!xs.is_empty(), "at {width}: the period is drawn");
+        let mid = (s.plot.left + s.plot.right) / 2.0;
+        for x in xs {
+            assert!(
+                (x - mid).abs() < 0.5,
+                "at {width}: the one period sits at {x}, not the plot's centre {mid}"
+            );
+        }
+    }
+}
+
 /// A step multi-line named at its lines' ends still holds each series'
 /// last period level to the plot's end (ADR-165), rather than ending on a
 /// bare riser where the names start (M8).
