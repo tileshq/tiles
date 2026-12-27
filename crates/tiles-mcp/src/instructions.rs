@@ -418,7 +418,7 @@ mod tests {
     /// are matched, so rewording elsewhere leaves this test alone.
     #[test]
     fn a_plain_numbers_ask_is_charted_and_no_table_follows_the_chart() {
-        for pane in [false, true] {
+        for pane in [Pane::None, Pane::Tool, Pane::Key] {
             let text = session_for(Draw::Block, false, Reader::ById, &Reach::default(), pane);
             let ask = text
                 .split(". ")
