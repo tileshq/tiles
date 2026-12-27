@@ -1,6 +1,6 @@
 # ADR-188: macOS runs the rust gate in one job
 
-- Status: Accepted; amends [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)'s lint and test jobs on macOS
+- Status: Accepted; amends [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)'s lint and test jobs on macOS; amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): with the `compose` feature gone the job runs one clippy command and one test pass, which runs tiles-term's tests on macOS too, and its limit is 75 minutes
 - Date: 2026-12-23
 - Decision: On macOS, CI runs clippy, the tests, the Keychain refusals and the installer tests in one job, `lint and test (macOS)`, so a run waits for one macOS runner instead of two; rustfmt runs on Linux alone, and Linux keeps its two jobs
 

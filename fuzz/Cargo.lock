@@ -180,7 +180,6 @@ dependencies = [
  "serde_json",
  "tiles-intent",
  "tiles-term",
- "unicode-width",
  "vt100",
 ]
 

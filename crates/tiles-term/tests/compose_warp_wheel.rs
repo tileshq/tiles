@@ -7,7 +7,6 @@
 //! back from the bytes: each picture's placements, kept until a delete.
 //! Every recording under `fixtures/compose` goes through the same sink too,
 //! its resizes with it.
-#![cfg(feature = "compose")]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;

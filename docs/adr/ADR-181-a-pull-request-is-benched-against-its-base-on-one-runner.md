@@ -1,6 +1,6 @@
 # ADR-181: A pull request is benched against its base on one runner, and fails beyond a measured noise bound
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the painter and its `bench-paint` are removed, so `bench-stream` is the one binary the gate runs
 - Date: 2026-12-14
 - Decision: The painter and the invisible screen's stream path are timed on the repository's recorded sessions by a std-only harness in `crates/tiles-bench`, and CI's `bench` job builds a pull request and its base on one runner, runs them in turns, and fails a bench whose paired ratio to the base is above 1.10 in most rounds; the job is advisory until its noise on a hosted runner is measured
 

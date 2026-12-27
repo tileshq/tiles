@@ -4,7 +4,6 @@
 //! go in one synchronized update: until the last piece is in, the terminal
 //! shows the last frame, never a print half done, whose input box is a lone
 //! rule that the agent's own screen never had.
-#![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
 use std::time::Duration;
