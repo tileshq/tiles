@@ -3,7 +3,7 @@
 //! [`super::link`]. One pane at a time belongs to a session.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,9 @@ use super::open::{self, Cmd, Opened, Place, Start};
 pub use super::wire::Omni;
 use super::wire::{Ask, Report, Say};
 use crate::harness::RUN_OMNI_ENV;
+
+/// The variable that sets the scale cards are drawn at.
+const SCALE_ENV: &str = "TILES_SCALE";
 
 /// How long opening waits for the pane to start.
 const START_WAIT: Duration = Duration::from_secs(5);
@@ -48,23 +51,25 @@ const RUN_WAIT: Duration = Duration::from_secs(8);
 /// Most output kept from a terminal's command.
 const RUN_OUTPUT: u64 = 1 << 20;
 
-/// The pane that shows card `id` on the line at `address`: the same for a
-/// split and for the user to run. Its variables make the pane
-/// read the cards and settings this process does, wherever the split's own
-/// environment would put them, and use Omni or not as it does (ADR-071).
-/// None holds a secret or tells one Omni from another, since the model reads
-/// the command where the user runs it.
+/// A directory as a command names it: whole, and as text.
+fn spelled(dir: Option<PathBuf>) -> Option<String> {
+    let dir = std::path::absolute(dir?).ok()?;
+    Some(dir.to_str()?.to_string())
+}
+
+/// The pane that shows card `id` on the line at `address`, as a split is
+/// given it; [`by_hand`] is what the user is given to run. Its variables
+/// make the pane read the cards and settings this process does, wherever the
+/// split's own environment would put them, and use Omni or not as it does
+/// (ADR-071). None holds a secret or tells one Omni from another, since the
+/// model reads the command where the user runs it.
 fn start(tiles: &str, id: &str, address: &str, env: &dyn Fn(&str) -> Option<String>) -> Start {
-    let dir = |dir: Option<PathBuf>| {
-        let dir = std::path::absolute(dir?).ok()?;
-        Some(dir.to_str()?.to_string())
-    };
     let config = settings::path(env).and_then(|p| p.parent().map(PathBuf::from));
     let vars = [
-        (cache::ENV_CACHE_DIR, dir(cache::default_dir(env))),
-        (settings::ENV_CONFIG_DIR, dir(config)),
+        (cache::ENV_CACHE_DIR, spelled(cache::default_dir(env))),
+        (settings::ENV_CONFIG_DIR, spelled(config)),
         ("TILES_THEME", env("TILES_THEME")),
-        ("TILES_SCALE", env("TILES_SCALE")),
+        (SCALE_ENV, env(SCALE_ENV)),
         (RUN_OMNI_ENV, env(RUN_OMNI_ENV)),
     ];
     Start {
@@ -74,6 +79,75 @@ fn start(tiles: &str, id: &str, address: &str, env: &dyn Fn(&str) -> Option<Stri
             .collect(),
         program: [tiles, "pane", id].map(String::from).into(),
         address: address.to_string(),
+    }
+}
+
+/// Whether a shell whose `PATH` is `path` runs `this` as `tiles`: the first
+/// file of that name it can run is the same file, such as Homebrew's link to
+/// it. A folder named from where the shell stands says nothing here.
+fn runs_as_tiles(path: &str, this: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    for dir in std::env::split_paths(path) {
+        if !dir.is_absolute() {
+            return false;
+        }
+        let named = dir.join("tiles");
+        if crate::shell::runnable(&named) {
+            return id(this).is_some_and(|here| id(&named) == Some(here));
+        }
+    }
+    false
+}
+
+/// `start`, [`start`]'s command for `tiles`, as the user is given it to run
+/// by hand: the shortest that starts the same pane from a shell of their
+/// own, where a typed line wraps and is retyped by eye (ADR-203). `tiles`
+/// goes by its name where this process's `PATH` leads to it first, and a
+/// variable is left out where a pane started without it does the same: a
+/// directory Tiles uses anyway with that variable unset, a scale that is
+/// the one drawn at with none, and [`RUN_OMNI_ENV`] at `0`, since a session
+/// started without Omni draws no card whose rows come from Omni and tells
+/// its pane none to ask (ADR-071). The line's address always stays: nothing
+/// else names this session's line, and its token is what lets a pane take
+/// it ([`super::link`]). A split keeps the whole command, since a terminal
+/// starts it in an environment of its own.
+fn by_hand(start: &Start, tiles: &Path, env: &dyn Fn(&str) -> Option<String>) -> Start {
+    let without = |gone: &'static str| move |k: &str| env(k).filter(|_| k != gone);
+    let config = |env: &dyn Fn(&str) -> Option<String>| {
+        spelled(settings::path(env).and_then(|p| p.parent().map(PathBuf::from)))
+    };
+    let scale = |value: &str| {
+        tiles_mcp::look_from_env(&|k| (k == SCALE_ENV).then(|| value.to_string())).scale
+    };
+    let says_something = |var: &String| {
+        let Some((key, value)) = var.split_once('=') else {
+            return true;
+        };
+        let default = match key {
+            cache::ENV_CACHE_DIR => spelled(cache::default_dir(&without(cache::ENV_CACHE_DIR))),
+            settings::ENV_CONFIG_DIR => config(&without(settings::ENV_CONFIG_DIR)),
+            SCALE_ENV => return (scale(value) - scale("")).abs() > f32::EPSILON,
+            RUN_OMNI_ENV => return value != "0",
+            _ => return true,
+        };
+        default.as_deref() != Some(value)
+    };
+    let mut program = start.program.clone();
+    if let Some(first) = program.first_mut()
+        && env("PATH").is_some_and(|path| runs_as_tiles(&path, tiles))
+    {
+        *first = "tiles".to_string();
+    }
+    Start {
+        vars: start
+            .vars
+            .iter()
+            .filter(|v| says_something(v))
+            .cloned()
+            .collect(),
+        program,
+        address: start.address.clone(),
     }
 }
 
@@ -792,7 +866,10 @@ impl<'a> Agent<'a> {
         let host = Host::new()?;
         let tiles = self.tiles.to_str().ok_or("tiles is at no plain path")?;
         let start = start(tiles, id, &host.address(), self.env);
+        // The split's whole command is checked, so one that cannot be a
+        // line is refused as before; the user's is never longer.
         let line = tiles_term::shell::line(&start.words())
+            .and_then(|_| tiles_term::shell::line(&by_hand(&start, &self.tiles, self.env).words()))
             .ok_or("the path of tiles or its cache holds a character no command line can")?;
         let omni = self.omni.clone().filter(|_| asks.omni);
         let knows_omni = omni.is_some();

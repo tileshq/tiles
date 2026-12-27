@@ -346,7 +346,7 @@ fn recorded(text: &str) -> Option<PathBuf> {
 }
 
 /// Whether `p` is a file the shell can run.
-fn runnable(p: &Path) -> bool {
+pub(crate) fn runnable(p: &Path) -> bool {
     fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 

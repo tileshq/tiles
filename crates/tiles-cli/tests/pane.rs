@@ -2270,6 +2270,18 @@ fn a_dashboard_asked_for_the_pane_where_nothing_splits_is_drawn_inline_with_the_
         .find(|l| l.contains(&format!(" pane {id} --agent ")))
         .unwrap_or_else(|| panic!("no command in {said}"));
     let agent = line.rsplit(' ').next().unwrap();
+    // The person reads both only in the reply, so its note asks for the
+    // reason and for that command, which the result finds in the pane's own
+    // words.
+    assert!(
+        said.contains(
+            "\nReply after the chart: 1-2 own lines, none of its numbers; then tell the user in \
+             plain words why it is not in the pane, and give them the command to run in a \
+             split, on a line of its own, exactly as written above\n"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("Tell them so"), "{said}");
     // The card is the session's, so the wrapper draws it, and it is the
     // only one: the call was not drawn twice.
     let cards = tiles_mcp::cache::Cache::open(&cache).unwrap();

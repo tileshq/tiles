@@ -2851,6 +2851,11 @@ fn a_call_for_the_pane_falls_back_inline_with_the_reason_when_no_pane_is_up() {
         user to open a split and run this command there, exactly as written:\n\n\
         /opt/tiles pane a1b2c3 --agent /dev/pts/7:0f\n\nOnce it runs, pane_state reads what \
         they pick.";
+    // What the reply is asked for besides its own lines: the reason, and
+    // the command only where the pane's words hold one.
+    const REASON: &str = "; then tell the user in plain words why it is not in the pane";
+    const COMMAND: &str = ", and give them the command to run in a split, on a line of its own, \
+                           exactly as written above";
     let by_hand = FakePanes {
         said: BY_HAND.into(),
         by_hand: true,
@@ -2860,13 +2865,14 @@ fn a_call_for_the_pane_falls_back_inline_with_the_reason_when_no_pane_is_up() {
         refuses: Some("the pane closed: it ended as it opened".into()),
         ..FakePanes::default()
     };
-    for (name, panes, why) in [
+    for (name, panes, why, asked) in [
         (
             "by-hand",
             &by_hand,
             format!(
                 "No pane came up beside this terminal, so Tiles drew this here instead.\n{BY_HAND}\n"
             ),
+            format!("{REASON}{COMMAND}"),
         ),
         (
             "refused",
@@ -2874,6 +2880,7 @@ fn a_call_for_the_pane_falls_back_inline_with_the_reason_when_no_pane_is_up() {
             "Tiles could not open the pane, so it drew this here instead: the pane closed: it \
              ended as it opened\n"
                 .to_string(),
+            REASON.to_string(),
         ),
     ] {
         with_run_panes(name, Draw::Block, Some(panes), |s, cache| {
@@ -2898,12 +2905,15 @@ fn a_call_for_the_pane_falls_back_inline_with_the_reason_when_no_pane_is_up() {
             );
             assert_eq!(text.matches("[tile:").count(), 20, "{text}");
             assert!(
-                text.contains(
-                    "\n\nReply after the chart: 1-2 own lines, none of its numbers\n\nTiles \
-                     drew the dashboard \"Shop, last 3 weeks\", 3 cards.\n"
-                ),
+                text.contains(&format!(
+                    "\n\nReply after the chart: 1-2 own lines, none of its numbers{asked}\n\n\
+                     Tiles drew the dashboard \"Shop, last 3 weeks\", 3 cards.\n"
+                )),
                 "{text}"
             );
+            // The person reads the reason and the command only in the
+            // reply, so nothing else is asked into it beside them.
+            assert!(!text.contains("Tell them so"), "{text}");
             // Why it is here and not in the pane, in a paragraph of its
             // own before the reply note, the command on its own line.
             let note = format!("\n\n{why}");

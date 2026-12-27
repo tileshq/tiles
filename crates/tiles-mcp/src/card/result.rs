@@ -123,7 +123,7 @@ pub fn text_result(
     shared: &[String],
     reader: Reader,
 ) -> String {
-    result(card, draw, companion, shared, reader, None)
+    result(card, draw, companion, shared, reader, None, WINDOW)
 }
 
 /// [`text_result`] for a card that was asked for the pane and drawn inline
@@ -131,7 +131,12 @@ pub fn text_result(
 /// a paragraph of its own before the reply note, so it is read as a note to
 /// the model and the last two lines stay the person's. `why` says that the
 /// pane is not up and holds the pane's own words, the command the user may
-/// run among them on a line of its own.
+/// run among them on a line of its own ([`gives_command`]). The person
+/// reads `why` only in the reply, since a harness folds the result away, so
+/// the reply note asks for it after the model's own lines: the reason in
+/// plain words, and the command as written where there is one. That is all
+/// the result asks the reply to tell: it does not also ask for `tiles
+/// open`, which a short reply gave in place of the command.
 #[must_use]
 pub fn inline_instead(
     card: &Card,
@@ -141,7 +146,24 @@ pub fn inline_instead(
     reader: Reader,
     why: &str,
 ) -> String {
-    result(card, draw, companion, shared, reader, Some(why))
+    result(card, draw, companion, shared, reader, Some(why), WINDOW)
+}
+
+/// Whether `tiles open` shows a card in a window of its own on this system
+/// (ADR-023).
+const WINDOW: bool = cfg!(target_os = "macos");
+
+/// Whether `why`, the pane's words on why it is not up, hold a command for
+/// the user to run: a line of its own after words that end in a colon, as
+/// every opener writes it (ADR-073).
+fn gives_command(why: &str) -> bool {
+    let mut parts = why.split("\n\n").map(str::trim);
+    let mut before = parts.next().unwrap_or_default();
+    parts.any(|part| {
+        let command = before.ends_with(':') && !part.is_empty() && !part.contains('\n');
+        before = part;
+        command
+    })
 }
 
 /// The text result of a card opened in the pane beside the terminal and
@@ -232,14 +254,16 @@ pub fn pane_result(card: &Card, said: &str, shared: &[String]) -> String {
 }
 
 /// [`text_result`], with `aside` as a paragraph of its own before the reply
-/// note ([`inline_instead`]).
-fn result(
+/// note, which then asks for it ([`inline_instead`]). With `window`, `tiles
+/// open` shows a card in a window of its own ([`WINDOW`]).
+pub(super) fn result(
     card: &Card,
     draw: Draw,
     companion: bool,
     shared: &[String],
     reader: Reader,
     aside: Option<&str>,
+    window: bool,
 ) -> String {
     let names_file = reader.given_path(draw, companion);
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
@@ -252,7 +276,7 @@ fn result(
     // before the rest (ADR-121).
     let mut out = opening(card);
     out.push('\n');
-    out.push_str(&seen_at(card, draw, companion));
+    out.push_str(&seen_at(card, draw, companion, window));
     out.push('\n');
     let path = card.path.display().to_string();
     list_values(&mut out, card, &path, &shared, names_file);
@@ -301,8 +325,9 @@ fn result(
     }
     out.push('\n');
     out.push_str(said.trim_start());
-    if cfg!(target_os = "macos") && !(draw == Draw::Text && companion) {
-        // `tiles open` shows the card in a window of its own (ADR-023).
+    if window && aside.is_none() && !(draw == Draw::Text && companion) {
+        // `tiles open` shows the card in a window of its own (ADR-023). A
+        // card drawn here for want of a pane has `aside` to tell instead.
         let _ = write!(
             out,
             "The user can open this card in a window of its own by running `tiles open {}`.",
@@ -324,38 +349,62 @@ fn result(
     if let Some(aside) = aside {
         let _ = writeln!(out, "\n{}", aside.trim_end());
     }
-    // On the plain text route the person sees no chart, so the reply
-    // carries what it would have shown them (ADR-155).
-    if card.faces.iter().all(shared) && draw == Draw::Text && !companion {
+    let all = card.faces.iter().all(shared);
+    out.push('\n');
+    out.push_str(&reply_note(card, draw, companion, all, aside));
+    out.push_str("\n\n");
+    out.push_str(&closing(card, draw, companion, window));
+    out
+}
+
+/// The note on what the reply holds, in one line. On the plain text route
+/// the person sees no chart, so the reply carries what it would have shown
+/// them (ADR-155); `shared` says whether every card's values are in the
+/// result. With `aside`, the pane's words on why a card asked for the pane
+/// is drawn here, the note then asks for them: the person reads the reason,
+/// and the command that opens the pane, only where the reply says them
+/// (ADR-203).
+fn reply_note(
+    card: &Card,
+    draw: Draw,
+    companion: bool,
+    shared: bool,
+    aside: Option<&str>,
+) -> String {
+    let no_chart = draw == Draw::Text && !companion;
+    let note = if shared && no_chart {
         if card.faces.len() == 1 {
-            out.push_str(
-                "\nReply: 1-2 own lines stating the title's claim and its 1-2 key numbers, \
-                 since the user sees no chart\n",
-            );
+            "Reply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since the \
+             user sees no chart"
         } else {
-            out.push_str(
-                "\nReply: each card's label with its key number, in 1 short line or a compact \
-                 list, plus 1 own line of takeaway if the cards share one, since the user sees \
-                 no chart\n",
+            "Reply: each card's label with its key number, in 1 short line or a compact list, \
+             plus 1 own line of takeaway if the cards share one, since the user sees no chart"
+        }
+    } else if shared {
+        "Reply after the chart: 1-2 own lines, none of its numbers"
+    } else if no_chart {
+        // No chart to reply after, and no numbers to give (ADR-195).
+        "Reply: 1 own line, none of its numbers, none guessed"
+    } else {
+        "Reply after the chart: 1 own line, none of its numbers, none guessed"
+    };
+    let mut note = note.to_string();
+    if let Some(aside) = aside {
+        note.push_str("; then tell the user in plain words why it is not in the pane");
+        if gives_command(aside) {
+            note.push_str(
+                ", and give them the command to run in a split, on a line of its own, exactly \
+                 as written above",
             );
         }
-    } else if card.faces.iter().all(shared) {
-        out.push_str("\nReply after the chart: 1-2 own lines, none of its numbers\n");
-    } else if draw == Draw::Text && !companion {
-        // No chart to reply after, and no numbers to give (ADR-195).
-        out.push_str("\nReply: 1 own line, none of its numbers, none guessed\n");
-    } else {
-        out.push_str("\nReply after the chart: 1 own line, none of its numbers, none guessed\n");
     }
-    out.push('\n');
-    out.push_str(&closing(card, draw, companion));
-    out
+    note
 }
 
 /// The result's last two lines, written for the person: Codex shows a
 /// result's last two lines under its `Called` row, so they say what was
 /// drawn and where to see it, and nothing to the model (ADR-121).
-fn closing(card: &Card, draw: Draw, companion: bool) -> String {
+fn closing(card: &Card, draw: Draw, companion: bool, window: bool) -> String {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let what = match (card.faces.as_slice(), &card.heading) {
         ([face], _) => format!(
@@ -370,14 +419,15 @@ fn closing(card: &Card, draw: Draw, companion: bool) -> String {
         ),
         (faces, None) => format!("Tiles drew {} cards as one picture.", faces.len()),
     };
-    format!("{what}\n{}", seen_at(card, draw, companion))
+    format!("{what}\n{}", seen_at(card, draw, companion, window))
 }
 
-/// Where the person sees the card besides the terminal, in one line.
-fn seen_at(card: &Card, draw: Draw, companion: bool) -> String {
+/// Where the person sees the card besides the terminal, in one line: with
+/// `window`, in a window of its own ([`WINDOW`]).
+fn seen_at(card: &Card, draw: Draw, companion: bool, window: bool) -> String {
     if draw == Draw::Text && companion {
         "It is in the Tiles window beside this terminal.".to_string()
-    } else if cfg!(target_os = "macos") {
+    } else if window {
         format!("`tiles open {}` shows it in a window of its own.", card.id)
     } else {
         format!("`tiles open {}` prints its file's path.", card.id)
