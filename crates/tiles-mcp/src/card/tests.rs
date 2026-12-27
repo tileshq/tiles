@@ -1328,8 +1328,97 @@ fn the_block_text_carries_every_row_token() {
     assert!(!names_a_file(&text), "{text}");
 }
 
+/// The one sentence a chart result gains for copying and saving its card
+/// (ADR-217).
+const COPY_NOTE: &str = "If the user asks to copy or save this chart, run `tiles copy a1b2c3` \
+                         or `tiles save a1b2c3` yourself; do not mention them otherwise.";
+
+/// In a coding tool a person asks for the picture in words, since card ids
+/// are not on screen: every result tells the model, once and only among its
+/// notes, to run `tiles copy` or `tiles save` itself when asked, so the
+/// lines for the person and the reply note stay as they were (ADR-217).
+#[test]
+fn every_result_has_the_model_copy_or_save_the_card_only_when_asked() {
+    for reader in [Reader::ByPath, Reader::ById] {
+        for draw in [Draw::Image, Draw::Block, Draw::Text] {
+            for companion in [false, true] {
+                for aside in [None, Some(NO_PANE_BY_HAND)] {
+                    let text = super::result::result(
+                        &card(),
+                        draw,
+                        companion,
+                        &[],
+                        reader,
+                        aside,
+                        cfg!(target_os = "macos"),
+                    );
+                    let who = format!("{reader:?} {draw:?} {companion} {aside:?}: {text}");
+                    let lines: Vec<&str> = text.lines().collect();
+                    let at: Vec<usize> = (0..lines.len())
+                        .filter(|&i| lines[i].contains("tiles copy"))
+                        .collect();
+                    assert_eq!(at.len(), 1, "{who}");
+                    assert_eq!(lines[at[0]], COPY_NOTE, "a line of its own: {who}");
+                    assert_eq!(text.matches("tiles save").count(), 1, "{who}");
+                    let reply = lines.iter().position(|l| l.starts_with("Reply")).unwrap();
+                    assert!(at[0] > 1 && at[0] < reply, "among the notes: {who}");
+                    assert!(
+                        !codex_result_lines(&text)
+                            .iter()
+                            .any(|l| l.contains("copy") || l.contains("save")),
+                        "the person's lines name neither: {who}"
+                    );
+                    assert!(
+                        !lines[reply].contains("copy") && !lines[reply].contains("save"),
+                        "{who}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Inside a `tiles run` session `tiles copy` and `tiles save` refuse a card
+/// drawn from fetched rows, whose values the result keeps from the model
+/// (ADR-028), so its result has the model send the person to their own
+/// terminal in that one line, and never asks it to run either (ADR-217).
+#[test]
+fn a_fetched_cards_result_sends_the_person_to_their_own_terminal() {
+    const OWN: &str = "If the user asks to copy or save this chart, tell them to run `tiles copy \
+                       a1b2c3` or `tiles save a1b2c3` in their own terminal; do not mention \
+                       them otherwise.";
+    let fetched = |origin: &str| Card {
+        faces: vec![Face {
+            fetched: Some(origin.into()),
+            ..face()
+        }],
+        ..card()
+    };
+    for (card, shared) in [
+        (fetched("Omni"), vec![]),
+        (fetched("BigQuery"), vec!["BigQuery".to_string()]),
+    ] {
+        for draw in [Draw::Image, Draw::Block, Draw::Text] {
+            let text = super::text_result(&card, draw, false, &shared, Reader::ByPath);
+            let who = format!("{draw:?}: {text}");
+            let lines: Vec<&str> = text.lines().collect();
+            let at: Vec<usize> = (0..lines.len())
+                .filter(|&i| lines[i].contains("tiles copy"))
+                .collect();
+            assert_eq!(at.len(), 1, "{who}");
+            assert_eq!(lines[at[0]], OWN, "{who}");
+            assert!(!text.contains(COPY_NOTE), "{who}");
+            let reply = lines.iter().position(|l| l.starts_with("Reply")).unwrap();
+            assert!(at[0] > 1 && at[0] < reply, "among the notes: {who}");
+        }
+    }
+    let text = super::text_result(&card(), Draw::Image, false, &[], Reader::ByPath);
+    assert!(text.contains(COPY_NOTE) && !text.contains(OWN), "{text}");
+}
+
 /// The Claude Code mod reads the image text and the person the plain text
-/// route's, so both stay as they were, byte for byte.
+/// route's, so both stay as they were, byte for byte, but for the one
+/// sentence on copying and saving the card (ADR-217).
 #[test]
 fn the_image_text_and_the_plain_text_keep_the_path_as_it_was() {
     let open = |told: &str| {
@@ -1352,7 +1441,7 @@ fn the_image_text_and_the_plain_text_keep_the_path_as_it_was() {
             "Tiles drew \"Signups dipped in W3\" as a column card (id a1b2c3, 40x3 cells).\n\
              {seen}\n\
              \nValues on the card:\n  week: W3 · signups: 298\n  PNG: /c/a1b2c3.png\n\
-             \n{how}\n{}\
+             \n{how}\n{}{COPY_NOTE}\n\
              \nReply{reply}\n\
              \nTiles drew \"Signups dipped in W3\" as a column card.\n{seen}",
             open(told)

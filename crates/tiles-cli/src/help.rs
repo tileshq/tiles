@@ -30,7 +30,7 @@ pub const TOOLS_LISTED: &str = "claude, codex, opencode or pi";
 /// them, each as typed: `cache`, `shell` and `omni` take a second word.
 const GROUPS: [(&str, &[&str]); 4] = [
     ("Start here", &["setup", "run", "check", "doctor", "update"]),
-    ("Cards", &["theme", "open", "cache clear"]),
+    ("Cards", &["theme", "open", "copy", "save", "cache clear"]),
     ("Set up by hand", &["install", "shell off", "omni set-key"]),
     (
         "For scripts and add-ons",
@@ -183,12 +183,47 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         "open" => Help {
             summary: "show a card again and print its file",
             about: "tiles open shows a saved card again, in the current theme, and prints \
-                    the path of its PNG."
+                    the path of its PNG. On macOS its window has Copy and Download \
+                    buttons, also Cmd-C and Cmd-S, which run tiles copy and tiles save."
                 .into(),
             usage: one("tiles open <card id>"),
             options: vec![opt(
                 "<card id>",
                 "the six-character id printed with the card, such as a1b2c3",
+            )],
+        },
+        "copy" => Help {
+            summary: "put a card's picture on the clipboard",
+            about: "tiles copy puts a saved card's picture on the macOS clipboard as a \
+                    PNG, as the terminal drew it, for pasting into a chat, a document or \
+                    an image app; elsewhere use tiles save. With no id it copies the most \
+                    recent card. In a coding tool, ask it to copy the chart and it runs \
+                    this for you, except for a card drawn from Omni, warehouse or file \
+                    rows, which you copy in your own terminal. The Copy button of the \
+                    tiles open window does the same."
+                .into(),
+            usage: one("tiles copy [<card id>]"),
+            options: vec![opt(
+                "<card id>",
+                "the six-character id of a card, such as a1b2c3; the most recent card \
+                 when left out",
+            )],
+        },
+        "save" => Help {
+            summary: "save a card's picture to Downloads",
+            about: "tiles save writes a saved card's picture, as the terminal drew it, to \
+                    your Downloads folder as <title>-<card id>.png, never over a file \
+                    already there, and prints its path. With no id it saves the most \
+                    recent card. In a coding tool, ask it to save the chart and it runs \
+                    this for you, except for a card drawn from Omni, warehouse or file \
+                    rows, which you save in your own terminal. On macOS the Download \
+                    button of the tiles open window does the same."
+                .into(),
+            usage: one("tiles save [<card id>]"),
+            options: vec![opt(
+                "<card id>",
+                "the six-character id of a card, such as a1b2c3; the most recent card \
+                 when left out",
             )],
         },
         "cache" => Help {

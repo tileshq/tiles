@@ -57,6 +57,7 @@ mod omni;
 mod opencode;
 #[cfg(debug_assertions)]
 mod pane;
+mod picture;
 mod proved;
 mod replay;
 mod run;
@@ -119,6 +120,9 @@ enum Command {
     Card(String),
     Theme(Option<String>),
     Open(String),
+    /// `tiles copy [id]` or `tiles save [id]`: with no id, the most recent
+    /// card (ADR-217).
+    Picture(picture::Action, Option<String>),
     CacheClear,
     /// A registered source's command: its index and the arguments after
     /// its name.
@@ -204,14 +208,11 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
             [name] => Ok(Command::Theme(Some(name.clone()))),
             _ => Err(Misuse::of("theme", "theme takes one theme name")),
         },
-        "open" => match rest {
-            [flag] if flag.starts_with('-') && flag != "-" => {
-                Err(Misuse::of("open", help::unexpected("open", flag)))
-            }
-            [id] => Ok(Command::Open(id.clone())),
-            [] => Err(Misuse::of("open", "open needs a card id, such as a1b2c3")),
-            _ => Err(Misuse::of("open", "open takes one card id")),
-        },
+        "open" => card_id("open", rest).map(Command::Open),
+        "copy" if rest.is_empty() => Ok(Command::Picture(picture::Action::Copy, None)),
+        "save" if rest.is_empty() => Ok(Command::Picture(picture::Action::Save, None)),
+        "copy" => card_id("copy", rest).map(|id| Command::Picture(picture::Action::Copy, Some(id))),
+        "save" => card_id("save", rest).map(|id| Command::Picture(picture::Action::Save, Some(id))),
         "cache" => match rest {
             [clear] if clear == "clear" => Ok(Command::CacheClear),
             [clear, ..] if clear == "clear" => {
@@ -234,6 +235,22 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
                 why: format!("unknown command \"{}\"", one_line(other)),
             })
         }
+    }
+}
+
+/// The one card id `command` takes: `tiles open`, and `tiles copy` and
+/// `tiles save` when given one.
+fn card_id(command: &str, rest: &[String]) -> Result<String, Misuse> {
+    match rest {
+        [flag] if flag.starts_with('-') && flag != "-" => {
+            Err(Misuse::of(command, help::unexpected(command, flag)))
+        }
+        [id] => Ok(id.clone()),
+        [] => Err(Misuse::of(
+            command,
+            format!("{command} needs a card id, such as a1b2c3"),
+        )),
+        _ => Err(Misuse::of(command, format!("{command} takes one card id"))),
     }
 }
 
@@ -879,6 +896,7 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
         Ok(Command::Card(input)) => return serve::card(&input, sources),
         Ok(Command::Theme(name)) => serve::theme(name.as_deref()),
         Ok(Command::Open(id)) => serve::open(&id, sources),
+        Ok(Command::Picture(action, id)) => picture::main(action, id.as_deref()),
         Ok(Command::CacheClear) => serve::cache_clear(),
         #[cfg(debug_assertions)]
         Ok(Command::Pane(rest)) => return pane::main(&rest, sources),
