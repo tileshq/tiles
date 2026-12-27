@@ -7262,6 +7262,98 @@ fn a_column_cards_times_name_each_day_they_span() {
     }
 }
 
+/// Periods under columns are not names: years, fiscal years and quarters
+/// keep ADR-051's 8 px check, as times written short do (ADR-139), so each
+/// one drawn reads whole, none cut with an ellipsis and none touching, on
+/// column, grouped, stacked and bar-line cards alike.
+#[test]
+fn periods_under_columns_are_thinned_whole_not_cut() {
+    let e = engine();
+    let years = |from: u16, to: u16| (from..=to).map(|y| y.to_string()).collect::<Vec<_>>();
+    let fiscal: Vec<String> = (2019..=2026).map(|y| format!("FY{y}")).collect();
+    let quarters: Vec<String> = [
+        (1, 2025),
+        (2, 2025),
+        (3, 2025),
+        (4, 2025),
+        (1, 2026),
+        (2, 2026),
+        (3, 2026),
+    ]
+    .iter()
+    .map(|(q, y)| format!("Q{q} {y}"))
+    .collect();
+    let cases = [
+        (years(2018, 2026), 329.0),
+        (years(2018, 2026), 400.0),
+        (years(2015, 2026), 400.0),
+        (fiscal, 329.0),
+        (quarters, 329.0),
+    ];
+    for (periods, width) in &cases {
+        let one: Vec<serde_json::Value> = periods
+            .iter()
+            .enumerate()
+            .map(|(i, p)| serde_json::json!({"p": p, "v": 100 + 10 * i}))
+            .collect();
+        let two: Vec<serde_json::Value> = periods
+            .iter()
+            .enumerate()
+            .flat_map(|(i, p)| {
+                [
+                    serde_json::json!({"p": p, "s": "New", "v": 100 + 10 * i, "rate": 4 + i}),
+                    serde_json::json!({"p": p, "s": "Returning", "v": 60 + 5 * i}),
+                ]
+            })
+            .collect();
+        let cards = [
+            intent("column", &serde_json::json!({"x": "p", "y": "v"}), &one),
+            intent(
+                "grouped-bar",
+                &serde_json::json!({"x": "p", "y": "v", "series": "s"}),
+                &two,
+            ),
+            intent(
+                "stacked-bar",
+                &serde_json::json!({"x": "p", "y": "v", "series": "s"}),
+                &two,
+            ),
+            intent(
+                "bar-line",
+                &serde_json::json!({"x": "p", "y": "v", "series": "s", "line": "rate"}),
+                &two,
+            ),
+        ];
+        for v in &cards {
+            let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+            let opts = Options {
+                width: *width,
+                ..Options::default()
+            };
+            let s = e.scene(&parsed, &opts).unwrap();
+            let under: Vec<&Item> = s
+                .part(Part::AxisLabel)
+                .filter(|t| text_box(&e, t).top >= s.plot.bottom)
+                .collect();
+            let read: Vec<&str> = under.iter().filter_map(|t| t.text()).collect();
+            let at = format!("{} at {width} px, {read:?}", v["form"]);
+            assert!(read.len() >= 2, "{at}: the periods are named");
+            for r in &read {
+                assert!(
+                    periods.iter().any(|p| p == r),
+                    "{at}: {r:?} is a whole period, not cut"
+                );
+            }
+            let boxes: Vec<skia_safe::Rect> = under.iter().map(|t| text_box(&e, t)).collect();
+            for (i, a) in boxes.iter().enumerate() {
+                for b in &boxes[i + 1..] {
+                    assert!(!overlaps(a, b), "{at}: no two periods touch");
+                }
+            }
+        }
+    }
+}
+
 /// Whether `read` is `name` whole, or `name` with parts cut out where it
 /// shows an ellipsis: its start with an ellipsis, or, for names cut so that
 /// two read alike, its start, an ellipsis and its end, or a window of it

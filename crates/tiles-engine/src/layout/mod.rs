@@ -170,6 +170,32 @@ fn month_name(label: &str) -> Option<usize> {
         .position(|m| label.eq_ignore_ascii_case(m) || label.eq_ignore_ascii_case(&m[..3]))
 }
 
+/// Whether `label` writes a period, not a name: each of its words, split at
+/// spaces, hyphens and slashes, a whole number, a month's name
+/// ([`month_name`]), a quarter or half (`Q1`, `H2`), or a fiscal or
+/// calendar year with or without its number (`FY`, `FY2021`, `CY26`), as
+/// in `2019`, `Q1 2025`, `FY2021`, `2025-Q1` or `Jan 2026`.
+fn written_period(label: &str) -> bool {
+    let number = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
+    let mut words = label
+        .split(|c: char| c.is_whitespace() || c == '-' || c == '/')
+        .filter(|w| !w.is_empty())
+        .peekable();
+    words.peek().is_some()
+        && words.all(|w| {
+            let w = w.to_ascii_uppercase();
+            number(&w)
+                || month_name(&w).is_some()
+                || w.strip_prefix('Q')
+                    .is_some_and(|n| matches!(n, "1" | "2" | "3" | "4"))
+                || w.strip_prefix('H').is_some_and(|n| matches!(n, "1" | "2"))
+                || ["FY", "CY"]
+                    .iter()
+                    .filter_map(|p| w.strip_prefix(p))
+                    .any(|n| n.is_empty() || number(n))
+        })
+}
+
 /// Month words that are also common words: "may", "march" and "mar".
 const COMMON_MONTH_WORDS: [&str; 3] = ["may", "march", "mar"];
 
@@ -4004,10 +4030,10 @@ impl Ctx<'_> {
         // it.
         // The total's name, placed first, is always drawn (ADR-135).
         let steps = under == Under::Steps;
-        // Category names as written, not months, dates or times, are cut.
+        // Category names as written, not periods, dates or times, are cut.
         let names_cut = matches!(under, Under::Bands | Under::YearOnce)
             && read.is_none()
-            && !names.iter().all(|l| month_name(l).is_some());
+            && !names.iter().all(|l| written_period(l));
         let (slack, closing) = match (labels.last(), halves.last()) {
             (Some((_, x)), Some(&half)) if steps => {
                 let x = x.min(self.left + self.width - half).max(self.left + half);
