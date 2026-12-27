@@ -38,6 +38,7 @@ pub mod open;
 mod report;
 mod screen;
 mod scroll;
+pub mod session;
 mod size;
 mod state;
 #[cfg(test)]
@@ -2832,6 +2833,14 @@ fn cell_rows(height: f32, cell: f32) -> u16 {
 /// exit code.
 pub fn main(words: &[String], sources: &[&dyn Source]) -> ExitCode {
     let started = Instant::now();
+    // The session's side, for an add-on with no MCP server (ADR-213).
+    if words.first().map(String::as_str) == Some(session::FLAG) {
+        if words.len() > 1 {
+            let why = format!("pane {} takes no arguments", session::FLAG);
+            return crate::help::Misuse::of("pane", why).exit();
+        }
+        return crate::serve::pane_session(sources);
+    }
     let args = match parse_args(words) {
         Ok(args) => args,
         Err(why) => return crate::help::Misuse::of("pane", why).exit(),

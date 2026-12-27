@@ -730,7 +730,13 @@ impl Server<'_> {
         if let Some(panes) = self.panes
             && crate::PANE_TOOLS.contains(&name)
         {
-            return crate::pane::call(name, &args, panes, self);
+            let session = crate::pane::Session {
+                drawn: &self.drawn.borrow(),
+                cache: &self.cache,
+                shared: &self.shared,
+                block: self.draw == Draw::Block,
+            };
+            return crate::pane::call(name, &args, panes, &session);
         }
         match (name, self.browse) {
             (TOOL_NAME, _) if args.is_object() => Ok(self.chart(&args, log)),
