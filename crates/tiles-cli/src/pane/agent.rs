@@ -51,12 +51,6 @@ const RUN_WAIT: Duration = Duration::from_secs(8);
 /// Most output kept from a terminal's command.
 const RUN_OUTPUT: u64 = 1 << 20;
 
-/// A directory as a command names it: whole, and as text.
-fn spelled(dir: Option<PathBuf>) -> Option<String> {
-    let dir = std::path::absolute(dir?).ok()?;
-    Some(dir.to_str()?.to_string())
-}
-
 /// The pane that shows card `id` on the line at `address`, as a split is
 /// given it; [`by_hand`] is what the user is given to run. Its variables
 /// make the pane read the cards and settings this process does, wherever the
@@ -64,10 +58,14 @@ fn spelled(dir: Option<PathBuf>) -> Option<String> {
 /// (ADR-071). None holds a secret or tells one Omni from another, since the
 /// model reads the command where the user runs it.
 fn start(tiles: &str, id: &str, address: &str, env: &dyn Fn(&str) -> Option<String>) -> Start {
+    let dir = |dir: Option<PathBuf>| {
+        let dir = std::path::absolute(dir?).ok()?;
+        Some(dir.to_str()?.to_string())
+    };
     let config = settings::path(env).and_then(|p| p.parent().map(PathBuf::from));
     let vars = [
-        (cache::ENV_CACHE_DIR, spelled(cache::default_dir(env))),
-        (settings::ENV_CONFIG_DIR, spelled(config)),
+        (cache::ENV_CACHE_DIR, dir(cache::default_dir(env))),
+        (settings::ENV_CONFIG_DIR, dir(config)),
         ("TILES_THEME", env("TILES_THEME")),
         (SCALE_ENV, env(SCALE_ENV)),
         (RUN_OMNI_ENV, env(RUN_OMNI_ENV)),
@@ -103,35 +101,26 @@ fn runs_as_tiles(path: &str, this: &Path) -> bool {
 /// `start`, [`start`]'s command for `tiles`, as the user is given it to run
 /// by hand: the shortest that starts the same pane from a shell of their
 /// own, where a typed line wraps and is retyped by eye (ADR-203). `tiles`
-/// goes by its name where this process's `PATH` leads to it first, and a
-/// variable is left out where a pane started without it does the same: a
-/// directory Tiles uses anyway with that variable unset, a scale that is
-/// the one drawn at with none, and [`RUN_OMNI_ENV`] at `0`, since a session
-/// started without Omni draws no card whose rows come from Omni and tells
-/// its pane none to ask (ADR-071). The line's address always stays: nothing
-/// else names this session's line, and its token is what lets a pane take
-/// it ([`super::link`]). A split keeps the whole command, since a terminal
+/// goes by its name where this process's `PATH` leads to it first. A
+/// variable is left out only where a pane started without it does the same
+/// from any shell: a scale that is the one drawn at with none, and
+/// [`RUN_OMNI_ENV`] at `0`, since a session started without Omni draws no
+/// card whose rows come from Omni and tells its pane none to ask (ADR-071).
+/// The cache and settings directories always stay, whatever their value:
+/// Codex starts its MCP servers with a trimmed environment, so this process
+/// cannot vouch that the user's shell would find the same `XDG_*`
+/// directories. The line's address always stays too: nothing else names
+/// this session's line, and its token is what lets a pane take it
+/// ([`super::link`]). A split keeps the whole command, since a terminal
 /// starts it in an environment of its own.
 fn by_hand(start: &Start, tiles: &Path, env: &dyn Fn(&str) -> Option<String>) -> Start {
-    let without = |gone: &'static str| move |k: &str| env(k).filter(|_| k != gone);
-    let config = |env: &dyn Fn(&str) -> Option<String>| {
-        spelled(settings::path(env).and_then(|p| p.parent().map(PathBuf::from)))
-    };
     let scale = |value: &str| {
         tiles_mcp::look_from_env(&|k| (k == SCALE_ENV).then(|| value.to_string())).scale
     };
-    let says_something = |var: &String| {
-        let Some((key, value)) = var.split_once('=') else {
-            return true;
-        };
-        let default = match key {
-            cache::ENV_CACHE_DIR => spelled(cache::default_dir(&without(cache::ENV_CACHE_DIR))),
-            settings::ENV_CONFIG_DIR => config(&without(settings::ENV_CONFIG_DIR)),
-            SCALE_ENV => return (scale(value) - scale("")).abs() > f32::EPSILON,
-            RUN_OMNI_ENV => return value != "0",
-            _ => return true,
-        };
-        default.as_deref() != Some(value)
+    let says_something = |var: &String| match var.split_once('=') {
+        Some((SCALE_ENV, value)) => (scale(value) - scale("")).abs() > f32::EPSILON,
+        Some((RUN_OMNI_ENV, value)) => value != "0",
+        _ => true,
     };
     let mut program = start.program.clone();
     if let Some(first) = program.first_mut()
