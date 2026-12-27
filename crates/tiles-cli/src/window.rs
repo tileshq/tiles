@@ -76,9 +76,10 @@ pub fn follow_command(file: &Path, bundle: &str) -> Command {
 
 /// Shows `png`, card `id`'s picture, in a window of its own titled
 /// `title`, with Copy and Download buttons that run this program's `tiles
-/// copy` and `tiles save` for `id`, and returns once the window is up. The window runs in its own process group, so it stays
-/// when the command or the terminal ends; its stderr goes to an unlinked
-/// file that outlives the command, read only when it fails to open.
+/// copy` and `tiles save` for `id`, and returns once the window is up. The
+/// window runs in its own process group, so it stays when the command or
+/// the terminal ends; its stderr goes to an unlinked file that outlives the
+/// command, read only when it fails to open.
 ///
 /// # Errors
 ///
