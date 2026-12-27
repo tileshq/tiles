@@ -576,7 +576,7 @@ fn runs(word: &str, punctuation: bool, may_break: impl Fn(char, char) -> bool) -
                 || l == '\u{200D}'
                 || ('\u{1F3FB}'..='\u{1F3FF}').contains(&c)
                 || (flag(l) && flag(c) && flags % 2 == 1)
-                || (jamo(l) && jamo(c))
+                || one_syllable(l, c)
                 || (punctuation && (CLOSING.contains(c) || OPENING.contains(l)))
                 || !may_break(l, c)
         });
@@ -625,10 +625,19 @@ fn flag(c: char) -> bool {
     ('\u{1F1E6}'..='\u{1F1FF}').contains(&c)
 }
 
-/// Whether `c` is a conjoining Hangul letter, several of which are one
-/// syllable.
-fn jamo(c: char) -> bool {
-    matches!(c, '\u{1100}'..='\u{11FF}' | '\u{A960}'..='\u{A97F}' | '\u{D7B0}'..='\u{D7FF}')
+/// Whether `after` goes on the Korean syllable `before` is of, both letters
+/// or a syllable: a leading consonant before any, a vowel after no last
+/// letter, and a last letter after a vowel (UAX 29, GB6 to GB8). Letters of
+/// two syllables part, as two whole syllables do.
+fn one_syllable(before: char, after: char) -> bool {
+    let leading = |c| matches!(c, '\u{1100}'..='\u{115F}' | '\u{A960}'..='\u{A97C}');
+    let vowel = |c| matches!(c, '\u{1160}'..='\u{11A7}' | '\u{D7B0}'..='\u{D7C6}');
+    let last = |c| matches!(c, '\u{11A8}'..='\u{11FF}' | '\u{D7CB}'..='\u{D7FB}');
+    let syllable = |c| matches!(c, '\u{AC00}'..='\u{D7A3}');
+    let open = |c| syllable(c) && (u32::from(c) - 0xAC00) % 28 == 0;
+    (leading(before) && (leading(after) || vowel(after) || syllable(after)))
+        || ((vowel(before) || open(before)) && (vowel(after) || last(after)))
+        || ((last(before) || syllable(before)) && last(after))
 }
 
 /// Hex SHA-256 of a typeface's `head` table, or of nothing when it has none.
@@ -713,6 +722,101 @@ mod tests {
                     let lines = fonts.wrap_balanced(&text, Style::new(18.0, 600), width);
                     let shaped = SHAPED.get() - before;
                     assert!(shaped <= most, "{shaped} at {width}: {lines:?}");
+                }
+            }
+        }
+    }
+
+    /// Korean in its letters breaks after a syllable, as whole syllables do.
+    #[test]
+    fn korean_in_its_letters_breaks_after_a_syllable() {
+        let word: String = "\u{1109}\u{1165}\u{110B}\u{116E}\u{11AF}".repeat(20);
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            let s = Style::new(18.0, 600);
+            let lines = fonts.wrap_balanced(&word, s, 246.0);
+            assert!(lines.len() > 1, "{lines:?}");
+            for line in &lines {
+                assert!(fonts.width(line, s) <= 246.01, "{line}");
+                assert!(line.starts_with('\u{1109}') || line.starts_with('\u{110B}'));
+            }
+            assert_eq!(lines.concat(), word);
+        }
+        // UAX 29's syllable rules, GB6 to GB8: a leading consonant before any
+        // letter or syllable, a vowel or a syllable with no last letter before
+        // a vowel or last letter, a last letter or a syllable with one before
+        // a last letter. Anything else may part.
+        let all = |w: &str| super::runs(w, true, |_, _| true);
+        assert_eq!(
+            all("\u{1100}\u{1100}\u{1161}가"),
+            ["\u{1100}\u{1100}\u{1161}", "가"]
+        );
+        assert_eq!(all("가\u{11A8}가"), ["가\u{11A8}", "가"]);
+        assert_eq!(
+            all("각\u{11A8}\u{1100}\u{1161}"),
+            ["각\u{11A8}", "\u{1100}\u{1161}"]
+        );
+        assert_eq!(
+            all("\u{1103}\u{1161}\u{11AF}\u{11A8}\u{1103}"),
+            ["\u{1103}\u{1161}\u{11AF}\u{11A8}", "\u{1103}"]
+        );
+        assert_eq!(
+            all("\u{1161}\u{1100}\u{11A8}"),
+            ["\u{1161}", "\u{1100}", "\u{11A8}"]
+        );
+    }
+
+    /// `text` with each Korean syllable written in its letters, as macOS
+    /// names files (Unicode NFD).
+    fn decomposed(text: &str) -> String {
+        let mut out = String::new();
+        for c in text.chars() {
+            let Some(at) = u32::from(c).checked_sub(0xAC00).filter(|a| *a < 11_172) else {
+                out.push(c);
+                continue;
+            };
+            let letters = [0x1100 + at / 588, 0x1161 + at % 588 / 28, 0x11A7 + at % 28];
+            let last = if at % 28 == 0 { 2 } else { 3 };
+            out.extend(letters[..last].iter().filter_map(|l| char::from_u32(*l)));
+        }
+        out
+    }
+
+    /// A Korean title in its letters wraps on the card, in a dashboard's
+    /// heading and in the pane's: no line leaves the card, and no letter is
+    /// lost.
+    #[test]
+    fn a_korean_title_in_its_letters_stays_on_the_card() {
+        use crate::scene::{Part, Shape};
+        let title = decomposed("서울특별시강남구청담동지점영업본부매출이작년보다늘었습니다");
+        let json = serde_json::json!({
+            "v": 1, "form": "column", "title": title,
+            "claim": { "kind": "rank", "tone": "good" },
+            "fields": { "x": "city", "y": "sales" },
+            "data": { "rows": [{ "city": "a", "sales": 2 }, { "city": "b", "sales": 9 }] },
+        });
+        let intent = tiles_intent::parse(&json.to_string()).unwrap();
+        let bare = crate::Engine::new().and_then(crate::Engine::inter_only);
+        for engine in [crate::Engine::new().unwrap(), bare.unwrap()] {
+            for width in [280.0, 640.0] {
+                let opts = crate::Options {
+                    width,
+                    ..crate::Options::default()
+                };
+                for scene in [
+                    engine.scene(&intent, &opts).unwrap(),
+                    engine.heading(&title, None, &opts),
+                    engine.pane_heading(&title, None, None, &opts),
+                ] {
+                    let mut kept = String::new();
+                    for item in scene.part(Part::Title) {
+                        let Shape::Text { text, x, style, .. } = &item.shape else {
+                            continue;
+                        };
+                        let right = x + engine.fonts.width(text, *style);
+                        assert!(right <= scene.card.right + 0.01, "{right} at {width}");
+                        kept.push_str(text);
+                    }
+                    assert_eq!(kept, title, "at {width}");
                 }
             }
         }
