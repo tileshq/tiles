@@ -295,12 +295,14 @@ fn columns(
             if !c.leads(x) {
                 return 0.0;
             }
-            grid.iter()
+            let w = grid
+                .iter()
                 .zip(&row_lead)
                 .filter(|(_, led)| !any_row || **led)
                 .filter_map(|(cells, _)| cells[xi].as_ref())
                 .map(|(v, _)| c.width_of(&nf.format(*v), vs) + 4.0 + CELL_GAP)
-                .fold(even, f32::max)
+                .fold(even, f32::max);
+            if w > even { w + 0.5 } else { w }
         })
         .collect();
     let named = widths.iter().filter(|w| **w > 0.0).count();
