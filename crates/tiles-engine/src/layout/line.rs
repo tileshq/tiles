@@ -183,7 +183,17 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     } else {
         c.y_axis(&y, None, left, right);
     }
-    let xpos = points(xs.len(), left, right, 0.5);
+    // Half a step pads the plot's left; when plain lines over two periods or
+    // more are named at their ends, the last period sits at the plot's right
+    // edge, so each name stands END_LABEL_GAP past its line's end (M8). A
+    // lone period stays centred, and a step line keeps the right pad to hold
+    // its last period to the plot's end (ADR-165).
+    let xpos = if direct && !step && xs.len() > 1 {
+        let pitch = (right - left) / (f(xs.len()) - 0.5);
+        (0..xs.len()).map(|i| left + pitch * (0.5 + f(i))).collect()
+    } else {
+        points(xs.len(), left, right, 0.5)
+    };
     let base = y.map(lo.max(0.0).min(hi));
     // The periods each line is drawn through, thinned to the plot's pixels
     // round the ones the call named, so a focus thins no other way.

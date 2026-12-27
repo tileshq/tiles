@@ -5750,6 +5750,127 @@ fn m4_m8_a_named_slope_line_leads_by_weight_as_a_named_multi_line_does() {
     }
 }
 
+/// Each line's name sits 5 px past its line's end, at every width, with no
+/// gap that the gridlines run through (M8).
+#[test]
+fn m8_each_name_sits_five_px_past_its_lines_end() {
+    let e = engine();
+    for v in [fixture("multi-line"), gallery("multi-line")] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [432.0, 640.0, 856.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let end = s
+                .marks()
+                .filter_map(|m| match &m.shape {
+                    Shape::Line { points, .. } => points.last().map(|p| p.0),
+                    _ => None,
+                })
+                .fold(f32::NEG_INFINITY, f32::max);
+            assert!(end.is_finite(), "{}: lines are drawn", v["title"]);
+            let names: Vec<&Item> = s.part(Part::Legend).collect();
+            assert!(!names.is_empty(), "{}: lines are named", v["title"]);
+            for n in names {
+                let Shape::Text { x, .. } = n.shape else {
+                    panic!("{:?} is text", n.text())
+                };
+                assert!(
+                    (x - end - 5.0).abs() < 0.5,
+                    "M8 at {width}: {:?} starts {} px past the lines' end, not 5",
+                    n.text(),
+                    x - end
+                );
+            }
+            assert!(
+                s.plot.right <= end + 0.5,
+                "M8 at {width}: the plot runs {} px past the lines' end",
+                s.plot.right - end
+            );
+        }
+    }
+}
+
+/// A one-period multi-line named at its lines' end keeps its lone point at
+/// the plot's centre, as every one-period line does, rather than pinned to
+/// the plot's right edge.
+#[test]
+fn m8_a_one_period_multi_line_keeps_its_point_centred() {
+    let e = engine();
+    let intent = tiles_intent::parse(&worst_case("multi-line-one-row").to_string()).unwrap();
+    for width in [432.0, 640.0, 856.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        assert!(
+            s.part(Part::Legend).next().is_some(),
+            "at {width}: the line is named at its end"
+        );
+        let xs: Vec<f32> = s
+            .marks()
+            .filter_map(|m| match &m.shape {
+                Shape::Line { points, .. } => Some(points.iter().map(|p| p.0).collect::<Vec<_>>()),
+                Shape::Circle { cx, .. } => Some(vec![*cx]),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert!(!xs.is_empty(), "at {width}: the period is drawn");
+        let mid = f32::midpoint(s.plot.left, s.plot.right);
+        for x in xs {
+            assert!(
+                (x - mid).abs() < 0.5,
+                "at {width}: the one period sits at {x}, not the plot's centre {mid}"
+            );
+        }
+    }
+}
+
+/// A step multi-line named at its lines' ends still holds each series'
+/// last period level to the plot's end (ADR-165), rather than ending on a
+/// bare riser where the names start (M8).
+#[test]
+fn m8_a_step_multi_line_named_at_its_ends_holds_its_last_period() {
+    let e = engine();
+    let mut v = fixture("multi-line-target");
+    v["step"] = true.into();
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [432.0, 640.0, 856.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        assert!(
+            s.part(Part::Legend).next().is_some(),
+            "at {width}: the lines are named at their ends"
+        );
+        let lines: Vec<Vec<(f32, f32)>> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Line { .. }))
+            .map(polyline)
+            .collect();
+        assert_eq!(lines.len(), 3, "at {width}: one line per service");
+        for pts in lines {
+            let [.., corner, end] = pts[..] else {
+                panic!("at {width}: a step line has corners: {pts:?}")
+            };
+            assert!(
+                (corner.1 - end.1).abs() < 0.01 && end.0 - corner.0 > 1.0,
+                "ADR-165 at {width}: the last period is held level, not {corner:?} to {end:?}"
+            );
+            assert!(
+                (end.0 - s.plot.right).abs() < 0.5,
+                "ADR-165 at {width}: the hold runs to the plot's end, not {end:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn m8_several_lines_are_named_at_their_ends_without_a_legend() {
     let e = engine();
@@ -5972,7 +6093,7 @@ fn m9_a_note_sits_beside_its_mark_on_the_card_and_clear_of_other_text() {
         (fixture("lollipop"), [0, 2, 1, 1]),
         (fixture("dot-plot"), [0, 2, 2, 1]),
         (fixture("dumbbell"), [0, 0, 1, 1]),
-        (fixture("multi-line"), [0, 0, 0, 2]),
+        (fixture("multi-line"), [0, 0, 2, 2]),
     ] {
         v["note"] = long.into();
         for (width, n) in [280.0, 340.0, 400.0, wide].into_iter().zip(lines) {
@@ -17697,9 +17818,9 @@ fn m26_a_log_scale_refuses_a_target_at_zero_or_below() {
 /// A step line holds a series' last value to the plot's end only when that
 /// value is the last period's (ADR-165): on a multi-line whose login series
 /// stops on Dec 18, three days before the others, login's steps end at the
-/// x its Dec 18 point takes on the same card drawn as plain lines, never
-/// across the days it sent nothing, while checkout, which runs to the last
-/// day, still holds to the plot's end.
+/// x where checkout, which runs every day, steps to its Dec 18 value, never
+/// across the days it sent nothing, while checkout still holds to the
+/// plot's end.
 #[test]
 fn m4_a_step_series_that_stops_early_ends_at_its_last_point() {
     let mut v = fixture("multi-line-target");
@@ -17720,17 +17841,25 @@ fn m4_a_step_series_that_stops_early_ends_at_its_last_point() {
             .max_by(|a, b| a[0].1.total_cmp(&b[0].1))
             .unwrap();
         let checkout = polyline(lines.iter().find(|l| l.highlighted).unwrap());
-        (*login.last().unwrap(), *checkout.last().unwrap())
+        (*login.last().unwrap(), checkout)
     };
     let plain = scene_of(&v).unwrap();
     let (dec18, _) = ends(&plain);
     v["step"] = true.into();
     let s = scene_of(&v).unwrap();
     let (login, checkout) = ends(&s);
-    assert!(dec18.0 < s.plot.right - 1.0, "login stops before the end");
+    // Checkout's corners stand at each day's x, Dec 12 first, then the
+    // plot's end; Dec 18 is the seventh day.
+    let mut days: Vec<f32> = checkout.iter().map(|p| p.0).collect();
+    days.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    assert_eq!(days.len(), 11, "ten days and the plot's end: {days:?}");
+    let checkout = *checkout.last().unwrap();
+    assert!(days[6] < s.plot.right - 1.0, "login stops before the end");
     assert!(
-        (login.0 - dec18.0).abs() < 0.01 && (login.1 - dec18.1).abs() < 0.01,
-        "login ends on its Dec 18 point {dec18:?}, not {login:?}"
+        (login.0 - days[6]).abs() < 0.01 && (login.1 - dec18.1).abs() < 0.01,
+        "login ends on its Dec 18 point ({}, {}), not {login:?}",
+        days[6],
+        dec18.1
     );
     assert!(
         (checkout.0 - s.plot.right).abs() < 0.5,
