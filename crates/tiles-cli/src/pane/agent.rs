@@ -980,7 +980,8 @@ impl<'a> Agent<'a> {
                     Standing::On => format!(
                         "{name} opened a split, and the pane in it has not started yet. If the \
                          user sees none, ask them to run this command in a split, exactly as \
-                         written:\n\n{line}"
+                         written:\n\n{line}\n\nOnce it runs, {} reads what they pick.",
+                        tiles_mcp::pane::STATE_TOOL,
                     ),
                 }
             }

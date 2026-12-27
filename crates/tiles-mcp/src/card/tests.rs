@@ -1876,6 +1876,8 @@ fn a_card_drawn_for_want_of_a_pane_asks_the_reply_for_the_reason_and_the_command
 #[test]
 fn only_words_that_hold_a_command_ask_the_reply_for_one() {
     const ASKED: &str = "give them the command to run in a split";
+    const OWED: &str = "On card d4e5f6, \"Orders\" (1 card), the user picked:\n- card 1 \
+                        \"Orders\": focused a mark by region, row 2 of its data.rows, from 1";
     let asks = |why: &str| {
         super::inline_instead(&card(), Draw::Block, false, &[], Reader::ById, why).contains(ASKED)
     };
@@ -1894,13 +1896,23 @@ fn only_words_that_hold_a_command_ask_the_reply_for_one() {
         ),
         format!(
             "herdr opened a split, and the pane in it has not started yet. If the user sees \
-             none, ask them to run this command in a split, exactly as written:\n\n{line}"
+             none, ask them to run this command in a split, exactly as written:\n\n{line}\n\n\
+             Once it runs, pane_state reads what they pick."
         ),
     ] {
         assert!(asks(&by_hand), "{by_hand}");
         let after = format!("No pane came up beside this terminal.\n{by_hand}");
         assert!(asks(&after), "{after}");
+        // Picks owed from a pane closed before they were read, told after it.
+        let owed = format!("{by_hand}\n{OWED}");
+        assert!(asks(&owed), "{owed}");
     }
+    // A command line with another directly under it is not one to give.
+    let run_on = format!(
+        "herdr opened a split, and the pane in it has not started yet. If the user sees none, \
+         ask them to run this command in a split, exactly as written:\n\n{line}\n{OWED}"
+    );
+    assert!(!asks(&run_on), "{run_on}");
     for none in [
         NO_PANE_REFUSED,
         "No pane came up beside this terminal, so Tiles drew this here instead.\nThe pane is \

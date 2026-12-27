@@ -1292,6 +1292,53 @@ fn a_pane_closed_as_it_changes_leaves_what_was_read_of_its_picks() {
     });
 }
 
+// ADR-203: the command stays a paragraph of its own, so picks told after it
+// are never read as part of it.
+#[test]
+fn a_split_that_started_no_pane_gives_the_command_apart_from_picks_told_after_it() {
+    let first = RefCell::new(None);
+    let start = |cmd: &Cmd| {
+        if let Some(said) = sits(cmd) {
+            return Ok(said);
+        }
+        let mut first = first.borrow_mut();
+        if first.is_none() {
+            *first = Some(pane_that(
+                cmd.args.last().unwrap(),
+                focus(),
+                Takes::Quits,
+                std::process::id(),
+            ));
+        }
+        Ok(String::new())
+    };
+    let agent = Agent::new(&herdr, &start, tiles(), None);
+    agent.open(ID, ROWS, &[]).unwrap();
+    let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
+    let parts: Vec<&str> = said.split("\n\n").collect();
+    let [reason, line, after] = parts[..] else {
+        panic!("{said}");
+    };
+    assert_eq!(
+        reason,
+        "herdr opened a split, and the pane in it has not started yet. If the user sees none, \
+         ask them to run this command in a split, exactly as written:"
+    );
+    assert!(
+        line.starts_with("/opt/tiles pane d4e5f6 --agent ") && !line.contains('\n'),
+        "{said}"
+    );
+    assert_eq!(
+        after,
+        format!(
+            "Once it runs, pane_state reads what they pick.\n{OLD_PICKS}\nWhat they picked on it \
+             since could not be read; ask them."
+        )
+    );
+    drop(agent);
+    first.into_inner().unwrap().join().unwrap();
+}
+
 /// A herdr session whose first pane does with another card as `takes` says,
 /// and whose next split takes a second.
 fn slow_split(
