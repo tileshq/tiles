@@ -25,9 +25,9 @@ const INTER_600: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 const FAMILY: &str = "Inter";
 /// The macOS fonts that set a character Inter has no glyph for, tried in
 /// this order: Chinese and Japanese, then Arabic, then emoji, then Korean
-/// (ADR-050). `PingFang SC` has no Hangul, so Korean comes from Apple SD
-/// Gothic Neo, tried last so that every character an earlier font sets
-/// stays in that font.
+/// (ADR-050). `PingFang SC` has no Hangul, and on some macOS releases no
+/// kana, so those come from Apple SD Gothic Neo, tried last so that every
+/// character an earlier font sets stays in that font.
 pub const SYSTEM_FAMILIES: [&str; 4] = [
     "PingFang SC",
     "Geeza Pro",
@@ -1053,9 +1053,10 @@ mod tests {
 
     /// On macOS, Korean (syllables, conjoining letters and compatibility
     /// letters) is set in Apple SD Gothic Neo, since `PingFang SC` has no
-    /// Hangul, while Chinese and Japanese stay in `PingFang SC` (ADR-050).
-    /// Elsewhere no system font is loaded, and both draw as Inter's empty
-    /// boxes, as before.
+    /// Hangul, while Chinese stays in `PingFang SC` (ADR-050). Kana stays in
+    /// `PingFang SC` where it has them; the macOS 15 runner's has none, so
+    /// there they are set in Apple SD Gothic Neo. Elsewhere no system font is
+    /// loaded, and all of them draw as Inter's empty boxes, as before.
     #[test]
     fn korean_sets_in_apple_sd_gothic_neo_and_chinese_in_pingfang() {
         let fonts = Fonts::new().unwrap();
@@ -1068,8 +1069,17 @@ mod tests {
             assert!(fonts.beyond_inter(text), "{text}");
             assert_eq!(families_of(&fonts, text), [korean], "{text}");
         }
-        for text in ["王秀英", "ひらがな"] {
+        for text in ["王秀英", "中文"] {
             assert_eq!(families_of(&fonts, text), [chinese], "{text}");
+        }
+        let kana = families_of(&fonts, "ひらがな");
+        if cfg!(target_os = "macos") {
+            assert!(
+                kana == ["PingFang SC"] || kana == ["Apple SD Gothic Neo"],
+                "{kana:?}"
+            );
+        } else {
+            assert_eq!(kana, ["Inter"]);
         }
     }
 }
