@@ -89,8 +89,11 @@ impl Reader {
 pub enum Pane {
     /// No pane's tools are offered: Pi's extension has none.
     None,
-    /// Through the pane's own tool, on a card the chart tool drew: a server
-    /// given a pane outside `tiles run`, where opening it asks (ADR-202).
+    /// Through the pane's own tool, on a card the chart tool drew, unless
+    /// the chart tool lists the `pane` key: a server given a pane outside
+    /// `tiles run`, where opening it asks (ADR-202), and an install's
+    /// `OpenCode` file, which a `tiles run` session reads beside its own
+    /// ([`Pane::Key`], ADR-203).
     Tool,
     /// Through the chart call's `pane` key, with no drawing in the
     /// conversation: a session `tiles run` started (ADR-203).
@@ -115,10 +118,13 @@ fn say_pane(text: &mut String, pane: Pane) {
             let _ = write!(
                 text,
                 " When the user asks for a dashboard, or for an overview, report or several \
-                 metrics to explore or keep open, show it in the pane beside this terminal: draw \
-                 it with that one {TOOL_NAME} call, then at once call Tiles' {OPEN_TOOL} tool with \
-                 the card id from the {TOOL_NAME} result, without asking. A single chart or a \
-                 short answer stays inline, with no pane."
+                 metrics to explore or keep open, show it in the pane beside this terminal, \
+                 without asking. Where the {TOOL_NAME} tool lists a {PANE_KEY} key, send \
+                 {PANE_KEY}: true at the top level of that one {TOOL_NAME} call and do not call \
+                 Tiles' {OPEN_TOOL} tool for it. Where it lists none, draw it with that one \
+                 {TOOL_NAME} call, then at once call Tiles' {OPEN_TOOL} tool with the card id from \
+                 the {TOOL_NAME} result. A single chart or a short answer stays inline, with no \
+                 pane."
             );
         }
         Pane::Key => {
@@ -145,7 +151,8 @@ fn say_pane(text: &mut String, pane: Pane) {
 /// [`Pane::Key`] the dashboard's own chart call opens it there, with
 /// `pane: true` and nothing drawn in the conversation (ADR-203), and the
 /// pane's tool is for a chart drawn before; under [`Pane::Tool`] the
-/// dashboard is drawn and then opened with the pane's tool (ADR-202). The
+/// dashboard is drawn and then opened with the pane's tool (ADR-202), or
+/// sent with the key where the chart tool lists it (ADR-203). The
 /// sentence names the key or the tool, since a harness that loads tool
 /// descriptions only on a search never reads the tool's own. A build
 /// without the pane (ADR-070) ignores `pane` and never names it.
@@ -253,9 +260,10 @@ pub const OPENCODE_SERVER: &str = "tiles";
 /// its roles. With a `pane`, it writes the pane's call too, as a call form
 /// alone: when to open the pane is said only by [`session`]. Under
 /// [`Pane::Key`] that is the chart call with the key, then the pane's tool
-/// for a chart drawn before (ADR-203); under [`Pane::Tool`], the pane's
-/// tool. A build without the pane (ADR-070) ignores `pane` and never names
-/// it.
+/// for a chart drawn before (ADR-203); under [`Pane::Tool`], the chart
+/// call with the key where the chart tool lists it, and otherwise the
+/// pane's tool. A build without the pane (ADR-070) ignores `pane` and never
+/// names it.
 #[must_use]
 pub fn code_mode(
     forms: &[FormEntry],
@@ -273,7 +281,9 @@ pub fn code_mode(
         Pane::Tool => {
             let _ = write!(
                 text,
-                ", and the pane's is `await tools.{server}.{OPEN_TOOL}({{card}})`"
+                ", a call for the pane adds `{PANE_KEY}: true` to them where the {TOOL_NAME} \
+                 tool lists that key, and otherwise the pane's is `await \
+                 tools.{server}.{OPEN_TOOL}({{card}})`"
             );
         }
         Pane::Key => {
@@ -339,12 +349,16 @@ mod tests {
         session_for(draw, companion, Reader::ById, reach, Pane::None)
     }
 
-    /// The pane's sentence where the pane's tool opens it (ADR-202).
+    /// The pane's sentence where the pane's tool opens it (ADR-202), which
+    /// gives way to the chart call's key where the chart tool lists it
+    /// (ADR-203).
     const PANE: &str = " When the user asks for a dashboard, or for an overview, report or \
-        several metrics to explore or keep open, show it in the pane beside this terminal: draw \
-        it with that one chart call, then at once call Tiles' pane_open tool with the card id \
-        from the chart result, without asking. A single chart or a short answer stays inline, \
-        with no pane.";
+        several metrics to explore or keep open, show it in the pane beside this terminal, \
+        without asking. Where the chart tool lists a pane key, send pane: true at the top level \
+        of that one chart call and do not call Tiles' pane_open tool for it. Where it lists \
+        none, draw it with that one chart call, then at once call Tiles' pane_open tool with the \
+        card id from the chart result. A single chart or a short answer stays inline, with no \
+        pane.";
 
     /// The pane's sentence where the chart call's own key opens it
     /// (ADR-203).
@@ -502,7 +516,8 @@ mod tests {
             );
         }
         assert!(!without.contains("pane"), "{without}");
-        let pane = ", and the pane's is `await tools.tiles.pane_open({card})`";
+        let pane = ", a call for the pane adds `pane: true` to them where the chart tool lists \
+            that key, and otherwise the pane's is `await tools.tiles.pane_open({card})`";
         // ADR-203: where the chart call's key opens the pane, the call for
         // the pane is the chart call with the key.
         let key = ", a call for the pane adds `pane: true` to them, and a chart already drawn \

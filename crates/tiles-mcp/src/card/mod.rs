@@ -631,7 +631,8 @@ pub struct Card {
     pub size_px: (u32, u32),
     /// Each card on the picture.
     pub faces: Vec<Face>,
-    /// The dashboard's title, when the call gave one.
+    /// The dashboard's title on the picture, when the call gave one and the
+    /// picture kept it ([`Card::unheaded`]).
     pub heading: Option<String>,
     /// Lines of cards on the picture.
     pub lines: usize,
@@ -645,6 +646,9 @@ pub struct Card {
     /// heading, where it was: true of the picture alone, since the pane
     /// lays the call out itself (ADR-203).
     pub unheaded: Option<String>,
+    /// The dashboard's title, when the call gave one, kept or not on the
+    /// picture: the pane shows it whatever the picture did (ADR-203).
+    pub dashboard: Option<String>,
 }
 
 impl Card {
@@ -684,6 +688,8 @@ struct Drawn {
     notes: Vec<String>,
     /// That the picture was drawn without the heading, where it was.
     unheaded: Option<String>,
+    /// The dashboard's title the call gave, kept or not on the picture.
+    dashboard: Option<String>,
     /// The rows fetched for each card, in call order; `None` for a card
     /// whose rows the model sent.
     tables: Vec<Option<Fetched>>,
@@ -704,9 +710,9 @@ fn cells_of(art: &Painted) -> (u16, u16) {
 
 /// The chart call's `pane` key (ADR-203), taken out of `args` so the call
 /// reads and is saved as any chart call: whether the call asks to open in
-/// the pane beside the terminal instead of the conversation. A call sent as
-/// one `intent` key (ADR-045) may carry it at either level. Left out,
-/// `false` and `null` are the same.
+/// the pane beside the terminal instead of the conversation. It is read at
+/// the top level of the call alone. Left out, `false` and `null` are the
+/// same.
 ///
 /// # Errors
 ///
@@ -716,11 +722,7 @@ pub fn pane_key(args: &mut serde_json::Value) -> Result<bool, IntentError> {
     let Some(call) = args.as_object_mut() else {
         return Ok(false);
     };
-    let mut found = call.remove(PANE_KEY);
-    if let (1, Some(Value::Object(inner))) = (call.len(), call.get_mut("intent")) {
-        found = found.or(inner.remove(PANE_KEY));
-    }
-    match found {
+    match call.remove(PANE_KEY) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(pane)) => Ok(pane),
         Some(_) => Err(IntentError::new(

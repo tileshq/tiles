@@ -53,6 +53,7 @@ pub(super) fn save(
         stacked,
         notes,
         unheaded,
+        dashboard,
         tables,
         heading,
         lines,
@@ -122,6 +123,7 @@ pub(super) fn save(
         stacked,
         notes,
         unheaded,
+        dashboard,
     })
 }
 

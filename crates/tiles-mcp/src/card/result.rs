@@ -161,7 +161,7 @@ pub fn pane_result(card: &Card, said: &str, shared: &[String]) -> String {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let shared = |f: &Face| f.fetched.as_ref().is_none_or(|o| shared.contains(o));
     let id = &card.id;
-    let (what, short) = match (card.faces.as_slice(), &card.heading) {
+    let (what, short) = match (card.faces.as_slice(), &card.dashboard) {
         ([face], _) => {
             let one = format!("\"{}\" as a {} card", clean(&face.title), face.form);
             (one.clone(), one)

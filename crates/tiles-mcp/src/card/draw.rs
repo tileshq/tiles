@@ -91,6 +91,7 @@ fn drawn(
     };
     let (mut plan, mut art, dropped) = lay(&intents, asked.heading.as_ref())?;
     let mut heading = asked.heading;
+    let dashboard = heading.as_ref().map(|h| h.title.clone());
     let mut unheaded = None;
     if let Some(tall) = dropped {
         let mut moved = false;
@@ -143,6 +144,7 @@ fn drawn(
         stacked,
         notes: asked.notes,
         unheaded,
+        dashboard,
         tables,
         heading: heading.map(|h| h.title),
         lines: plan.rows.len(),

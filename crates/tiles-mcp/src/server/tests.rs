@@ -3055,14 +3055,15 @@ fn only_a_session_tiles_run_started_lists_and_honours_the_pane_key() {
 // dashboard's one call and `pane_open` is described as the way in for a
 // chart already drawn. A server given a pane outside `tiles run` lists no
 // key, so both say to draw the dashboard and then call `pane_open`
-// (ADR-202). A server with no pane names none of it.
+// (ADR-202), the instruction only where the chart tool lists no key. A
+// server with no pane names none of it.
 #[cfg(debug_assertions)]
 #[test]
 fn the_instruction_and_pane_open_name_the_key_only_where_it_is_listed() {
     const BY_KEY: &str = "show it in the pane beside this terminal: send pane: true at the top \
                           level of that one chart call, without asking";
-    const BY_TOOL: &str = "draw it with that one chart call, then at once call Tiles' pane_open \
-                           tool with the card id from the chart result, without asking";
+    const BY_TOOL: &str = "Where it lists none, draw it with that one chart call, then at once \
+                           call Tiles' pane_open tool with the card id from the chart result.";
     const FOR_EARLIER: &str = "Call it when the user asks to explore, click into or keep open a \
                                chart already drawn, and pass that chart result's card id. A new \
                                dashboard needs no call to this tool: its own chart call opens it \
@@ -3111,7 +3112,13 @@ fn the_instruction_and_pane_open_name_the_key_only_where_it_is_listed() {
             |s, _| {
                 let (told, open) = (told(s), open_says(s));
                 assert!(told.contains(BY_TOOL) && !told.contains(BY_KEY), "{told}");
-                assert!(!told.contains("pane: true"), "{told}");
+                assert!(
+                    told.contains(
+                        "Where the chart tool lists a pane key, send pane: true at the top level \
+                         of that one chart call and do not call Tiles' pane_open tool for it."
+                    ),
+                    "{told}"
+                );
                 assert!(!told.contains("returns no block"), "{told}");
                 assert!(
                     open.contains(AFTER_DRAWING) && !open.contains("pane: true"),
@@ -3185,17 +3192,11 @@ fn the_pane_key_is_listed_only_with_a_pane_and_must_be_true_or_false() {
         );
         assert!(panes.asked.borrow().is_empty());
         assert_eq!(cards_in(cache), Vec::<String>::new());
-        // A call sent as one intent key carries it at either level (ADR-045).
-        let mut inner = dashboard();
-        inner["pane"] = json!(true);
-        for args in [
-            json!({ "intent": inner }),
-            json!({ "intent": dashboard(), "pane": true }),
-        ] {
-            let text = text_of(&call(s, args));
-            assert!(text.starts_with("Tiles opened the dashboard "), "{text}");
-        }
-        assert_eq!(panes.asked.borrow().len(), 2);
+        // A call sent as one intent key (ADR-045) carries it at the top
+        // level alone.
+        let text = text_of(&call(s, json!({ "intent": dashboard(), "pane": true })));
+        assert!(text.starts_with("Tiles opened the dashboard "), "{text}");
+        assert_eq!(panes.asked.borrow().len(), 1);
     });
 }
 

@@ -126,6 +126,7 @@ fn card() -> Card {
         stacked: None,
         notes: Vec::new(),
         unheaded: None,
+        dashboard: None,
     }
 }
 
@@ -649,6 +650,28 @@ fn a_dashboard_its_least_heading_takes_over_99_is_drawn_without_it() {
           terminal, so Tiles drew its cards without it."
         )
     );
+    // The pane lays the call out itself, title and all, so a result that
+    // says it opened there names the dashboard by the title the call gave.
+    #[cfg(debug_assertions)]
+    {
+        let title = json["dashboard"]["title"].as_str().unwrap();
+        let opened = super::pane_result(&card, "", &[]);
+        assert!(
+            opened.starts_with(&format!(
+                "Tiles opened the dashboard \"{title}\" of 3 cards in the pane beside this \
+             terminal (card {})",
+                card.id
+            )),
+            "{opened}"
+        );
+        assert!(
+            opened.ends_with(&format!(
+                "\nTiles opened the dashboard \"{title}\", 3 cards, in the pane.\nIt is beside \
+             this terminal."
+            )),
+            "{opened}"
+        );
+    }
 }
 
 /// A dashboard drawn smaller to fit the window's rows is drawn with its

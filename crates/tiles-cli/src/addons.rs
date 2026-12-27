@@ -221,8 +221,8 @@ pub fn opencode_config(
 /// call as `OpenCode`'s code makes it with the forms and keys its model
 /// would otherwise search for ([`instructions::code_mode`], ADR-202).
 /// `pane` is how the session opens the pane: by the chart call's key in a
-/// session `tiles run` starts ([`write_all`]), and by the pane's tool from
-/// an install (ADR-203).
+/// session `tiles run` starts ([`write_all`]), and from an install by the
+/// pane's tool unless the chart tool lists the key (ADR-203).
 #[must_use]
 pub fn opencode_instructions(spec: &Spec, pane: instructions::Pane) -> String {
     let mut text = instructions::session(
@@ -385,7 +385,10 @@ mod tests {
             installed.contains("then at once call Tiles' pane_open tool"),
             has_pane
         );
-        assert!(!installed.contains("pane: true"), "{installed}");
+        assert_eq!(
+            installed.contains("Where the chart tool lists a pane key, send pane: true"),
+            has_pane
+        );
         assert_eq!(
             installed,
             tiles_mcp::instructions::session(
@@ -411,6 +414,45 @@ mod tests {
                 Pane::None,
             )
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ADR-203: `OpenCode` joins every `instructions` file it is given
+    /// (ADR-029), so under `tiles run` an install's file is read beside the
+    /// session's. Read together, in either order, they say to send the key
+    /// on a dashboard's one chart call, and name `pane_open` only for a
+    /// chart already drawn, to say not to call it, or where the chart tool
+    /// lists no key: never as the next step after drawing a dashboard the
+    /// key could have opened.
+    #[test]
+    fn an_install_s_file_read_beside_a_run_s_opens_a_dashboard_by_the_key_alone() {
+        use tiles_mcp::instructions::Pane;
+        if tiles_mcp::PANE_TOOLS.is_empty() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("tiles-addons-both-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let spec = spec();
+        write_all(&dir, &spec).unwrap();
+        let run = std::fs::read_to_string(dir.join("opencode/instructions.md")).unwrap();
+        let installed = super::opencode_instructions(&spec, Pane::Tool);
+        for joined in [format!("{installed}\n{run}"), format!("{run}\n{installed}")] {
+            assert_eq!(
+                joined
+                    .matches("send pane: true at the top level of that one chart call")
+                    .count(),
+                2,
+                "{joined}"
+            );
+            for sentence in joined.split(". ").filter(|s| s.contains("pane_open")) {
+                assert!(
+                    ["already drawn", "do not call", "lists none", "otherwise"]
+                        .iter()
+                        .any(|but| sentence.contains(but)),
+                    "pane_open is told for a dashboard the key opens: {sentence}"
+                );
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
