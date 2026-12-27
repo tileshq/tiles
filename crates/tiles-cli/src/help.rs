@@ -301,7 +301,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         "replay" => Help {
             summary: "play a recorded session log again",
             about: "tiles replay plays a recorded session log through the invisible screen \
-                    again. Only a build with the compose feature has it."
+                    again."
                 .into(),
             usage: one(crate::replay::USAGE),
             options: vec![],

@@ -518,7 +518,7 @@ fn watch(
 ///
 /// # Errors
 ///
-/// When the pseudo-terminal cannot be opened or the harness cannot start.
+/// When the harness cannot start, or its pseudo-terminal cannot be read.
 #[allow(clippy::too_many_lines)] // One loop, read in one go.
 pub fn run(
     session: Session,
@@ -1190,7 +1190,7 @@ fn keys(tx: &mpsc::SyncSender<Event>) -> mpsc::Receiver<Vec<u8>> {
     out
 }
 
-/// What the loop hands to main's painter.
+/// What the loop hands to the pass-through ([`passed`]).
 struct Wires<'a> {
     pty: &'a pty_process::blocking::Pty,
     rx: &'a mpsc::Receiver<Event>,
@@ -1363,7 +1363,6 @@ mod tests {
             let mut session = crate::wrap::Session {
                 raw: crate::wrap::RawGuard(None),
                 typed: Vec::new(),
-                unread: Vec::new(),
             };
             super::choose(&mut session, h, &d, r).sink
         };

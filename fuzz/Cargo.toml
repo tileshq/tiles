@@ -1,5 +1,5 @@
 # Fuzz targets for every parser of untrusted input (ADR-009, ADR-024):
-# the harness's terminal stream through the wrapper's painter, the
+# the harness's terminal stream through the invisible screen, the
 # terminal's replies, chart intents, placeholder blocks on screen,
 # warehouse sources with their dbt model references, the rows of a file
 # source, the rows and names a data source sends back, what the terminal

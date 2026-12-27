@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail a pull request whose paint or stream bench is slower than its base's (ADR-181).
+"""Fail a pull request whose stream bench is slower than its base's (ADR-181).
 
 Builds the benches of crates/tiles-bench in two checkouts, the base and the
 head, each into its own target folder, then runs the two sides' binaries in

@@ -238,7 +238,7 @@ jobs:
       - name: installer package
         run: sh scripts/test_package.sh
 
-  # The paint and stream benches of a pull request against its base, both
+  # The stream bench of a pull request against its base's, both
   # built here and run in turns on this one runner (ADR-181). It fails when a
   # bench is slower than the base's by more than the noise bound measured on
   # repeated runs of one commit against itself, in most rounds. On main there

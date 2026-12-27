@@ -707,8 +707,7 @@ fn run_composed(
 /// exits, or why it never started. Every local, the terminal session
 /// included, is dropped by the time this returns. `from_shell` takes only
 /// the version and update answers already in ([`Asked::lines`]).
-// The lines past the limit are the `compose` feature's.
-// Splitting the rest would change the code a release is compared by.
+// One start-up read in order, from the arguments to the harness's exit.
 #[allow(clippy::too_many_lines)]
 fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<ExitCode, Early> {
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();

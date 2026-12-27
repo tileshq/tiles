@@ -62,7 +62,7 @@ It is turned on for one harness in one terminal at a time. Each needs all of the
 5. The terminal's own text equals the older path's on those sessions, outside the cards' rows.
 6. Key echo, start and idle cost are no worse than the older path's, measured on a quiet machine.
 7. Every fault in [invisible-screen.md](../invisible-screen.md#what-does-not-work-yet) marked **before default** is mended.
-8. `TILES_COMPOSE=0` turns it off again. Today an unset variable means off; the switch must be read before the default changes. (Read since [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md), where unset is on only for the pairs proved.)
+8. `TILES_COMPOSE=0` turns it off again. Today an unset variable means off; the switch must be read before the default changes. (Read since [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md), where unset is on only for the pairs proved.) (Amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): there is no off switch; every session in a terminal is composed.)
 
 Item 2 is not met yet. The pipe's frame model (`verify/formal/pipe/`) is checked in CI at narrowed bounds only: its full bounds have no verdict on the corrected model, and each, cut to finish by leaving out the wheel, and in Two and Early a resize (Two also Esc), passes. Its liveness properties hold in five small configs, outside CI, `HoldEnds` for a view back at the screen's end (ADR-026, F4), and each of their broken variants breaks. The switch stays off until the full bounds have a verdict. (Amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): there is no switch, and the full bounds' verdict is a release test.)
 

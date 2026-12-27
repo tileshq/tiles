@@ -297,11 +297,6 @@ pub struct Session {
     /// Keys typed while Tiles waited for the terminal's answers, for the
     /// harness before any typed later.
     typed: Vec<u8>,
-    /// What the terminal sent after those answers that Tiles read while it
-    /// asked where the cursor is, the answer taken out: keys the harness
-    /// gets once it has started, as it would have had them unread, with no
-    /// hand-over of kept keys ([`keys_input`]).
-    unread: Vec<u8>,
 }
 
 /// Keys kept that no harness took, the session gone (`tiles run` stopped
@@ -310,7 +305,7 @@ pub struct Session {
 impl Drop for Session {
     fn drop(&mut self) {
         drop(std::mem::replace(&mut self.raw, RawGuard(None)));
-        if !self.typed.is_empty() || !self.unread.is_empty() {
+        if !self.typed.is_empty() {
             eprintln!("{}", crate::KEYS_NOT_KEPT);
         }
     }
@@ -334,17 +329,14 @@ impl Session {
         Some(Self {
             raw: RawGuard::enter(),
             typed: Vec::new(),
-            unread: Vec::new(),
         })
     }
 
     /// The terminal's saved line settings and the kept keys, for a way on
-    /// that gives the keys to the harness. Keys left [`Session::unread`]
-    /// follow them: only the wrapper's [`run`] passes those on apart.
+    /// that gives the keys to the harness.
     fn into_parts(mut self) -> (RawGuard, Vec<u8>) {
         let raw = std::mem::replace(&mut self.raw, RawGuard(None));
-        let mut typed = std::mem::take(&mut self.typed);
-        typed.append(&mut self.unread);
+        let typed = std::mem::take(&mut self.typed);
         (raw, typed)
     }
 

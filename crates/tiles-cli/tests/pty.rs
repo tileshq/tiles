@@ -299,8 +299,7 @@ fn token_rows(rows: &[String]) -> Vec<usize> {
 }
 
 /// Runs `tiles run --terminal <terminal> codex` in a 40x120 terminal that
-/// answers where its cursor is and its device attributes, so the run waits
-/// for no answer; with every byte written and what the screen showed once
+/// answers its device attributes, so the run waits for no answer; with every byte written and what the screen showed once
 /// the harness had written `done` and then nothing for a second: the
 /// screen as it settles while the harness still runs.
 fn run_settled(lab: &Lab, terminal: &str) -> (Vec<u8>, Option<Vec<String>>) {
@@ -335,7 +334,7 @@ fn run_settled(lab: &Lab, terminal: &str) -> (Vec<u8>, Option<Vec<String>>) {
         |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
     let mut term = vt100::Parser::new(40, 120, 0);
     let (mut out, mut settled) = (Vec::new(), None);
-    let (mut reported, mut attributes) = (0, 0);
+    let mut attributes = 0;
     let mut buf = vec![0u8; 65536];
     let mut last = Instant::now();
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -361,12 +360,6 @@ fn run_settled(lab: &Lab, terminal: &str) -> (Vec<u8>, Option<Vec<String>>) {
                 term.process(&buf[..n]);
                 last = Instant::now();
             }
-        }
-        while reported < count(&out, b"\x1b[6n") {
-            reported += 1;
-            let (y, x) = term.screen().cursor_position();
-            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
-                .unwrap();
         }
         while attributes < count(&out, b"\x1b[c") {
             attributes += 1;
@@ -767,7 +760,7 @@ fn run_in_konsole(lab: &Lab, extra: &[(&str, &str)]) -> (Vec<u8>, usize, usize) 
     let mut screen = vt100::Parser::new(56, 120, 0);
     let count =
         |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
-    let (mut reported, mut attributes) = (0, 0);
+    let mut attributes = 0;
     let (mut out, mut frames, mut marked) = (Vec::new(), 0, 0);
     let mut buf = vec![0u8; 65536];
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -789,14 +782,8 @@ fn run_in_konsole(lab: &Lab, extra: &[(&str, &str)]) -> (Vec<u8>, usize, usize) 
                 marked += usize::from(shows_marker(screen.screen()));
             }
         }
-        // In order: where the cursor is, then device attributes, the first
-        // time with the rest of the first round's answers.
-        while reported < count(&out, b"\x1b[6n") {
-            reported += 1;
-            let (y, x) = screen.screen().cursor_position();
-            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
-                .unwrap();
-        }
+        // Device attributes, the first time with the rest of the first
+        // round's answers.
         while attributes < count(&out, b"\x1b[c") {
             attributes += 1;
             pty.write_all(if attributes == 1 {
@@ -1276,8 +1263,7 @@ fn typed(lab: &Lab, line: &str, vars: Vars) -> Vec<u8> {
 }
 
 /// [`typed`] in a terminal that answers `answer` when first asked device
-/// attributes, and as a terminal does after that: where its cursor is, from
-/// its screen, when asked, and device attributes each time.
+/// attributes, and device attributes each time after that.
 fn typed_answering(lab: &Lab, line: &str, vars: Vars, answer: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
@@ -1298,25 +1284,15 @@ fn typed_answering(lab: &Lab, line: &str, vars: Vars, answer: &[u8]) -> Vec<u8> 
         .spawn(pts)
         .unwrap();
     let mut out = Vec::new();
-    let mut screen = vt100::Parser::new(40, 120, 0);
     let mut buf = vec![0u8; 65536];
-    let (mut reported, mut attributes) = (0, 0);
+    let mut attributes = 0;
     let count =
         |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         match pty.read(&mut buf) {
             Ok(0) | Err(_) => break,
-            Ok(n) => {
-                out.extend_from_slice(&buf[..n]);
-                screen.process(&buf[..n]);
-            }
-        }
-        while reported < count(&out, b"\x1b[6n") {
-            reported += 1;
-            let (y, x) = screen.screen().cursor_position();
-            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
-                .unwrap();
+            Ok(n) => out.extend_from_slice(&buf[..n]),
         }
         while attributes < count(&out, b"\x1b[c") {
             attributes += 1;
@@ -1586,25 +1562,9 @@ fn doctor_and_check_ask_and_name_the_terminal_the_route_is_for() {
 
 /// What `tiles run --terminal <terminal> codex` left on a 40 by 120 screen
 /// that already held `lines` lines, the cursor on the row below them, in a
-/// terminal that answers device attributes and the cursor's position as it
-/// stands when asked; with every byte written.
+/// terminal that answers device attributes; with every byte written. A
+/// `tiles run` still going after 30 s is stopped.
 fn run_on_screen(lab: &Lab, terminal: &str, lines: u16) -> (vt100::Parser, Vec<u8>) {
-    let (screen, out, _) = run_answering(lab, terminal, lines, true, b"");
-    (screen, out)
-}
-
-/// [`run_on_screen`], where the terminal answers where its cursor is only
-/// if it `reports` (if not, it answers nothing to that question, device
-/// attributes included), and `keys` are typed once it is asked where its
-/// cursor is; with how long after the start the harness first wrote `got `.
-/// A `tiles run` still going after 30 s is stopped.
-fn run_answering(
-    lab: &Lab,
-    terminal: &str,
-    lines: u16,
-    reports: bool,
-    keys: &[u8],
-) -> (vt100::Parser, Vec<u8>, Option<Duration>) {
     use std::io::Write as _;
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(40, 120)).unwrap();
@@ -1638,11 +1598,10 @@ fn run_answering(
     }
     let count =
         |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
-    let (mut reported, mut attributes, mut typed) = (0, 0, false);
-    let (mut out, mut got) = (Vec::new(), None);
+    let mut attributes = 0;
+    let mut out = Vec::new();
     let mut buf = vec![0u8; 65536];
-    let start = Instant::now();
-    let deadline = start + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         // Read only what has come, so a run that hangs silent still ends.
         let left = rustix::event::Timespec::try_from(left.min(Duration::from_millis(100))).unwrap();
@@ -1658,27 +1617,9 @@ fn run_answering(
             Ok(n) => {
                 out.extend_from_slice(&buf[..n]);
                 screen.process(&buf[..n]);
-                if got.is_none() && has(&out, b"got ") {
-                    got = Some(start.elapsed());
-                }
             }
         }
-        // A terminal answers in order: the cursor's position as it stands
-        // once everything before the question is on the screen, then device
-        // attributes.
-        let asked = count(&out, b"\x1b[6n");
-        if asked > 0 && !typed {
-            typed = true;
-            pty.write_all(keys).unwrap();
-        }
-        while reports && reported < asked {
-            reported += 1;
-            let (y, x) = screen.screen().cursor_position();
-            pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
-                .unwrap();
-        }
-        let questions = count(&out, b"\x1b[c") - if reports { 0 } else { asked };
-        while attributes < questions {
+        while attributes < count(&out, b"\x1b[c") {
             attributes += 1;
             pty.write_all(b"\x1b[?62;c").unwrap();
         }
@@ -1687,7 +1628,7 @@ fn run_answering(
         let _ = child.kill();
     }
     let _ = child.wait();
-    (screen, out, got)
+    (screen, out)
 }
 
 /// A lab whose fake `codex` answers a version Tiles was not proved on, so
@@ -1747,18 +1688,4 @@ fn the_card_and_the_cursor_land_where_the_harness_wrote_after_lines_already_on_s
         }
         done(&lab);
     }
-}
-
-/// A terminal that answered nothing when first asked is not asked where
-/// its cursor is, and the harness still runs.
-#[test]
-fn a_terminal_that_answered_nothing_is_not_asked_where_its_cursor_is() {
-    let lab = noticed_lab("no-answer");
-    let out = run(&lab, "ghostty");
-    assert!(has(&out, b"assistant reply"));
-    assert!(
-        !has(&out, b"\x1b[6n"),
-        "a terminal that answered nothing was asked again"
-    );
-    done(&lab);
 }
