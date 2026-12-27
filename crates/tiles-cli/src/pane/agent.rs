@@ -156,6 +156,28 @@ struct Kept {
     elsewhere: bool,
 }
 
+impl Kept {
+    /// What a read tells of it, saying the pane stays on card `stays` where
+    /// that is this session's.
+    fn note(&self, stays: Option<&str>) -> String {
+        let stays = stays
+            .map(|card| format!(", so the pane stays on card {card}"))
+            .unwrap_or_default();
+        let elsewhere = if self.elsewhere {
+            format!(
+                "; {} opens it in a pane of its own",
+                tiles_mcp::pane::OPEN_TOOL
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "Card {} could not be shown{stays}: {}{elsewhere}",
+            self.card, self.why
+        )
+    }
+}
+
 /// What was picked on a card that is no longer shown.
 struct Past {
     card: String,
@@ -313,7 +335,9 @@ impl Open {
                     }
                 }
                 Say::Kept { n, why, elsewhere } => {
-                    if let Some(turn) = self.turn.take_if(|t| t.n == n) {
+                    if let Some(turn) = self.turn.take_if(|t| t.n == n)
+                        && self.earlier.is_none_or(|last| n > last)
+                    {
                         let why = tiles_term::sanitize::line(&why, 400);
                         self.cannot = elsewhere.then(|| (turn.card.clone(), why.clone()));
                         self.kept = Some(Kept {
@@ -461,20 +485,7 @@ impl Open {
             if let Some(report) = answer {
                 let (words, json) = self.asked(card, &report).unzip();
                 if let Some(kept) = self.kept.take() {
-                    told.push(format!(
-                        "Card {} could not be shown, so the pane stays on card {}: {}{}",
-                        kept.card,
-                        self.card,
-                        kept.why,
-                        if kept.elsewhere {
-                            format!(
-                                "; {} opens it in a pane of its own",
-                                tiles_mcp::pane::OPEN_TOOL
-                            )
-                        } else {
-                            String::new()
-                        }
-                    ));
+                    told.push(kept.note(Some(&self.card)));
                 }
                 told.extend(self.tell());
                 told.extend(words.flatten());
@@ -794,10 +805,10 @@ impl<'a> Agent<'a> {
             if kept.elsewhere {
                 return Ok(Turned::Elsewhere(kept.why));
             }
-            return Err(format!(
-                "card {id} could not be shown, so the pane stays on card {old}: {}",
-                kept.why
-            ));
+            let stays = before
+                .map(|old| format!(", so the pane stays on card {old}"))
+                .unwrap_or_default();
+            return Err(format!("card {id} could not be shown{stays}: {}", kept.why));
         }
         let text = took(id, before, false);
         if pane.read(shared).1.is_some() {
@@ -986,17 +997,21 @@ impl Panes for Agent<'_> {
         let earlier = self.open.borrow_mut().as_mut().and_then(|p| {
             p.hear(Duration::ZERO);
             let last = p.earlier?;
+            if let Some(kept) = p.kept.take() {
+                return Some(kept.note(None));
+            }
             let next = p
                 .turn
                 .as_ref()
                 .filter(|t| t.n > last && t.taken && p.runs());
-            Some(next.map(|t| t.card.clone()))
+            Some(next.map_or_else(none_opened, |t| {
+                format!(
+                    "The pane is loading card {}; ask again in a moment.",
+                    t.card
+                )
+            }))
         });
-        if let Some(next) = earlier {
-            let text = match next {
-                Some(next) => format!("The pane is loading card {next}; ask again in a moment."),
-                None => none_opened(),
-            };
+        if let Some(text) = earlier {
             return Ok((self.with_owed(&text, "", tiles_mcp::pane::room(None)), None));
         }
         if let Some(card) = card {

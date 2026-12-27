@@ -601,6 +601,59 @@ fn a_new_session_reads_no_pane_and_its_first_card_takes_the_split_of_the_one_bef
     });
 }
 
+// ADR-213: a card a new session opened that the pane of the session before
+// took and then could not show is told to the new session, by that card
+// alone, with why.
+#[test]
+fn a_new_sessions_card_the_pane_could_not_show_is_told_by_that_card_alone() {
+    in_herdr(&[Takes::Fails], std::process::id(), |agent, _| {
+        agent.open(ID, ROWS, &[]).unwrap();
+        agent.forget();
+        let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
+        assert_eq!(said, "The pane is loading card d4e5f6.");
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(
+            agent.state(None, &[]),
+            Ok(("Card d4e5f6 could not be shown: no room".into(), None))
+        );
+        assert_eq!(
+            agent.state(None, &[]),
+            Ok((
+                "This session has opened no pane; pane_open opens one.".into(),
+                None
+            ))
+        );
+    });
+}
+
+// ADR-213: a card the session before asked for, which the pane could not
+// show only after a new session began, is never told to the new one.
+#[test]
+fn a_card_the_session_before_asked_for_is_not_told_to_the_next() {
+    in_herdr(&[Takes::Fails], std::process::id(), |agent, panes| {
+        agent.open(ID, ROWS, &[]).unwrap();
+        let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
+        assert!(
+            said.starts_with("The pane is loading card d4e5f6"),
+            "{said}"
+        );
+        agent.forget();
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(
+            agent.state(None, &[]),
+            Ok((
+                "This session has opened no pane; pane_open opens one.".into(),
+                None
+            ))
+        );
+        let said = agent.open("c0ffee", ROWS, &[]).unwrap();
+        assert_eq!(said, "The pane now shows card c0ffee.");
+        let said = agent.state(None, &[]).unwrap().0;
+        assert!(!said.contains("d4e5f6") && !said.contains(ID), "{said}");
+        assert_eq!(panes.borrow().len(), 1);
+    });
+}
+
 /// The JSON the first test reads of card a1b2c3 with [`focus`] picked.
 const OLD_JSON: &str = "{\"a1b2c3\":{\"cards\":1,\"drill\":[],\"focus\":{\"card\":1,\
                         \"column\":\"region\",\"labels\":[],\"rows\":[2],\"title\":\"Orders\"},\
