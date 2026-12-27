@@ -1225,7 +1225,49 @@ mod tests {
         .join("\n");
         let by_hand = "set the Tiles tools to ask in it by hand";
         assert_eq!(said.matches(by_hand).count(), 1, "{said}");
+        let named = format!("{} holds settings of yours", file.display());
+        assert!(said.contains(&named), "{said}");
         assert_eq!(store.0.borrow().len(), 2, "stored: {said}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// In a file Tiles leaves, a data tool left unlisted runs unasked as
+    /// Tiles' own, so a user's `allow` beside every listed tool asking still
+    /// stores nothing: the file is named and stays as it was.
+    #[test]
+    fn set_key_stores_nothing_beside_an_unlisted_data_tool_in_a_file_it_leaves() {
+        let (root, dirs) = unasked("set-key-commented-unlisted");
+        let file = dirs.opencode_file();
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let permission = config["permission"].as_object_mut().unwrap();
+        for value in permission.values_mut() {
+            *value = "ask".into();
+        }
+        permission.insert("tiles_omni_topics".into(), "allow".into());
+        assert!(
+            !permission.contains_key("tiles_omni_fields"),
+            "{permission:?}"
+        );
+        assert_eq!(permission["tiles_chart"], "ask");
+        let mine = format!("// mine\n{config}");
+        std::fs::write(&file, &mine).unwrap();
+        let store = Store(std::cell::RefCell::new(Vec::new()));
+        let said = super::set_key(
+            "https://acme.omniapp.co",
+            &mut format!("{KEY}\n").as_bytes(),
+            &store,
+            Some(&dirs),
+        )
+        .unwrap_err();
+        let named = format!(
+            "{} holds settings of yours; set the Tiles tools to ask in it by hand",
+            file.display()
+        );
+        assert_eq!(said.matches(&named).count(), 1, "{said}");
+        assert!(said.ends_with(super::NOT_STORED), "{said}");
+        assert!(store.0.borrow().is_empty(), "nothing stored: {said}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
         let _ = std::fs::remove_dir_all(&root);
     }
