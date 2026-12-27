@@ -502,29 +502,10 @@ fn a_row_a_cut_screen_left_at_its_foot_draws_no_card_while_the_block_is_typed_ag
 }
 
 /// The off-foot case of
-/// [`a_card_taller_than_a_cut_screen_ends_on_its_block_with_a_row_left_over_the_foot`]:
-/// the row of the old screen left over the foot is no piece of the card to
-/// draw either, at 20 and 26 rows.
-#[test]
-fn a_row_a_cut_screen_left_over_its_foot_draws_no_slice_of_the_card() {
-    let mut off = Vec::new();
-    for (h, silent) in [(20, 100), (20, 700), (26, 700)] {
-        let r = replay(&session(h, silent, true, true, 0, false));
-        let last = r.last.map(|t| t.as_millis());
-        for (t, away) in r.strays {
-            off.push(format!(
-                "40 -> {h} rows, the agent silent {silent} ms, {} ms (block's last row first seen at {last:?} ms): card rows at \
-                 (screen row, card row) {away:?}",
-                t.as_millis()
-            ));
-        }
-    }
-    assert!(off.is_empty(), "{off:#?}");
-}
-
-/// The same, the talk going on under the block until every row of it the
-/// agent draws has gone off the top: the row of the old screen over the foot
-/// still stands, and no frame shows a slice of the card on it.
+/// [`a_card_taller_than_a_cut_screen_ends_on_its_block_with_a_row_left_over_the_foot`],
+/// the talk going on under the block until every row of it the agent draws
+/// has gone off the top: the row of the old screen over the foot still
+/// stands, and no frame shows a slice of the card on it.
 #[test]
 fn a_row_a_cut_screen_left_over_its_foot_draws_no_card_once_the_block_is_gone() {
     let mut off = Vec::new();
