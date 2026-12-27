@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "compose")]
 pub mod session;
+#[cfg(feature = "compose")]
+pub mod stream;
 
 /// How a bench binary measures, from its arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]

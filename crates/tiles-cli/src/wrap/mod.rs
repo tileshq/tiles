@@ -64,6 +64,7 @@ enum Event {
 
 /// What the wrapper knows of the terminal beyond the route.
 #[derive(Debug, Clone, Copy, Default)]
+#[allow(clippy::struct_excessive_bools)] // Independent facts of the terminal, none a step of another.
 pub struct Motion {
     /// Play entrances: in kitty, place cards early too.
     pub on: bool,
@@ -72,6 +73,10 @@ pub struct Motion {
     pub each_tick: bool,
     /// The terminal's default background, from `OSC 11`.
     pub background: Option<(u8, u8, u8)>,
+    /// Sixel: the terminal paints the pixels a picture leaves clear
+    /// ([`tiles_term::detect::Terminal::paints_clear_sixels`]), so none is
+    /// left so.
+    pub sixel_fill: bool,
     /// The run's token: only cards carrying it are drawn or sent ahead.
     pub session: u64,
     /// The harness's side panel ([`crate::harness::Harness::side_panel`]):
@@ -979,6 +984,9 @@ fn painter<P: paint::Pictures>(
     }
     if motion.on {
         painter = painter.with_motion(motion.background);
+    }
+    if motion.sixel_fill {
+        painter = painter.with_sixel_fill(motion.background);
     }
     if motion.each_tick {
         painter = painter.with_frames_each_tick();

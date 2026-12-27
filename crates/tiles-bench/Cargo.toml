@@ -44,6 +44,17 @@ required-features = ["compose"]
 name = "replay"
 required-features = ["compose"]
 
+[[test]]
+name = "sixel_bytes"
+required-features = ["compose"]
+
+# Its own main, so the replays it counts the page faults of run on the
+# process's main thread, as the bench's do.
+[[test]]
+name = "sixel_faults"
+harness = false
+required-features = ["compose"]
+
 # `bench-paint` compiles the painter from `crates/tiles-cli/src/wrap/` through
 # `#[path]`, where cargo-machete does not look.
 [package.metadata.cargo-machete]

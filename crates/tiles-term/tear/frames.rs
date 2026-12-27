@@ -64,6 +64,7 @@ use tiles_term::compose::pipe::{self, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::{Art, CardId};
+use tiles_term::detect::Terminal;
 use tiles_term::image::Rgba;
 
 use crate::bounds::{OnThread, held_kib};
@@ -434,7 +435,14 @@ impl Session {
     fn new(sink: usize, rows: u16, cols: u16) -> Self {
         let facts = facts();
         let which = SINKS[sink % SINKS.len()];
-        let made = sink::make_paced(which, ENTRANCE.0, sink::split(which, &facts), 0, &facts);
+        let made = sink::make_paced(
+            which,
+            ENTRANCE.0,
+            sink::split(which, &facts),
+            0,
+            &facts,
+            Terminal::Unknown,
+        );
         let frames = Some((u16::from(ENTRANCE.0), ENTRANCE.1));
         let (entrance, steps) = sink::entrance(made.as_ref(), frames);
         let size = clamp(rows, cols);

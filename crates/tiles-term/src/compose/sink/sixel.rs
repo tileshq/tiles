@@ -53,7 +53,8 @@ type Cut = (
 /// card or two may wait for their blocks.
 const MOST_AHEAD: usize = 40;
 /// Most bytes of pictures made ahead held at once: a card's entrance on
-/// foot is 9 pictures of 5 to 35 KB.
+/// foot is 9 pictures of 5 to 35 KB on the encoder's old fixed palette,
+/// about 1.4 times that with each picture's own.
 const MOST_BYTES: usize = 8 << 20;
 /// Longest a card waits for its picture made away before its frame makes
 /// it (ADR-144): the frame tick, main's 50 ms, a step of an entrance. A
@@ -93,6 +94,9 @@ pub struct Sixel {
     page: Option<(u8, u8, u8)>,
     /// The 16 named colours as the terminal answered them.
     palette: Vec<(u8, (u8, u8, u8))>,
+    /// The terminal paints the pixels a picture leaves clear: none is left
+    /// so ([`sixel::encode_filled`]).
+    fill: bool,
     /// The bands on screen as this sink left them.
     placed: Vec<(Band, Placed)>,
     /// The last picture of each card, sent again while it moves.
@@ -134,6 +138,7 @@ impl Sixel {
             cell: facts.cell_px,
             page: facts.colours[1],
             palette: facts.palette.clone(),
+            fill: false,
             placed: Vec::new(),
             cuts: BTreeMap::new(),
             ahead: Vec::new(),
@@ -148,6 +153,14 @@ impl Sixel {
             last: None,
             owed_since: BTreeMap::new(),
         }
+    }
+
+    /// This sink for a terminal that paints the pixels a picture leaves
+    /// clear where `fill` ([`crate::detect::Terminal::paints_clear_sixels`]).
+    #[must_use]
+    pub fn filling(mut self, fill: bool) -> Self {
+        self.fill = fill;
+        self
     }
 
     /// `band` cut to the rows above the screen's last.
@@ -174,9 +187,10 @@ impl Sixel {
     }
 
     /// `band` as this sink draws it: the settled card where the colour it
-    /// sits on is not known. A sixel's clear pixels draw nothing, so a step
-    /// that cannot be made opaque would leave the one before it showing
-    /// where the card floated from.
+    /// sits on is not known. A step that cannot be made opaque would leave
+    /// the one before it showing where the card floated from: its clear
+    /// pixels draw nothing in foot and Windows Terminal, and are laid on the
+    /// card's own colour for iTerm2 ([`sixel::encode_filled`]).
     fn shown(&self, band: &Band) -> Band {
         match self.under(band) {
             Some(_) => *band,
@@ -208,14 +222,18 @@ impl Sixel {
         let source = art
             .source(band.card, step, band.first, rows)
             .or_else(|| art.source(band.card, SETTLED, band.first, rows))?;
-        let (band, cell) = (*band, self.cell);
+        let (band, cell, fill) = (*band, self.cell, self.fill);
         let work: Work = Box::new(move || {
-            let img = fit(&source()?, &band, rows, cell);
+            let img = fit(source()?, &band, rows, cell);
             let img = match under {
-                Some(c) => opaque(&img, c),
+                Some(c) => opaque(img, c),
                 None => img,
             };
-            let bytes = sixel::encode(&img);
+            let bytes = if fill {
+                sixel::encode_filled(&img, under)
+            } else {
+                sixel::encode(&img)
+            };
             (bytes.len() <= MAX_PICTURE).then_some(bytes)
         });
         Some((cut, work))
@@ -364,8 +382,9 @@ fn indexed(i: u8) -> (u8, u8, u8) {
 /// `img`, a card's rows drawn for its own cells, as the band's `rows` rows
 /// at the terminal's cell: its left part where the band is narrower than
 /// the card, stretched or shrunk to the cells, and as high as whole sixel
-/// rows inside them. Without a known cell, the picture's own pixels.
-fn fit(img: &Rgba, band: &Band, rows: u16, cell: Option<(u16, u16)>) -> Rgba {
+/// rows inside them. Without a known cell, the picture's own pixels. A
+/// picture that fits already is given back as it is, not copied.
+fn fit(img: Rgba, band: &Band, rows: u16, cell: Option<(u16, u16)>) -> Rgba {
     let card_cols = u32::from(band.card_cols.max(1));
     let cols = u32::from(band.cols).min(card_cols);
     let from_w = (img.width * cols).div_ceil(card_cols).min(img.width).max(1);
@@ -375,6 +394,9 @@ fn fit(img: &Rgba, band: &Band, rows: u16, cell: Option<(u16, u16)>) -> Rgba {
     let to_h = (to_h / SIXEL_ROW * SIXEL_ROW).max(SIXEL_ROW.min(to_h));
     let from_h = img.height.max(1);
     let full_h = cell.map_or(img.height, |(_, h)| u32::from(rows) * u32::from(h));
+    if (from_w, to_w, full_h, to_h) == (img.width, img.width, img.height, img.height) {
+        return img;
+    }
     let mut data = Vec::with_capacity(to_w as usize * to_h as usize * 4);
     for y in 0..to_h {
         // Rows are taken by the cell they are in, so cutting the last sixel
@@ -389,7 +411,7 @@ fn fit(img: &Rgba, band: &Band, rows: u16, cell: Option<(u16, u16)>) -> Rgba {
             }
         }
     }
-    Rgba::new(to_w, to_h, data).unwrap_or_else(|| img.clone())
+    Rgba::new(to_w, to_h, data).unwrap_or(img)
 }
 
 /// `v * num / den`, rounded down.
@@ -418,11 +440,12 @@ fn same_place(a: &Band, b: &Band) -> bool {
         == (b.card, b.row, b.col, b.rows, b.cols, b.first)
 }
 
-/// `img` laid on `under`: every pixel opaque.
-fn opaque(img: &Rgba, under: (u8, u8, u8)) -> Rgba {
+/// `img` laid on `under`: every pixel opaque. In place: a copy as large as
+/// the picture, made and dropped for each, is one more the allocator may
+/// give back to the system and fault in again for the next.
+fn opaque(mut img: Rgba, under: (u8, u8, u8)) -> Rgba {
     let (r, g, b) = under;
-    let mut data = img.data.clone();
-    for px in data.as_chunks_mut::<4>().0 {
+    for px in img.data.as_chunks_mut::<4>().0 {
         let a = u32::from(px[3]);
         let mix = |c: u8, u: u8| {
             u8::try_from((u32::from(c) * a + u32::from(u) * (255 - a) + 127) / 255).unwrap_or(255)
@@ -432,11 +455,7 @@ fn opaque(img: &Rgba, under: (u8, u8, u8)) -> Rgba {
         px[2] = mix(px[2], b);
         px[3] = 255;
     }
-    Rgba {
-        width: img.width,
-        height: img.height,
-        data,
-    }
+    img
 }
 
 impl BandSink for Sixel {

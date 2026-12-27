@@ -20,6 +20,7 @@ use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::{Art, CardId};
+use tiles_term::detect::Terminal;
 use tiles_term::image::Rgba;
 use tiles_term::kitty;
 
@@ -393,7 +394,14 @@ fn play(route: &Route, scale: u8, motion: Motion) -> Played {
     let cache = dir.join("session");
     std::fs::create_dir_all(cache.join("cards")).unwrap();
     let steps = u8::try_from(frames).unwrap();
-    let sink = sink::make_paced(route.sink, steps, split, SESSION, &route.facts);
+    let sink = sink::make_paced(
+        route.sink,
+        steps,
+        split,
+        SESSION,
+        &route.facts,
+        Terminal::Unknown,
+    );
     let (entrance, sink_steps) = sink::entrance(sink.as_ref(), Some((frames, ms)));
     let mut pipe = Pipe::new((ROWS, COLS), route.facts.clone(), sink, None);
     pipe.scene.entrance(entrance, sink_steps);

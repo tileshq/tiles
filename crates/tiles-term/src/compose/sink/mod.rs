@@ -16,6 +16,7 @@ mod tests;
 use super::facts::Facts;
 use super::route::Sink;
 use super::types::{Art, Band, BandSink, CardId};
+use crate::detect::Terminal;
 
 /// The sink `which` names, for entrances of `frames` engine frames, the
 /// blank first and the settled last included (0 for none). Session 0: see
@@ -29,7 +30,7 @@ pub fn make(which: Sink, frames: u8, facts: &Facts) -> Box<dyn BandSink> {
 /// Warp keeps pictures by id across the sessions of one tab.
 #[must_use]
 pub fn make_for(which: Sink, frames: u8, session: u64, facts: &Facts) -> Box<dyn BandSink> {
-    make_paced(which, frames, 1, session, facts)
+    make_paced(which, frames, 1, session, facts, Terminal::Unknown)
 }
 
 /// The engine frames drawn to each of main's 50 ms frames on `which` in a
@@ -62,7 +63,7 @@ pub fn drawn(frames: u16, split: u8) -> u16 {
 }
 
 /// [`make_for`] of an entrance drawn `split` frames to each of main's, the
-/// blank first and the settled last of `frames` included.
+/// blank first and the settled last of `frames` included, in `terminal`.
 #[must_use]
 pub fn make_paced(
     which: Sink,
@@ -70,6 +71,7 @@ pub fn make_paced(
     split: u8,
     session: u64,
     facts: &Facts,
+    terminal: Terminal,
 ) -> Box<dyn BandSink> {
     let steps = frames.saturating_sub(2);
     let split = split.max(1);
@@ -85,7 +87,9 @@ pub fn make_paced(
             Box::new(placeholder::Placeholder::of_session(false, steps, session).paced(split))
         }
         Sink::Precut => Box::new(precut::Precut::of_session(steps, session).paced(split)),
-        Sink::Sixel => Box::new(sixel::Sixel::new(steps, facts)),
+        Sink::Sixel => {
+            Box::new(sixel::Sixel::new(steps, facts).filling(terminal.paints_clear_sixels()))
+        }
         Sink::Text => Box::new(text::Text),
     }
 }

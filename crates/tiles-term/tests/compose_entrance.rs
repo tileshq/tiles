@@ -17,6 +17,7 @@ use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::{Art, CardId, Source};
+use tiles_term::detect::Terminal;
 use tiles_term::image::Rgba;
 use tiles_term::kitty;
 
@@ -30,9 +31,8 @@ const SETTLED: u8 = u8::MAX;
 const CELL: (u16, u16) = (10, 20);
 
 /// The colour a sixel of card `index` (of the deck's ids) at engine frame
-/// `step` is drawn in: a colour of the sixel encoder's cube of its own, red
-/// and green telling the frame (none for the settled card), blue the card.
-/// Frames 1 to 17; never a grey, which the encoder puts on another ramp.
+/// `step` is drawn in: a colour of its own in fifths, red and green telling
+/// the frame (none for the settled card), blue the card. Frames 1 to 17.
 fn colour_of(index: usize, step: u8) -> [u8; 4] {
     let k = if step == SETTLED { 0 } else { step };
     let b = 3 + u8::try_from(index).unwrap();
@@ -40,10 +40,11 @@ fn colour_of(index: usize, step: u8) -> [u8; 4] {
 }
 
 /// The card index and engine frame of a sixel drawn in one colour of
-/// [`colour_of`], by its first colour register.
+/// [`colour_of`], by the colour of its first register: a fifth is 20 percent.
 fn of_colour(sixel: &str) -> Option<(usize, u8)> {
-    let reg: u16 = sixel.split('#').nth(1)?.split(';').next()?.parse().ok()?;
-    let (r, g, b) = (reg / 36, reg / 6 % 6, reg % 6);
+    let mut pct = sixel.split('#').nth(1)?.split(';').skip(2);
+    let mut fifths = || Some(pct.next()?.parse::<u16>().ok()? / 20);
+    let (r, g, b) = (fifths()?, fifths()?, fifths()?);
     let index = usize::from(b.checked_sub(3)?);
     let k = u8::try_from(r * 6 + g).ok()?;
     Some((index, if k == 0 { SETTLED } else { k }))
@@ -575,7 +576,7 @@ fn a_slow_reveal_write_keeps_the_first_frame_its_50_ms() {
 /// one included.
 fn paced(which: Sink, facts: &Facts, frames: u16, split: u8) -> Pipe {
     let count = u8::try_from(frames).unwrap();
-    let sink = sink::make_paced(which, count, split, 0, facts);
+    let sink = sink::make_paced(which, count, split, 0, facts, Terminal::Unknown);
     let (entrance, steps) = sink::entrance(sink.as_ref(), Some((frames, 50)));
     let mut pipe = Pipe::new((ROWS, COLS), facts.clone(), sink, None);
     pipe.scene.entrance(entrance, steps);
