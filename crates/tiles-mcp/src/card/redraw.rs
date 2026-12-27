@@ -46,6 +46,13 @@ pub fn needs_its_session(cache: &Cache, id: &str) -> bool {
         && cache.read_call(id).is_some_and(|c| from_fetched(&c))
 }
 
+/// Whether `card` was drawn from fetched rows: what [`needs_its_session`]
+/// reads from its saved call, whose origins are its faces' `fetched`, so
+/// once the drawing process lets go of it, it needs its session.
+pub(super) fn drawn_from_fetched(card: &Card) -> bool {
+    card.faces.iter().any(|f| f.fetched.is_some())
+}
+
 /// The tool arguments card `id` was drawn from, as JSON text, for `tiles
 /// pane <id>`. The call file holds no fetched row (ADR-027), so a card drawn
 /// from Omni or a warehouse is fetched again by whoever reads it.

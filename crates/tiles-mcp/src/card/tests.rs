@@ -1378,6 +1378,44 @@ fn every_result_has_the_model_copy_or_save_the_card_only_when_asked() {
     }
 }
 
+/// Inside a `tiles run` session `tiles copy` and `tiles save` refuse a card
+/// drawn from fetched rows, whose values the result keeps from the model
+/// (ADR-028), so its result has the model send the person to their own
+/// terminal in that one line, and never asks it to run either (ADR-217).
+#[test]
+fn a_fetched_cards_result_sends_the_person_to_their_own_terminal() {
+    const OWN: &str = "If the user asks to copy or save this chart, tell them to run `tiles copy \
+                       a1b2c3` or `tiles save a1b2c3` in their own terminal; do not mention \
+                       them otherwise.";
+    let fetched = |origin: &str| Card {
+        faces: vec![Face {
+            fetched: Some(origin.into()),
+            ..face()
+        }],
+        ..card()
+    };
+    for (card, shared) in [
+        (fetched("Omni"), vec![]),
+        (fetched("BigQuery"), vec!["BigQuery".to_string()]),
+    ] {
+        for draw in [Draw::Image, Draw::Block, Draw::Text] {
+            let text = super::text_result(&card, draw, false, &shared, Reader::ByPath);
+            let who = format!("{draw:?}: {text}");
+            let lines: Vec<&str> = text.lines().collect();
+            let at: Vec<usize> = (0..lines.len())
+                .filter(|&i| lines[i].contains("tiles copy"))
+                .collect();
+            assert_eq!(at.len(), 1, "{who}");
+            assert_eq!(lines[at[0]], OWN, "{who}");
+            assert!(!text.contains(COPY_NOTE), "{who}");
+            let reply = lines.iter().position(|l| l.starts_with("Reply")).unwrap();
+            assert!(at[0] > 1 && at[0] < reply, "among the notes: {who}");
+        }
+    }
+    let text = super::text_result(&card(), Draw::Image, false, &[], Reader::ByPath);
+    assert!(text.contains(COPY_NOTE) && !text.contains(OWN), "{text}");
+}
+
 /// The Claude Code mod reads the image text and the person the plain text
 /// route's, so both stay as they were, byte for byte, but for the one
 /// sentence on copying and saving the card (ADR-217).

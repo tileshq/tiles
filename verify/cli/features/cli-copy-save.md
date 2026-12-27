@@ -9,7 +9,7 @@
 - `save-downloads` writes `~/Downloads/<title>-<id>.png`, then `-2`, `-3`, and prints the full path.
 - `copy-save-newest` takes the most recent card with no id: the newest in the cache, or inside a `tiles run` session the session's own.
 - `copy-save-asked` has the model run `tiles copy <id>` or `tiles save <id>` when the person asks it to copy or save a chart, from one sentence of the chart result, and name neither in an ordinary reply.
-- `copy-save-withheld` refuses, inside a `tiles run` session (`TILES_RUN` or `TILES_DRAW` set), a card drawn from Omni, warehouse or file rows, whose values the result keeps from the model, with one line saying to run the command in your own terminal; outside a session, and from the `tiles open` window's buttons, it works.
+- `copy-save-withheld` refuses, inside a `tiles run` session (`TILES_RUN` or `TILES_DRAW` set), a card drawn from Omni, warehouse or file rows, whose values the result keeps from the model, with one line saying to run the command in your own terminal, and that card's chart result has the model tell the person so instead of running it; outside a session, and from the `tiles open` window's buttons, it works.
 - `window-buttons` gives the macOS `tiles open` window a Copy and a Download button, also Cmd-C and Cmd-S, which run the commands and show what they printed for 4 s; no right-click menu.
 
 ## How a user gets there
