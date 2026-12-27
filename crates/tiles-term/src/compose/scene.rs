@@ -2356,7 +2356,7 @@ impl Scene {
     /// that has ended are read as its rows: the box stays under them, or
     /// goes down with them, as under those.
     fn stand(&mut self, grid: &Grid, look: &Look, growing: Option<&Growing>, edge: usize) {
-        match growing.and_then(|g| Some((typed_piece(look, &g.id)?, g.to))) {
+        match growing.and_then(|g| Some((self.typed_piece(look, &g.id)?, g.to))) {
             Some((b, to)) => self.stood.read(grid, top_of(b, b.y), to, edge),
             None => self.stood = Stand::at(grid, 0, 0, edge),
         }
