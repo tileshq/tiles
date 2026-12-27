@@ -562,8 +562,7 @@ fn the_real_window_saves_the_card_when_its_download_button_is_pressed() {
         .lines()
         .next()
         .and_then(|l| l.split_once(": "))
-        .map(|(_, p)| std::fs::read(p).unwrap())
-        .unwrap_or_else(|| panic!("{said}"));
+        .map_or_else(|| panic!("{said}"), |(_, p)| std::fs::read(p).unwrap());
     let downloads = home.join("Downloads");
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -576,7 +575,7 @@ fn the_real_window_saves_the_card_when_its_download_button_is_pressed() {
                     .collect()
             })
             .unwrap_or_default();
-        if saved.iter().any(|s| *s == shown) {
+        if saved.contains(&shown) {
             assert_eq!(saved.len(), 1, "one press, one file");
             break;
         }
