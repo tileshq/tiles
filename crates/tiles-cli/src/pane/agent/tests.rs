@@ -11,6 +11,7 @@ use tiles_mcp::server::Panes as _;
 
 use super::super::link::Guest;
 use super::super::open::Cmd;
+use super::super::session::Sessions as _;
 use super::super::wire::{Ask, Pick, Report, Say, What};
 use super::{Agent, Omni, run, split, start};
 
@@ -562,6 +563,38 @@ fn the_open_pane_takes_another_card_and_its_old_picks_are_told_once_as_the_old_c
         assert_eq!(
             said,
             "The pane now shows card d4e5f6 again, with nothing picked."
+        );
+        let asked = panes.borrow_mut().remove(0);
+        assert!(!asked.is_finished());
+    });
+}
+
+// ADR-213: a new session of Pi's reads no pane, by card or not, and nothing
+// picked on the one the session before it opened; its first card takes that
+// pane's split, whose answer tells nothing picked before, and the card before
+// is none of its.
+#[test]
+fn a_new_session_reads_no_pane_and_its_first_card_takes_the_split_of_the_one_before() {
+    in_herdr(&[Takes::Shows], std::process::id(), |agent, panes| {
+        agent.open(ID, ROWS, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
+        assert!(said.contains("focused a mark by region"), "{said}");
+        agent.forget();
+        let none = "This session has opened no pane; pane_open opens one.".to_string();
+        for card in [None, Some(ID), Some("d4e5f6")] {
+            assert_eq!(agent.state(card, &[]), Ok((none.clone(), None)));
+        }
+        let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
+        assert_eq!(said, "The pane now shows card d4e5f6.");
+        assert_eq!(panes.borrow().len(), 1, "one split, by the first session");
+        let said = agent.state(None, &[]).unwrap().0;
+        assert_eq!(
+            said,
+            "The pane is open on card d4e5f6, \"\" (0 cards). The user has picked nothing."
+        );
+        assert_eq!(
+            agent.state(Some(ID), &[]),
+            Err("the pane shows card d4e5f6, not card a1b2c3".into())
         );
         let asked = panes.borrow_mut().remove(0);
         assert!(!asked.is_finished());

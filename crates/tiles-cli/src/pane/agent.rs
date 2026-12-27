@@ -13,6 +13,7 @@ use tiles_mcp::{cache, settings};
 
 use super::link::Host;
 use super::open::{self, Cmd, Opened, Place, Start};
+use super::session::Sessions;
 pub use super::wire::Omni;
 use super::wire::{Ask, Report, Say};
 use crate::harness::RUN_OMNI_ENV;
@@ -234,6 +235,10 @@ struct Open {
     asked: u64,
     /// It was asked to close, for another card.
     closing: bool,
+    /// It was opened by an earlier session, which asked it its questions up
+    /// to this one: nothing of it is told, and it is this session's once it
+    /// shows a card this session asked for.
+    earlier: Option<u64>,
 }
 
 /// How a pane stands once what it said was read.
@@ -289,6 +294,12 @@ impl Open {
                 }
                 Say::Shown { n } => {
                     if let Some(turn) = self.turn.take_if(|t| t.n == n) {
+                        if let Some(last) = self.earlier {
+                            self.card = turn.card;
+                            self.seen = None;
+                            self.earlier = (n <= last).then_some(last);
+                            continue;
+                        }
                         let past = self.past.take().filter(|p| !p.told);
                         self.owed.extend(past.and_then(|p| p.words()));
                         let again = turn.card == self.card;
@@ -371,9 +382,21 @@ impl Open {
         std::mem::take(&mut self.owed)
     }
 
-    /// Whether card `card` is the one it shows or the one it showed before.
+    /// Whether card `card` is the one it shows or the one it showed before,
+    /// for this session.
     fn shows(&self, card: &str) -> bool {
-        self.card == card || self.past.as_ref().is_some_and(|p| p.card == card)
+        self.earlier.is_none()
+            && (self.card == card || self.past.as_ref().is_some_and(|p| p.card == card))
+    }
+
+    /// Forgets all it knows of what was picked, for a new session.
+    fn forget(&mut self) {
+        self.earlier = Some(self.asked);
+        self.seen = None;
+        self.past = None;
+        self.owed.clear();
+        self.kept = None;
+        self.cannot = None;
     }
 
     /// What was picked on card `card`, where it is the one it shows, as `now`
@@ -384,7 +407,7 @@ impl Open {
         card: Option<&str>,
         now: &Report,
     ) -> Option<(Option<String>, serde_json::Value)> {
-        let card = card?;
+        let card = card.filter(|_| self.earlier.is_none())?;
         if card == self.card {
             return Some((None, now.by_card(card)));
         }
@@ -403,7 +426,7 @@ impl Open {
     /// The same as the pane goes, and what was picked on the card it shows,
     /// as just read where `read` says so. Nothing where it never showed one.
     fn part(&mut self, read: bool) -> Vec<String> {
-        if std::mem::replace(&mut self.parted, true) || !self.ready {
+        if std::mem::replace(&mut self.parted, true) || !self.ready || self.earlier.is_some() {
             return Vec::new();
         }
         let mut out = self.tell();
@@ -591,7 +614,9 @@ impl<'a> Agent<'a> {
             && let Some(mut pane) = open.take()
         {
             let mut out = pane.tell();
-            if let (false, Standing::Over(Some(why))) = (pane.ready, &pane.stands) {
+            if let (false, None, Standing::Over(Some(why))) =
+                (pane.ready, pane.earlier, &pane.stands)
+            {
                 out.push(format!("The pane on card {} closed: {why}.", pane.card));
             }
             self.owed.borrow_mut().extend(out);
@@ -731,6 +756,7 @@ impl<'a> Agent<'a> {
         // One it never took was dropped, since it answered after it.
         pane.turn = None;
         let old = pane.card.clone();
+        let before = pane.earlier.is_none().then_some(old.as_str());
         if let Some(omni) = self.omni.as_ref().filter(|_| asks.omni)
             && !pane.knows_omni
         {
@@ -759,9 +785,7 @@ impl<'a> Agent<'a> {
         match &pane.turn {
             Some(turn) if turn.taken => {
                 self.owed.borrow_mut().extend(pane.tell());
-                return Ok(Turned::Done(format!(
-                    "The pane is loading card {id}, and shows card {old} until it is drawn."
-                )));
+                return Ok(Turned::Done(took(id, before, true)));
             }
             Some(_) => return busy(),
             None => {}
@@ -775,11 +799,7 @@ impl<'a> Agent<'a> {
                 kept.why
             ));
         }
-        let text = if old == id {
-            format!("The pane now shows card {id} again, with nothing picked.")
-        } else {
-            format!("The pane now shows card {id}, in place of card {old}.")
-        };
+        let text = took(id, before, false);
         if pane.read(shared).1.is_some() {
             self.owed.borrow_mut().extend(pane.tell());
         }
@@ -818,6 +838,7 @@ impl<'a> Agent<'a> {
             stands: Standing::On,
             asked: 0,
             closing: false,
+            earlier: None,
         };
         let name = place.name();
         let at = place.beside();
@@ -911,6 +932,20 @@ impl<'a> Agent<'a> {
     }
 }
 
+/// A new session of the add-on whose pane this is is told nothing of what
+/// was picked on the panes before it, nor which cards they show, and its
+/// first card takes the split of the one open.
+impl Sessions for Agent<'_> {
+    fn forget(&self) {
+        self.owed.take();
+        for slot in [&self.open, &self.old] {
+            if let Some(pane) = slot.borrow_mut().as_mut() {
+                pane.forget();
+            }
+        }
+    }
+}
+
 impl Panes for Agent<'_> {
     fn open(&self, id: &str, asks: Asks, shared: &[String]) -> Result<String, String> {
         if !tiles_term::block::is_card_id(id) {
@@ -946,6 +981,24 @@ impl Panes for Agent<'_> {
         card: Option<&str>,
         shared: &[String],
     ) -> Result<(String, Option<serde_json::Value>), String> {
+        // A pane an earlier session opened is none of this one's, but for a
+        // card this one asked it to show.
+        let earlier = self.open.borrow_mut().as_mut().and_then(|p| {
+            p.hear(Duration::ZERO);
+            let last = p.earlier?;
+            let next = p
+                .turn
+                .as_ref()
+                .filter(|t| t.n > last && t.taken && p.runs());
+            Some(next.map(|t| t.card.clone()))
+        });
+        if let Some(next) = earlier {
+            let text = match next {
+                Some(next) => format!("The pane is loading card {next}; ask again in a moment."),
+                None => none_opened(),
+            };
+            return Ok((self.with_owed(&text, "", tiles_mcp::pane::room(None)), None));
+        }
         if let Some(card) = card {
             let shows =
                 |p: &RefCell<Option<Open>>| p.borrow().as_ref().is_some_and(|p| p.shows(card));
@@ -967,12 +1020,8 @@ impl Panes for Agent<'_> {
         }
         let mut slot = self.open.borrow_mut();
         let Some(pane) = slot.as_mut() else {
-            let text = format!(
-                "This session has opened no pane; {} opens one.",
-                tiles_mcp::pane::OPEN_TOOL,
-            );
             let room = tiles_mcp::pane::room(json.as_ref());
-            return Ok((self.with_owed(&text, "", room), json));
+            return Ok((self.with_owed(&none_opened(), "", room), json));
         };
         let (mut text, over, asked) = pane.said(shared, card, &mut self.owed.borrow_mut());
         json = asked.or(json);
@@ -981,7 +1030,10 @@ impl Panes for Agent<'_> {
         }
         // While this one has not started, or has ended, the one before it is
         // what the user sees.
-        if !up && let Some(mut old) = self.old.take() {
+        let old = (!up)
+            .then(|| self.old.borrow_mut().take_if(|p| p.earlier.is_none()))
+            .flatten();
+        if let Some(mut old) = old {
             let (said, gone, asked) = old.said(shared, card, &mut self.owed.borrow_mut());
             json = json.or(asked);
             if !text.is_empty() && !said.is_empty() {
@@ -997,6 +1049,31 @@ impl Panes for Agent<'_> {
         let room = tiles_mcp::pane::room(json.as_ref());
         Ok((self.with_owed("", &text, room), json))
     }
+}
+
+/// What the agent is told as the open pane takes card `id`, still `loading`
+/// it or not, in place of card `before`, which is none where an earlier
+/// session opened that pane.
+fn took(id: &str, before: Option<&str>, loading: bool) -> String {
+    match (before, loading) {
+        (None, true) => format!("The pane is loading card {id}."),
+        (Some(old), true) => {
+            format!("The pane is loading card {id}, and shows card {old} until it is drawn.")
+        }
+        (None, false) => format!("The pane now shows card {id}."),
+        (Some(old), false) if old == id => {
+            format!("The pane now shows card {id} again, with nothing picked.")
+        }
+        (Some(old), false) => format!("The pane now shows card {id}, in place of card {old}."),
+    }
+}
+
+/// What reading the pane says where this session opened none.
+fn none_opened() -> String {
+    format!(
+        "This session has opened no pane; {} opens one.",
+        tiles_mcp::pane::OPEN_TOOL,
+    )
 }
 
 /// `first`, `parts` and `then`, each on a line of its own where there is one.

@@ -2,9 +2,10 @@
 //! add-on that has no MCP server. Pi's extension draws each card with
 //! `tiles card`, one process a card, and a pane needs one that lasts: it
 //! holds the pane's line, and one pane at a time belongs to a session
-//! ([`super::agent`]). So the extension keeps this command running for its
-//! session and sends it the pane tools' calls, which are answered by the
-//! code the MCP server answers them with ([`tiles_mcp::pane::told`]).
+//! ([`super::agent`]). So the extension keeps this command running while Pi
+//! runs, as the other harnesses keep their server, and sends it the pane
+//! tools' calls, which are answered by the code the MCP server answers them
+//! with ([`tiles_mcp::pane::told`]).
 //!
 //! One JSON object a line each way, at most [`MAX_LINE_BYTES`] in. A call is
 //! `{"n", "tool", "arguments", "drew"}`: a number the answer repeats, the
@@ -12,8 +13,11 @@
 //! ids of the cards the session's chart tool drew, the only ones a pane
 //! opens (ADR-073). Every call names them all: the list is the add-on's to
 //! keep, and this command keeps none. The answer is `{"n", "text",
-//! "isError"}`. It ends when its input does, and the pane, which is the
-//! user's, stays open.
+//! "isError"}`. The line [`NEW_SESSION`] says Pi began another session, and
+//! is not answered: from then on reading the pane says no pane was opened
+//! and tells nothing picked before, and the next card opened takes the split
+//! of the pane that is open ([`Sessions::forget`]). It ends when its input
+//! does, and the pane, which is the user's, stays open.
 
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, Read as _, Write};
@@ -26,6 +30,17 @@ use tiles_mcp::server::Panes;
 
 /// The word after `tiles pane` that starts it.
 pub const FLAG: &str = "--session";
+
+/// The line that says the add-on began another session.
+pub const NEW_SESSION: &str = r#"{"session":"new"}"#;
+
+/// The pane of an add-on's sessions, one after another.
+pub trait Sessions: Panes {
+    /// Another session begins: what was picked on the pane before it, and
+    /// which card that showed, are none of its, and its first card takes
+    /// that pane's split.
+    fn forget(&self);
+}
 
 /// Longest line read: a call's few words and the ids of a session's cards,
 /// of which the extension names its last thousand.
@@ -42,7 +57,7 @@ const MAX_LINE_BYTES: usize = 64 * 1024;
 pub fn serve(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
-    panes: &dyn Panes,
+    panes: &dyn Sessions,
     cache: &Result<Cache, Failure>,
     shared: &[String],
     block: bool,
@@ -63,7 +78,10 @@ pub fn serve(
         } else if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         } else {
-            answer(&line, panes, cache, shared, block)
+            match answer(&line, panes, cache, shared, block) {
+                Some(answer) => answer,
+                None => continue,
+            }
         };
         writeln!(output, "{answer}")?;
         output.flush()?;
@@ -92,24 +110,30 @@ fn refusal(n: &Value, why: &str) -> Value {
     json!({ "n": n, "text": why, "isError": true })
 }
 
-/// The answer to the call on `line`. The cards its session drew are the ids
-/// under `drew` that read as a card's id; anything else there is no card.
+/// The answer to the call on `line`, or nothing where it is
+/// [`NEW_SESSION`]. The cards its session drew are the ids under `drew` that
+/// read as a card's id; anything else there is no card.
 fn answer(
     line: &[u8],
-    panes: &dyn Panes,
+    panes: &dyn Sessions,
     cache: &Result<Cache, Failure>,
     shared: &[String],
     block: bool,
-) -> Value {
-    let Ok(Value::Object(call)) = serde_json::from_slice::<Value>(line) else {
-        return refusal(&Value::Null, "the call is not one JSON object");
+) -> Option<Value> {
+    let call = serde_json::from_slice::<Value>(line).ok();
+    if call == serde_json::from_str(NEW_SESSION).ok() {
+        panes.forget();
+        return None;
+    }
+    let Some(Value::Object(call)) = call else {
+        return Some(refusal(&Value::Null, "the call is not one JSON object"));
     };
     let n = match call.get("n") {
         Some(n) if n.is_u64() => n.clone(),
         _ => Value::Null,
     };
     let Some(tool) = call.get("tool").and_then(Value::as_str) else {
-        return refusal(&n, "the call names no tool");
+        return Some(refusal(&n, "the call names no tool"));
     };
     let drawn: BTreeSet<String> = call
         .get("drew")
@@ -128,7 +152,7 @@ fn answer(
         block,
     };
     let (text, is_error) = told(tool, &args, panes, &session);
-    json!({ "n": n, "text": text, "isError": is_error })
+    Some(json!({ "n": n, "text": text, "isError": is_error }))
 }
 
 #[cfg(test)]
@@ -141,7 +165,7 @@ mod tests {
     use tiles_mcp::failure::Failure;
     use tiles_mcp::server::Panes;
 
-    use super::{MAX_LINE_BYTES, serve};
+    use super::{MAX_LINE_BYTES, NEW_SESSION, Sessions, serve};
 
     /// A pane that says what it was asked.
     #[derive(Default)]
@@ -169,6 +193,12 @@ mod tests {
                 Some(id) => Ok(("Picked.".into(), Some(json!({ id: { "focus": null } })))),
                 None => Ok(("The user has picked nothing.".into(), None)),
             }
+        }
+    }
+
+    impl Sessions for Asked {
+        fn forget(&self) {
+            self.0.borrow_mut().push("forget".into());
         }
     }
 
@@ -308,6 +338,10 @@ mod tests {
         }
     }
 
+    impl Sessions for Waiting {
+        fn forget(&self) {}
+    }
+
     /// ADR-203: on the block route, where the card's chart call returned a
     /// block for the reply, an open the pane shows ends as the server's
     /// does, telling the model to leave that block out; off that route, or
@@ -317,7 +351,7 @@ mod tests {
         let (dir, cache, id) = drawn("block");
         let call = json!({ "n": 1, "tool": "pane_open", "arguments": { "card": id }, "drew": [id] })
             .to_string() + "\n";
-        let opened = |panes: &dyn Panes, block: bool| {
+        let opened = |panes: &dyn Sessions, block: bool| {
             let mut out = Vec::new();
             serve(&mut call.as_bytes(), &mut out, panes, &cache, &[], block).unwrap();
             let said: Value = serde_json::from_slice(&out).unwrap();
@@ -338,6 +372,35 @@ mod tests {
             "Run tiles pane in a terminal to see it."
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// ADR-213: the line `fixtures/pi/pane.json` holds, which Pi's extension
+    /// is tested to send as Pi begins another session, has the pane forget
+    /// the session before and is not answered; the calls on either side of
+    /// it are. The same words with anything more are no such line.
+    #[test]
+    fn the_line_of_a_new_session_has_the_pane_forget_and_is_not_answered() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../../fixtures/pi/pane.json")).unwrap();
+        assert_eq!(
+            fixture["newSession"],
+            serde_json::from_str::<Value>(NEW_SESSION).unwrap()
+        );
+        let cache = Err(Failure::from("no cache"));
+        let (said, asked) = answers(
+            &[
+                json!({ "n": 1, "tool": "pane_state" }).to_string(),
+                fixture["newSession"].to_string(),
+                NEW_SESSION.to_string(),
+                json!({ "n": 2, "tool": "pane_state" }).to_string(),
+                json!({ "n": 3, "session": "new" }).to_string(),
+            ],
+            &cache,
+        );
+        let ns: Vec<&Value> = said.iter().map(|s| &s["n"]).collect();
+        assert_eq!(ns, [&json!(1), &json!(2), &json!(3)]);
+        assert_eq!(said[2]["text"], "the call names no tool");
+        assert_eq!(asked, ["state None", "forget", "forget", "state None"]);
     }
 
     /// ADR-073: the cache holds every session's cards, so a card the call

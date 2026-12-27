@@ -1,5 +1,5 @@
 {
-  "about": "What a build of tiles that has the pane writes under tool.json's pane key for Pi's extension (ADR-213), a call as the extension sends it to that command, and an answer as the command writes it. crates/tiles-cli/src/addons.rs holds pane to what the binary writes, crates/tiles-cli/src/pane/session.rs answers call, and adapters/pi/index.test.ts registers pane and sends call.",
+  "about": "What a build of tiles that has the pane writes under tool.json's pane key for Pi's extension (ADR-213), a call as the extension sends it to that command, an answer as the command writes it, and the line the extension sends as Pi begins another session, which is not answered. crates/tiles-cli/src/addons.rs holds pane to what the binary writes, crates/tiles-cli/src/pane/session.rs answers call and takes newSession, and adapters/pi/index.test.ts registers pane and sends call and newSession.",
   "pane": {
     "command": [
       "pane",
@@ -61,5 +61,8 @@
     "n": 1,
     "text": "The pane is open on card a1b2c3.",
     "isError": false
+  },
+  "newSession": {
+    "session": "new"
   }
 }

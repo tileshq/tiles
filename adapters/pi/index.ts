@@ -59,10 +59,12 @@
 // `tiles warehouse models` and `tiles warehouse columns` with no shell.
 //
 // A build that has the pane lists its tools there too (ADR-213), with the
-// command that answers them. A pane belongs to a session and outlives a
-// call, and Pi has no MCP server to hold it, so the extension keeps that one
-// command running for its session, sends it each call on a line and reads
-// the answer on one. This file names none of those tools: tool.json does.
+// command that answers them. A pane outlives a call, and Pi has no MCP server
+// to hold it, so the extension keeps that one command running while Pi runs,
+// as other harnesses keep their server, sends it each call on a line and
+// reads the answer on one. A new session tells it so, and opens and reads
+// only what it opens itself, in the split the pane before it had. This file
+// names none of those tools: tool.json does.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -460,14 +462,18 @@ export function noteDrawn(drew: Map<string, unknown>, card: string, call: unknow
 /** What the session's pane command answers a call with, or why it did not. */
 export type PaneAnswer = { ok: boolean; text: string };
 
-/** The session's side of the pane (ADR-213): `tiles <command>`, started at
- * the first call and kept running, since the pane it opens is read by the
- * calls after. Each call goes to it as one line, `{n, tool, arguments,
- * drew}`, where `drew` names the cards this session's chart tool drew, the
- * only ones a pane opens; its answer is the line `{n, text, isError}` with
- * the same `n`. A command that ends is started again by the next call. It
- * holds Pi open only while a call waits for its answer, and ends when Pi
- * does; the pane, which is the user's, stays. */
+/** The line that tells the command Pi began another session. */
+export const NEW_SESSION = { session: "new" };
+
+/** Pi's side of the pane (ADR-213): `tiles <command>`, started at the first
+ * call and kept running, since the pane it opens is read by the calls after,
+ * and its split is the one the next session's first card takes. Each call
+ * goes to it as one line, `{n, tool, arguments, drew}`, where `drew` names
+ * the cards this session's chart tool drew, the only ones a pane opens; its
+ * answer is the line `{n, text, isError}` with the same `n`. A command that
+ * ends is started again by the next call. It holds Pi open only while a call
+ * waits for its answer, and ends when Pi does; the pane, which is the
+ * user's, stays. */
 export function paneSession(spec: ToolSpec, command: string[]) {
   let line: { child: ChildProcess; waiting: Map<number, (answer: PaneAnswer) => void> } | null = null;
   let n = 0;
@@ -537,10 +543,11 @@ export function paneSession(spec: ToolSpec, command: string[]) {
         child.stdin!.write(`${JSON.stringify({ n: mine, tool, arguments: args ?? {}, drew })}\n`);
       });
     },
-    /** Ends the command: its pane stays open and is read by no later call. */
-    end() {
-      line?.child.stdin!.end();
-      line = null;
+    /** Tells a running command that another session began: from then on it
+     * reads no pane and tells nothing picked before, until this session
+     * opens one. A command not running is not started for it. */
+    newSession() {
+      line?.child.stdin!.write(`${JSON.stringify(NEW_SESSION)}\n`);
     },
   };
 }
@@ -1018,13 +1025,14 @@ export default function tiles(pi: any, spec?: ToolSpec) {
       ctx.ui.notify(result.text, result.ok ? "info" : "error");
     },
   });
-  // A new, resumed or forked session asks again, and opens only the cards
-  // it draws itself: the pane the session before it opened is the user's.
+  // A new, resumed or forked session asks again, and opens and reads only
+  // the cards it draws itself; its first takes the split of the pane the
+  // session before it opened.
   pi.on("session_start", () => {
     omni.allowed = false;
     warehouse.allowed = false;
     drew.clear();
-    pane?.end();
+    pane?.newSession();
   });
   pi.on("before_agent_start", (event: { systemPromptOptions: { sections: Record<string, string> } }) => {
     event.systemPromptOptions.sections.tiles = spec.instructions;

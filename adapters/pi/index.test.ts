@@ -1880,16 +1880,18 @@ const paneFixture = JSON.parse(readFileSync(new URL("../../fixtures/pi/pane.json
   pane: PaneSpec;
   call: { n: number; tool: string; arguments: { card: string }; drew: string[] };
   answer: { n: number; text: string; isError: boolean };
+  newSession: Record<string, unknown>;
 };
 
 /** A tiles for a session with the pane. Its `card -` draws a card whose id
  * is its call's title. Any other command is the pane's: it notes in the log
  * that it started, with what arguments, then each line it reads, and
- * answers each with the fixture's answer under the line's own number, after
- * lines that are no answer to it. A call on card eeeeee is refused, one on
- * cccccc is answered with text a terminal must not get, one on ffffff is
- * never answered, and one on dddddd ends the command. It notes when its
- * input ends. */
+ * answers each call with the fixture's answer under the line's own number,
+ * after lines that are no answer to it; the line of a new session it does
+ * not answer. A call on card eeeeee is refused, one on cccccc is answered
+ * with text a terminal must not get, one on ffffff is never answered, one on
+ * dddddd ends the command, and an open that names no card drawn is refused.
+ * It notes when it ends. */
 function paneTiles() {
   const spec: ToolSpec = {
     ...fakeTiles(`if [ "$1" = card ]; then
@@ -1898,8 +1900,10 @@ function paneTiles() {
   exit 0
 fi
 echo "start $$ $*" >> "$TILES_LOG"
+trap 'echo "end $$" >> "$TILES_LOG"' EXIT
 while IFS= read -r call; do
   printf '%s\\n' "$call" >> "$TILES_LOG"
+  case "$call" in '{"session":"new"}') continue ;; esac
   n=\${call#'{"n":'}
   n=\${n%%,*}
   printf 'no answer\\n{"n":0,"text":"an answer to no call"}\\n{"n":%s}\\n' "$n"
@@ -1908,10 +1912,10 @@ while IFS= read -r call; do
     *'"card":"ffffff"'*) ;;
     *'"card":"eeeeee"'*) printf '{"n":%s,"text":"no card eeeeee drawn in this session","isError":true}\\n' "$n" ;;
     *'"card":"cccccc"'*) printf '{"n":%s,"text":"a\\\\u001b[2Jb\\\\nc\\\\u202e","isError":false}\\n' "$n" ;;
+    *'"tool":"pane_open"'*'"drew":[]'*) printf '{"n":%s,"text":"no card drawn in this session","isError":true}\\n' "$n" ;;
     *) printf '{"n":%s,"text":"%s","isError":false}\\n' "$n" "$TILES_TEXT" ;;
   esac
-done
-echo "end $$" >> "$TILES_LOG"`),
+done`),
     pane: paneFixture.pane,
   };
   const log = join(mkdtempSync(join(scratch, "pane-")), "log");
@@ -1924,11 +1928,24 @@ echo "end $$" >> "$TILES_LOG"`),
       return [];
     }
   };
-  return { spec, lines, starts: () => lines().filter((l) => l.startsWith("start ")) };
+  const starts = () => lines().filter((l) => l.startsWith("start "));
+  kept.push(() => {
+    const ended = new Set(lines().filter((l) => l.startsWith("end ")).map((l) => l.split(" ")[1]));
+    for (const pid of starts().map((l) => l.split(" ")[1])) {
+      if (ended.has(pid)) continue;
+      try {
+        process.kill(Number(pid));
+      } catch {
+        // It ended as the tests did.
+      }
+    }
+  });
+  return { spec, lines, starts };
 }
 
-/** Ends the command each extension below kept, once the tests are over: one
- * that a failed test left with a call waiting would hold the run open. */
+/** Ends, by its pid, each command a test below started that has not ended,
+ * once the tests are over, as Pi's own end would: one that a failed test
+ * left with a call waiting would hold the run open. */
 const kept: Array<() => void> = [];
 after(() => kept.forEach((end) => end()));
 
@@ -1937,7 +1954,6 @@ function paneExtension(spec: ToolSpec) {
   const registered: Record<string, any> = {};
   const handlers: Record<string, Function> = {};
   tiles({ registerTool: (t: any) => (registered[t.name] = t), registerCommand: () => {}, on: (n: string, h: Function) => (handlers[n] = h) }, spec);
-  kept.push(() => handlers.session_start({ type: "session_start", reason: "new" }));
   const [open, state] = paneFixture.pane.tools.map((t) => registered[t.name]);
   return { names: Object.keys(registered), chart: registered.tiles_chart, open, state, handlers };
 }
@@ -2005,7 +2021,7 @@ test("the extension's source names neither of the pane's tools", () => {
 
 test("a pane call goes to one kept command as one line, and its answer is the tool's result", WAITS, async () => {
   const { spec, lines, starts } = paneTiles();
-  const { chart, open, state, handlers } = paneExtension(spec);
+  const { chart, open, state } = paneExtension(spec);
   await chart.execute("1", { title: paneFixture.call.arguments.card, form: "bar" }, undefined);
   assert.deepEqual(lines(), [], "drawing a card starts no command");
   assert.deepEqual(await open.execute("2", paneFixture.call.arguments, undefined), paneText(paneFixture.answer.text));
@@ -2033,7 +2049,6 @@ test("a pane call goes to one kept command as one line, and its answer is the to
     { n: 6, tool: "pane_state", arguments: { card: "b1b2c3" }, drew: ["b1b2c3", "a1b2c3"] },
   ]);
   assert.equal(starts().length, 1, "one command answered them all");
-  handlers.session_start({ type: "session_start", reason: "new" });
 });
 
 test("a session keeps the last cards it drew, each once, newest last", () => {
@@ -2048,26 +2063,36 @@ test("a session keeps the last cards it drew, each once, newest last", () => {
   assert.ok(!drew.has("card1") && drew.has("card2") && drew.has("card0") && drew.has("one more"));
 });
 
-test("a new session ends the command and opens none of the cards drawn before it", WAITS, async () => {
+// One command for Pi's whole run, as other harnesses keep one server: a new
+// session tells it so, and opens none of the cards drawn before it.
+test("a new session keeps the command, tells it a session began, and opens none of the cards drawn before it", WAITS, async () => {
   const { spec, lines, starts } = paneTiles();
   const { chart, open, handlers } = paneExtension(spec);
   handlers.session_start({ type: "session_start", reason: "startup" });
-  assert.deepEqual(lines(), [], "a session that never called the pane started no command");
+  assert.deepEqual(lines(), [], "a session that never called the pane started no command, and told none");
   await chart.execute("1", { title: "a1b2c3", form: "bar" }, undefined);
-  await open.execute("2", { card: "a1b2c3" }, undefined);
-  const first = starts()[0].split(" ")[1];
+  assert.deepEqual(await open.execute("2", { card: "a1b2c3" }, undefined), paneText(paneFixture.answer.text));
   handlers.session_start({ type: "session_start", reason: "new" });
-  await until(() => lines().includes(`end ${first}`), "the command's input ended");
-  assert.deepEqual(await open.execute("3", { card: "a1b2c3" }, undefined), paneText(paneFixture.answer.text));
-  assert.equal(starts().length, 2, "the next call starts the command again");
-  assert.notEqual(starts()[1].split(" ")[1], first);
-  assert.deepEqual(JSON.parse(lines().at(-1)!), { n: 2, tool: "pane_open", arguments: { card: "a1b2c3" }, drew: [] });
-  handlers.session_start({ type: "session_start", reason: "new" });
+  assert.deepEqual(await open.execute("3", { card: "a1b2c3" }, undefined), paneText("no card drawn in this session", true));
+  await chart.execute("4", { title: "b1b2c3", form: "bar" }, undefined);
+  assert.deepEqual(await open.execute("5", { card: "b1b2c3" }, undefined), paneText(paneFixture.answer.text));
+  assert.equal(starts().length, 1, "one command for both sessions");
+  assert.deepEqual(
+    lines()
+      .slice(1)
+      .map((l) => JSON.parse(l)),
+    [
+      { n: 1, tool: "pane_open", arguments: { card: "a1b2c3" }, drew: ["a1b2c3"] },
+      paneFixture.newSession,
+      { n: 2, tool: "pane_open", arguments: { card: "a1b2c3" }, drew: [] },
+      { n: 3, tool: "pane_open", arguments: { card: "b1b2c3" }, drew: ["b1b2c3"] },
+    ],
+  );
 });
 
 test("a command that ends, or that cannot run, is a tool error, and the next call starts it again", WAITS, async () => {
   const { spec, lines, starts } = paneTiles();
-  const { open, state, handlers } = paneExtension(spec);
+  const { open, state } = paneExtension(spec);
   // One call waits for an answer that never comes when another ends the
   // command: neither is left waiting.
   const both = await soon(Promise.all([open.execute("1", { card: "ffffff" }, undefined), open.execute("2", { card: "dddddd" }, undefined)]));
@@ -2075,7 +2100,6 @@ test("a command that ends, or that cannot run, is a tool error, and the next cal
   assert.deepEqual(await state.execute("3", {}, undefined), paneText(paneFixture.answer.text));
   assert.equal(starts().length, 2);
   assert.equal(JSON.parse(lines().at(-1)!).n, 3);
-  handlers.session_start({ type: "session_start", reason: "new" });
   const missing = paneExtension({ ...spec, tiles: "/nonexistent/tiles" });
   assert.deepEqual(await missing.open.execute("1", { card: "a1b2c3" }, undefined), paneText("cannot run tiles: not found (ENOENT)", true));
   assert.deepEqual(await missing.state.execute("2", {}, undefined), paneText("cannot run tiles: not found (ENOENT)", true));
@@ -2083,7 +2107,7 @@ test("a command that ends, or that cannot run, is a tool error, and the next cal
 
 test("a stopped pane call is an error at once, sends nothing when stopped before it began, and the next is answered", WAITS, async () => {
   const { spec, lines, starts } = paneTiles();
-  const { open, state, handlers } = paneExtension(spec);
+  const { open, state } = paneExtension(spec);
   assert.deepEqual(await open.execute("1", { card: "a1b2c3" }, AbortSignal.abort()), paneText("The operation was aborted", true));
   assert.deepEqual(lines(), [], "no command started for it");
   const stop = new AbortController();
@@ -2094,7 +2118,6 @@ test("a stopped pane call is an error at once, sends nothing when stopped before
   assert.deepEqual(await state.execute("3", {}, undefined), paneText(paneFixture.answer.text));
   assert.equal(JSON.parse(lines().at(-1)!).n, 2);
   assert.equal(starts().length, 1, "the command outlives a stopped call");
-  handlers.session_start({ type: "session_start", reason: "new" });
 });
 
 // A pane fetches its card's rows again, so opening one asks as the card's
