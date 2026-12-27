@@ -393,10 +393,11 @@ impl Cache {
     }
 
     /// The most recent card: of every `<id>.png` with its geometry beside
-    /// it, the one written last, as [`Cache::prune`] ages them; with
-    /// `session`, only among the cards that `tiles run` session made
-    /// (ADR-217). Entrance frames and files of no card are never one. Two
-    /// written in the same instant go to the greater id, so the answer is
+    /// it, the one drawn last, by when its call was saved, which a redraw in
+    /// another theme leaves as it was, or by its picture where it has no
+    /// call; with `session`, only among the cards that `tiles run` session
+    /// made (ADR-217). Entrance frames and files of no card are never one.
+    /// Two drawn in the same instant go to the greater id, so the answer is
     /// the same each time.
     #[must_use]
     pub fn newest_card(&self, session: Option<u64>) -> Option<String> {
@@ -413,7 +414,11 @@ impl Cache {
                     let made = meta.get("session").and_then(serde_json::Value::as_str);
                     (made == Some(want.as_str())).then_some(())?;
                 }
-                Some((e.metadata().ok()?.modified().ok()?, id))
+                let png = e.metadata().ok()?.modified().ok()?;
+                let drawn = fs::metadata(self.call_path(&id))
+                    .and_then(|m| m.modified())
+                    .unwrap_or(png);
+                Some((drawn, id))
             })
             .max()
             .map(|(_, id)| id)
@@ -1054,21 +1059,16 @@ mod tests {
     }
 
     /// `tiles copy` and `tiles save` with no id take the most recent card
-    /// (ADR-217): the last written, in the session when one is named.
+    /// (ADR-217): the last drawn, in the session when one is named. A card
+    /// drawn again in another theme, its picture written over after a newer
+    /// card was drawn, is no newer for it.
     #[test]
     fn the_newest_card_is_the_last_written_in_the_session_when_named() {
         let dir = temp("newest");
         let cache = Cache::open(&dir).unwrap();
         assert_eq!(cache.newest_card(None), None, "no card yet");
         let at = std::time::SystemTime::now();
-        let card = |id: &str, session: Option<&str>, seconds_ago: u64| {
-            let path = cache.write_card(id, b"png").unwrap();
-            cache
-                .write_meta(
-                    id,
-                    &serde_json::json!({ "cols": 4, "rows": 1, "session": session }),
-                )
-                .unwrap();
+        let age = |path: &std::path::Path, seconds_ago: u64| {
             let when = at - std::time::Duration::from_secs(seconds_ago);
             std::fs::File::options()
                 .write(true)
@@ -1076,6 +1076,18 @@ mod tests {
                 .unwrap()
                 .set_modified(when)
                 .unwrap();
+        };
+        let card = |id: &str, session: Option<&str>, seconds_ago: u64| {
+            let path = cache.write_card(id, b"png").unwrap();
+            cache.write_call(id, &serde_json::json!({})).unwrap();
+            cache
+                .write_meta(
+                    id,
+                    &serde_json::json!({ "cols": 4, "rows": 1, "session": session }),
+                )
+                .unwrap();
+            age(&path, seconds_ago);
+            age(&cache.call_path(id), seconds_ago);
         };
         card("aaaaaa", Some("0000000000000007"), 30);
         card("bbbbbb", Some("0000000000000008"), 20);
@@ -1090,6 +1102,14 @@ mod tests {
         cache.write_card("dddddd", b"png").unwrap();
         assert_eq!(cache.newest_card(None).as_deref(), Some("cccccc"));
         assert_eq!(cache.newest_card(Some(7)).as_deref(), Some("aaaaaa"));
+        // Drawn again in another theme now, the oldest stays the oldest.
+        cache.write_card("aaaaaa", b"light").unwrap();
+        assert_eq!(cache.newest_card(None).as_deref(), Some("cccccc"));
+        // With no call, a card is as old as its picture.
+        std::fs::remove_file(cache.call_path("aaaaaa")).unwrap();
+        assert_eq!(cache.newest_card(None).as_deref(), Some("aaaaaa"));
+        age(&cache.card_path("aaaaaa"), 30);
+        assert_eq!(cache.newest_card(None).as_deref(), Some("cccccc"));
         // Two in the same instant: the greater id, every time.
         card("eeeeee", None, 0);
         card("ffffff", None, 0);
