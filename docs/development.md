@@ -21,7 +21,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | `crates/tiles-mcp` | The MCP server |
 | `crates/tiles-cli` | The `tiles` command, `tiles run` and the installers |
 | `crates/tiles-net`, `crates/tiles-omni` | The only crates that reach the network |
-| `crates/tiles-bench` | The paint and stream benches on the recorded sessions in `fixtures/compose/` |
+| `crates/tiles-bench` | The stream bench on the recorded sessions in `fixtures/compose/` |
 | `adapters/` | The Claude Code, Codex and Pi add-ons |
 | `verify/cli/` | Steps to check each form and surface by hand |
 | `verify/formal/` | The formal proofs |
