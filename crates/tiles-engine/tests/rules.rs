@@ -5820,7 +5820,7 @@ fn m8_a_one_period_multi_line_keeps_its_point_centred() {
             .flatten()
             .collect();
         assert!(!xs.is_empty(), "at {width}: the period is drawn");
-        let mid = (s.plot.left + s.plot.right) / 2.0;
+        let mid = f32::midpoint(s.plot.left, s.plot.right);
         for x in xs {
             assert!(
                 (x - mid).abs() < 0.5,
