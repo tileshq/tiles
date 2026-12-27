@@ -26,7 +26,7 @@ Tiles ships for macOS only ([ADR-035](ADR-035-macos-package-and-tiles-setup.md))
 This record said PingFang SC sets Chinese, Japanese and Korean. It has no Hangul: on a Mac, its faces hold no precomposed syllable (U+AC00 to U+D7A3) and no Hangul letter (U+1100 to U+11FF, U+3130 to U+318F), so every Korean label fell through to Inter's empty boxes, as off macOS. Apple SD Gothic Neo, on every Mac, holds them.
 
 - **Apple SD Gothic Neo is the fourth font, tried last.** It also holds Chinese characters, kana and some symbols, so it comes after PingFang SC, Geeza Pro and Apple Color Emoji: a character one of those sets stays in it, Chinese and Japanese keep PingFang SC, and only characters that drew as boxes change. A test in `text.rs` checks that Korean is set in Apple SD Gothic Neo and Chinese and Japanese in PingFang SC on macOS, and that both stay in Inter elsewhere.
-- **A Korean worst case is checked on the Mac.** `column-korean` holds precomposed Korean in its title and labels. Its Inter-only golden draws boxes, as every Korean worst case does off macOS; its `worst-case-macos/` baseline, and `fonts.txt` with Apple SD Gothic Neo's digests, are drawn on a Mac whose fonts match, so until then the Mac whose fonts matched the old record skips those baselines and says so.
+- **A Korean worst case is checked on the Mac.** `column-korean` holds precomposed Korean in its title and labels. Its Inter-only golden draws boxes, as every Korean worst case does off macOS; its `worst-case-macos/` baseline draws the Korean, and `fonts.txt` records Apple SD Gothic Neo's digests beside the other three, which are unchanged. With the fourth font loaded, every earlier macOS baseline drew pixel for pixel as before.
 
 ## Consequences
 
