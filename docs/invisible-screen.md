@@ -57,8 +57,6 @@ Each is read when the session starts.
 | `TILES_TRACE` | `tiles run` | A file that gets what was drawn as text, dropped, lost and held, each card whose block was seen whole (`<id> whole:`, which `tiles check` reads), and any way the composed screen gave up, added to its end. It holds the session's token, so a file made here is readable by its owner alone, a link at its name is not followed, and only a regular file is written to; do not pass it on |
 | `TILES_MOTION` | `tiles run` | `on`, `reduce` or `off` |
 
-`TILES_PRECUT_SEND` is not read in a composed session.
-
 `tiles run` sets these for the chart server it starts. You do not set them yourself:
 
 | Variable | Meaning |
@@ -81,7 +79,7 @@ Ask for a chart ("chart our weekly signups: W1 120, W2 180, W3 150"). Look for t
 
 ## What does not work yet
 
-Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits for. A line goes when its mend is merged.
+Places are in `crates/`. **Before default** marks a fault ADR-201 makes a release test: it is fixed before a release, with no other path to fall back to. A line goes when its mend is merged.
 
 ### What you may see
 
@@ -144,7 +142,7 @@ Live runs so far: Claude Code with a real model, live in kitty and in foot on Li
 
 - a real model with OpenCode, Codex or Pi, in any terminal, beyond two recorded sessions that were wider than the early card takes; and with Claude Code in any terminal but kitty, foot, Konsole and WezTerm on Linux
 - macOS with every action: Claude Code with a real model on macOS 13 in kitty 0.51.1 and Ghostty 1.4.0, a release build, passed Ctrl-C, Ctrl-Z and `fg`, SIGTERM, `kill -9` and the terminal left as found in both; the hold, the reveal and a resize passed judged from the terminal's own screen text and bytes, without pixels (the windows were not drawn); the entrance as seen, a Ghostty window resize and Tiles' own scroll (Claude Code's full screen takes the wheel) were not run
-- Konsole and WezTerm: Claude Code 2.1.339 with a real model, live on Linux at 42x140 on the composed path (debug builds), in Konsole 23.08.5 (pre-cut pictures, chosen by its answers) and WezTerm 20240203, passed the hold, the reveal, the entrance, a resize, Tiles' own scroll, quitting, Ctrl-C, Ctrl-Z and `fg`, SIGTERM and `kill -9`, with the terminal left as found. Not met in Konsole: its composed start is slower than the older painter's on the dedicated machine (92.6 ms against 68.0, medians). In those live runs about half of sessions showed no card, because Konsole never draws a picture whose id is above 2^31-1; pre-cut picture ids have since been kept under it on both paths ([ADR-044](adr/ADR-044-precut-card-whole-from-its-first-row.md)), not yet run live again. Not run: WezTerm's cost, and any harness but Claude Code in either. On the older path both show marker text over the shell, Ctrl-Z never gives the shell back, and SIGTERM and `kill -9` garble the prompt
+- Konsole and WezTerm: Claude Code 2.1.339 with a real model, live on Linux at 42x140 on the composed path (debug builds), in Konsole 23.08.5 (pre-cut pictures, chosen by its answers) and WezTerm 20240203, passed the hold, the reveal, the entrance, a resize, Tiles' own scroll, quitting, Ctrl-C, Ctrl-Z and `fg`, SIGTERM and `kill -9`, with the terminal left as found. Not met in Konsole: its composed start is slower than the older painter's on the dedicated machine (92.6 ms against 68.0, medians). In those live runs about half of sessions showed no card, because Konsole never draws a picture whose id is above 2^31-1; pre-cut picture ids have since been kept under it on both paths ([ADR-044](adr/ADR-044-precut-card-whole-from-its-first-row.md)), not yet run live again. Not run: WezTerm's cost, and any harness but Claude Code in either.
 - iTerm2, Warp, VS Code, Rex and Windows Terminal
 - foot with the composed path and a harness other than Claude Code; and a terminal that answers sixel and no kitty graphics other than foot
 - the pipe's frame model at its full bounds (`Pipe.cfg`, `Two.cfg` and `Early.cfg`), each cut at two hours with no verdict, though each passes cut to finish by leaving out the wheel, and in Two and Early a resize (Two also Esc): CI checks it at narrowed bounds only, and its liveness properties in small configs outside CI ([verify/formal/pipe/README.md](../verify/formal/pipe/README.md#what-tlc-gave))
