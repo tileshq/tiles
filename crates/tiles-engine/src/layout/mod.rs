@@ -3936,7 +3936,8 @@ impl Ctx<'_> {
     }
 
     /// Labels under the plot, thinned so none overlap, or for a waterfall's
-    /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
+    /// steps wrapped or cut and a middle category name cut (ADR-139), for
+    /// the axis `under` names. Returns the height they take below `plot_bottom`.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
         let read = self.readable_labels(labels, under);
@@ -3983,7 +3984,9 @@ impl Ctx<'_> {
         // Each label is drawn when it clears the one drawn before it by
         // 8 px, so a long name hides only its own neighbours. A label wider
         // than the band beside the card's edge moves in to stay on the card
-        // first.
+        // first. A middle category name is cut to the room its neighbours
+        // leave first, as a waterfall step's is (ADR-139), so it is left out
+        // only where that room cannot hold one letter and an ellipsis.
         let halves: Vec<f32> = labels
             .iter()
             .map(|(lines, _)| {
@@ -4000,6 +4003,7 @@ impl Ctx<'_> {
         // it.
         // The total's name, placed first, is always drawn (ADR-135).
         let steps = under == Under::Steps;
+        let bands = under == Under::Bands;
         let (slack, closing) = match (labels.last(), halves.last()) {
             (Some((_, x)), Some(&half)) if steps => {
                 let x = x.min(self.left + self.width - half).max(self.left + half);
@@ -4022,6 +4026,13 @@ impl Ctx<'_> {
                 .as_ref()
                 .map_or(half, |d| self.width_of(&d[0], style) / 2.0);
             let lines = date.as_ref().unwrap_or(lines);
+            let cut = (bands && 0 < i && i + 1 < count)
+                .then(|| self.cut_to_room(&names[i], &labels, &halves, i, drawn_to, style))
+                .flatten();
+            let (lines, half) = match &cut {
+                Some(one) => (one, self.width_of(&one[0], style) / 2.0),
+                None => (lines, half),
+            };
             let x = x.min(self.left + self.width - half).max(self.left + half);
             let kept = steps && i + 1 == count;
             if !kept
@@ -4049,6 +4060,48 @@ impl Ctx<'_> {
             }
         }
         self.t.marks.label_padding + style.size + f(most - 1) * lead
+    }
+
+    /// The middle category name `name`, the `i`-th of `labels` as set with
+    /// its `halves`, cut with an ellipsis as a waterfall step's is
+    /// (ADR-139) to the room between the label drawn before it, ending at
+    /// `drawn_to`, and the next. The next is reckoned at most its even
+    /// share, the step between two columns less the 8 px gap, as it is cut
+    /// in turn, unless it is the last, which is not cut and keeps its move in
+    /// from the card's edge. `None` where the name as set fits that room, or
+    /// where the room cannot hold one letter and an ellipsis, which leaves
+    /// the name to the 8 px check.
+    fn cut_to_room(
+        &self,
+        name: &str,
+        labels: &[(Vec<String>, f32)],
+        halves: &[f32],
+        i: usize,
+        drawn_to: f32,
+        style: Style,
+    ) -> Option<Vec<String>> {
+        let (lo, hi) = (self.left, self.left + self.width);
+        let cap = self.width * LABEL_SHARE;
+        let share = labels
+            .windows(2)
+            .map(|w| (w[1].1 - w[0].1).abs() - LABEL_GAP)
+            .fold(cap, f32::min);
+        let (x, next, next_half) = (labels[i].1, labels[i + 1].1, halves[i + 1]);
+        let next_left = if i + 2 == labels.len() {
+            next.min(hi - next_half).max(lo + next_half) - next_half
+        } else {
+            next - next_half.min(share / 2.0)
+        };
+        let from = drawn_to.max(lo - LABEL_GAP) + LABEL_GAP;
+        let room = (2.0 * (x - from).min(next_left - LABEL_GAP - x)).min(cap);
+        if 2.0 * halves[i] <= room {
+            return None;
+        }
+        let chars: Vec<char> = name.chars().collect();
+        let one = self.fit_end(&chars, style, room);
+        one.chars()
+            .any(|c| c != '…' && !c.is_whitespace())
+            .then(|| vec![one])
     }
 
     /// The n for which every n-th of `labels`, set `step` apart, is drawn

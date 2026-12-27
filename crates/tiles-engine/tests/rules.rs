@@ -7075,6 +7075,58 @@ fn a_waterfall_names_every_step_at_every_width() {
     }
 }
 
+/// A column card's middle category name too wide for its column is cut with
+/// an ellipsis as a waterfall step's is (ADR-139), not left out: the pane's
+/// orders-by-region card at 329 px names Netherlands between France and
+/// Spain.
+#[test]
+fn a_column_cards_too_wide_middle_name_is_cut_not_left_out() {
+    let e = engine();
+    let regions = [
+        ("Germany", 6900),
+        ("France", 4300),
+        ("Netherlands", 3100),
+        ("Spain", 2400),
+        ("Italy", 1700),
+    ];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .map(|(r, o)| serde_json::json!({"region": r, "orders": o}))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "column", "title": "Germany places the most orders",
+        "claim": {"kind": "rank", "tone": "good"},
+        "fields": {"x": "region", "y": "orders"}, "data": {"rows": rows},
+        "highlight": ["Germany"]
+    });
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let names: Vec<String> = regions.iter().map(|(r, _)| (*r).to_string()).collect();
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 329.0,
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let at = format!("329 px, {theme:?}");
+        let drawn = names_under_columns(&e, &s, &names, &at);
+        let read: Vec<&str> = drawn.iter().map(|(_, r)| r.as_str()).collect();
+        assert!(
+            drawn.iter().all(|(lines, _)| *lines == 1),
+            "{at}: each name is on one line, {read:?}"
+        );
+        assert!(
+            read[2].starts_with("Ne") && read[2].ends_with('…'),
+            "{at}: Netherlands is cut with an ellipsis, {read:?}"
+        );
+        assert_eq!(
+            [read[0], read[1], read[3], read[4]],
+            ["Germany", "France", "Spain", "Italy"],
+            "{at}: the names that fit stay whole"
+        );
+    }
+}
+
 /// Whether `read` is `name` whole, or `name` with parts cut out where it
 /// shows an ellipsis: its start with an ellipsis, or, for names cut so that
 /// two read alike, its start, an ellipsis and its end, or a window of it
