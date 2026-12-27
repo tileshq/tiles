@@ -849,10 +849,10 @@ pub struct Scene {
     /// The blocks on the agent's own screen while the view is up.
     live: Vec<String>,
     /// Where the agent's screen last had each block's top, by the piece of
-    /// it being typed. A piece at the screen's foot whose block was seen
-    /// higher, with none of it over that piece, is a row of the old screen
-    /// that a resize left there after the block went up and away: what
-    /// [`Scene::left`] holds.
+    /// it being typed. A piece at or over the screen's foot whose block was
+    /// seen higher, with none of it over that piece, is a row of the old
+    /// screen that a resize left there after the block went up and away:
+    /// what [`Scene::left`] holds.
     tops: VecDeque<(String, i32)>,
     /// The pieces of the grid just arranged that are such rows, by id and
     /// top: no card is drawn on them, and none is typed.
@@ -1279,8 +1279,8 @@ impl Scene {
             .unwrap_or_else(|| self.live(now))
     }
 
-    /// The pieces of `look` that are rows of the old screen left at its foot
-    /// under no piece of their block, by where their block was last seen;
+    /// The pieces of `look` that are rows of the old screen left at or over
+    /// its foot under no piece of their block, by where their block was last seen;
     /// then where each block's typed piece has its top.
     fn track(&mut self, look: &Look) {
         let rows = look.rows.len();
@@ -1325,7 +1325,7 @@ impl Scene {
     }
 
     /// The piece of block `id` that is being typed: the lowest that is no
-    /// row a resize left at the foot.
+    /// row a resize left at or over the foot.
     fn typed_piece<'a>(&self, look: &'a Look, id: &str) -> Option<&'a Block> {
         look.blocks
             .iter()
