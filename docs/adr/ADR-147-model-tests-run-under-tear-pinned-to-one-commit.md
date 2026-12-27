@@ -33,7 +33,7 @@ A property test checks a function of one generated input and shrinks it, and run
 ### Running the model tests and their tokens
 
 1. Install the command at the pinned commit: `cargo install --locked --git https://github.com/anomalyco/tear --rev d1cb093381c114b1cdd38c99385efd85478fdabc tear-cli`.
-2. Build the host: `cargo build -p tiles-term --features compose --example tear-models`, or `cargo build -p tiles-cli --example tear-mcp` for the MCP models.
+2. Build the host: `cargo build -p tiles-term --example tear-models`, or `cargo build -p tiles-cli --example tear-mcp` for the MCP models.
 3. Run them: `tear test --host target/debug/examples/tear-models --runs 300`. `--test terminal-stream` picks one, `--seed N` another tape, `--max-steps N` longer trials, `--time 5m` a budget in time.
 4. A failure names the assertion, lists the shrunk steps with each reply, and ends with `replay: tear test --host … --test terminal-stream --replay tpbt1_…`. That line reproduces it; `--twice` checks that it replays the same twice; `--record DIR` then `tear view DIR` steps through it.
 5. A real bug goes in an issue or a pull request of its own, with its token, and the fix adds the token's line to its host's list. `sh crates/tiles-term/tear/replay.sh target/debug/examples/tear-models` replays every pinned token, as CI does; `sh crates/tiles-term/tear/replay.sh target/debug/examples/tear-mcp crates/tiles-cli/tear/mcp-replays.txt` those of `tear-mcp`.
