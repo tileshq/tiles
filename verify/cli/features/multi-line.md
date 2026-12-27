@@ -36,6 +36,6 @@ Preconditions:
 
 ## Gotchas
 
-- Off macOS, or on a Mac missing PingFang SC, Geeza Pro or Apple Color Emoji, the scripts sub-feature draws empty boxes for that script; record it as not run there.
+- Off macOS, or on a Mac missing PingFang SC, Geeza Pro, Apple Color Emoji or Apple SD Gothic Neo, the scripts sub-feature draws empty boxes for that script; record it as not run there.
 - The golden images in `crates/tiles-engine/tests/golden-plain/` are scale 1; the CLI draws scale 2 by default, so compare against the description above, not against a golden by size.
 - A changed fixture intent changes the expected end state; update this file in the same change.
