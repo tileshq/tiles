@@ -509,7 +509,13 @@ pub(crate) fn scene(
     }
     if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
         let snapped = (height / cell - 0.01).ceil() * cell;
-        card_bottom += snapped - height;
+        // A matrix's last row of cells is a hard edge, so what the tile is
+        // rounded up by stays under its card, as margin, rather than an
+        // empty band inside it under the grid (ADR-166). A least height
+        // still fills its card, so a row's cards end on one line.
+        if !form.options.matrix {
+            card_bottom += snapped - height;
+        }
         height = snapped;
     }
     Ok(Scene {

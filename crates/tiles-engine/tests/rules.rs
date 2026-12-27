@@ -10820,6 +10820,155 @@ fn m23_a_matrix_keeps_its_text_on_the_card_and_apart_at_every_width() {
     }
 }
 
+/// Twelve months by four regions, every value written: no key.
+fn revenue_matrix() -> tiles_intent::Intent {
+    let regions = ["North America", "Europe", "Asia Pacific", "Latin America"];
+    let rows: Vec<serde_json::Value> = (1..=12)
+        .flat_map(|m| {
+            regions.iter().enumerate().map(move |(i, r)| {
+                serde_json::json!({
+                    "month": format!("2026-{m:02}"),
+                    "region": r,
+                    "revenue": 18_000 + 35_000 * (3 - i) + 1_500 * m,
+                })
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "region", "row": "month", "y": "revenue"}),
+        &rows,
+    );
+    v["title"] = "Monthly revenue by region in 2026".into();
+    tiles_intent::parse(&v.to_string()).unwrap()
+}
+
+/// The foot of a scene's lowest cell.
+fn last_row(s: &Scene) -> f32 {
+    s.marks().map(|i| rect(i).bottom).fold(0.0, f32::max)
+}
+
+/// M23, C5: a matrix's card ends as far under its last row of cells as it
+/// does at its own height, at every cell height the tile is rounded up to:
+/// what the tile grows by stands under the card, not as an empty band inside
+/// it under the grid. That margin is the one other forms keep under their
+/// lowest text, and half the gap between two cells.
+#[test]
+fn m23_a_matrix_card_ends_its_margin_under_the_last_row_at_every_cell_height() {
+    let e = engine();
+    let margin_bottom = e.tokens().card.margin_bottom;
+    let matrix = revenue_matrix();
+    let column = tiles_intent::parse(&fixture("column").to_string()).unwrap();
+    let lowest_ink = |s: &Scene| {
+        s.items
+            .iter()
+            .filter(|i| i.part != Part::Hit)
+            .map(|i| i.bounds().bottom)
+            .fold(0.0, f32::max)
+    };
+    for theme in [dark(), light()] {
+        for width in [432.0, 576.0, 640.0] {
+            let at = |cell_height| Options {
+                width,
+                theme,
+                cell_height,
+            };
+            let own = e.scene(&matrix, &at(None)).unwrap();
+            assert!(
+                texts(&own, Part::Value).len() == 48 && texts(&own, Part::Legend).is_empty(),
+                "M23: every value written at {width} px"
+            );
+            let margin = own.card.bottom - last_row(&own);
+            let col = e.scene(&column, &at(None)).unwrap();
+            assert!(
+                margin <= col.card.bottom - lowest_ink(&col) + 2.0,
+                "M23: {margin} px under the last row at {width} px is more than other forms keep"
+            );
+            let mut cell = 12.0_f32;
+            while cell <= 24.0 {
+                let s = e.scene(&matrix, &at(Some(cell))).unwrap();
+                let here = format!("{} at {width} px, {cell} px cells", theme.name());
+                assert!(
+                    (s.height / cell - (s.height / cell).round()).abs() < 1e-3,
+                    "C5: whole cells, {here}"
+                );
+                assert!(
+                    (s.card.bottom - last_row(&s) - margin).abs() < 1e-3,
+                    "M23: the card ends {} px under the last row, not {margin}, {here}",
+                    s.card.bottom - last_row(&s)
+                );
+                let under = s.height - s.card.bottom - margin_bottom;
+                assert!(
+                    (-1e-3..cell).contains(&under),
+                    "C5: {under} px rounded up under the card, {here}"
+                );
+                cell += 0.25;
+            }
+        }
+    }
+}
+
+/// M23, C5: a row's least height still fills a matrix's card, so the row's
+/// cards end on one line; an asked height over the grid grows its cells to
+/// fill the card, and one over the most they grow to stops the card its
+/// margin under the grid (ADR-211).
+#[test]
+fn m23_a_matrix_card_fills_a_least_or_asked_height() {
+    let e = engine();
+    let margin_bottom = e.tokens().card.margin_bottom;
+    let matrix = revenue_matrix();
+    for width in [432.0, 576.0, 640.0] {
+        let opts = Options {
+            width,
+            cell_height: Some(17.0),
+            ..Options::default()
+        };
+        let own = e
+            .scene(
+                &matrix,
+                &Options {
+                    cell_height: None,
+                    ..opts
+                },
+            )
+            .unwrap();
+        let margin = own.card.bottom - last_row(&own);
+        let tallest = 17.0 * (own.height / 17.0 + 3.0).ceil();
+        let least = tiles_engine::Align {
+            min_height: tallest,
+            ..tiles_engine::Align::default()
+        };
+        let s = e.scene_aligned(&matrix, &opts, least).unwrap();
+        assert!(
+            (s.height - tallest).abs() < 1e-3
+                && (s.card.bottom - (tallest - margin_bottom)).abs() < 1e-3,
+            "C5: a least height fills the card at {width} px"
+        );
+        for (asked, fit) in [
+            (tallest, tiles_engine::Fit::Met),
+            (5000.0, tiles_engine::Fit::Most),
+        ] {
+            let ask = tiles_engine::Align {
+                height: Some(asked),
+                ..tiles_engine::Align::default()
+            };
+            let s = e.scene_aligned(&matrix, &opts, ask).unwrap();
+            let left = s.card.bottom - last_row(&s);
+            assert!(
+                s.fit == Some(fit) && left >= margin - 1e-3 && left < margin + 1.0,
+                "ADR-211: asked {asked} px at {width} px: {:?}, {left} px under the last row",
+                s.fit
+            );
+            if fit == tiles_engine::Fit::Met {
+                assert!(
+                    (s.card.bottom - (asked - margin_bottom)).abs() < 1e-3,
+                    "ADR-211: the card is the height asked at {width} px"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn m23_a_matrix_sums_a_pivot_and_writes_only_the_named_cells_where_not_all_fit() {
     // A pivot sums the rows that fall in one cell.
