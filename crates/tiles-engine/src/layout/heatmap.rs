@@ -163,6 +163,7 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
         f(rs.len()),
         CELL_HEIGHT.0.max(vs.size + 2.0 + CELL_GAP),
     );
+    let cols = columns(c, &xs, &rs, &grid, &nf, (left, right));
     let top = c.top + PAD;
     let muted = (Emphasis::Muted, c.pal.muted);
     let ink = (Emphasis::Ink, c.pal.ink);
@@ -188,9 +189,9 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     for (ri, cells) in grid.iter().enumerate() {
         for (xi, cell) in cells.iter().enumerate() {
             let rect = Rect::from_xywh(
-                left + cell_w * f(xi) + CELL_GAP / 2.0,
+                cols[xi].0 + CELL_GAP / 2.0,
                 top + cell_h * f(ri) + CELL_GAP / 2.0,
-                (cell_w - CELL_GAP).max(1.0),
+                (cols[xi].1 - CELL_GAP).max(1.0),
                 (cell_h - CELL_GAP).max(1.0),
             );
             let shape = Shape::Rect {
@@ -253,7 +254,7 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     let labels: Vec<(String, f32)> = xs
         .iter()
         .enumerate()
-        .map(|(i, x)| (x.clone(), left + cell_w * (f(i) + 0.5)))
+        .map(|(i, x)| (x.clone(), cols[i].2))
         .collect();
     // Evenly thinned, every n-th column named, as a value axis keeps its
     // step: hours read 07:00, 09:00, 11:00, not whichever happen to fit.
@@ -263,6 +264,67 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     key(c, &nf, (lo, max), left, key_top, shade);
     c.plot = Rect::from_ltrb(left, top, right, bottom);
     key_top + KEY_SWATCH.1 + PAD - c.top
+}
+
+/// Each of the calendar heatmap's columns between `left` and `right`: its
+/// left edge, its width and its middle. The columns are as wide as
+/// one another, but where a column the call names is too narrow for the
+/// value of a cell it names, it takes the width that value needs from the
+/// columns it does not name, while they keep the shortest a cell is drawn,
+/// so a narrow card still writes the named values (M20). A call that names
+/// no column, which names every column's cells in its rows, keeps them as
+/// wide as one another. The call's own names set the widths, so a focus
+/// moves no cell (ADR-078).
+fn columns(
+    c: &Ctx,
+    xs: &[String],
+    rs: &[String],
+    grid: &super::Cells,
+    nf: &NumberFormat,
+    (left, right): (f32, f32),
+) -> Vec<(f32, f32, f32)> {
+    let n = xs.len().max(1);
+    let even = (right - left) / f(n);
+    let row_lead: Vec<bool> = rs.iter().map(|r| c.leads(r)).collect();
+    let any_row = row_lead.iter().any(|h| *h);
+    let vs = c.value_style();
+    let widths: Vec<f32> = xs
+        .iter()
+        .enumerate()
+        .map(|(xi, x)| {
+            if !c.leads(x) {
+                return 0.0;
+            }
+            let w = grid
+                .iter()
+                .zip(&row_lead)
+                .filter(|(_, led)| !any_row || **led)
+                .filter_map(|(cells, _)| cells[xi].as_ref())
+                .map(|(v, _)| c.width_of(&nf.format(*v), vs) + 4.0 + CELL_GAP)
+                .fold(even, f32::max);
+            if w > even { w + 0.5 } else { w }
+        })
+        .collect();
+    let named = widths.iter().filter(|w| **w > 0.0).count();
+    let rest = if named < xs.len() {
+        (right - left - widths.iter().sum::<f32>()) / f(xs.len() - named)
+    } else {
+        0.0
+    };
+    if !widths.iter().any(|w| *w > even) || rest < CELL_HEIGHT.0 {
+        return (0..xs.len())
+            .map(|i| (left + even * f(i), even, left + even * (f(i) + 0.5)))
+            .collect();
+    }
+    let mut x = left;
+    widths
+        .iter()
+        .map(|w| {
+            let w = if *w > 0.0 { *w } else { rest };
+            x += w;
+            (x - w, w, x - w / 2.0)
+        })
+        .collect()
 }
 
 /// The columns (x), the rows and grid[row][column], laid out as

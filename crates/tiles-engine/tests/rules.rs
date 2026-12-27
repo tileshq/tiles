@@ -11331,6 +11331,40 @@ fn m20_a_heatmap_shades_each_cell_by_value_and_writes_the_named_cells() {
     assert!(e.to_string().contains("more than 31 distinct rows"), "{e}");
 }
 
+/// A calendar heatmap writes its named cells' values at every width a card
+/// is drawn, each inside its own cell, though the unnamed cells are too
+/// narrow at 432 px for a value of that length (M20).
+#[test]
+fn m20_a_heatmap_writes_the_named_cells_at_every_width() {
+    let e = engine();
+    let parsed = tiles_intent::parse(&fixture("calendar-heatmap").to_string()).unwrap();
+    for width in [432.0, 640.0, 856.0] {
+        let s = e
+            .scene(
+                &parsed,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            texts(&s, Part::Value),
+            ["154", "136"],
+            "M20 at {width} px: the named cells' values"
+        );
+        let named: Vec<skia_safe::Rect> = s.marks().filter(|m| m.highlighted).map(rect).collect();
+        for (value, cell) in s.part(Part::Value).zip(&named) {
+            let b = text_box(&e, value);
+            assert!(
+                b.left >= cell.left + 1.0 && b.right <= cell.right - 1.0,
+                "M20 at {width} px: {:?} keeps inside its cell {cell:?}, at {b:?}",
+                value.text()
+            );
+        }
+    }
+}
+
 #[test]
 fn m23_a_matrix_writes_every_cell_leaves_missing_cells_empty_and_rings_the_named_one() {
     let s = scene("matrix");
