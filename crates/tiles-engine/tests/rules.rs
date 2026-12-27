@@ -9525,6 +9525,51 @@ fn a_big_number_with_a_target_fills_a_bar_by_its_share_of_it() {
     assert!(track.is_empty() && fill.is_empty(), "no target, no bar");
 }
 
+/// A big number's target bar ends where its sparkline ends, at every
+/// width: the track takes the sparkline's reach, not the full width. With
+/// too few rows for a sparkline, the track keeps the full width.
+#[test]
+fn a_big_number_target_bar_ends_where_its_sparkline_ends() {
+    let e = engine();
+    let mut two = fixture("big-number");
+    two["data"]["rows"].as_array_mut().unwrap().drain(..5);
+    let (full, two) = (
+        tiles_intent::parse(&fixture("big-number").to_string()).unwrap(),
+        tiles_intent::parse(&two.to_string()).unwrap(),
+    );
+    for width in [432.0, 640.0, 856.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let s = e.scene(&full, &opts).unwrap();
+        let track = rect(target_bar(&s).0[0]);
+        let end = s
+            .marks()
+            .find_map(|m| match &m.shape {
+                Shape::Line { points, .. } => points.last().copied(),
+                _ => None,
+            })
+            .unwrap();
+        assert!(
+            (track.right - end.0).abs() < 0.01,
+            "at {width} px the track ends at {} and the sparkline at {}",
+            track.right,
+            end.0
+        );
+        let s = e.scene(&two, &opts).unwrap();
+        assert!(
+            s.marks().all(|m| !matches!(m.shape, Shape::Line { .. })),
+            "two rows draw no sparkline"
+        );
+        let bare = rect(target_bar(&s).0[0]);
+        assert!(
+            bare.right > track.right + 1.0,
+            "at {width} px with no sparkline the track runs the full width"
+        );
+    }
+}
+
 /// T6: a big number under 10,000 is written in full, with its change and
 /// in its tooltip, alone and as a scorecard among others; from 10,000 it
 /// takes the thousands step.
