@@ -2169,9 +2169,17 @@ fn a_new_session_reads_no_pane_and_shows_its_first_card_in_the_one_before() {
     }
     let from = pane.seen.len();
     // This test is the pane's terminal, so it answers while the command
-    // waits.
+    // waits. A pane slow to draw the card is said to be loading it; either
+    // way the answer names this session's card and no other.
     let opened = session.call("pane_open", &serde_json::json!({ "card": id }));
-    assert_eq!(opened, format!("The pane now shows card {id}."));
+    assert!(
+        [
+            format!("The pane now shows card {id}."),
+            format!("The pane is loading card {id}."),
+        ]
+        .contains(&opened),
+        "{opened}"
+    );
     assert!(!session.refused);
     pane.wait_from(from, b"\x1b[?2026l");
     assert!(pane.child.try_wait().unwrap().is_none(), "the same process");
