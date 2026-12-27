@@ -718,24 +718,37 @@ impl App<'_> {
                 let (laid, order) = call
                     .lay_out_pane(shown, &self.painter, &look, view)
                     .map_err(|e| e.to_string())?;
+                // A card that hides series is laid out again in its place
+                // as a click lays it, against the card with them all, so a
+                // new size leaves each series its colour too (ADR-214): the
+                // card as it is shown, so one that kept its picture where
+                // the state asked for another keeps that picture's colours.
+                let forms = self.engine().forms();
+                let whole = state.whole_as(&call.intents, forms, shown);
                 let mut order = order.into_iter();
                 laid.cards
                     .into_iter()
                     .map(|c| {
                         let intent = c.align.and_then(|_| order.next());
-                        let scene = match intent {
-                            Some(k) => self.treat(&shown[k], c.scene, state.focus.as_ref()),
-                            None => c.scene,
-                        };
-                        Slot {
+                        let mut slot = Slot {
                             intent,
                             align: c.align,
                             at: c.at,
                             cells: c.cells,
-                            hits: tiles_engine::hit::hit_map(&scene, scale),
-                            legend: self.painter.engine().legend(&scene, scale),
-                            scene,
+                            hits: Vec::new(),
+                            legend: Vec::new(),
+                            scene: c.scene,
+                        };
+                        if let Some(k) = intent {
+                            let kept = whole
+                                .get(&k)
+                                .and_then(|all| self.lay(&slot, &shown[k], Some(all)));
+                            let scene = kept.unwrap_or(slot.scene);
+                            slot.scene = self.treat(&shown[k], scene, state.focus.as_ref());
                         }
+                        slot.hits = tiles_engine::hit::hit_map(&slot.scene, scale);
+                        slot.legend = self.painter.engine().legend(&slot.scene, scale);
+                        slot
                     })
                     .collect()
             }
@@ -1959,7 +1972,7 @@ impl App<'_> {
         };
         let slot = self.slots.iter().find(|s| s.intent == Some(card));
         let laid = redrill(call, state, next, card, self.engine().forms(), |i| {
-            slot.is_none_or(|s| self.lay(s, i).is_some())
+            slot.is_none_or(|s| self.lay(s, i, None).is_some())
         });
         match laid {
             Ok(next) => self.restate(next, "drill", note).map(Some),
@@ -2011,12 +2024,13 @@ impl App<'_> {
             return Err("not a dashboard".into());
         };
         let wanted = next.apply(&call.intents, self.engine().forms());
+        let whole = next.whole(&call.intents, self.engine().forms());
         let refocus = next.focus != state.focus;
         self.begin(kind);
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         let focus = next.focus.clone();
         let (intents, mut cards, refused) =
-            self.relay(wanted, focus.as_ref(), refocus, &mut bytes)?;
+            self.relay(wanted, &whole, focus.as_ref(), refocus, &mut bytes)?;
         if self.note.is_none() {
             self.note = note.map(Note::from);
         }
@@ -2041,8 +2055,10 @@ impl App<'_> {
     }
 
     /// `intent` laid out in `slot` as the pane placed it there, or `None`
-    /// when the engine refuses it or the slot holds no card.
-    fn lay(&self, slot: &Slot, intent: &Intent) -> Option<Scene> {
+    /// when the engine refuses it or the slot holds no card. A card that
+    /// hides series is laid out against `all`, the card with them all
+    /// ([`State::whole`]), so each series left keeps its colour (ADR-214).
+    fn lay(&self, slot: &Slot, intent: &Intent, all: Option<&Intent>) -> Option<Scene> {
         let look = self.look;
         let tile = Tile {
             intent,
@@ -2053,7 +2069,11 @@ impl App<'_> {
             min_height: f32::from(slot.cells.1) * look.cell_height_css(),
             ..slot.align?
         };
-        self.painter.lay_card(&tile, &look, align).ok()
+        match all {
+            Some(all) => self.painter.lay_card_keeping(&tile, all, &look, align),
+            None => self.painter.lay_card(&tile, &look, align),
+        }
+        .ok()
     }
 
     /// `scene`, drawn from `intent`, with the focus treatment (a ring round
@@ -2072,10 +2092,12 @@ impl App<'_> {
     /// slot, and sends those whose scene changed. A card that cannot be
     /// drawn with its focus, hidden series, sort or drill keeps its picture
     /// and its intent, and names itself on the status line. Returns the intents the cards now show, how many
-    /// cards it sent, and the cards that refused.
+    /// cards it sent, and the cards that refused. `whole` holds, for each
+    /// card that hides series, the card with them all ([`State::whole`]).
     fn relay(
         &mut self,
         mut intents: Vec<Intent>,
+        whole: &std::collections::BTreeMap<usize, Intent>,
         focus: Option<&board::Selection>,
         refocus: bool,
         bytes: &mut Vec<u8>,
@@ -2094,7 +2116,7 @@ impl App<'_> {
                 continue;
             }
             match self
-                .lay(slot, &intents[k])
+                .lay(slot, &intents[k], whole.get(&k))
                 .map(|s| self.treat(&intents[k], s, focus))
             {
                 Some(scene) if scene != slot.scene => changed.push((i, scene)),
@@ -3229,6 +3251,8 @@ fn serve(
 #[cfg(test)]
 mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
+
+    mod hidden_colours;
 
     fn usage() -> String {
         TAKES_ONE.to_string()

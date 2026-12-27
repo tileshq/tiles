@@ -123,19 +123,26 @@ pub fn pick(shown: &[Intent], card: usize, row: usize, forms: &[Form]) -> Option
 #[must_use]
 pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -> Intent {
     let mut out = intent.clone();
-    let takes = intent.table.index(column).is_some_and(|c| {
+    if takes(intent, forms, column, value) {
+        out.highlight = vec![value.to_string()];
+        out.claim.tone = Tone::Neutral;
+    }
+    out
+}
+
+/// Whether `intent` takes `value` as its highlight ([`highlighted`]): its
+/// form, found in `forms`, highlights by `column` and its rows hold `value`
+/// there.
+#[must_use]
+pub fn takes(intent: &Intent, forms: &[Form], column: &str, value: &str) -> bool {
+    intent.table.index(column).is_some_and(|c| {
         colours(intent, forms, c)
             && intent
                 .table
                 .rows
                 .iter()
                 .any(|r| r.get(c).is_some_and(|v| v.label() == value))
-    });
-    if takes {
-        out.highlight = vec![value.to_string()];
-        out.claim.tone = Tone::Neutral;
-    }
-    out
+    })
 }
 
 /// The intents a selection draws, from the call's own `base` (ADR-070):
