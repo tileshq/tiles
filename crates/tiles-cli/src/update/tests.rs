@@ -1833,6 +1833,11 @@ fn off_macos_a_tiles_in_usr_local_bin_is_not_the_packages() {
     let tiles = dir.join("tiles");
     std::fs::write(&tiles, "x").unwrap();
     assert_eq!(
+        installed(false, Some(&tiles), Some(&tiles), None),
+        Installed::Package,
+        "the same file is the package's where there is a package"
+    );
+    assert_eq!(
         installed(false, Some(&tiles), super::package_bin_on("linux"), None),
         Installed::InPlace
     );

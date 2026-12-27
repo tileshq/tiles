@@ -56,18 +56,6 @@ esac
 work="$(mktemp -d)"
 new=
 trap 'rm -rf "$work"; if [ -n "$new" ]; then rm -f "$new"; fi' EXIT
-# curl over HTTPS only, redirects included, failing on an HTTP error rather
-# than saving its page. Its own error line goes to a file, so that a failure
-# prints one line, Tiles' own, with curl's reason in it (curl_failed).
-get() { # <curl arguments>
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$@" < /dev/null 2> "$work/curl.err"
-}
-# Why get failed: curl's exit status and the reason it printed, such as
-# "curl exited 22 (The requested URL returned error: 404)".
-curl_failed() { # <exit status>
-  why="$(head -n 1 "$work/curl.err" 2>/dev/null | sed 's/^curl: ([0-9]*) //' | tr -cd '[:print:]')"
-  printf 'curl exited %s%s' "$1" "${why:+ ($why)}"
-}
 # A green check, yellow ! or dim dot in a terminal with NO_COLOR unset;
 # otherwise the same words with no mark.
 if [ -t 1 ] && [ -z "${NO_COLOR+set}" ]; then
@@ -133,13 +121,11 @@ checked_tag() { # <tag>
 latest=
 unread=
 if [ -z "$named" ]; then
-  if ! command -v curl >/dev/null; then
-    unread="curl is not installed"
-  elif latest="$(get -o /dev/null -w '%{url_effective}' "$releases/latest")"; then
+  if command -v curl >/dev/null && latest="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsL -o /dev/null -w '%{url_effective}' "$releases/latest" < /dev/null)"; then
     latest="$(checked_tag "${latest##*/}")"
   else
-    unread="$(curl_failed $?)"
     latest=
+    unread=yes
   fi
 fi
 want="${latest#v}"
@@ -285,16 +271,17 @@ if [ -n "${TILES_ARCHIVE:-}" ]; then
   from_state="from TILES_ARCHIVE"
 else
   command -v curl >/dev/null || { echo "tiles: curl is not installed; download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2; exit 1; }
+  # HTTPS only, failing on an HTTP error rather than saving its page.
   fetch() { # <url> <file>
-    get -o "$2" "$1" || {
-      echo "tiles: cannot download $1: $(curl_failed $?); check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsL -o "$2" "$1" || {
+      echo "tiles: cannot download $1; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
   }
   if [ -z "$tag" ]; then
     # The latest release's tag, read above.
     [ -z "$unread" ] || {
-      echo "tiles: cannot read the latest release at $releases/latest: $unread; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
+      echo "tiles: cannot read the latest release at $releases/latest; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
     tag="$latest"
@@ -303,8 +290,8 @@ else
   [ -n "$tag" ] || { echo "tiles: no release tag to install; name one such as v0.1.0" >&2; exit 1; }
   fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz"
   fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS"
-  get -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
-    echo "tiles: cannot download $releases/download/$tag/SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted: $(curl_failed $?); not installed" >&2
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
+    echo "tiles: cannot download $releases/download/$tag/SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; not installed" >&2
     exit 1
   }
   from_label=Download
