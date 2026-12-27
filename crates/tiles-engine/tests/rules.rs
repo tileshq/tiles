@@ -2952,9 +2952,10 @@ fn grouped_bar_worst_case_y_ticks_stay_on_the_card_at_432() {
     }
 }
 
-/// A label too long for its room keeps the end it starts reading from: a
-/// left-to-right name its left with the ellipsis after it, a right-to-left
-/// name its right with the ellipsis before it, where the cut lands.
+/// A label too long for its room keeps the end it starts reading from, with
+/// the ellipsis after it: a left-to-right name runs left to right and keeps
+/// its left, a right-to-left name runs right to left and keeps its right,
+/// the ellipsis drawn on its left where the cut lands (ADR-050).
 #[test]
 fn a_cut_label_keeps_the_end_it_starts_reading_from() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -2970,7 +2971,10 @@ fn a_cut_label_keeps_the_end_it_starts_reading_from() {
         .iter()
         .find(|t| t.contains('ع'))
         .expect("the Arabic name is cut");
-    assert!(arabic.starts_with("…عبد"), "{arabic:?}");
+    assert!(
+        arabic.starts_with("عبد") && arabic.ends_with('…'),
+        "{arabic:?}"
+    );
     let latin = cut
         .iter()
         .find(|t| t.contains('A'))
@@ -2982,8 +2986,9 @@ fn a_cut_label_keeps_the_end_it_starts_reading_from() {
 }
 
 /// Two right-to-left names that cut alike each show the part where they
-/// differ. An ellipsis on one side of that part marks a cut at the other
-/// logical end, so it draws on the cut's side, as in a single cut name.
+/// differ. An ellipsis on one side of that part marks a cut at that logical
+/// end; the label runs right to left, so it draws on the cut's side, as in a
+/// single cut name (ADR-050).
 #[test]
 fn right_to_left_names_that_cut_alike_keep_each_ellipsis_at_its_cut() {
     let pairs = [
@@ -3030,12 +3035,12 @@ fn right_to_left_names_that_cut_alike_keep_each_ellipsis_at_its_cut() {
             let kept = t.trim_matches('…');
             if t.starts_with('…') {
                 assert!(
-                    name.starts_with(kept),
+                    name.ends_with(kept),
                     "{t:?} has its ellipsis away from its cut"
                 );
             } else if t.ends_with('…') {
                 assert!(
-                    name.ends_with(kept),
+                    name.starts_with(kept),
                     "{t:?} has its ellipsis away from its cut"
                 );
             }
@@ -7087,15 +7092,20 @@ fn reads_as(read: &str, name: &str) -> bool {
     if pieces.len() < 2 || pieces.iter().all(|p| p.trim().is_empty()) {
         return false;
     }
-    // A right-to-left name reads from the right, so a cut at its logical
-    // end draws the ellipsis at the logical start and keeps the name's
-    // start (ADR-010); a trailing ellipsis keeps its end instead.
-    let rtl = name.chars().find(|c| c.is_alphabetic()).is_some_and(|c| {
-        matches!(
-            c,
-            '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}'
-        )
-    });
+    // A line runs as its first letter does, so a right-to-left name cut at
+    // its logical end keeps its start with the ellipsis after it, as any
+    // name does. Only a kept part with no letter of its own runs left to
+    // right, and takes its ellipsis on the other side to draw at the cut
+    // (ADR-050).
+    let starts_rtl = |text: &str| {
+        text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| {
+            matches!(
+                c,
+                '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}'
+            )
+        })
+    };
+    let rtl = starts_rtl(name) && !starts_rtl(read);
     let last = pieces.len() - 1;
     let leading = pieces[0].trim().is_empty();
     let trailing = pieces[last].trim().is_empty();
@@ -7152,31 +7162,38 @@ fn reads_as_accepts_a_name_whole_or_cut_with_an_ellipsis() {
     }
 }
 
-/// A right-to-left name's ellipsis draws on the side of its cut (ADR-010):
-/// cut at its logical end, as `fit_end` draws it, the ellipsis comes first
-/// and the name's start follows; cut at its logical start, as `fit_around`
-/// draws a name kept from a word to its end, the name's end comes first and
-/// the ellipsis follows. Cut in the middle, it keeps its start, an ellipsis
-/// and its end.
+/// A right-to-left name's ellipsis draws on the side of its cut (ADR-050):
+/// it runs right to left, so cut at its logical end, as `fit_end` draws it,
+/// it keeps its start with the ellipsis after it, and cut at its logical
+/// start, as `fit_around` draws a name kept from a word to its end, the
+/// ellipsis comes first. A kept part with no letter runs left to right and
+/// takes the ellipsis on its other side. Cut in the middle, it keeps its
+/// start, an ellipsis and its end.
 #[test]
 fn reads_as_accepts_a_right_to_left_name_cut_on_either_side() {
     let name = "المبيعات";
     assert!(
-        reads_as("…المبي", name),
-        "a right-to-left name cut at its logical end keeps its start after the ellipsis"
+        reads_as("المبي…", name),
+        "a right-to-left name cut at its logical end keeps its start before the ellipsis"
     );
     assert!(
-        !reads_as("…عات", name),
-        "a leading ellipsis on a right-to-left name does not keep its end"
+        !reads_as("عات…", name),
+        "a trailing ellipsis on a right-to-left name does not keep its end"
     );
     assert!(
-        reads_as("عات…", name),
-        "a right-to-left name cut at its logical start keeps its end before the ellipsis"
+        reads_as("…عات", name),
+        "a right-to-left name cut at its logical start keeps its end after the ellipsis"
     );
     assert!(
-        !reads_as("المبي…", name),
-        "a trailing ellipsis on a right-to-left name does not keep its start"
+        !reads_as("…المبي", name),
+        "a leading ellipsis on a right-to-left name does not keep its start"
     );
+    let dated = "2026 المبيعات";
+    assert!(
+        reads_as("…2026", dated),
+        "a kept start with no letter runs left to right, its ellipsis before it"
+    );
+    assert!(!reads_as("2026…", dated));
     assert!(
         reads_as("الم…ات", name),
         "a right-to-left name cut in the middle keeps its start, an ellipsis and its end"

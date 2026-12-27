@@ -45,7 +45,7 @@ use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
-use crate::text::{Fonts, Style};
+use crate::text::{Fonts, Style, starts_right_to_left};
 use crate::tokens::{Palette, Tokens};
 
 use bandline::bandline;
@@ -301,17 +301,20 @@ fn month_ticks(
 /// Whether `text` holds a letter of a right-to-left script: Hebrew, Arabic,
 /// Syriac, Thaana, N'Ko and their presentation forms.
 fn right_to_left(text: &str) -> bool {
-    text.chars().any(|c| {
-        matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
-    })
+    text.chars().any(crate::text::right_to_left)
 }
 
-/// Whether the first letter of `text` is of a right-to-left script
-/// ([`right_to_left`]).
-fn starts_right_to_left(text: &str) -> bool {
-    text.chars()
-        .find(|c| c.is_alphabetic())
-        .is_some_and(|c| right_to_left(c.encode_utf8(&mut [0; 4])))
+/// `kept`, the start of a label cut at its end, with the ellipsis on the
+/// side of the cut. A line runs as its first letter does, so a label that
+/// reads from the right (`rtl`) draws its ellipsis at its left, where its
+/// cut end is; only one that keeps no letter saying so needs the ellipsis
+/// first to land there.
+fn end_cut(kept: &str, rtl: bool) -> String {
+    if rtl && !starts_right_to_left(kept) {
+        format!("…{kept}")
+    } else {
+        format!("{kept}…")
+    }
 }
 
 /// The radius of a Vega circle of symbol `size` (its square's area), so a
@@ -386,7 +389,8 @@ pub(crate) fn scene(
     let title_style = Style {
         tracking_em: t.text.title_tracking_em,
         ..Style::new(t.text.title_size, t.text.title_weight)
-    };
+    }
+    .running_as(&intent.title);
     let mut y = t.card.margin_top + inset;
     let title = fonts.wrap_balanced(&intent.title, title_style, width);
     let title_pad = align.title_lines.saturating_sub(title.len());
@@ -419,7 +423,7 @@ pub(crate) fn scene(
         None if align.compact || align.among => String::new(),
         None => default_subtitle(form, intent),
     };
-    let sub_style = Style::new(t.text.subtitle_size, 400);
+    let sub_style = Style::new(t.text.subtitle_size, 400).running_as(&subtitle);
     let sub_lines = fonts.wrap_balanced(&subtitle, sub_style, width);
     let sub_pad = align.subtitle_lines.saturating_sub(sub_lines.len());
     if !sub_lines.is_empty() || sub_pad > 0 {
@@ -832,8 +836,9 @@ fn heading(
     let title_style = Style {
         size,
         ..heading_style()
-    };
-    let note_style = Style::new(t.text.subtitle_size * text, 400);
+    }
+    .running_as(title);
+    let note_style = Style::new(t.text.subtitle_size * text, 400).running_as(note.unwrap_or(""));
     let (note_line, note_gap) = (t.text.subtitle_line * text, t.text.subtitle_gap * text);
     let titles = fonts.wrap_balanced(title, title_style, width);
     let notes = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
@@ -962,7 +967,7 @@ pub(crate) fn heading_in(
     let width = opts.width - 2.0 * left;
     let size = HEADING_SIZE;
     let line = HEADING_LINE;
-    let title_style = heading_style();
+    let title_style = heading_style().running_as(title);
     let mut items = Vec::new();
     let mut y = t.card.margin_top;
     for text in fonts.wrap_balanced(title, title_style, title_width) {
@@ -980,7 +985,7 @@ pub(crate) fn heading_in(
         y += line;
     }
     y += after_title;
-    let note_style = Style::new(t.text.subtitle_size, 400);
+    let note_style = Style::new(t.text.subtitle_size, 400).running_as(note.unwrap_or(""));
     let note_lines = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
     if !note_lines.is_empty() {
         y += t.text.subtitle_gap;
@@ -3276,8 +3281,7 @@ impl Ctx<'_> {
     }
 
     /// One label within `max`: whole when it fits, else its longest start
-    /// with an ellipsis. A right-to-left label reads from the right, so its
-    /// cut end is on the left, and the ellipsis goes before it to land there.
+    /// with an ellipsis on the side of the cut ([`end_cut`]).
     fn fit_end(&self, chars: &[char], style: Style, max: f32) -> String {
         let text: String = chars.iter().collect();
         if self.width_of(&text, style) <= max {
@@ -3286,11 +3290,7 @@ impl Ctx<'_> {
         let rtl = starts_right_to_left(&text);
         let cut = |n: usize| {
             let kept = chars[..n].iter().collect::<String>();
-            if rtl {
-                format!("…{}", kept.trim_end())
-            } else {
-                format!("{}…", kept.trim_end())
-            }
+            end_cut(kept.trim_end(), rtl)
         };
         cut(longest(chars.len(), |n| {
             self.width_of(&cut(n), style) <= max
@@ -3298,8 +3298,8 @@ impl Ctx<'_> {
     }
 
     /// One label within `max` that shows the word holding character `d`. A
-    /// right-to-left label cut on one side only has its ellipsis at the other
-    /// logical end, as in `fit_end`, so it draws on the side of the cut.
+    /// label cut on one side only has its ellipsis on that side, as in
+    /// `fit_end`.
     fn fit_around(&self, chars: &[char], d: usize, style: Style, max: f32) -> String {
         let fits = |s: &str| self.width_of(s, style) <= max;
         let text: String = chars.iter().collect();
@@ -3316,7 +3316,7 @@ impl Ctx<'_> {
         let middle = |n: usize| {
             let start = chars[..n].iter().collect::<String>();
             let start = start.trim_end();
-            if rtl && start.is_empty() {
+            if rtl && start.is_empty() && !starts_right_to_left(&tail) {
                 format!("{tail}…")
             } else {
                 format!("{start}…{tail}")
@@ -3326,20 +3326,16 @@ impl Ctx<'_> {
             return middle(longest(word, |n| fits(&middle(n))));
         }
         let window = |start: usize, n: usize| {
+            let kept = chars[start..start + n].iter().collect::<String>();
             let (mut before, mut after) = (start > 0, start + n < chars.len());
-            if rtl && before != after {
+            if rtl && before != after && !starts_right_to_left(&kept) {
                 (before, after) = (after, before);
             }
             let mut s = String::new();
             if before {
                 s.push('…');
             }
-            s.push_str(
-                chars[start..start + n]
-                    .iter()
-                    .collect::<String>()
-                    .trim_end(),
-            );
+            s.push_str(kept.trim_end());
             if after {
                 s.push('…');
             }
@@ -3590,6 +3586,8 @@ impl Ctx<'_> {
             return true;
         }
         let (style, color) = look;
+        // Each line of the note runs as the whole note does.
+        let style = style.running_as(note);
         let line_h = (style.size * NOTE_LEADING).round();
         let texts: Vec<Rect> = self.items.iter().filter_map(|i| self.text_box(i)).collect();
         let pad = self.t.marks.row_value_offset;

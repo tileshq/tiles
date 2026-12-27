@@ -8,11 +8,12 @@
 //! comes from one of three system fonts, [`SYSTEM_FAMILIES`], and from no
 //! other: Skia's own fallback stays off (playbook T1, ADR-050). Their glyphs
 //! are outlines too, except Apple Color Emoji's, which are pictures drawn as
-//! they are.
+//! they are. A line runs from the side of its first letter, or as the whole
+//! text it was wrapped from ([`Direction`]).
 
 use skia_safe::textlayout::{
-    FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle as SkTextStyle,
-    TypefaceFontProvider,
+    FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextAlign, TextDirection,
+    TextStyle as SkTextStyle, TypefaceFontProvider,
 };
 use skia_safe::{
     Data, Font, FontHinting, FontMgr, FontStyle, GlyphId, Path, PathBuilder, Point, Typeface,
@@ -33,6 +34,32 @@ const EMOJI_FAMILY: &str = "Apple Color Emoji";
 /// the word before them.
 const SEPARATORS: [&str; 4] = ["·", "•", "|", "—"];
 
+/// Which way a line of text runs: where its first word stands, and on which
+/// side a word of the other direction follows it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Direction {
+    /// As its first letter runs (UAX 9, rules P2 and P3).
+    #[default]
+    Auto,
+    /// From left to right, whatever it holds: a later line of a
+    /// left-to-right text that starts with a right-to-left word.
+    LeftToRight,
+    /// From right to left: a later line of a right-to-left text.
+    RightToLeft,
+}
+
+impl Direction {
+    /// The direction of the whole of `text`, for each line it is wrapped in.
+    #[must_use]
+    pub fn of(text: &str) -> Self {
+        if starts_right_to_left(text) {
+            Self::RightToLeft
+        } else {
+            Self::LeftToRight
+        }
+    }
+}
+
 /// How a run of text is set.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
@@ -44,6 +71,8 @@ pub struct Style {
     pub tracking_em: f32,
     /// Tabular figures (playbook T6).
     pub tabular: bool,
+    /// Which way the line runs.
+    pub direction: Direction,
 }
 
 impl Style {
@@ -55,6 +84,7 @@ impl Style {
             weight,
             tracking_em: 0.0,
             tabular: false,
+            direction: Direction::Auto,
         }
     }
 
@@ -69,6 +99,16 @@ impl Style {
     pub fn tabular(self) -> Self {
         Self {
             tabular: true,
+            ..self
+        }
+    }
+
+    /// The same style running as the whole of `text` runs, for the lines
+    /// `text` is wrapped in.
+    #[must_use]
+    pub fn running_as(self, text: &str) -> Self {
+        Self {
+            direction: Direction::of(text),
             ..self
         }
     }
@@ -277,6 +317,16 @@ impl Fonts {
         let mut ps = ParagraphStyle::new();
         ps.set_text_style(&ts);
         ps.set_max_lines(1);
+        let right_to_left = match style.direction {
+            Direction::Auto => starts_right_to_left(text),
+            Direction::LeftToRight => false,
+            Direction::RightToLeft => true,
+        };
+        if right_to_left {
+            ps.set_text_direction(TextDirection::RTL);
+        }
+        // Where a line starts is the layout's to choose, not the shaper's.
+        ps.set_text_align(TextAlign::Left);
         ps.set_apply_rounding_hack(false);
         // Unhinted advances: FreeType would otherwise snap them on Linux while
         // Core Text never does, and the glyphs would land differently.
@@ -631,6 +681,20 @@ fn jamo(c: char) -> bool {
     matches!(c, '\u{1100}'..='\u{11FF}' | '\u{A960}'..='\u{A97F}' | '\u{D7B0}'..='\u{D7FF}')
 }
 
+/// Whether `c` is a letter of a right-to-left script: Hebrew, Arabic,
+/// Syriac, Thaana, N'Ko and their presentation forms.
+pub(crate) fn right_to_left(c: char) -> bool {
+    matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+}
+
+/// Whether the first letter of `text` is of a right-to-left script, so a
+/// line of it runs from the right ([`Direction::Auto`]).
+pub(crate) fn starts_right_to_left(text: &str) -> bool {
+    text.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(right_to_left)
+}
+
 /// Hex SHA-256 of a typeface's `head` table, or of nothing when it has none.
 fn head_digest(typeface: &Typeface) -> String {
     let tag = u32::from_be_bytes(*b"head");
@@ -907,6 +971,218 @@ mod tests {
             "{lines:?}"
         );
         assert_eq!(lines.concat(), dots);
+    }
+
+    /// Where each glyph of `text` is drawn, by the first byte it draws.
+    fn starts(fonts: &Fonts, text: &str, style: Style) -> Vec<(usize, f32)> {
+        let mut out = Vec::new();
+        let mut p = fonts.paragraph(text, style, 100_000.0);
+        p.visit(|_, info| {
+            let Some(info) = info else { return };
+            for (byte, at) in info.utf8_starts().iter().zip(info.positions()) {
+                out.push((*byte as usize, info.origin().x + at.x));
+            }
+        });
+        out
+    }
+
+    /// Where the first glyph of `part` of `text` is drawn.
+    fn x_of(fonts: &Fonts, text: &str, part: &str, style: Style) -> f32 {
+        let byte = text.find(part).unwrap();
+        let drawn = starts(fonts, text, style);
+        drawn.iter().find(|d| d.0 == byte).unwrap().1
+    }
+
+    /// Whether `line` is drawn left to right: its first character left of
+    /// its last.
+    fn drawn_left_to_right(fonts: &Fonts, line: &str, style: Style) -> bool {
+        let drawn = starts(fonts, line, style);
+        let first = drawn.iter().find(|d| d.0 == 0).unwrap().1;
+        let last = drawn.iter().max_by_key(|d| d.0).unwrap().1;
+        first < last
+    }
+
+    /// Text runs from the side of its first letter, whatever it holds. The
+    /// order needs no font: a box stands where its letter would.
+    #[test]
+    fn a_text_runs_from_the_side_of_its_first_letter() {
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            let x = |t, part| x_of(&fonts, t, part, Style::new(18.0, 400));
+            for (text, first, second) in [
+                ("הכנסות Q3 2026", "ה", "Q3"),
+                ("الإيرادات Q3 2026", "ا", "Q3"),
+            ] {
+                assert!(x(text, first) > x(text, second), "{text}");
+            }
+            // The digits of a year stay in order.
+            assert!(x("הכנסות Q3 2026", "2026") > x("הכנסות Q3 2026", "Q3"));
+            let text = "Q3 הכנסות 2026 EUR";
+            assert!(x(text, "Q3") < x(text, "ה"));
+            assert!(x(text, "ה") < x(text, "EUR"));
+        }
+    }
+
+    /// A line runs the way its style says: as its first letter, or as the
+    /// whole text it was wrapped from, or one way whatever it holds.
+    #[test]
+    fn a_line_runs_as_its_style_says() {
+        use super::Direction;
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            let x = |text, part, direction| {
+                let style = Style {
+                    direction,
+                    ..Style::new(18.0, 400)
+                };
+                x_of(&fonts, text, part, style)
+            };
+            let line = "Q3 2026 הכנסות";
+            let whole = Direction::of("הכנסות Q3 2026 הכנסות");
+            assert_eq!(whole, Direction::RightToLeft);
+            assert!(x(line, "Q3", whole) > x(line, "ה", whole));
+            assert!(x(line, "Q3", Direction::Auto) < x(line, "ה", Direction::Auto));
+            let left = Direction::of("Sales in תל אביב");
+            assert_eq!(left, Direction::LeftToRight);
+            assert!(x("הכנסות Q3", "ה", left) < x("הכנסות Q3", "Q3", left));
+            let right = Direction::RightToLeft;
+            assert!(x("Q3 הכנסות", "Q3", right) > x("Q3 הכנסות", "ה", right));
+            // A text with no letter runs left to right.
+            assert_eq!(Direction::of("2026 · 18%"), Direction::LeftToRight);
+        }
+    }
+
+    /// A cut right-to-left label draws its ellipsis on its left, and a
+    /// left-to-right one on its right, whatever the other holds.
+    #[test]
+    fn an_ellipsis_is_drawn_where_the_label_is_cut() {
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            for (text, rest, left) in [
+                ("عبد الرحمن…", "ع", true),
+                ("הכנסות Q3…", "Q3", true),
+                ("Aleksandra…", "A", false),
+                ("Q3 הכנסות…", "Q3", false),
+            ] {
+                let x = |part| x_of(&fonts, text, part, Style::new(18.0, 400));
+                assert_eq!(x("…") < x(rest), left, "{text}");
+            }
+        }
+    }
+
+    /// The outline of a line lies in the width measured for it, whichever
+    /// way it runs, so nothing hangs past the card's edge.
+    #[test]
+    fn a_right_to_left_line_stays_in_its_width() {
+        let fonts = Fonts::new().unwrap();
+        for text in [
+            "הכנסות Q3 2026",
+            "נטו EUR (Q3)",
+            "الإيرادات Q3 2026",
+            "Q3 הכנסות",
+            "הכנסות",
+        ] {
+            for weight in [400, 600] {
+                let s = Style::new(18.0, weight);
+                let b = *fonts.outline(text, s).outline.bounds();
+                let w = fonts.width(text, s);
+                assert!(b.left >= -2.0 && b.right <= w + 2.0, "{text}: {b:?} in {w}");
+            }
+        }
+    }
+
+    /// A column card with `title`, and `subtitle` or `note`.
+    fn noted(title: &str, subtitle: Option<&str>, note: Option<&str>) -> tiles_intent::Intent {
+        let mut json = serde_json::json!({
+            "v": 1, "form": "column", "title": title,
+            "claim": { "kind": "rank", "tone": "good" }, "highlight": ["c"],
+            "fields": { "x": "city", "y": "sales" },
+            "data": { "rows": [
+                { "city": "a", "sales": 2 }, { "city": "b", "sales": 2 },
+                { "city": "c", "sales": 9 }, { "city": "d", "sales": 2 },
+                { "city": "e", "sales": 2 },
+            ] },
+        });
+        for (key, text) in [("subtitle", subtitle), ("note", note)] {
+            if let Some(text) = text {
+                json[key] = text.into();
+            }
+        }
+        tiles_intent::parse(&json.to_string()).unwrap()
+    }
+
+    /// Every line of a wrapped title, subtitle or note runs as the whole
+    /// text does: a right-to-left note's line that starts with EUR still
+    /// runs right to left, and a left-to-right note's line that starts with
+    /// a Hebrew or Arabic name still runs left to right. On a card, in a
+    /// dashboard's heading and in the pane's.
+    #[test]
+    fn a_wrapped_texts_lines_run_as_the_whole_text() {
+        use crate::scene::{Part, Shape};
+        let engine = crate::Engine::new().unwrap();
+        for (text, second, left_to_right) in [
+            ("Strong sales in spring, תל אביב 18% (EUR) up", "תל", true),
+            (
+                "Strong sales in spring, الرياض 18% (EUR) up",
+                "الرياض",
+                true,
+            ),
+            (
+                "الربع الأفضل لنا حتى الآن EUR 2026 مقارنة بالعام",
+                "EUR",
+                false,
+            ),
+            ("הרבעון הטוב ביותר שלנו EUR 2026 ברבעון השני", "EUR", false),
+        ] {
+            let (mut wrapped, mut notes) = (0, 0);
+            for width in [280.0, 420.0, 640.0] {
+                let opts = crate::Options {
+                    width,
+                    ..crate::Options::default()
+                };
+                let mut scenes = vec![
+                    engine.scene(&noted(text, None, None), &opts).unwrap(),
+                    engine
+                        .scene(&noted("Sales", Some(text), None), &opts)
+                        .unwrap(),
+                    engine.heading(text, Some(text), &opts),
+                    engine.pane_heading(text, Some(text), None, &opts),
+                ];
+                // A note of two lines stands beside its mark where there is
+                // room for it.
+                if let Ok(scene) = engine.scene(&noted("Sales", None, Some(text)), &opts) {
+                    scenes.push(scene);
+                }
+                for scene in &scenes {
+                    for part in [Part::Title, Part::Subtitle, Part::Value] {
+                        let lines: Vec<_> = scene
+                            .part(part)
+                            .filter_map(|i| match &i.shape {
+                                Shape::Text {
+                                    text: line, style, ..
+                                } if text.contains(line.as_str()) && line.contains(' ') => {
+                                    Some((line.as_str(), *style))
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                        if lines.len() < 2 {
+                            continue;
+                        }
+                        // A later line that starts with a word of the other
+                        // direction is the case this is about.
+                        let case = lines[1..].iter().any(|l| l.0.starts_with(second));
+                        wrapped += usize::from(case);
+                        notes += usize::from(case && part == Part::Value);
+                        for (line, style) in &lines {
+                            let drawn = drawn_left_to_right(&engine.fonts, line, *style);
+                            assert_eq!(drawn, left_to_right, "{part:?} at {width}: {line}");
+                        }
+                    }
+                }
+            }
+            assert!(
+                wrapped >= 3 && notes > 0,
+                "{text}: {wrapped} wrapped, {notes} notes"
+            );
+        }
     }
 
     #[test]
