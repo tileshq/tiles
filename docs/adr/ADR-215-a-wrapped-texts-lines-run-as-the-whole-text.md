@@ -16,5 +16,5 @@
 
 ## Consequences
 
-- The Inter-only golden `worst-case/timeline-worst-dark` changes: its title opens with an Arabic name and now runs right to left on every line. Its `worst-case-macos/` twin needs a fresh bless on the Mac whose fonts match `fonts.txt`; neither CI runner checks it.
+- The Inter-only golden `worst-case/timeline-worst-dark` changes: its title opens with an Arabic name and now runs right to left on every line. Its `worst-case-macos/` twin, which neither CI runner checks, was blessed again on a Mac whose fonts match `fonts.txt`, with the file unchanged; the other Mac worst cases with Arabic labels drew the same.
 - A label that starts in Hebrew or Arabic and holds a Latin word or a number is still ordered left to right; setting labels in their own direction is left to a later decision.
