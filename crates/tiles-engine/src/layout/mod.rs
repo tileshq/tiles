@@ -45,7 +45,7 @@ use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
-use crate::text::{Fonts, Style, cut as cut_at, first_end, least_cut, whole};
+use crate::text::{Fonts, Style, cut as cut_at, first_end, least_cut, starts_right_to_left, whole};
 use crate::tokens::{Palette, Tokens};
 
 use bandline::bandline;
@@ -336,20 +336,10 @@ fn month_ticks(
     Some(out)
 }
 
-/// Whether `text` holds a letter of a right-to-left script: Hebrew, Arabic,
-/// Syriac, Thaana, N'Ko and their presentation forms.
+/// Whether `text` holds a letter of a right-to-left script
+/// ([`crate::text::right_to_left`]).
 fn right_to_left(text: &str) -> bool {
-    text.chars().any(|c| {
-        matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
-    })
-}
-
-/// Whether the first letter of `text` is of a right-to-left script
-/// ([`right_to_left`]).
-fn starts_right_to_left(text: &str) -> bool {
-    text.chars()
-        .find(|c| c.is_alphabetic())
-        .is_some_and(|c| right_to_left(c.encode_utf8(&mut [0; 4])))
+    text.chars().any(crate::text::right_to_left)
 }
 
 /// The radius of a Vega circle of symbol `size` (its square's area), so a
@@ -464,7 +454,8 @@ pub(crate) fn scene(
     let title_style = Style {
         tracking_em: t.text.title_tracking_em,
         ..Style::new(t.text.title_size, t.text.title_weight)
-    };
+    }
+    .running_as(&intent.title);
     let mut y = t.card.margin_top + inset;
     let title = fonts.wrap_balanced(&intent.title, title_style, width);
     let title_pad = align.title_lines.saturating_sub(title.len());
@@ -496,7 +487,7 @@ pub(crate) fn scene(
         None if align.compact || align.among => String::new(),
         None => default_subtitle(form, intent),
     };
-    let sub_style = Style::new(t.text.subtitle_size, 400);
+    let sub_style = Style::new(t.text.subtitle_size, 400).running_as(&subtitle);
     let sub_lines = fonts.wrap_balanced(&subtitle, sub_style, width);
     let sub_pad = align.subtitle_lines.saturating_sub(sub_lines.len());
     if !sub_lines.is_empty() || sub_pad > 0 {
@@ -949,8 +940,9 @@ fn heading(
     let title_style = Style {
         size,
         ..heading_style()
-    };
-    let note_style = Style::new(t.text.subtitle_size * text, 400);
+    }
+    .running_as(title);
+    let note_style = Style::new(t.text.subtitle_size * text, 400).running_as(note.unwrap_or(""));
     let (note_line, note_gap) = (t.text.subtitle_line * text, t.text.subtitle_gap * text);
     let titles = fonts.wrap_balanced(title, title_style, width);
     let notes = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
@@ -1105,7 +1097,7 @@ pub(crate) fn heading_in(
     let width = opts.width - 2.0 * left;
     let size = HEADING_SIZE;
     let line = HEADING_LINE;
-    let title_style = heading_style();
+    let title_style = heading_style().running_as(title);
     let mut items = Vec::new();
     let top = heading_air(tokens, opts);
     let mut y = top;
@@ -1124,7 +1116,7 @@ pub(crate) fn heading_in(
         y += line;
     }
     let under_title = y;
-    let note_style = Style::new(t.text.subtitle_size, 400);
+    let note_style = Style::new(t.text.subtitle_size, 400).running_as(note.unwrap_or(""));
     let note_lines = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
     if !note_lines.is_empty() {
         y += t.text.subtitle_gap;
@@ -1172,7 +1164,7 @@ pub(crate) fn heading_kept(tokens: &Tokens, fonts: &Fonts, title: &str, opts: &O
     let pal = tokens.palette(opts.theme);
     let left = tokens.card.margin_x + tokens.card.border;
     let width = opts.width - 2.0 * left;
-    let style = heading_style();
+    let style = heading_style().running_as(title);
     let first = fonts
         .wrap_balanced(title, style, f32::MAX)
         .into_iter()
@@ -3816,6 +3808,8 @@ impl Ctx<'_> {
             return true;
         }
         let (style, color) = look;
+        // Each line of the note runs as the whole note does.
+        let style = style.running_as(note);
         let line_h = (style.size * NOTE_LEADING).round();
         let texts: Vec<Rect> = self.items.iter().filter_map(|i| self.text_box(i)).collect();
         let pad = self.t.marks.row_value_offset;

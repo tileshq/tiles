@@ -1,6 +1,6 @@
 # ADR-050: macOS system fonts set what Inter cannot, an emoji joiner is accepted, and a cut right-to-left label ends on its left
 
-- Status: Accepted; amended by [ADR-157](ADR-157-the-daily-run-fails-while-no-macos-font-baseline-is-checked.md): a Mac whose fonts differ from the record says SKIPPED, naming them, in the run and the job summary, and CI's daily run fails on it; amended 2026-12-27 (below): PingFang SC has no Korean, so Apple SD Gothic Neo, tried last, sets Hangul
+- Status: Accepted; amended by [ADR-157](ADR-157-the-daily-run-fails-while-no-macos-font-baseline-is-checked.md): a Mac whose fonts differ from the record says SKIPPED, naming them, in the run and the job summary, and CI's daily run fails on it; amended 2026-12-27 (below): PingFang SC has no Korean, so Apple SD Gothic Neo, tried last, sets Hangul; amended by [ADR-215](ADR-215-a-wrapped-texts-lines-run-as-the-whole-text.md): each line of a wrapped title, subtitle, note or heading runs as the whole text does, right to left when its first letter is Hebrew, Arabic, Syriac, Thaana or N'Ko
 - Date: 2026-10-21
 - Decision: On macOS, PingFang SC, Geeza Pro, Apple Color Emoji and Apple SD Gothic Neo set the characters Inter lacks (emoji in colour), Skia's own fallback stays off, and the goldens for them run only on a Mac whose fonts match the recorded digests; an intent may hold a zero width joiner between two emoji; a cut right-to-left label puts its ellipsis on its left
 
