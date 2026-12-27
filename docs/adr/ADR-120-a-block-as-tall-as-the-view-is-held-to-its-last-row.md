@@ -1,6 +1,6 @@
 # ADR-120: A block as tall as the conversation's view is held until its last row or a stall, and a hold stands on a half-drawn screen
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1` with [ADR-100](ADR-100-the-invisible-screen.md); amends ADR-100's hold, which gave such a block up after four seconds and showed it as far as it was typed
+- Status: Accepted; amends ADR-100's hold, which gave such a block up after four seconds and showed it as far as it was typed
 - Date: 2026-12-08
 - Decision: On the composed screen a hold whose block is as tall as the conversation's view goes on until the block's last row, however long it is typed, or until its rows have not grown for 6 s, and a screen read inside the harness's own synchronized update while a hold stands is shown as the hold last showed it
 
