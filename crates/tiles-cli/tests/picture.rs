@@ -1,8 +1,9 @@
 //! `tiles save [id]` and `tiles copy [id]` (ADR-217), run as a person or a
 //! model runs them: the card's cached PNG lands in a Downloads folder under
-//! a temporary home, and off macOS on a stand-in `wl-copy` found on `PATH`,
-//! so no test touches the real clipboard or Downloads. With no id each takes
-//! the most recent card: inside a `tiles run` session, the session's own.
+//! a temporary home, so no test touches the real Downloads, and off macOS
+//! copy points to save. With no id each takes the most recent card: inside
+//! a `tiles run` session, the session's own. There a card drawn from
+//! fetched rows is left to the person (ADR-028).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -95,54 +96,49 @@ fn save_writes_the_cards_png_to_downloads_and_never_over_a_file() {
 
 #[test]
 #[cfg(not(target_os = "macos"))]
-fn copy_hands_the_cards_png_to_wl_copy_as_image_png() {
-    use std::os::unix::fs::PermissionsExt as _;
-
+fn off_macos_copy_points_to_save() {
     let (dir, id) = with_card("copy");
-    let bin = dir.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let took = dir.join("took");
-    let stand_in = bin.join("wl-copy");
-    std::fs::write(
-        &stand_in,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{0}.args'\ncat > '{0}.png'\n",
-            took.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:/usr/bin:/bin", bin.display());
-    let wayland = [("PATH", path.as_str()), ("WAYLAND_DISPLAY", "wayland-test")];
+    let out = tiles(&dir, &["copy", &id], &[]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let e = String::from_utf8_lossy(&out.stderr);
+    assert!(e.contains("macOS only") && e.contains("tiles save"), "{e}");
+    assert_eq!(e.trim_end().lines().count(), 1, "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
-    let out = said(&tiles(&dir, &["copy", &id], &wayland));
-    assert_eq!(
-        out,
-        format!("Copied card {id}'s picture to the clipboard.\n")
-    );
-    assert_eq!(
-        std::fs::read_to_string(dir.join("took.args")).unwrap(),
-        "--type image/png\n"
-    );
-    assert_eq!(
-        std::fs::read(dir.join("took.png")).unwrap(),
-        cached(&dir, &id)
-    );
+/// A card drawn from Omni rows shows values the chart result keeps from the
+/// model (ADR-028), so a model's shell in a `tiles run` session neither
+/// saves nor copies it, and says to run the command in a terminal of the
+/// person's own, where it is saved.
+#[test]
+fn in_a_session_a_card_drawn_from_omni_rows_is_left_to_the_person() {
+    let (dir, id) = with_card("omni");
+    let call = dir.join(format!("cache/cards/{id}.call.json"));
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&call).unwrap()).unwrap();
+    saved["fetched"] = serde_json::json!(["Omni"]);
+    std::fs::write(&call, saved.to_string()).unwrap();
+    let downloads = dir.join("home/Downloads");
 
-    // No display, and no tool on a `PATH` of an empty folder: one line
-    // each, and nothing copied.
-    let empty = dir.join("empty");
-    std::fs::create_dir_all(&empty).unwrap();
-    let no_tool = [
-        ("PATH", empty.to_str().unwrap()),
-        ("WAYLAND_DISPLAY", "wayland-test"),
-    ];
-    for extra in [&no_tool[..1], &no_tool[..]] {
-        let out = tiles(&dir, &["copy", &id], extra);
-        assert!(!out.status.success());
-        let e = String::from_utf8_lossy(&out.stderr);
-        assert!(e.contains("tiles save"), "{e}");
+    for (command, inside) in [
+        ("save", [("TILES_RUN", "1")]),
+        ("copy", [("TILES_RUN", "1")]),
+        ("save", [("TILES_DRAW", "block")]),
+    ] {
+        for args in [&[command][..], &[command, &id][..]] {
+            let out = tiles(&dir, args, &inside);
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
+            let e = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                e.contains(&format!("run tiles {command} {id} in your own terminal")),
+                "{e}"
+            );
+        }
     }
+    assert!(!downloads.exists(), "nothing saved");
+
+    let path = saved_to(&tiles(&dir, &["save", &id], &[]), &id);
+    assert_eq!(std::fs::read(&path).unwrap(), cached(&dir, &id));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

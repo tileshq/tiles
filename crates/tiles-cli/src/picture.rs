@@ -8,12 +8,13 @@
 //! Inside a `tiles run` session the model runs them too, but only when the
 //! person asks it to copy or save a chart: the chart result says so in one
 //! sentence ([`tiles_mcp::card`]'s result). With no id there, the most
-//! recent card is the session's own (`TILES_SESSION`).
+//! recent card is the session's own (`TILES_SESSION`). A card drawn from
+//! fetched rows ([`card::needs_its_session`]) shows values the result keeps
+//! from the model (ADR-028), so there it is neither copied nor saved.
 //!
 //! On macOS the PNG goes on the general pasteboard as `public.png`, through
-//! the system's `osascript` (no tool to install). Elsewhere `wl-copy` on
-//! Wayland or `xclip` on X11 takes it as `image/png`; with neither, copy
-//! names what to install. Never as OSC 52, which carries text only.
+//! the system's `osascript` (no tool to install). Elsewhere copy points to
+//! `tiles save`. Never as OSC 52, which carries text only.
 
 use std::fs;
 use std::io::{ErrorKind, Write as _};
@@ -58,19 +59,18 @@ pub trait Clipboard {
     fn put_png(&self, png: &Path) -> Result<(), String>;
 }
 
-/// The system clipboard, found through `env`.
-pub struct System<'a> {
-    /// The environment the tools are looked up and judged in.
-    pub env: Env<'a>,
-}
+/// The system clipboard: the macOS general pasteboard.
+pub struct System;
 
-impl Clipboard for System<'_> {
+impl Clipboard for System {
     fn put_png(&self, png: &Path) -> Result<(), String> {
-        if cfg!(target_os = "macos") {
-            return run(pasteboard_command(png, None), PATIENCE);
+        if !cfg!(target_os = "macos") {
+            return Err(
+                "copying a picture works on macOS only; tiles save saves it to Downloads instead"
+                    .to_string(),
+            );
         }
-        let found = |name: &str| which_in(self.env, name);
-        run(linux_command(png, self.env, &found)?, PATIENCE)
+        run(pasteboard_command(png, None), PATIENCE)
     }
 }
 
@@ -105,58 +105,8 @@ fn pasteboard_command(png: &Path, board: Option<&str>) -> Command {
     cmd
 }
 
-/// The command that puts `png` on the clipboard off macOS: `wl-copy` where
-/// a Wayland display is set, else `xclip` where an X display is, each only
-/// when `found` finds it on `PATH`.
-///
-/// # Errors
-///
-/// When there is no display, or no tool for the one there is: the message
-/// names what to install and the command that saves the picture instead.
-fn linux_command(
-    png: &Path,
-    env: Env<'_>,
-    found: &dyn Fn(&str) -> Option<PathBuf>,
-) -> Result<Command, String> {
-    let set = |k: &str| env(k).is_some_and(|v| !v.is_empty());
-    let (wayland, x11) = (set("WAYLAND_DISPLAY"), set("DISPLAY"));
-    if wayland && let Some(tool) = found("wl-copy") {
-        let file = fs::File::open(png).map_err(|e| format!("cannot read the card: {e}"))?;
-        let mut cmd = Command::new(tool);
-        cmd.args(["--type", "image/png"]).stdin(file);
-        return Ok(cmd);
-    }
-    if x11 && let Some(tool) = found("xclip") {
-        let mut cmd = Command::new(tool);
-        cmd.args(["-selection", "clipboard", "-t", "image/png", "-i"])
-            .arg(png)
-            .stdin(Stdio::null());
-        return Ok(cmd);
-    }
-    Err(match (wayland, x11) {
-        (false, false) => "no desktop to copy to here (neither WAYLAND_DISPLAY nor DISPLAY \
-                           is set); tiles save saves the picture instead"
-            .to_string(),
-        (true, _) => "copying a picture needs wl-copy, from the wl-clipboard package (or \
-                      xclip under XWayland); install it, or use tiles save instead"
-            .to_string(),
-        (false, true) => {
-            "copying a picture needs xclip; install it, or use tiles save instead".to_string()
-        }
-    })
-}
-
-/// Where `name` is on the `PATH` that `env` gives.
-fn which_in(env: Env<'_>, name: &str) -> Option<PathBuf> {
-    let paths = env("PATH")?;
-    std::env::split_paths(&paths)
-        .map(|d| d.join(name))
-        .find(|p| p.is_file())
-}
-
-/// Runs a clipboard tool, with no output kept: `wl-copy` and `xclip` leave
-/// a process behind that serves the picture, and it must hold no pipe of
-/// ours. A tool still running after `patience` is stopped by its own pid.
+/// Runs a clipboard tool, with no output kept. A tool still running after
+/// `patience` is stopped by its own pid.
 fn run(mut cmd: Command, patience: Duration) -> Result<(), String> {
     let program = cmd.get_program().to_string_lossy().into_owned();
     let name = Path::new(&program)
@@ -213,8 +163,8 @@ pub fn find(
 }
 
 /// Copies or saves `picture`, with the clipboard `clipboard` and the
-/// Downloads folder [`downloads`] finds in `env`, and returns what the
-/// command prints: one line, and a second over ssh.
+/// Downloads folder [`downloads`] finds in `env`, and returns the one line
+/// the command prints.
 ///
 /// # Errors
 ///
@@ -225,34 +175,46 @@ pub fn act(
     env: Env<'_>,
     clipboard: &dyn Clipboard,
 ) -> Result<String, String> {
-    let over_ssh = ["SSH_CONNECTION", "SSH_TTY"]
-        .iter()
-        .any(|k| env(k).is_some_and(|v| !v.is_empty()));
     match action {
         Action::Copy => {
             clipboard.put_png(&picture.path)?;
-            let mut said = format!("Copied card {}'s picture to the clipboard.", picture.id);
-            if over_ssh {
-                said.push_str(
-                    "\nThis shell is over ssh: it is the clipboard of the computer Tiles \
-                     runs on, not the one in front of you.",
-                );
-            }
-            Ok(said)
+            Ok(format!(
+                "Copied card {}'s picture to the clipboard.",
+                picture.id
+            ))
         }
         Action::Save => {
             let dir = downloads(env).ok_or("no HOME to find the Downloads folder in")?;
             let path = save(picture, &dir)?;
             let shown = tiles_term::sanitize::line(&path.display().to_string(), 600);
-            let mut said = format!("Saved card {} to {shown}", picture.id);
-            if over_ssh {
-                said.push_str(
-                    "\nThis shell is over ssh: the file is on the computer Tiles runs on.",
-                );
-            }
-            Ok(said)
+            Ok(format!("Saved card {} to {shown}", picture.id))
         }
     }
+}
+
+/// Whether `action` may take card `id` here: everywhere, but inside a
+/// `tiles run` session (`TILES_RUN` or `TILES_DRAW` set in `env`), where
+/// the model runs it, not for a card drawn from fetched rows
+/// ([`card::needs_its_session`]), whose values the result keeps from the
+/// model (ADR-028).
+///
+/// # Errors
+///
+/// For such a card inside a session: one line saying where to run it.
+pub fn allowed(action: Action, id: &str, cache: &Cache, env: Env<'_>) -> Result<(), String> {
+    let in_session = env("TILES_RUN").is_some() || env("TILES_DRAW").is_some();
+    let id = id.trim();
+    if !in_session || !card::needs_its_session(cache, id) {
+        return Ok(());
+    }
+    let command = match action {
+        Action::Copy => "copy",
+        Action::Save => "save",
+    };
+    Err(format!(
+        "card {id} shows values fetched from Omni, a warehouse or a file, which stay out of \
+         the model's reach, so run tiles {command} {id} in your own terminal"
+    ))
 }
 
 /// The card `tiles copy` or `tiles save` acts on: `id` when given, else
@@ -279,37 +241,11 @@ pub fn which(id: Option<&str>, cache: &Cache, env: Env<'_>) -> Result<String, St
     })
 }
 
-/// The Downloads folder: `~/Downloads` on macOS; elsewhere the folder
-/// `XDG_DOWNLOAD_DIR` names, in the environment or in `user-dirs.dirs`,
-/// else `~/Downloads`.
+/// The Downloads folder: `~/Downloads`.
 #[must_use]
 pub fn downloads(env: Env<'_>) -> Option<PathBuf> {
     let home = PathBuf::from(env("HOME").filter(|h| !h.is_empty())?);
-    if cfg!(target_os = "macos") {
-        return Some(home.join("Downloads"));
-    }
-    let named = env("XDG_DOWNLOAD_DIR")
-        .filter(|d| !d.is_empty())
-        .or_else(|| {
-            let config = env("XDG_CONFIG_HOME")
-                .filter(|d| !d.is_empty())
-                .map_or_else(|| home.join(".config"), PathBuf::from);
-            let dirs = fs::read_to_string(config.join("user-dirs.dirs")).ok()?;
-            dirs.lines().find_map(|l| {
-                let value = l.trim().strip_prefix("XDG_DOWNLOAD_DIR=")?;
-                Some(value.trim_matches('"').to_string())
-            })
-        });
-    let named = named.and_then(|d| {
-        let d = match d.strip_prefix("$HOME") {
-            Some(rest) => home.join(rest.trim_start_matches('/')),
-            None => PathBuf::from(d),
-        };
-        // `$HOME/` alone turns the folder off, and a relative one means
-        // nothing.
-        (d.is_absolute() && d != home).then_some(d)
-    });
-    Some(named.unwrap_or_else(|| home.join("Downloads")))
+    Some(home.join("Downloads"))
 }
 
 /// The most characters of the title a file name keeps.
@@ -376,20 +312,22 @@ pub fn save(picture: &Picture, dir: &Path) -> Result<PathBuf, String> {
     ))
 }
 
-/// `tiles copy [id]` and `tiles save [id]`: the card [`which`] names,
-/// found in the cache ([`find`]) and copied or saved ([`act`]).
+/// `tiles copy [id]` and `tiles save [id]`: the card [`which`] names, when
+/// [`allowed`] here, found in the cache ([`find`]) and copied or saved
+/// ([`act`]).
 ///
 /// # Errors
 ///
-/// For a bad or unknown id, with no card to take, and when the action
-/// fails.
+/// For a bad or unknown id, with no card to take, for a card the model may
+/// not take, and when the action fails.
 pub fn main(action: Action, id: Option<&str>) -> Result<String, String> {
     let env = crate::serve::env;
     let cache = crate::serve::open_cache()?;
     let id = which(id, &cache, &env)?;
+    allowed(action, &id, &cache, &env)?;
     let painter = card::EnginePainter::new()?;
     let picture = find(&id, &cache, &painter, crate::serve::look().theme)?;
-    act(action, &picture, &env, &System { env: &env })
+    act(action, &picture, &env, &System)
 }
 
 #[cfg(test)]

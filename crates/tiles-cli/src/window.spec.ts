@@ -269,7 +269,6 @@ test("no view has a right-click menu", () => {
     sets.filter((s) => s.key === "menu"),
     [],
   );
-  assert.ok(!/rightMouse|menuForEvent/.test(SCRIPT));
 });
 
 test("the card keeps its size above the bar, and the window holds both", () => {

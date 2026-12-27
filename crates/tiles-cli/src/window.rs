@@ -46,7 +46,9 @@ pub fn wanted(env: &dyn Fn(&str) -> Option<String>) -> bool {
 /// The `osascript` call that shows `png` titled `title`, in the light or
 /// dark window appearance, with buttons that run the `tiles` program at
 /// `tiles` as `tiles copy <id>` and `tiles save <id>` for card `id`. The
-/// paths, title and id go as arguments, never into the script.
+/// paths, title and id go as arguments, never into the script. A button is
+/// the person's own click, so the commands run outside any `tiles run`
+/// session, whatever shell opened the window (ADR-217).
 fn command(png: &Path, title: &str, light: bool, tiles: &Path, id: &str) -> Command {
     let mut cmd = Command::new(OSASCRIPT);
     cmd.args(["-l", "JavaScript", "-e", SCRIPT])
@@ -54,7 +56,9 @@ fn command(png: &Path, title: &str, light: bool, tiles: &Path, id: &str) -> Comm
         .arg(tiles_term::sanitize::line(title, 200))
         .arg(if light { "light" } else { "dark" })
         .arg(tiles)
-        .arg(id);
+        .arg(id)
+        .env_remove("TILES_RUN")
+        .env_remove("TILES_DRAW");
     cmd
 }
 
@@ -152,6 +156,10 @@ mod tests {
         assert_eq!(args[7], "/opt/my tools/tiles");
         assert_eq!(args[8], "a1b2c3");
         assert_eq!(args.len(), 9);
+        // They run as the person's, outside any session.
+        for k in ["TILES_RUN", "TILES_DRAW"] {
+            assert!(cmd.get_envs().any(|(n, v)| n == k && v.is_none()), "{k}");
+        }
     }
 
     #[test]
