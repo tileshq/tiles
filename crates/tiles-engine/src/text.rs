@@ -708,6 +708,16 @@ pub(crate) fn cut(chars: &[char], start: usize, n: usize) -> usize {
         .unwrap_or(end)
 }
 
+/// Where the least [`cut`] of `chars` that keeps something ends: after its
+/// first character, or within it where it is a chain longer than a language
+/// writes. 0 only for no characters.
+pub(crate) fn least_cut(chars: &[char]) -> usize {
+    match cut(chars, 0, 1) {
+        0 => first_end(chars, 0),
+        end => end,
+    }
+}
+
 /// Whether a line may end beside `c` with no space: the Chinese, Japanese
 /// and Yi characters, and their punctuation.
 fn ideographic(c: char) -> bool {
@@ -974,6 +984,14 @@ mod tests {
         assert_eq!(at("กำไร", 0, 1), 0);
         assert_eq!(super::first_end(&"aक्षb".chars().collect::<Vec<_>>(), 1), 4);
         assert_eq!(super::first_end(&"aक्ष".chars().collect::<Vec<_>>(), 1), 4);
+        // The least cut that keeps something is the first whole character,
+        // or one letter of a chain longer than a language writes.
+        let least = |text: &str| super::least_cut(&text.chars().collect::<Vec<_>>());
+        assert_eq!(least(""), 0);
+        assert_eq!(least("Rent"), 1);
+        assert_eq!(least("किराया"), 2);
+        assert_eq!(least("क्षमा"), 3);
+        assert_eq!(least(&format!("a{}", "\u{0301}".repeat(80))), 1);
         // Korean in its letters, short or longer than a chain, is cut after
         // a syllable, and keeps one wherever one fits.
         for word in ["보고서최종", "서울특별시강남구청담동지점"] {

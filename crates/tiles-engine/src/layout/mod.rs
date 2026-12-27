@@ -45,7 +45,7 @@ use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
 use crate::scale::{Linear, log_ticks, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Fit, Grow, Item, Part, Scene, Shape};
-use crate::text::{Fonts, Style, cut as cut_at, first_end, whole};
+use crate::text::{Fonts, Style, cut as cut_at, first_end, least_cut, whole};
 use crate::tokens::{Palette, Tokens};
 
 use bandline::bandline;
@@ -4197,11 +4197,11 @@ impl Ctx<'_> {
         // to what leaves the step before it one letter and an ellipsis.
         let from = labels.len().checked_sub(2).map_or(lo, |j| {
             let (name, x) = &labels[j];
-            let one_letter = name
-                .trim()
-                .chars()
-                .next()
-                .map_or(String::new(), |c| format!("{c}…"));
+            let chars: Vec<char> = name.trim().chars().collect();
+            let one_letter = match least_cut(&chars) {
+                0 => String::new(),
+                end => format!("{}…", chars[..end].iter().collect::<String>()),
+            };
             x + self.width_of(&one_letter, style) / 2.0 + LABEL_GAP
         });
         // Kept on the card, it may sit in from its column's centre.
@@ -4361,9 +4361,10 @@ impl Ctx<'_> {
             }
         }
         let chars: Vec<char> = name.trim().chars().collect();
-        let Some(&letter) = chars.first() else {
+        let letter: String = chars[..least_cut(&chars)].iter().collect();
+        if letter.is_empty() {
             return vec![name.to_string()];
-        };
+        }
         let one = self.fit_end(&chars, style, room);
         if one.chars().count() > 1 {
             vec![one]
