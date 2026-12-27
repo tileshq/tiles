@@ -573,9 +573,11 @@ fn balance(pieces: &[Piece], space: f32, limit: f32) -> Vec<Line> {
     greedy(hi)
 }
 
-/// `word` cut wherever `may_break` allows between two characters. A mark, a
-/// joined emoji and a flag stay whole; with `punctuation`, a closing mark
-/// stays with the character before it and an opening one with the next.
+/// `word` cut wherever `may_break` allows between two characters. A letter
+/// and its marks, a conjunct, a Thai or Lao vowel and its consonant, a Korean
+/// syllable in its letters, a joined emoji and a flag stay whole; with
+/// `punctuation`, a closing mark stays with the character before it and an
+/// opening one with the next.
 fn runs(word: &str, punctuation: bool, may_break: impl Fn(char, char) -> bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut last: Option<char> = None;
