@@ -8000,6 +8000,175 @@ fn names_opening_with_emoji_or_flags_are_never_cut_to_a_stub() {
     }
 }
 
+/// The last name under the plot is always drawn, as the first is
+/// (ADR-139): from 320 to 960 px, every 4 px, under a bump, a line, a
+/// multi-line, an area, a step line, a band-line, a column, a grouped, a
+/// stacked and a bar-line card, a run of months ending on a 30-letter German
+/// word, a run of weeks ending on `Week 6 (to date)` and a run of months
+/// ending on an Arabic name draw their first name whole and their last whole
+/// or cut with an ellipsis at the end it stops reading at, keeping at least
+/// four letters and more than the start it shares with another name, with
+/// no two labels touching and none off the card. Before,
+/// the last was left out wherever it touched the label before it, as the
+/// worst-case bump's `Benachrichtigungseinstellungen` was at 640 px.
+#[test]
+fn the_last_name_under_the_plot_is_always_drawn() {
+    let e = engine();
+    let run = |labels: &[&str]| labels.iter().map(|l| (*l).to_string()).collect::<Vec<_>>();
+    let runs = [
+        run(&[
+            "2026-01",
+            "2026-02",
+            "2026-03",
+            "Benachrichtigungseinstellungen",
+        ]),
+        run(&[
+            "Week 1",
+            "Week 2",
+            "Week 3",
+            "Week 4",
+            "Week 5",
+            "Week 6 (to date)",
+        ]),
+        run(&[
+            "2026-01",
+            "2026-02",
+            "2026-03",
+            "\u{0646}\u{0648}\u{0631} \u{0627}\u{0644}\u{0647}\u{062f}\u{0649} \u{0639}\u{0628}\u{062f} \u{0627}\u{0644}\u{0631}\u{062d}\u{0645}\u{0646}",
+        ]),
+        run(&[
+            "North America East",
+            "Europe",
+            "Asia Pacific",
+            "Latin America",
+            "North America West",
+        ]),
+        run(&["2021", "2022", "2023", "2024", "2025", "2026 (estimate)"]),
+    ];
+    for labels in &runs {
+        let (first, last) = (&labels[0], &labels[labels.len() - 1]);
+        for v in cards_on_points(labels).iter().chain(&cards_over(labels)) {
+            for width in (320..=960).step_by(4) {
+                let width = f32::from(u16::try_from(width).unwrap());
+                let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+                let opts = Options {
+                    width,
+                    ..Options::default()
+                };
+                let s = e.scene(&parsed, &opts).unwrap();
+                let (read, boxes): (Vec<String>, Vec<skia_safe::Rect>) = s
+                    .part(Part::AxisLabel)
+                    .filter(|t| text_box(&e, t).top >= s.plot.bottom)
+                    .map(|t| (t.text().unwrap().to_string(), text_box(&e, t)))
+                    .unzip();
+                let at = format!("{} at {width} px, {read:?}", v["form"]);
+                assert!(
+                    read.first().is_some_and(|r| reads_as(r, first)),
+                    "{at}: the first name is drawn"
+                );
+                let shown = read.last().unwrap();
+                let kept = shown
+                    .chars()
+                    .filter(|&c| c != '…' && !c.is_whitespace())
+                    .count();
+                assert!(
+                    shown == last || (kept >= 4 && reads_as(shown, last)),
+                    "{at}: the last name is drawn whole or keeps four letters"
+                );
+                let start = shown.replace('…', "");
+                assert!(
+                    shown == last
+                        || !labels[..labels.len() - 1]
+                            .iter()
+                            .any(|l| l.starts_with(start.trim())),
+                    "{at}: the last name cut shows where it differs from the others"
+                );
+                assert_ne!(shown, "2026…", "{at}: a cut never reads as a period");
+                assert_apart(&boxes, &at);
+                for b in &boxes {
+                    assert!(
+                        b.left >= s.card.left - 0.5 && b.right <= s.card.right + 0.5,
+                        "{at}: every label stays on the card"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Where the room after the label before it would cut the last name to
+/// fewer than four letters, that label gives way to it, never the first
+/// (ADR-139): a bump over six weeks at 432 px names `Week 1` to `Week 4`
+/// and `Week 6 (to date)` whole, where `Week 5` would leave the last only
+/// `Week…`, which reads as any of the weeks. Before, it named `Week 1` to
+/// `Week 5` and left the last week out.
+#[test]
+fn a_label_gives_way_to_the_last_name_it_would_cut_to_a_stub() {
+    let e = engine();
+    let weeks: Vec<String> = (1..=5)
+        .map(|w| format!("Week {w}"))
+        .chain(["Week 6 (to date)".to_string()])
+        .collect();
+    let bump = &cards_on_points(&weeks)[0];
+    let (read, boxes) = read_under(&e, bump, 432.0);
+    assert_eq!(
+        read,
+        ["Week 1", "Week 2", "Week 3", "Week 4", "Week 6 (to date)"],
+        "a bump at 432 px"
+    );
+    assert_apart(&boxes, "a bump at 432 px");
+}
+
+/// A bump, a line, a multi-line, an area, a step line and a band-line card
+/// over `labels`, each a point.
+fn cards_on_points(labels: &[String]) -> [serde_json::Value; 6] {
+    let one: Vec<serde_json::Value> = labels
+        .iter()
+        .enumerate()
+        .map(|(i, p)| serde_json::json!({"p": p, "v": 100 + 10 * i}))
+        .collect();
+    let three: Vec<serde_json::Value> = labels
+        .iter()
+        .enumerate()
+        .flat_map(|(i, p)| {
+            [
+                serde_json::json!({"p": p, "s": "Cards", "v": 300 - 20 * i}),
+                serde_json::json!({"p": p, "s": "Wallets", "v": 200 + 30 * i}),
+                serde_json::json!({"p": p, "s": "Transfers", "v": 250 + (i % 2) * 40}),
+            ]
+        })
+        .collect();
+    let band: Vec<serde_json::Value> = labels
+        .iter()
+        .enumerate()
+        .map(
+            |(i, p)| serde_json::json!({"p": p, "lo": 80 + i, "v": 100 + 5 * i, "hi": 140 + 9 * i}),
+        )
+        .collect();
+    let mut step = intent("line", &serde_json::json!({"x": "p", "y": "v"}), &one);
+    step["step"] = true.into();
+    [
+        intent(
+            "bump",
+            &serde_json::json!({"x": "p", "y": "v", "series": "s"}),
+            &three,
+        ),
+        intent("line", &serde_json::json!({"x": "p", "y": "v"}), &one),
+        intent(
+            "multi-line",
+            &serde_json::json!({"x": "p", "y": "v", "series": "s"}),
+            &three,
+        ),
+        intent("area", &serde_json::json!({"x": "p", "y": "v"}), &one),
+        step,
+        intent(
+            "band-line",
+            &serde_json::json!({"x": "p", "lo": "lo", "y": "v", "hi": "hi"}),
+            &band,
+        ),
+    ]
+}
+
 /// A column, a grouped, a stacked and a bar-line card over `labels`.
 fn cards_over(labels: &[String]) -> [serde_json::Value; 4] {
     let one: Vec<serde_json::Value> = labels
