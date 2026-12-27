@@ -643,6 +643,148 @@ fn m2_bars_start_at_zero_with_softened_ends() {
     );
 }
 
+/// The dots of a dot plot, as (centre x, value), in the fixture's row order.
+fn dots(s: &Scene) -> Vec<(f32, f64)> {
+    s.marks()
+        .map(|m| {
+            let Shape::Circle { cx, .. } = m.shape else {
+                panic!("a dot plot draws dots: {:?}", m.shape)
+            };
+            let tip = m.tip.as_deref().expect("a dot carries its tip");
+            let value: f64 = tip
+                .rsplit(' ')
+                .next()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or_else(|| panic!("a tip ending in its value: {tip:?}"));
+            (cx, value)
+        })
+        .collect()
+}
+
+/// A dashed rule standing across the rows: its dashes' left edges.
+fn rule_xs(s: &Scene) -> Vec<f32> {
+    s.part(Part::Guide)
+        .filter(|g| matches!(&g.shape, Shape::Line { points, .. } if (points[0].0 - points[1].0).abs() < 1e-3))
+        .map(|g| g.bounds().left)
+        .collect()
+}
+
+#[test]
+fn m10_a_dot_plot_sets_each_dot_from_zero() {
+    // A dot's distance along the row reads as its value, so two hours sit
+    // half as far along as four: the scale starts at zero.
+    for width in [640.0, 432.0] {
+        let intent = tiles_intent::parse(&fixture("dot-plot").to_string()).unwrap();
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let s = engine().scene(&intent, &opts).unwrap();
+        let dots = dots(&s);
+        assert_eq!(dots.len(), 5, "one dot a region");
+        let (far, top) = dots
+            .iter()
+            .copied()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        let k = (far - s.plot.left) / f32_of(top);
+        for (cx, v) in dots {
+            assert!(
+                (cx - s.plot.left - f32_of(v) * k).abs() < 0.5,
+                "M10 at {width} px: the dot for {v} sits {} px along, not {} (its share of {top}'s)",
+                cx - s.plot.left,
+                f32_of(v) * k
+            );
+        }
+    }
+}
+
+fn f32_of(v: f64) -> f32 {
+    #[allow(clippy::cast_possible_truncation)] // A fixture's small value.
+    let v = v as f32;
+    v
+}
+
+#[test]
+fn m10_a_dot_plot_rules_the_value_its_title_names() {
+    let e = engine();
+    // "within 4 hours" over hours of 2.4 to 5.6 names a value among them.
+    for width in [640.0, 432.0] {
+        let intent = tiles_intent::parse(&fixture("dot-plot").to_string()).unwrap();
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let xs = rule_xs(&s);
+        assert!(xs.len() > 10, "M10 at {width} px: a dashed rule, {xs:?}");
+        assert!(
+            xs.iter().all(|x| (x - xs[0]).abs() < 0.01),
+            "M10 at {width} px: one rule, {xs:?}"
+        );
+        let (far, top) = dots(&s)
+            .into_iter()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        let at = s.plot.left + (far - s.plot.left) * 4.0 / f32_of(top);
+        assert!(
+            (xs[0] + 0.5 - at).abs() < 0.6,
+            "M10 at {width} px: the rule stands at 4 ({at}), not {}",
+            xs[0]
+        );
+        let name = s
+            .part(Part::AxisLabel)
+            .find(|t| t.text() == Some("4 hours"))
+            .expect("M10: the rule is named in the title's words");
+        let name = text_box(&e, name);
+        assert!(
+            name.bottom <= s.plot.top + 0.5,
+            "M10 at {width} px: the name stands above the rows"
+        );
+        for value in s.part(Part::Value) {
+            let b = text_box(&e, value);
+            assert!(
+                b.right < xs[0] - 1.0 || b.left > xs[0] + 2.0,
+                "M10 at {width} px: {:?} crosses the rule",
+                value.text()
+            );
+            assert!(
+                !overlaps(&b, &name),
+                "M10 at {width} px: {:?} touches the rule's name",
+                value.text()
+            );
+        }
+    }
+    // The title's words stand as it writes them.
+    let mut v = fixture("dot-plot");
+    v["title"] = "Every region but APAC meets the 4-hour reply target".into();
+    let s = scene_of(&v).unwrap();
+    assert!(rule_xs(&s).len() > 10, "M10: a 4-hour target is ruled");
+    assert!(
+        texts(&s, Part::AxisLabel).contains(&"4-hour".to_string()),
+        "M10: and named as the title writes it"
+    );
+    // A title naming no value among the rows, or a number that is not the
+    // measure's, draws no rule and no name.
+    for title in [
+        "Support replies within 9 hours in every region",
+        "Support replies within 1 hour in every region",
+        "Support in 3 regions replies within a day",
+        "Support replies fastest in 2026 everywhere but APAC",
+        "Support replies within a working day in every region but APAC",
+    ] {
+        let mut v = fixture("dot-plot");
+        v["title"] = title.into();
+        let s = scene_of(&v).unwrap();
+        assert!(rule_xs(&s).is_empty(), "M10: {title:?} draws no rule");
+        assert_eq!(
+            texts(&s, Part::AxisLabel).len(),
+            5,
+            "M10: {title:?} names only the rows"
+        );
+    }
+}
+
 #[test]
 fn m4_lines_are_firm_with_points_and_areas_are_light_from_zero() {
     let marks = engine().tokens().marks.clone();
