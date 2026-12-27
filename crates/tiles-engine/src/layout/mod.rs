@@ -208,12 +208,23 @@ fn written_period(label: &str) -> bool {
         })
 }
 
-/// Whether `label` is one word and a whole number, as `Wk 60`, `Week 6`
-/// or `Sprint 12`: a step of a numbered run, thinned as a period is.
-fn numbered(label: &str) -> bool {
-    let words: Vec<&str> = label.split_whitespace().collect();
-    matches!(words.as_slice(), [word, n]
-        if word.chars().all(char::is_alphabetic) && n.bytes().all(|b| b.is_ascii_digit()))
+/// Whether `labels` are a run of numbered steps, each the same word and a
+/// whole number, as `Wk 1` to `Wk 60` or `Sprint 1` to `Sprint 12`, thinned
+/// as a run of periods is.
+fn numbered_run(labels: &[String]) -> bool {
+    fn word(label: &str) -> Option<&str> {
+        match label.split_whitespace().collect::<Vec<_>>()[..] {
+            [word, n]
+                if word.chars().all(char::is_alphabetic)
+                    && n.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                Some(word)
+            }
+            _ => None,
+        }
+    }
+    let first = labels.first().and_then(|l| word(l));
+    first.is_some() && labels.iter().all(|l| word(l) == first)
 }
 
 /// Month words that are also common words: "may", "march" and "mar".
@@ -4251,14 +4262,14 @@ impl Ctx<'_> {
         // The last name as written under points, columns or a bar-line's
         // years, not a period, date or time, is always drawn, as the first
         // is: it is set after the labels before it, which give way to it
-        // (`last_to_room`). A word and a whole number, as `Wk 60` or
-        // `Sprint 12`, counts as a period here, so such a run keeps its even
-        // step.
+        // (`last_to_room`). A run of numbered steps, each the same word and
+        // a whole number, as `Wk 1` to `Wk 60`, counts as a run of periods
+        // here, so it keeps its even step.
         let keep_last = matches!(under, Under::Points | Under::Bands | Under::YearOnce)
             && read.is_none()
             && count >= 2
             && !written_period(&names[count - 1])
-            && !numbered(&names[count - 1]);
+            && !numbered_run(&names);
         // A time is written as its date where it is the first drawn on its
         // day, so each day drawn shows its date once.
         let mut day_drawn = None;
@@ -4381,13 +4392,14 @@ impl Ctx<'_> {
     /// most [`LABEL_SHARE`] of the width. As set, it is drawn where it fits
     /// that room, unless it is cut to read as only the start of one of
     /// `others`; else it is cut with an ellipsis to the room, as a middle
-    /// name is (ADR-139). Where that cut keeps fewer than [`LEAST_CUT`]
-    /// letters, or reads as a period or as only the start of one of
-    /// `others`, the label drawn before it gives way and the room is
-    /// reckoned again, down to the first, which never gives way. Beside the
-    /// first alone, a name cut to a start it shares shows instead the word
-    /// where it differs, as ADR-010's labels do, and any cut keeps at least
-    /// its first whole character.
+    /// name is (ADR-139), or, where that cut does not read, cut to show the
+    /// word where it differs from the longest start it shares with one of
+    /// `others`, as ADR-010's labels do. A cut reads where it keeps at least
+    /// [`LEAST_CUT`] letters and reads neither as a period nor as only the
+    /// start of one of `others`. Where neither cut reads, the label drawn
+    /// before it gives way and the room is reckoned again, down to the
+    /// first, which never gives way; beside the first alone, any cut keeps
+    /// at least its first whole character.
     #[allow(clippy::too_many_arguments)] // The name, and the labels it follows.
     fn last_to_room(
         &self,
@@ -4415,6 +4427,18 @@ impl Ctx<'_> {
                 && !written_period(&one.replace('…', ""))
                 && !alike(one)
         };
+        // The longest start the name shares with another on the axis.
+        let shared = others
+            .iter()
+            .map(|o| {
+                chars
+                    .iter()
+                    .zip(o.chars())
+                    .take_while(|(a, b)| **a == *b)
+                    .count()
+            })
+            .max()
+            .unwrap_or(0);
         loop {
             let from = ends.last().map_or(lo, |end| end + LABEL_GAP);
             let room = (2.0 * (x - from)).min(hi - from).min(cap);
@@ -4425,27 +4449,15 @@ impl Ctx<'_> {
             if readable(&end, room) {
                 return self.last_at(end, x, style);
             }
+            let around = self.fit_around(&chars, shared, style, room);
+            if readable(&around, room) {
+                return self.last_at(around, x, style);
+            }
             if drawn.len() > 1 {
                 ends.pop();
                 drawn.pop();
                 shown.pop();
                 continue;
-            }
-            // The longest start the name shares with another on the axis.
-            let shared = others
-                .iter()
-                .map(|o| {
-                    chars
-                        .iter()
-                        .zip(o.chars())
-                        .take_while(|(a, b)| **a == *b)
-                        .count()
-                })
-                .max()
-                .unwrap_or(0);
-            let around = self.fit_around(&chars, shared, style, room);
-            if readable(&around, room) {
-                return self.last_at(around, x, style);
             }
             if letters(&end) > 0 {
                 return self.last_at(end, x, style);

@@ -8097,11 +8097,14 @@ fn the_last_name_under_the_plot_is_always_drawn() {
 }
 
 /// Where the room after the label before it would cut the last name to
-/// fewer than four letters, that label gives way to it, never the first
-/// (ADR-139): a bump over six weeks at 432 px names `Week 1` to `Week 4`
+/// fewer than four letters both ways, at its end and around the word where
+/// it differs from the others, that label gives way to it, never the first
+/// (ADR-139): a bump over six weeks at 416 px names `Week 1` to `Week 4`
 /// and `Week 6 (to date)` whole, where `Week 5` would leave the last only
-/// `Week…`, which reads as any of the weeks. Before, it named `Week 1` to
-/// `Week 5` and left the last week out.
+/// `Week…`, which reads as any of the weeks, or `…6 (t…`. At 432 px the
+/// room after `Week 5` holds `…6 (to…`, four letters, so `Week 5` stays.
+/// Before, both widths named `Week 1` to `Week 5` and left the last week
+/// out.
 #[test]
 fn a_label_gives_way_to_the_last_name_it_would_cut_to_a_stub() {
     let e = engine();
@@ -8110,20 +8113,109 @@ fn a_label_gives_way_to_the_last_name_it_would_cut_to_a_stub() {
         .chain(["Week 6 (to date)".to_string()])
         .collect();
     let bump = &cards_on_points(&weeks)[0];
-    let (read, boxes) = read_under(&e, bump, 432.0);
+    let (read, boxes) = read_under(&e, bump, 416.0);
     assert_eq!(
         read,
         ["Week 1", "Week 2", "Week 3", "Week 4", "Week 6 (to date)"],
+        "a bump at 416 px"
+    );
+    assert_apart(&boxes, "a bump at 416 px");
+    let (read, boxes) = read_under(&e, bump, 432.0);
+    assert_eq!(
+        read,
+        ["Week 1", "Week 2", "Week 3", "Week 4", "Week 5", "…6 (to…"],
         "a bump at 432 px"
     );
     assert_apart(&boxes, "a bump at 432 px");
 }
 
-/// A numbered run, each name a word and a whole number, keeps the even
-/// step of ADR-051's 8 px thinning, as a run of periods does, so its last
-/// is not set apart from that step (ADR-139): sixty weeks `Wk 1` to `Wk 60`
-/// at 400, 480 and 576 px, under every form that keeps a last name, are
-/// drawn with no gap between two labels twice another.
+/// A last name that shares its start with another shows the word where it
+/// differs before any label gives way to it (ADR-139): regions ending on
+/// `North America West` after `North America East` keep `Asia Pacific` and
+/// `Latin America` under a column at 448 px, cutting the last to
+/// `Nort…West`, and a line at 480 px keeps all five, `Europe` among them,
+/// cutting it to `North…West`. Before, every cut at its end, `North Ame…`
+/// and the like, read as the start of `North America East`, so each label
+/// gave way down to the first, and the card named only the first and last.
+#[test]
+fn a_last_name_shows_where_it_differs_before_a_label_gives_way() {
+    let e = engine();
+    let regions: Vec<String> = [
+        "North America East",
+        "Europe",
+        "Asia Pacific",
+        "Latin America",
+        "North America West",
+    ]
+    .map(String::from)
+    .to_vec();
+    let column = &cards_over(&regions)[0];
+    let (read, boxes) = read_under(&e, column, 448.0);
+    assert_eq!(
+        read,
+        [
+            "North America East",
+            "Asia Pacific",
+            "Latin America",
+            "Nort…West"
+        ],
+        "a column at 448 px"
+    );
+    assert_apart(&boxes, "a column at 448 px");
+    let line = &cards_on_points(&regions)[1];
+    let (read, boxes) = read_under(&e, line, 480.0);
+    assert_eq!(
+        read,
+        [
+            "North America East",
+            "Europe",
+            "Asia Pacific",
+            "Latin America",
+            "North…West"
+        ],
+        "a line at 480 px"
+    );
+    assert_apart(&boxes, "a line at 480 px");
+}
+
+/// A real name in last place that happens to be a word and a whole number,
+/// as `iPhone 15`, is not a run of numbered steps, so it is always drawn
+/// (ADR-139): after `Benachrichtigungseinstellungen`, `Austria` and
+/// `Germany`, every 4 px from 320 to 640 px under all ten forms, it is
+/// drawn whole or cut with an ellipsis, as the last label, clear of the
+/// others. Before, any last label of one word and a whole number kept
+/// ADR-051's 8 px thinning, and `iPhone 15` was left out wherever it
+/// touched `Germany`.
+#[test]
+fn a_last_name_with_a_number_among_names_is_always_drawn() {
+    let e = engine();
+    let names: Vec<String> = [
+        "Benachrichtigungseinstellungen",
+        "Austria",
+        "Germany",
+        "iPhone 15",
+    ]
+    .map(String::from)
+    .to_vec();
+    for v in cards_on_points(&names).iter().chain(&cards_over(&names)) {
+        for width in (320..=640).step_by(4) {
+            let width = f32::from(u16::try_from(width).unwrap());
+            let (read, boxes) = read_under(&e, v, width);
+            let at = format!("{} at {width} px, {read:?}", v["form"]);
+            assert!(
+                read.last().is_some_and(|r| reads_as(r, "iPhone 15")),
+                "{at}: iPhone 15 is drawn last"
+            );
+            assert_apart(&boxes, &at);
+        }
+    }
+}
+
+/// A run of numbered steps, each name the same word and a whole number,
+/// keeps the even step of ADR-051's 8 px thinning, as a run of periods
+/// does, so its last is not set apart from that step (ADR-139): sixty weeks
+/// `Wk 1` to `Wk 60` at 400, 480 and 576 px, under every form that keeps a
+/// last name, are drawn with no gap between two labels twice another.
 #[test]
 fn a_numbered_run_keeps_its_even_step_to_the_last() {
     let e = engine();
