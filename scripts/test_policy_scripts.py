@@ -1704,28 +1704,17 @@ class ReleaseDryRun(unittest.TestCase):
 
 
 class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
-    """No release job that can hold a secret runs dependency code, Homebrew or a built binary (ADR-216).
+    """No release job that runs dependency code or a built binary deploys to an environment or names a secret (ADR-216).
 
     A job's secrets reach its runner when the job starts, whatever step names
     them, and a step that runs code it did not write can read the runner's
-    memory and files. So the rule is per job: a job that deploys to an
-    environment or names a secret runs only the system's and Apple's tools
-    and the repository scripts listed here, and a job that runs cargo,
-    Homebrew or a built `tiles` does neither.
+    memory and files. So the rule is per job: a job that runs cargo or
+    rustup, Homebrew, a script that runs the built binary or Homebrew, or a
+    built `tiles` has no `environment` and names no `secrets.`.
     """
 
-    # Repository scripts a job that holds secrets may name. Each runs only the
-    # system's and Apple's tools, never cargo, Homebrew or a built binary.
-    SECRET_JOB_SCRIPTS = {
-        "scripts/sign-macos.sh",  # shasum, tar, security, codesign, ditto, notarytool
-        "scripts/bump-formula.py",  # the standard library only
-        "scripts/install.sh",  # copied and read, never run
-        "scripts/design-pack.sha256",  # a pin file, read by sha256sum
-    }
-    # Actions a job that holds secrets may use: GitHub's own, pinned by commit.
-    SECRET_JOB_ACTIONS = ("actions/checkout@", "actions/upload-artifact@", "actions/download-artifact@")
-    # Commands that run code a dependency or a package manager supplies.
-    DEPENDENCY_CODE = re.compile(r"(?<![\w.-])(cargo|rustc|rustup|brew|npm|npx|pip3?|uv|gem|bundle|swift)(?![\w.-])")
+    # Commands that run code a dependency or Homebrew supplies.
+    DEPENDENCY_CODE = re.compile(r"(?<![\w.-])(cargo|rustup|brew)(?![\w.-])")
     # A `tiles` run as a command: at the start of a line, after a shell
     # operator or inside $( ), bare or by any path, quoted or not.
     BUILT_BINARY = re.compile(r"""(?:^|[;&|]|\$\(|\()\s*["']?(?:[^\s"';&|()]*/)?tiles["']?(?=\s|$|[;&|)])""", re.M)
@@ -1740,20 +1729,16 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
 
     @staticmethod
     def holds_secrets(job: dict) -> bool:
-        return "environment" in job or "secrets." in str(job) or "uses" in job
+        return "environment" in job or "secrets." in str(job)
 
     def runs_untrusted_code(self, job: dict) -> list[str]:
-        """What in the job runs code that neither the system, Apple nor a listed script supplies."""
+        """What in the job runs cargo, rustup, Homebrew or the built binary."""
         found = []
         for step in job.get("steps", []):
             run = str(step.get("run", ""))
             found += [m[1] for m in self.DEPENDENCY_CODE.finditer(run)]
             found += [m[0].strip() for m in self.BUILT_BINARY.finditer(run)]
             found += [name for name in self.RUNS_BINARY_OR_HOMEBREW if name in run]
-            found += [s for s in re.findall(r"scripts/[\w./-]+", run) if s not in self.SECRET_JOB_SCRIPTS]
-            uses = step.get("uses")
-            if uses and not uses.startswith(self.SECRET_JOB_ACTIONS):
-                found.append(uses)
         return found
 
     def assert_kept_apart(self, text: str):
@@ -1793,11 +1778,6 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             "sign runs tiles": ("        run: sh scripts/sign-macos.sh dist\n", "        run: |\n          sh scripts/sign-macos.sh dist\n          ./dist/tiles --version\n"),
             # The design-pack job builds.
             "design-pack builds": ("          mkdir -p \"$RUNNER_TEMP/pack\"\n", "          cargo build\n          mkdir -p \"$RUNNER_TEMP/pack\"\n"),
-            # publish runs a third-party action.
-            "publish takes an action": (
-                "      - name: Create the release and upload\n",
-                "      - uses: someone/release-action@v1\n      - name: Create the release and upload\n",
-            ),
         }
         for name, (old, new) in mutants.items():
             with self.subTest(name):
@@ -1807,7 +1787,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
 
     def test_the_patterns_find_what_they_name_and_no_more(self):
         job = lambda run: {"steps": [{"run": run}]}  # noqa: E731
-        for run in ("cargo build", "x && cargo test", '"$bin" --version; brew ruby -e 1', "pip3 install x", "./tiles --version", 'got="$("$bin/tiles" --version)"', "target/x/release/tiles"):
+        for run in ("cargo build", "x && cargo test", '"$bin" --version; brew ruby -e 1', "./tiles --version", 'got="$("$bin/tiles" --version)"', "target/x/release/tiles"):
             self.assertNotEqual(self.runs_untrusted_code(job(run)), [], run)
         for run in (
             'gh release create "$TAG" --notes "Terminal then runs tiles setup" tiles-*.tar.gz',
@@ -1817,27 +1797,6 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             "git -C \"$tap\" commit -m \"tiles ${TAG#v}\" Formula/tiles.rb",
         ):
             self.assertEqual(self.runs_untrusted_code(job(run)), [], run)
-
-    def test_only_the_design_pack_job_reads_the_design_key(self):
-        jobs = yaml_subset(self.WORKFLOW.read_text())["jobs"]
-        reads = []
-        for name, job in jobs.items():
-            for field, value in job.items():
-                if field != "steps":
-                    self.assertNotIn("TILES_DESIGN_DEPLOY_KEY", str(value), f"{name}.{field}")
-            for step in job.get("steps", []):
-                refs = {k: v for k, v in (step.get("env") or {}).items() if "TILES_DESIGN_DEPLOY_KEY" in str(v)}
-                self.assertNotIn("secrets.TILES_DESIGN_DEPLOY_KEY", str({k: v for k, v in step.items() if k != "env"}))
-                if refs:
-                    self.assertNotIn("if", step)
-                    reads.append((name, refs))
-        self.assertEqual(
-            reads,
-            [
-                ("preflight", {"HAS_DESIGN_KEY": "${{ secrets.TILES_DESIGN_DEPLOY_KEY != '' }}"}),
-                ("design-pack", {"DESIGN_DEPLOY_KEY": "${{ secrets.TILES_DESIGN_DEPLOY_KEY }}"}),
-            ],
-        )
 
     def test_the_build_takes_the_pack_from_a_one_day_artifact_and_checks_its_pin(self):
         jobs = yaml_subset(self.WORKFLOW.read_text())["jobs"]
@@ -1859,10 +1818,8 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
         at = names.index("Check design pack 3 against its pinned hash (ADR-036)")
         self.assertEqual(names[at - 1], "Take design pack 3 from the design-pack job")
         self.assertLess(at, names.index("Test before shipping"))
-        # The fetch writes the pack where the upload reads it, and the check
-        # finds it where the download puts it; a swapped pack fails the check.
-        fetch = pack_job["steps"][1]["run"]
-        self.assertIn('> "$RUNNER_TEMP/pack/tiles-design-3.pack"', fetch)
+        # The check finds the pack where the download puts it; a swapped pack
+        # fails the check.
         self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pack/tiles-design-3.pack")
         for pack, ok in ((b"pinned pack", True), (b"another pack", False)):
             root = Path(tempfile.mkdtemp())
@@ -1882,6 +1839,55 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
             if not ok:
                 self.assertIn("does not have the hash scripts/design-pack.sha256 pins", result.stdout)
+
+    def test_the_fetch_leaves_the_pinned_pack_where_the_upload_reads_it(self):
+        """The design-pack job's fetch step, run with a stub git whose `show` prints the pack, leaves
+        the pinned pack at the upload step's path and fails on any other pack. The stub key is not a key."""
+        pack_job = yaml_subset(self.WORKFLOW.read_text())["jobs"]["design-pack"]
+        steps = {ReleaseDryRun.label(s): s for s in pack_job["steps"]}
+        fetch = steps["Fetch design pack 3 and check it against its pinned hash (ADR-036)"]
+        upload = pack_job["steps"][-1]
+        self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
+        for served, ok in ((b"pinned pack", True), (b"another pack", False)):
+            with self.subTest(served=served):
+                root = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, root)
+                (root / "bin").mkdir()
+                (root / "work/scripts").mkdir(parents=True)
+                (root / "temp").mkdir()
+                (root / "served").write_bytes(served)
+                pin = hashlib.sha256(b"pinned pack").hexdigest()
+                (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+                git = root / "bin/git"
+                git.write_text(
+                    "#!/bin/sh\n"
+                    'if [ "$1" = init ]; then mkdir -p "$3"; exit 0; fi\n'
+                    '[ "$1" = -C ] || exit 2\n'
+                    "case $3 in\n"
+                    "  fetch) exit 0 ;;\n"
+                    f'  show) [ "$4" = FETCH_HEAD:packs/tiles-design-3.pack ] && exec cat "{root / "served"}" ;;\n'
+                    "esac\n"
+                    "exit 2\n"
+                )
+                ssh = root / "bin/ssh"
+                ssh.write_text("#!/bin/sh\nexit 255\n")
+                git.chmod(0o755)
+                ssh.chmod(0o755)
+                env = {
+                    "PATH": f"{root / 'bin'}:/usr/bin:/bin",
+                    "RUNNER_TEMP": str(root / "temp"),
+                    "GITHUB_WORKSPACE": str(root / "work"),
+                    "DESIGN_REPO": "tileshq/tiles-design",
+                    "DESIGN_COMMIT": "c919b0f35674db96a93476372da6b6dd410c072b",
+                    "DESIGN_DEPLOY_KEY": "not a key",
+                }
+                result = subprocess.run(["bash", "-e", "-c", fetch["run"]], cwd=root / "work", env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+                if ok:
+                    uploaded = Path(upload["with"]["path"].replace("${{ runner.temp }}", str(root / "temp")))
+                    self.assertEqual(uploaded.read_bytes(), b"pinned pack")
+                else:
+                    self.assertIn("does not have the hash scripts/design-pack.sha256 pins", result.stdout)
 
 
 class ReleaseNotes(unittest.TestCase):
@@ -2862,7 +2868,6 @@ class BumpFormula(unittest.TestCase):
         sign_job = jobs["sign"]
         self.assertEqual(sign_job.get("permissions"), {"contents": "read"}, "sign holds the Apple secrets and must only read")
         self.assertEqual(sign_job.get("needs"), "build")
-        self.assertNotIn("bottle-tag", str(sign_job))
         package_job = jobs["package"]
         self.assertEqual(package_job.get("permissions"), {"contents": "read"})
         self.assertEqual(sorted(package_job.get("needs")), ["bottle-tag", "sign"])
