@@ -78,7 +78,12 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
         .iter()
         .map(|l| c.width_of(l, ls))
         .fold(0.0, f32::max);
-    let names = c.fit_all(&series, ls.with_weight(600), LABEL_SHARE / 2.0);
+    // The end names set the width of their column, so the plot narrows to
+    // name each line in full. They may take up to the share a bar chart's
+    // name column takes, not the half share a line's end names keep beside a
+    // plot that must stay wide, and are cut past it; all in the semibold a
+    // focus may draw any of them in, so a focus moves no mark.
+    let names = c.fit_all(&series, ls.with_weight(600), LABEL_SHARE);
     let end = (0..xs.len())
         .rev()
         .find(|&xi| rank.iter().any(|r| r[xi].is_some()))
@@ -101,12 +106,12 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
     let ys = points(n, top, top + h, 0.5);
     let xpos = points(xs.len(), left, right, 0.3);
     // The names start a gap past the last point, which sits inside the plot's
-    // right edge, so their room to the view's padding is wider than the share
-    // they were first cut to: cut them again to that room, still in the
+    // right edge, so their room to the view's padding can be wider than the
+    // share they were first cut to: cut them again to that room, still in the
     // weight a focus may draw any of them in, so no name is cut while card
     // room beside it goes unused.
     let room = c.left + c.width - PAD - (xpos[end] + END_LABEL_GAP);
-    let names = if room > c.width * LABEL_SHARE / 2.0 {
+    let names = if room > c.width * LABEL_SHARE {
         c.fit_all(&series, ls.with_weight(600), room / c.width)
     } else {
         names

@@ -11181,38 +11181,34 @@ fn m18_a_bump_chart_leaves_a_dropped_out_highlight_unnamed() {
     );
 }
 
-/// A bump chart names each line still ranked at the end in full where the
-/// card has room for the whole name past the line's end, in the semibold a
-/// focus may draw it in, and cuts a name only as far as that room needs, so
-/// no card room is left unused beside a cut name, at every width a card is
-/// drawn (M18). The craft review saw the
-/// gallery bump at 432 px cut "Bank transfer" with room for it to spare.
+/// A bump chart narrows its plot so each line still ranked at the end is
+/// named in full, in the semibold a focus may draw it in, where the name fits
+/// in the share of the width a bar chart's name column takes (0.35) or in the
+/// room past the line's end; a longer name is cut only as far as that needs,
+/// and every name ends inside the layout's 5 px view padding, at every width
+/// a card is drawn (M18). The craft review saw the gallery bump at 432 px cut
+/// "Bank transfer" and "Buy now pay later" with card room to spare.
 #[test]
+#[allow(clippy::too_many_lines)] // One check, on the gallery and the worst case.
 fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
     let e = engine();
     let card = &e.tokens().card;
-    let parsed = tiles_intent::parse(&fixture("bump").to_string()).unwrap();
-    let whole_names = [
-        "Wallets",
-        "Cards",
-        "Bank transfer",
-        "Buy now pay later",
-        "Direct debit",
-    ];
-    let check = |width: u16, at: &str| {
+    let check = |intent: &serde_json::Value, whole_names: &[&str], width: f32, at: &str| {
+        let parsed = tiles_intent::parse(&intent.to_string()).unwrap();
         let s = e
             .scene(
                 &parsed,
                 &Options {
-                    width: f32::from(width),
+                    width,
                     ..Options::default()
                 },
             )
             .unwrap();
+        let inset = card.border + card.padding;
+        let cap = 0.35 * (s.card.width() - 2.0 * inset);
         // The layout keeps its 5 px view padding inside the card's padding.
-        let end = s.card.right() - card.border - card.padding - 5.0;
-        let names = texts(&s, Part::Legend);
-        assert_eq!(names.len(), whole_names.len(), "M18 {at}");
+        let end = s.card.right() - inset - 5.0;
+        let mut shown = Vec::new();
         for item in s.part(Part::Legend) {
             let Shape::Text { text, x, style, .. } = &item.shape else {
                 unreachable!()
@@ -11220,41 +11216,100 @@ fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
             let text = text.as_str();
             let room = end - x;
             let bold = style.with_weight(600);
-            let kept = text.strip_suffix('\u{2026}').unwrap_or(text);
-            let whole = whole_names
+            let rtl = text.starts_with('\u{2026}');
+            let kept = text
+                .strip_suffix('\u{2026}')
+                .or_else(|| text.strip_prefix('\u{2026}'))
+                .unwrap_or(text);
+            let whole = *whole_names
                 .iter()
                 .find(|n| **n == text || (kept != text && n.starts_with(kept)))
                 .unwrap_or_else(|| panic!("M18 {at}: {text:?} names no line"));
-            if e.text_width(whole, bold) <= room {
+            shown.push((whole.to_string(), text.to_string()));
+            assert!(
+                e.text_width(text, bold) <= room + 0.01,
+                "M18 {at}: {text:?} runs past its {room} px of room"
+            );
+            if e.text_width(whole, bold) <= cap.max(room) {
                 assert_eq!(
-                    text, *whole,
-                    "M18 {at}: {whole:?} is cut to {text:?} with {room} px of room past its line"
+                    text, whole,
+                    "M18 {at}: {whole:?} is cut to {text:?} with {room} px of room past its line and a {cap} px share"
                 );
                 continue;
             }
-            assert!(
-                kept != text && e.text_width(text, bold) <= room + 0.01,
-                "M18 {at}: {text:?} runs past its {room} px of room"
-            );
+            assert_ne!(kept, text, "M18 {at}: {text:?} is wider than its room");
             // One character more, with its ellipsis, would not fit.
             let chars: Vec<char> = whole.chars().collect();
             let longer = (kept.chars().count() + 1..=chars.len())
                 .map(|n| chars[..n].iter().collect::<String>().trim_end().to_string())
                 .find(|l| l != kept)
                 .unwrap();
+            let longer = if rtl {
+                format!("\u{2026}{longer}")
+            } else {
+                format!("{longer}\u{2026}")
+            };
             assert!(
-                e.text_width(&format!("{longer}\u{2026}"), bold) > room,
-                "M18 {at}: {whole:?} is cut to {text:?} though {longer:?}\u{2026} fits in its {room} px of room"
+                e.text_width(&longer, bold) > cap.max(room),
+                "M18 {at}: {whole:?} is cut to {text:?} though {longer:?} fits in its {room} px of room"
             );
         }
+        assert_eq!(shown.len(), whole_names.len(), "M18 {at}");
+        shown
     };
-    check(
-        432,
+    let gallery = [
+        "Wallets",
+        "Cards",
+        "Bank transfer",
+        "Buy now pay later",
+        "Direct debit",
+    ];
+    let at_432 = check(
+        &fixture("bump"),
+        &gallery,
+        432.0,
         "on the gallery bump at 432 px, the width the craft review saw",
     );
-    for width in (440..=856).step_by(8) {
-        check(width, &format!("at {width} px"));
+    for name in ["Bank transfer", "Buy now pay later"] {
+        assert!(
+            at_432
+                .iter()
+                .any(|(whole, text)| whole == name && text == name),
+            "M18: the gallery bump at 432 px names {name:?} in full, not {at_432:?}"
+        );
     }
+    for width in (440..=856).step_by(8) {
+        check(
+            &fixture("bump"),
+            &gallery,
+            f32::from(u16::try_from(width).unwrap()),
+            &format!("at {width} px"),
+        );
+    }
+    let worst = [
+        "Benachrichtigungseinstellungen",
+        "\u{738b}\u{79c0}\u{82f1}",
+        "\u{0646}\u{0648}\u{0631} \u{0627}\u{0644}\u{0647}\u{062f}\u{0649} \u{0639}\u{0628}\u{062f} \u{0627}\u{0644}\u{0631}\u{062d}\u{0645}\u{0646}",
+        "Aleksandra Wi\u{015b}niewska-Kowalczyk",
+        "\u{1f98a} Fox",
+        "\u{1f469}\u{1f3fd} Priya",
+    ];
+    check(
+        &worst_case("bump-worst"),
+        &worst,
+        640.0,
+        "on the worst-case bump at 640 px",
+    );
+    let shown = check(
+        &worst_case("bump-worst"),
+        &worst,
+        432.0,
+        "on the worst-case bump at 432 px",
+    );
+    assert!(
+        shown.iter().any(|(whole, text)| whole != text),
+        "M18: the worst-case bump at 432 px cuts its longest names, not {shown:?}"
+    );
 }
 
 #[test]
