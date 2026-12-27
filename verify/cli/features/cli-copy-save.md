@@ -1,18 +1,21 @@
 # Copy or save a card
 
-`tiles copy <id>` puts a saved card's PNG on the system clipboard and `tiles save <id>` writes it to the Downloads folder as `<title>-<id>.png`, never over a file already there (ADR-179). Both refuse inside a `tiles run` session.
+`tiles copy [<id>]` puts a saved card's PNG on the system clipboard and `tiles save [<id>]` writes it to the Downloads folder as `<title>-<id>.png`, never over a file already there; with no id each takes the most recent card. A model in a `tiles run` session runs them when the person asks it to copy or save a chart, and on macOS the `tiles open` window has Copy and Download buttons that run them (ADR-217).
 
 ## Sub-features
 
 - `copy-pasteboard` on macOS puts the cached PNG on the general pasteboard as `public.png`, so it pastes as a picture.
 - `copy-linux` hands the PNG to `wl-copy --type image/png` on Wayland or `xclip -t image/png` on X11, and with neither names what to install.
 - `save-downloads` writes `~/Downloads/<title>-<id>.png`, then `-2`, `-3`, and prints the full path.
-- `copy-save-session` refuses both inside `tiles run` (`TILES_RUN` or `TILES_DRAW` set), changing nothing.
-- `copy-save-result-line` names both commands with the card's id in the chart result's line on where else to see the card.
+- `copy-save-newest` takes the most recent card with no id: the newest in the cache, or inside a `tiles run` session the session's own.
+- `copy-save-asked` has the model run `tiles copy <id>` or `tiles save <id>` when the person asks it to copy or save a chart, from one sentence of the chart result, and name neither in an ordinary reply.
+- `window-buttons` gives the macOS `tiles open` window a Copy and a Download button, also Cmd-C and Cmd-S, which run the commands and show what they printed for 4 s; no right-click menu.
 
 ## How a user gets there
 
-- Ask for a chart in a harness, then in a terminal tab of your own type `tiles copy <id>` or `tiles save <id>` with the id from the result.
+- Ask for a chart in a harness, then ask it "copy that chart to my clipboard" or "save it to my Downloads".
+- Or in a terminal tab of your own type `tiles copy` or `tiles save` for the most recent card.
+- On macOS, `tiles open <id>` and click Copy or Download, or press Cmd-C or Cmd-S.
 
 ## Steps
 
@@ -20,13 +23,15 @@ Preconditions:
 
 - A card in the cache: run `tiles card crates/tiles-engine/tests/intents/column.json` with `TILES_CACHE_DIR='$OUT/cache'` and take its `card` id.
 
-- **Save.** Run `TILES_CACHE_DIR='$OUT/cache' tiles save <id>`. It prints `Saved card <id> to <path>` with `<path>` in `~/Downloads`; the file's bytes are the cache's `<id>.png`. Run it again: the path ends in `-2.png` and the first file is unchanged.
-- **Copy, macOS.** Run `TILES_CACHE_DIR='$OUT/cache' tiles copy <id>`. It prints `Copied card <id>'s picture to the clipboard.` `osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSPasteboard.generalPasteboard.dataForType('public.png').length"` prints the PNG's size in bytes. Paste into Notes, Slack and Preview (File > New from Clipboard): each shows the card.
+- **Save.** Run `TILES_CACHE_DIR='$OUT/cache' tiles save`. It prints `Saved card <id> to <path>` with `<path>` in `~/Downloads`; the file's bytes are the cache's `<id>.png`. Run `tiles save <id>`: the path ends in `-2.png` and the first file is unchanged.
+- **Copy, macOS.** Run `TILES_CACHE_DIR='$OUT/cache' tiles copy`. It prints `Copied card <id>'s picture to the clipboard.` `osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSPasteboard.generalPasteboard.dataForType('public.png').length"` prints the PNG's size in bytes. Paste into Notes, Slack and Preview (File > New from Clipboard): each shows the card.
 - **Copy, Linux.** On Wayland with `wl-clipboard`, `tiles copy <id>`, then `wl-paste --type image/png | cmp - '$OUT/cache/cards/<id>.png'` prints nothing. Without either tool the command exits 1 with one line naming `wl-copy` or `xclip` and `tiles save`.
-- **Session.** `TILES_RUN=1 tiles copy <id>` exits 1 with `tiles copy does nothing inside a tiles run session`, and the clipboard keeps what it held.
-- **Unit tests.** `cargo test -p tiles-cli picture` runs every check above but the paste itself, with a stand-in clipboard and temporary folders.
+- **Asked in a session.** In `tiles run claude` on macOS, ask for a chart, then "copy that chart to my clipboard". The model runs `tiles copy <id>` (approve it if asked) and the pasteboard holds the card's PNG, as above. In a reply to an ordinary chart ask, neither command is named.
+- **Window.** On macOS run `TILES_CACHE_DIR='$OUT/cache' tiles open <id>`. The window shows Copy and Download under the card. Click Copy: `Copied card <id>'s picture to the clipboard.` shows beside the buttons for 4 s and the pasteboard holds the PNG. Click Download: `Saved card <id> to ~/Downloads/<title>-<id>.png` shows and the file is there. Cmd-C and Cmd-S do the same; a right click on the card opens no menu.
+- **Unit tests.** `cargo test -p tiles-cli picture` runs every check above but the paste and the window, with a stand-in clipboard and temporary folders; `node --test crates/tiles-cli/src/window.spec.ts` runs the window's script over stand-ins for AppKit.
 
 ## Gotchas
 
 - The tests never touch the real clipboard or Downloads; on macOS the pasteboard test uses a pasteboard of its own.
 - Over ssh the clipboard and the file are the remote computer's; the command says so.
+- A coding tool asks before it runs a shell command unless told not to, so the person approves `tiles copy` once.

@@ -5,14 +5,17 @@
 // borderless panel glued to a terminal's rows; these are windows the user
 // moves, resizes and closes.
 //
-// osascript -l JavaScript -e <this script> PNG TITLE light|dark
+// osascript -l JavaScript -e <this script> PNG TITLE light|dark TILES ID
 // osascript -l JavaScript -e <this script> follow FILE BUNDLE
 // The arguments arrive as data and are never evaluated.
 //
 // The first form is tiles open's: the window opens at the card's own pixel
 // size on the main screen, within 90% of the room there, keeps the card's
 // shape when resized, and comes to the front; the process ends when the
-// window closes (Cmd-W or its close button) or on Cmd-Q.
+// window closes (Cmd-W or its close button) or on Cmd-Q. Under the card sit
+// two buttons, Copy and Download, also on Cmd-C and Cmd-S, which run the
+// tiles program at TILES as `tiles copy ID` and `tiles save ID` (ADR-217);
+// there is no right-click menu.
 //
 // The second is the companion window: FILE holds three lines, the PNG, the
 // title and light or dark, which tiles run rewrites for each card of its
@@ -63,9 +66,96 @@ function cardView(image, w, h) {
   return view;
 }
 
-// Close and Quit on Cmd-W and Cmd-Q.
-function closeMenu(app) {
+// The card's two actions in tiles open's window (ADR-217): each runs a
+// tiles command on the card, from its button or its key with Cmd.
+const ACTIONS = [
+  { title: 'Copy', command: 'copy', key: 'c', selector: 'copyCard:' },
+  { title: 'Download', command: 'save', key: 's', selector: 'saveCard:' },
+];
+
+// The points under the card that hold the buttons and what they did.
+const BAR = 40;
+
+// How long what an action did stays beside the buttons, in seconds.
+const SAID_FOR = 4;
+
+// Runs the tiles program at `tiles` as `tiles <command> <id>` and returns
+// the first line it printed, or of the error it gave, with the home folder
+// written ~.
+function runTiles(tiles, command, id) {
+  const task = $.NSTask.alloc.init;
+  task.executableURL = $.NSURL.fileURLWithPath(tiles);
+  task.arguments = $([command, id]);
+  const out = $.NSPipe.pipe, err = $.NSPipe.pipe;
+  task.standardInput = $.NSFileHandle.fileHandleWithNullDevice;
+  task.standardOutput = out;
+  task.standardError = err;
+  if (!task.launchAndReturnError(null)) {
+    return 'Could not run tiles ' + command;
+  }
+  const text = pipe => $.NSString.alloc.initWithDataEncoding(
+    pipe.fileHandleForReading.readDataToEndOfFile, $.NSUTF8StringEncoding).js;
+  const printed = text(out), failed = text(err);
+  task.waitUntilExit;
+  const said = task.terminationStatus === 0 ? printed : failed.replace(/^tiles: /, '');
+  const home = $.NSHomeDirectory().js;
+  return said.split('\n')[0].split(home + '/').join('~/');
+}
+
+// The object the buttons and keys send their action to: each runs its
+// command on card `id` and hands what it printed to `said`.
+function cardActions(tiles, id, said) {
+  const methods = {};
+  for (const a of ACTIONS) {
+    methods[a.selector] = {
+      types: ['void', ['id']],
+      implementation: function () { said(runTiles(tiles, a.command, id)); },
+    };
+  }
+  ObjC.registerSubclass({ name: 'TilesCardActions', methods: methods });
+  return $.TilesCardActions.alloc.init;
+}
+
+// The window's content: the card `w` by `h` points over a bar with the
+// buttons at its right, sending to `actions`, and a line at its left for
+// what they did. Returns the view and that line.
+function cardWindowView(image, w, h, actions) {
+  const minX = 1, widthSizable = 2, maxY = 32;
+  const content = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, w, h + BAR));
+  const card = cardView(image, w, h);
+  card.setFrameOrigin($.NSMakePoint(0, BAR));
+  content.addSubview(card);
+  let right = w - 12;
+  for (const a of ACTIONS.slice().reverse()) {
+    const button = $.NSButton.buttonWithTitleTargetAction(a.title, actions, a.selector);
+    button.sizeToFit;
+    const size = button.frame.size;
+    right -= size.width;
+    button.setFrameOrigin($.NSMakePoint(right, Math.round((BAR - size.height) / 2)));
+    button.autoresizingMask = minX | maxY;
+    content.addSubview(button);
+    right -= 8;
+  }
+  const line = $.NSTextField.labelWithString('');
+  line.frame = $.NSMakeRect(12, Math.round((BAR - 20) / 2), Math.max(0, right - 12), 20);
+  line.autoresizingMask = widthSizable | maxY;
+  line.lineBreakMode = $.NSLineBreakByTruncatingMiddle;
+  content.addSubview(line);
+  return { view: content, line: line };
+}
+
+// Close and Quit on Cmd-W and Cmd-Q, after `actions`' items on their keys
+// with Cmd when given.
+function closeMenu(app, actions) {
   const menu = $.NSMenu.new, item = $.NSMenuItem.new, sub = $.NSMenu.new;
+  if (actions) {
+    for (const a of ACTIONS) {
+      const entry = $.NSMenuItem.alloc.initWithTitleActionKeyEquivalent(a.title, a.selector, a.key);
+      entry.target = actions;
+      sub.addItem(entry);
+    }
+    sub.addItem($.NSMenuItem.separatorItem);
+  }
   sub.addItem($.NSMenuItem.alloc.initWithTitleActionKeyEquivalent('Close', 'performClose:', 'w'));
   sub.addItem($.NSMenuItem.alloc.initWithTitleActionKeyEquivalent('Quit', 'terminate:', 'q'));
   item.submenu = sub;
@@ -77,7 +167,7 @@ function run(argv) {
   if (argv[0] === 'follow') {
     return follow(argv[1], argv[2]);
   }
-  const png = argv[0], title = argv[1], look = argv[2];
+  const png = argv[0], title = argv[1], look = argv[2], tiles = argv[3], id = argv[4];
   const app = $.NSApplication.sharedApplication;
   const card = readCard(png);
   if (card === null) {
@@ -89,17 +179,32 @@ function run(argv) {
   // Dock, where the card itself is the icon.
   app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
   app.applicationIconImage = card.image;
-  closeMenu(app);
+  // What an action did shows beside the buttons for SAID_FOR seconds,
+  // unless another action said something since.
+  let line = null, saidCount = 0;
+  const said = text => {
+    const n = ++saidCount;
+    line.stringValue = text;
+    $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(SAID_FOR, false, function () {
+      if (n === saidCount) {
+        line.stringValue = '';
+      }
+    });
+  };
+  const actions = cardActions(tiles, id, said);
+  closeMenu(app, actions);
 
   const titled = 1, closable = 2, miniaturizable = 4, resizable = 8;
   const win = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
-    $.NSMakeRect(0, 0, w, h), titled | closable | miniaturizable | resizable,
+    $.NSMakeRect(0, 0, w, h + BAR), titled | closable | miniaturizable | resizable,
     $.NSBackingStoreBuffered, false);
   win.title = title;
   win.releasedWhenClosed = false;
   win.appearance = appearance(look);
-  win.contentAspectRatio = $.NSMakeSize(w, h);
-  win.contentView = cardView(card.image, w, h);
+  win.contentAspectRatio = $.NSMakeSize(w, h + BAR);
+  const content = cardWindowView(card.image, w, h, actions);
+  line = content.line;
+  win.contentView = content.view;
   win.center;
   win.makeKeyAndOrderFront(null);
   app.activateIgnoringOtherApps(true);

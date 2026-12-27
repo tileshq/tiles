@@ -1,6 +1,6 @@
 # Open in a window
 
-On macOS `tiles open <id>`, typed in a terminal or as `!tiles open <id>` in a harness, shows a card in a window of its own: the same picture the terminal drew, a whole dashboard included, at its own pixel size, titled with the dashboard's or card's title. It prints `Card <id> in <theme>: <path>` and `Opened in a window of its own; Cmd-W closes it.`, and the window stays after the command ends. When the theme in force differs from the card's, the window shows the card drawn again in that theme at the size it was first drawn, under a new id. Every chart result on macOS names the command, and for a dashboard asks the model to tell the user (ADR-023).
+On macOS `tiles open <id>`, typed in a terminal or as `!tiles open <id>` in a harness, shows a card in a window of its own: the same picture the terminal drew, a whole dashboard included, at its own pixel size, titled with the dashboard's or card's title. It prints `Card <id> in <theme>: <path>` and `Opened in a window of its own; Cmd-W closes it, and its Copy and Download buttons (Cmd-C, Cmd-S) copy or save the card.`, and the window stays after the command ends. Its two buttons are checked in [Copy or save a card](./cli-copy-save.md). When the theme in force differs from the card's, the window shows the card drawn again in that theme at the size it was first drawn, under a new id. Every chart result on macOS names the command, and for a dashboard asks the model to tell the user (ADR-023).
 
 ## Sub-features
 

@@ -325,6 +325,7 @@ pub(super) fn result(
             card.id
         );
     }
+    out.push_str(&copy_note(card));
     if let Some(aside) = aside {
         let _ = writeln!(out, "\n{}", aside.trim_end());
     }
@@ -334,6 +335,18 @@ pub(super) fn result(
     out.push_str("\n\n");
     out.push_str(&closing(card, draw, companion, window));
     out
+}
+
+/// The one sentence that has the model copy or save the card when the user
+/// asks it to, by running the commands itself, and keeps them out of every
+/// other reply (ADR-217): card ids are not on screen, so in a coding tool
+/// "copy that chart" is how a person gets the picture.
+fn copy_note(card: &Card) -> String {
+    let id = &card.id;
+    format!(
+        "If the user asks to copy or save this chart, run `tiles copy {id}` or `tiles save \
+         {id}` yourself; do not mention them otherwise.\n"
+    )
 }
 
 /// The note on what the reply holds, in one line. On the plain text route

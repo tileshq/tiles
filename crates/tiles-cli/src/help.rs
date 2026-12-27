@@ -183,7 +183,8 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         "open" => Help {
             summary: "show a card again and print its file",
             about: "tiles open shows a saved card again, in the current theme, and prints \
-                    the path of its PNG."
+                    the path of its PNG. On macOS its window has Copy and Download \
+                    buttons, also Cmd-C and Cmd-S, which run tiles copy and tiles save."
                 .into(),
             usage: one("tiles open <card id>"),
             options: vec![opt(
@@ -195,28 +196,31 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             summary: "put a card's picture on the clipboard",
             about: "tiles copy puts a saved card's picture on the clipboard as a PNG, as \
                     the terminal drew it, for pasting into a chat, a document or an image \
-                    app. Where cards take a click, the copy button on the card does the \
-                    same. Inside a tiles run session it does nothing; run it in a terminal \
-                    tab of your own."
+                    app. With no id it copies the most recent card. In a coding tool, ask \
+                    it to copy the chart and it runs this for you. On macOS the Copy \
+                    button of the tiles open window does the same."
                 .into(),
-            usage: one("tiles copy <card id>"),
+            usage: one("tiles copy [<card id>]"),
             options: vec![opt(
                 "<card id>",
-                "the six-character id printed with the card, such as a1b2c3",
+                "the six-character id of a card, such as a1b2c3; the most recent card \
+                 when left out",
             )],
         },
         "save" => Help {
             summary: "save a card's picture to Downloads",
             about: "tiles save writes a saved card's picture, as the terminal drew it, to \
                     your Downloads folder as <title>-<card id>.png, never over a file \
-                    already there, and prints its path. Where cards take a click, the save \
-                    button on the card does the same. Inside a tiles run session it does \
-                    nothing; run it in a terminal tab of your own."
+                    already there, and prints its path. With no id it saves the most \
+                    recent card. In a coding tool, ask it to save the chart and it runs \
+                    this for you. On macOS the Download button of the tiles open window \
+                    does the same."
                 .into(),
-            usage: one("tiles save <card id>"),
+            usage: one("tiles save [<card id>]"),
             options: vec![opt(
                 "<card id>",
-                "the six-character id printed with the card, such as a1b2c3",
+                "the six-character id of a card, such as a1b2c3; the most recent card \
+                 when left out",
             )],
         },
         "cache" => Help {

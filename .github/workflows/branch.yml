@@ -63,4 +63,4 @@ jobs:
         with:
           node-version: 22.22.0
       - name: Harness add-on tests
-        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts crates/tiles-cli/src/pane/open/ghostty.spec.ts
+        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts crates/tiles-cli/src/pane/open/ghostty.spec.ts crates/tiles-cli/src/window.spec.ts

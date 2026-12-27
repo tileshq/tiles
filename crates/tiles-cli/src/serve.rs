@@ -805,9 +805,10 @@ pub fn open(id: &str, sources: &[&dyn Source]) -> Result<String, String> {
             return Ok(said);
         }
         let light = shown.theme.is_light();
-        return match crate::window::show(&shown.path, &shown.title, light) {
+        return match crate::window::show(&shown.path, &shown.title, light, &shown.id) {
             Ok(()) => Ok(format!(
-                "{said}\nOpened in a window of its own; Cmd-W closes it."
+                "{said}\nOpened in a window of its own; Cmd-W closes it, and its Copy and \
+                 Download buttons (Cmd-C, Cmd-S) copy or save the card."
             )),
             Err(e) => Err(format!("{said}; {e}")),
         };
