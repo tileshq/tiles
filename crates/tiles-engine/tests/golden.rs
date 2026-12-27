@@ -395,6 +395,28 @@ fn a_big_number_under_ten_thousand_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A matrix of twelve months by four regions, every value written, as a
+/// chat draws it: 576 px wide, its tile rounded up to whole 17 px cells
+/// (C5), in every theme, at scale 1.
+#[test]
+fn a_matrix_at_whole_cells_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("matrix-revenue"))
+        .expect("matrix-revenue fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 576.0,
+            theme,
+            cell_height: Some(17.0),
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("matrix-revenue should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("cells/matrix-revenue-{}", theme.name()), &png);
+    }
+}
+
 /// A dashboard's heading in every theme: its note beside its title, under
 /// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
