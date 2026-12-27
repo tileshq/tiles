@@ -400,6 +400,19 @@ fn steps(repo: &str, target: &str, tag: Option<Version>, why: &str) -> String {
     out.join("\n")
 }
 
+/// Why the latest release could not be read, `why`, and what to do for a
+/// `tiles` installed as `installed`: the [`steps`] for a download by hand,
+/// except for cargo's, which updates only by cargo install and never from
+/// an archive, so it gets the reason alone.
+fn unread(repo: &str, cx: &Context<'_>, installed: Installed, why: &str) -> String {
+    match installed {
+        Installed::Cargo => format!("{why}; nothing was changed"),
+        Installed::InPlace | Installed::Package | Installed::Homebrew => {
+            steps(repo, cx.target, None, why)
+        }
+    }
+}
+
 /// A directory of this process's own, removed when dropped.
 struct WorkDir(PathBuf);
 
@@ -964,7 +977,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         )]);
     }
     let new = match (&source, public) {
-        (Source::Public(_), Some(read)) => read.map_err(|e| steps(&repo, cx.target, None, &e))?,
+        (Source::Public(_), Some(read)) => read.map_err(|e| unread(&repo, cx, installed, &e))?,
         _ => source.release(args.tag, cx, &repo)?,
     };
     if !worth_installing(current, new, args.allow_older)? {

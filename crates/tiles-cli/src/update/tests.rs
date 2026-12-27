@@ -945,6 +945,44 @@ tiles update checks SHA256SUMS.sig against the Tiles release key and the archive
 }
 
 #[test]
+fn cargos_tiles_with_the_release_page_unread_gets_no_steps_by_hand() {
+    // On a Mac, cargo's tiles with no gh and no release page read: an
+    // archive downloaded by hand would never be used, since cargo's tiles
+    // updates only by cargo install, so the line gives the reason alone.
+    let mut m = Machine::new("cargo-unread");
+    m.gh = None;
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.3.3 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.3.3";
+    m.cargo = Some(fake_cargo(&m, &home, false));
+    let before = std::fs::read(&cargos).unwrap();
+    let e = m.run(&Args::default()).unwrap_err();
+    let url = format!("{CLOSED}/tileshq/tiles/releases/latest");
+    assert!(refused_by(&e, &url), "{e}");
+    assert!(e.ends_with("; nothing was changed"), "{e}");
+    assert!(!e.contains('\n'), "one line: {e}");
+    assert!(
+        !e.contains("by hand") && !e.contains("TILES_ARCHIVE"),
+        "{e}"
+    );
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    // Any other tiles still gets the steps by hand (as in
+    // offline_without_gh_the_steps_for_a_download_by_hand_are_printed).
+    m.running = None;
+    m.current = "0.1.4";
+    let e = m.run(&Args::default()).unwrap_err();
+    assert!(e.contains("Download it by hand:"), "{e}");
+    m.assert_clean();
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
 fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
     assert_eq!(RELEASES_HOST, "https://github.com");
     assert_eq!(CURL, "/usr/bin/curl");
