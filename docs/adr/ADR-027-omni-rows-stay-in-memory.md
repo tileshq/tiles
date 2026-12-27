@@ -1,6 +1,6 @@
 # ADR-027: Rows fetched from Omni never reach the disk; only the session that fetched them redraws their card
 
-- Status: Accepted; supersedes the clause of [ADR-021](ADR-021-obsidian-default-and-theme-switch.md) that saves the rows fetched from Omni in `<id>.call.json`, and with it [ADR-023](ADR-023-open-in-a-window.md)'s redraw of an Omni card "from the rows fetched the first time"
+- Status: Accepted; supersedes the clause of [ADR-021](ADR-021-obsidian-default-and-theme-switch.md) that saves the rows fetched from Omni in `<id>.call.json`, and with it [ADR-023](ADR-023-open-in-a-window.md)'s redraw of an Omni card "from the rows fetched the first time"; amended by [ADR-217](ADR-217-a-card-is-copied-or-saved-as-its-png-by-a-command-the-model-runs-when-asked-or-a-button-in-its-window.md), under which a model runs `tiles copy` and `tiles save` when the person asks it to
 - Date: 2026-10-19
 - Decision: Rows fetched from Omni never reach the disk; the session that fetched them holds them in memory and alone redraws their card in another theme; `tiles open` shows such a card as it was drawn
 

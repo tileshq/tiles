@@ -1,15 +1,14 @@
-//! A saved card's picture for the person (ADR-179): `tiles copy <id>` puts
-//! its PNG on the system clipboard, `tiles save <id>` writes it to the
-//! Downloads folder, and the card's own copy and save buttons, where cards
-//! take a click, run the same code. The picture is the cached PNG the
-//! terminal drew, as it is: the same pixels, theme and size, never its
-//! entrance frames.
+//! A saved card's picture for the person (ADR-217): `tiles copy [id]` puts
+//! its PNG on the system clipboard and `tiles save [id]` writes it to the
+//! Downloads folder; with no id each takes the most recent card. The Copy
+//! and Download buttons of `tiles open`'s window on macOS run these same
+//! commands. The picture is the cached PNG the terminal drew, as it is: the
+//! same pixels, theme and size, never its entrance frames.
 //!
-//! Inside a `tiles run` session the commands refuse: the person and the
-//! model share the harness's shell there, and a model must neither change
-//! the person's clipboard nor put a card's picture outside the cache it is
-//! kept out of (ADR-028). The card's buttons, run by the wrapper, are the
-//! way inside a session.
+//! Inside a `tiles run` session the model runs them too, but only when the
+//! person asks it to copy or save a chart: the chart result says so in one
+//! sentence ([`tiles_mcp::card`]'s result). With no id there, the most
+//! recent card is the session's own (`TILES_SESSION`).
 //!
 //! On macOS the PNG goes on the general pasteboard as `public.png`, through
 //! the system's `osascript` (no tool to install). Elsewhere `wl-copy` on
@@ -28,24 +27,13 @@ use tiles_mcp::card::{self, Painter};
 /// The environment, as a lookup.
 pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
-/// What the person asked for.
+/// What `tiles copy` or `tiles save` does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     /// Put the PNG on the clipboard.
     Copy,
     /// Write the PNG to the Downloads folder.
     Save,
-}
-
-impl Action {
-    /// The command's name.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Action::Copy => "copy",
-            Action::Save => "save",
-        }
-    }
 }
 
 /// A saved card's picture.
@@ -57,16 +45,6 @@ pub struct Picture {
     pub path: PathBuf,
     /// The dashboard's title, or the card titles joined.
     pub title: String,
-}
-
-/// What an action did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Done {
-    /// What the command prints: the full path of a saved file.
-    pub said: String,
-    /// The few words the card shows for a moment: `Copied`, or `Saved to`
-    /// and the path with the home folder as `~`.
-    pub short: String,
 }
 
 /// Puts a PNG on the clipboard: the system's in the product, a stand-in in
@@ -208,31 +186,6 @@ fn run(mut cmd: Command, patience: Duration) -> Result<(), String> {
     }
 }
 
-/// Whether `env` is a `tiles run` session's: its harness and every shell
-/// in it, the model's included, have `TILES_RUN`, and its chart server has
-/// `TILES_DRAW`.
-#[must_use]
-pub fn in_session(env: Env<'_>) -> bool {
-    ["TILES_RUN", "TILES_DRAW"]
-        .iter()
-        .any(|k| env(k).is_some_and(|v| !v.is_empty()))
-}
-
-/// Why `tiles copy` or `tiles save` does nothing inside a session.
-#[must_use]
-pub fn session_refusal(action: Action) -> String {
-    let what = match action {
-        Action::Copy => "change your clipboard",
-        Action::Save => "put a card's picture where it can read it",
-    };
-    format!(
-        "tiles {} does nothing inside a tiles run session, so the model there cannot {what}; \
-         run it in a terminal tab of your own, or use the button on the card where cards \
-         take a click",
-        action.name()
-    )
-}
-
 /// Saved card `id`'s picture as it was drawn: [`card::shown`] in the theme
 /// it was drawn in, so the cached PNG itself, or in `unknown` for a card
 /// saved with no theme. `painter` draws only when that PNG is gone.
@@ -260,7 +213,8 @@ pub fn find(
 }
 
 /// Copies or saves `picture`, with the clipboard `clipboard` and the
-/// Downloads folder [`downloads`] finds in `env`.
+/// Downloads folder [`downloads`] finds in `env`, and returns what the
+/// command prints: one line, and a second over ssh.
 ///
 /// # Errors
 ///
@@ -270,7 +224,7 @@ pub fn act(
     picture: &Picture,
     env: Env<'_>,
     clipboard: &dyn Clipboard,
-) -> Result<Done, String> {
+) -> Result<String, String> {
     let over_ssh = ["SSH_CONNECTION", "SSH_TTY"]
         .iter()
         .any(|k| env(k).is_some_and(|v| !v.is_empty()));
@@ -284,10 +238,7 @@ pub fn act(
                      runs on, not the one in front of you.",
                 );
             }
-            Ok(Done {
-                said,
-                short: "Copied".to_string(),
-            })
+            Ok(said)
         }
         Action::Save => {
             let dir = downloads(env).ok_or("no HOME to find the Downloads folder in")?;
@@ -299,24 +250,33 @@ pub fn act(
                     "\nThis shell is over ssh: the file is on the computer Tiles runs on.",
                 );
             }
-            Ok(Done {
-                said,
-                short: format!("Saved to {}", tilde(&path, env)),
-            })
+            Ok(said)
         }
     }
 }
 
-/// `path` with the home folder written `~`.
-fn tilde(path: &Path, env: Env<'_>) -> String {
-    let shown = |p: &Path| tiles_term::sanitize::line(&p.display().to_string(), 600);
-    match env("HOME").filter(|h| !h.is_empty()) {
-        Some(home) => match path.strip_prefix(&home) {
-            Ok(rest) => format!("~/{}", shown(rest)),
-            Err(_) => shown(path),
-        },
-        None => shown(path),
+/// The card `tiles copy` or `tiles save` acts on: `id` when given, else
+/// the most recent card ([`Cache::newest_card`]): the newest of the
+/// `tiles run` session `TILES_SESSION` names in `env`, which a model's
+/// shell in that session has, else the newest in the cache.
+///
+/// # Errors
+///
+/// When no id is given and there is no card to take.
+pub fn which(id: Option<&str>, cache: &Cache, env: Env<'_>) -> Result<String, String> {
+    if let Some(id) = id {
+        return Ok(id.to_string());
     }
+    let session = env("TILES_SESSION")
+        .filter(|v| (1..=16).contains(&v.len()))
+        .and_then(|v| u64::from_str_radix(&v, 16).ok());
+    cache.newest_card(session).ok_or_else(|| {
+        if session.is_some() {
+            "no card drawn in this tiles run session yet".to_string()
+        } else {
+            "no card saved yet; ask for a chart first".to_string()
+        }
+    })
 }
 
 /// The Downloads folder: `~/Downloads` on macOS; elsewhere the folder
@@ -416,21 +376,20 @@ pub fn save(picture: &Picture, dir: &Path) -> Result<PathBuf, String> {
     ))
 }
 
-/// `tiles copy <id>` and `tiles save <id>`: refused inside a session
-/// ([`in_session`]), else the card found in the cache and copied or saved.
+/// `tiles copy [id]` and `tiles save [id]`: the card [`which`] names,
+/// found in the cache ([`find`]) and copied or saved ([`act`]).
 ///
 /// # Errors
 ///
-/// Inside a session, for a bad or unknown id, and when the action fails.
-pub fn main(action: Action, id: &str) -> Result<String, String> {
+/// For a bad or unknown id, with no card to take, and when the action
+/// fails.
+pub fn main(action: Action, id: Option<&str>) -> Result<String, String> {
     let env = crate::serve::env;
-    if in_session(&env) {
-        return Err(session_refusal(action));
-    }
     let cache = crate::serve::open_cache()?;
+    let id = which(id, &cache, &env)?;
     let painter = card::EnginePainter::new()?;
-    let picture = find(id, &cache, &painter, crate::serve::look().theme)?;
-    act(action, &picture, &env, &System { env: &env }).map(|d| d.said)
+    let picture = find(&id, &cache, &painter, crate::serve::look().theme)?;
+    act(action, &picture, &env, &System { env: &env })
 }
 
 #[cfg(test)]

@@ -402,7 +402,7 @@ jobs:
         with:
           node-version: 22.22.0
       - name: Harness add-on tests
-        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts crates/tiles-cli/src/pane/open/ghostty.spec.ts
+        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts crates/tiles-cli/src/pane/open/ghostty.spec.ts crates/tiles-cli/src/window.spec.ts
       # The mod's hooks need Claude Code's own test kit, which ships in its
       # binary. Pinned to the newest version in crates/tiles-cli/src/proved.rs.
       - name: Claude Code mod tests

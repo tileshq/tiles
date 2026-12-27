@@ -120,8 +120,9 @@ enum Command {
     Card(String),
     Theme(Option<String>),
     Open(String),
-    /// `tiles copy <id>` or `tiles save <id>` (ADR-179).
-    Picture(picture::Action, String),
+    /// `tiles copy [id]` or `tiles save [id]`: with no id, the most recent
+    /// card (ADR-217).
+    Picture(picture::Action, Option<String>),
     CacheClear,
     /// A registered source's command: its index and the arguments after
     /// its name.
@@ -208,8 +209,10 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
             _ => Err(Misuse::of("theme", "theme takes one theme name")),
         },
         "open" => card_id("open", rest).map(Command::Open),
-        "copy" => card_id("copy", rest).map(|id| Command::Picture(picture::Action::Copy, id)),
-        "save" => card_id("save", rest).map(|id| Command::Picture(picture::Action::Save, id)),
+        "copy" if rest.is_empty() => Ok(Command::Picture(picture::Action::Copy, None)),
+        "save" if rest.is_empty() => Ok(Command::Picture(picture::Action::Save, None)),
+        "copy" => card_id("copy", rest).map(|id| Command::Picture(picture::Action::Copy, Some(id))),
+        "save" => card_id("save", rest).map(|id| Command::Picture(picture::Action::Save, Some(id))),
         "cache" => match rest {
             [clear] if clear == "clear" => Ok(Command::CacheClear),
             [clear, ..] if clear == "clear" => {
@@ -235,8 +238,8 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
     }
 }
 
-/// The one card id `command` takes: `tiles open`, `tiles copy` and `tiles
-/// save`.
+/// The one card id `command` takes: `tiles open`, and `tiles copy` and
+/// `tiles save` when given one.
 fn card_id(command: &str, rest: &[String]) -> Result<String, Misuse> {
     match rest {
         [flag] if flag.starts_with('-') && flag != "-" => {
@@ -893,7 +896,7 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
         Ok(Command::Card(input)) => return serve::card(&input, sources),
         Ok(Command::Theme(name)) => serve::theme(name.as_deref()),
         Ok(Command::Open(id)) => serve::open(&id, sources),
-        Ok(Command::Picture(action, id)) => picture::main(action, &id),
+        Ok(Command::Picture(action, id)) => picture::main(action, id.as_deref()),
         Ok(Command::CacheClear) => serve::cache_clear(),
         #[cfg(debug_assertions)]
         Ok(Command::Pane(rest)) => return pane::main(&rest, sources),

@@ -392,6 +392,33 @@ impl Cache {
         cards.into_iter().map(|(_, id)| id).collect()
     }
 
+    /// The most recent card: of every `<id>.png` with its geometry beside
+    /// it, the one written last, as [`Cache::prune`] ages them; with
+    /// `session`, only among the cards that `tiles run` session made
+    /// (ADR-217). Entrance frames and files of no card are never one. Two
+    /// written in the same instant go to the greater id, so the answer is
+    /// the same each time.
+    #[must_use]
+    pub fn newest_card(&self, session: Option<u64>) -> Option<String> {
+        let want = session.map(|s| format!("{s:016x}"));
+        fs::read_dir(&self.cards)
+            .ok()?
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                (card_file(&name)? == CardFile::Card).then_some(())?;
+                let id = name.strip_suffix(".png")?.to_string();
+                let meta = self.read_meta(&id)?;
+                if let Some(want) = &want {
+                    let made = meta.get("session").and_then(serde_json::Value::as_str);
+                    (made == Some(want.as_str())).then_some(())?;
+                }
+                Some((e.metadata().ok()?.modified().ok()?, id))
+            })
+            .max()
+            .map(|(_, id)| id)
+    }
+
     /// Removes every card with its geometry, call and entrance frames, and
     /// any temporary file a write left behind, and returns how many cards
     /// went. A temporary file that is still being written stays, so no
@@ -1023,6 +1050,50 @@ mod tests {
         assert_eq!(clear.join().unwrap().unwrap(), 0);
         assert_eq!(std::fs::read_dir(&cache.cards).unwrap().count(), 0);
         assert_eq!(std::fs::read(&mine).unwrap(), b"keep");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `tiles copy` and `tiles save` with no id take the most recent card
+    /// (ADR-217): the last written, in the session when one is named.
+    #[test]
+    fn the_newest_card_is_the_last_written_in_the_session_when_named() {
+        let dir = temp("newest");
+        let cache = Cache::open(&dir).unwrap();
+        assert_eq!(cache.newest_card(None), None, "no card yet");
+        let at = std::time::SystemTime::now();
+        let card = |id: &str, session: Option<&str>, seconds_ago: u64| {
+            let path = cache.write_card(id, b"png").unwrap();
+            cache
+                .write_meta(
+                    id,
+                    &serde_json::json!({ "cols": 4, "rows": 1, "session": session }),
+                )
+                .unwrap();
+            let when = at - std::time::Duration::from_secs(seconds_ago);
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        };
+        card("aaaaaa", Some("0000000000000007"), 30);
+        card("bbbbbb", Some("0000000000000008"), 20);
+        card("cccccc", None, 10);
+        assert_eq!(cache.newest_card(None).as_deref(), Some("cccccc"));
+        assert_eq!(cache.newest_card(Some(7)).as_deref(), Some("aaaaaa"));
+        assert_eq!(cache.newest_card(Some(8)).as_deref(), Some("bbbbbb"));
+        assert_eq!(cache.newest_card(Some(9)), None, "a session with none");
+        // An entrance frame written later is no card, nor is a picture with
+        // no geometry beside it, which is still being saved.
+        cache.write_frames("aaaaaa", &[b"frame".to_vec()]).unwrap();
+        cache.write_card("dddddd", b"png").unwrap();
+        assert_eq!(cache.newest_card(None).as_deref(), Some("cccccc"));
+        assert_eq!(cache.newest_card(Some(7)).as_deref(), Some("aaaaaa"));
+        // Two in the same instant: the greater id, every time.
+        card("eeeeee", None, 0);
+        card("ffffff", None, 0);
+        assert_eq!(cache.newest_card(None).as_deref(), Some("ffffff"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

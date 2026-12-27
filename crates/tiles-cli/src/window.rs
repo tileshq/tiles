@@ -3,7 +3,8 @@
 //! [`crate::companion`]): on macOS the system's `osascript` runs
 //! `window.js`, a native window around the card's PNG, so nothing is
 //! compiled or installed for it. `tiles open`'s window outlives the command
-//! and closes with Cmd-W.
+//! and closes with Cmd-W; its Copy and Download buttons, and Cmd-C and
+//! Cmd-S, run `tiles copy <id>` and `tiles save <id>` (ADR-217).
 
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
@@ -43,14 +44,17 @@ pub fn wanted(env: &dyn Fn(&str) -> Option<String>) -> bool {
 }
 
 /// The `osascript` call that shows `png` titled `title`, in the light or
-/// dark window appearance. The path and title go as arguments, never into
-/// the script.
-fn command(png: &Path, title: &str, light: bool) -> Command {
+/// dark window appearance, with buttons that run the `tiles` program at
+/// `tiles` as `tiles copy <id>` and `tiles save <id>` for card `id`. The
+/// paths, title and id go as arguments, never into the script.
+fn command(png: &Path, title: &str, light: bool, tiles: &Path, id: &str) -> Command {
     let mut cmd = Command::new(OSASCRIPT);
     cmd.args(["-l", "JavaScript", "-e", SCRIPT])
         .arg(png)
         .arg(tiles_term::sanitize::line(title, 200))
-        .arg(if light { "light" } else { "dark" });
+        .arg(if light { "light" } else { "dark" })
+        .arg(tiles)
+        .arg(id);
     cmd
 }
 
@@ -66,15 +70,17 @@ pub fn follow_command(file: &Path, bundle: &str) -> Command {
     cmd
 }
 
-/// Shows `png` in a window of its own titled `title`, and returns once the
-/// window is up. The window runs in its own process group, so it stays
+/// Shows `png`, card `id`'s picture, in a window of its own titled
+/// `title`, with Copy and Download buttons that run this program's `tiles
+/// copy` and `tiles save` for `id`, and returns once the window is up. The window runs in its own process group, so it stays
 /// when the command or the terminal ends; its stderr goes to an unlinked
 /// file that outlives the command, read only when it fails to open.
 ///
 /// # Errors
 ///
 /// When `osascript` cannot start or ends with an error.
-pub fn show(png: &Path, title: &str, light: bool) -> Result<(), String> {
+pub fn show(png: &Path, title: &str, light: bool, id: &str) -> Result<(), String> {
+    let tiles = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
     let log = png.with_file_name(format!(".window.{}.err", std::process::id()));
     let mut err = std::fs::File::options()
         .read(true)
@@ -84,7 +90,7 @@ pub fn show(png: &Path, title: &str, light: bool) -> Result<(), String> {
         .open(&log)
         .map_err(|e| format!("cannot start {OSASCRIPT}: {e}"))?;
     let _ = std::fs::remove_file(&log);
-    let mut cmd = command(png, title, light);
+    let mut cmd = command(png, title, light, &tiles, id);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(
@@ -128,6 +134,8 @@ mod tests {
             Path::new("/c/a1b2c3.png"),
             "Rev\u{1b}]0;x\u{7} \"$(no)\"",
             true,
+            Path::new("/opt/my tools/tiles"),
+            "a1b2c3",
         );
         assert_eq!(cmd.get_program(), "/usr/bin/osascript");
         let args: Vec<String> = cmd
@@ -140,7 +148,10 @@ mod tests {
         assert!(!args[5].contains('\u{1b}') && !args[5].contains('\u{7}'));
         assert!(args[5].contains("\"$(no)\""), "kept as text: {}", args[5]);
         assert_eq!(args[6], "light");
-        assert_eq!(args.len(), 7);
+        // The buttons run this program on this card (ADR-217).
+        assert_eq!(args[7], "/opt/my tools/tiles");
+        assert_eq!(args[8], "a1b2c3");
+        assert_eq!(args.len(), 9);
     }
 
     #[test]

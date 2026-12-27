@@ -1,7 +1,6 @@
 use super::{
     Command, Render, harness, help, install_args, named, parse, parse_args, picture, read_input,
-    refusal,
-    render, source_command, source_lines, version_line, write_atomic,
+    refusal, render, source_command, source_lines, version_line, write_atomic,
 };
 use tiles_engine::{Options, Theme};
 use tiles_mcp::source::Source;
@@ -65,20 +64,29 @@ fn theme_and_open_parse() {
     assert!(parse_args(&args("open")).is_err());
     assert_eq!(
         parse_args(&args("copy a1b2c3")),
-        Ok(Command::Picture(picture::Action::Copy, "a1b2c3".into()))
+        Ok(Command::Picture(
+            picture::Action::Copy,
+            Some("a1b2c3".into())
+        ))
     );
     assert_eq!(
         parse_args(&args("save a1b2c3")),
-        Ok(Command::Picture(picture::Action::Save, "a1b2c3".into()))
+        Ok(Command::Picture(
+            picture::Action::Save,
+            Some("a1b2c3".into())
+        ))
+    );
+    // With no id, the most recent card (ADR-217): card ids are not on
+    // screen, so the person need not know one.
+    assert_eq!(
+        parse_args(&args("copy")),
+        Ok(Command::Picture(picture::Action::Copy, None))
+    );
+    assert_eq!(
+        parse_args(&args("save")),
+        Ok(Command::Picture(picture::Action::Save, None))
     );
     for command in ["copy", "save"] {
-        assert_eq!(
-            parse_args(&args(command)),
-            Err(help::Misuse::of(
-                command,
-                format!("{command} needs a card id, such as a1b2c3")
-            ))
-        );
         assert_eq!(
             parse_args(&args(&format!("{command} a1b2c3 d4e5f6"))),
             Err(help::Misuse::of(

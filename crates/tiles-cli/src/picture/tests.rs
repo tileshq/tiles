@@ -1,4 +1,4 @@
-//! `tiles copy` and `tiles save` (ADR-179), with a stand-in clipboard and
+//! `tiles copy` and `tiles save` (ADR-217), with a stand-in clipboard and
 //! temporary folders: no test touches the real clipboard or Downloads.
 
 use std::cell::RefCell;
@@ -10,8 +10,8 @@ use tiles_mcp::cache::Cache;
 use tiles_mcp::card::{EnginePainter, Theme};
 
 use super::{
-    Action, Clipboard, Picture, act, downloads, file_name, find, in_session, linux_command, run,
-    save, session_refusal,
+    Action, Clipboard, Picture, act, downloads, file_name, find, linux_command, pasteboard_command,
+    run, save, which,
 };
 
 /// A folder of its own for test `name`, emptied.
@@ -227,14 +227,13 @@ fn copy_hands_the_cached_png_to_the_clipboard_and_says_so() {
     let dir = scratch("copy");
     let picture = picture(&dir);
     let stand = Stand::default();
-    let done = act(Action::Copy, &picture, &env_of(&[]), &stand).unwrap();
+    let said = act(Action::Copy, &picture, &env_of(&[]), &stand).unwrap();
     assert_eq!(*stand.given.borrow(), std::slice::from_ref(&picture.path));
-    assert_eq!(done.said, "Copied card a1b2c3's picture to the clipboard.");
-    assert_eq!(done.short, "Copied");
+    assert_eq!(said, "Copied card a1b2c3's picture to the clipboard.");
 
     let ssh = env_of(&[("SSH_CONNECTION", "10.0.0.2 51000 10.0.0.1 22")]);
-    let done = act(Action::Copy, &picture, &ssh, &stand).unwrap();
-    assert!(done.said.contains("over ssh"), "{}", done.said);
+    let said = act(Action::Copy, &picture, &ssh, &stand).unwrap();
+    assert!(said.contains("over ssh"), "{said}");
 
     let refusing = Stand {
         refuse: Some("copying a picture needs xclip".into()),
@@ -252,16 +251,9 @@ fn save_writes_to_downloads_and_says_where_it_landed() {
     let home = dir.join("home");
     let env = env_of(&[("HOME", home.to_str().unwrap())]);
     let stand = Stand::default();
-    let done = act(Action::Save, &picture, &env, &stand).unwrap();
+    let said = act(Action::Save, &picture, &env, &stand).unwrap();
     let path = home.join("Downloads/signups-dipped-in-w3-a1b2c3.png");
-    assert_eq!(
-        done.said,
-        format!("Saved card a1b2c3 to {}", path.display())
-    );
-    assert_eq!(
-        done.short,
-        "Saved to ~/Downloads/signups-dipped-in-w3-a1b2c3.png"
-    );
+    assert_eq!(said, format!("Saved card a1b2c3 to {}", path.display()));
     assert!(path.is_file());
     assert!(
         stand.given.borrow().is_empty(),
@@ -339,16 +331,63 @@ fn a_clipboard_tool_that_fails_or_hangs_is_reported_and_stopped() {
     assert_eq!(run(works, Duration::from_secs(5)), Ok(()));
 }
 
+/// With no id the commands take the most recent card: the session's own
+/// where `TILES_SESSION` names one, as in a model's shell inside `tiles
+/// run`, else the cache's (ADR-217).
 #[test]
-fn inside_a_session_the_commands_refuse() {
-    assert!(!in_session(&env_of(&[])));
-    assert!(!in_session(&env_of(&[("TILES_RUN", "")])));
-    assert!(in_session(&env_of(&[("TILES_RUN", "1")])));
-    assert!(in_session(&env_of(&[("TILES_DRAW", "block")])));
-    let copy = session_refusal(Action::Copy);
-    assert!(copy.starts_with("tiles copy does nothing inside a tiles run session"));
-    assert!(copy.contains("clipboard") && copy.contains("terminal tab of your own"));
-    assert!(session_refusal(Action::Save).starts_with("tiles save does nothing"));
+fn with_no_id_the_card_is_the_most_recent_of_the_session_or_the_cache() {
+    let dir = scratch("which");
+    let cache = Cache::open(&dir.join("cache")).unwrap();
+    let none = env_of(&[]);
+    let e = which(None, &cache, &none).unwrap_err();
+    assert!(e.starts_with("no card saved yet"), "{e}");
+    assert_eq!(which(Some("a1b2c3"), &cache, &none).unwrap(), "a1b2c3");
+
+    let card = |id: &str, session: &str, age: u64| {
+        let path = cache.write_card(id, b"png").unwrap();
+        let meta = serde_json::json!({ "cols": 4, "rows": 1, "session": session });
+        cache.write_meta(id, &meta).unwrap();
+        let when = std::time::SystemTime::now() - Duration::from_secs(age);
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(when).unwrap();
+    };
+    card("aaaaaa", "00000000000000a7", 20);
+    card("bbbbbb", "00000000000000b8", 10);
+    assert_eq!(which(None, &cache, &none).unwrap(), "bbbbbb");
+    let ours = env_of(&[("TILES_SESSION", "00000000000000a7")]);
+    assert_eq!(which(None, &cache, &ours).unwrap(), "aaaaaa");
+    assert_eq!(which(Some("bbbbbb"), &cache, &ours).unwrap(), "bbbbbb");
+    let other = env_of(&[("TILES_SESSION", "c9")]);
+    let e = which(None, &cache, &other).unwrap_err();
+    assert!(e.contains("this tiles run session"), "{e}");
+    // A token that is not one is no session.
+    for bad in ["", "not hex", "00000000000000000a7"] {
+        let env = env_of(&[("TILES_SESSION", bad)]);
+        assert_eq!(which(None, &cache, &env).unwrap(), "bbbbbb", "{bad:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The macOS pasteboard call, built the same on every system: the PNG's
+/// path goes as an argument and never into the script, which puts it on the
+/// pasteboard as `public.png` and never as text.
+#[test]
+fn the_pasteboard_call_takes_the_path_as_an_argument() {
+    let png = Path::new("/c/a1b2c3 '$(no)'.png");
+    let cmd = pasteboard_command(png, None);
+    assert_eq!(cmd.get_program(), "/usr/bin/osascript");
+    let args: Vec<String> = cmd
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(&args[..3], ["-l", "JavaScript", "-e"]);
+    assert!(args[3].contains("setDataForType(data, 'public.png')"));
+    assert!(args[3].contains("generalPasteboard"));
+    assert!(!args[3].contains("a1b2c3") && !args[3].contains("\u{1b}]52"));
+    assert_eq!(args[4], png.to_str().unwrap());
+    assert_eq!(args.len(), 5);
+    let own = pasteboard_command(png, Some("tiles-test"));
+    assert_eq!(own.get_args().last().unwrap(), "tiles-test");
 }
 
 /// The pasteboard script, run against a pasteboard of the test's own, so
