@@ -2,11 +2,12 @@
 # .cargo/mutants.toml names, one change at a time, and reports each change
 # the tiles-cli tests still pass on. A pull request that touches one of those
 # files runs the mutants in its changed lines; every Sunday and on demand the
-# whole set runs in 32 shards. Neither run can block a merge: this workflow
-# is not part of `checks passed` (ADR-101) and each job may fail without
-# failing the run, until a week of clean runs and a new record make it
-# blocking. The weekly run waits for the repository variable PUBLIC to be
-# "true" (ADR-101).
+# whole set runs in 32 shards, six at a time, so most of the 20 runners the
+# organisation may use at once stay free for pull requests. Neither run can
+# block a merge: this workflow is not part of `checks passed` (ADR-101) and
+# each job may fail without failing the run, until a week of clean runs and a
+# new record make it blocking. Like ADR-101's scheduled runs, the weekly run
+# checks the repository variable PUBLIC, which is "true".
 name: Mutants
 
 on:
@@ -21,7 +22,8 @@ on:
       - .cargo/mutants.toml
       - .github/workflows/mutants.yml
   schedule:
-    - cron: "41 2 * * 0" # skipped until PUBLIC is "true"
+    # Sunday 07:17 UTC: from 05:00 to 11:00 UTC CI is at its quietest.
+    - cron: "17 7 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -83,6 +85,7 @@ jobs:
     if: github.event_name != 'pull_request' && (github.event_name != 'schedule' || vars.PUBLIC == 'true')
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
     runs-on: ubuntu-24.04

@@ -3741,6 +3741,7 @@ class CiWorkflow(unittest.TestCase):
             "github.event_name != 'pull_request' && (github.event_name != 'schedule' || vars.PUBLIC == 'true')",
         )
         self.assertEqual(doc["jobs"]["weekly"]["strategy"]["matrix"]["shard"], [str(k) for k in range(32)])
+        self.assertEqual(doc["jobs"]["weekly"]["strategy"]["max-parallel"], "6")
         globs = tomllib.loads((HERE.parent / ".cargo/mutants.toml").read_text())["examine_globs"]
         self.assertEqual(doc["on"]["pull_request"]["paths"], globs + [".cargo/mutants.toml", ".github/workflows/mutants.yml"])
 
