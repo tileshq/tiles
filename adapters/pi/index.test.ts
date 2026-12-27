@@ -2012,13 +2012,6 @@ test("the pane's tools exist only when tool.json lists them, each as it is liste
   assert.deepEqual(state.renderCall(null, plainTheme).render(80), ["tiles Read the pane"]);
 });
 
-// scripts/check-release-binary.py refuses a release binary that holds either
-// name, and every binary holds this extension's source.
-test("the extension's source names neither of the pane's tools", () => {
-  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
-  for (const tool of paneFixture.pane.tools) assert.ok(!source.includes(tool.tool), tool.tool);
-});
-
 test("a pane call goes to one kept command as one line, and its answer is the tool's result", WAITS, async () => {
   const { spec, lines, starts } = paneTiles();
   const { chart, open, state } = paneExtension(spec);

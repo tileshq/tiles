@@ -124,8 +124,8 @@ pub const PI_TOOL_NAME: &str = "tiles_chart";
 pub const PI_PANE_PREFIX: &str = "tiles_";
 
 /// The pane's tools as Pi's extension offers them (ADR-213), in a build
-/// that has the pane: the command the extension keeps running for its
-/// session ([`crate::pane::session`]), and each tool by Pi's name for it,
+/// that has the pane: the command the extension keeps running while Pi
+/// runs ([`crate::pane::session`]), and each tool by Pi's name for it,
 /// the server's, and the title, description and schema the server lists it
 /// with. Pi's chart tool lists no `pane` key, so opening is described as
 /// the step after drawing a dashboard ([`pi_pane_mode`]). `readOnly` is the
