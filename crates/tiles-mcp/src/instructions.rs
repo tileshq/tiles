@@ -403,6 +403,46 @@ mod tests {
         }
     }
 
+    /// A guard kept since the owner's look 1b (26 Dec 2026). Asked "What
+    /// were our monthly revenue numbers by region over the past year?", a
+    /// build without these two points mostly answered with a plain table
+    /// and no chart, or drew the chart and then repeated every number as a
+    /// table; with them, every run charted and none repeated a table. So on
+    /// the composed block route the session instruction, the text Codex's
+    /// `developer_instructions` and `OpenCode`'s `instructions.md` are both
+    /// built from, must still send a plain ask for numbers to the chart
+    /// tool, and the chart's result must still ask for a reply of the
+    /// model's own line or two with none of the chart's numbers. `OpenCode`
+    /// adding [`super::code_mode`] after that text is covered in
+    /// `tiles-cli`'s `addons.rs`. Only the phrases that carry those points
+    /// are matched, so rewording elsewhere leaves this test alone.
+    #[test]
+    fn a_plain_numbers_ask_is_charted_and_no_table_follows_the_chart() {
+        for pane in [false, true] {
+            let text = session_for(Draw::Block, false, Reader::ById, &Reach::default(), pane);
+            let ask = text
+                .split(". ")
+                .find(|s| s.contains("a plain ask to show, compare or list numbers"));
+            assert!(
+                ask.is_some_and(|s| s.contains("Answer with Tiles' chart tool")
+                    && s.contains("even when the user names no tool")),
+                "{text}"
+            );
+        }
+        let mut kept = crate::card::tests::card();
+        kept.faces[0].fetched = Some("file".into());
+        for card in [crate::card::tests::card(), kept] {
+            let result = crate::card::text_result(&card, Draw::Block, false, &[], Reader::ById);
+            let reply = result
+                .lines()
+                .find(|l| l.starts_with("Reply after the chart:"));
+            assert!(
+                reply.is_some_and(|l| l.contains(" own line") && l.contains("none of its numbers")),
+                "{result}"
+            );
+        }
+    }
+
     /// One measure over periods for a few series is steered to a line, even
     /// when the user asks for the numbers: asked for revenue numbers by region
     /// over 12 months, a model drew a grid of 48 values where four lines would
