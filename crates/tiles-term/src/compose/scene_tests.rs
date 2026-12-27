@@ -3926,6 +3926,54 @@ fn a_block_scrolled_in_a_hold_enters_whole_with_its_last_row() {
     assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9));
 }
 
+/// Codex in a 40-row window, as [`codex`] lays it out: its prompt pinned on
+/// the first row, 33 rows of the conversation, and its box under them; the
+/// reply's 43-row block typed to its row `last`, the view scrolled `up`
+/// lines back.
+fn codex_tall(last: u16, up: usize) -> Vec<String> {
+    let mut talk: Vec<String> = (1..=40).map(|i| format!("  said {i}")).collect();
+    talk.extend(["\u{2022} Here is the chart.".to_owned(), String::new()]);
+    talk.extend((1..=last).map(|r| format!("  [tile:a1b2c3 {r:02}/43]")));
+    let end = talk.len() - up;
+    let mut out = vec!["\u{203a} chart first please".to_owned()];
+    out.extend_from_slice(&talk[end - 33..end]);
+    out.push(if up > 0 {
+        format!("{:41}New activity \u{b7} Back to bottom \u{b7} esc", "")
+    } else {
+        String::new()
+    });
+    out.extend([
+        String::new(),
+        "\u{203a} Ask Codex to do anything".to_owned(),
+        String::new(),
+        "  scripted default".to_owned(),
+        String::new(),
+    ]);
+    out
+}
+
+/// A settled card taller than Codex's view, its top under the pinned
+/// prompt, stays drawn when the person scrolls the view back a few lines:
+/// the block's rows in view no longer end it, and no piece of it stands
+/// over them, but they are no row a resize left at the foot.
+#[test]
+fn a_card_taller_than_the_view_scrolled_back_under_a_pinned_row_stays_drawn() {
+    let id = 0x00a1_b2c3;
+    let mut lab = Lab::new(40, 120);
+    lab.card_rows = 43;
+    lab.cursor = (36, true);
+    for last in 0..=43 {
+        lab.step(&codex_tall(last, 0));
+    }
+    let s = lab.at(lab.now + 2 * STEADY, &codex_tall(43, 0));
+    assert!(s.bands.iter().any(|b| b.0 == id), "settled: {:?}", s.bands);
+    for up in 1..=3 {
+        lab.step(&codex_tall(43, up));
+        let s = lab.at(lab.now + 2 * STEADY, &codex_tall(43, up));
+        assert!(s.bands.iter().any(|b| b.0 == id), "{up} up: {:?}", s.bands);
+    }
+}
+
 /// The same screen as Pi 1.7.0 draws it while its view is scrolled: its
 /// scrollbar in the screen's last column of every row of the conversation,
 /// the thumb from row `thumb`, and its words under it.

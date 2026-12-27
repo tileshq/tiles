@@ -1293,7 +1293,7 @@ impl Scene {
                 let higher = tops
                     .iter()
                     .any(|(id, t)| *id == b.id && *t < top_of(b, b.y));
-                let cut = usize::from(b.y + b.count) == rows || !b.ends();
+                let cut = usize::from(b.y + b.count) + 1 >= rows;
                 b.y > 0 && b.first > 0 && cut && !over && higher
             })
             .map(|b| (b.id.clone(), top_of(b, b.y)))
