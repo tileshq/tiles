@@ -485,7 +485,7 @@ struct Ahead {
 
 /// Whether the agent's box under a block stands on its row while the block
 /// is typed, as one the agent pins to the foot, or follows the text.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 struct Stand {
     /// The block's top and the row under its rows on the agent's grid at
     /// the last look, and the row under the last with text there: the foot
@@ -493,15 +493,17 @@ struct Stand {
     top: i32,
     to: u16,
     foot: u16,
-    /// The box stayed on its row when the block last took one, so a line
-    /// typed under the block does not move it either. Not so before the
-    /// block takes a row, nor where the box went down with it onto rows
-    /// free under it: there it follows the text, as Claude Code's does.
+    /// The box stayed on its row when the block last took one, its first
+    /// included, so a line typed under the block does not move it either.
+    /// Not so before the block takes a row, nor where the box went down
+    /// with it onto rows free under it: there it follows the text, as
+    /// Claude Code's does.
     still: bool,
 }
 
 impl Stand {
-    /// At a card's first frame: nothing is told yet.
+    /// At a first look: nothing is told yet. With no row of a block typed,
+    /// `to` is 0, and the block's first row is one it takes.
     fn at(grid: &Grid, top: i32, to: u16, edge: usize) -> Self {
         Self {
             top,
@@ -690,13 +692,16 @@ struct Room {
     pin: u16,
     /// Whether it is on the alternate screen.
     alternate: bool,
-    /// The blank rows under the agent's box when the block stalled, and the
-    /// row the agent had the box on, where a layout kept at a resize showed
-    /// the box lower than those rows let it go (a shrink cut it at the
-    /// screen's foot): while the agent's screen is that one, its box on that
-    /// row with as many blank rows under it, the box stays there, cut as it
-    /// stood.
-    under: Option<(u16, u16)>,
+    /// The blank rows under the agent's box when the block stalled, the row
+    /// the agent had the box on, and what its box's rows from there down read
+    /// ([`read_from`]), where a layout kept at a resize showed the box lower
+    /// than those rows let it go (a shrink cut it at the screen's foot):
+    /// while the agent's screen is that one, its box on that row with as
+    /// many blank rows under it and the same text in its box's rows, the box
+    /// stays there, cut as it stood. A key the agent echoes in its input row
+    /// changes that text, so the box moves to where the agent has it, its
+    /// input row in view; a row it turns by itself under the box does not.
+    under: Option<(u16, u16, u64)>,
 }
 
 /// A card's entrance.
@@ -783,6 +788,10 @@ pub struct Scene {
     /// it: a block typed on the agent's old screen settles as one whose
     /// card was up at the resize.
     sized: Option<Sized>,
+    /// Where the agent's box stood at the last look, under the block being
+    /// typed or with none ([`Scene::stand`]): a card's first frame goes on
+    /// from there, as its block may take no row after it.
+    stood: Stand,
     tail: Option<Tail>,
     room: Option<Room>,
     /// Cards whose block has not been seen.
@@ -867,6 +876,7 @@ impl Default for Scene {
             when: When::Never,
             ahead: None,
             sized: None,
+            stood: Stand::default(),
             tail: None,
             room: None,
             expected: VecDeque::new(),
@@ -1214,6 +1224,7 @@ impl Scene {
         self.locate(look);
         self.ahead_over((grid, look, edge), growing.as_ref(), now);
         self.ahead_away(grid, look);
+        self.stand(grid, look, growing.as_ref(), edge);
         if growing.is_none()
             && let Some(shown) = self.hold_tail((grid, look, edge), now)
         {
@@ -2258,7 +2269,7 @@ impl Scene {
             redraw,
             view: view(grid, block, g.to),
             scrolled: false,
-            stand: Stand::at(grid, top, g.to, usize::from(col)),
+            stand: self.stood,
         });
         let due = now + MOST;
         Some(Arranged {
@@ -2266,6 +2277,19 @@ impl Scene {
             held: false,
             next: Some(self.step_due(now).map_or(due, |n| n.min(due))),
         })
+    }
+
+    /// Where the agent's box stands is read at every look as under a card
+    /// ([`Stand::read`]), from the last look with no row of a block typed
+    /// on. A block that takes no row after its card's first frame has taken
+    /// them all by then, in these looks. The lines that settle under a block
+    /// that has ended are read as its rows: the box stays under them, or
+    /// goes down with them, as under those.
+    fn stand(&mut self, grid: &Grid, look: &Look, growing: Option<&Growing>, edge: usize) {
+        match growing.and_then(|g| Some((typed_piece(look, &g.id)?, g.to))) {
+            Some((b, to)) => self.stood.read(grid, top_of(b, b.y), to, edge),
+            None => self.stood = Stand::at(grid, 0, 0, edge),
+        }
     }
 
     /// Until when the agent may be drawing its screen for a size change
@@ -2315,7 +2339,7 @@ impl Scene {
             // never read, so a scroll leaves it as it is.
             view: None,
             scrolled: false,
-            stand: Stand::at(grid, top_of(block, block.y), g.to, edge),
+            stand: self.stood,
         };
         // Where the rows to come would move a notice of the agent's, the card
         // grows with its typed rows alone from this frame, over the agent's
@@ -2545,7 +2569,10 @@ impl Scene {
         let want = room.pin.saturating_sub(at);
         // Cut at the foot as the kept layout showed it, while the agent's
         // screen is the one it was at the stall.
-        let by = if room.under == Some((blank_up(grid, edge), foot)) {
+        let stood = room
+            .under
+            .is_some_and(|cut| cut == (blank_up(grid, edge), foot, read_from(grid, foot, edge)));
+        let by = if stood {
             want
         } else {
             want.min(blank_up(shown, edge))
@@ -3035,8 +3062,8 @@ fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<
 
 /// The room a card shown ahead keeps for its block's rows at its stall
 /// ([`Room`]), where its layout put the agent's box lower; with the blank
-/// rows under the box and the agent's row of it, where a layout kept at a
-/// resize put it lower than those rows let it go.
+/// rows under the box, the agent's row of it and what its rows read, where a
+/// layout kept at a resize put it lower than those rows let it go.
 fn stalled_room(ahead: &Ahead, grid: &Grid, g: &Growing, edge: usize) -> Option<Room> {
     let pin = ahead.pin?;
     let under = blank_up(grid, edge);
@@ -3046,8 +3073,23 @@ fn stalled_room(ahead: &Ahead, grid: &Grid, g: &Growing, edge: usize) -> Option<
         id: g.id.clone(),
         pin,
         alternate: grid.alternate,
-        under: cut.map(|foot| (under, foot)),
+        under: cut.map(|foot| (under, foot, read_from(grid, foot, edge))),
     })
+}
+
+/// What `grid`'s rows from row `y` down read, left of `edge`: to the end of
+/// the agent's input box ([`region::input`]) where `y` is in it, so a row
+/// the harness turns by itself under the box (`OpenCode`'s working row) is
+/// not read.
+fn read_from(grid: &Grid, y: u16, edge: usize) -> u64 {
+    let mut hash = DefaultHasher::new();
+    let last = region::input(grid)
+        .filter(|(top, end)| *top <= y && y <= *end)
+        .map_or(grid.rows, |(_, end)| end + 1);
+    for y in y..last {
+        grid.chars(y).get(..edge).hash(&mut hash);
+    }
+    hash.finish()
 }
 
 /// [`pinned`] for a layout kept from before a resize ([`Scene::keep_place`]):
