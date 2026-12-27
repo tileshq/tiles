@@ -10971,6 +10971,17 @@ fn m23_a_matrix_card_ends_its_margin_under_the_last_row_at_every_cell_height() {
                     (margin - 1e-3..margin + 1.0).contains(&left),
                     "M23: the card ends {left} px under the last row, not {margin}, {here}"
                 );
+                // Only a matrix grows into its rounding: another form keeps
+                // its chart where it lies at its own height, the rest inside
+                // its card under the chart.
+                let c = e.scene(&column, &at(Some(cell))).unwrap();
+                let bars = |s: &Scene| s.marks().map(rect).collect::<Vec<_>>();
+                assert!(
+                    bars(&c) == bars(&col)
+                        && (lowest_ink(&c) - lowest_ink(&col)).abs() < 1e-3
+                        && (c.card.bottom - (c.height - margin_bottom)).abs() < 1e-3,
+                    "C5: a column chart keeps its place and its card fills its tile, {here}"
+                );
                 cell += 0.25;
             }
         }
