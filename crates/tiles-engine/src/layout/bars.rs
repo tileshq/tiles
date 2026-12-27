@@ -343,11 +343,30 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     named_room + span + below + 2.0 * PAD
 }
 
-/// The value of the measure `title` names among `values`, with the title's
-/// words for it: "within 4 hours" over hours of 2.4 to 5.6 names 4, written
-/// "4 hours" (M10). A number counts only where the measure's name follows
-/// it, so neither "in 2026" nor "in 3 regions" names a value of hours, and
-/// only between the lowest value and the highest.
+/// Words a threshold follows: "within 4 hours", "at most 4 hours".
+const THRESHOLD_BEFORE: [&str; 9] = [
+    "within", "under", "over", "above", "below", "target", "goal", "limit", "sla",
+];
+
+/// Pairs of words a threshold follows: "at least 4 hours".
+const THRESHOLD_PAIRS: [[&str; 2]; 4] = [
+    ["at", "most"],
+    ["at", "least"],
+    ["less", "than"],
+    ["more", "than"],
+];
+
+/// Words a threshold names: "a target of 4 hours", "the 4-hour reply target".
+const THRESHOLD_NOUNS: [&str; 4] = ["target", "goal", "limit", "sla"];
+
+/// The threshold of the measure `title` names among `values`, with the
+/// title's words for it: "within 4 hours" over hours of 2.4 to 5.6 names 4,
+/// written "4 hours" (M10). A number counts only where the measure's name
+/// follows it, so neither "in 2026" nor "in 3 regions" names a value of
+/// hours; only right after a threshold's words ("within", "at most", "a
+/// target of") or just before its noun ("the 4-hour reply target"), so "3
+/// hours slower" names none; never as one end of a range ("1.5-2 hours"),
+/// nor a row's own value; and only between the lowest value and the highest.
 fn title_value(title: &str, measure: &str, values: &[f64]) -> Option<(f64, String)> {
     let stem = |w: &str| {
         let w = w.to_lowercase();
@@ -361,9 +380,23 @@ fn title_value(title: &str, measure: &str, values: &[f64]) -> Option<(f64, Strin
     let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let chars: Vec<char> = title.chars().collect();
+    let words = |s: &[char]| -> Vec<String> {
+        s.iter()
+            .collect::<String>()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let after_cue = |before: &[String]| match before {
+        [.., a, b] if THRESHOLD_PAIRS.contains(&[a.as_str(), b.as_str()]) => true,
+        [.., noun, of] if of == "of" => THRESHOLD_NOUNS.contains(&noun.as_str()),
+        [.., w] => THRESHOLD_BEFORE.contains(&w.as_str()),
+        [] => false,
+    };
     let mut i = 0;
     while i < chars.len() {
-        if !chars[i].is_ascii_digit() || (i > 0 && chars[i - 1].is_alphanumeric()) {
+        if !chars[i].is_ascii_digit() || (i > 0 && !chars[i - 1].is_whitespace()) {
             i += 1;
             continue;
         }
@@ -387,6 +420,12 @@ fn title_value(title: &str, measure: &str, values: &[f64]) -> Option<(f64, Strin
             && !word.is_empty()
             && stem(&word) == name
             && (lo..=hi).contains(&n)
+            && !values.contains(&n)
+            && (after_cue(&words(&chars[..start]))
+                || words(&chars[word_end..])
+                    .iter()
+                    .take(2)
+                    .any(|w| THRESHOLD_NOUNS.contains(&w.as_str())))
         {
             return Some((n, chars[start..word_end].iter().collect()));
         }

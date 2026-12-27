@@ -755,23 +755,49 @@ fn m10_a_dot_plot_rules_the_value_its_title_names() {
             );
         }
     }
-    // The title's words stand as it writes them.
-    let mut v = fixture("dot-plot");
-    v["title"] = "Every region but APAC meets the 4-hour reply target".into();
-    let s = scene_of(&v).unwrap();
-    assert!(rule_xs(&s).len() > 10, "M10: a 4-hour target is ruled");
-    assert!(
-        texts(&s, Part::AxisLabel).contains(&"4-hour".to_string()),
-        "M10: and named as the title writes it"
-    );
-    // A title naming no value among the rows, or a number that is not the
-    // measure's, draws no rule and no name.
+}
+
+#[test]
+fn m10_a_dot_plot_rules_only_a_threshold_its_title_names() {
+    // A threshold is named by its words before or its noun after, and its
+    // name stands as the title writes it.
+    for (title, named) in [
+        (
+            "Every region but APAC meets the 4-hour reply target",
+            "4-hour",
+        ),
+        ("Every region but APAC meets a 4 hours goal", "4 hours"),
+        ("Every region but APAC replies under 4 hours", "4 hours"),
+        (
+            "Every region but APAC replies in AT MOST 4 hours",
+            "4 hours",
+        ),
+        ("Every region but APAC meets a target of 4 hours", "4 hours"),
+        ("Every region but APAC meets its SLA 4 hours", "4 hours"),
+    ] {
+        let mut v = fixture("dot-plot");
+        v["title"] = title.into();
+        let s = scene_of(&v).unwrap();
+        assert!(rule_xs(&s).len() > 10, "M10: {title:?} draws a rule");
+        assert!(
+            texts(&s, Part::AxisLabel).contains(&named.to_string()),
+            "M10: {title:?} names it {named:?}"
+        );
+    }
+    // A title naming no value among the rows, a number that is not the
+    // measure's, a count or difference, a row's own value or one end of a
+    // range names no threshold: no rule and no name.
     for title in [
         "Support replies within 9 hours in every region",
         "Support replies within 1 hour in every region",
         "Support in 3 regions replies within a day",
         "Support replies fastest in 2026 everywhere but APAC",
         "Support replies within a working day in every region but APAC",
+        "APAC replies 3 hours slower than Europe",
+        "APAC takes 5.6 hours",
+        "Support replies within 5.6 hours in every region",
+        "Support replies within 2.5-3 hours in every region but APAC",
+        "Support replies within 2.5 to 3 hours in every region but APAC",
     ] {
         let mut v = fixture("dot-plot");
         v["title"] = title.into();
@@ -783,6 +809,30 @@ fn m10_a_dot_plot_rules_the_value_its_title_names() {
             "M10: {title:?} names only the rows"
         );
     }
+    // Nor does a count of the measure, among scores that span it.
+    let mut v = fixture("dot-plot");
+    v["title"] = "Top 3 scores lead every region but APAC".into();
+    v["fields"]["y"] = "scores".into();
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        let hours = row.as_object_mut().unwrap().remove("hours").unwrap();
+        row["scores"] = hours;
+    }
+    let s = scene_of(&v).unwrap();
+    assert!(
+        rule_xs(&s).is_empty(),
+        "M10: a top 3 of scores draws no rule"
+    );
+    assert_eq!(
+        texts(&s, Part::AxisLabel).len(),
+        5,
+        "M10: a top 3 of scores names only the rows"
+    );
+    v["title"] = "Every region but APAC stays under 3 scores".into();
+    let s = scene_of(&v).unwrap();
+    assert!(
+        rule_xs(&s).len() > 10,
+        "M10: a threshold of scores is ruled"
+    );
 }
 
 #[test]
