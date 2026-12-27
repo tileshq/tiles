@@ -7,7 +7,8 @@
 //! grid as data. The grid is the dashboard's lines, each card with its
 //! width in columns; that is all the layout reads of an arrangement
 //! (`EnginePainter::lay_out_pane`), and the planner writes it from the
-//! window's width (`board::plan_full`), which is the reflow. The layout,
+//! window's width (`board::plan_pane`, each row of the arrangement as a
+//! page of its own), which is the reflow. The layout,
 //! the drawing of a card and the bytes that send and place one are Tiles'
 //! own. What turns a laid-out grid into a frame is the redraw below
 //! ([`Board::redraw`]): the least a terminal that keeps pictures needs, a
@@ -331,6 +332,9 @@ impl Board {
                         .fit(i, true)
                         .map_err(|e| refused("a card's widths", e))?,
                     scorecard: painter.scorecard(i),
+                    table: painter.table(i),
+                    trend: painter.trend(i),
+                    tile: painter.tile(i),
                     alone: false,
                 })
             })
@@ -379,18 +383,23 @@ impl Board {
     }
 
     /// The lines the planner gives `asked`, rows of cards by number, at
-    /// the window's width: the reflow.
+    /// the window's width: the reflow. Each row is planned as a page of
+    /// its own, since the pane's planner sets a page's cards by kind
+    /// whatever rows they were asked in (ADR-204), and a row here is what
+    /// a tile leaves and joins.
     fn plan(&self, asked: &[Vec<usize>]) -> Lines {
-        let flat: Vec<usize> = asked.iter().flatten().copied().collect();
-        let asks: Vec<Vec<Ask>> = asked
-            .iter()
-            .map(|row| row.iter().map(|c| self.asks[*c]).collect())
-            .collect();
-        board::plan_full(&asks, &self.look(), self.room())
-            .rows
-            .into_iter()
-            .map(|line| line.into_iter().map(|(i, cols)| (flat[i], cols)).collect())
-            .collect()
+        let (look, room) = (self.look(), self.room());
+        let mut lines = Lines::new();
+        for row in asked {
+            let asks: Vec<Ask> = row.iter().map(|c| self.asks[*c]).collect();
+            let plan = board::plan_pane(&[asks], &look, room);
+            lines.extend(
+                plan.rows
+                    .into_iter()
+                    .map(|line| line.into_iter().map(|(i, cols)| (row[i], cols)).collect()),
+            );
+        }
+        lines
     }
 
     /// The whole arrangement planned for the window's width.
@@ -436,9 +445,11 @@ impl Board {
                     .collect()
             })
             .collect();
+        // No view: the page keeps its plots' rows whatever the window's
+        // (the pane's fit to its height, ADR-204, is not a frame's work).
         let laid = self
             .painter
-            .lay_out_pane(&rows, self.heading.as_ref(), &look)
+            .lay_out_pane(&rows, self.heading.as_ref(), &look, None)
             .map_err(|e| refused(&format!("{:?} at {} columns", self.lines, self.size.1), e))?;
         let order = self.heading.iter().map(|_| self.cards.len());
         let order: Vec<usize> = order
