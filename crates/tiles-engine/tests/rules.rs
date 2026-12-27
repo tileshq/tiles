@@ -11182,9 +11182,10 @@ fn m18_a_bump_chart_leaves_a_dropped_out_highlight_unnamed() {
 }
 
 /// A bump chart names each line still ranked at the end in full where the
-/// card has room for the whole name past the line's end, and cuts a name only
-/// as far as that room needs, so no card room is left unused beside a cut
-/// name, at every width a card is drawn (M18). The craft review saw the
+/// card has room for the whole name past the line's end, in the semibold a
+/// focus may draw it in, and cuts a name only as far as that room needs, so
+/// no card room is left unused beside a cut name, at every width a card is
+/// drawn (M18). The craft review saw the
 /// gallery bump at 432 px cut "Bank transfer" with room for it to spare.
 #[test]
 fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
@@ -11208,8 +11209,7 @@ fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
                 },
             )
             .unwrap();
-        // The layout keeps Vega's 5 px view padding inside the card's.
-        let end = s.card.right() - card.border - card.padding - 5.0;
+        let end = s.card.right() - card.border - card.padding;
         let names = texts(&s, Part::Legend);
         assert_eq!(names.len(), whole_names.len(), "M18 at {width} px");
         for item in s.part(Part::Legend) {
@@ -11218,12 +11218,13 @@ fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
             };
             let text = text.as_str();
             let room = end - x;
+            let bold = style.with_weight(600);
             let kept = text.strip_suffix('\u{2026}').unwrap_or(text);
             let whole = whole_names
                 .iter()
                 .find(|n| **n == text || (kept != text && n.starts_with(kept)))
                 .unwrap_or_else(|| panic!("M18 at {width} px: {text:?} names no line"));
-            if e.text_width(whole, *style) <= room {
+            if e.text_width(whole, bold) <= room {
                 assert_eq!(
                     text, *whole,
                     "M18 at {width} px: {whole:?} is cut to {text:?} with {room} px of room past its line"
@@ -11231,7 +11232,7 @@ fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
                 continue;
             }
             assert!(
-                kept != text && e.text_width(text, *style) <= room + 0.01,
+                kept != text && e.text_width(text, bold) <= room + 0.01,
                 "M18 at {width} px: {text:?} runs past its {room} px of room"
             );
             // One character more, with its ellipsis, would not fit.
@@ -11241,7 +11242,7 @@ fn m18_a_bump_chart_cuts_an_end_name_only_as_far_as_the_card_needs() {
                 .find(|l| l != kept)
                 .unwrap();
             assert!(
-                e.text_width(&format!("{longer}\u{2026}"), *style) > room,
+                e.text_width(&format!("{longer}\u{2026}"), bold) > room,
                 "M18 at {width} px: {whole:?} is cut to {text:?} though {longer:?}\u{2026} fits in its {room} px of room"
             );
         }
