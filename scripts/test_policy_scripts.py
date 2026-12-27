@@ -1710,8 +1710,15 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
     them, and a step that runs code it did not write can read the runner's
     memory and files. So the rule is per job: a job that runs cargo or
     rustup, Homebrew, a script that runs the built binary or Homebrew, or a
-    built `tiles` has no `environment` and names no `secrets.`.
+    built `tiles` has no `environment` and names no secret anywhere, as
+    secrets.X, secrets['X'] or the whole context. An `env:` at
+    the top of the workflow reaches every job, and a job's own `env:` every
+    step of it, so the workflow's names no secret and only the jobs in
+    SECRET_HOLDERS may name one in theirs.
     """
+
+    # The jobs that deploy to `release` or name a secret, and no others.
+    SECRET_HOLDERS = ("preflight", "design-pack", "sign", "publish", "bump-formula")
 
     # Commands that run code a dependency or Homebrew supplies.
     DEPENDENCY_CODE = re.compile(r"(?<![\w.-])(cargo|rustup|brew)(?![\w.-])")
@@ -1729,7 +1736,13 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
 
     @staticmethod
     def holds_secrets(job: dict) -> bool:
-        return "environment" in job or "secrets." in str(job)
+        return "environment" in job or ReleaseSecretsStayOffDependencyCode.names_a_secret(job)
+
+    @staticmethod
+    def names_a_secret(value) -> bool:
+        """Whether any expression in a job, an `env:` mapping or other value reads the secrets context, as secrets.X, secrets['X'] or whole."""
+        expressions = re.findall(r"\$\{\{(.*?)\}\}", str(value or {}), re.S)
+        return any(re.search(r"\bsecrets\b", expression, re.I) for expression in expressions)
 
     def runs_untrusted_code(self, job: dict) -> list[str]:
         """What in the job runs cargo, rustup, Homebrew or the built binary."""
@@ -1742,8 +1755,12 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
         return found
 
     def assert_kept_apart(self, text: str):
-        jobs = yaml_subset(text)["jobs"]
+        workflow = yaml_subset(text)
+        self.assertFalse(self.names_a_secret(workflow.get("env")), "the workflow's env names a secret, which every job gets")
+        jobs = workflow["jobs"]
         for name, job in jobs.items():
+            if name not in self.SECRET_HOLDERS:
+                self.assertFalse(self.names_a_secret(job.get("env")), f"{name}'s env names a secret, which every step of it gets")
             if self.holds_secrets(job):
                 self.assertEqual(self.runs_untrusted_code(job), [], f"{name} holds secrets")
         return jobs
@@ -1755,8 +1772,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
         for name in ("build", "bottle-tag", "package"):
             self.assertNotEqual(self.runs_untrusted_code(jobs[name]), [], name)
             self.assertFalse(self.holds_secrets(jobs[name]), name)
-        for name in ("preflight", "design-pack", "sign", "publish", "bump-formula"):
-            self.assertTrue(self.holds_secrets(jobs[name]), name)
+        self.assertEqual({name for name, job in jobs.items() if self.holds_secrets(job)}, set(self.SECRET_HOLDERS))
         self.assertEqual(jobs["design-pack"]["runs-on"], "ubuntu-24.04")
 
     def test_the_rule_refuses_each_way_back(self):
@@ -1778,6 +1794,26 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             "sign runs tiles": ("        run: sh scripts/sign-macos.sh dist\n", "        run: |\n          sh scripts/sign-macos.sh dist\n          ./dist/tiles --version\n"),
             # The design-pack job builds.
             "design-pack builds": ("          mkdir -p \"$RUNNER_TEMP/pack\"\n", "          cargo build\n          mkdir -p \"$RUNNER_TEMP/pack\"\n"),
+            # The workflow's env names a secret, so every job gets it.
+            "workflow env names a secret": (
+                "  TAP_REPO: tileshq/homebrew-tap\n",
+                "  TAP_REPO: tileshq/homebrew-tap\n  DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n",
+            ),
+            # A build step's env names a secret by the bracket spelling.
+            "build step names a secret by brackets": (
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          KEY: ${{ secrets['APPLE_ID'] }}\n        run: TILES_VERSION=",
+            ),
+            # The build job's env names a secret, so every step of it gets it.
+            "build env names a secret": (
+                "  build:\n    needs: design-pack\n",
+                "  build:\n    needs: design-pack\n    env:\n      DESIGN_DEPLOY_KEY: ${{ secrets['TILES_DESIGN_DEPLOY_KEY'] }}\n",
+            ),
+            # A new job outside SECRET_HOLDERS names a secret in its env, though it runs no dependency code.
+            "new job env names a secret": (
+                "  bottle-tag:\n",
+                "  notes:\n    runs-on: ubuntu-24.04\n    env:\n      ALL: ${{ toJSON(secrets) }}\n    steps:\n      - run: echo notes\n  bottle-tag:\n",
+            ),
         }
         for name, (old, new) in mutants.items():
             with self.subTest(name):
@@ -1797,6 +1833,13 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             "git -C \"$tap\" commit -m \"tiles ${TAG#v}\" Formula/tiles.rb",
         ):
             self.assertEqual(self.runs_untrusted_code(job(run)), [], run)
+
+    def test_an_env_names_a_secret_by_any_spelling(self):
+        for value in ("${{ secrets.TILES_DESIGN_DEPLOY_KEY }}", "${{ secrets['APPLE_ID'] }}", "${{ toJSON(secrets) }}", "${{ secrets.X != '' }}", "${{ Secrets.X }}", "${{ SECRETS['X'] }}"):
+            self.assertTrue(self.names_a_secret({"KEY": value}), value)
+        for value in ("${{ github.token }}", "${{ inputs.no_secrets }}", "secrets.X", "${{ github.repository }}"):
+            self.assertFalse(self.names_a_secret({"KEY": value}), value)
+        self.assertFalse(self.names_a_secret(None))
 
     def test_the_build_takes_the_pack_from_a_one_day_artifact_and_checks_its_pin(self):
         jobs = yaml_subset(self.WORKFLOW.read_text())["jobs"]
