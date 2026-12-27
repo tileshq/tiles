@@ -119,6 +119,9 @@ const TARGET_DASH_GAP: f32 = 3.0;
 const TARGET_GAP: f32 = 6.0;
 /// The least gap between two labels side by side under the plot (ADR-051).
 const LABEL_GAP: f32 = 8.0;
+/// The fewest letters a middle category name cut with an ellipsis keeps;
+/// a name its room would cut shorter is thinned whole instead (ADR-139).
+const LEAST_CUT: usize = 4;
 /// The shortest and the tallest plot a card asked for a height draws, as a
 /// share of the plot it draws when no height is asked ([`Flex`]).
 const SHORTEST: f32 = 0.5;
@@ -168,6 +171,13 @@ fn month_name(label: &str) -> Option<usize> {
     ];
     FULL.iter()
         .position(|m| label.eq_ignore_ascii_case(m) || label.eq_ignore_ascii_case(&m[..3]))
+}
+
+/// The letters `text` shows, leaving out ellipses and spaces.
+fn letters(text: &str) -> usize {
+    text.chars()
+        .filter(|&c| c != '…' && !c.is_whitespace())
+        .count()
 }
 
 /// Whether `label` writes a period, not a name: each of its words, split at
@@ -4078,7 +4088,7 @@ impl Ctx<'_> {
             shown.push(lines.clone());
         }
         if names_cut {
-            self.show_alike_apart(&drawn, &mut shown, style);
+            self.show_alike_apart(&drawn, &mut shown, style, LEAST_CUT);
         }
         let mut most = 1;
         for ((_, x), lines) in drawn.iter().zip(&shown) {
@@ -4106,8 +4116,8 @@ impl Ctx<'_> {
     /// share, the step between two columns less the 8 px gap, as it is cut
     /// in turn, unless it is the last, which is not cut and keeps its move in
     /// from the card's edge. `None` where the name as set fits that room, or
-    /// where the room cannot hold one letter and an ellipsis, which leaves
-    /// the name to the 8 px check.
+    /// where the room cannot hold [`LEAST_CUT`] letters and an ellipsis,
+    /// which leaves the name to the 8 px check.
     fn cut_to_room(
         &self,
         name: &str,
@@ -4136,9 +4146,7 @@ impl Ctx<'_> {
         }
         let chars: Vec<char> = name.chars().collect();
         let one = self.fit_end(&chars, style, room);
-        one.chars()
-            .any(|c| c != '…' && !c.is_whitespace())
-            .then(|| vec![one])
+        (letters(&one) >= LEAST_CUT).then(|| vec![one])
     }
 
     /// The n for which every n-th of `labels`, set `step` apart, is drawn
@@ -4236,7 +4244,7 @@ impl Ctx<'_> {
             };
             lines[i] = self.step_lines(name, style, within(*x, from, to));
         }
-        self.show_alike_apart(labels, &mut lines, style);
+        self.show_alike_apart(labels, &mut lines, style, 1);
         // The total's name, wrapped or cut while the steps' names were still
         // to be set, goes back whole on one line where the room the step
         // before it leaves now holds it.
@@ -4267,9 +4275,15 @@ impl Ctx<'_> {
     /// room its neighbours leave as they are now set (ADR-139). Where that
     /// room is too narrow for it,
     /// or it would show fewer letters than the cut text (`…h` for `Revenue
-    /// growth`), the cut text stays, so showing the difference never costs
-    /// a name or leaves one unreadable.
-    fn show_alike_apart(&self, labels: &[(String, f32)], lines: &mut [Vec<String>], style: Style) {
+    /// growth`) or than `least`, the cut text stays, so showing the
+    /// difference never costs a name or leaves one unreadable.
+    fn show_alike_apart(
+        &self,
+        labels: &[(String, f32)],
+        lines: &mut [Vec<String>],
+        style: Style,
+        least: usize,
+    ) {
         let (lo, hi) = (self.left, self.left + self.width);
         let cap = self.width * LABEL_SHARE;
         let n = labels.len();
@@ -4278,11 +4292,6 @@ impl Ctx<'_> {
                 .iter()
                 .map(|l| self.width_of(l, style))
                 .fold(0.0, f32::max)
-        };
-        let letters = |s: &str| {
-            s.chars()
-                .filter(|&c| c != '…' && !c.is_whitespace())
-                .count()
         };
         for i in 0..n {
             let (name, x) = &labels[i];
@@ -4321,7 +4330,7 @@ impl Ctx<'_> {
                 (2.0 * (x - from).min(to - x)).min(cap)
             };
             let apart = self.fit_around(&chars, d, style, room);
-            if letters(&apart) >= letters(&lines[i].concat()).max(1)
+            if letters(&apart) >= letters(&lines[i].concat()).max(least)
                 && self.width_of(&apart, style) <= room
             {
                 lines[i] = vec![apart];
