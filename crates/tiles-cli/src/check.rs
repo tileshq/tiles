@@ -650,7 +650,8 @@ fn session_cards(cards: &Path, session: &str) -> (Vec<String>, Vec<String>) {
 /// When `TILES_TRACE` names a file: whether the last session in it saw every
 /// card it made whole on screen, its block's last row in and its card
 /// known, which the composed screen needs before it draws one and says in
-/// the trace when it does (`<id> whole:`).
+/// the trace when it does (`<id> whole:`). A card that took the text route
+/// is drawn by no screen, so it is named but never looked for.
 fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
     let path = PathBuf::from(env("TILES_TRACE")?);
     if !path.is_file() {
