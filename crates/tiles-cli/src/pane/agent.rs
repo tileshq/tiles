@@ -413,6 +413,18 @@ impl Open {
             && (self.card == card || self.past.as_ref().is_some_and(|p| p.card == card))
     }
 
+    /// The card it shows, where this session opened it or had it shown.
+    fn mine(&self) -> Option<&str> {
+        self.earlier.is_none().then_some(self.card.as_str())
+    }
+
+    /// Where the pane is said to be: on the card it shows, or before, where
+    /// an earlier session opened it.
+    fn on(&self) -> String {
+        self.mine()
+            .map_or_else(|| " before".into(), |card| format!(" on card {card}"))
+    }
+
     /// Forgets all it knows of what was picked, for a new session.
     fn forget(&mut self) {
         self.earlier = Some(self.asked);
@@ -681,8 +693,8 @@ impl<'a> Agent<'a> {
             return None;
         }
         Some(format!(
-            "the pane on card {} is busy and {}",
-            old.card,
+            "the pane{} is busy and {}",
+            old.on(),
             if old.closing {
                 "will close by itself once it is free"
             } else {
@@ -701,14 +713,17 @@ impl<'a> Agent<'a> {
             pane.hear_until(READY_WAIT, |p| p.ready || !p.runs());
         }
         self.tidy();
-        let Some(old) = self.old.borrow().as_ref().map(|p| p.card.clone()) else {
+        let Some(old) = self.old.borrow().as_ref().map(Open::on) else {
             return Ok(());
         };
         if let Some(pane) = self.open.borrow().as_ref().filter(|p| !p.ready) {
+            let card = pane
+                .mine()
+                .map(|c| format!(" card {c}"))
+                .unwrap_or_default();
             return Err(format!(
-                "the pane is still loading card {}, and the one on card {old} stays open until it \
-                 is drawn; try again in a moment",
-                pane.card
+                "the pane is still loading{card}, and the one{old} stays open until it is drawn; \
+                 try again in a moment"
             ));
         }
         self.close_old(shared, None);
@@ -733,9 +748,13 @@ impl<'a> Agent<'a> {
         };
         let loading = |pane: &Open| {
             let next = pane.turn.as_ref().filter(|t| t.taken)?;
+            let card = if pane.earlier.is_none_or(|last| next.n > last) {
+                format!(" card {}", next.card)
+            } else {
+                String::new()
+            };
             Some(Err(format!(
-                "the pane is still loading card {}; try again in a moment",
-                next.card
+                "the pane is still loading{card}; try again in a moment"
             )))
         };
         if loading(pane).is_some() {
@@ -917,12 +936,17 @@ impl<'a> Agent<'a> {
         if let Some(busy) = self.close_old(shared, None) {
             return Err(format!("{busy}; try again then"));
         }
-        let old = self.open.borrow().as_ref().map(|p| p.card.clone());
-        let old = old.unwrap_or_default();
+        let open = self.open.borrow();
+        let on = open.as_ref().map(Open::on).unwrap_or_default();
+        let stays = open.as_ref().and_then(Open::mine).map_or_else(
+            || "the pane before stays open".into(),
+            |old| format!("the pane stays on card {old}"),
+        );
+        drop(open);
         let (pane, text) = self.start(place, id, asks).map_err(|e| {
             format!(
-                "the open pane could not take card {id} ({why}), nor could a new one ({e}); the \
-                 pane stays on card {old}"
+                "the open pane could not take card {id} ({why}), nor could a new one ({e}); \
+                 {stays}"
             )
         })?;
         let ready = pane.ready;
@@ -931,12 +955,12 @@ impl<'a> Agent<'a> {
         let mut out = format!("The open pane could not take card {id}: {why}. {text}");
         if ready {
             let went = match self.close_old(shared, None) {
-                None => format!(" The pane on card {old} was closed."),
+                None => format!(" The pane{on} was closed."),
                 Some(busy) => format!(" But {busy}."),
             };
             out.push_str(&went);
         } else {
-            let stays = format!("\n\nThe pane on card {old} stays open until that one starts.");
+            let stays = format!("\n\nThe pane{on} stays open until that one starts.");
             out.push_str(&stays);
         }
         Ok(out)

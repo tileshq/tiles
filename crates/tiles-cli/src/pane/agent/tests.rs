@@ -654,6 +654,140 @@ fn a_card_the_session_before_asked_for_is_not_told_to_the_next() {
     });
 }
 
+// ADR-213: a new session whose first card the pane of the session before
+// cannot take is told of the new split and that pane by no card of the
+// session before, whether that pane went or is busy.
+#[test]
+fn a_new_session_is_told_of_the_pane_before_it_by_no_card() {
+    in_herdr(&[Takes::Nothing], std::process::id(), |agent, _| {
+        agent.open(ID, ROWS, &[]).unwrap();
+        agent.forget();
+        assert_eq!(
+            agent.open("d4e5f6", ROWS, &[]).unwrap(),
+            "The open pane could not take card d4e5f6: it did not answer. The pane is open on \
+             card d4e5f6, in a split to the right in herdr. The pane before was closed."
+        );
+    });
+    let held = RefCell::new(Vec::new());
+    let start = |cmd: &Cmd| {
+        if let Some(said) = sits(cmd) {
+            return Ok(said);
+        }
+        let g = guest(cmd);
+        g.say(&Say::Ready);
+        held.borrow_mut().push(g);
+        Ok(String::new())
+    };
+    let agent = Agent::new(&herdr, &start, tiles(), None);
+    agent.open(ID, ROWS, &[]).unwrap();
+    agent.forget();
+    let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
+    assert!(
+        said.ends_with(
+            "in herdr. But the pane before is busy and will close by itself once it is free."
+        ),
+        "{said}"
+    );
+    assert_eq!(
+        agent.open("0a0b0c", ROWS, &[]),
+        Err(
+            "the pane before is busy and will close by itself once it is free; try again then"
+                .into()
+        )
+    );
+}
+
+/// A herdr session whose first pane keeps its card for a reason of its own,
+/// and whose later ones start and never draw.
+fn never_drawn(f: impl FnOnce(&Agent<'_>)) {
+    let held = RefCell::new(Vec::new());
+    let quiet = |cmd: &Cmd| {
+        if let Some(said) = sits(cmd) {
+            return Ok(said);
+        }
+        held.borrow_mut().push(guest(cmd));
+        Ok(String::new())
+    };
+    then(quiet, |agent, _| f(agent));
+}
+
+// ADR-213: where the pane of the session before is still there beside a new
+// one that has not drawn, a new session is told of it by no card of the
+// session before.
+#[test]
+fn a_pane_of_the_session_before_that_stays_open_is_named_by_no_card() {
+    never_drawn(|agent| {
+        agent.forget();
+        let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
+        assert!(
+            said.ends_with("\n\nThe pane before stays open until that one starts."),
+            "{said}"
+        );
+        assert!(!said.contains(ID), "{said}");
+        assert_eq!(
+            agent.open("c0ffee", ROWS, &[]),
+            Err(
+                "the pane is still loading card d4e5f6, and the one before stays open until it \
+                 is drawn; try again in a moment"
+                    .into()
+            )
+        );
+    });
+    never_drawn(|agent| {
+        agent.open("d4e5f6", ROWS, &[]).unwrap();
+        agent.forget();
+        assert_eq!(
+            agent.open("c0ffee", ROWS, &[]),
+            Err(
+                "the pane is still loading, and the one before stays open until it is drawn; try \
+                 again in a moment"
+                    .into()
+            )
+        );
+    });
+}
+
+// ADR-213: a pane of the session before that cannot take a new session's
+// card, where no new one opens either, is named by no card of that session.
+#[test]
+fn a_pane_of_the_session_before_that_stays_is_named_by_no_card() {
+    let fails = |cmd: &Cmd| {
+        if let Some(said) = sits(cmd) {
+            return Ok(said);
+        }
+        guest(cmd).say(&Say::Failed {
+            why: "no Omni login".into(),
+        });
+        Ok(String::new())
+    };
+    then(fails, |agent, _| {
+        agent.forget();
+        assert_eq!(
+            agent.open("d4e5f6", ROWS, &[]),
+            Err(
+                "the open pane could not take card d4e5f6 (no card[2J d4e5f6), nor could a new \
+                 one (the pane closed: no Omni login); the pane before stays open"
+                    .into()
+            )
+        );
+    });
+}
+
+// ADR-213: a card the session before had the pane load is named to no new
+// session, which waits for it as for any.
+#[test]
+fn a_card_the_session_before_had_loading_is_named_to_no_new_session() {
+    in_herdr(&[Takes::Stuck], std::process::id(), |agent, _| {
+        agent.open(ID, ROWS, &[]).unwrap();
+        agent.open("d4e5f6", ROWS, &[]).unwrap();
+        agent.forget();
+        assert_eq!(
+            agent.open("c0ffee", ROWS, &[]),
+            Err("the pane is still loading; try again in a moment".into())
+        );
+    });
+}
+
 /// The JSON the first test reads of card a1b2c3 with [`focus`] picked.
 const OLD_JSON: &str = "{\"a1b2c3\":{\"cards\":1,\"drill\":[],\"focus\":{\"card\":1,\
                         \"column\":\"region\",\"labels\":[],\"rows\":[2],\"title\":\"Orders\"},\
