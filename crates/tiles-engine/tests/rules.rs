@@ -798,6 +798,9 @@ fn m10_a_dot_plot_rules_only_a_threshold_its_title_names() {
         "Support replies within 5.6 hours in every region",
         "Support replies within 2.5-3 hours in every region but APAC",
         "Support replies within 2.5 to 3 hours in every region but APAC",
+        "APAC replies over 3 hours slower than North America",
+        "APAC replies more than 3 hours behind North America",
+        "APAC runs 3 hours over target",
     ] {
         let mut v = fixture("dot-plot");
         v["title"] = title.into();
@@ -809,6 +812,24 @@ fn m10_a_dot_plot_rules_only_a_threshold_its_title_names() {
             "M10: {title:?} names only the rows"
         );
     }
+    // Nor does a row's own value as the title rounds it.
+    let mut v = fixture("dot-plot");
+    v["title"] = "APAC takes over 5.6 hours".into();
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        if row["region"] == "APAC" {
+            row["hours"] = 5.63.into();
+        }
+    }
+    let s = scene_of(&v).unwrap();
+    assert!(
+        rule_xs(&s).is_empty(),
+        "M10: over 5.6 hours names APAC's 5.63, and draws no rule"
+    );
+    assert_eq!(
+        texts(&s, Part::AxisLabel).len(),
+        5,
+        "M10: over 5.6 hours names only the rows"
+    );
     // Nor does a count of the measure, among scores that span it.
     let mut v = fixture("dot-plot");
     v["title"] = "Top 3 scores lead every region but APAC".into();
