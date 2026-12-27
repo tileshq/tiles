@@ -382,7 +382,8 @@ impl Fonts {
                     reshaped: false,
                 });
             } else {
-                pieces.extend(break_word(&word, &ends(&mut p, &word), max_width));
+                let alone = |piece: &str| self.width(piece, style);
+                pieces.extend(break_word(&word, &ends(&mut p, &word), &alone, max_width));
             }
         }
         let space = self.width("a a", style) - self.width("aa", style);
@@ -421,21 +422,32 @@ impl Fonts {
 /// The pieces of a word too wide for a line: the runs a line may end
 /// after ([`runs`]), and the characters of a run that is too wide itself.
 /// `ends` is the word shaped whole ([`ends`]), and each piece takes its
-/// part of that width.
-fn break_word(word: &str, ends: &[f32], max_width: f32) -> Vec<Piece> {
-    let width = |at: usize, text: &str| ends[at + text.len()] - ends[at];
-    let mut pieces = vec![(0, word.to_string(), false)];
-    let levels: [&Cut; 3] = [
+/// part of that width. Characters that all join, which no language writes so
+/// long, are cut last, before a character that does not draw on the one
+/// before it, then anywhere, and measured one by one with `alone`: their
+/// widths are not in `ends`, where one may stand for all.
+fn break_word(word: &str, ends: &[f32], alone: &dyn Fn(&str) -> f32, max_width: f32) -> Vec<Piece> {
+    let width = |at: usize, text: &str, level: usize| {
+        if level > 2 {
+            alone(text)
+        } else {
+            ends[at + text.len()] - ends[at]
+        }
+    };
+    let mut pieces = vec![(0, word.to_string(), 0)];
+    let levels: [&Cut; 5] = [
         &|p| runs(p, true, |a, b| ideographic(a) || ideographic(b)),
         &|p| runs(p, true, |_, _| true),
         &|p| runs(p, false, |_, _| true),
+        &|p| split(p, |c| !clings(c)),
+        &|p| split(p, |_| true),
     ];
     for (level, cut) in levels.iter().enumerate() {
         pieces = pieces
             .into_iter()
-            .flat_map(|(at, text, reshaped)| {
-                if width(at, &text) <= max_width {
-                    return vec![(at, text, reshaped)];
+            .flat_map(|(at, text, cut_at)| {
+                if width(at, &text, cut_at) <= max_width {
+                    return vec![(at, text, cut_at)];
                 }
                 let mut next = at;
                 cut(&text)
@@ -443,7 +455,7 @@ fn break_word(word: &str, ends: &[f32], max_width: f32) -> Vec<Piece> {
                     .map(|p| {
                         let start = next;
                         next += p.len();
-                        (start, p, level > 0)
+                        (start, p, level)
                     })
                     .collect()
             })
@@ -451,10 +463,10 @@ fn break_word(word: &str, ends: &[f32], max_width: f32) -> Vec<Piece> {
     }
     pieces
         .into_iter()
-        .map(|(at, text, reshaped)| Piece {
-            width: width(at, &text),
+        .map(|(at, text, level)| Piece {
+            width: width(at, &text, level),
             glued: at > 0,
-            reshaped,
+            reshaped: level > 0,
             text,
         })
         .collect()
@@ -567,11 +579,15 @@ fn balance(pieces: &[Piece], space: f32, limit: f32) -> Vec<Line> {
 fn runs(word: &str, punctuation: bool, may_break: impl Fn(char, char) -> bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut last: Option<char> = None;
+    // The character before, mark or not: a virama joins what follows it.
+    let mut before: Option<char> = None;
     // The regional indicators that end the last run: two are one flag.
     let mut flags = 0;
     for c in word.chars() {
         let joined = last.is_none_or(|l| {
             tiles_intent::text::is_mark(c)
+                || matches!(c, '\u{E33}' | '\u{EB3}')
+                || before.is_some_and(|b| (is_virama(b) && c.is_alphabetic()) || preposed(b))
                 || c == '\u{200D}'
                 || l == '\u{200D}'
                 || ('\u{1F3FB}'..='\u{1F3FF}').contains(&c)
@@ -581,6 +597,7 @@ fn runs(word: &str, punctuation: bool, may_break: impl Fn(char, char) -> bool) -
                 || !may_break(l, c)
         });
         flags = if flag(c) { flags + 1 } else { 0 };
+        before = Some(c);
         // A mark takes its base's side in the next choice.
         if !tiles_intent::text::is_mark(c) || last.is_none() {
             last = Some(c);
@@ -604,6 +621,92 @@ const CLOSING: &str = " ·•|—,.:;!?%)]}»”’…、。，．：；！？�
 /// and Lao vowels written before their consonant.
 const OPENING: &str = "([{«“‘（［｛〈《「『【〔〖〘〚$€£¥￥＄\
     \u{E40}\u{E41}\u{E42}\u{E43}\u{E44}\u{EC0}\u{EC1}\u{EC2}\u{EC3}\u{EC4}";
+
+/// Whether `c` joins the consonant after it to the one before it: the
+/// virama of the Indic scripts, Sinhala's, Burmese's and Khmer's.
+fn is_virama(c: char) -> bool {
+    let at = u32::from(c);
+    ((0x0900..0x0D80).contains(&at) && at % 0x80 == 0x4D)
+        || matches!(c, '\u{0DCA}' | '\u{1039}' | '\u{17D2}')
+}
+
+/// Whether `c` is a Thai or Lao vowel written before the consonant it is
+/// read after, so it goes with that consonant.
+fn preposed(c: char) -> bool {
+    matches!(c, '\u{0E40}'..='\u{0E44}' | '\u{0EC0}'..='\u{0EC4}')
+}
+
+/// Whether `c` draws on the character before it, or joins two into one.
+fn clings(c: char) -> bool {
+    tiles_intent::text::is_mark(c)
+        || matches!(
+            c,
+            '\u{E33}' | '\u{EB3}' | '\u{200D}' | '\u{1F3FB}'..='\u{1F3FF}'
+        )
+}
+
+/// `word` cut before each character `may_start` allows to start a piece.
+fn split(word: &str, may_start: impl Fn(char) -> bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in word.chars() {
+        match out.last_mut() {
+            Some(last) if !may_start(c) => last.push(c),
+            _ => out.push(c.to_string()),
+        }
+    }
+    out
+}
+
+/// The most characters that join in what any language writes: a family of
+/// emoji is ten, a syllable of Burmese or Tibetan fewer.
+const CHAIN: usize = 16;
+
+/// Where each character of `chars` ends, with all it is joined to
+/// ([`runs`]), after a 0.
+fn character_ends(chars: &[char]) -> Vec<usize> {
+    let word: String = chars.iter().collect();
+    let mut ends = vec![0];
+    for run in runs(&word, false, |_, _| true) {
+        ends.push(ends[ends.len() - 1] + run.chars().count());
+    }
+    ends
+}
+
+/// How many of the first `n` of `chars` a cut may keep: at most `n`, never
+/// ending inside a character, such as a letter and its marks, a conjunct,
+/// a joined emoji or a flag.
+pub(crate) fn whole(chars: &[char], n: usize) -> usize {
+    let n = n.min(chars.len());
+    character_ends(chars)
+        .into_iter()
+        .take_while(|&end| end <= n)
+        .last()
+        .unwrap_or(0)
+}
+
+/// Where the character of `chars` at `start` ends, with all it is joined to.
+pub(crate) fn first_end(chars: &[char], start: usize) -> usize {
+    character_ends(chars)
+        .into_iter()
+        .find(|&end| end > start)
+        .unwrap_or(chars.len())
+}
+
+/// Where a cut falls that keeps at most `n` of `chars` from `start`: never
+/// inside a character ([`whole`]), even where that keeps nothing. A chain
+/// longer than a language writes is cut all the same, before a character
+/// that does not [`clings`] or, in a chain of marks, anywhere.
+pub(crate) fn cut(chars: &[char], start: usize, n: usize) -> usize {
+    let end = (start + n).min(chars.len());
+    let kept = whole(chars, end).max(start);
+    if kept > start || n == 0 || first_end(chars, start) - start <= CHAIN {
+        return kept;
+    }
+    (start + 1..=end)
+        .rev()
+        .find(|&at| !clings(chars[at]))
+        .unwrap_or(end)
+}
 
 /// Whether a line may end beside `c` with no space: the Chinese, Japanese
 /// and Yi characters, and their punctuation.
@@ -822,21 +925,352 @@ mod tests {
         }
     }
 
-    /// One cluster wider than its line, which no cut helps, leaves the rest
-    /// of the text as wide as it is without it.
+    /// A cut keeps no part of a character: a letter and its marks, a
+    /// conjunct, a Thai or Lao vowel and its consonant, a joined emoji, a
+    /// flag, a Korean syllable.
     #[test]
-    fn a_cluster_wider_than_its_line_narrows_nothing_else() {
+    fn a_cut_keeps_characters_whole() {
+        for (text, cuts) in [
+            ("abc", vec![0, 1, 2, 3]),
+            ("e\u{301}a", vec![0, 2, 3]),
+            // ki, kSha: a vowel sign, a conjunct.
+            ("किक्ष", vec![0, 2, 5]),
+            ("বিক্রয়", vec![0, 2, 5, 7]),
+            ("ක්\u{200D}රි", vec![0, 5]),
+            ("กำที่", vec![0, 2, 5]),
+            ("ກຳມ", vec![0, 2, 3]),
+            // A digit is no part of a conjunct.
+            ("क्1", vec![0, 2, 3]),
+            ("เก", vec![0, 2]),
+            ("ក្សា", vec![0, 4]),
+            ("👩🏽\u{200D}💻x", vec![0, 4, 5]),
+            ("🇩🇪🇫🇷", vec![0, 2, 4]),
+            ("\u{1100}\u{1161}\u{11A8}가", vec![0, 3, 4]),
+            // Korean in its letters: whole syllables (UAX 29, GB6 to GB8).
+            ("\u{1109}\u{1165}\u{110B}\u{116E}\u{11AF}", vec![0, 2, 5]),
+            ("\u{1100}\u{1100}\u{1161}\u{1100}\u{1161}", vec![0, 3, 5]),
+            ("\u{1103}\u{1161}\u{11AF}\u{11A8}\u{1103}", vec![0, 4, 5]),
+            ("שָׁלוֹם", vec![0, 3, 4, 6, 7]),
+        ] {
+            let chars: Vec<char> = text.chars().collect();
+            let mut got: Vec<usize> = (0..=chars.len()).map(|n| super::whole(&chars, n)).collect();
+            got.dedup();
+            assert_eq!(got, cuts, "{text}");
+        }
+    }
+
+    /// A cut keeps no part of a character, and something of a chain that is
+    /// all one: up to a character that does not draw on the one before it.
+    #[test]
+    fn a_cut_of_a_chain_keeps_some() {
+        let at = |text: &str, start, n| super::cut(&text.chars().collect::<Vec<_>>(), start, n);
+        assert_eq!(at("abc", 0, 2), 2);
+        assert_eq!(at("abc", 0, 0), 0);
+        assert_eq!(at("abc", 1, 9), 3);
+        assert_eq!(at("aक्षb", 0, 3), 1);
+        assert_eq!(at("aक्षb", 1, 2), 1);
+        assert_eq!(at("aक्षb", 1, 3), 4);
+        assert_eq!(at("aक्षb", 1, 1), 1);
+        assert_eq!(at("กำไร", 0, 1), 0);
+        assert_eq!(super::first_end(&"aक्षb".chars().collect::<Vec<_>>(), 1), 4);
+        assert_eq!(super::first_end(&"aक्ष".chars().collect::<Vec<_>>(), 1), 4);
+        // Korean in its letters, short or longer than a chain, is cut after
+        // a syllable, and keeps one wherever one fits.
+        for word in ["보고서최종", "서울특별시강남구청담동지점"] {
+            let chars: Vec<char> = decomposed(word).chars().collect();
+            let ends: Vec<usize> = (0..=chars.len())
+                .filter(|n| super::whole(&chars, *n) == *n)
+                .collect();
+            assert_eq!(ends.len(), word.chars().count() + 1, "{word}");
+            for n in 0..=chars.len() {
+                let kept = super::cut(&chars, 0, n);
+                assert_eq!(
+                    kept,
+                    *ends.iter().rfind(|e| **e <= n).unwrap(),
+                    "{word} {n}"
+                );
+            }
+        }
+        let chain = "क्".repeat(40);
+        assert_eq!(at(&chain, 0, 9), 8);
+        assert_eq!(at(&chain, 0, 2), 2);
+        assert_eq!(at(&chain, 3, 5), 8);
+        // A chain of marks alone.
+        assert_eq!(at(&format!("\u{B95}{}", "\u{BBE}".repeat(80)), 0, 9), 9);
+        for n in 1..20 {
+            assert!(at(&chain, 0, n) > 0 && at(&chain, 0, n) <= n);
+        }
+    }
+
+    /// Characters that all join, which no language writes so long, break
+    /// where they must, between two that do not draw on each other while one
+    /// such place is left: no line is too wide and no text is lost.
+    #[test]
+    fn a_chain_wider_than_its_line_breaks() {
         let word = "Donaudampfschifffahrtsgesellschaftskapitänsmütze";
         for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
             let s = Style::new(18.0, 600);
-            for joined in [21, 31] {
-                let chain = vec!["👩"; joined].join("\u{200D}");
-                for width in [149.0, 180.0, 200.0] {
-                    let mut lines = vec![chain.clone()];
-                    lines.extend(fonts.wrap_balanced(word, s, width));
-                    let text = format!("{chain} {word}");
-                    assert_eq!(fonts.wrap_balanced(&text, s, width), lines, "{width}");
+            for chain in [
+                ["👩"; 21].join("\u{200D}"),
+                ["👩"; 31].join("\u{200D}"),
+                "\u{E40}".repeat(80),
+                "\u{915}\u{94D}".repeat(40),
+                "\u{1000}\u{1039}".repeat(40),
+                "\u{1100}".repeat(80),
+                format!("\u{B95}{}", "\u{BBE}".repeat(80)),
+            ] {
+                let text = format!("{chain} {word}");
+                for width in [149.0, 180.0, 200.0, 246.0] {
+                    let lines = fonts.wrap_balanced(&text, s, width);
+                    let of = |text: &str| fonts.wrap_balanced(text, s, width).len();
+                    let most = of(&chain) + of(word) + 1;
+                    assert!(lines.len() <= most, "{lines:?} at {width}");
+                    for line in &lines {
+                        assert!(fonts.width(line, s) <= width + 0.01, "{line} at {width}");
+                        let marks = chain.contains('\u{BBE}');
+                        assert!(marks || !line.starts_with(super::clings), "{line}");
+                    }
+                    let whole = |t: &str| t.replace(' ', "");
+                    assert_eq!(whole(&lines.concat()), whole(&text));
                 }
+            }
+        }
+    }
+
+    /// A column card titled `title`.
+    fn titled(title: &str) -> tiles_intent::Intent {
+        let json = serde_json::json!({
+            "v": 1, "form": "column", "title": title,
+            "claim": { "kind": "rank", "tone": "good" },
+            "fields": { "x": "city", "y": "sales" },
+            "data": { "rows": [{ "city": "a", "sales": 2 }, { "city": "b", "sales": 9 }] },
+        });
+        tiles_intent::parse(&json.to_string()).unwrap()
+    }
+
+    /// No line of a title leaves the card, whatever joins its characters, on
+    /// a card, in a dashboard's heading and in the pane's, and no letter is
+    /// lost.
+    #[test]
+    fn no_line_of_a_title_leaves_the_card() {
+        use crate::scene::{Part, Shape};
+        let bare = crate::Engine::new().and_then(crate::Engine::inter_only);
+        for engine in [crate::Engine::new().unwrap(), bare.unwrap()] {
+            for title in [
+                "\u{E40}".repeat(80),
+                format!("{}\u{915}", "\u{915}\u{94D}".repeat(40)),
+                format!("\u{B95}{}", "\u{BBE}".repeat(80)),
+                "\u{1100}".repeat(80),
+                ["\u{1F469}"; 40].join("\u{200D}"),
+            ] {
+                for width in [280.0, 640.0] {
+                    let opts = crate::Options {
+                        width,
+                        ..crate::Options::default()
+                    };
+                    for scene in [
+                        engine.scene(&titled(&title), &opts).unwrap(),
+                        engine.heading(&title, None, &opts),
+                        engine.pane_heading(&title, None, None, &opts),
+                    ] {
+                        let mut kept = String::new();
+                        for item in scene.part(Part::Title) {
+                            let Shape::Text { text, x, style, .. } = &item.shape else {
+                                continue;
+                            };
+                            let right = x + engine.fonts.width(text, *style);
+                            assert!(right <= scene.card.right + 0.01, "{right} at {width}");
+                            kept.push_str(text);
+                        }
+                        assert_eq!(kept, title, "at {width}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A label cut to fit ends on a whole character, and keeps at least one.
+    #[test]
+    fn a_cut_label_ends_on_a_whole_character() {
+        use crate::scene::{Part, Shape};
+        let engine = crate::Engine::new().unwrap();
+        let mut cut = 0;
+        for name in [
+            "किक्ष".repeat(10),
+            "e\u{301}".repeat(40),
+            "👩🏽\u{200D}💻".repeat(12),
+            "🇩🇪🇫🇷".repeat(12),
+            "เกกำที่".repeat(10),
+            "\u{915}\u{94D}".repeat(40),
+            decomposed("보고서최종"),
+            decomposed("서울특별시강남구청담동지점영업본부"),
+        ] {
+            for width in (280_u16..=640).step_by(8) {
+                let json = serde_json::json!({
+                    "v": 1, "form": "bar", "title": "Sales",
+                    "claim": { "kind": "rank", "tone": "good" },
+                    "fields": { "x": "city", "y": "sales" },
+                    "data": { "rows": [
+                        { "city": name, "sales": 4 }, { "city": "a", "sales": 3 },
+                    ] },
+                });
+                let intent = tiles_intent::parse(&json.to_string()).unwrap();
+                let opts = crate::Options {
+                    width: f32::from(width),
+                    ..crate::Options::default()
+                };
+                let scene = engine.scene(&intent, &opts).unwrap();
+                let shown = scene.part(Part::AxisLabel).find_map(|i| match &i.shape {
+                    Shape::Text { text, .. } => Some(text.clone()),
+                    _ => None,
+                });
+                let shown = shown.unwrap();
+                let kept: Vec<char> = shown.trim_end_matches('…').chars().collect();
+                if kept.len() == name.chars().count() {
+                    continue;
+                }
+                cut += 1;
+                let all: Vec<char> = name.chars().collect();
+                assert!(all.starts_with(&kept), "{shown} of {name}");
+                assert!(!kept.is_empty(), "{shown} at {width}");
+                // A chain longer than any language writes is cut inside, before
+                // a character that does not draw on the one before it.
+                let n = kept.len();
+                let whole = super::whole(&all, n) == n;
+                let chain = super::first_end(&all, 0) > super::CHAIN && !super::clings(all[n]);
+                assert!(whole || chain, "{shown} at {width}");
+            }
+        }
+        assert!(cut > 50, "{cut} cuts");
+    }
+
+    /// A piece cut from a chain is as wide as it is drawn alone: the word
+    /// shaped whole may give one glyph, at the chain's first byte, all its
+    /// width, as a colour emoji font does for a family.
+    #[test]
+    fn a_piece_of_a_chain_is_as_wide_as_it_is_alone() {
+        let word = ["👩"; 31].join("\u{200D}");
+        let mut ends = vec![310.0; word.len() + 1];
+        ends[0] = 0.0;
+        let alone = |t: &str| {
+            t.chars()
+                .filter(|c| *c != '\u{200D}')
+                .map(|_| 10.0)
+                .sum::<f32>()
+        };
+        let pieces = super::break_word(&word, &ends, &alone, 50.0);
+        assert!(pieces.len() > 1);
+        for piece in &pieces {
+            assert!(
+                (piece.width - alone(&piece.text)).abs() < 0.01,
+                "{}",
+                piece.width
+            );
+            assert!(piece.width <= 50.0, "{}", piece.text);
+        }
+        let texts: Vec<&str> = pieces.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(texts.concat(), word);
+    }
+
+    /// Labels alike up to a character of several, each shown around where
+    /// they differ: every part shown starts and ends on a whole character,
+    /// and the two still differ.
+    #[test]
+    fn labels_shown_around_their_difference_keep_characters_whole() {
+        use crate::scene::{Part, Shape};
+        let engine = crate::Engine::new().unwrap();
+        let start = "किक्ष".repeat(8);
+        let words = "किक्षकि क्षकिक्ष किक्षकिक्ष क्षकि";
+        let tail = "किक्ष".repeat(6);
+        let pairs = [
+            [format!("{start}क्षि"), format!("{start}क्षु")],
+            [format!("{words} क्षिकि"), format!("{words} क्षुकि")],
+            [format!("{start}क्षि{tail}"), format!("{start}क्षु{tail}")],
+            [format!("{words} {start}क्षि"), format!("{words} {start}क्षु")],
+            [
+                decomposed("서울특별시강남구청담동지점"),
+                decomposed("서울특별시강남구청담동본부"),
+            ],
+        ];
+        let mut around = 0;
+        for (names, width) in pairs
+            .iter()
+            .flat_map(|names| (280_u16..=640).step_by(8).map(move |w| (names, w)))
+        {
+            let json = serde_json::json!({
+                "v": 1, "form": "bar", "title": "Sales",
+                "claim": { "kind": "rank", "tone": "good" },
+                "fields": { "x": "city", "y": "sales" },
+                "data": { "rows": [
+                    { "city": names[0], "sales": 4 }, { "city": names[1], "sales": 3 },
+                ] },
+            });
+            let intent = tiles_intent::parse(&json.to_string()).unwrap();
+            let opts = crate::Options {
+                width: f32::from(width),
+                ..crate::Options::default()
+            };
+            let scene = engine.scene(&intent, &opts).unwrap();
+            let shown: Vec<String> = scene
+                .part(Part::AxisLabel)
+                .filter_map(|i| match &i.shape {
+                    Shape::Text { text, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(shown.len(), 2, "{shown:?}");
+            assert_ne!(shown[0], shown[1], "at {width}");
+            for (label, name) in shown.iter().zip(names.iter()) {
+                let all: Vec<char> = name.chars().collect();
+                around += usize::from(label.starts_with('…') || label.matches('…').count() > 1);
+                for part in label.split('…').filter(|p| !p.is_empty()) {
+                    let part: Vec<char> = part.chars().collect();
+                    let whole_at = (0..=all.len() - part.len()).any(|at| {
+                        let end = at + part.len();
+                        all[at..end] == part[..]
+                            && super::whole(&all, at) == at
+                            && super::whole(&all, end) == end
+                    });
+                    assert!(whole_at, "{label} at {width}");
+                }
+            }
+        }
+        assert!(around > 30, "{around} labels shown around their difference");
+    }
+
+    /// The pane's cut text ends on a whole character.
+    #[test]
+    fn a_pane_cut_ends_on_a_whole_character() {
+        let fonts = Fonts::new().unwrap();
+        let s = Style::new(13.0, 400);
+        let text = "किक्ष".repeat(10);
+        let all: Vec<char> = text.chars().collect();
+        for max in (20_u16..200).step_by(3) {
+            let shown = crate::pane::fit(&fonts, &text, s, f32::from(max));
+            let kept: Vec<char> = shown.trim_end_matches('…').chars().collect();
+            assert!(all.starts_with(&kept), "{shown}");
+            assert!(kept.len() < all.len(), "{shown}");
+            assert_eq!(
+                super::whole(&all, kept.len()),
+                kept.len(),
+                "{shown} in {max}"
+            );
+        }
+    }
+
+    /// A character wider than its line, which no cut helps, leaves the rest
+    /// of the text as wide as it is without it.
+    #[test]
+    fn a_character_wider_than_its_line_narrows_nothing_else() {
+        let word = "ilitfillfittilliffilltiliftilli";
+        for fonts in [Fonts::new().unwrap(), Fonts::inter_only().unwrap()] {
+            let s = Style::new(18.0, 600);
+            for width in [13.0, 14.0, 16.0] {
+                assert!(fonts.width("W", s) > width && fonts.width("m", s) > width);
+                let mut lines = vec!["W".to_string(), "m".to_string()];
+                lines.extend(fonts.wrap_balanced(word, s, width));
+                let text = format!("W m {word}");
+                assert_eq!(fonts.wrap_balanced(&text, s, width), lines, "{width}");
             }
         }
     }
