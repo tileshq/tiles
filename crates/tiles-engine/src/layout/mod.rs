@@ -4023,7 +4023,8 @@ impl Ctx<'_> {
         // than the band beside the card's edge moves in to stay on the card
         // first. A middle category name is cut to the room its neighbours
         // leave first, as a waterfall step's is (ADR-139), so it is left out
-        // only where that room cannot hold one letter and an ellipsis.
+        // only where that room cannot hold `LEAST_CUT` letters and an
+        // ellipsis.
         let halves: Vec<f32> = labels
             .iter()
             .map(|(lines, _)| {
