@@ -1,31 +1,34 @@
 # Release builds (ADR-007, ADR-009, ADR-014, ADR-036, ADR-056, ADR-059, ADR-061,
-# ADR-136, ADR-183): a `v*` tag builds `tiles` on GitHub's macOS arm64 and Intel
-# runners, and checks each binary is its target's architecture. When the
-# repository variable RELEASE_ARM64_CROSS is "true", for a time GitHub has no
-# Apple silicon runner, every job that would run on one runs on Intel instead,
-# and the arm64 binary is cross-compiled there. It builds from this
-# repository's source and design pack 3, which the build job fetches from the
-# private design repository at the commit DESIGN_COMMIT names with a read-only
-# deploy key and checks against scripts/design-pack.sha256. It stamps the tag
-# in as the version `tiles --version` prints and checks it (ADR-025; a
-# cross-compiled arm64 binary, which Intel cannot run, by the release marker
-# it is stamped with), each job hashing the tarball it built. A sign job checks
-# those hashes, signs and notarises the binaries when the Apple secrets exist,
-# hashes the result, builds one installer package for every Mac from the two
-# binaries (scripts/package-macos.sh, ADR-035), and repacks each architecture's
-# binary into a Homebrew bottle (scripts/bottle-macos.sh, ADR-136), tagged with
-# the macOS codename a secret-free job reads from the runner's Homebrew
-# (scripts/homebrew-bottle-tag.sh). A publish
-# job checks those hashes and creates the release in this repository, with the
-# package, the tarballs, the bottles, a SHA256SUMS made from the jobs' own
-# hashes and signed with the release key, and scripts/install.sh, which checks
-# that signature and then SHA256SUMS. A last job checks that signature on the
+# ADR-136, ADR-183, ADR-216): a `v*` tag builds `tiles` on GitHub's macOS arm64
+# and Intel runners, and checks each binary is its target's architecture. When
+# the repository variable RELEASE_ARM64_CROSS is "true", for a time GitHub has
+# no Apple silicon runner, every job that would run on one runs on Intel
+# instead, and the arm64 binary is cross-compiled there. It builds from this
+# repository's source and design pack 3, which a design-pack job fetches from
+# the private design repository at the commit DESIGN_COMMIT names with a
+# read-only deploy key, checks against scripts/design-pack.sha256 and hands to
+# the build job as a one-day artifact. The build stamps the tag in as the
+# version `tiles --version` prints and checks it (ADR-025; a cross-compiled
+# arm64 binary, which Intel cannot run, by the release marker it is stamped
+# with), each job hashing the tarball it built. A sign job checks those
+# hashes, signs and notarises the binaries when the Apple secrets exist, and
+# hashes the result. A package job builds one installer package for every Mac
+# from the two binaries (scripts/package-macos.sh, ADR-035), and repacks each
+# architecture's binary into a Homebrew bottle (scripts/bottle-macos.sh,
+# ADR-136), tagged with the macOS codename a secret-free job reads from the
+# runner's Homebrew (scripts/homebrew-bottle-tag.sh). A publish job checks
+# those hashes and creates the release in this repository, with the package,
+# the tarballs, the bottles, a SHA256SUMS made from the jobs' own hashes and
+# signed with the release key, and scripts/install.sh, which checks that
+# signature and then SHA256SUMS. A last job checks that signature on the
 # published release and pins the Homebrew formula and its bottles in the tap
 # repository to it (ADR-061, ADR-136). Every secret lives in the `release`
-# environment, which only `v*` tags may deploy to. Binaries that ship are
-# built only here; release-dry-run.yml runs the build, bottle-tag and sign
-# jobs' steps for a pull request that changes them, with no secret, and
-# publishes nothing.
+# environment, which only `v*` tags may deploy to. No job that runs
+# dependency code, Homebrew or a built binary (build, bottle-tag, package)
+# deploys to it or names a secret (ADR-216; scripts/test_policy_scripts.py
+# checks it). Binaries that ship are built only here; release-dry-run.yml
+# runs the build, bottle-tag, sign and package jobs' steps for a pull request
+# that changes them, with no secret, and publishes nothing.
 # Nothing runs until the repository variable PUBLIC is "true" (ADR-101): every
 # job waits for preflight, which waits for it.
 name: Release
@@ -47,8 +50,10 @@ env:
 
 jobs:
   # Fails in seconds, before forty minutes of macOS builds, when a secret the
-  # release needs is missing (ADR-056, ADR-059, ADR-061). Only whether each
-  # secret is set reaches this job, as a true or false.
+  # release needs is missing (ADR-056, ADR-059, ADR-061). Its step's env holds
+  # only whether each secret is set, as a true or false, though the runner may
+  # be handed the values to work that out; the job checks out nothing and runs
+  # no action and no code but that step (ADR-216).
   preflight:
     if: vars.PUBLIC == 'true'
     runs-on: ubuntu-24.04
@@ -74,8 +79,54 @@ jobs:
             exit 1
           fi
 
-  build:
+  # The only job that holds the design repository's deploy key. It runs no
+  # dependency code and no code of this repository's: git, ssh, grep and
+  # sha256sum on Linux, on a checkout of the pin file alone. It hands the
+  # checked pack to the build job as an artifact kept for one day; the pack
+  # holds nothing a release binary does not already embed, its seed and
+  # sealed tokens (ADR-036, ADR-216).
+  design-pack:
     needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/design-pack.sha256
+          sparse-checkout-cone-mode: false
+      # The design pack only, over SSH with the read-only deploy key, from the
+      # pinned commit; GitHub's host key is pinned, not learned.
+      - name: Fetch design pack 3 and check it against its pinned hash (ADR-036)
+        env:
+          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}
+        run: |
+          set -eu
+          ssh_dir="$RUNNER_TEMP/design-ssh"
+          trap 'rm -rf "$ssh_dir" "$RUNNER_TEMP/design"' EXIT
+          (umask 077 && mkdir "$ssh_dir" && printf '%s\n' "$DESIGN_DEPLOY_KEY" > "$ssh_dir/key")
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -i $ssh_dir/key -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
+          git init --quiet "$RUNNER_TEMP/design"
+          git -C "$RUNNER_TEMP/design" fetch --quiet --depth 1 "git@github.com:$DESIGN_REPO.git" "$DESIGN_COMMIT"
+          mkdir -p "$RUNNER_TEMP/pack"
+          git -C "$RUNNER_TEMP/design" show "FETCH_HEAD:packs/tiles-design-3.pack" > "$RUNNER_TEMP/pack/tiles-design-3.pack"
+          (cd "$RUNNER_TEMP/pack" && grep ' tiles-design-3.pack$' "$GITHUB_WORKSPACE/scripts/design-pack.sha256" | sha256sum -c -) || {
+            echo "::error::packs/tiles-design-3.pack at $DESIGN_REPO@$DESIGN_COMMIT does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
+            exit 1
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-pack-3
+          path: ${{ runner.temp }}/pack/tiles-design-3.pack
+          retention-days: 1
+          if-no-files-found: error
+
+  build:
+    needs: design-pack
     strategy:
       fail-fast: true
       matrix:
@@ -91,13 +142,13 @@ jobs:
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
-    environment: release
-    # Build scripts and proc macros of every dependency run here, so this job
-    # holds no token that can write anywhere and no signing secret. The
-    # design repository's deploy key reaches only the one step that fetches
-    # the pack, which runs before any cargo command and deletes the key file
-    # before it ends; the pack's path then goes to the build and binary-check
-    # steps through their own env.
+    # Build scripts and proc macros of every dependency run here, and so does
+    # the binary they build, so this job deploys to no environment and names
+    # no secret: no token that can write anywhere, no signing secret and no
+    # deploy key reaches its runner (ADR-216). The pack comes from the
+    # design-pack job's artifact and is checked against its pin again here,
+    # as build.rs also does (ADR-036); its path then goes to the build and
+    # binary-check steps through their own env.
     permissions:
       contents: read
     steps:
@@ -114,25 +165,15 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: echo "SKIA_BINARIES_URL=$(sh scripts/fetch-skia.sh "$TARGET" "$RUNNER_TEMP/skia")" >> "$GITHUB_ENV"
-      # The design pack only, over SSH with the read-only deploy key, from the
-      # pinned commit; GitHub's host key is pinned, not learned. Before any
-      # cargo command, so no dependency code has run while the key exists.
-      - name: Fetch design pack 3 and check it against its pinned hash (ADR-036)
-        env:
-          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}
+      - name: Take design pack 3 from the design-pack job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: design-pack-3
+          path: ${{ runner.temp }}/pack
+      - name: Check design pack 3 against its pinned hash (ADR-036)
         run: |
-          set -eu
-          ssh_dir="$RUNNER_TEMP/design-ssh"
-          trap 'rm -rf "$ssh_dir" "$RUNNER_TEMP/design"' EXIT
-          (umask 077 && mkdir "$ssh_dir" && printf '%s\n' "$DESIGN_DEPLOY_KEY" > "$ssh_dir/key")
-          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
-          export GIT_SSH_COMMAND="ssh -F /dev/null -i $ssh_dir/key -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
-          git init --quiet "$RUNNER_TEMP/design"
-          git -C "$RUNNER_TEMP/design" fetch --quiet --depth 1 "git@github.com:$DESIGN_REPO.git" "$DESIGN_COMMIT"
-          mkdir -p "$RUNNER_TEMP/pack"
-          git -C "$RUNNER_TEMP/design" show "FETCH_HEAD:packs/tiles-design-3.pack" > "$RUNNER_TEMP/pack/tiles-design-3.pack"
           (cd "$RUNNER_TEMP/pack" && grep ' tiles-design-3.pack$' "$GITHUB_WORKSPACE/scripts/design-pack.sha256" | shasum -a 256 -c -) || {
-            echo "::error::packs/tiles-design-3.pack at $DESIGN_REPO@$DESIGN_COMMIT does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
+            echo "::error::The design-pack job's tiles-design-3.pack does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
             exit 1
           }
       # Without TILES_DESIGN_PACK, so this tests the plain set, as CI does. An
@@ -186,8 +227,9 @@ jobs:
 
   # Reads the oldest supported macOS codename for the bottle tags from the
   # runner's Homebrew (ADR-136). It holds no secret and no token that can
-  # write, so Homebrew's code never runs in `sign`, which gets the codename
-  # from this job's output.
+  # write, so Homebrew's code never runs where the release files are made:
+  # `package` gets the codename from this job's output, and `sign`, which
+  # holds the Apple secrets, does not take it at all (ADR-216).
   bottle-tag:
     needs: preflight
     runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
@@ -206,13 +248,15 @@ jobs:
           codename="$(sh scripts/homebrew-bottle-tag.sh)"
           echo "codename=$codename" >> "$GITHUB_OUTPUT"
 
-  # Runs no dependency code: only Apple's codesign, notarytool, lipo, pkgbuild
-  # and productbuild touch the binaries, so the Apple secrets live here and
-  # nowhere else. On Apple silicon, unless RELEASE_ARM64_CROSS moves it to Intel
-  # with the arm64 build, where package-macos.sh's `--version` runs the
-  # universal binary's x86_64 half.
+  # The Apple secrets live here and nowhere else, so this job runs no
+  # dependency code, no Homebrew and never a built binary: sign-macos.sh
+  # checks each build's hash and touches the binaries only with Apple's
+  # codesign and notarytool (ADR-022, ADR-216). The installer package, whose
+  # check runs the universal binary, and the bottles are made in `package`,
+  # which holds no secret. On Apple silicon, unless RELEASE_ARM64_CROSS moves
+  # it to Intel with the arm64 build.
   sign:
-    needs: [build, bottle-tag]
+    needs: build
     runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     environment: release
@@ -236,8 +280,36 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: sh scripts/sign-macos.sh dist
-      # Unsigned until the Developer ID Installer secrets ADR-035 lists are
-      # added to this step's env; package-macos.sh then signs and notarises it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: dist/
+          if-no-files-found: error
+
+  # Builds the installer package for every Mac, whose check runs the
+  # universal binary's --version (scripts/package-macos.sh, ADR-035), and the
+  # Homebrew bottles (scripts/bottle-macos.sh, ADR-136), from the signed
+  # tarballs. It runs a built binary, so it deploys to no environment and
+  # names no secret (ADR-216). On Apple silicon, unless RELEASE_ARM64_CROSS
+  # moves it to Intel with the arm64 build, where package-macos.sh's
+  # `--version` runs the universal binary's x86_64 half.
+  package:
+    needs: [sign, bottle-tag]
+    runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: dist
+      # Ships unsigned: signing the package takes a job after this one that
+      # runs only Apple's tools on the package and never the binary, since
+      # this job holds no secret (ADR-035, ADR-216).
       - name: Build the installer package for every Mac
         env:
           TAG: ${{ github.ref_name }}
@@ -254,7 +326,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: sign
+    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release

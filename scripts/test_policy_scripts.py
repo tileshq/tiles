@@ -1426,7 +1426,7 @@ class ReleaseArm64Switch(unittest.TestCase):
     """release.yml builds and signs on Apple silicon unless RELEASE_ARM64_CROSS is "true" (ADR-183)."""
 
     SWITCH = "RELEASE_ARM64_CROSS"
-    ARM64_JOBS = ("bottle-tag", "sign")
+    ARM64_JOBS = ("bottle-tag", "sign", "package")
 
     def runners(self, variables: dict[str, str]) -> dict[str, str]:
         """Each macOS job's runner label, and each build leg's by its target, under these repository variables."""
@@ -1483,9 +1483,13 @@ class ReleaseArm64Switch(unittest.TestCase):
 class ReleaseDryRun(unittest.TestCase):
     """release-dry-run.yml runs release.yml's macOS jobs step for step, with no secret and no publish (ADR-183)."""
 
-    MACOS_JOBS = ("build", "bottle-tag", "sign")
-    # Steps that need the release environment's secrets, and the one the dry run adds.
-    RELEASE_ONLY = {"Fetch design pack 3 and check it against its pinned hash (ADR-036)"}
+    MACOS_JOBS = ("build", "bottle-tag", "sign", "package")
+    # Steps that take the design pack, which needs the release environment's
+    # deploy key, and the one the dry run adds.
+    RELEASE_ONLY = {
+        "Take design pack 3 from the design-pack job",
+        "Check design pack 3 against its pinned hash (ADR-036)",
+    }
     DRY_ONLY = {"The architecture check refuses each binary as the other target"}
     LEAK_CHECK = "The binary carries no source path and no readable form, token or colour"
 
@@ -1562,7 +1566,8 @@ class ReleaseDryRun(unittest.TestCase):
             condition = dry["jobs"][name]["if"]
             for variables, context, runs in cases:
                 self.assertEqual(github_job_runs(condition, variables, context), runs, (name, variables, context))
-        self.assertEqual(sorted(dry["jobs"]["sign"]["needs"]), ["bottle-tag", "build"])
+        self.assertEqual(dry["jobs"]["sign"]["needs"], "build")
+        self.assertEqual(sorted(dry["jobs"]["package"]["needs"]), ["bottle-tag", "sign"])
 
     def test_runs_on_a_pull_request_that_changes_any_file_the_release_jobs_run(self):
         release, dry = self.workflows()
@@ -1671,7 +1676,8 @@ class ReleaseDryRun(unittest.TestCase):
         names = [self.label(s) for s in steps]
         swap = names.index(next(iter(self.DRY_ONLY)))
         self.assertLess(names.index("Check each build's hash, then sign and notarise"), swap)
-        self.assertLess(swap, names.index("Build the installer package for every Mac"))
+        self.assertEqual(swap, len(names) - 2)  # before only the upload the package job takes
+        self.assertTrue(steps[-1]["uses"].startswith("actions/upload-artifact@"))
         tag = dry["env"]["TAG"]
         targets = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
 
@@ -1695,6 +1701,187 @@ class ReleaseDryRun(unittest.TestCase):
         result = swap_with("x86_64:x86_64")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
+
+
+class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
+    """No release job that can hold a secret runs dependency code, Homebrew or a built binary (ADR-216).
+
+    A job's secrets reach its runner when the job starts, whatever step names
+    them, and a step that runs code it did not write can read the runner's
+    memory and files. So the rule is per job: a job that deploys to an
+    environment or names a secret runs only the system's and Apple's tools
+    and the repository scripts listed here, and a job that runs cargo,
+    Homebrew or a built `tiles` does neither.
+    """
+
+    # Repository scripts a job that holds secrets may name. Each runs only the
+    # system's and Apple's tools, never cargo, Homebrew or a built binary.
+    SECRET_JOB_SCRIPTS = {
+        "scripts/sign-macos.sh",  # shasum, tar, security, codesign, ditto, notarytool
+        "scripts/bump-formula.py",  # the standard library only
+        "scripts/install.sh",  # copied and read, never run
+        "scripts/design-pack.sha256",  # a pin file, read by sha256sum
+    }
+    # Actions a job that holds secrets may use: GitHub's own, pinned by commit.
+    SECRET_JOB_ACTIONS = ("actions/checkout@", "actions/upload-artifact@", "actions/download-artifact@")
+    # Commands that run code a dependency or a package manager supplies.
+    DEPENDENCY_CODE = re.compile(r"(?<![\w.-])(cargo|rustc|rustup|brew|npm|npx|pip3?|uv|gem|bundle|swift)(?![\w.-])")
+    # A `tiles` run as a command: at the start of a line, after a shell
+    # operator or inside $( ), bare or by any path, quoted or not.
+    BUILT_BINARY = re.compile(r"""(?:^|[;&|]|\$\(|\()\s*["']?(?:[^\s"';&|()]*/)?tiles["']?(?=\s|$|[;&|)])""", re.M)
+    # A step that runs one of these runs the built binary or Homebrew.
+    RUNS_BINARY_OR_HOMEBREW = (
+        "scripts/package-macos.sh",
+        "scripts/check-release-version.sh",
+        "scripts/homebrew-bottle-tag.sh",
+        "/release/tiles",
+    )
+    WORKFLOW = HERE.parent / ".github/workflows/release.yml"
+
+    @staticmethod
+    def holds_secrets(job: dict) -> bool:
+        return "environment" in job or "secrets." in str(job) or "uses" in job
+
+    def runs_untrusted_code(self, job: dict) -> list[str]:
+        """What in the job runs code that neither the system, Apple nor a listed script supplies."""
+        found = []
+        for step in job.get("steps", []):
+            run = str(step.get("run", ""))
+            found += [m[1] for m in self.DEPENDENCY_CODE.finditer(run)]
+            found += [m[0].strip() for m in self.BUILT_BINARY.finditer(run)]
+            found += [name for name in self.RUNS_BINARY_OR_HOMEBREW if name in run]
+            found += [s for s in re.findall(r"scripts/[\w./-]+", run) if s not in self.SECRET_JOB_SCRIPTS]
+            uses = step.get("uses")
+            if uses and not uses.startswith(self.SECRET_JOB_ACTIONS):
+                found.append(uses)
+        return found
+
+    def assert_kept_apart(self, text: str):
+        jobs = yaml_subset(text)["jobs"]
+        for name, job in jobs.items():
+            if self.holds_secrets(job):
+                self.assertEqual(self.runs_untrusted_code(job), [], f"{name} holds secrets")
+        return jobs
+
+    def test_no_job_that_holds_a_secret_runs_dependency_code_or_a_built_binary(self):
+        jobs = self.assert_kept_apart(self.WORKFLOW.read_text())
+        # Not vacuous: the rule sees the jobs that run dependency code, and
+        # the jobs that hold the secrets.
+        for name in ("build", "bottle-tag", "package"):
+            self.assertNotEqual(self.runs_untrusted_code(jobs[name]), [], name)
+            self.assertFalse(self.holds_secrets(jobs[name]), name)
+        for name in ("preflight", "design-pack", "sign", "publish", "bump-formula"):
+            self.assertTrue(self.holds_secrets(jobs[name]), name)
+        self.assertEqual(jobs["design-pack"]["runs-on"], "ubuntu-24.04")
+
+    def test_the_rule_refuses_each_way_back(self):
+        workflow = self.WORKFLOW.read_text()
+        mutants = {
+            # The package job deploys to the release environment.
+            "package in release": ("  package:\n    needs: [sign, bottle-tag]\n", "  package:\n    needs: [sign, bottle-tag]\n    environment: release\n"),
+            # The build job names a secret.
+            "build names a secret": (
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n        run: TILES_VERSION=",
+            ),
+            # The installer package is built back in sign, beside the Apple secrets.
+            "sign packages": (
+                "        run: sh scripts/sign-macos.sh dist\n",
+                '        run: sh scripts/sign-macos.sh dist && sh scripts/package-macos.sh dist "$GITHUB_REF_NAME"\n',
+            ),
+            # sign runs the binary itself.
+            "sign runs tiles": ("        run: sh scripts/sign-macos.sh dist\n", "        run: |\n          sh scripts/sign-macos.sh dist\n          ./dist/tiles --version\n"),
+            # The design-pack job builds.
+            "design-pack builds": ("          mkdir -p \"$RUNNER_TEMP/pack\"\n", "          cargo build\n          mkdir -p \"$RUNNER_TEMP/pack\"\n"),
+            # publish runs a third-party action.
+            "publish takes an action": (
+                "      - name: Create the release and upload\n",
+                "      - uses: someone/release-action@v1\n      - name: Create the release and upload\n",
+            ),
+        }
+        for name, (old, new) in mutants.items():
+            with self.subTest(name):
+                self.assertEqual(workflow.count(old), 1, name)
+                with self.assertRaises(AssertionError):
+                    self.assert_kept_apart(workflow.replace(old, new))
+
+    def test_the_patterns_find_what_they_name_and_no_more(self):
+        job = lambda run: {"steps": [{"run": run}]}  # noqa: E731
+        for run in ("cargo build", "x && cargo test", '"$bin" --version; brew ruby -e 1', "pip3 install x", "./tiles --version", 'got="$("$bin/tiles" --version)"', "target/x/release/tiles"):
+            self.assertNotEqual(self.runs_untrusted_code(job(run)), [], run)
+        for run in (
+            'gh release create "$TAG" --notes "Terminal then runs tiles setup" tiles-*.tar.gz',
+            'cp ../scripts/install.sh install.sh',
+            'echo "tiles-$TAG-macos.pkg"',
+            "sh scripts/sign-macos.sh dist",
+            "git -C \"$tap\" commit -m \"tiles ${TAG#v}\" Formula/tiles.rb",
+        ):
+            self.assertEqual(self.runs_untrusted_code(job(run)), [], run)
+
+    def test_only_the_design_pack_job_reads_the_design_key(self):
+        jobs = yaml_subset(self.WORKFLOW.read_text())["jobs"]
+        reads = []
+        for name, job in jobs.items():
+            for field, value in job.items():
+                if field != "steps":
+                    self.assertNotIn("TILES_DESIGN_DEPLOY_KEY", str(value), f"{name}.{field}")
+            for step in job.get("steps", []):
+                refs = {k: v for k, v in (step.get("env") or {}).items() if "TILES_DESIGN_DEPLOY_KEY" in str(v)}
+                self.assertNotIn("secrets.TILES_DESIGN_DEPLOY_KEY", str({k: v for k, v in step.items() if k != "env"}))
+                if refs:
+                    self.assertNotIn("if", step)
+                    reads.append((name, refs))
+        self.assertEqual(
+            reads,
+            [
+                ("preflight", {"HAS_DESIGN_KEY": "${{ secrets.TILES_DESIGN_DEPLOY_KEY != '' }}"}),
+                ("design-pack", {"DESIGN_DEPLOY_KEY": "${{ secrets.TILES_DESIGN_DEPLOY_KEY }}"}),
+            ],
+        )
+
+    def test_the_build_takes_the_pack_from_a_one_day_artifact_and_checks_its_pin(self):
+        jobs = yaml_subset(self.WORKFLOW.read_text())["jobs"]
+        pack_job, build = jobs["design-pack"], jobs["build"]
+        self.assertEqual(pack_job["needs"], "preflight")
+        self.assertEqual(build["needs"], "design-pack")
+        self.assertEqual(pack_job["permissions"], {"contents": "read"})
+        checkout = pack_job["steps"][0]
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/design-pack.sha256")
+        upload = pack_job["steps"][-1]
+        self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
+        self.assertEqual(upload["with"]["name"], "design-pack-3")
+        self.assertEqual(str(upload["with"]["retention-days"]), "1")
+        steps = {ReleaseDryRun.label(s): s for s in build["steps"]}
+        names = list(steps)
+        take = steps["Take design pack 3 from the design-pack job"]
+        self.assertEqual(take["with"], {"name": "design-pack-3", "path": "${{ runner.temp }}/pack"})
+        check = steps["Check design pack 3 against its pinned hash (ADR-036)"]
+        at = names.index("Check design pack 3 against its pinned hash (ADR-036)")
+        self.assertEqual(names[at - 1], "Take design pack 3 from the design-pack job")
+        self.assertLess(at, names.index("Test before shipping"))
+        # The fetch writes the pack where the upload reads it, and the check
+        # finds it where the download puts it; a swapped pack fails the check.
+        fetch = pack_job["steps"][1]["run"]
+        self.assertIn('> "$RUNNER_TEMP/pack/tiles-design-3.pack"', fetch)
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pack/tiles-design-3.pack")
+        for pack, ok in ((b"pinned pack", True), (b"another pack", False)):
+            root = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, root)
+            (root / "work/scripts").mkdir(parents=True)
+            (root / "temp/pack").mkdir(parents=True)
+            (root / "temp/pack/tiles-design-3.pack").write_bytes(pack)
+            pin = hashlib.sha256(b"pinned pack").hexdigest()
+            (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+            result = subprocess.run(
+                ["sh", "-e", "-c", check["run"]],
+                cwd=root / "work",
+                env={"PATH": "/usr/bin:/bin", "RUNNER_TEMP": str(root / "temp"), "GITHUB_WORKSPACE": str(root / "work")},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+            if not ok:
+                self.assertIn("does not have the hash scripts/design-pack.sha256 pins", result.stdout)
 
 
 class ReleaseNotes(unittest.TestCase):
@@ -2529,8 +2716,8 @@ class BumpFormula(unittest.TestCase):
             self._assert_signing_key_isolated(with_if_false)
 
         job_level_env = workflow.replace(
-            "  publish:\n    needs: sign\n",
-            "  publish:\n    needs: sign\n    env:\n      TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
+            "  publish:\n    needs: package\n",
+            "  publish:\n    needs: package\n    env:\n      TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
             1,
         ).replace(
             "        env:\n          TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
@@ -2540,13 +2727,13 @@ class BumpFormula(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self._assert_signing_key_isolated(job_level_env)
 
-        leaked_to_sign = workflow.replace(
+        leaked_to_package = workflow.replace(
             "      - name: Build the Homebrew bottles for every Mac\n        env:\n          TAG: ${{ github.ref_name }}\n",
             "      - name: Build the Homebrew bottles for every Mac\n        env:\n          TAG: ${{ github.ref_name }}\n          TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
             1,
         )
         with self.assertRaises(AssertionError):
-            self._assert_signing_key_isolated(leaked_to_sign)
+            self._assert_signing_key_isolated(leaked_to_package)
 
     def _assert_tap_key_isolated(self, workflow_text: str):
         """Parse release workflow YAML and assert secrets.TAP_DEPLOY_KEY is read only by preflight's presence check and one bump-formula step."""
@@ -2625,11 +2812,11 @@ class BumpFormula(unittest.TestCase):
 
         bottle_step = "          BOTTLE_CODENAME: ${{ needs.bottle-tag.outputs.codename }}\n"
         self.assertIn(bottle_step, workflow)
-        leaked_to_sign = workflow.replace(
+        leaked_to_package = workflow.replace(
             bottle_step, bottle_step + "          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}\n", 1
         )
         with self.assertRaises(AssertionError):
-            self._assert_tap_key_isolated(leaked_to_sign)
+            self._assert_tap_key_isolated(leaked_to_package)
 
     def test_release_workflow_builds_checks_and_signs_bottles_with_tap_key_isolated(self):
         workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
@@ -2670,20 +2857,30 @@ class BumpFormula(unittest.TestCase):
         tag_checkouts = [s for s in tag_job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
         self.assertEqual(len(tag_checkouts), 1)
 
+        # sign holds the Apple secrets, so it takes nothing from bottle-tag and
+        # leaves the bottles to package, which holds no secret (ADR-216).
         sign_job = jobs["sign"]
         self.assertEqual(sign_job.get("permissions"), {"contents": "read"}, "sign holds the Apple secrets and must only read")
-        self.assertEqual(sorted(sign_job.get("needs")), ["bottle-tag", "build"])
-        sign_steps = sign_job["steps"]
-        runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in sign_steps]
-        for run in runs:
-            self.assertNotIn("brew", run, "sign must not run Homebrew")
-            self.assertNotIn("scripts/homebrew-bottle-tag.sh", run, "sign must not run Homebrew")
-        signs = [i for i, run in enumerate(runs) if "scripts/sign-macos.sh" in run]
+        self.assertEqual(sign_job.get("needs"), "build")
+        self.assertNotIn("bottle-tag", str(sign_job))
+        package_job = jobs["package"]
+        self.assertEqual(package_job.get("permissions"), {"contents": "read"})
+        self.assertEqual(sorted(package_job.get("needs")), ["bottle-tag", "sign"])
+        self.assertNotIn("environment", package_job)
+        self.assertNotIn("secrets.", str(package_job))
+        for job_name in ("sign", "package"):
+            runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in jobs[job_name]["steps"]]
+            for run in runs:
+                self.assertNotIn("brew", run, f"{job_name} must not run Homebrew")
+                self.assertNotIn("scripts/homebrew-bottle-tag.sh", run, f"{job_name} must not run Homebrew")
+        runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in sign_job["steps"]]
+        self.assertEqual(len([run for run in runs if "scripts/sign-macos.sh" in run]), 1)
+        self.assertEqual([run for run in runs if "scripts/bottle-macos.sh" in run], [])
+        package_steps = package_job["steps"]
+        runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in package_steps]
         bottles = [i for i, run in enumerate(runs) if "scripts/bottle-macos.sh" in run]
-        self.assertEqual(len(signs), 1)
         self.assertEqual(len(bottles), 1)
-        self.assertLess(signs[0], bottles[0])
-        bottle_step = sign_steps[bottles[0]]
+        bottle_step = package_steps[bottles[0]]
         self.assertNotIn("if", bottle_step)
         self.assertEqual(
             bottle_step.get("env"),
@@ -2692,7 +2889,7 @@ class BumpFormula(unittest.TestCase):
         self.assertEqual(bottle_step.get("run"), 'sh scripts/bottle-macos.sh dist "$TAG" "$BOTTLE_CODENAME"')
 
     def test_release_bottle_pipeline_dry_run_end_to_end(self):
-        """Dry-run of release.yml's sign -> bottle -> publish sums/sig/upload -> bump-formula path with a throwaway key."""
+        """Dry-run of release.yml's sign -> package's bottles -> publish sums/sig/upload -> bump-formula path with a throwaway key."""
         import tarfile
 
         root = Path(tempfile.mkdtemp())
@@ -2732,7 +2929,7 @@ class BumpFormula(unittest.TestCase):
         pkg.write_bytes(b"stub-pkg")
         (dist / f"{pkg.name}.sha256").write_text(f"{hashlib.sha256(pkg.read_bytes()).hexdigest()}  {pkg.name}\n")
 
-        # Run release.yml's bottle-tag step against the stub `brew`, then sign's bottle step with its output.
+        # Run release.yml's bottle-tag step against the stub `brew`, then package's bottle step with its output.
         workflow = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
         (root / "scripts").mkdir()
         for name in ("install.sh", "bottle-macos.sh", "homebrew-bottle-tag.sh"):
@@ -2767,7 +2964,7 @@ class BumpFormula(unittest.TestCase):
         self.assertEqual(failed_output.read_text(), "")
 
         bottle_step = next(
-            s for s in workflow["jobs"]["sign"]["steps"] if s.get("name") == "Build the Homebrew bottles for every Mac"
+            s for s in workflow["jobs"]["package"]["steps"] if s.get("name") == "Build the Homebrew bottles for every Mac"
         )
         bottle = subprocess.run(
             ["bash", "-e", "-c", bottle_step["run"]],
