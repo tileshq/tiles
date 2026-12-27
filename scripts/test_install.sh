@@ -238,8 +238,10 @@ while [ \$# -gt 0 ]; do
   esac
   shift
 done
+# As curl -sS does, a failure prints curl's own line on stderr.
+case "\$url" in */acme/gone/*) echo "curl: (6) Could not resolve host: github.com" >&2; exit 6 ;; esac
 case "\$url" in */latest) [ -n "\$effective" ] && printf '%s' "\${url%/latest}/tag/v5.0.0"; exit 0 ;; esac
-[ -f "$work/release/\${url##*/}" ] || exit 22
+[ -f "$work/release/\${url##*/}" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
 cp "$work/release/\${url##*/}" "\$out"
 EOF
 chmod +x "$work/fakebin/curl"
@@ -274,6 +276,16 @@ if PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin8" sh "$installer" v9.9.9 
 fi
 [ ! -e "$work/bin8/tiles" ] || { echo "FAIL: a binary was written for a missing release"; exit 1; }
 grep -q "cannot download .*v9.9.9.*TILES_ARCHIVE" "$work/out8.txt" || { cat "$work/out8.txt"; echo "FAIL: failed download not explained"; exit 1; }
+# A failed download or read prints one line, Tiles' own, with curl's reason
+# in it, not curl's own line before it.
+[ "$(wc -l < "$work/out8.txt")" -eq 1 ] || { cat "$work/out8.txt"; echo "FAIL: a failed download: not one line"; exit 1; }
+grep -q "^tiles: cannot download https://github.com/tileshq/tiles/releases/download/v9.9.9/tiles-v9.9.9-$target.tar.gz: curl exited 22 (The requested URL returned error: 404); check the network" "$work/out8.txt" || { cat "$work/out8.txt"; echo "FAIL: a failed download does not give curl's reason"; exit 1; }
+if PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin8b" TILES_RELEASES_REPO=acme/gone sh "$installer" > "$work/out8b.txt" 2>&1; then
+  echo "FAIL: installed with the latest release unread"; exit 1
+fi
+[ ! -e "$work/bin8b/tiles" ] || { echo "FAIL: a binary was written with the latest release unread"; exit 1; }
+[ "$(wc -l < "$work/out8b.txt")" -eq 1 ] || { cat "$work/out8b.txt"; echo "FAIL: an unread latest release: not one line"; exit 1; }
+grep -q "^tiles: cannot read the latest release at https://github.com/acme/gone/releases/latest: curl exited 6 (Could not resolve host: github.com); check the network" "$work/out8b.txt" || { cat "$work/out8b.txt"; echo "FAIL: an unread latest release does not give curl's reason"; exit 1; }
 # A release without SHA256SUMS.sig installs nothing.
 mv "$work/release/SHA256SUMS.sig" "$work/release-SHA256SUMS.sig"
 if PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin9" env -u TILES_RELEASES_REPO -u TILES_REPO sh "$installer" > "$work/out9.txt" 2>&1; then
@@ -282,7 +294,7 @@ fi
 mv "$work/release-SHA256SUMS.sig" "$work/release/SHA256SUMS.sig"
 [ ! -e "$work/bin9/tiles" ] || { echo "FAIL: a binary was written for an unsigned release"; exit 1; }
 [ "$(wc -l < "$work/out9.txt")" -eq 1 ] || { cat "$work/out9.txt"; echo "FAIL: an unsigned release: not one line"; exit 1; }
-grep -q "^tiles: cannot download https://github.com/tileshq/tiles/releases/download/v5.0.0/SHA256SUMS.sig, the signature of SHA256SUMS" "$work/out9.txt" || { cat "$work/out9.txt"; echo "FAIL: missing signature not named"; exit 1; }
+grep -q "^tiles: cannot download https://github.com/tileshq/tiles/releases/download/v5.0.0/SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted: curl exited 22 (The requested URL returned error: 404); not installed" "$work/out9.txt" || { cat "$work/out9.txt"; echo "FAIL: missing signature not named"; exit 1; }
 [ ! -e "$work/gh.log" ] || { cat "$work/gh.log"; echo "FAIL: install.sh called gh"; exit 1; }
 # Run again, it updates the tiles in place and says from which version, and
 # every run ends with the one command for next time. The archive above was
@@ -601,4 +613,4 @@ else
   echo "skip: no built tiles at $built, so the tiles shell off check did not run; cargo build -p tiles-cli first, or set TILES_BUILT"
 fi
 
-echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, and every run ends with tiles update for next time$real_said"
+echo "install.sh: good archive installs, with the folder off PATH it says tiles setup adds it for zsh, bash and fish and names no file for another shell, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup --auto runs with nothing to read and asks nothing, in a terminal or not, piped into sh or not, and a tiles without --auto runs setup --yes, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag, an unread latest release or a failed download installs nothing and says so in one line with curl's reason, run again it updates in place and says from which version, keeps a tiles newer than the latest release byte for byte and says an older release named is a downgrade, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, with the latest release installed says so in one line and runs no brew, downloads nothing and sets nothing up, but upgrades an older Homebrew tiles later on PATH, upgrades an older Homebrew tiles with only Tiles' tap brought up to date and Homebrew's auto-update off, and every run ends with tiles update for next time$real_said"
