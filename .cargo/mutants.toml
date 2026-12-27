@@ -1,0 +1,64 @@
+# cargo-mutants (ADR-154): the code `cargo mutants` breaks, one change at a
+# time, and the mutants it leaves out on purpose. Run from the repository root:
+#   cargo mutants                       every mutant below
+#   cargo mutants --in-diff <diff>      only those in a diff's changed lines
+# A mutant the tests miss is a gap for a test, or, when no behaviour can
+# change, an entry in exclude_re with its reason.
+
+# The pane's state, the painter, the escape tracker that follows the
+# harness's byte stream, and the code that reads an intent.
+examine_globs = [
+  "crates/tiles-cli/src/pane/state.rs",
+  "crates/tiles-cli/src/wrap/paint.rs",
+  "crates/tiles-cli/src/wrap/escape.rs",
+  "crates/tiles-cli/src/lib.rs",
+  "crates/tiles-cli/src/omni.rs",
+  "crates/tiles-cli/src/pane/mod.rs",
+]
+
+# Whole files for the first three; in the last three, only the functions
+# that read an intent. cargo-mutants 27.1 applies neither this list nor
+# exclude_re to its "delete field" mutants, so the few in the rest of
+# pane/mod.rs run too.
+examine_re = [
+  'src/(pane/state|wrap/(paint|escape))\.rs:',
+  'src/lib\.rs:.* (in (read_input|render)|replace (read_input|render) ->)',
+  'src/omni\.rs:.* (in read_source|replace read_source ->)',
+  'src/pane/mod\.rs:.* (in read_call|replace read_call ->)',
+]
+
+# Only tiles-cli's own tests, the library's: the binary's tests drive real
+# terminals and take minutes. With the compose feature, as CI's test job,
+# so the tests of the invisible screen count too.
+additional_cargo_args = ["--locked", "--lib"]
+features = ["compose"]
+
+# Equivalent mutants: no behaviour can change, so no test can catch them.
+# Each names its function, operator and column, never its line, so lines
+# added or taken out above it leave the entry in place; the column keeps a
+# new mutant of the same operator elsewhere in the function from being
+# excluded with it. An edit to the line itself can move the column or change
+# what the mutant does: the mutant then shows again, so check the reason and
+# update the entry.
+exclude_re = [
+  # under_title steps over the title's wrapped rows while at + 1 < rows. With
+  # <= (or at * 1 < rows, the same bound) it steps once more, to at = rows,
+  # only when the last row is wrapped; it then looks for the block's second
+  # row on row rows + 1 rather than rows, and no token is on either, since
+  # tokens are found on rows 0 to rows - 1. y comes back both ways.
+  'src/wrap/paint\.rs:[0-9]+:22: replace < with <= in Painter<P>::under_title$',
+  'src/wrap/paint\.rs:[0-9]+:18: replace \+ with \* in Painter<P>::under_title$',
+  # top = y - row + 1 is only the middle of a copy's grouping key; every
+  # reader takes it apart as (id, _, col) and finds the copy's top again
+  # from its members, so a key shifted by a constant groups the same tokens.
+  'src/wrap/paint\.rs:[0-9]+:55: replace \+ with [-*] in Painter<P>::paint$',
+  # A copy's members share top = y - row + 1, so y - row is the same for all
+  # of them: the row steps by one exactly when the screen row does, and the
+  # two halves of the contiguity test always agree, whether && or ||.
+  'src/wrap/paint\.rs:[0-9]+:47: replace && with \|\| in Painter<P>::paint$',
+  # Of two copies of a card showing the same number of rows, > keeps the one
+  # met first and >= the one met last; copies are met in a HashMap's order,
+  # which differs in every painter, so either way the pick among equals is
+  # an arbitrary one and no test can tell the two apart.
+  'src/wrap/paint\.rs:[0-9]+:72: replace > with >= in Painter<P>::paint$',
+]

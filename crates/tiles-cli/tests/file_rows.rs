@@ -223,3 +223,98 @@ fn card_reads_no_file_with_home_unset_or_empty() {
     });
     assert_eq!(read["ok"], true, "{read}");
 }
+
+/// The same chart with the path as text under `data.file`, which is read
+/// as `data.file.path` (ADR-207).
+fn bare(mut chart: serde_json::Value) -> serde_json::Value {
+    let path = chart["data"]["file"]["path"].take();
+    chart["data"]["file"] = path;
+    chart
+}
+
+/// A path sent as text under `data.file` is the path, and meets every rule
+/// a path under `data.file.path` meets: it draws the same picture, a path
+/// out of the folder, a hidden file and a named pipe are refused in the
+/// same words, the values stay on this machine, and nothing is read while
+/// the home folder is unknown (ADR-170, ADR-207).
+#[test]
+fn a_path_sent_as_text_meets_every_rule_of_a_file_source() {
+    let dir = Folder::new("bare");
+    let work = dir.0.join("out");
+    std::fs::write(dir.0.join("latency.csv"), latency_csv()).unwrap();
+    std::fs::write(work.join("latency.csv"), latency_csv()).unwrap();
+    std::fs::write(work.join(".latency.csv"), latency_csv()).unwrap();
+    std::fs::write(work.join("requests.jsonl"), requests_jsonl()).unwrap();
+    // It draws what the object form draws.
+    let object = render(&work, &latency_chart("latency.csv"), "object.png");
+    let text = render(&work, &bare(latency_chart("latency.csv")), "text.png");
+    assert!(object.status.success() && text.status.success());
+    assert_eq!(
+        std::fs::read(work.join("text.png")).unwrap(),
+        std::fs::read(work.join("object.png")).unwrap()
+    );
+    // Each refusal of a path is the object form's, word for word.
+    let outside = dir.0.join("latency.csv");
+    for path in [
+        "../latency.csv",
+        outside.to_str().unwrap(),
+        ".latency.csv",
+        "missing.csv",
+        "latency.txt",
+    ] {
+        let said = |chart: &serde_json::Value| {
+            let out = render(&work, chart, "x.png");
+            assert!(!out.status.success(), "{path}");
+            String::from_utf8_lossy(&out.stderr).into_owned()
+        };
+        let text = said(&bare(latency_chart(path)));
+        assert_eq!(text, said(&latency_chart(path)), "{path}");
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.contains("data.file.path: "), "{text}");
+        assert!(!text.contains(&*dir.0.to_string_lossy()), "{text}");
+        assert!(!work.join("x.png").exists(), "{path}");
+    }
+    // The values stay on this machine, as the object form's do.
+    let chart = bare(requests_chart("requests.jsonl"));
+    let kept = card(&work, &chart, false);
+    assert_eq!(kept["ok"], true, "{kept}");
+    let text = kept["text"].as_str().unwrap();
+    assert!(
+        text.contains(
+            "The rows came from a local file, so the values on the card stay on this machine"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("Tiles read the text under data.file as data.file.path"),
+        "{text}"
+    );
+    assert!(
+        !(text.contains("8231") || text.contains("8,231") || text.contains("8.23K")),
+        "a value reached the result: {text}"
+    );
+    // Nothing is read while the home folder is unknown.
+    let refused = card_with(&work, &chart, |command| {
+        command.env_remove("HOME");
+    });
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("data.file.path: is not read while the home folder is unknown"),
+        "{refused}"
+    );
+    // A named pipe is refused without being opened.
+    let made = Command::new("mkfifo")
+        .arg(work.join("pipe.csv"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let refused = card(&work, &bare(requests_chart("pipe.csv")), false);
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(
+        refused["error"].as_str().unwrap().contains("named pipe"),
+        "{refused}"
+    );
+}

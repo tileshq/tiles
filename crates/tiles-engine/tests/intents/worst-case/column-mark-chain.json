@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "form": "column",
+  "title": "\u0b95\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe\u0bbe",
+  "claim": {
+    "kind": "rank",
+    "tone": "good"
+  },
+  "highlight": [
+    "Chennai"
+  ],
+  "fields": {
+    "x": "city",
+    "y": "sales"
+  },
+  "data": {
+    "rows": [
+      {
+        "city": "Madurai",
+        "sales": 38
+      },
+      {
+        "city": "Chennai",
+        "sales": 91
+      },
+      {
+        "city": "Coimbatore",
+        "sales": 64
+      },
+      {
+        "city": "Salem",
+        "sales": 27
+      }
+    ]
+  }
+}

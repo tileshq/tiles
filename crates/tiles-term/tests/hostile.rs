@@ -3,7 +3,7 @@
 
 use tiles_intent::text::is_unsafe_char;
 use tiles_term::style::{Mark, Style};
-use tiles_term::{block, detect, fallback, pane, sanitize};
+use tiles_term::{block, detect, fallback, pane, sanitize, shell};
 
 fn corpus() -> Vec<String> {
     let path = concat!(
@@ -70,6 +70,16 @@ fn the_pane_status_line_holds_only_its_own_moves() {
         let line = pane::status(23, 80, &e);
         let rest = line.strip_prefix("\x1b[24;1H\x1b[2K").unwrap();
         assert!(plain(rest), "{e:?}");
+    }
+}
+
+#[test]
+fn a_command_line_is_plain_or_refused() {
+    for e in corpus() {
+        match shell::line(&["tiles".to_string(), e.clone()]) {
+            Some(line) => assert!(plain(&line), "{e:?}"),
+            None => assert!(!plain(&e) || e.contains('\\'), "{e:?}"),
+        }
     }
 }
 

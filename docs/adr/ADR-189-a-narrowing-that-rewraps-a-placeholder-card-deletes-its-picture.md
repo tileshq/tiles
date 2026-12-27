@@ -1,6 +1,6 @@
 # ADR-189: A narrowing that rewraps a placeholder card deletes its picture
 
-- Status: Accepted; amends [ADR-130](ADR-130-each-session-sends-its-cards-under-image-ids-of-its-own.md)'s "the painter never deletes a card's picture"
+- Status: Accepted; amends [ADR-130](ADR-130-each-session-sends-its-cards-under-image-ids-of-its-own.md)'s "the painter never deletes a card's picture"; its "Nothing is sent at a widening" is amended by [ADR-193](ADR-193-a-card-cut-at-a-narrow-panes-edge-keeps-its-title-on-one-row-and-goes-at-the-next-change-of-width.md), which deletes the picture of a card drawn cut at the screen's edge at any change of width
 - Date: 2026-12-23
 - Decision: On the placeholder route, after any change of the terminal's width, the wrapper's screen model forgets every card's rows on the main screen, and a card is drawn again only where the harness writes its block again; a card the narrowing cuts also has its picture deleted, and its place stays blank until the harness writes its block again, which sends it again, settled, under a new image id
 

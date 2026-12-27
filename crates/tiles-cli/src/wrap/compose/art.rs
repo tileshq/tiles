@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::Deck;
-use tiles_term::compose::types::{Art, CardId, Source};
+use tiles_term::compose::types::{Art, CardId, Source, Work};
 use tiles_term::image::Rgba;
 
 use super::refit::{Wanted, Zoom};
@@ -172,6 +172,31 @@ impl<P: Pictures> Art for Cards<P> {
             return Some(info.png.as_ref().clone());
         }
         self.pictures.band_png(&id, first, count)
+    }
+
+    /// [`Art::png`]'s bytes made by whoever calls the work (ADR-199): a
+    /// frame's band, a card drawn again for the window or the settled
+    /// card's band, decoded, cut and encoded there; the cached picture as
+    /// it is where the whole card shows.
+    fn png_work(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Work> {
+        let id = self.ids.get(&card)?.clone();
+        let info = self.pictures.card(&id)?;
+        let count = count.min(info.rows.checked_sub(first)?);
+        let frame = u16::from(step);
+        if frame + 1 < info.frames {
+            return self.pictures.png_work(&id, Some(frame), first, count);
+        }
+        if let Some((png, _)) = self.fitted.get(&card) {
+            let (png, rows) = (Arc::clone(png), info.rows);
+            return Some(Box::new(move || {
+                super::refit::band(&png, rows, first, count)
+            }));
+        }
+        if first == 0 && count == info.rows {
+            let png = Arc::clone(&info.png);
+            return Some(Box::new(move || Some(png.as_ref().clone())));
+        }
+        self.pictures.png_work(&id, None, first, count)
     }
 
     fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
@@ -402,6 +427,39 @@ mod tests {
             Some((2, 4)),
             "the settled card's rows"
         );
+    }
+
+    /// The work the cut-picture route hands the maker (ADR-199) gives, on
+    /// another thread, the bytes [`Art::png`] gives in a frame: an entrance
+    /// frame's band, the settled card's band, the cached picture where the
+    /// whole card shows, and a card drawn again for the window's band.
+    #[test]
+    fn a_pictures_work_gives_the_bytes_of_its_png() {
+        let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        let id = card_id("5fab86");
+        let _ = cards.fresh();
+        let away = |cards: &mut Cards<One>, step, first, count| {
+            let work = cards.png_work(id, step, first, count).expect("a work");
+            std::thread::spawn(work).join().unwrap()
+        };
+        for (step, first, count) in [(1, 1, 21), (8, 3, 99), (9, 1, 21), (u8::MAX, 1, 21)] {
+            let here = cards.png(id, step, first, count);
+            assert!(here.is_some());
+            assert_eq!(
+                away(&mut cards, step, first, count),
+                here,
+                "{step} {first}+{count}"
+            );
+        }
+        assert_eq!(away(&mut cards, u8::MAX, 0, 22), Some(b"settled".to_vec()));
+        assert!(cards.png_work(id, 0, 23, 1).is_none(), "past the card");
+        let narrow = crate::wrap::pictures::CachePictures::new(std::path::Path::new("/nowhere"), 7)
+            .flat_png(40, 44, (10, 20, 30))
+            .unwrap();
+        cards.fit("5fab86", narrow, 40);
+        let here = cards.png(id, u8::MAX, 1, 21);
+        assert!(here.is_some(), "a band of the picture drawn again");
+        assert_eq!(away(&mut cards, u8::MAX, 1, 21), here);
     }
 
     #[test]

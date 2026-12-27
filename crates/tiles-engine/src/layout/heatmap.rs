@@ -111,7 +111,8 @@ fn shade(t: f32) -> (f32, f32) {
     (accent, ink)
 }
 
-/// The least share of the accent a cell with data takes.
+/// The least share of the accent a calendar heatmap cell with data takes,
+/// and the lowest top [`matrix_ramp`] stops at.
 const SHADE_FLOOR: f32 = 0.2;
 
 /// The share at which the accent is full, and the most ink laid over it.
@@ -156,7 +157,12 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     let left = c.left + PAD + label_w + c.t.marks.label_padding;
     let right = c.left + c.width - PAD;
     let cell_w = (right - left) / f(xs.len().max(1));
-    let cell_h = cell_w.clamp(CELL_HEIGHT.0, CELL_HEIGHT.1);
+    // An asked height never makes a cell too short for a named value.
+    let cell_h = c.row_step(
+        cell_w.clamp(CELL_HEIGHT.0, CELL_HEIGHT.1),
+        f(rs.len()),
+        CELL_HEIGHT.0.max(vs.size + 2.0 + CELL_GAP),
+    );
     let top = c.top + PAD;
     let muted = (Emphasis::Muted, c.pal.muted);
     let ink = (Emphasis::Ink, c.pal.ink);
@@ -350,7 +356,13 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
     let left = c.left + PAD + label_w + c.t.marks.label_padding;
     let right = c.left + c.width - PAD;
     let cell_w = (right - left) / f(xs.len().max(1));
-    let cell_h = cell_w.clamp(CELL_HEIGHT.0, MATRIX_CELL_HEIGHT);
+    // An asked height never makes a cell too short for its number
+    // ([`fits`]), which would trade every number for a key.
+    let cell_h = c.row_step(
+        cell_w.clamp(CELL_HEIGHT.0, MATRIX_CELL_HEIGHT),
+        f(rs.len()),
+        CELL_HEIGHT.0.max(vs.size + 2.0 + MATRIX_GAP),
+    );
     let inner = (
         (cell_w - MATRIX_GAP).max(1.0),
         (cell_h - MATRIX_GAP).max(1.0),
@@ -552,13 +564,16 @@ fn key_width(c: &Ctx, nf: &NumberFormat, (lo, max): (f64, f64)) -> f32 {
         + c.width_of(&nf.format(max), ls)
 }
 
-/// The matrix's shades: the accent's opacity over the track from the
-/// heatmap's floor up to the most at which ink still reads on the cell at
+/// The matrix's shades: the accent's opacity over the track from none up
+/// to the most at which ink still reads on the cell at
 /// [`MATRIX_INK_CONTRAST`] in every theme the tokens carry, so every value
 /// is written in ink, as one table writes its numbers, and none is lost on
 /// a mid shade where neither ink nor the card's colour would read. Every
 /// theme takes the same opacities, so a card is laid out alike in each. No
-/// ink is laid over the top end.
+/// ink is laid over the top end. The ramp starts at the bare track, not at
+/// the calendar heatmap's floor: a cell no row fills draws no track, so the
+/// lowest cell still differs from an empty one, and a floor under a top
+/// this low would leave the values half the shades there are.
 fn matrix_ramp(c: &Ctx) -> impl Fn(f32) -> (f32, f32) + use<> {
     let readable = |top: f32| {
         c.t.themes.all().all(|p| {
@@ -569,8 +584,7 @@ fn matrix_ramp(c: &Ctx) -> impl Fn(f32) -> (f32, f32) + use<> {
     while top > SHADE_FLOOR && !readable(top) {
         top -= 0.01;
     }
-    let floor = SHADE_FLOOR.min(top);
-    move |t: f32| (floor + (top - floor) * t.clamp(0.0, 1.0), 0.0)
+    move |t: f32| (top * t.clamp(0.0, 1.0), 0.0)
 }
 
 /// `top` at `opacity` times its own alpha laid over the opaque `under`.

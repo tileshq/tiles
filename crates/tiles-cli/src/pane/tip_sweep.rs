@@ -5,6 +5,7 @@
 //! mark stays under the pointer, its tooltip moves exactly with the page
 //! or goes with its ring; it never takes a new spot on its tile.
 
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -13,7 +14,7 @@ use tiles_term::detect::Terminal;
 
 use super::scroll::{self, Moves, Page};
 use super::trace::Trace;
-use super::{App, Content, OVERLAY_IDS, TIP_OFFSET, content};
+use super::{App, Content, Load, Not, OVERLAY_IDS, TIP_OFFSET, content, screen, wire};
 
 const TALL: &str = include_str!("../../../../fixtures/pane/tall-dashboard.json");
 
@@ -41,14 +42,45 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         lost: Vec::new(),
         overlay: None,
         pointer: None,
-        name: String::new(),
+        narrow: None,
+        kept: None,
+        kept_sent: None,
+        offered: Cell::default(),
         note: None,
+        focus: None,
+        arrived: false,
+        pressed: false,
+        keeps_presses: false,
+        card: String::new(),
+        before: None,
+        loading: None,
+        opening: false,
+        leaving: false,
+        fence: None,
+        answers_due: 0,
+        // No agent and nothing written: the sweep reads each update's bytes.
+        tty: &screen::Held,
+        load: no_load(),
+        quotes_rows: Box::leak(Box::new(Cell::new(false))),
+        omni: Box::leak(Box::new(RefCell::new(None))),
+        order: wire::Order::default(),
+        agent: Box::leak(Box::new(RefCell::new(None))),
         trace: Arc::new(Trace::open(None, Instant::now()).unwrap()),
         update: 0,
     };
     app.lay_out().unwrap();
     app.draw_all("first").unwrap();
     app
+}
+
+/// A load that finds no card: the sweep shows no other.
+fn no_load<'a>() -> &'a Load<'a> {
+    Box::leak(Box::new(|_: &str| {
+        Err(Not {
+            why: "no card".into(),
+            elsewhere: false,
+        })
+    }))
 }
 
 /// Each overlay picture `update` places: its image id and its top on the
@@ -225,9 +257,12 @@ fn a_tooltip_on_a_card_cut_at_its_top_stays_inside_the_cards_border() {
                     foot: false,
                 };
             }
+            // The cards show under the title kept at the top (ADR-204).
+            let kept = app.kept_rows(offset);
+            let view = view - kept;
             for s in 0..app.slots.len() {
                 let slot = &app.slots[s];
-                let tile = i64::from(slot.at.1) - i64::from(offset);
+                let tile = i64::from(slot.at.1) - i64::from(offset) - i64::from(kept);
                 if !slot.scene.boxed
                     || tile >= 0
                     || tile + i64::from(slot.cells.1) > i64::from(view)

@@ -8,7 +8,7 @@
 
 ADR-044 deletes a replaced pre-cut picture a tick after its replacement, because Warp showed no card while it decoded the new picture when both went in one update. It deleted them only on the painter's own tick, which runs every 50 ms, so a replaced picture stayed 50 to 100 ms.
 
-`OpenCode` scrolls by drawing its screen again, three rows to a wheel step, 17 to 58 ms apart. Each step places the card again a step higher or lower. In Saiem's recording of Tiles 0.3.0 with `OpenCode` in Rex on 2026-12-04, three copies of a card, three rows apart, showed at once during a scroll (14458 ms, frame 413), which read as the card stretched and dragged. The extra copies cleared about 50 ms after the scroll stopped.
+`OpenCode` scrolls by drawing its screen again, three rows to a wheel step, 17 to 58 ms apart. Each step places the card again a step higher or lower. In a recording of Tiles 0.3.0 with `OpenCode` in Rex on 2026-12-04, three copies of a card, three rows apart, showed at once during a scroll (14458 ms, frame 413), which read as the card stretched and dragged. The extra copies cleared about 50 ms after the scroll stopped.
 
 ## Decision
 

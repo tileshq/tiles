@@ -11,8 +11,8 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, FOLLOWS, Fit, Growing, IDLE, INTERRUPTED, Keys, LONGEST, MOST, REDRAW, SCROLLED,
-    SETTLE, SPACE, STALL, STEADY, Scene, TEXT_UNDER, TURN, When,
+    ENTRANCE, FOLLOWS, Fit, Growing, IDLE, INTERRUPTED, Keys, LONGEST, MOST, REDRAW, Rise,
+    SCROLLED, SETTLE, SPACE, STALL, STEADY, Scene, Stand, TEXT_UNDER, TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -3491,6 +3491,154 @@ fn a_card_clipped_under_a_pinned_row_stands_in_its_own_rows() {
     assert!(s.bands[0].3 >= step, "{:?}", s.bands);
 }
 
+/// The colour Codex paints its input box in.
+const CODEX_BOX: Colour = Colour::Rgb(44, 48, 51);
+
+/// Codex's screen as a recorded session has it with `k` rows of a 20-row
+/// block typed, on a `page` of that colour: its prompt on the first row, the
+/// conversation, one blank row, and its input box over two status lines. The
+/// box is its `›` line on row 36 with `pad` empty rows over it (one, as
+/// recorded) and one under it, all in the colour `tone`.
+fn codex_typing(k: u16, page: Colour, tone: Colour, pad: usize) -> Grid {
+    let mut talk: Vec<String> = (1..=40).map(|i| format!("  Line {i} of forty.")).collect();
+    talk.extend(["", "› chart signups", "", "• Here is the chart.", ""].map(String::from));
+    talk.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/20]")));
+    let mut s = vec!["› say forty lines".to_owned()];
+    s.extend_from_slice(&talk[talk.len() - (34 - pad)..]);
+    s.resize(36, String::new());
+    s.extend(["› Ask Codex to do anything", ""].map(String::from));
+    s.extend(["  scripted default", "  esc to interrupt"].map(String::from));
+    let mut live = grid(40, 60, &s);
+    for (y, row) in live.cells.chunks_mut(60).enumerate() {
+        let bg = if (36 - pad..38).contains(&y) {
+            tone
+        } else {
+            page
+        };
+        for c in row {
+            c.style.bg = bg;
+        }
+    }
+    live.alternate = true;
+    (live.cursor.row, live.cursor.shown) = (36, true);
+    live
+}
+
+/// A 20-row block typed row by row to its row `last`, on the screens `draw`
+/// gives for its rows typed: each frame from the card's first, and the grid
+/// the agent had under it.
+fn typed_in_place(last: u16, draw: impl Fn(u16) -> Grid) -> Vec<(u16, Frame, Grid)> {
+    let mut scene = Scene::default();
+    scene.entrance(Some(FRAMES), 8);
+    scene.settle = Default::default();
+    scene.early(When::ByDefault);
+    let mut out = Vec::new();
+    for k in 0..=last {
+        let live = draw(k);
+        let now = 45 * MS * u32::from(k);
+        let f = frame::compose(&live, &mut scene, 60, &mut |id| card(id, 20), now);
+        if k < 2 {
+            // The first row alone still waits.
+            assert_eq!((f.held, f.bands.len()), (k == 1, 0), "{k}");
+            continue;
+        }
+        let notes = scene.notes();
+        assert_eq!((f.held, f.bands.len()), (false, 1), "{k} {notes:?}");
+        out.push((k, f, live));
+    }
+    out
+}
+
+/// A card in its block's own place over Codex's input box, from a recorded
+/// session: the box's first row is empty, in the box's colour, and is the
+/// box's, not room for the card's rows to come. The one blank row of the
+/// conversation's under its typed rows is no room either, as one row of a
+/// stretch stays: the card stops at the agent's last typed row on every
+/// frame while the block is typed (ADR-137), and the blank row and the box
+/// stay as the agent has them. So it does over a box with two such rows
+/// over its line.
+#[test]
+fn a_card_in_its_own_place_leaves_the_empty_rows_of_codexs_box() {
+    for (page, pad) in [
+        (Colour::Default, 1),
+        (Colour::Rgb(12, 12, 12), 1),
+        (Colour::Default, 2),
+    ] {
+        let foot = 35 - pad;
+        for (k, f, live) in
+            typed_in_place(20, |k| codex_typing(k, page, CODEX_BOX, usize::from(pad)))
+        {
+            let (top, rows) = (f.bands[0].row, f.bands[0].rows);
+            // Its typed rows alone, never the blank row under them nor the
+            // box's.
+            assert_eq!((top + rows, rows), (foot, k), "{page:?} {pad} {k}");
+            for y in foot..40 {
+                assert_eq!(f.row(y), live.row(y), "{page:?} {pad} {k}: row {y}");
+            }
+            let toned = |y: u16| f.row(y).iter().all(|c| c.style.bg == CODEX_BOX);
+            assert!((foot + 1..38).all(toned), "{page:?} {pad} {k}");
+        }
+    }
+}
+
+/// A blank row in the page's own colour under such a block is no box's: the
+/// rows to come take the longest stretch of them but one, and that one
+/// stays. Of two blank rows over a line of the agent's, as Codex's box would
+/// be in no colour of its own, the first shows the card's next row to come
+/// and the second stays blank; so on a page in a colour that is not the
+/// terminal's.
+#[test]
+fn a_card_in_its_own_place_takes_the_pages_blank_rows_but_one() {
+    for page in [Colour::Default, Colour::Rgb(12, 12, 12)] {
+        for (k, f, live) in typed_in_place(20, |k| codex_typing(k, page, page, 1)) {
+            let (top, rows) = (f.bands[0].row, f.bands[0].rows);
+            let more = u16::from(k < 20);
+            assert_eq!((top + rows, rows), (34 + more, k + more), "{page:?} {k}");
+            for y in 34 + more..40 {
+                assert_eq!(f.row(y), live.row(y), "{page:?} {k}: row {y}");
+            }
+        }
+    }
+}
+
+/// Such a box that follows the text on the main screen, blank rows under its
+/// status lines, fewer than the card's rows to come: those take them, which
+/// puts the box at the foot, and the card stops there. The page's blank row
+/// over the box and the box's own empty rows are never given up: the box
+/// stands whole under the card, the blank row over it, as the agent has
+/// them.
+#[test]
+fn a_card_in_its_own_place_keeps_the_empty_rows_of_a_box_it_puts_lower() {
+    let draw = |k: u16| {
+        let mut s: Vec<String> = (1..=20).map(|i| format!("  Line {i} of twenty.")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/20]")));
+        s.extend(["", "", "› Ask Codex to do anything", ""].map(String::from));
+        s.extend(["  scripted default", "  esc to interrupt"].map(String::from));
+        let mut live = grid(40, 60, &s);
+        let at = 21 + usize::from(k);
+        for c in &mut live.cells[at * 60..(at + 3) * 60] {
+            c.style.bg = CODEX_BOX;
+        }
+        (live.cursor.row, live.cursor.shown) = (at as u16 + 1, true);
+        live
+    };
+    // While three or more rows under the box are blank: fewer at the foot
+    // are no room.
+    for (k, f, live) in typed_in_place(11, draw) {
+        // The rows of room at the foot: all but 6 of its rows to come, on
+        // every frame.
+        assert_eq!((f.bands[0].row, f.bands[0].rows), (20, 14), "{k}");
+        let (ours, theirs) = (34, 20 + k);
+        for n in 0..6 {
+            assert_eq!(
+                f.row(ours + n),
+                live.row(theirs + n),
+                "{k}: row {n} under the card"
+            );
+        }
+    }
+}
+
 /// The whole block, and the reply under it, in one frame: none of the
 /// conversation is where it was, yet the card is the one that is expected.
 #[test]
@@ -3876,6 +4024,110 @@ fn a_block_scrolled_in_a_hold_enters_whole_with_its_last_row() {
     let s = lab.step(&codex(43, false));
     assert_eq!((s.held, s.bands.len()), (false, 1));
     assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9));
+}
+
+/// Codex in a 40-row window, as [`codex`] lays it out: its prompt pinned on
+/// the first row, 33 rows of the conversation, and its box under them; the
+/// reply's 43-row block typed to its row `last`, the view scrolled `up`
+/// lines back.
+fn codex_tall(last: u16, up: usize) -> Vec<String> {
+    let mut talk: Vec<String> = (1..=40).map(|i| format!("  said {i}")).collect();
+    talk.extend(["\u{2022} Here is the chart.".to_owned(), String::new()]);
+    talk.extend((1..=last).map(|r| format!("  [tile:a1b2c3 {r:02}/43]")));
+    let end = talk.len() - up;
+    let mut out = vec!["\u{203a} chart first please".to_owned()];
+    out.extend_from_slice(&talk[end - 33..end]);
+    out.push(if up > 0 {
+        format!("{:41}New activity \u{b7} Back to bottom \u{b7} esc", "")
+    } else {
+        String::new()
+    });
+    out.extend([
+        String::new(),
+        "\u{203a} Ask Codex to do anything".to_owned(),
+        String::new(),
+        "  scripted default".to_owned(),
+        String::new(),
+    ]);
+    out
+}
+
+/// A settled card taller than Codex's view, its top under the pinned
+/// prompt, stays drawn when the person scrolls the view back a few lines:
+/// the block's rows in view no longer end it, and no piece of it stands
+/// over them, but they are no row a resize left at the foot.
+#[test]
+fn a_card_taller_than_the_view_scrolled_back_under_a_pinned_row_stays_drawn() {
+    let id = 0x00a1_b2c3;
+    let mut lab = Lab::new(40, 120);
+    lab.card_rows = 43;
+    lab.cursor = (36, true);
+    for last in 0..=43 {
+        lab.step(&codex_tall(last, 0));
+    }
+    let s = lab.at(lab.now + 2 * STEADY, &codex_tall(43, 0));
+    assert!(s.bands.iter().any(|b| b.0 == id), "settled: {:?}", s.bands);
+    for up in 1..=3 {
+        lab.step(&codex_tall(43, up));
+        let s = lab.at(lab.now + 2 * STEADY, &codex_tall(43, up));
+        assert!(s.bands.iter().any(|b| b.0 == id), "{up} up: {:?}", s.bands);
+    }
+}
+
+/// A bare stream's 40-row screen: its prompt pinned on the first row, and
+/// under it the conversation down to `under` rows over the foot; the
+/// reply's 43-row block typed to its row `last`, the view scrolled `up`
+/// lines back.
+fn bare_tall(last: u16, up: usize, under: usize) -> Vec<String> {
+    let mut talk: Vec<String> = (1..=40).map(|i| format!("  said {i}")).collect();
+    talk.extend(["\u{2022} Here is the chart.".to_owned(), String::new()]);
+    talk.extend((1..=last).map(|r| format!("  [tile:a1b2c3 {r:02}/43]")));
+    let end = talk.len() - up;
+    let mut out = vec!["\u{203a} chart first please".to_owned()];
+    out.extend_from_slice(&talk[end - (39 - under)..end]);
+    out.extend(std::iter::repeat_n(String::new(), under));
+    out
+}
+
+/// The same card scrolled back under a pinned row where the conversation
+/// reaches the screen's last row, or the one over it: the block's rows in
+/// view then end at the foot, but a view's worth of them is no row a
+/// resize left there, and the card stays where it was drawn.
+#[test]
+fn a_card_taller_than_a_view_to_the_foot_scrolled_back_under_a_pinned_row_stays_drawn() {
+    let id = 0x00a1_b2c3;
+    for (under, alternate) in [(0u16, false), (0, true), (1, false), (1, true)] {
+        let rows = usize::from(under);
+        let mut lab = Lab::new(40, 120);
+        lab.alternate = alternate;
+        lab.card_rows = 43;
+        lab.cursor = (39, true);
+        for last in 0..=43 {
+            lab.step(&bare_tall(last, 0, rows));
+        }
+        let s = lab.at(lab.now + 2 * STEADY, &bare_tall(43, 0, rows));
+        let settled: Vec<_> = s
+            .bands
+            .iter()
+            .filter(|b| b.0 == id)
+            .map(|b| (b.1, b.2))
+            .collect();
+        assert_eq!(settled, [(1, 39 - under)], "{under} under, settled");
+        for up in 1..=3 {
+            lab.step(&bare_tall(43, up, rows));
+            let s = lab.at(lab.now + 2 * STEADY, &bare_tall(43, up, rows));
+            let drawn: Vec<_> = s
+                .bands
+                .iter()
+                .filter(|b| b.0 == id)
+                .map(|b| (b.1, b.2))
+                .collect();
+            assert_eq!(
+                drawn, settled,
+                "{under} under, {up} up, alternate {alternate}"
+            );
+        }
+    }
 }
 
 /// The same screen as Pi 1.7.0 draws it while its view is scrolled: its
@@ -4449,6 +4701,42 @@ fn a_resize_ends_the_room_kept_over_claude_codes_box() {
         let f = f.expect("a frame");
         let ours = row_of(&f.text, CLAUDE_STATUS);
         assert_eq!(ours, row_of(&f.live, CLAUDE_STATUS), "{esc} {:#?}", f.text);
+    }
+}
+
+/// Once the agent's own lines have taken the room a stopped block kept over
+/// Claude Code's box, the room is gone: when a line over the box then goes,
+/// as its spinner's does when the turn ends, the box goes up with the
+/// agent's, and is never put back on the row the room kept it on.
+#[test]
+fn claude_codes_box_goes_up_with_the_agents_once_the_room_is_taken() {
+    const SPINNER: &str = "✻ Churning…";
+    for esc in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        let kept = claude_stopped_short(&mut lab, esc, 8);
+        let mut under = vec!["  ⎿  Interrupted · What should Claude do instead?".to_owned()];
+        loop {
+            let mut with = under.clone();
+            with.push(SPINNER.into());
+            let (s, cursor) = claude_inline(8, &with);
+            lab.cursor = (cursor, true);
+            let f = lab.step(&s);
+            if row_of(&f.live, CLAUDE_STATUS).expect("the agent's") >= kept {
+                assert_eq!(row_of(&f.text, CLAUDE_STATUS), Some(kept), "{esc}");
+                break;
+            }
+            under.push(format!("  reply line {}", under.len()));
+        }
+        // The turn ends: the spinner's line goes, the box one row higher.
+        for i in 0..20 {
+            let (s, cursor) = claude_inline(8, &under);
+            lab.cursor = (cursor, true);
+            let f = lab.step(&s);
+            assert_eq!(row_of(&f.live, CLAUDE_STATUS), Some(kept - 1), "{esc} {i}");
+            let own: Vec<_> = f.live.iter().map(|l| agents(l)).collect();
+            assert_eq!(f.text, own, "{esc} {i}: the agent's own screen");
+            assert_eq!(f.cursor, Some(cursor), "{esc} {i}");
+        }
     }
 }
 
@@ -5554,6 +5842,792 @@ fn an_early_card_kept_at_a_resize_is_given_up_at_the_stall_while_the_agent_draws
     assert!(lab.scene.ahead.is_none(), "{:?}", s.bands);
 }
 
+/// The window grows and the agent draws nothing for it: its 16-row screen
+/// stands over blank rows, and the card shown ahead puts the agent's box
+/// lower, with room over it for the block's rows to come. A resize word that
+/// changes no size keeps that layout ([`Scene::keep_place`]). When the block
+/// stalls, the whole box stays on the row the room put it on, the cursor in
+/// it: `OpenCode`'s, and Pi's, whose input row between its rules is blank.
+#[test]
+fn a_box_put_lower_after_a_resize_stays_there_when_the_block_stalls() {
+    let opencode = ["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 1"].map(String::from);
+    let rule = "─".repeat(60);
+    let pi = [&rule, "", &rule, "~/work", "0.1%"].map(String::from);
+    for (name, foot) in [("OpenCode", opencode), ("Pi", pi)] {
+        for when in [When::ByDefault, When::Always] {
+            let at = format!("{name}, {when:?}");
+            // The agent's screen with `k` rows of a 6-row block typed.
+            let draw = |k: usize| {
+                let mut s = vec!["  line 1".to_owned(), "  Here is the chart.".to_owned()];
+                if k > 0 {
+                    s.push("  ```tiles".into());
+                }
+                s.extend((1..k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+                s.resize(11, String::new());
+                s.extend(foot.iter().cloned());
+                s
+            };
+            // The screen row of the box's first row, and the cursor.
+            let boxed = |s: &Shown| {
+                let top = (0..s.text.len()).find(|y| s.text[*y..].starts_with(&foot));
+                (top, s.cursor)
+            };
+            let mut lab = Lab::new(16, 60);
+            lab.card_rows = 6;
+            lab.scene.early(when);
+            lab.cursor = (12, true);
+            lab.step(&draw(0));
+            lab.scene.resized();
+            lab.rows = 22;
+            let mut s = lab.step(&draw(1));
+            for k in 2..=3 {
+                s = lab.step(&draw(k));
+            }
+            assert_eq!(s.bands.len(), 1, "{at}: {s:#?}");
+            let (top, cursor) = boxed(&s);
+            let top = top.unwrap_or_else(|| panic!("{at}: no box in {:#?}", s.text));
+            assert!(top > 11, "{at}: the box at {top}, the agent's at 11");
+            assert_eq!(cursor, Some(top as u16 + 1), "{at}");
+            // A resize word, no size changed.
+            lab.scene.resized();
+            let s = lab.step(&draw(3));
+            assert_eq!(boxed(&s), (Some(top), cursor), "{at}: {:#?}", s.text);
+            assert!(
+                lab.scene.notes().contains(&"early: kept at a resize"),
+                "{at}: {:?}",
+                lab.scene.notes()
+            );
+            let s = lab.at(grew(&lab) + MOST, &draw(3));
+            assert!(
+                lab.scene.notes().contains(&"early: stalled"),
+                "{at}: {:?}",
+                lab.scene.notes()
+            );
+            assert_eq!(boxed(&s), (Some(top), cursor), "{at}: {:#?}", s.text);
+        }
+    }
+}
+
+/// Pi's box, its input row between its rules blank, under a block on a
+/// 16-row screen. The window grows twice and says so; the agent draws its
+/// screen again for the first size only, so 3 blank rows stand under it.
+/// The card shown ahead lays the box out lower, with room over it for the
+/// block's rows to come, and keeps the blank input row: the box stays whole
+/// and the card stops at its room. When the block stalls, the whole box
+/// stands where that room put it, the cursor in its input row.
+#[test]
+fn pis_box_laid_out_lower_keeps_its_room_at_the_stall() {
+    let rule = "─".repeat(58);
+    // The agent's screen of `rows` rows, `k` rows of a 6-row block typed.
+    let draw = |rows: usize, k: usize| {
+        let mut s: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        s.resize(rows - 5, String::new());
+        s.extend([rule.as_str(), "", rule.as_str(), "~/work", "0.1%"].map(String::from));
+        s
+    };
+    let work = |s: &Shown| s.text.iter().position(|l| l == "~/work");
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(16, 58);
+        lab.card_rows = 6;
+        lab.scene.early(when);
+        lab.cursor = (12, true);
+        lab.step(&draw(16, 0));
+        lab.step(&draw(16, 1));
+        lab.scene.resized();
+        lab.rows = 18;
+        lab.step(&draw(16, 1));
+        lab.cursor = (14, true);
+        lab.step(&draw(18, 1));
+        lab.scene.resized();
+        lab.rows = 21;
+        lab.step(&draw(18, 1));
+        let s = lab.step(&draw(18, 2));
+        assert_eq!(s.bands.len(), 1, "{when:?}: {s:#?}");
+        let at = work(&s).unwrap_or_else(|| panic!("{when:?}: no box in {:#?}", s.text));
+        assert!(
+            at > 16,
+            "{when:?}: the box's line at {at}, the agent's at 16"
+        );
+        assert_eq!(
+            s.text[at - 3..at],
+            [rule.clone(), String::new(), rule.clone()],
+            "{when:?}: the box whole: {:#?}",
+            s.text
+        );
+        let s = lab.at(grew(&lab) + MOST, &draw(18, 2));
+        assert!(
+            lab.scene.notes().contains(&"early: stalled"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        assert_eq!(work(&s), Some(at), "{when:?}: {:#?}", s.text);
+        assert_eq!(
+            s.text[at - 3..at],
+            [rule.clone(), String::new(), rule.clone()],
+            "{when:?}: {:#?}",
+            s.text
+        );
+        assert_eq!(s.cursor, Some(at as u16 - 2), "{when:?}");
+    }
+}
+
+/// Pi's box laid out lower, whole, as above; then a resize word that changes
+/// no size keeps that layout ([`Scene::keep_place`]). The kept layout shows
+/// the box's rule under its blank input row where the agent has it, so the
+/// room stays: at the stall the whole box stands where the layout put it.
+#[test]
+fn pis_box_kept_at_a_resize_keeps_its_room_at_the_stall() {
+    let rule = "─".repeat(58);
+    // The agent's screen of `rows` rows, `k` rows of a 6-row block typed.
+    let draw = |rows: usize, k: usize| {
+        let mut s: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        s.resize(rows - 5, String::new());
+        s.extend([rule.as_str(), "", rule.as_str(), "~/work", "0.1%"].map(String::from));
+        s
+    };
+    let work = |s: &Shown| s.text.iter().position(|l| l == "~/work");
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(16, 58);
+        lab.card_rows = 6;
+        lab.scene.early(when);
+        lab.cursor = (12, true);
+        lab.step(&draw(16, 0));
+        lab.step(&draw(16, 1));
+        lab.scene.resized();
+        lab.rows = 18;
+        lab.step(&draw(16, 1));
+        lab.cursor = (14, true);
+        lab.step(&draw(18, 1));
+        lab.scene.resized();
+        lab.rows = 21;
+        lab.step(&draw(18, 1));
+        let s = lab.step(&draw(18, 2));
+        let at = work(&s).unwrap_or_else(|| panic!("{when:?}: no box in {:#?}", s.text));
+        let whole = [rule.clone(), String::new(), rule.clone()];
+        assert_eq!(s.text[at - 3..at], whole, "{when:?}: the box whole");
+        // A resize word, no size changed.
+        lab.scene.resized();
+        let s = lab.step(&draw(18, 2));
+        assert_eq!(work(&s), Some(at), "{when:?}: {:#?}", s.text);
+        assert_eq!(s.text[at - 3..at], whole, "{when:?}: {:#?}", s.text);
+        assert!(
+            lab.scene.notes().contains(&"early: kept at a resize"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        let s = lab.at(grew(&lab) + MOST, &draw(18, 2));
+        assert!(
+            lab.scene.notes().contains(&"early: stalled"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        assert_eq!(work(&s), Some(at), "{when:?}: {:#?}", s.text);
+        assert_eq!(
+            s.text[at - 3..at],
+            [rule.clone(), String::new(), rule.clone()],
+            "{when:?}: {:#?}",
+            s.text
+        );
+        assert_eq!(s.cursor, Some(at as u16 - 2), "{when:?}");
+    }
+}
+
+/// `OpenCode`'s box put lower by the card shown ahead, and that layout kept
+/// at a resize word that changes no size. The agent then draws its box a
+/// row lower: where the kept layout shows the box's new first row, it shows
+/// another row of the box. The room is not kept for it, so at the stall the
+/// box stands where the agent has it, not on a row it stood on nowhere.
+#[test]
+fn a_box_the_agent_moves_under_a_kept_layout_stands_where_the_agent_has_it_at_the_stall() {
+    let foot = ["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 1"].map(String::from);
+    // The agent's screen with `k` rows of a 6-row block typed, its box's
+    // first row on row `at`.
+    let draw = |k: usize, at: usize| {
+        let mut s = vec!["  line 1".to_owned(), "  Here is the chart.".to_owned()];
+        if k > 0 {
+            s.push("  ```tiles".into());
+        }
+        s.extend((1..k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        s.resize(at, String::new());
+        s.extend(foot.iter().cloned());
+        s
+    };
+    let boxed = |s: &Shown| (0..s.text.len()).find(|y| s.text[*y..].starts_with(&foot));
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(16, 60);
+        lab.card_rows = 6;
+        lab.scene.early(when);
+        lab.cursor = (12, true);
+        lab.step(&draw(0, 11));
+        lab.scene.resized();
+        lab.rows = 22;
+        let mut s = lab.step(&draw(1, 11));
+        for k in 2..=3 {
+            s = lab.step(&draw(k, 11));
+        }
+        let top = boxed(&s).unwrap_or_else(|| panic!("{when:?}: no box in {:#?}", s.text));
+        assert!(top > 12, "{when:?}: the box at {top}, the agent's at 11");
+        // A resize word, no size changed; the layout is kept.
+        lab.scene.resized();
+        lab.step(&draw(3, 11));
+        // The agent's box a row lower.
+        lab.cursor = (13, true);
+        let s = lab.step(&draw(3, 12));
+        assert_eq!(boxed(&s), Some(top), "{when:?}: {:#?}", s.text);
+        assert!(
+            lab.scene.notes().contains(&"early: kept at a resize"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        let s = lab.at(grew(&lab) + MOST, &draw(3, 12));
+        assert!(
+            lab.scene.notes().contains(&"early: stalled"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        assert_eq!(boxed(&s), Some(12), "{when:?}: {:#?}", s.text);
+        assert_eq!(s.cursor, Some(13), "{when:?}");
+    }
+}
+
+/// Pi's box under a block on a 16-row screen 58 columns wide, its rules
+/// wider than that, cards shown ahead by default. The window grows to 19
+/// rows and says so; the agent draws nothing for it, so 3 blank rows stand
+/// under its screen. A row typed shows the card ahead, which lays the box out
+/// lower, at the foot, with room over it for the block's rows to come. The
+/// window then says it is 60 columns wide, and the agent draws nothing more:
+/// the layout kept at that resize shows the box's rules as wide as the old
+/// size cut them, the window shows the agent's as wide as the new one does.
+/// When the block stalls, the whole box stands where that room put it, the
+/// cursor in it.
+#[test]
+fn pis_box_kept_through_a_wider_window_keeps_its_room_at_the_stall() {
+    let rule = "─".repeat(60);
+    // The agent's 16-row screen cut at `cols`: `k` rows of a 6-row block
+    // typed, and `part` characters of the next.
+    let draw = |cols: usize, k: u16, part: usize| {
+        let mut talk: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+        talk.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        if part > 0 {
+            talk.push(format!("  [tile:a1b2c3 {:02}/06]", k + 1)[..part].to_owned());
+        }
+        let mut s = talk[talk.len() - 10..].to_vec();
+        s.extend(["", &rule, "", &rule, "~/work", "0.1%"].map(String::from));
+        s.iter()
+            .map(|l| l.chars().take(cols).collect())
+            .collect::<Vec<String>>()
+    };
+    let work = |s: &Shown| s.text.iter().position(|l| l == "~/work");
+    let mut lab = Lab::new(16, 58);
+    lab.card_rows = 6;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (12, true);
+    for part in [1, 2, 3, 4, 5, 15] {
+        lab.step(&draw(58, 0, part));
+    }
+    lab.step(&draw(58, 1, 6));
+    lab.step(&draw(58, 1, 20));
+    lab.scene.resized();
+    lab.rows = 19;
+    lab.step(&draw(58, 1, 20));
+    let s = lab.step(&draw(58, 2, 0));
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    let at = work(&s).unwrap_or_else(|| panic!("no box in {:#?}", s.text));
+    assert!(at > 14, "the box's line at {at}, the agent's at 14");
+    lab.scene.resized();
+    (lab.cols, lab.edge) = (60, 60);
+    let s = lab.step(&draw(60, 2, 0));
+    assert!(
+        lab.scene.notes().contains(&"early: kept at a resize"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!(work(&s), Some(at), "{:#?}", s.text);
+    let s = lab.at(grew(&lab) + MOST, &draw(60, 2, 0));
+    assert!(
+        lab.scene.notes().contains(&"early: stalled"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!(work(&s), Some(at), "{:#?}", s.text);
+    assert_eq!(
+        s.text[at - 3..at],
+        [rule.clone(), String::new(), rule.clone()],
+        "{:#?}",
+        s.text
+    );
+    assert_eq!(s.cursor, Some(at as u16 - 2));
+}
+
+/// `OpenCode`'s box under a block on a 16-row screen, cards shown ahead by
+/// default. The window grows to 23 rows and says so before the block begins;
+/// the agent draws nothing for it, so 7 blank rows stand under its screen.
+/// Rows typed show the card ahead, which lays the box out lower, with room
+/// over it for the block's rows to come. The window then shrinks to 20 rows,
+/// with a word or without, and the agent draws nothing more: the layout kept
+/// at that resize shows the box where it was, under a 10-row card cut at the
+/// screen's foot. When the block stalls, the box stays on the row that room
+/// put it on, the cursor in it, cut there as before; until the agent draws
+/// its screen for the new size, where it moves once, to the agent's row.
+#[test]
+fn opencodes_box_kept_through_a_shrink_keeps_its_room_at_the_stall() {
+    for (n, said) in [(6, false), (10, true)] {
+        let at = format!("{n} rows, said: {said}");
+        // The agent's screen of `rows` rows with the reply typed `typed`
+        // characters on.
+        let sized = |rows: usize, typed: usize| {
+            let reply = (1..=n)
+                .map(|r| format!("  [tile:a1b2c3 {r:02}/{n:02}]"))
+                .collect::<Vec<_>>()
+                .concat();
+            let mut talk = vec!["  line 1".to_owned()];
+            talk.extend(
+                reply.as_bytes()[..typed]
+                    .chunks(21)
+                    .map(|c| String::from_utf8_lossy(c).into_owned()),
+            );
+            let mut s = talk[talk.len().saturating_sub(rows - 6)..].to_vec();
+            s.resize(rows - 5, String::new());
+            s.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 2"].map(String::from));
+            s
+        };
+        let draw = |typed: usize| sized(16, typed);
+        let boxed = |s: &Shown| s.text.iter().position(|l| l == "  ┃ + box");
+        let mut lab = Lab::new(16, 58);
+        lab.card_rows = n;
+        lab.scene.early(When::ByDefault);
+        lab.cursor = (12, true);
+        lab.step(&draw(0));
+        lab.scene.resized();
+        lab.rows = 23;
+        lab.step(&draw(0));
+        let s = lab.step(&draw(60));
+        assert_eq!(s.bands.len(), 1, "{at}: {s:#?}");
+        let row = boxed(&s).unwrap_or_else(|| panic!("{at}: no box in {:#?}", s.text));
+        assert!(row > 12, "{at}: the box at {row}, the agent's at 12");
+        assert_eq!(s.cursor, Some(row as u16), "{at}");
+        if said {
+            lab.scene.resized();
+        }
+        lab.rows = 20;
+        let s = lab.step(&draw(60));
+        assert!(
+            lab.scene.notes().contains(&"early: kept at a resize"),
+            "{at}: {:?}",
+            lab.scene.notes()
+        );
+        let kept = (boxed(&s), s.cursor, s.text[row - 1].clone());
+        assert_eq!(
+            kept,
+            (Some(row), Some(row as u16), "  ┃".to_owned()),
+            "{at}: {:#?}",
+            s.text
+        );
+        let s = lab.at(grew(&lab) + MOST, &draw(60));
+        assert!(
+            lab.scene.notes().contains(&"early: stalled"),
+            "{at}: {:?}",
+            lab.scene.notes()
+        );
+        let stalled = (boxed(&s), s.cursor, s.text[row - 1].clone());
+        assert_eq!(stalled, kept, "{at}: {:#?}", s.text);
+        lab.cursor = (16, true);
+        let s = lab.step(&sized(20, 60));
+        assert_eq!(
+            (boxed(&s), s.cursor),
+            (Some(16), Some(16)),
+            "{at}: {:#?}",
+            s.text
+        );
+        assert!(lab.scene.room.is_none(), "{at}");
+    }
+}
+
+/// `OpenCode`'s box under a block on a 16-row screen, cards shown ahead by
+/// default. The window grows to 23 rows and says so before the block begins;
+/// the agent draws nothing for it. Rows typed show a 5-row card ahead, which
+/// lays the box out lower, with room over it for the block's rows to come.
+/// The window then shrinks to 14 rows and says so, which cuts the agent's
+/// old screen at its box's foot: no blank row stands under it. When the
+/// block stalls, the box stays on the row that room put it on, cut there.
+/// The agent then draws its screen for 14 rows, its box at the foot with no
+/// blank row under it either: the box moves once, to the agent's row, whole.
+#[test]
+fn opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall() {
+    let n = 5;
+    // The agent's screen of `rows` rows with the reply typed `typed`
+    // characters on.
+    let sized = |rows: usize, typed: usize| {
+        let reply = (1..=n)
+            .map(|r| format!("  [tile:a1b2c3 {r:02}/{n:02}]"))
+            .collect::<Vec<_>>()
+            .concat();
+        let mut talk = vec!["  line 1".to_owned()];
+        talk.extend(
+            reply.as_bytes()[..typed]
+                .chunks(21)
+                .map(|c| String::from_utf8_lossy(c).into_owned()),
+        );
+        let mut s = talk[talk.len().saturating_sub(rows - 6)..].to_vec();
+        s.resize(rows - 5, String::new());
+        s.extend(["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀", "spin 2"].map(String::from));
+        s
+    };
+    let draw = |typed: usize| sized(16, typed);
+    let boxed = |s: &Shown| s.text.iter().position(|l| l == "  ┃ + box");
+    let mut lab = Lab::new(16, 58);
+    lab.card_rows = n;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (12, true);
+    lab.step(&draw(0));
+    lab.scene.resized();
+    lab.rows = 23;
+    lab.step(&draw(0));
+    let s = lab.step(&draw(60));
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    let row = boxed(&s).unwrap_or_else(|| panic!("no box in {:#?}", s.text));
+    assert_eq!(row, 14, "{:#?}", s.text);
+    lab.scene.resized();
+    lab.rows = 14;
+    // The agent's old screen, its last rows cut: the box's top rows at the
+    // foot, no blank row under them.
+    let s = lab.step(&draw(60)[..14]);
+    assert!(
+        lab.scene.notes().contains(&"early: kept at a resize"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    let kept = (boxed(&s), s.text[row - 1].clone());
+    assert_eq!(kept, (None, "  ┃".to_owned()), "{:#?}", s.text);
+    let s = lab.at(grew(&lab) + MOST, &draw(60)[..14]);
+    assert!(
+        lab.scene.notes().contains(&"early: stalled"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!((boxed(&s), s.text[row - 1].clone()), kept, "{:#?}", s.text);
+    // Its drawing for 14 rows: the box at the foot, its input row on 10.
+    lab.cursor = (10, true);
+    let s = lab.step(&sized(14, 60));
+    assert_eq!((boxed(&s), s.cursor), (Some(10), Some(10)), "{:#?}", s.text);
+    assert!(lab.scene.room.is_none());
+}
+
+/// `OpenCode`'s screen of `rows` rows over a block of `n` rows, as in
+/// [`opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall`]:
+/// the reply typed `typed` characters on, `input` in its input row, and
+/// `spin` in the working row under its box.
+fn opencode_cut(n: u16, rows: usize, typed: usize, input: &str, spin: &str) -> Vec<String> {
+    let reply = (1..=n)
+        .map(|r| format!("  [tile:a1b2c3 {r:02}/{n:02}]"))
+        .collect::<Vec<_>>()
+        .concat();
+    let mut talk = vec!["  line 1".to_owned()];
+    talk.extend(
+        reply.as_bytes()[..typed]
+            .chunks(21)
+            .map(|c| String::from_utf8_lossy(c).into_owned()),
+    );
+    let mut s = talk[talk.len().saturating_sub(rows - 6)..].to_vec();
+    s.resize(rows - 5, String::new());
+    s.extend([
+        "  ┃".to_owned(),
+        format!("  ┃ {input}"),
+        "  ┃".to_owned(),
+        "  ╹▀▀▀▀▀▀▀".to_owned(),
+        spin.to_owned(),
+    ]);
+    s
+}
+
+/// [`opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall`]
+/// up to its stall: the window grows from 16 rows to 23, a 5-row card is
+/// shown ahead, then the window shrinks to 14 rows, which cuts the agent's
+/// old screen at its box's foot. Its input row and the cursor are out of
+/// view, and the room is kept for a box cut at the foot.
+fn opencodes_box_cut_at_the_stall() -> Lab {
+    let mut lab = Lab::new(16, 58);
+    lab.card_rows = 5;
+    lab.scene.early(When::ByDefault);
+    // The input row, where the agent keeps the cursor.
+    lab.cursor = (12, true);
+    let draw = |typed: usize| opencode_cut(5, 16, typed, "+ box", "spin 2");
+    lab.step(&draw(0));
+    lab.scene.resized();
+    lab.rows = 23;
+    lab.step(&draw(0));
+    let s = lab.step(&draw(60));
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    lab.scene.resized();
+    lab.rows = 14;
+    lab.step(&draw(60)[..14]);
+    let s = lab.at(grew(&lab) + MOST, &draw(60)[..14]);
+    assert!(
+        lab.scene.notes().contains(&"early: stalled"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    // The stall moves nothing: the box stays cut where the room put it.
+    assert_eq!(
+        (typed_row(&s, "+ box"), s.cursor),
+        (None, None),
+        "{:#?}",
+        s.text
+    );
+    assert!(lab.scene.room.as_ref().is_some_and(|r| r.under.is_some()));
+    lab
+}
+
+/// The row that shows `OpenCode`'s input row with `input` in it.
+fn typed_row(s: &Shown, input: &str) -> Option<usize> {
+    s.text.iter().position(|l| *l == format!("  ┃ {input}"))
+}
+
+/// As [`opencodes_box_cut_by_a_shrink_moves_to_the_agents_redraw_after_the_stall`],
+/// but after the stall the agent draws nothing for 14 rows: the person
+/// types, and the agent echoes each key in its input row on its old screen.
+/// The stall keeps the box cut where the room put it, its input row out of
+/// view; the first key echoed moves the box once, to the agent's row, so the
+/// input row and the cursor show while the person types.
+#[test]
+fn a_key_echoed_under_a_box_cut_by_a_shrink_moves_it_to_the_agents_row() {
+    let mut lab = opencodes_box_cut_at_the_stall();
+    let draw = |input: &str| opencode_cut(5, 16, 60, input, "spin 2")[..14].to_vec();
+    for input in ["+ boxh", "+ boxhi", "+ boxhi there"] {
+        lab.scene.touched(lab.now + 10 * MS);
+        let s = lab.step(&draw(input));
+        assert_eq!(
+            (typed_row(&s, input), s.cursor),
+            (Some(12), Some(12)),
+            "{input}: {:#?}",
+            s.text
+        );
+        assert!(lab.scene.room.is_none(), "{input}");
+    }
+    let s = lab.at(lab.now + 10 * MOST, &draw("+ boxhi there"));
+    assert_eq!(
+        (typed_row(&s, "+ boxhi there"), s.cursor),
+        (Some(12), Some(12)),
+        "{:#?}",
+        s.text
+    );
+}
+
+/// As [`a_key_echoed_under_a_box_cut_by_a_shrink_moves_it_to_the_agents_row`],
+/// but the agent has not echoed the key yet: the key alone moves nothing,
+/// and the box stays cut until the echo, which moves it once.
+#[test]
+fn a_box_cut_by_a_shrink_moves_at_the_keys_echo_not_at_the_key() {
+    let mut lab = opencodes_box_cut_at_the_stall();
+    let draw = |input: &str| opencode_cut(5, 16, 60, input, "spin 2")[..14].to_vec();
+    lab.scene.touched(lab.now + 10 * MS);
+    let s = lab.step(&draw("+ box"));
+    assert_eq!(
+        (typed_row(&s, "+ box"), s.cursor),
+        (None, None),
+        "{:#?}",
+        s.text
+    );
+    assert!(lab.scene.room.is_some());
+    let s = lab.at(lab.now + 2 * MOST, &draw("+ box"));
+    assert_eq!(
+        (typed_row(&s, "+ box"), s.cursor),
+        (None, None),
+        "{:#?}",
+        s.text
+    );
+    let s = lab.step(&draw("+ boxh"));
+    assert_eq!(
+        (typed_row(&s, "+ boxh"), s.cursor),
+        (Some(12), Some(12)),
+        "{:#?}",
+        s.text
+    );
+    assert!(lab.scene.room.is_none());
+}
+
+/// As [`a_key_echoed_under_a_box_cut_by_a_shrink_moves_it_to_the_agents_row`],
+/// but nothing comes after the stall: frames of the same screen a second
+/// apart for 12 s. The clock alone moves nothing; the box stays cut.
+#[test]
+fn the_clock_alone_keeps_a_box_cut_by_a_shrink() {
+    let mut lab = opencodes_box_cut_at_the_stall();
+    let draw = opencode_cut(5, 16, 60, "+ box", "spin 2")[..14].to_vec();
+    for k in 1..=12 {
+        let s = lab.at(lab.now + 1000 * MS, &draw);
+        assert_eq!(
+            (typed_row(&s, "+ box"), s.cursor),
+            (None, None),
+            "clock {k} s: {:#?}",
+            s.text
+        );
+    }
+    assert!(lab.scene.room.as_ref().is_some_and(|r| r.under.is_some()));
+}
+
+/// `OpenCode`'s box cut at the foot by a shrink to 20 rows, the working row
+/// under it still on the agent's grid: as the block stalls, the box stays
+/// cut where the room put it. The agent's working row then turns by itself
+/// (its spinner), with no key and no drawing for the new size: the box stays
+/// cut, as with the clock alone.
+#[test]
+fn a_box_cut_by_a_shrink_stays_through_the_working_row_turning() {
+    let n = 10;
+    let mut lab = Lab::new(16, 58);
+    lab.card_rows = n;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (12, true);
+    let draw = |typed: usize, spin: &str| opencode_cut(n, 16, typed, "+ box", spin);
+    lab.step(&draw(0, "spin 2"));
+    lab.scene.resized();
+    lab.rows = 23;
+    lab.step(&draw(0, "spin 2"));
+    lab.step(&draw(60, "spin 2"));
+    lab.scene.resized();
+    lab.rows = 20;
+    let s = lab.step(&draw(60, "spin 2"));
+    let kept = (typed_row(&s, "+ box"), s.cursor);
+    let s = lab.at(grew(&lab) + MOST, &draw(60, "spin 2"));
+    assert!(
+        lab.scene.notes().contains(&"early: stalled"),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert_eq!((typed_row(&s, "+ box"), s.cursor), kept, "{:#?}", s.text);
+    assert!(lab.scene.room.as_ref().is_some_and(|r| r.under.is_some()));
+    for k in 3..8 {
+        let s = lab.step(&draw(60, &format!("spin {k}")));
+        assert_eq!(
+            (typed_row(&s, "+ box"), s.cursor),
+            kept,
+            "spin {k}: {:#?}",
+            s.text
+        );
+    }
+    assert!(lab.scene.room.is_some());
+}
+
+/// Pi's 16-row screen over blank rows, with no resize: the card shown ahead
+/// puts its box lower, with room over it for the block's rows to come. When
+/// the block stalls, the whole box stays on the row the room put it on, its
+/// blank input row between its rules and the cursor in it.
+#[test]
+fn pis_box_put_lower_stays_whole_when_the_block_stalls() {
+    let rule = "─".repeat(60);
+    let foot = [rule.as_str(), "", rule.as_str(), "~/work", "0.1%"].map(String::from);
+    // The agent's screen with `k` rows of a 6-row block typed.
+    let draw = |k: usize| {
+        let mut s = vec!["  line 1".to_owned(), "  Here is the chart.".to_owned()];
+        if k > 0 {
+            s.push("  ```tiles".into());
+        }
+        s.extend((1..k).map(|r| format!("  [tile:a1b2c3 {r:02}/06]")));
+        s.resize(11, String::new());
+        s.extend(foot.iter().cloned());
+        s
+    };
+    // The screen row of the box's first row, and the cursor.
+    let boxed = |s: &Shown| {
+        let top = (0..s.text.len()).find(|y| s.text[*y..].starts_with(&foot));
+        (top, s.cursor)
+    };
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(22, 60);
+        lab.card_rows = 6;
+        lab.scene.early(when);
+        lab.cursor = (12, true);
+        let mut s = lab.step(&draw(0));
+        for k in 1..=3 {
+            s = lab.step(&draw(k));
+        }
+        assert_eq!(s.bands.len(), 1, "{when:?}: {s:#?}");
+        let (top, cursor) = boxed(&s);
+        let top = top.unwrap_or_else(|| panic!("{when:?}: no box in {:#?}", s.text));
+        assert!(top > 11, "{when:?}: the box at {top}, the agent's at 11");
+        assert_eq!(cursor, Some(top as u16 + 1), "{when:?}");
+        let s = lab.at(grew(&lab) + MOST, &draw(3));
+        assert!(
+            lab.scene.notes().contains(&"early: stalled"),
+            "{when:?}: {:?}",
+            lab.scene.notes()
+        );
+        assert_eq!(boxed(&s), (Some(top), cursor), "{when:?}: {:#?}", s.text);
+    }
+}
+
+/// Pi's block typed to half its third row, its card in its own place over
+/// Pi's box at the foot of 28 rows. The window shrinks to 25 rows, which
+/// cuts the box's last rows off, grows to 26 and says its size four times
+/// more, Pi drawing nothing: the card's layout is kept through each. Pi
+/// then draws its screen for 26 rows, its box two rows up, the block where
+/// it stood and no row typed. That frame shows Pi's box where Pi has it,
+/// the cursor in it, and the card's stall moves neither (before, the kept
+/// layout stood until the stall with half a box and the cursor on the old
+/// size's row, and the stall's frame, the clock alone on, moved the cursor
+/// two rows up).
+#[test]
+fn a_card_in_its_own_place_kept_at_resizes_shows_pis_box_where_pi_draws_it() {
+    let rule = "─".repeat(58);
+    // Pi's screen of `rows` rows, the block typed as far as `typed` says.
+    let draw = |rows: usize, typed: bool| {
+        let mut s: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+        if typed {
+            let block = [
+                "  [tile:a1b2c3 01/06]",
+                "  [tile:a1b2c3 02/06]",
+                "  [tile:a1b2c3 03/",
+            ];
+            s.extend(block.map(String::from));
+        }
+        s.resize(rows - 5, String::new());
+        s.extend([rule.as_str(), "", rule.as_str(), "~/work", "0.1%"].map(String::from));
+        s
+    };
+    // The screen row of the box's first row, and the cursor.
+    let boxed = |s: &Shown| {
+        let foot = &draw(6, false)[1..];
+        let top = (0..s.text.len()).find(|y| s.text[*y..].starts_with(foot));
+        (top, s.cursor)
+    };
+    let mut lab = Lab::new(28, 58);
+    lab.card_rows = 6;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (24, true);
+    lab.at(Duration::ZERO, &draw(28, false));
+    let s = lab.at(Duration::ZERO, &draw(28, true));
+    assert_eq!((s.bands.len(), boxed(&s)), (1, (Some(23), Some(24))));
+    let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
+    assert_eq!(rise, Some(Rise::WithAgent), "in its own place");
+    // 25 rows, with no word of it: Pi's old screen, cut at the foot.
+    let mut old = draw(28, true);
+    old.truncate(25);
+    lab.rows = 25;
+    lab.at(298 * MS, &old);
+    // 26 rows: a blank row under it. The window says so, and four times
+    // more.
+    lab.rows = 26;
+    for k in 0..5 {
+        lab.scene.resized();
+        let s = lab.at((942 + 300 * k) * MS, &old);
+        assert_eq!(s.bands.len(), 1, "size report {k}: {:#?}", s.text);
+        assert_eq!(kept(&lab), (true, false), "size report {k}");
+    }
+    // Pi's screen for 26 rows.
+    lab.cursor = (22, true);
+    let s = lab.at(2500 * MS, &draw(26, true));
+    assert_eq!(s.bands.len(), 1, "{:#?}", s.text);
+    assert_eq!(boxed(&s), (Some(21), Some(22)), "{:#?}", s.text);
+    // The stall, on this frame and none before it: the box and the cursor
+    // stay.
+    lab.scene.notes();
+    let s = lab.at(grew(&lab) + MOST, &draw(26, true));
+    let notes = lab.scene.notes();
+    assert!(notes.contains(&"early: stalled"), "{notes:?}");
+    assert_eq!(boxed(&s), (Some(21), Some(22)), "{:#?}", s.text);
+}
+
 /// A second resize before the agent has drawn its screen for the first:
 /// its screen is still its old one, cut again, and a row it types there
 /// [`REDRAW`] and more after the second resize keeps the card where it
@@ -5571,6 +6645,260 @@ fn an_early_card_kept_at_two_resizes_stays_while_the_agent_types_on_its_old_scre
     assert_eq!(s.bands, before.bands);
     assert_eq!(s.text[..36], before.text[..36]);
     assert_eq!(kept(&lab), (true, false));
+}
+
+/// A card shown ahead from an agent's screen drawn for another size (no
+/// plan: its box not at the foot), kept at a resize. The agent then draws
+/// its screen for the new size, its box at the foot a row lower than the
+/// resize left it, the block where it stood and grown by no row: the frame
+/// of that drawing shows the box where the agent has it (before, the box
+/// stood where the old size had it until the card's stall, and a frame the
+/// clock alone brought moved it then).
+#[test]
+fn an_early_card_kept_at_a_resize_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.loose));
+    lab.scene.resized();
+    lab.rows = 41;
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &all[34]);
+    assert_eq!((&s.bands, box_row(&s)), (&before.bands, Some(36)));
+    assert_eq!(kept(&lab), (true, false));
+    // The agent's screen for 41 rows, 110 ms on: the box a row lower.
+    let new = typed(Layout { rows: 41, ..l }, N);
+    lab.cursor.0 = INPUT + 1;
+    let s = lab.at(t + 110 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(37)));
+    assert_eq!(kept(&lab), (false, false));
+    // It stays there, through the stall.
+    let s = lab.at(t + 300 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+    assert_eq!(
+        lab.scene.notes(),
+        ["early: region", "early: kept at a resize", "early: stalled"]
+    );
+}
+
+/// The same with the block wheeled out of view across the resize and the
+/// agent's drawing for the new size: the first look at the new size with the
+/// block in view is already that drawing, so the box shows where the agent
+/// has it from that frame on (before, it stood where the card's kept layout
+/// had it until the card's stall).
+#[test]
+fn an_early_card_kept_at_a_resize_out_of_view_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The person wheels the agent's view up to the sentence before the
+    // block, and the window grows a row there.
+    let t = lab.now + 45 * MS;
+    lab.scene.wheel(t);
+    let s = lab.at(t, &all[2]);
+    assert_eq!(s.bands.len(), 0);
+    lab.scene.resized();
+    lab.rows = 41;
+    // The agent's screen for 41 rows, the view still up: the box a row lower.
+    let new = typed(Layout { rows: 41, ..l }, N);
+    lab.cursor.0 = INPUT + 1;
+    let s = lab.at(t + 110 * MS, &new[2]);
+    assert_eq!((s.bands.len(), box_row(&s)), (0, Some(37)));
+    // The wheel back down: the block in view, the box where the agent has it.
+    lab.scene.wheel(t + 600 * MS);
+    let s = lab.at(t + 600 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(37)));
+    // It stays there, through the stall.
+    let s = lab.at(t + 900 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(37));
+}
+
+/// The same with the window grown by more rows than the box may stand over
+/// at the foot: the card's layout at the new size leaves the box off the
+/// foot, yet it shows it where the kept screen has it, so the agent's
+/// drawing for the new size, already there at the wheel back, moves the box
+/// at once (before, it stood where the old size had it until the stall).
+#[test]
+fn an_early_card_kept_at_a_resize_grown_out_of_view_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The person wheels the agent's view up to the sentence before the
+    // block, and the window grows five rows there.
+    let t = lab.now + 45 * MS;
+    lab.scene.wheel(t);
+    let s = lab.at(t, &all[2]);
+    assert_eq!(s.bands.len(), 0);
+    lab.scene.resized();
+    lab.rows = 47;
+    // The agent's screen for 47 rows, the view still up.
+    let new = typed(Layout { rows: 47, ..l }, N);
+    lab.cursor.0 = INPUT + 7;
+    let s = lab.at(t + 110 * MS, &new[2]);
+    assert_eq!((s.bands.len(), box_row(&s)), (0, Some(43)));
+    // The wheel back down: the block in view, the box where the agent has it.
+    lab.scene.wheel(t + 600 * MS);
+    let s = lab.at(t + 600 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(43)));
+    // It stays there, through the stall.
+    let s = lab.at(t + 900 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(43));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(43));
+}
+
+/// A window shrunk where the agent's first look at the new size is already
+/// its drawing for it: the box moves up with the agent's at once, as one
+/// moved down does (before, the card kept the old screen, its box where the
+/// old size had it, until the stall).
+#[test]
+fn an_early_card_kept_at_a_shrink_already_redrawn_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (_, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The window shrinks four rows, and the first look at it is the agent's
+    // screen for 38 rows: its box two rows up.
+    let t = lab.now + 45 * MS;
+    lab.scene.resized();
+    lab.rows = 38;
+    let new = typed(Layout { rows: 38, ..l }, N);
+    lab.cursor.0 = INPUT - 2;
+    let s = lab.at(t, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(34)));
+    // It stays there, through the stall.
+    let s = lab.at(t + 300 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(34));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(34));
+}
+
+/// A card kept at a resize through a second size report: the kept layout,
+/// grown past the rows its box may stand over, is the new baseline, and the
+/// agent's drawing for the new size, already there at the wheel back, moves
+/// the box at once (before, it stood where the old size had it until the
+/// stall).
+#[test]
+fn an_early_card_kept_through_a_second_size_report_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The window grows five rows: the agent's old screen, blank rows under
+    // its box.
+    let t = lab.now + 45 * MS;
+    lab.scene.resized();
+    lab.rows = 47;
+    let s = lab.at(t, &all[34]);
+    assert_eq!((s.bands.len(), box_row(&s)), (1, Some(36)));
+    // The person wheels the view up to the sentence before the block, and
+    // the terminal reports the same size again.
+    lab.scene.wheel(t + 50 * MS);
+    let s = lab.at(t + 50 * MS, &all[2]);
+    assert_eq!(s.bands.len(), 0);
+    lab.scene.resized();
+    // The agent's screen for 47 rows, the view still up.
+    let new = typed(Layout { rows: 47, ..l }, N);
+    lab.cursor.0 = INPUT + 7;
+    let s = lab.at(t + 110 * MS, &new[2]);
+    assert_eq!(s.bands.len(), 0);
+    // The wheel back down: the block in view, the box where the agent has it.
+    lab.scene.wheel(t + 600 * MS);
+    let s = lab.at(t + 600 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(43)));
+    let s = lab.at(grew(&lab) + MOST, &new[34]);
+    assert_eq!(box_row(&s), Some(43));
+}
+
+/// A card kept through a shrink that cuts the box off the agent's old
+/// screen, and a second size report at the same size: the kept layout shows
+/// no box, so the agent's box at the foot is its drawing for the new size,
+/// and it moves the card at once (before, the card stood with no box at all
+/// until the stall).
+#[test]
+fn an_early_card_kept_cut_through_a_second_size_report_shows_the_box_where_the_agent_draws_it() {
+    let box_row = |s: &Shown| s.text.iter().position(|r| r == "  ┃ + box");
+    let l = Layout {
+        said: 4,
+        ..OPENCODE
+    };
+    let mut lab = Lab::new(42, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, before) = half(&mut lab, l, 5 + 30);
+    assert_eq!(
+        (before.held, before.bands.len(), box_row(&before)),
+        (false, 1, Some(36))
+    );
+    // The window shrinks to 34 rows: the agent's old screen, its box cut off.
+    let t = lab.now + 45 * MS;
+    lab.scene.resized();
+    lab.rows = 34;
+    lab.cursor.0 = 33;
+    let s = lab.at(t, &all[34][..34]);
+    assert_eq!((s.bands.len(), box_row(&s)), (1, None));
+    assert_eq!(kept(&lab), (true, false));
+    // The terminal reports the same size again, and the agent draws its
+    // screen for 34 rows: the box at its foot.
+    lab.scene.resized();
+    let new = typed(Layout { rows: 34, ..l }, N);
+    lab.cursor.0 = INPUT - 6;
+    let s = lab.at(t + 110 * MS, &new[34]);
+    assert_eq!((s.held, s.bands.len(), box_row(&s)), (false, 1, Some(30)));
+    let s = lab.at(t + 400 * MS, &new[34]);
+    assert_eq!(box_row(&s), Some(30));
 }
 
 /// `OpenCode`'s screen at `rows` rows, and the row of its input.
@@ -5668,6 +6996,61 @@ fn a_resize_seen_only_by_a_look_is_read_in_that_look_and_types_no_row() {
     assert!(lab.scene.ahead.is_some());
     assert!(!lab.scene.notes().contains(&"early: stalled"));
     lab.at(last + MOST, &cut);
+    assert!(lab.scene.notes().contains(&"early: stalled"));
+    assert!(lab.scene.ahead.is_none());
+}
+
+/// `OpenCode`'s 40-row screen `on` with its view wheeled `by` lines up: its
+/// conversation's 34 rows lower, the lines before them over them.
+fn wheeled_up(on: &[String], by: usize) -> Vec<String> {
+    let first: usize = on[0]
+        .trim()
+        .strip_prefix("line ")
+        .and_then(|n| n.parse().ok())
+        .expect("a line at the top");
+    let mut out: Vec<String> = (first - by..first).map(|i| format!("  line {i}")).collect();
+    out.extend_from_slice(&on[..34 - by]);
+    out.extend_from_slice(&on[34..]);
+    out
+}
+
+/// After a said resize that leaves no layout of the card (the agent's view
+/// wheeled up, the block cut), the window goes back to its size with no
+/// word: the look's own size check sees that resize too, so the block's rows
+/// that come back where they stood are no growth, and the stall still comes
+/// [`MOST`] after the block last grew.
+#[test]
+fn a_resize_seen_only_by_a_look_after_a_said_one_types_no_row() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    // The person's wheel moves the agent's view up: the block's last rows
+    // out of view, the card cut, its last row in view another.
+    let up = wheeled_up(&all[34], 3);
+    assert_eq!(up[33], "  [tile:a1b2c3 07/22]");
+    let last = lab.now + 100 * MS;
+    lab.at(last, &up);
+    assert_eq!(grew(&lab), last);
+    let _ = lab.scene.notes();
+    // The window shrinks, and says so: the agent's screen cut at the foot.
+    lab.scene.resized();
+    (lab.rows, lab.cursor) = (30, (29, false));
+    let cut = up[..30].to_vec();
+    lab.at(last + 100 * MS, &cut);
+    lab.at(last + 200 * MS, &cut);
+    assert_eq!(grew(&lab), last);
+    // Past the said resize's redraw, it grows back with no word: the rows
+    // come back where they stood.
+    (lab.rows, lab.cursor) = (40, (INPUT, true));
+    let back = last + 200 * MS + REDRAW + 100 * MS;
+    lab.at(back, &up);
+    assert_eq!(grew(&lab), last, "rows back where they stood typed none");
+    lab.at(last + MOST - MS, &up);
+    assert!(lab.scene.ahead.is_some());
+    assert!(!lab.scene.notes().contains(&"early: stalled"));
+    lab.at(last + MOST, &up);
     assert!(lab.scene.notes().contains(&"early: stalled"));
     assert!(lab.scene.ahead.is_none());
 }
@@ -6743,6 +8126,754 @@ fn a_key_in_an_early_cards_settle_shows_every_held_line_at_once() {
     assert!(held > 0, "no frame held lines: the test tests nothing");
 }
 
+/// The window a row taller while an early card is shown, its block ended on
+/// the agent's old screen and a line typed under it, then the agent's screen
+/// drawn for the new size: from that drawing the agent's box shows where the
+/// agent has it, and no frame the clock alone brings in the settle moves it.
+/// With no resize, the settle holds that line as before.
+#[test]
+fn a_settle_after_a_resize_shows_the_box_where_the_agent_draws_it() {
+    settle_after_a_resize(None);
+    settle_after_a_resize(Some(15));
+}
+
+/// The same with the window a row taller just before the card's first
+/// frame, at the block's first row: the resize counts as one under the
+/// card, though the block ends more than [`REDRAW`] after it.
+#[test]
+fn a_settle_after_a_resize_before_a_cards_first_frame_shows_the_box_where_the_agent_draws_it() {
+    settle_after_a_resize(Some(1));
+}
+
+/// The window a row taller while Pi's block is typed with its card in its
+/// own place, over Pi's box pinned to the foot, Pi typing on its old screen,
+/// a line typed under the block's end, then Pi's screen drawn for the
+/// window's size: the box stands where Pi has it from that drawing, and no
+/// frame the clock alone brings in the settle moves it.
+#[test]
+fn a_settle_after_a_resize_over_pis_box_in_its_own_place_shows_it_where_pi_draws_it() {
+    let pi = Layout { pi: true, ..FULL };
+    for at in [None, Some(15), Some(21)] {
+        own_place_settle_after_a_resize((pi, "~/work"), (30, N), at, 41, &["", "  T"]);
+    }
+}
+
+/// The same over a plain box pinned to the foot: one line under the block
+/// or two, the window one row taller or two.
+#[test]
+fn a_settle_after_a_resize_over_a_box_pinned_to_the_foot_in_its_own_place_shows_it_where_it_is_drawn()
+ {
+    for at in [None, Some(15), Some(21)] {
+        own_place_settle_after_a_resize((FULL, "+ box"), (30, N), at, 41, &["", "  T"]);
+        own_place_settle_after_a_resize((FULL, "+ box"), (30, N), at, 41, &["  T"]);
+        own_place_settle_after_a_resize((FULL, "+ box"), (30, N), at, 42, &["", "  T"]);
+    }
+}
+
+/// The same with a conversation too short to scroll: the box goes down by
+/// every row the window gained, the lines over it where they were.
+#[test]
+fn a_settle_after_a_resize_over_a_pinned_box_and_a_short_conversation_shows_it_where_it_is_drawn() {
+    let pi = Layout { pi: true, ..FULL };
+    for to in [41, 44, 48] {
+        for at in [None, Some(15), Some(21)] {
+            own_place_settle_after_a_resize((pi, "~/work"), (5, N), at, to, &["", "  T"]);
+            own_place_settle_after_a_resize((FULL, "+ box"), (5, N), at, to, &["  T"]);
+        }
+    }
+}
+
+/// The same over a box pinned to the foot with a blank row under it, as
+/// under `OpenCode`'s spinner: the agent's screen for the window's size has
+/// that row blank again.
+#[test]
+fn a_settle_after_a_resize_over_a_pinned_box_with_a_blank_row_under_it_shows_it_where_it_is_drawn()
+{
+    let over = Layout { rows: 39, ..FULL };
+    for said in [30, 5] {
+        for at in [None, Some(15), Some(21)] {
+            own_place_settle_after_a_resize((over, "+ box"), (said, N), at, 41, &["", "  T"]);
+        }
+    }
+}
+
+/// The same where the block's last row is the only one it takes after its
+/// card's first frame, the window taller before that row: the box stayed on
+/// its row at that one.
+#[test]
+fn a_settle_after_a_resize_before_the_only_row_under_a_cards_first_frame_shows_the_box_where_it_is_drawn()
+ {
+    let pi = Layout { pi: true, ..FULL };
+    for at in [None, Some(3)] {
+        own_place_settle_after_a_resize((pi, "~/work"), (30, 3), at, 41, &["", "  T"]);
+        own_place_settle_after_a_resize((FULL, "+ box"), (30, 3), at, 42, &["  T"]);
+        own_place_settle_after_a_resize((FULL, "+ box"), (5, 3), at, 41, &["  T"]);
+    }
+}
+
+/// The same with the window taller before the card's first frame, which a
+/// card in its own place has at its block's second row: before the block's
+/// first row, and between its first and its second.
+#[test]
+fn a_settle_after_a_resize_before_a_cards_first_frame_in_its_own_place_shows_the_box_where_it_is_drawn()
+ {
+    let pi = Layout { pi: true, ..FULL };
+    for at in [None, Some(1), Some(2)] {
+        for n in [4, 6, 8] {
+            own_place_settle_after_a_resize((pi, "~/work"), (30, n), at, 41, &["", "  T"]);
+            own_place_settle_after_a_resize((pi, "~/work"), (5, n), at, 44, &["", "  T"]);
+            own_place_settle_after_a_resize((FULL, "+ box"), (30, n), at, 42, &["  T"]);
+        }
+    }
+}
+
+/// A block of three rows over Pi's box pinned to the foot, its second row
+/// whole and its third half typed in one look, its card's first frame: the
+/// block takes no row after that frame. The window a row taller, Pi on its
+/// old screen as the third row ends, a line typed under the block, then
+/// Pi's screen drawn for the window's size: the box stands where Pi has it
+/// from that drawing, and no frame the clock alone brings moves it.
+#[test]
+fn a_settle_after_a_resize_over_a_block_that_takes_no_row_under_its_card_shows_the_box_where_pi_draws_it()
+ {
+    let pi = Layout { pi: true, ..FULL };
+    let looks = [(1, 0), (2, 10)];
+    no_row_under_a_card_settle_after_a_resize((pi, "~/work"), (30, 3), &looks, Some(2), 41);
+}
+
+/// The same for a block of any height whose rows from the second to the
+/// last but one come in one look with the last half typed, its card's first
+/// frame: over Pi's box and a plain one pinned to the foot, the
+/// conversation full or too short to scroll, the window taller before the
+/// block's first row, before that frame or after it, or not at all.
+#[test]
+fn a_settle_after_a_resize_over_a_block_whose_rows_come_with_its_cards_first_frame_shows_the_box_where_it_is_drawn()
+ {
+    for at in [None, Some(0), Some(1), Some(2)] {
+        for n in [3, 4, 6, N] {
+            for (over, said, to) in PINNED {
+                let looks = [(1, 0), (n - 1, 10)];
+                no_row_under_a_card_settle_after_a_resize(over, (said, n), &looks, at, to);
+            }
+        }
+    }
+}
+
+/// The same where no look shows a whole row of the block before its card's
+/// first frame: all its rows but the last come in one look with the last
+/// half typed, after half its first token or after none of it. Where the
+/// box stood before the block's first row tells that it stands.
+#[test]
+fn a_settle_after_a_resize_over_a_block_first_seen_at_its_cards_first_frame_shows_the_box_where_it_is_drawn()
+ {
+    for n in [3, 4, 6, N] {
+        for (over, said, to) in PINNED {
+            for looks in [&[(n - 1, 10)][..], &[(0, 10), (n - 1, 10)]] {
+                for at in std::iter::once(None).chain((0..=looks.len()).map(Some)) {
+                    no_row_under_a_card_settle_after_a_resize(over, (said, n), looks, at, to);
+                }
+            }
+        }
+    }
+}
+
+/// Boxes pinned to the foot, each with its line, the lines of conversation
+/// over it, full or too short to scroll, and the rows the window is made:
+/// Pi's and a plain one.
+const PINNED: [((Layout, &str), usize, u16); 6] = {
+    let pi = Layout { pi: true, ..FULL };
+    [
+        ((pi, "~/work"), 30, 41),
+        ((pi, "~/work"), 30, 44),
+        ((pi, "~/work"), 5, 41),
+        ((pi, "~/work"), 5, 44),
+        ((FULL, "+ box"), 30, 42),
+        ((FULL, "+ box"), 5, 42),
+    ]
+};
+
+/// A block of `n` rows typed with its card in its own place over the box of
+/// `l`, pinned to the foot, its line `shell`, after `said` lines of
+/// conversation: one look for each of `looks`, the block's whole rows in it
+/// and the characters of the next, the last of them its card's first frame
+/// with every row but the last, then the last row whole, so the block takes
+/// no row after that frame. The window `to` rows before look `at` of those
+/// (as it was with `None`), the agent typing on its old screen, a line
+/// typed under the block's end, then the agent's screen drawn for the
+/// window's size. The box stands where the agent has it from that drawing,
+/// and no frame the clock alone brings moves it; with no resize, the settle
+/// holds the line as before.
+fn no_row_under_a_card_settle_after_a_resize(
+    (l, shell): (Layout, &str),
+    (said, n): (usize, u16),
+    looks: &[(u16, usize)],
+    at: Option<usize>,
+    to: u16,
+) {
+    let boxed = |rows: &[String]| rows.iter().position(|r| r == shell);
+    let case = format!("{shell:?}, {said} said, {n} rows as {looks:?}, resize at {at:?} to {to}");
+    let row = |r: u16| format!("  [tile:a1b2c3 {r:02}/{n:02}]");
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = n;
+    lab.scene.early(When::ByDefault);
+    lab.scene.settle = SETTLE;
+    lab.cursor = (INPUT, true);
+    let said: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &said, 1));
+    let typed = |(rows, half): (u16, usize)| {
+        let mut talk = said.clone();
+        talk.extend((1..=rows).map(row));
+        talk.extend((half > 0).then(|| row(rows + 1)[..half].to_owned()));
+        talk
+    };
+    let looks: Vec<_> = looks.iter().copied().chain([(n, 0)]).map(typed).collect();
+    let mut was = &said;
+    for (i, talk) in looks.iter().enumerate() {
+        if at == Some(i) {
+            // The agent types on its old screen, blank rows under it.
+            lab.scene.resized();
+            lab.rows = to;
+            lab.step(&screen(l, was, 1));
+        }
+        // Its card's first frame is the look before the last.
+        let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
+        let own = (i + 1 == looks.len()).then_some(Rise::WithAgent);
+        assert_eq!(rise, own, "{case}: own place, look {i}");
+        lab.step(&screen(l, talk, 1));
+        was = talk;
+    }
+    let mut talk = was.clone();
+    talk.extend([String::new(), "  T".to_owned()]);
+    let s = lab.step(&screen(l, &talk, 1));
+    assert_eq!(boxed(&s.text), boxed(&s.live), "{case}");
+    assert!(lab.scene.settles(), "{case}: the line is held");
+    // The agent's screen for the window's size.
+    let grown = lab.rows - 40;
+    let l = Layout {
+        rows: l.rows + grown,
+        ..l
+    };
+    lab.cursor.0 += grown;
+    let drawn = screen(l, &talk, 1);
+    let s = lab.step(&drawn);
+    let row = boxed(&s.live);
+    assert_eq!(boxed(&s.text), row, "{case}: at the drawing");
+    assert_eq!(lab.scene.settles(), at.is_none(), "{case}: at the drawing");
+    let t0 = lab.now;
+    for ms in (8..=300).step_by(8) {
+        let s = lab.at(t0 + MS * ms, &drawn);
+        assert_eq!(boxed(&s.text), row, "{case}, {ms} ms on");
+    }
+}
+
+/// A block of `n` rows typed with its card in its own place over the box of
+/// `l`, pinned to the foot, its line `shell`, after `said` lines of
+/// conversation: the window `to` rows at the block's row `at` (as it was
+/// with `None`), the agent typing on its old screen, the lines `under` typed
+/// under the block's end, then the agent's screen drawn for the window's
+/// size. The box stands where the agent has it from that drawing, and no
+/// frame the clock alone brings moves it; with no resize, the settle holds
+/// the lines as before.
+fn own_place_settle_after_a_resize(
+    (l, shell): (Layout, &str),
+    (said, n): (usize, u16),
+    at: Option<u16>,
+    to: u16,
+    under: &[&str],
+) {
+    let boxed = |rows: &[String]| rows.iter().position(|r| r == shell);
+    let case = format!("{shell:?}, {said} said, {n} rows, resize at {at:?} to {to}, {under:?}");
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = n;
+    lab.scene.early(When::ByDefault);
+    lab.scene.settle = SETTLE;
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &talk, 1));
+    for r in 1..=n {
+        if at == Some(r) {
+            // The agent types on its old screen, blank rows under it.
+            lab.scene.resized();
+            lab.rows = to;
+            if r == n || lab.scene.ahead.is_none() {
+                // A frame of the window's size before the block's last row,
+                // or before its card's first frame.
+                lab.step(&screen(l, &talk, 1));
+            }
+        }
+        if r == n {
+            let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
+            assert_eq!(rise, Some(Rise::WithAgent), "{case}: own place");
+        }
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{n:02}]"));
+        lab.step(&screen(l, &talk, 1));
+    }
+    talk.extend(under.iter().map(|u| (*u).to_owned()));
+    let s = lab.step(&screen(l, &talk, 1));
+    assert_eq!(boxed(&s.text), boxed(&s.live), "{case}");
+    assert!(lab.scene.settles(), "{case}: the line is held");
+    // The agent's screen for the window's size.
+    let grown = lab.rows - 40;
+    let l = Layout {
+        rows: l.rows + grown,
+        ..l
+    };
+    lab.cursor.0 += grown;
+    let drawn = screen(l, &talk, 1);
+    let s = lab.step(&drawn);
+    let row = boxed(&s.live);
+    assert_eq!(boxed(&s.text), row, "{case}: at the drawing");
+    assert_eq!(lab.scene.settles(), at.is_none(), "{case}: at the drawing");
+    let t0 = lab.now;
+    for ms in (8..=300).step_by(8) {
+        let s = lab.at(t0 + MS * ms, &drawn);
+        assert_eq!(boxed(&s.text), row, "{case}, {ms} ms on");
+    }
+}
+
+/// What tells a box that stands on its row from one that follows the text,
+/// look by look, while a block is typed after `said` lines of conversation.
+#[test]
+fn a_box_stands_where_it_stayed_when_its_block_last_took_a_row() {
+    type Look = (Grid, i32, u16);
+    fn talk(said: usize, k: usize) -> Vec<String> {
+        let mut s: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        s
+    }
+    fn look(rows: u16, s: &[String], k: usize) -> Look {
+        let to = s.iter().rposition(|l| l.contains("[tile:"));
+        let to = to.map_or(0, |y| y + 1);
+        let (to, k) = (to as u16, k as u16);
+        (grid(rows, 60, s), i32::from(to - k), to)
+    }
+    // The agent's screen drawn for `drawn` rows of a window of `rows`, its
+    // box pinned to that foot under the last lines of the conversation.
+    fn pinned(rows: u16, drawn: usize, said: usize, k: usize) -> Look {
+        let mut s = talk(said, k);
+        let s = &mut s.split_off(s.len().saturating_sub(drawn - 3));
+        s.resize(drawn - 2, String::new());
+        s.extend(["+ box".into(), "status".into()]);
+        look(rows, s, k)
+    }
+    // Its box right under the text, `cut` lines gone over the top.
+    fn inline(rows: u16, cut: usize, said: usize, k: usize) -> Look {
+        let mut s = talk(said, k).split_off(cut);
+        s.extend([String::new(), "+ box".into(), "status".into()]);
+        look(rows, &s, k)
+    }
+    let first = |(grid, top, to): Look| Stand::at(&grid, top, to, 60);
+    let read = |stand: &mut Stand, (grid, top, to): Look| {
+        stand.read(&grid, top, to, 60);
+        stand.still
+    };
+    // Pinned to the foot: the block's row scrolls the lines up.
+    let mut stand = first(pinned(40, 40, 36, 3));
+    assert!(!stand.still, "nothing told at the first frame");
+    assert!(!read(&mut stand, pinned(40, 40, 36, 3)), "nor with no row");
+    assert!(read(&mut stand, pinned(40, 40, 36, 4)));
+    assert!(
+        read(&mut stand, pinned(40, 40, 36, 4)),
+        "as told, with no row"
+    );
+    // The window a row taller, the agent on its old screen, a blank row
+    // under its box.
+    assert!(read(&mut stand, pinned(41, 40, 36, 5)));
+    // Its screen drawn for the window's size, a row of the block with it:
+    // its box went a row down, and stays there from the next row on.
+    assert!(!read(&mut stand, pinned(41, 41, 36, 6)));
+    assert!(read(&mut stand, pinned(41, 41, 36, 7)));
+    // Pinned with rows free over it: the block's row takes one. First seen
+    // on its old screen in a taller window, the same.
+    for rows in [40, 41] {
+        let mut stand = first(pinned(rows, 40, 5, 3));
+        assert!(read(&mut stand, pinned(rows, 40, 5, 4)), "{rows} rows");
+    }
+    // Right under the text: the box goes down with each row.
+    let mut stand = first(inline(40, 0, 5, 3));
+    assert!(!read(&mut stand, inline(40, 0, 5, 4)));
+    // On the foot of a full screen it stays, as one pinned there; the
+    // window four rows taller, it goes down with the block's row.
+    let mut stand = first(inline(40, 0, 34, 3));
+    assert!(read(&mut stand, inline(40, 1, 34, 4)));
+    assert!(
+        read(&mut stand, inline(44, 1, 34, 4)),
+        "as told, with no row"
+    );
+    assert!(!read(&mut stand, inline(44, 1, 34, 5)));
+    // Cut off under the foot, nothing under the block: nothing stays.
+    let cut = |k: usize| look(40, &talk(40, k).split_off(k), k);
+    let mut stand = first(cut(3));
+    assert!(!read(&mut stand, cut(4)));
+    // From a look with no row of the block, its first rows are rows it
+    // takes: pinned to the foot the box stayed, over a full conversation
+    // or a short one; right under the text it went down with them.
+    for said in [36, 5] {
+        let mut stand = first(pinned(40, 40, said, 0));
+        assert!(!stand.still, "nothing told with no row");
+        assert!(read(&mut stand, pinned(40, 40, said, 2)), "{said} said");
+    }
+    let mut stand = first(inline(40, 0, 5, 0));
+    assert!(!read(&mut stand, inline(40, 0, 5, 2)));
+}
+
+/// The same with the resize 800 ms before the block ends, past [`REDRAW`],
+/// and with the block typed on for seconds after the resize, its rows
+/// coming slower, so that the line under it is typed 1 s and 3 s after the
+/// resize: however long before the block's end the resize came, the agent
+/// still on its old screen there, the box stands where the agent has it
+/// from its drawing, and the settle's end moves nothing.
+#[test]
+fn a_settle_after_a_resize_long_before_the_end_shows_the_box_where_the_agent_draws_it() {
+    settle_after_a_resize(Some(5));
+    for late in [1000, 3000] {
+        settle_after_a_resize_by(Some(5), late);
+    }
+}
+
+/// The window a row taller while an early card is shown, the agent's screen
+/// drawn for the new size while the block is still typed, then a line typed
+/// under the block's end: the settle holds that line as with no resize, the
+/// box on the agent's row, and nothing moves while it holds or at its end.
+#[test]
+fn a_settle_after_a_resize_the_agent_drew_for_holds_as_with_none() {
+    let boxed = |rows: &[String]| rows.iter().position(|r| r == "  ┃ + box");
+    for (at, drew) in [
+        (None, None),
+        (Some(5), Some(7)),
+        (Some(5), Some(18)),
+        (Some(15), Some(17)),
+    ] {
+        let case = format!("resize at {at:?}, drawn at {drew:?}");
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        lab.scene.settle = SETTLE;
+        lab.cursor = (INPUT, true);
+        let mut l = OPENCODE;
+        let mut talk: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
+        lab.step(&screen(l, &talk, 1));
+        for r in 1..N {
+            if at == Some(r) {
+                lab.scene.resized();
+                lab.rows = 41;
+            }
+            if drew == Some(r) {
+                l.rows = lab.rows;
+                lab.cursor.0 = lab.rows - 4;
+            }
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            lab.step(&screen(l, &talk, 1));
+        }
+        talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
+        lab.step(&screen(l, &talk, 1));
+        talk.extend([String::new(), "  T".to_owned()]);
+        let last = screen(l, &talk, 1);
+        let s = lab.step(&last);
+        let row = boxed(&s.live);
+        assert_eq!(boxed(&s.text), row, "{case}");
+        assert!(lab.scene.settles(), "{case}: the line is held");
+        let t0 = lab.now;
+        for ms in (8..=300).step_by(8) {
+            let s = lab.at(t0 + MS * ms, &last);
+            assert_eq!(boxed(&s.text), row, "{case}, {ms} ms on");
+        }
+    }
+}
+
+/// A block typed with its card ahead, the window a row taller at its row
+/// `at` (none with `None`), the agent typing on its old screen, a line typed
+/// under the block's end, then the agent's screen drawn for the window's
+/// size: the box stands where the agent has it from that drawing.
+fn settle_after_a_resize(at: Option<u16>) {
+    settle_after_a_resize_by(at, 0);
+}
+
+/// The same, the block's rows after the resize coming so that the line
+/// under it is typed `late` ms after the resize; with 0, all 45 ms apart.
+fn settle_after_a_resize_by(at: Option<u16>, late: u32) {
+    let boxed = |rows: &[String]| rows.iter().position(|r| r == "  ┃ + box");
+    let resize = at.is_some();
+    let case = format!("resize at {at:?}, the line {late} ms after it");
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.scene.settle = SETTLE;
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(OPENCODE, &talk, 1));
+    let mut pace = 45 * MS;
+    let mut resized = None;
+    for r in 1..N {
+        if at == Some(r) {
+            // The agent types on its old screen, a blank row under it.
+            lab.scene.resized();
+            lab.rows = 41;
+            resized = Some(lab.now);
+            if late > 0 {
+                // Its rows from here to its last but one; its last and the
+                // line under it 45 ms apart, as ever.
+                pace = (late - 90) * MS / u32::from(N - r);
+            }
+        }
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        let s = lab.at(lab.now + pace, &screen(OPENCODE, &talk, 1));
+        assert_eq!(s.bands.len(), 1, "{case}");
+    }
+    talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
+    lab.step(&screen(OPENCODE, &talk, 1));
+    talk.extend([String::new(), "  T".to_owned()]);
+    let s = lab.step(&screen(OPENCODE, &talk, 1));
+    if let Some(t) = resized.filter(|_| late > 0) {
+        let after = lab.now - t;
+        assert!(after + 5 * MS >= late * MS, "{case}: {after:?}");
+    }
+    assert_eq!(boxed(&s.text), boxed(&s.live), "{case}");
+    assert!(lab.scene.settles(), "{case}: the line is held");
+    // The agent's screen for the window's size.
+    let l = Layout {
+        rows: lab.rows,
+        ..OPENCODE
+    };
+    lab.cursor.0 = lab.rows - 4;
+    let drawn = screen(l, &talk, 1);
+    let s = lab.step(&drawn);
+    let row = boxed(&s.live);
+    assert_eq!(boxed(&s.text), row, "{case}: at the drawing");
+    assert_eq!(lab.scene.settles(), !resize, "{case}");
+    let t0 = lab.now;
+    for ms in (8..=300).step_by(8) {
+        let s = lab.at(t0 + MS * ms, &drawn);
+        assert_eq!(boxed(&s.text), row, "{case}, {ms} ms on");
+    }
+}
+
+/// The window a row taller early in the block of a card in its own place
+/// over Claude Code's box, which follows the text, the agent's screen drawn
+/// for the new size by the next row: the block grows on for seconds, or the
+/// resize comes at its last row but one and the agent is quiet for 2 s, and
+/// the lines that come under it once it ends settle as with no resize, the
+/// box moving once.
+#[test]
+fn a_settle_long_after_a_resize_and_its_redraw_holds_as_with_none() {
+    let last = usize::from(N) - 1;
+    for (at, quiet) in [(4, 45), (last, 2000)] {
+        claude_settle_after_a_resize(at, quiet);
+    }
+}
+
+/// The same with the resize at the block's last row but one and the block
+/// ending 45, 200 or 400 ms after the agent's quiet, within [`REDRAW`] of
+/// the first look after it: Claude Code's screen is drawn for the new size
+/// by then, and its box follows the lines, so the settle holds as with no
+/// resize, the box moving once.
+#[test]
+fn a_settle_soon_after_a_resize_over_claude_codes_box_holds_as_with_none() {
+    let last = usize::from(N) - 1;
+    for quiet in [45, 200, 400] {
+        claude_settle_after_a_resize(last, quiet);
+    }
+}
+
+/// The same with the block's rows coming at once, all but the last and
+/// half of that in one look, its card's first frame, after its first row,
+/// half its first token or none of it, the window a row taller before any
+/// of those looks: Claude Code's box went down with the rows, so the
+/// settle holds as with no resize, the box moving once.
+#[test]
+fn a_settle_soon_after_a_resize_over_claude_codes_box_holds_as_with_none_when_its_rows_come_at_once()
+ {
+    let most = usize::from(N) - 1;
+    for looks in [
+        &[(most, 10)][..],
+        &[(0, 10), (most, 10)],
+        &[(1, 0), (most, 10)],
+    ] {
+        let mut seen = Vec::new();
+        for at in std::iter::once(None).chain((0..=looks.len()).map(Some)) {
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(When::ByDefault);
+            lab.scene.settle = SETTLE;
+            let mut was = claude_inline(0, &[]);
+            lab.cursor = (was.1, true);
+            lab.step(&was.0);
+            for (i, (rows, half)) in looks.iter().chain([&(most + 1, 0)]).enumerate() {
+                if at == Some(i) {
+                    lab.scene.resized();
+                    lab.rows = 41;
+                    lab.step(&was.0);
+                }
+                // Whole rows, and the next as far as it is typed.
+                was = claude_inline(rows + usize::from(*half > 0), &[]);
+                if *half > 0 {
+                    was.0[6 + rows].truncate(*half);
+                }
+                lab.cursor = (was.1, true);
+                lab.step(&was.0);
+            }
+            let t0 = lab.now + 45 * MS;
+            let (mut held, mut moves, mut row) = (false, 0, None);
+            let mut under = Vec::new();
+            for ms in (0..=420u32).step_by(8) {
+                under.extend((ms == 0).then(|| "  ⎿  one.".to_owned()));
+                under.extend((ms == 40).then(|| "  two.".to_owned()));
+                let (s, cursor) = claude_inline(usize::from(N), &under);
+                lab.cursor = (cursor, true);
+                let f = lab.at(t0 + MS * ms, &s);
+                held |= lab.scene.settles();
+                let now = row_of(&f.text, CLAUDE_STATUS);
+                moves += usize::from(row.is_some_and(|y| y != now));
+                row = Some(now);
+            }
+            seen.push((held, moves));
+        }
+        assert_eq!(
+            seen[0],
+            (true, 1),
+            "{looks:?}: held, and the box moved once"
+        );
+        for (at, with) in seen.iter().enumerate().skip(1) {
+            assert_eq!(*with, seen[0], "{looks:?}, resize at {}: as none", at - 1);
+        }
+    }
+}
+
+/// Claude Code's block typed with its card in its own place, the window a
+/// row taller at its row `at`, quiet for `quiet` ms, then three lines under
+/// it: with a resize as with none, the settle holds and the box moves once.
+fn claude_settle_after_a_resize(at: usize, quiet: u32) {
+    let mut seen = Vec::new();
+    for resize in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        lab.scene.settle = SETTLE;
+        for k in 0..usize::from(N) {
+            if resize && k == at {
+                lab.scene.resized();
+                lab.rows = 41;
+            }
+            let (s, cursor) = claude_inline(k, &[]);
+            lab.cursor = (cursor, true);
+            lab.at(lab.now + 250 * MS, &s);
+        }
+        let t0 = lab.now + quiet * MS;
+        let (mut held, mut moves, mut was) = (false, 0, None);
+        let mut under = Vec::new();
+        let mut more = [(0, "  ⎿  one."), (37, "  two."), (80, "  three.")]
+            .into_iter()
+            .peekable();
+        for ms in (0..=420u32).step_by(8) {
+            while let Some((_, add)) = more.next_if(|(t, _)| *t <= ms) {
+                under.push(add.to_owned());
+            }
+            let (s, cursor) = claude_inline(usize::from(N), &under);
+            lab.cursor = (cursor, true);
+            let f = lab.at(t0 + MS * ms, &s);
+            held |= lab.scene.settles();
+            let row = row_of(&f.text, CLAUDE_STATUS);
+            moves += usize::from(was.is_some_and(|y| y != row));
+            was = Some(row);
+        }
+        seen.push((held, moves));
+    }
+    let case = format!("resize at {at}, quiet {quiet} ms");
+    assert_eq!(seen[0], (true, 1), "{case}: held, and the box moved once");
+    assert_eq!(seen[1], seen[0], "{case}: a resize as none");
+}
+
+/// Codex's block typed with its card shown ahead (asked for), the window
+/// `rows` tall at its row `at`, Codex's box drawn under the text into the
+/// rows it adds at once, quiet for `quiet` ms, then three lines under the
+/// block: its screen drawn for the new size before the block ends, its box
+/// on another row than at the resize, the settle is not given up for the
+/// resize. Two rows taller, it holds the lines and the box moves once, to
+/// where Codex has it. Eight rows taller, more blank rows under the box than
+/// stand under one at the foot, the card stays in its layout from before
+/// the resize to the block's end, and the lines show as Codex has them, as
+/// they did before the settle after a resize was marked.
+#[test]
+fn a_settle_long_after_a_resize_codex_drew_for_holds_as_with_none() {
+    let last = usize::from(N) - 1;
+    for (at, quiet, rows) in [(last, 800, 42), (last, 2000, 42), (last, 800, 48)] {
+        let case = format!("resize at {at} to {rows} rows, quiet {quiet} ms");
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::Always);
+        lab.scene.settle = SETTLE;
+        let mut off = 0;
+        for k in 0..usize::from(N) {
+            if k == at {
+                lab.scene.resized();
+                lab.rows = rows;
+            }
+            lab.now += 250 * MS;
+            lab.show(&codex_inline(lab.rows, k, &[], &mut off));
+        }
+        let rise = lab.scene.ahead.as_ref().map(|a| a.rise);
+        assert_eq!(rise, Some(Rise::Ahead), "{case}: shown ahead");
+        let t0 = lab.now + quiet * MS;
+        let (mut held, mut moves, mut was) = (false, 0, None);
+        let mut under = Vec::new();
+        let mut more = [(0, "  one."), (37, "  two."), (80, "  three.")]
+            .into_iter()
+            .peekable();
+        let mut f = None;
+        for ms in (0..=420u32).step_by(8) {
+            while let Some((_, add)) = more.next_if(|(t, _)| *t <= ms) {
+                under.push(add.to_owned());
+            }
+            lab.now = t0 + MS * ms;
+            let s = lab.show(&codex_inline(lab.rows, usize::from(N), &under, &mut off));
+            held |= lab.scene.settles();
+            let row = row_of(&s.text, CODEX_PROMPT);
+            moves += usize::from(was.is_some_and(|y| y != row));
+            was = Some(row);
+            f = Some(s);
+        }
+        let f = f.expect("a frame");
+        let notes = lab.scene.notes();
+        assert!(!notes.contains(&"settle: resized"), "{case}: {notes:?}");
+        assert_eq!(
+            row_of(&f.text, CODEX_PROMPT),
+            row_of(&f.live, CODEX_PROMPT),
+            "{case}"
+        );
+        if rows == 48 {
+            assert!(notes.contains(&"early: kept at a resize"), "{case}");
+            assert_eq!((held, moves), (false, 2), "{case}: as Codex has them");
+            continue;
+        }
+        assert!(held, "{case}: the lines are held");
+        assert_eq!(moves, 1, "{case}: the box moved once");
+    }
+}
+
+/// Codex's input row.
+const CODEX_PROMPT: &str = "\u{203a} Ask";
+
+/// Codex on the main screen: a conversation, `k` rows of the block, the
+/// lines it adds under them, and its box under those, which follows the
+/// text, its empty rows in a colour of their own; `off` rows of it gone up
+/// over the screen's top, which a taller window does not bring back, so
+/// the box follows the text into the rows it adds.
+fn codex_inline(rows: u16, k: usize, under: &[String], off: &mut usize) -> Grid {
+    let mut s: Vec<String> = (1..=40).map(|i| format!("  line {i}")).collect();
+    s.push("\u{2022} Here is the chart.".into());
+    s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+    s.extend(under.iter().cloned());
+    s.extend([String::new(), String::new(), CODEX_PROMPT.into()]);
+    s.extend([String::new(), "  model".into()]);
+    *off = (*off).max(s.len().saturating_sub(usize::from(rows)));
+    s.drain(..*off);
+    let prompt = s.len() as u16 - 3;
+    let mut live = grid(rows, 60, &s);
+    for y in [prompt - 1, prompt + 1] {
+        let at = usize::from(y) * 60;
+        for c in &mut live.cells[at..at + 60] {
+            c.style.bg = Colour::Idx(8);
+        }
+    }
+    (live.cursor.row, live.cursor.shown) = (prompt, true);
+    live
+}
+
 /// However the lines under a block keep coming, none of them is held past
 /// 200 ms after its block ended, on either path.
 #[test]
@@ -6861,6 +8992,39 @@ fn a_row_of_the_block_left_under_it_is_a_leftover_and_a_parted_end_is_not() {
     assert_eq!(leftover(&again), [false, false]);
 }
 
+/// A card at the screen's foot whose first row a dialog then covers keeps
+/// its band: its rows under the dialog stand where the scene saw the block.
+/// A row of the block left at the foot after the block went up and off the
+/// screen draws none: the scene saw the block's top higher.
+#[test]
+fn a_row_at_the_foot_of_a_block_seen_higher_draws_no_card_and_a_dialog_s_does() {
+    let token = |r: u16| format!("  [tile:c0ffee {r:02}/05]");
+    let talk = |n: usize| (0..n).map(|i| format!("  Line {i}.")).collect::<Vec<_>>();
+    let id = u32::from_str_radix("c0ffee", 16).unwrap();
+    let card_rows = |s: &Shown| {
+        s.bands
+            .iter()
+            .filter(|b| b.0 == id)
+            .map(|b| (b.1, b.2))
+            .collect::<Vec<_>>()
+    };
+
+    let mut lab = Lab::new(10, 60);
+    lab.card_rows = 5;
+    let whole = [talk(5), (1..=5).map(token).collect()].concat();
+    assert_eq!(card_rows(&lab.step(&whole)), [(5, 5)]);
+    let mut dialog = whole.clone();
+    dialog[5] = "  +---- allow this? ----+".into();
+    assert_eq!(card_rows(&lab.step(&dialog)), [(6, 4)]);
+
+    let mut lab = Lab::new(10, 60);
+    lab.card_rows = 5;
+    let high = [talk(1), (1..=5).map(token).collect(), talk(4)].concat();
+    assert_eq!(card_rows(&lab.step(&high)), [(1, 5)]);
+    let gone = [talk(9), vec![token(3)]].concat();
+    assert_eq!(card_rows(&lab.step(&gone)), []);
+}
+
 /// Claude Code on the main screen as [`claude_inline`], with `prompt` typed
 /// in its box and `below` drawn under the box in place of its status line,
 /// as its slash-command list is.
@@ -6880,47 +9044,55 @@ fn claude_inline_below(
 
 /// The person's Escape stops Claude Code's first chart at its 8th row, and
 /// within milliseconds Claude prints its "Interrupted" line under the cut
-/// block: from the frame it first shows in, the line never moves, and the
-/// box never goes up.
+/// block, in the same update as the last rows that were on their way, none
+/// to two of them: from the frame it first shows in, the line never moves,
+/// and the box never goes up.
 #[test]
 fn claude_codes_interrupted_line_never_moves_once_shown() {
     const LINE: &str = "  ⎿  Interrupted · What should Claude do instead?";
-    let mut lab = Lab::new(40, 60);
-    lab.scene.early(When::ByDefault);
-    let mut shown = None;
-    for k in 0..=8 {
-        let (s, cursor) = claude_inline(k, &[]);
-        lab.cursor = (cursor, true);
-        shown = Some(lab.step(&s));
-    }
-    let was = shown.expect("a frame");
-    let kept = row_of(&was.text, CLAUDE_STATUS).expect("the status line");
-    let t = lab.now;
-    lab.scene.interrupt(t);
-    let under = vec![LINE.to_owned()];
-    let (s, cursor) = claude_inline(8, &under);
-    lab.cursor = (cursor, true);
-    let mut f = lab.at(t + 5 * MS, &s);
-    let mut first: Option<usize> = None;
-    let mut was = kept;
-    for i in 0..30 {
-        let at = row_of(&f.text, LINE);
-        let ms = (f.at - t).as_millis();
-        match (first, at) {
-            (None, Some(y)) => first = Some(y),
-            (Some(y), at) => assert_eq!(at, Some(y), "{ms} ms, frame {i}: {:#?}", f.text),
-            (None, None) => {}
+    for more in 0..=2 {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        let mut shown = None;
+        for k in 0..=8 {
+            let (s, cursor) = claude_inline(k, &[]);
+            lab.cursor = (cursor, true);
+            shown = Some(lab.step(&s));
         }
-        let status = row_of(&f.text, CLAUDE_STATUS).expect("the status line");
-        assert!(
-            status >= was,
-            "{ms} ms, frame {i}: the box up {:#?}",
-            f.text
-        );
-        was = status;
-        f = lab.step(&s);
+        let was = shown.expect("a frame");
+        let kept = row_of(&was.text, CLAUDE_STATUS).expect("the status line");
+        let t = lab.now;
+        lab.scene.interrupt(t);
+        let under = vec![LINE.to_owned()];
+        let (s, cursor) = claude_inline(8 + more, &under);
+        lab.cursor = (cursor, true);
+        let mut f = lab.at(t + 5 * MS, &s);
+        let mut first: Option<usize> = None;
+        let mut was = kept;
+        for i in 0..30 {
+            let at = row_of(&f.text, LINE);
+            let ms = (f.at - t).as_millis();
+            match (first, at) {
+                (None, Some(y)) => first = Some(y),
+                (Some(y), at) => assert_eq!(
+                    at,
+                    Some(y),
+                    "{more} more, {ms} ms, frame {i}: {:#?}",
+                    f.text
+                ),
+                (None, None) => {}
+            }
+            let status = row_of(&f.text, CLAUDE_STATUS).expect("the status line");
+            assert!(
+                status >= was,
+                "{more} more, {ms} ms, frame {i}: the box up {:#?}",
+                f.text
+            );
+            was = status;
+            f = lab.step(&s);
+        }
+        assert!(first.is_some(), "{more} more: the line never showed");
     }
-    assert!(first.is_some(), "the line never showed");
 }
 
 /// On a 24-row screen Claude Code's first chart stops at its 2nd row with
@@ -7067,6 +9239,211 @@ fn a_card_shown_while_a_space_is_kept_stays_under_the_next_hold() {
                 first.is_some_and(|f| log[f..].iter().all(has)),
                 "{name}: the first card stays: {log:#?}"
             );
+        }
+    }
+}
+
+/// A lab holding a block of `l`'s reply that never ends, three of its rows
+/// typed; and the conversation.
+fn held_open(l: Layout) -> (Lab, Vec<String>) {
+    let mut lab = Lab::new(40, 60);
+    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &talk, 1));
+    for r in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert!(lab.step(&screen(l, &talk, 1)).held);
+    }
+    (lab, talk)
+}
+
+/// A question the agent draws under a block that is held and never ends,
+/// and the person's key after it: the frame drawn before the key reaches
+/// the agent shows the block as far as it is typed, every row of the
+/// agent's where it has it, and the rows it types after are held no more. A
+/// key with nothing drawn under the block answers nothing, and ends no
+/// hold.
+#[test]
+fn a_key_after_a_question_under_a_held_block_ends_the_hold() {
+    for (pinned, said) in [(true, 80), (true, 4), (false, 4), (false, 80)] {
+        let l = Layout {
+            said,
+            pinned,
+            ..FULL
+        };
+        let (mut lab, mut talk) = held_open(l);
+        let t0 = lab.now;
+        assert!(!lab.scene.settles(), "{said}: nothing is asked");
+        lab.scene.touched(t0 + 20 * MS);
+        let s = lab.at(t0 + 20 * MS, &screen(l, &talk, 1));
+        assert!(s.held, "{said}: a key that answers nothing");
+        talk.extend([String::new(), ASK.to_owned()]);
+        let last = screen(l, &talk, 1);
+        let s = lab.at(t0 + 40 * MS, &last);
+        assert!(s.held && s.text.contains(&ASK.to_owned()), "{said}: {s:#?}");
+        assert!(lab.scene.settles(), "{said}: a frame goes before a key");
+        // The key that was before the question does not answer it.
+        assert!(lab.at(t0 + 50 * MS, &last).held, "{said}");
+        let _ = lab.scene.notes();
+        lab.scene.touched(t0 + 60 * MS);
+        let s = lab.at(t0 + 60 * MS, &last);
+        assert!(!s.held, "{said}");
+        assert_eq!(s.text, own(&last), "{said}: as far as it is typed");
+        assert_eq!(lab.scene.notes(), ["hold: a key"], "{said}");
+        assert!(!lab.scene.settles(), "{said}");
+        // Its next rows show as the agent types them.
+        let at = talk.len() - 2;
+        talk.insert(at, format!("  [tile:a1b2c3 04/{N:02}]"));
+        let more = screen(l, &talk, 1);
+        let s = lab.at(t0 + 100 * MS, &more);
+        assert_eq!((s.held, s.text), (false, own(&more)), "{said}");
+    }
+}
+
+/// The person's wheel goes to the agent as a report, as a key does, and
+/// answers nothing: a question under a held block is no reason to give the
+/// block up at a wheel.
+#[test]
+fn a_wheel_after_a_question_under_a_held_block_ends_no_hold() {
+    let (mut lab, mut talk) = held_open(FULL);
+    let t0 = lab.now;
+    talk.extend([String::new(), ASK.to_owned()]);
+    let last = screen(FULL, &talk, 1);
+    assert!(lab.at(t0 + 40 * MS, &last).held);
+    lab.scene.wheel(t0 + 60 * MS);
+    lab.scene.touched(t0 + 60 * MS);
+    let s = lab.at(t0 + 60 * MS, &last);
+    assert!(s.held, "{s:#?}");
+    assert!(lab.scene.notes().is_empty());
+    // A key after the wheel is a key.
+    lab.scene.touched(t0 + 80 * MS);
+    assert!(!lab.at(t0 + 80 * MS, &last).held);
+}
+
+/// A key at the instant of the frame that first showed the question came
+/// after that frame, and answers it.
+#[test]
+fn a_key_at_the_instant_a_question_showed_answers_it() {
+    let (mut lab, mut talk) = held_open(FULL);
+    let t = lab.now + 40 * MS;
+    talk.extend([String::new(), ASK.to_owned()]);
+    let last = screen(FULL, &talk, 1);
+    assert!(lab.at(t, &last).held);
+    lab.scene.touched(t);
+    let s = lab.at(t, &last);
+    assert_eq!((s.held, s.text), (false, own(&last)));
+}
+
+/// In the agent's own view after the person's wheel a hold hides no row,
+/// and what the agent draws under the block's rows in view is that view's:
+/// no frame is drawn for a key, and a key ends no hold.
+#[test]
+fn a_key_in_the_agents_wheeled_view_ends_no_hold() {
+    let (mut lab, s, mut up) = wheeled_at(0);
+    assert!(s.held);
+    let _ = lab.scene.notes();
+    let under = up.iter().rposition(|l| l.contains("[tile:")).unwrap() + 1;
+    assert_eq!(up[under], "");
+    up[under] = "  6 more lines below".to_owned();
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &up);
+    assert!(s.held && s.text.contains(&up[under]), "{s:#?}");
+    assert!(!lab.scene.settles());
+    lab.scene.touched(t + 20 * MS);
+    let s = lab.at(t + 20 * MS, &up);
+    assert!(s.held, "{s:#?}");
+    assert!(lab.scene.notes().is_empty());
+}
+
+/// A key that ends a settle, the block whole, ends no hold of a block still
+/// typed: the first token of a block the agent begins right after it is
+/// held as any other.
+#[test]
+fn a_key_in_the_settle_leaves_the_next_blocks_first_token_held() {
+    let l = Layout { said: 4, ..FULL };
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &talk, 1));
+    for r in 1..=N {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert!(lab.step(&screen(l, &talk, 1)).held);
+    }
+    let t0 = lab.now;
+    talk.extend([String::new(), ASK.to_owned()]);
+    let last = screen(l, &talk, 1);
+    assert!(lab.at(t0 + 40 * MS, &last).held);
+    let _ = lab.scene.notes();
+    lab.scene.touched(t0 + 60 * MS);
+    assert!(!lab.at(t0 + 60 * MS, &last).held);
+    assert!(lab.scene.notes().iter().all(|n| *n != "hold: a key"));
+    talk.push("  [tile:c3d4e5 0".into());
+    let next = screen(l, &talk, 1);
+    let s = lab.at(t0 + 70 * MS, &next);
+    assert!(s.held, "{s:#?}");
+}
+
+/// A status line under the block whose number counts, and a spinner that
+/// turns, are no question: no frame is drawn for a key, and a key ends no
+/// hold.
+#[test]
+fn a_line_that_only_turns_under_a_held_block_is_no_question() {
+    let l = Layout {
+        said: 4,
+        status: true,
+        ..FULL
+    };
+    let (mut lab, talk) = held_open(l);
+    for tick in 2..12 {
+        lab.scene.touched(lab.now + 45 * MS);
+        let s = lab.step(&screen(l, &talk, tick));
+        assert!(s.held, "tick {tick}: {s:#?}");
+        assert!(!lab.scene.settles(), "tick {tick}");
+    }
+}
+
+/// `rows` with the agent's box drawn as `with`.
+fn in_box(rows: Vec<String>, with: &str) -> Vec<String> {
+    let mine = |row: String| if row == "+ box" { with.to_owned() } else { row };
+    rows.into_iter().map(mine).collect()
+}
+
+/// What the person types shows in the agent's box, as Claude Code's (`❯ `)
+/// and Codex's (`› Ask`, its placeholder, which what is typed replaces)
+/// echo it, with no word of the box's own beside it: that is no question,
+/// so no frame is drawn for the next key and it ends no hold.
+#[test]
+fn typing_echoed_in_the_box_under_a_held_block_is_no_question() {
+    let low = Layout {
+        said: 4,
+        pinned: false,
+        ..FULL
+    };
+    let boxes = [("❯ ", "❯ "), ("› Ask Codex to do anything", "› ")];
+    for l in [FULL, low] {
+        for (empty, prompt) in boxes {
+            let mut lab = Lab::new(40, 60);
+            let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+            lab.step(&in_box(screen(l, &talk, 1), empty));
+            for r in 1..=3 {
+                talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+                assert!(lab.step(&in_box(screen(l, &talk, 1), empty)).held);
+            }
+            let _ = lab.scene.notes();
+            let mut typed = String::new();
+            for c in "hello you".chars() {
+                lab.scene.sent(c.to_string().as_bytes());
+                lab.scene.touched(lab.now + 45 * MS);
+                typed.push(c);
+                let echo = format!("{prompt}{typed}");
+                let s = lab.step(&in_box(screen(l, &talk, 1), &echo));
+                assert!(s.held, "{empty:?} {typed:?}: {s:#?}");
+                assert!(
+                    s.text.iter().any(|r| r == echo.trim_end()),
+                    "{empty:?} {typed:?}"
+                );
+                assert!(!lab.scene.settles(), "{empty:?} {typed:?}");
+            }
+            assert!(lab.scene.notes().is_empty(), "{empty:?}");
         }
     }
 }
@@ -7335,6 +9712,163 @@ impl Redrawn {
             );
         }
     }
+}
+
+/// A lab holding a block of three rows that never ends, the agent's box
+/// Claude Code's (`❯ `) with the person's `typed` echoed in it.
+fn held_in_box(typed: &str) -> (Lab, Vec<String>) {
+    let l = Layout { said: 4, ..FULL };
+    let mut lab = Lab::new(40, 60);
+    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    lab.step(&in_box(screen(l, &talk, 1), "❯ "));
+    for r in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert!(lab.step(&in_box(screen(l, &talk, 1), "❯ ")).held);
+    }
+    for (i, c) in typed.char_indices() {
+        lab.scene.sent(c.to_string().as_bytes());
+        lab.scene.touched(lab.now + 45 * MS);
+        let echo = format!("❯ {}", &typed[..i + c.len_utf8()]);
+        assert!(lab.step(&in_box(screen(l, &talk, 1), &echo)).held);
+    }
+    assert!(!lab.scene.settles());
+    (lab, talk)
+}
+
+/// A key and a backspace or an Enter of the person's after it go to the
+/// agent before its box draws them: a frame that shows the key but not the
+/// edit is their echo, as is the box their Enter emptied, no question, so
+/// no frame is drawn for the next key and it ends no hold.
+#[test]
+fn a_box_that_has_not_drawn_an_edit_yet_is_no_question() {
+    let l = Layout { said: 4, ..FULL };
+    let (mut lab, talk) = held_in_box("hel");
+    let _ = lab.scene.notes();
+    let edits: [(&[u8], &str, &str); 2] = [(b"l\x7f", "❯ hell", "❯ hel"), (b"p\r", "❯ help", "❯ ")];
+    for (keys, late, drawn) in edits {
+        lab.scene.sent(keys);
+        for row in [late, drawn] {
+            lab.scene.touched(lab.now + 20 * MS);
+            let s = lab.step(&in_box(screen(l, &talk, 1), row));
+            assert!(s.held, "{keys:?} {row:?}: {s:#?}");
+            assert!(!lab.scene.settles(), "{keys:?} {row:?}");
+        }
+    }
+    assert!(lab.scene.notes().is_empty());
+}
+
+/// What the agent's box shows of the person's history, as an arrow up
+/// recalls it, is not what Tiles passed on: it may as well be a question,
+/// so a frame is drawn for the next key, and the key ends the hold.
+#[test]
+fn a_line_recalled_from_the_boxs_history_ends_the_hold_at_a_key() {
+    let l = Layout { said: 4, ..FULL };
+    let (mut lab, talk) = held_in_box("");
+    lab.scene.sent(b"\x1b[A");
+    lab.scene.touched(lab.now + 20 * MS);
+    let recalled = in_box(screen(l, &talk, 1), "❯ an older message");
+    assert!(lab.step(&recalled).held);
+    assert!(lab.scene.settles(), "a frame goes before a key");
+    let _ = lab.scene.notes();
+    lab.scene.sent(b"\r");
+    lab.scene.touched(lab.now + 20 * MS);
+    let s = lab.at(lab.now + 20 * MS, &recalled);
+    assert_eq!((s.held, s.text), (false, own(&recalled)));
+    assert_eq!(lab.scene.notes(), ["hold: a key"]);
+}
+
+/// Claude Code's permission dialog under a held block leads its option with
+/// the same glyph as its box: it is no echo of what the person typed, so it
+/// is a question, a frame is drawn for the next key, and the key ends the
+/// hold.
+#[test]
+fn a_dialog_led_by_the_boxs_glyph_under_a_held_block_is_a_question() {
+    let mut lab = Lab::new(40, 60);
+    let mut talk: Vec<String> = (1..=4).map(|i| format!("  line {i}")).collect();
+    let l = Layout { said: 4, ..FULL };
+    lab.step(&in_box(screen(l, &talk, 1), "❯ "));
+    for r in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert!(lab.step(&in_box(screen(l, &talk, 1), "❯ ")).held);
+    }
+    lab.scene.sent(b"yes");
+    lab.scene.touched(lab.now + 20 * MS);
+    assert!(lab.step(&in_box(screen(l, &talk, 1), "❯ yes")).held);
+    assert!(!lab.scene.settles());
+    talk.extend([String::new(), "❯ 1. Yes".to_owned()]);
+    let asked = in_box(screen(l, &talk, 1), "❯ yes");
+    assert!(lab.step(&asked).held);
+    assert!(lab.scene.settles(), "a frame goes before a key");
+    let _ = lab.scene.notes();
+    lab.scene.sent(b"1");
+    lab.scene.touched(lab.now + 20 * MS);
+    let s = lab.at(lab.now + 20 * MS, &asked);
+    assert_eq!((s.held, s.text), (false, own(&asked)));
+    assert_eq!(lab.scene.notes(), ["hold: a key"]);
+}
+
+/// A key after a question under a held block while the agent's synchronized
+/// update is open: the hold stands on the half-drawn screen until the key,
+/// and the frame drawn before the key reaches the agent ends it, as on a
+/// whole screen.
+#[test]
+fn a_key_after_a_question_ends_the_hold_on_a_half_drawn_screen() {
+    let (mut lab, mut talk) = held_open(FULL);
+    let t0 = lab.now;
+    talk.extend([String::new(), ASK.to_owned()]);
+    let last = screen(FULL, &talk, 1);
+    let held = lab.at(t0 + 40 * MS, &last);
+    assert!(held.held, "{held:#?}");
+    lab.torn = true;
+    let s = lab.at(t0 + 50 * MS, &last);
+    assert!(s.held && s.text == held.text, "{s:#?}");
+    assert!(lab.scene.settles());
+    lab.scene.touched(t0 + 60 * MS);
+    let s = lab.at(t0 + 60 * MS, &last);
+    assert_eq!((s.held, s.text), (false, own(&last)));
+}
+
+/// A key ended the hold of a block under which the agent asks something:
+/// no other block open on that screen, nor a first token half typed, is
+/// held after it, though the agent types on; a block the agent begins after
+/// it is held as any other.
+#[test]
+fn after_a_key_ends_a_hold_nothing_open_on_that_screen_is_held() {
+    let l = Layout { said: 4, ..FULL };
+    let mut lab = Lab::new(40, 60);
+    let mut talk: Vec<String> = (1..=4).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(l, &talk, 1));
+    // A first token half typed, and under it a block of three rows so far.
+    talk.push("  [tile:b2c3d4 0".into());
+    talk.push("  words between".into());
+    for r in 1..=3 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+    }
+    talk.extend([String::new(), ASK.to_owned()]);
+    let asked = screen(l, &talk, 1);
+    let s = lab.step(&asked);
+    assert!(s.held, "{s:#?}");
+    assert!(lab.scene.settles());
+    lab.scene.touched(lab.now + 60 * MS);
+    let s = lab.at(lab.now + 60 * MS, &asked);
+    assert_eq!((s.held, s.text), (false, own(&asked)));
+    // Neither is held after: not as it stands, not as it is typed on.
+    for k in 1..=20 {
+        let s = lab.at(lab.now + 100 * MS, &asked);
+        assert_eq!((s.held, s.text), (false, own(&asked)), "{k}");
+    }
+    let at = talk.len() - 2;
+    talk.insert(at, format!("  [tile:a1b2c3 04/{N:02}]"));
+    talk[4] = "  [tile:b2c3d4 01/".into();
+    let on = screen(l, &talk, 1);
+    let s = lab.step(&on);
+    assert_eq!((s.held, s.text), (false, own(&on)));
+    // A block begun after the key is held.
+    talk.push("  And another.".into());
+    let before = lab.step(&screen(l, &talk, 1));
+    talk.push(format!("  [tile:c3d4e5 01/{N:02}]"));
+    let s = lab.step(&screen(l, &talk, 1));
+    assert!(s.held && s.text == before.text, "{s:#?}");
 }
 
 /// `OpenCode`'s screen is 16 rows by 58, one line said. The agent begins a

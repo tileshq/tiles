@@ -16,29 +16,41 @@
 //! hides its series, `s` sorts the card under the pointer, `d` drills into
 //! the period under it by asking Omni for the next finer timeframe, `u`
 //! goes back up and `r` clears it all; each sends only the cards whose
-//! scene changed. A dashboard taller than the pane scrolls with the wheel,
-//! the arrows, the page keys, Home and End, the heading with it and the
-//! status line staying put; a resize lays everything out again. In a build
-//! with debug assertions a fixture holding `"stress": "table"` draws a grid
-//! of text that the wheel scrolls, to price a table before a table form
-//! exists.
+//! scene changed. A click that picked nothing says so in the status line,
+//! which says in plain words what a click does, how many cards end below
+//! the pane, and only the keys that do something now (ADR-205). A
+//! dashboard taller than the pane scrolls with the wheel, the arrows, the
+//! page keys, Home and End, the heading with it and the status line staying
+//! put; a resize lays everything out again, and the agent can have another
+//! card shown in the same pane (ADR-073). In a build with debug assertions a
+//! fixture holding `"stress": "table"` draws a grid of text that the wheel
+//! scrolls, to price a table before a table form exists.
 //!
 //! Every byte to the terminal comes from `tiles_term::pane` and
 //! `tiles_term::kitty`; input goes through `tiles_term::input`. The screen
 //! is given back on every way out: `q`, Control-C or Control-D, SIGINT,
 //! SIGTERM, SIGHUP or SIGQUIT, the end of input, an error, and a panic.
 
+pub mod agent;
 mod board;
+mod link;
+pub mod open;
+mod report;
 mod screen;
 mod scroll;
+pub mod session;
+mod size;
 mod state;
 #[cfg(test)]
 mod state_properties;
 #[cfg(test)]
 mod tip_sweep;
 mod trace;
+mod wire;
 
+use std::cell::{Cell, RefCell};
 use std::io::Write as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -53,6 +65,7 @@ use tiles_term::input::{Event, Key, MouseKind, Parser};
 use tiles_term::{kitty, pane};
 
 use board::Slot;
+use screen::{Tty, Waiting};
 use scroll::{Moves, Page};
 use state::{Drilled, State};
 use trace::Trace;
@@ -80,32 +93,215 @@ const PAGE_ID: u32 = 6_999_980;
 /// which a picture goes beneath cells that have a background colour of
 /// their own, so the status line's key caps show over it.
 const Z_PAGE: i32 = -1_073_741_825;
+/// The image id of the dashboard's title kept at the top of the view
+/// ([`Kept`]).
+const TITLE_ID: u32 = 6_999_970;
+/// The fewest rows of a pane that keeps its dashboard's title at the top
+/// while the page scrolls (ADR-204); a shorter one has no rows to spare
+/// for it, and its heading scrolls away with the page.
+const KEEP_ROWS: u16 = 24;
 const Z_CARD: i32 = 1;
 const Z_OVERLAY: i32 = 2;
 /// The placement id every card's picture is placed as, so placing it
 /// again moves it.
 const PLACEMENT: u32 = 1;
-/// The status line's hint before anything is picked, and its short form
-/// for a narrow pane.
-const HINT: &str = "   click a mark to focus it · click a legend entry to hide it";
-const SHORT_HINT: &str = "   click to focus";
-/// The keys at the right of the status line, and for a narrow pane with
-/// tighter gaps and without `u`, which only a drilled card answers.
-const KEYS: [(&str, &str); 5] = [
-    (" q ", " quit  "),
-    (" r ", " reset  "),
-    (" s ", " sort  "),
-    (" d ", " drill  "),
-    (" u ", " up"),
-];
-const KEYS_NARROW: [(&str, &str); 4] = [
-    (" q ", " quit "),
-    (" r ", " reset "),
-    (" s ", " sort "),
-    (" d ", " drill"),
-];
+/// A line of the status line that says what a click does, in plain words
+/// (ADR-205): its long form, and its short one for a narrow pane.
+type Guide = (&'static str, &'static str);
+/// Before anything is picked.
+const HINT: Guide = (
+    "   click a value to highlight it on every chart",
+    "   click a value",
+);
+/// The same where a press on a pane without the keyboard is not sent on, and
+/// the terminal has not said whether the pane has it.
+const HINT_MAYBE: Guide = (
+    "   click a value to highlight it, again if nothing happens",
+    "   click a value",
+);
+/// Where such a pane has no keyboard.
+const HINT_AWAY: Guide = (
+    "   click the pane, then click a value to highlight it",
+    "   click the pane, then a value",
+);
+/// Once the pane has the keyboard, and no press came with it.
+const HINT_HERE: Guide = (
+    "   the pane has the keyboard now · click a value to highlight it",
+    "   now click a value",
+);
+/// A press or a key that was on its way as the card changed.
+const CHANGED: &str = "the card has just changed; do that again";
+
+/// A note on the status line: its words, and a shorter form for a narrow
+/// pane. Where neither fits it ends after the last whole word that does,
+/// with an ellipsis, and is never cut inside a word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Note {
+    long: String,
+    short: Option<String>,
+}
+
+impl Note {
+    fn new(long: impl Into<String>, short: impl Into<String>) -> Self {
+        Self {
+            long: long.into(),
+            short: Some(short.into()),
+        }
+    }
+
+    /// The note, after the gap before it, in at most `room` characters;
+    /// empty where not one word fits.
+    fn fit(&self, room: usize) -> String {
+        const GAP: &str = "   ";
+        let room = room.saturating_sub(GAP.len());
+        let forms = std::iter::once(self.long.as_str()).chain(self.short.as_deref());
+        if let Some(whole) = forms.clone().find(|f| f.chars().count() <= room) {
+            return format!("{GAP}{whole}");
+        }
+        let mut out = String::new();
+        for word in forms.last().unwrap_or_default().split(' ') {
+            let next = if out.is_empty() {
+                word.to_string()
+            } else {
+                format!("{out} {word}")
+            };
+            if next.chars().count() + 1 > room {
+                break;
+            }
+            out = next;
+        }
+        let out = out.trim_end_matches([',', ';', ':']);
+        if out.is_empty() {
+            String::new()
+        } else {
+            format!("{GAP}{out}…")
+        }
+    }
+}
+
+impl From<String> for Note {
+    fn from(long: String) -> Self {
+        Self { long, short: None }
+    }
+}
+
+impl From<&str> for Note {
+    fn from(long: &str) -> Self {
+        long.to_string().into()
+    }
+}
+
+/// [`CHANGED`] with its short form.
+fn changed() -> Note {
+    Note::new(CHANGED, "do that again")
+}
+/// A key at the right of the status line: its cap and what it does.
+type KeyCap = (&'static str, &'static str);
+const KEY_SCROLL: KeyCap = (" ↑↓ ", " scroll");
+const KEY_SORT: KeyCap = (" s ", " sort");
+const KEY_DRILL: KeyCap = (" d ", " drill");
+const KEY_UP: KeyCap = (" u ", " up");
+const KEY_RESET: KeyCap = (" r ", " reset");
+const KEY_CLOSE: KeyCap = (" q ", " close");
+
+/// What a text at the left of the status line is, which says when a narrow
+/// line gives it up (ADR-205).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// What is picked, or where the stress grid is: its words before the
+    /// comma stay longer than those after it.
+    Pick,
+    /// What else stands: `drilled 1`, `2 hidden`, `1 sorted`.
+    Also,
+    /// That another card is on its way.
+    Opening,
+    /// What a click does.
+    Guide,
+    /// A note.
+    Note,
+}
+
+/// A text at the left of the status line: what it is, its words after the
+/// gap before them, and its colour.
+type Text = (Part, String, [u8; 3]);
+
+/// The right of the status line (ADR-205): how many cards end below the
+/// pane, then the keys that do something now.
+struct Right {
+    /// Two columns between its parts, or one where the line is narrow.
+    wide: bool,
+    /// The count in the words it has now; `None` where no card ends below.
+    count: Option<String>,
+    keys: Vec<KeyCap>,
+}
+
+impl Right {
+    /// The columns it takes, the inset after it included.
+    fn width(&self) -> usize {
+        let gap = if self.wide { 2 } else { 1 };
+        let count = self.count.iter().map(|c| c.chars().count());
+        let keys = self.keys.iter();
+        let keys = keys.map(|(cap, does)| cap.chars().count() + does.chars().count());
+        let parts = usize::from(self.count.is_some()) + self.keys.len();
+        count.chain(keys).sum::<usize>()
+            + gap * parts.saturating_sub(1)
+            + usize::from(tiles_mcp::card::PANE_MARGIN)
+    }
+
+    /// Gives up `key`.
+    fn without(&mut self, key: KeyCap) {
+        self.keys.retain(|k| *k != key);
+    }
+}
+
+/// How the line says that `n` cards end below the pane: in full, in fewer
+/// words, and at its least.
+fn below_forms(n: usize) -> [String; 3] {
+    let cards = if n == 1 { "card" } else { "cards" };
+    [
+        format!("↓ {n} more {cards}"),
+        format!("↓ {n} more"),
+        format!("↓ {n}"),
+    ]
+}
+
+/// The keys that act on one card, which the status line offers while the
+/// pointer is over it (ADR-205).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Offers {
+    /// `s` steps its sort.
+    sort: bool,
+    /// `d` drills into one of its periods.
+    drill: bool,
+    /// `u` takes it a drill level back up.
+    up: bool,
+}
+
+impl Offers {
+    /// These keys and `other`'s.
+    fn or(self, other: Self) -> Self {
+        Self {
+            sort: self.sort || other.sort,
+            drill: self.drill || other.drill,
+            up: self.up || other.up,
+        }
+    }
+}
 /// How long the start-up probe waits for the terminal's replies.
 const PROBE_WAIT: Duration = Duration::from_millis(500);
+/// How long a press may be on its way while the terminal draws another card:
+/// past it, a terminal that answers no [`pane::FENCE`] is taken at its word.
+const FENCE_WAIT: Duration = Duration::from_millis(500);
+/// How long an ESC with nothing after it waits before it is the Escape key:
+/// an arrow, a mouse report and a character typed with Alt held begin with
+/// the same byte, and a terminal sends the rest of those at once.
+const ESCAPE_WAIT: Duration = Duration::from_millis(50);
+/// Most reads of input already there before another card is drawn.
+const DRAIN_READS: usize = 64;
+/// Why a card whose rows come from a source is not shown: the reason itself
+/// may quote a row.
+const NO_ROWS: &str = "its rows could not be fetched or drawn; draw the chart again with \
+                       the chart tool to read why";
 /// How often `--trace` samples memory and CPU time.
 const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 
@@ -114,6 +310,13 @@ const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 struct Args {
     fixture: String,
     trace: Option<PathBuf>,
+    /// The line to the MCP server that opened this pane (ADR-073), which
+    /// only [`open::Start::words`] and [`without_line_env`] write into a
+    /// command, so the usage text leaves it out.
+    agent: Option<String>,
+    /// The pane ends where it has no line, and where `agent` is not given
+    /// [`open::LINE_ENV`] names it: what Ghostty types into a split.
+    linked: bool,
 }
 
 /// Why the pane's words name no one call to show.
@@ -122,6 +325,8 @@ const TAKES_ONE: &str = "pane takes one chart file or card id";
 fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut fixture = None;
     let mut trace = None;
+    let mut agent = None;
+    let mut linked = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -130,6 +335,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                     it.next().ok_or("--trace needs a file")?.as_str(),
                 ));
             }
+            "--agent" => {
+                agent = Some(it.next().ok_or("--agent needs a line")?.clone());
+            }
+            "--linked" => linked = true,
             "-" => {
                 return Err(
                     "the pane reads the keyboard on standard input; pass the call as a file".into(),
@@ -143,23 +352,21 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(Args {
         fixture: fixture.ok_or(TAKES_ONE)?,
         trace,
+        agent,
+        linked,
     })
 }
 
-/// The call `input` names, and its name on the status line: a file's
-/// contents, or the call a card was drawn from when `input` is no file but
-/// a card id.
-fn read_call(input: &str) -> Result<(String, String), String> {
-    if !std::path::Path::new(input).exists() && tiles_term::block::is_card_id(input) {
+/// The call `input` names: a file's contents, or the call a card was drawn
+/// from when `input` is no file but a card id. With `by_agent` a card id
+/// never names a file, since the agent opens only a card its session drew
+/// (ADR-073).
+fn read_call(input: &str, by_agent: bool) -> Result<String, String> {
+    if tiles_term::block::is_card_id(input) && (by_agent || !std::path::Path::new(input).exists()) {
         let cache = crate::serve::open_cache()?;
-        let json = tiles_mcp::card::saved_call(&cache, input)?;
-        return Ok((json, format!("card {input}")));
+        return tiles_mcp::card::saved_call(&cache, input);
     }
-    let json = crate::read_input(input)?;
-    let name = std::path::Path::new(input)
-        .file_name()
-        .map_or_else(|| input.to_string(), |n| n.to_string_lossy().into_owned());
-    Ok((json, name))
+    crate::read_input(input)
 }
 
 /// What the pane shows.
@@ -191,13 +398,21 @@ fn content(json: &str, painter: &EnginePainter, fetch: &Fetch<'_>) -> Result<Con
             return stress(v);
         }
     }
-    let call = Call::read(json, painter, fetch).map_err(|e| e.to_string())?;
-    Ok(Content::Dashboard {
-        shown: call.intents.clone(),
-        call,
-        state: State::default(),
-        page: Page::default(),
-    })
+    Call::read(json, painter, fetch)
+        .map(Content::of)
+        .map_err(|e| e.to_string())
+}
+
+impl Content {
+    /// The cards of `call`, with nothing picked, at the top of their page.
+    fn of(call: Call) -> Self {
+        Self::Dashboard {
+            shown: call.intents.clone(),
+            call,
+            state: State::default(),
+            page: Page::default(),
+        }
+    }
 }
 
 /// What the cards `content` shows read from their rows rather than from
@@ -251,7 +466,97 @@ fn stress(v: &serde_json::Value) -> Result<Content, String> {
     })
 }
 
+/// The line to the MCP server that opened this pane, when one did and is
+/// still there.
+type Link = RefCell<Option<link::Guest>>;
+
+/// Fetches a card's rows and reads its call with them, on a thread.
+type Job = Box<dyn FnOnce() -> Result<Call, Not> + Send>;
+
+/// A card's call as it was saved, for [`App::show`].
+struct Saved {
+    json: String,
+    /// Its rows come from a source, so a failure may quote one.
+    fetches: bool,
+    /// Fetches them, where the source can be asked from another thread.
+    job: Option<Job>,
+}
+
+/// A card whose rows are being fetched, with the one before it on screen.
+struct Loading {
+    /// The question that asked for it.
+    n: u64,
+    id: String,
+    saved: Saved,
+    /// Where its call arrives.
+    got: std::sync::mpsc::Receiver<Result<Call, Not>>,
+    /// Ends once it did.
+    wake: std::io::PipeReader,
+}
+
+/// Why another card is not shown, as the agent may read it.
+struct Not {
+    why: String,
+    /// The reason is this pane's own, so another pane may show the card.
+    elsewhere: bool,
+}
+
+impl Not {
+    /// Error `e` of a card, which fails in any pane; the reason itself where
+    /// its rows are its own.
+    fn of(e: &str, fetches: bool) -> Self {
+        Self {
+            why: if fetches { NO_ROWS.into() } else { one_line(e) },
+            elsewhere: false,
+        }
+    }
+}
+
+/// Reads the call of the card with an id.
+type Load<'a> = dyn Fn(&str) -> Result<Saved, Not> + 'a;
+
+/// The Omni the session uses, once the line said which.
+type SessionOmni = RefCell<Option<agent::Omni>>;
+
+/// Runs `job` on a thread: where what it gets arrives, and what ends once it
+/// did. The thread ends with the process, so a pane that ends waits for none.
+fn fetch_on_thread(
+    job: Job,
+) -> std::io::Result<(
+    std::sync::mpsc::Receiver<Result<Call, Not>>,
+    std::io::PipeReader,
+)> {
+    let (wake, done) = std::io::pipe()?;
+    let (tx, got) = std::sync::mpsc::channel();
+    std::thread::Builder::new().spawn(move || {
+        let _ = tx.send(job());
+        drop(done);
+    })?;
+    Ok((got, wake))
+}
+
+/// What the server asked of the pane.
+enum Asked {
+    /// Nothing that changes it.
+    Nothing,
+    /// To close.
+    Close,
+    /// To show a card, by the question's number and the card's id.
+    Show(u64, String),
+}
+
+/// A dashboard's title as the pane keeps it at the top of the view once
+/// the page has left its top (ADR-204).
+#[derive(Debug, Clone, PartialEq)]
+struct Kept {
+    /// The title alone, on one line ([`tiles_engine::Engine::pane_title`]).
+    scene: Scene,
+    /// The rows it covers at the top of the view.
+    rows: u16,
+}
+
 /// The pane's whole state.
+#[allow(clippy::struct_excessive_bools)] // Independent facts of the terminal.
 struct App<'a> {
     painter: EnginePainter,
     /// Fetches a drill's rows through the source seam.
@@ -271,6 +576,15 @@ struct App<'a> {
     moves: Moves,
     sizes: Vec<(u32, u32)>,
     slots: Vec<Slot>,
+    /// The columns the cards need where the pane is narrower: none is
+    /// drawn then, and the status line says so ([`App::narrow_bytes`]).
+    narrow: Option<u16>,
+    /// The dashboard's title for the top of the view; none where the pane
+    /// has no heading or is under [`KEEP_ROWS`] rows.
+    kept: Option<Kept>,
+    /// The kept title's picture's size in pixels while the terminal holds
+    /// it: a scroll then places it with no pixels ([`Moves::Place`]).
+    kept_sent: Option<(u32, u32)>,
     /// Each slot's image id on screen.
     ids: Vec<u32>,
     /// Each slot whose picture the terminal may have dropped: kitty frees
@@ -281,10 +595,46 @@ struct App<'a> {
     overlay: Option<Overlay>,
     /// The pointer's last place in device pixels, which the keys act at.
     pointer: Option<(u32, u32)>,
-    /// The fixture's name, for the status line.
-    name: String,
+    /// The keys the status line on screen offers for the card under the
+    /// pointer, which a pointer that moves to another card may change.
+    offered: Cell<Offers>,
     /// A note for the status line, such as a card that refused its rows.
-    note: Option<String>,
+    note: Option<Note>,
+    /// Whether the pane has the keyboard, once the terminal said so.
+    focus: Option<bool>,
+    /// It got the keyboard, and no press reached it then or since.
+    arrived: bool,
+    /// A press reached it since the last focus report.
+    pressed: bool,
+    /// The terminal keeps a press on a pane without the keyboard to itself.
+    keeps_presses: bool,
+    /// The id of the card shown, where an agent opened the pane.
+    card: String,
+    /// The card before it, its call and what was picked on it, if anything.
+    before: Option<(String, Call, State)>,
+    /// The card being loaded to take its place.
+    loading: Option<Loading>,
+    /// Its rows are being asked for, which the status line says.
+    opening: bool,
+    /// The card on screen is about to go.
+    leaving: bool,
+    /// When another card was sent, until the terminal answers
+    /// [`pane::FENCE`]: what it sends before that was made on the card
+    /// before.
+    fence: Option<Instant>,
+    /// How many device attributes the terminal still owes.
+    answers_due: u32,
+    /// The terminal.
+    tty: &'a dyn Tty,
+    /// Reads another card's call.
+    load: &'a Load<'a>,
+    /// An error may quote a fetched row.
+    quotes_rows: &'a Cell<bool>,
+    /// The Omni the session uses.
+    omni: &'a SessionOmni,
+    order: wire::Order,
+    /// The line to the MCP server that opened the pane, until it goes.
+    agent: &'a Link,
     trace: Arc<Trace>,
     update: u64,
 }
@@ -362,27 +712,43 @@ impl App<'_> {
             Content::Dashboard {
                 call, shown, state, ..
             } => {
+                // The page's plots give rows where that makes it fit
+                // the rows above the status line (ADR-204).
+                let view = Some(self.card_rows());
                 let (laid, order) = call
-                    .lay_out_pane(shown, &self.painter, &look)
+                    .lay_out_pane(shown, &self.painter, &look, view)
                     .map_err(|e| e.to_string())?;
+                // A card that hides series is laid out again in its place
+                // as a click lays it, against the card with them all, so a
+                // new size leaves each series its colour too (ADR-214): the
+                // card as it is shown, so one that kept its picture where
+                // the state asked for another keeps that picture's colours.
+                let forms = self.engine().forms();
+                let whole = state.whole_as(&call.intents, forms, shown);
                 let mut order = order.into_iter();
                 laid.cards
                     .into_iter()
                     .map(|c| {
                         let intent = c.align.and_then(|_| order.next());
-                        let scene = match intent {
-                            Some(k) => self.treat(&shown[k], c.scene, state.focus.as_ref()),
-                            None => c.scene,
-                        };
-                        Slot {
+                        let mut slot = Slot {
                             intent,
                             align: c.align,
                             at: c.at,
                             cells: c.cells,
-                            hits: tiles_engine::hit::hit_map(&scene, scale),
-                            legend: self.painter.engine().legend(&scene, scale),
-                            scene,
+                            hits: Vec::new(),
+                            legend: Vec::new(),
+                            scene: c.scene,
+                        };
+                        if let Some(k) = intent {
+                            let kept = whole
+                                .get(&k)
+                                .and_then(|all| self.lay(&slot, &shown[k], Some(all)));
+                            let scene = kept.unwrap_or(slot.scene);
+                            slot.scene = self.treat(&shown[k], scene, state.focus.as_ref());
                         }
+                        slot.hits = tiles_engine::hit::hit_map(&slot.scene, scale);
+                        slot.legend = self.painter.engine().legend(&slot.scene, scale);
+                        slot
                     })
                     .collect()
             }
@@ -413,7 +779,184 @@ impl App<'_> {
         if let Some(scene) = self.heading_scene() {
             self.slots[0].scene = scene;
         }
+        self.narrow = self.needs();
+        self.kept = self.kept_title();
+        self.kept_sent = None;
         Ok(())
+    }
+
+    /// The dashboard's title for the top of the view, as the pane's size
+    /// has it: none without a heading, in a pane under [`KEEP_ROWS`] rows
+    /// or one too narrow for its cards.
+    fn kept_title(&self) -> Option<Kept> {
+        let Content::Dashboard { call, .. } = &self.content else {
+            return None;
+        };
+        let heading = call.heading.as_ref()?;
+        let slot = self
+            .slots
+            .first()
+            .filter(|s| s.intent.is_none() && s.align.is_none())?;
+        if self.size.0 < KEEP_ROWS || self.narrow.is_some() {
+            return None;
+        }
+        let cell = self.look.cell_height_css().clamp(1.0, 200.0);
+        let opts = tiles_engine::Options {
+            width: slot.scene.width,
+            theme: self.look.theme,
+            cell_height: Some(cell),
+        };
+        let scene = self.engine().pane_title(&heading.title, &opts);
+        Some(Kept {
+            rows: cell_rows(scene.height, cell),
+            scene,
+        })
+    }
+
+    /// The rows at the top of the view the kept title covers with the page
+    /// `offset` rows down: none while the page stands at its top, where
+    /// the heading shows whole.
+    fn kept_rows(&self, offset: u16) -> u16 {
+        self.kept
+            .as_ref()
+            .filter(|_| offset > 0)
+            .map_or(0, |k| k.rows)
+    }
+
+    /// The bytes that show the kept title on the view's first rows: its
+    /// picture, or where the terminal still holds that, its placement
+    /// alone.
+    fn kept_bytes(&mut self) -> Result<Vec<u8>, String> {
+        let (Some(kept), Some(slot)) = (&self.kept, self.slots.first()) else {
+            return Ok(Vec::new());
+        };
+        let mut out = pane::move_to(0, slot.at.0).into_bytes();
+        let at = kitty::Placement {
+            placement: PLACEMENT,
+            x_px: 0,
+            y_px: 0,
+            z: Z_CARD,
+        };
+        if let Some((w, h)) = self.kept_sent.filter(|_| self.moves == Moves::Place) {
+            out.extend(kitty::place_rect(
+                TITLE_ID,
+                at,
+                kitty::Crop { x: 0, y: 0, w, h },
+            ));
+            return Ok(out);
+        }
+        let frame = self
+            .engine()
+            .frame_at(&kept.scene, self.look.scale, Moment::FINAL)
+            .map_err(|e| e.to_string())?;
+        let width = u32::try_from(frame.width).unwrap_or(0);
+        let height = u32::try_from(frame.height).unwrap_or(0);
+        out.extend(kitty::show_rgba_zlib(
+            TITLE_ID,
+            width,
+            height,
+            &zlib(&frame.rgba),
+            at,
+        ));
+        self.kept_sent = Some((width, height));
+        Ok(out)
+    }
+
+    /// The bytes that hand the terminal the kept title's picture without
+    /// showing it, where a scroll places pictures again ([`Moves::Place`]):
+    /// the first scroll off the page's top then sends no pixels.
+    fn kept_held(&mut self) -> Result<Vec<u8>, String> {
+        let Some(kept) = self.kept.as_ref().filter(|_| self.moves == Moves::Place) else {
+            return Ok(Vec::new());
+        };
+        let frame = self
+            .engine()
+            .frame_at(&kept.scene, self.look.scale, Moment::FINAL)
+            .map_err(|e| e.to_string())?;
+        let width = u32::try_from(frame.width).unwrap_or(0);
+        let height = u32::try_from(frame.height).unwrap_or(0);
+        self.kept_sent = Some((width, height));
+        Ok(kitty::transmit_rgba_zlib(
+            TITLE_ID,
+            width,
+            height,
+            &zlib(&frame.rgba),
+        ))
+    }
+
+    /// The bytes that take the kept title off the view: its placement
+    /// alone where a scroll places pictures again, so its picture stays
+    /// for the next time, else its picture.
+    fn kept_gone(&mut self) -> Vec<u8> {
+        if self.moves == Moves::Place {
+            kitty::delete_placement(TITLE_ID, PLACEMENT)
+        } else {
+            self.kept_sent = None;
+            self.delete(TITLE_ID)
+        }
+    }
+
+    /// The columns from the pane's left edge to the right edge of its
+    /// widest card, where that is past the pane's width. A card is laid
+    /// out no narrower than the engine draws one ([`tiles_engine::MIN_WIDTH`],
+    /// or its form's own least), so a pane narrower than that would cut
+    /// it on the right.
+    fn needs(&self) -> Option<u16> {
+        let cell = f32::from(self.cell.0.max(1));
+        let right = self
+            .slots
+            .iter()
+            .map(|s| f32::from(s.at.0) * cell + s.scene.width * self.look.scale)
+            .fold(0.0, f32::max);
+        let cols = cell_rows(right, cell);
+        (cols > self.size.1).then_some(cols)
+    }
+
+    /// The cards the pane draws: every slot, or none where it is too
+    /// narrow for them.
+    fn drawn(&self) -> usize {
+        if self.narrow.is_some() {
+            0
+        } else {
+            self.slots.len()
+        }
+    }
+
+    /// The status line of a pane too narrow for its cards: that it is, and
+    /// the columns they need, in the longest form that fits; `q` at the
+    /// right where there is room.
+    fn narrow_bytes(&self, need: u16) -> Vec<u8> {
+        let pal = self.engine().tokens().palette(self.look.theme);
+        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let room = usize::from(self.size.1.saturating_sub(1));
+        let forms = [
+            format!("the pane is too narrow for the card: widen it to {need} columns"),
+            format!("too narrow: widen to {need} columns"),
+            format!("too narrow: needs {need} columns"),
+            format!("too narrow: {need} columns"),
+            format!("needs {need} columns"),
+            format!("{need} columns"),
+            format!("{need} cols"),
+            need.to_string(),
+        ];
+        let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
+        let (inset, text) = forms
+            .iter()
+            .find(|f| inset.len() + f.len() <= room)
+            .map_or(("", forms[forms.len() - 1].as_str()), |f| {
+                (inset.as_str(), f.as_str())
+            });
+        let left = [pane::Span::new(inset, muted), pane::Span::new(text, ink)];
+        let right = [
+            pane::Span {
+                bg: Some(rgb(pal.grid)),
+                ..pane::Span::new(KEY_CLOSE.0, ink)
+            },
+            pane::Span::new(KEY_CLOSE.1, muted),
+            pane::Span::new(inset, muted),
+        ];
+        pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &right).into_bytes()
     }
 
     /// The heading slot's scene for the state as it stands, the focused
@@ -499,15 +1042,27 @@ impl App<'_> {
     /// The rows of slot `i` in view above the status line.
     fn shown(&self, i: usize) -> Option<scroll::Shown> {
         let slot = &self.slots[i];
-        if slot.at.0 >= self.size.1 {
+        if slot.at.0 >= self.size.1 || self.narrow.is_some() {
+            return None;
+        }
+        // The kept title covers the view's first rows: a card shows from
+        // under it, and the heading it stands for not at all, so the title
+        // is never on the view twice.
+        let offset = self.page().offset;
+        let kept = self.kept_rows(offset);
+        if kept > 0 && slot.intent.is_none() && slot.align.is_none() {
             return None;
         }
         scroll::shown(
             slot.at.1,
             slot.cells.1,
-            self.page().offset,
-            self.card_rows(),
+            offset.saturating_add(kept),
+            self.card_rows().saturating_sub(kept),
         )
+        .map(|s| scroll::Shown {
+            row: s.row + kept,
+            ..s
+        })
     }
 
     /// The bytes that send slot `i` as image `id` and show its rows in
@@ -516,8 +1071,9 @@ impl App<'_> {
     /// nothing when none of it shows.
     fn card_bytes(&mut self, i: usize, id: u32) -> Result<Vec<u8>, String> {
         let place = self.moves == Moves::Place && matches!(self.content, Content::Dashboard { .. });
-        let off_right = self.slots[i].at.0 >= self.size.1;
-        if off_right || (self.shown(i).is_none() && !place) {
+        // A pane too narrow for its cards draws none of them.
+        let unseen = self.slots[i].at.0 >= self.size.1 || self.narrow.is_some();
+        if unseen || (self.shown(i).is_none() && !place) {
             return Ok(Vec::new());
         }
         let frame = self
@@ -583,15 +1139,10 @@ impl App<'_> {
         out
     }
 
-    /// The status line (ADR-070): the pane and what it shows, what the
-    /// user picked or a hint, any note, and the keys at the right, in the
-    /// theme's colours.
-    fn status_bytes(&self) -> Vec<u8> {
-        let pal = self.engine().tokens().palette(self.look.theme);
-        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
-        let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
-        let picked = rgb(pal.accent.mix(pal.ink, 0.45));
-        let mut texts: Vec<(String, [u8; 3])> = vec![(format!(" · {}", self.name), muted)];
+    /// What is picked, or where the stress grid is, as the status line says
+    /// it: each text in `picked`'s colour or `muted`.
+    fn picked_texts(&self, picked: [u8; 3], muted: [u8; 3]) -> Vec<Text> {
+        let mut out = Vec::new();
         match &self.content {
             Content::Dashboard { state, shown, .. } if !state.is_empty() => {
                 // The value itself shows only as pixels, in the heading's
@@ -599,11 +1150,12 @@ impl App<'_> {
                 if let Some(s) = &state.focus {
                     let n = board::focused(shown, &s.value);
                     let cards = if n == 1 { "card" } else { "cards" };
-                    texts.push((format!("   1 value focused, {n} {cards}"), picked));
+                    let text = format!("   1 value highlighted, {n} {cards}");
+                    out.push((Part::Pick, text, picked));
                 }
                 let levels: usize = state.drills.values().map(Vec::len).sum();
                 if levels > 0 {
-                    texts.push((format!("  drilled {levels}"), muted));
+                    out.push((Part::Also, format!("  drilled {levels}"), muted));
                 }
                 let hidden: usize = state
                     .hidden
@@ -611,14 +1163,15 @@ impl App<'_> {
                     .map(std::collections::BTreeSet::len)
                     .sum();
                 if hidden > 0 {
-                    texts.push((format!("  {hidden} hidden"), muted));
+                    out.push((Part::Also, format!("  {hidden} hidden"), muted));
                 }
                 if !state.sorts.is_empty() {
-                    texts.push((format!("  {} sorted", state.sorts.len()), muted));
+                    out.push((Part::Also, format!("  {} sorted", state.sorts.len()), muted));
                 }
             }
             Content::Stress { offset, rows, .. } => {
-                texts.push((
+                out.push((
+                    Part::Pick,
                     format!(
                         "   rows {}–{} of {}, wheel scrolls",
                         offset + 1,
@@ -628,56 +1181,290 @@ impl App<'_> {
                     muted,
                 ));
             }
-            Content::Dashboard { .. } => texts.push((HINT.into(), muted)),
+            Content::Dashboard { .. } => {}
+        }
+        out
+    }
+
+    /// The cards that end below the pane's last row, cut by it or wholly
+    /// under it, which the status line counts (ADR-205).
+    fn below(&self) -> usize {
+        if !self.scrolls() {
+            return 0;
+        }
+        let foot = u32::from(self.page().offset) + u32::from(self.card_rows());
+        let ends = |s: &&Slot| u32::from(s.at.1) + u32::from(s.cells.1);
+        self.slots
+            .iter()
+            .filter(|s| s.intent.is_some() && ends(s) > foot)
+            .count()
+    }
+
+    /// Whether the dashboard is taller than the pane, so the arrows and the
+    /// wheel move it.
+    fn scrolls(&self) -> bool {
+        matches!(self.content, Content::Dashboard { .. })
+            && Page::most(scroll::page_rows(&self.slots), self.card_rows()) > 0
+    }
+
+    /// The keys that act on card `card`.
+    fn offers_on(&self, card: usize) -> Offers {
+        let Content::Dashboard {
+            call, shown, state, ..
+        } = &self.content
+        else {
+            return Offers::default();
+        };
+        let levels = state.drills.get(&card);
+        let request = levels
+            .and_then(|l| l.last())
+            .map_or_else(|| call.requests.get(card), |d| Some(&d.request));
+        Offers {
+            sort: shown.get(card).is_some_and(state::sorts),
+            drill: request.is_some_and(state::drills),
+            up: levels.is_some(),
+        }
+    }
+
+    /// The keys that act on the card under the pointer: none where it is
+    /// over no card, or the pane draws none.
+    fn offers(&self) -> Offers {
+        self.pointer
+            .and_then(|(x, y)| self.card_at(x, y))
+            .map_or_else(Offers::default, |card| self.offers_on(card))
+    }
+
+    /// The keys that act on any card of the pane.
+    fn offers_anywhere(&self) -> Offers {
+        let cards = self.slots.iter().filter_map(|s| s.intent);
+        cards.fold(Offers::default(), |all, card| all.or(self.offers_on(card)))
+    }
+
+    /// The keys that do something now, for the right of the status line
+    /// (ADR-205): the arrows where the page scrolls, those of `offers`,
+    /// `r` once something is picked, and `q`.
+    fn keys(&self, offers: Offers) -> Vec<KeyCap> {
+        let picked = matches!(&self.content, Content::Dashboard { state, .. } if !state.is_empty());
+        [
+            (self.scrolls(), KEY_SCROLL),
+            (offers.sort, KEY_SORT),
+            (offers.drill, KEY_DRILL),
+            (offers.up, KEY_UP),
+            (picked, KEY_RESET),
+            (true, KEY_CLOSE),
+        ]
+        .into_iter()
+        .filter_map(|(on, key)| on.then_some(key))
+        .collect()
+    }
+
+    /// The status line (ADR-070, ADR-205), in the theme's colours. At the
+    /// left what the user picked or what a click does, then any note; at
+    /// the right how many cards end below the pane and the keys that do
+    /// something now. It names no card and no file.
+    fn status_bytes(&self) -> Vec<u8> {
+        if let Some(need) = self.narrow {
+            self.offered.set(Offers::default());
+            return self.narrow_bytes(need);
+        }
+        let pal = self.engine().tokens().palette(self.look.theme);
+        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let mut texts = self.picked_texts(rgb(pal.accent.mix(pal.ink, 0.45)), muted);
+        let guide = self.guide();
+        if self.opening {
+            texts.push((Part::Opening, "   opening another card…".into(), ink));
+        }
+        if let Some(guide) = guide {
+            let colour = if self.arrived { ink } else { muted };
+            texts.push((Part::Guide, guide.0.into(), colour));
         }
         if let Some(note) = &self.note {
-            texts.push((format!("   {note}"), ink));
+            texts.push((Part::Note, format!("   {}", note.long), ink));
         }
+        let offers = self.offers();
+        self.offered.set(offers);
+        let right = self.fit(&mut texts, guide, offers);
         let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
-        let mut left = vec![
-            pane::Span::new(&inset, muted),
-            pane::Span {
-                bold: true,
-                ..pane::Span::new("tiles pane", ink)
-            },
-        ];
-        left.extend(texts.iter().map(|(t, c)| pane::Span::new(t, *c)));
-        let keys = |wide: bool| -> &[(&str, &str)] {
-            match (&self.content, wide) {
-                (Content::Dashboard { .. }, true) => &KEYS,
-                (Content::Dashboard { .. }, false) => &KEYS_NARROW,
-                (Content::Stress { .. }, _) => &KEYS[..1],
+        let mut left = vec![pane::Span::new(&inset, muted)];
+        // Each text opens with the gap before it, which the first needs not.
+        left.extend(texts.iter().enumerate().map(|(i, (_, text, colour))| {
+            let text = if i == 0 {
+                text.trim_start()
+            } else {
+                text.as_str()
+            };
+            pane::Span::new(text, *colour)
+        }));
+        let gap = if right.wide { "  " } else { " " };
+        let mut keys = Vec::new();
+        if let Some(count) = &right.count {
+            keys.push(pane::Span::new(count, ink));
+        }
+        for (cap, does) in &right.keys {
+            if !keys.is_empty() {
+                keys.push(pane::Span::new(gap, muted));
             }
+            keys.push(pane::Span {
+                bg: Some(rgb(pal.grid)),
+                ..pane::Span::new(cap, ink)
+            });
+            keys.push(pane::Span::new(does, muted));
+        }
+        keys.push(pane::Span::new(&inset, muted));
+        pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &keys).into_bytes()
+    }
+
+    /// Fits the status line to the pane's width (ADR-205): shortens
+    /// `texts`, its left side, where it must, and returns its right side.
+    /// A line too narrow for all of it gives up one part at a time: the
+    /// guide's long form, the room between the keys and the count's
+    /// `cards`, then `↑↓`, `s`, `d`, `u`, the count's `more` and `r`; then,
+    /// at the left, what else stands, the pick's words after its comma, the
+    /// guide, the pick, the note's words that do not fit, and that a card
+    /// is opening; and last the count and `q`. Nothing is cut inside a
+    /// word.
+    fn fit(&self, texts: &mut Vec<Text>, guide: Option<Guide>, offers: Offers) -> Right {
+        let room = usize::from(self.size.1).saturating_sub(1);
+        let inset = usize::from(tiles_mcp::card::PANE_MARGIN);
+        let left = |texts: &[Text]| {
+            let lead = texts
+                .first()
+                .map_or(0, |t| t.1.len() - t.1.trim_start().len());
+            inset + texts.iter().map(|t| t.1.chars().count()).sum::<usize>() - lead
         };
-        let key_spans = |wide: bool| {
-            let mut right = Vec::new();
-            for (key, label) in keys(wide) {
-                right.push(pane::Span {
-                    bg: Some(rgb(pal.grid)),
-                    ..pane::Span::new(key, ink)
-                });
-                right.push(pane::Span::new(label, muted));
-            }
-            right.push(pane::Span::new(&inset, muted));
-            right
+        let fits = |texts: &[Text], right: &Right| left(texts) + 2 + right.width() <= room;
+        let at = |texts: &[Text], part: Part| texts.iter().rposition(|t| t.0 == part);
+        let below = below_forms(self.below());
+        let count = |form: usize| (self.below() > 0).then(|| below[form].clone());
+        // The guide keeps one form wherever the pointer is and however far
+        // the page is scrolled: the one that fits beside every key a card
+        // of this pane may add and the widest count.
+        let cards = self.slots.iter().filter(|s| s.intent.is_some()).count();
+        let widest = Right {
+            wide: true,
+            count: self.scrolls().then(|| below_forms(cards)[0].clone()),
+            keys: self.keys(self.offers_anywhere().or(offers)),
         };
-        // A narrow pane shortens the hint, then the gaps between the keys,
-        // before it gives up the keys.
-        let chars =
-            |spans: &[pane::Span<'_>]| spans.iter().map(|s| s.text.chars().count()).sum::<usize>();
-        let fits = |l: &[pane::Span<'_>], r: &[pane::Span<'_>]| {
-            chars(l) + 2 + chars(r) < usize::from(self.size.1)
-        };
-        let mut right = key_spans(true);
-        if !fits(&left, &right)
-            && let Some(hint) = left.iter_mut().find(|s| s.text == HINT)
+        if let (Some(guide), Some(i)) = (guide, at(texts, Part::Guide))
+            && !fits(texts, &widest)
         {
-            hint.text = SHORT_HINT;
+            texts[i].1 = guide.1.into();
         }
-        if !fits(&left, &right) {
-            right = key_spans(false);
+        let mut right = Right {
+            wide: true,
+            count: count(0),
+            keys: self.keys(offers),
+        };
+        for step in 0..14 {
+            if fits(texts, &right) {
+                break;
+            }
+            match step {
+                // The right side, down to the count and `q`.
+                0 => (right.wide, right.count) = (false, count(1)),
+                1 => right.without(KEY_SCROLL),
+                2 => right.without(KEY_SORT),
+                3 => right.without(KEY_DRILL),
+                4 => right.without(KEY_UP),
+                5 => right.count = count(2),
+                6 => right.without(KEY_RESET),
+                // The left side.
+                7 => {
+                    while !fits(texts, &right)
+                        && let Some(i) = at(texts, Part::Also)
+                    {
+                        texts.remove(i);
+                    }
+                }
+                8 => {
+                    if let Some(i) = at(texts, Part::Pick)
+                        && let Some(comma) = texts[i].1.rfind(',')
+                    {
+                        texts[i].1.truncate(comma);
+                    }
+                    if let Some(i) = at(texts, Part::Opening) {
+                        texts[i].1 = "   opening…".into();
+                    }
+                }
+                9 => texts.retain(|t| t.0 != Part::Guide),
+                10 => texts.retain(|t| t.0 != Part::Pick),
+                11 => {
+                    if let (Some(note), Some(i)) = (&self.note, at(texts, Part::Note)) {
+                        // A note that opens the line has no gap before it.
+                        let gap = if i == 0 {
+                            texts[i].1.len() - texts[i].1.trim_start().len()
+                        } else {
+                            0
+                        };
+                        let others = left(&texts[..i]) + 2;
+                        texts[i].1 = note.fit((room + gap).saturating_sub(others + right.width()));
+                        texts.retain(|t| !t.1.is_empty());
+                    }
+                }
+                12 => texts.retain(|t| t.0 != Part::Opening),
+                // And the count, so that `q` is the last to go.
+                _ => right.count = None,
+            }
         }
-        pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &right).into_bytes()
+        right
+    }
+
+    /// What a click does now, for the status line.
+    fn guide(&self) -> Option<Guide> {
+        let Content::Dashboard { state, .. } = &self.content else {
+            return None;
+        };
+        if self.opening {
+            return None;
+        }
+        if self.arrived {
+            Some(HINT_HERE)
+        } else if self.away() {
+            Some(HINT_AWAY)
+        } else if !state.is_empty() {
+            None
+        } else if self.keeps_presses && self.focus.is_none() {
+            Some(HINT_MAYBE)
+        } else {
+            Some(HINT)
+        }
+    }
+
+    /// Whether a press on the pane would only give it the keyboard.
+    fn away(&self) -> bool {
+        self.keeps_presses && self.focus == Some(false)
+    }
+
+    /// The pane got the keyboard, or lost it. `press` says whether a press
+    /// that came with it is next: one that reached the pane is a click like
+    /// any other, and only one the terminal kept needs a word.
+    fn focused(&mut self, on: bool, press: bool) -> Result<Option<Update>, String> {
+        let before = (self.guide(), self.away());
+        // Only where a press may have been kept is it worth a word.
+        self.arrived = on
+            && self.keeps_presses
+            && if self.focus == Some(true) {
+                self.arrived
+            } else {
+                !self.pressed && !press
+            };
+        self.focus = Some(on);
+        self.pressed = false;
+        if (self.guide(), self.away()) == before {
+            return Ok(None);
+        }
+        self.begin("focus");
+        let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
+        if self.away() != before.1
+            && let Some(overlay) = self.overlay
+        {
+            // The tooltip says what a click does.
+            self.set_overlay(Some(overlay.target), "focus", false, &mut bytes)?;
+        }
+        bytes.extend(self.status_bytes());
+        self.end_update(&mut bytes);
+        Ok(Some(Update { bytes, cards: 0 }))
     }
 
     fn begin(&mut self, kind: &str) -> u64 {
@@ -701,8 +1488,13 @@ impl App<'_> {
         bytes.extend(pane::CLEAR.as_bytes());
         bytes.extend(self.page_bytes());
         let mut cards = 0;
-        for i in 0..self.slots.len() {
+        for i in 0..self.drawn() {
             cards += usize::from(self.draw_card(i, self.ids[i], kind, &mut bytes)?);
+        }
+        if self.kept_rows(self.page().offset) > 0 {
+            bytes.extend(self.kept_bytes()?);
+        } else {
+            bytes.extend(self.kept_held()?);
         }
         bytes.extend(self.status_bytes());
         self.end_update(&mut bytes);
@@ -736,11 +1528,7 @@ impl App<'_> {
     /// its picture was sent.
     fn replace(&mut self, i: usize, kind: &str, bytes: &mut Vec<u8>) -> Result<bool, String> {
         let old = self.ids[i];
-        let new = if old % 2 == FIRST_ID % 2 {
-            old + 1
-        } else {
-            old - 1
-        };
+        let new = other_id(old);
         let sent = if self.moves == Moves::Place && self.shown(i).is_none() {
             self.lost[i] = true;
             false
@@ -755,12 +1543,25 @@ impl App<'_> {
     /// The slot and the hover target under device pixel `x`, `y`, read from
     /// the hit maps of the scenes on screen.
     fn target(&self, x: u32, y: u32) -> Option<(usize, usize)> {
+        if self.narrow.is_some() || self.on_title(y) {
+            return None;
+        }
         scroll::hit(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
     }
 
+    /// Whether device pixel row `y` is on the kept title, which covers
+    /// the cards under it.
+    fn on_title(&self, y: u32) -> bool {
+        y < u32::from(self.kept_rows(self.page().offset)) * u32::from(self.cell.1)
+    }
+
     /// The slot under device pixel `x`, `y` on the page as it stands, and
-    /// the pixel inside it.
+    /// the pixel inside it; none where the pane is too narrow to draw its
+    /// cards.
     fn slot_at(&self, x: u32, y: u32) -> Option<(usize, (i32, i32))> {
+        if self.narrow.is_some() || self.on_title(y) {
+            return None;
+        }
         scroll::slot_at(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
     }
 
@@ -813,6 +1614,11 @@ impl App<'_> {
                 self.lost[i] = true;
             }
         }
+        // The kept title's picture goes the same way while it is off the
+        // view.
+        if self.kept_rows(self.page().offset) == 0 {
+            self.kept_sent = None;
+        }
         kitty::delete(id)
     }
 
@@ -820,12 +1626,20 @@ impl App<'_> {
     /// it, or none; `None` when that is what the screen already shows.
     fn hover(&mut self, x: u32, y: u32) -> Result<Option<Update>, String> {
         let target = self.target(x, y);
-        if target == self.overlay.map(|o| o.target) {
+        let same = target == self.overlay.map(|o| o.target);
+        // Another card under the pointer may take other keys.
+        let keys = self.offers() != self.offered.get();
+        if same && !keys {
             return Ok(None);
         }
         self.begin("hover");
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
-        self.set_overlay(target, "hover", false, &mut bytes)?;
+        if !same {
+            self.set_overlay(target, "hover", false, &mut bytes)?;
+        }
+        if keys {
+            bytes.extend(self.status_bytes());
+        }
         self.end_update(&mut bytes);
         Ok(Some(Update { bytes, cards: 0 }))
     }
@@ -855,8 +1669,7 @@ impl App<'_> {
             focused,
         };
         let overlay = self.engine().hover(&slot.scene, &slot.hits[h], scale, cue);
-        let tile = i64::from(slot.at.1) - i64::from(self.page().offset);
-        let Some(band) = scroll::band(tile, slot.cells.1, self.card_rows(), self.cell.1) else {
+        let Some(band) = self.band(slot) else {
             return Ok(None);
         };
         let (ring, tip) = (
@@ -905,6 +1718,15 @@ impl App<'_> {
         };
         out.extend(tip.unwrap_or_default());
         Ok(Some((out, tip_top)))
+    }
+
+    /// The part of `slot`'s tile in view under the kept title, in device
+    /// pixels from the tile's top ([`scroll::band`]).
+    fn band(&self, slot: &Slot) -> Option<(i64, i64)> {
+        let kept = self.kept_rows(self.page().offset);
+        let tile = i64::from(slot.at.1) - i64::from(self.page().offset) - i64::from(kept);
+        let view = self.card_rows().saturating_sub(kept);
+        scroll::band(tile, slot.cells.1, view, self.cell.1)
     }
 
     /// An overlay piece's picture.
@@ -980,6 +1802,7 @@ impl App<'_> {
             .zip(hit.row)
             .and_then(|(card, row)| board::pick(shown, card, row, self.engine().forms()));
         match picked {
+            Some(p) if self.away() => (Some("click the pane first".into()), state.focuses(&p)),
             Some(p) if state.focuses(&p) => (Some("click again to clear".to_string()), true),
             Some(p) => (Some(format!("click to focus {}", p.value)), false),
             None => (None, false),
@@ -1017,7 +1840,8 @@ impl App<'_> {
 
     /// A left click at `x`, `y`: on a legend entry, hide or show its series;
     /// on a mark, focus its value on every card, or clear the focus when it
-    /// is focused already or the click hit no mark.
+    /// is focused already or the click hit no mark, which the status line
+    /// says. A pane too narrow to draw its cards takes no click.
     fn click(&mut self, x: u32, y: u32) -> Result<Option<Update>, String> {
         let Content::Dashboard {
             call, shown, state, ..
@@ -1025,6 +1849,9 @@ impl App<'_> {
         else {
             return Ok(None);
         };
+        if self.narrow.is_some() {
+            return Ok(None);
+        }
         let mut next = state.clone();
         if let Some((card, name)) = self.legend_at(x, y) {
             return match next.toggle(&call.intents, card, &name) {
@@ -1035,12 +1862,22 @@ impl App<'_> {
         let picked = self
             .mark_at(x, y)
             .and_then(|(card, row)| board::pick(shown, card, row, self.engine().forms()));
-        next.focus = match picked {
-            Some(p) if !state.focuses(&p) => Some(p),
-            _ if state.focus.is_none() => return Ok(None),
-            _ => None,
+        let missed = match &picked {
+            Some(_) => None,
+            None if self.target(x, y).is_some() => Some("that has no value to highlight"),
+            None => Some("no value there"),
         };
-        self.restate(next, "click", None).map(Some)
+        next.focus = picked.filter(|p| !state.focuses(p));
+        match missed {
+            Some(missed) if state.focus.is_none() => {
+                let missed = missed.to_string();
+                Ok(Some(self.say("click", missed)))
+            }
+            missed => {
+                let note = missed.map(|missed| format!("{missed}, highlight cleared"));
+                self.restate(next, "click", note).map(Some)
+            }
+        }
     }
 
     /// `s`: steps the sort of the card under the pointer.
@@ -1049,9 +1886,7 @@ impl App<'_> {
             return Ok(None);
         };
         let Some(card) = self.pointer.and_then(|(x, y)| self.card_at(x, y)) else {
-            return Ok(Some(
-                self.say("sort", "point at a card, then press s".into()),
-            ));
+            return Ok(Some(self.say("sort", "point at a card, then press s")));
         };
         let mut next = state.clone();
         match next.sort(&shown[card], card) {
@@ -1079,9 +1914,7 @@ impl App<'_> {
             return Ok(None);
         };
         let Some((card, row)) = self.pointer.and_then(|(x, y)| self.mark_at(x, y)) else {
-            return Ok(Some(
-                self.say("drill", "point at a period, then press d".into()),
-            ));
+            return Ok(Some(self.say("drill", "point at a period, then press d")));
         };
         let planned = plan_drill(call, shown, state, card, row);
         let mut next = state.clone();
@@ -1112,7 +1945,7 @@ impl App<'_> {
         let card = self.pointer.and_then(|(x, y)| self.card_at(x, y));
         let Some(card) = card.filter(|c| state.drills.contains_key(c)) else {
             return Ok(Some(
-                self.say("drill", "point at a drilled card, then press u".into()),
+                self.say("drill", "point at a drilled card, then press u"),
             ));
         };
         let mut next = state.clone();
@@ -1139,7 +1972,7 @@ impl App<'_> {
         };
         let slot = self.slots.iter().find(|s| s.intent == Some(card));
         let laid = redrill(call, state, next, card, self.engine().forms(), |i| {
-            slot.is_none_or(|s| self.lay(s, i).is_some())
+            slot.is_none_or(|s| self.lay(s, i, None).is_some())
         });
         match laid {
             Ok(next) => self.restate(next, "drill", note).map(Some),
@@ -1158,9 +1991,19 @@ impl App<'_> {
     }
 
     /// The status line with `note` on it, and nothing else changed.
-    fn say(&mut self, kind: &str, note: String) -> Update {
+    fn say(&mut self, kind: &str, note: impl Into<Note>) -> Update {
         self.begin(kind);
-        self.note = Some(note);
+        self.note = Some(note.into());
+        self.status_update()
+    }
+
+    /// The status line as it stands, and nothing else changed.
+    fn restatus(&mut self, kind: &str) -> Update {
+        self.begin(kind);
+        self.status_update()
+    }
+
+    fn status_update(&self) -> Update {
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(self.status_bytes());
         self.end_update(&mut bytes);
@@ -1181,14 +2024,15 @@ impl App<'_> {
             return Err("not a dashboard".into());
         };
         let wanted = next.apply(&call.intents, self.engine().forms());
+        let whole = next.whole(&call.intents, self.engine().forms());
         let refocus = next.focus != state.focus;
         self.begin(kind);
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         let focus = next.focus.clone();
         let (intents, mut cards, refused) =
-            self.relay(wanted, focus.as_ref(), refocus, &mut bytes)?;
+            self.relay(wanted, &whole, focus.as_ref(), refocus, &mut bytes)?;
         if self.note.is_none() {
-            self.note = note;
+            self.note = note.map(Note::from);
         }
         if let Content::Dashboard {
             call, shown, state, ..
@@ -1211,8 +2055,10 @@ impl App<'_> {
     }
 
     /// `intent` laid out in `slot` as the pane placed it there, or `None`
-    /// when the engine refuses it or the slot holds no card.
-    fn lay(&self, slot: &Slot, intent: &Intent) -> Option<Scene> {
+    /// when the engine refuses it or the slot holds no card. A card that
+    /// hides series is laid out against `all`, the card with them all
+    /// ([`State::whole`]), so each series left keeps its colour (ADR-214).
+    fn lay(&self, slot: &Slot, intent: &Intent, all: Option<&Intent>) -> Option<Scene> {
         let look = self.look;
         let tile = Tile {
             intent,
@@ -1223,7 +2069,11 @@ impl App<'_> {
             min_height: f32::from(slot.cells.1) * look.cell_height_css(),
             ..slot.align?
         };
-        self.painter.lay_card(&tile, &look, align).ok()
+        match all {
+            Some(all) => self.painter.lay_card_keeping(&tile, all, &look, align),
+            None => self.painter.lay_card(&tile, &look, align),
+        }
+        .ok()
     }
 
     /// `scene`, drawn from `intent`, with the focus treatment (a ring round
@@ -1242,10 +2092,12 @@ impl App<'_> {
     /// slot, and sends those whose scene changed. A card that cannot be
     /// drawn with its focus, hidden series, sort or drill keeps its picture
     /// and its intent, and names itself on the status line. Returns the intents the cards now show, how many
-    /// cards it sent, and the cards that refused.
+    /// cards it sent, and the cards that refused. `whole` holds, for each
+    /// card that hides series, the card with them all ([`State::whole`]).
     fn relay(
         &mut self,
         mut intents: Vec<Intent>,
+        whole: &std::collections::BTreeMap<usize, Intent>,
         focus: Option<&board::Selection>,
         refocus: bool,
         bytes: &mut Vec<u8>,
@@ -1264,7 +2116,7 @@ impl App<'_> {
                 continue;
             }
             match self
-                .lay(slot, &intents[k])
+                .lay(slot, &intents[k], whole.get(&k))
                 .map(|s| self.treat(&intents[k], s, focus))
             {
                 Some(scene) if scene != slot.scene => changed.push((i, scene)),
@@ -1280,9 +2132,12 @@ impl App<'_> {
             })
             .collect();
         self.note = (!titles.is_empty()).then(|| {
-            format!(
-                "{} kept its picture: it cannot be drawn that way",
-                titles.join(", ")
+            Note::new(
+                format!(
+                    "{} kept its picture: it cannot be drawn that way",
+                    titles.join(", ")
+                ),
+                "kept its picture",
             )
         });
         let mut cards = 0;
@@ -1321,6 +2176,7 @@ impl App<'_> {
     fn scroll_page(&mut self, by: isize) -> Result<Option<Update>, String> {
         let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
         let was: Vec<_> = (0..self.slots.len()).map(|i| self.shown(i)).collect();
+        let kept = self.kept_rows(self.page().offset) > 0;
         let Content::Dashboard { page, .. } = &mut self.content else {
             return Ok(None);
         };
@@ -1329,6 +2185,13 @@ impl App<'_> {
         }
         self.begin("scroll");
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
+        // The title takes the view's first rows as the page leaves its
+        // top, and gives them back as it returns there.
+        match (kept, self.kept_rows(self.page().offset) > 0) {
+            (false, true) => bytes.extend(self.kept_bytes()?),
+            (true, false) => bytes.extend(self.kept_gone()),
+            _ => {}
+        }
         let mut cards = 0;
         for (i, was) in was.into_iter().enumerate() {
             let now = self.shown(i);
@@ -1351,6 +2214,8 @@ impl App<'_> {
         }
         let target = self.pointer.and_then(|(x, y)| self.target(x, y));
         self.set_overlay(target, "scroll", true, &mut bytes)?;
+        // The cards below the pane, and the card under the pointer, changed.
+        bytes.extend(self.status_bytes());
         self.end_update(&mut bytes);
         Ok(Some(Update { bytes, cards }))
     }
@@ -1360,7 +2225,10 @@ impl App<'_> {
     /// [`scroll::rows_of`] has it.
     fn step(&self, event: &Event) -> Option<isize> {
         if let Content::Dashboard { .. } = self.content {
-            return scroll::rows_of(event, self.card_rows());
+            // A page key moves by the rows the cards show in, the kept
+            // title's not among them.
+            let kept = self.kept.as_ref().map_or(0, |k| k.rows);
+            return scroll::rows_of(event, self.card_rows().saturating_sub(kept));
         }
         match *event {
             Event::Mouse(m) if m.kind == MouseKind::ScrollDown => Some(1),
@@ -1379,10 +2247,7 @@ impl App<'_> {
             "writing",
             format_args!("update={} kind={kind}", self.update),
         );
-        let mut out = std::io::stdout().lock();
-        out.write_all(&update.bytes)
-            .and_then(|()| out.flush())
-            .map_err(|e| format!("cannot write to the terminal: {e}"))?;
+        self.tty.write(&update.bytes)?;
         self.trace.line(
             "write",
             format_args!(
@@ -1418,16 +2283,18 @@ impl App<'_> {
     fn handle(&mut self, events: &[Event]) -> Result<bool, String> {
         let mut moved = None;
         let mut scrolled = 0isize;
-        for event in events {
+        for (i, event) in events.iter().enumerate() {
             if let Event::Mouse(m) = *event {
                 // A wheel step reports where the pointer is, too.
                 if matches!(
                     m.kind,
-                    MouseKind::Move | MouseKind::ScrollUp | MouseKind::ScrollDown
+                    MouseKind::Move { .. } | MouseKind::ScrollUp | MouseKind::ScrollDown
                 ) {
                     self.pointer = Some(self.pixel(m.x, m.y));
                 }
-                if m.kind == MouseKind::Move {
+                // With a button held or with none: the pointer's place is
+                // all the pane acts on yet.
+                if matches!(m.kind, MouseKind::Move { .. }) {
                     moved = Some((m.x, m.y));
                     continue;
                 }
@@ -1437,11 +2304,40 @@ impl App<'_> {
                 continue;
             }
             self.flush(moved.take(), std::mem::take(&mut scrolled))?;
+            let press =
+                |e: &Event| matches!(e, Event::Mouse(m) if matches!(m.kind, MouseKind::Press(_)));
+            if press(event) {
+                self.pressed = true;
+                self.arrived = false;
+            }
+            if matches!(event, Event::DeviceAttributes) {
+                // The last one's answer is the one that counts.
+                self.answers_due = self.answers_due.saturating_sub(1);
+                if self.answers_due == 0 {
+                    self.fence = None;
+                }
+            }
+            if self.leaving && matches!(event, Event::Key(Key::Char('d'))) {
+                // Not asked of a source for a card about to go.
+                self.note = Some(changed());
+                continue;
+            }
+            let acts = matches!(event, Event::Mouse(m) if m.kind == MouseKind::Press(0))
+                || matches!(event, Event::Key(Key::Char('s' | 'd' | 'u' | 'r')));
+            if acts && self.fence.is_some_and(|sent| sent.elapsed() < FENCE_WAIT) {
+                let u = self.say("late", changed());
+                self.send("late", &u)?;
+                continue;
+            }
             let done = match *event {
                 Event::Mouse(m) if m.kind == MouseKind::Press(0) => {
                     let (x, y) = self.pixel(m.x, m.y);
                     self.pointer = Some((x, y));
                     self.click(x, y)?.map(|u| ("click", u))
+                }
+                Event::Focus(on) => {
+                    let next = events[i + 1..].iter().any(press);
+                    self.focused(on, next)?.map(|u| ("focus", u))
                 }
                 Event::Key(Key::Char('s')) => self.sort()?.map(|u| ("sort", u)),
                 Event::Key(Key::Char('d')) => self.drill()?.map(|u| ("drill", u)),
@@ -1450,6 +2346,18 @@ impl App<'_> {
                 Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
                 Event::Key(Key::End) => self.scroll_page(isize::MAX)?.map(|u| ("scroll", u)),
                 Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput) => return Ok(false),
+                // Pasted text is dropped whole: none of it is a key.
+                Event::Paste(ref paste) => {
+                    self.trace.line(
+                        "paste",
+                        format_args!(
+                            "bytes={} cut={}",
+                            paste.bytes.len(),
+                            if paste.cut { "yes" } else { "no" }
+                        ),
+                    );
+                    None
+                }
                 Event::CellSize { width, height } => {
                     let cell = cell_of(self.terminal, Some((width, height)), self.look.scale)
                         .unwrap_or(self.cell);
@@ -1485,11 +2393,348 @@ impl App<'_> {
         Ok(())
     }
 
+    /// Answers what the MCP server that opened the pane asked (ADR-073), and
+    /// returns what is left to do. A server that went leaves the pane to the
+    /// user.
+    fn answer(&mut self) -> Asked {
+        let heard = self.agent.borrow_mut().as_mut().map(link::Guest::read);
+        heard.map_or(Asked::Nothing, |heard| self.heard(heard))
+    }
+
+    /// The same for what was read of the line.
+    fn heard(&mut self, heard: link::Read<wire::Ask>) -> Asked {
+        if heard.said.contains(&wire::Ask::Close) {
+            return Asked::Close;
+        }
+        for ask in &heard.said {
+            // The first one stands: a login is checked against one Omni.
+            if let wire::Ask::Omni(omni) = ask {
+                self.omni.borrow_mut().get_or_insert_with(|| omni.clone());
+            }
+        }
+        // None for a server that went: the panes there are stay as they are.
+        let show = self
+            .order
+            .show(&heard.said, tiles_term::block::is_card_id)
+            .filter(|_| !heard.gone)
+            .map(|(n, card)| (n, card.to_string()));
+        // Before any later question is answered.
+        if let Some((n, _)) = &show {
+            self.tell(&wire::Say::Taken { n: *n });
+        }
+        for ask in heard.said {
+            let wire::Ask::State { n, shared } = ask else {
+                continue;
+            };
+            let report = match &self.content {
+                Content::Dashboard { call, state, .. } => report::report(call, state, &shared),
+                Content::Stress { .. } => report::Report::default(),
+            };
+            if let Some((card, call, state)) = &self.before {
+                self.tell(&wire::Say::Before {
+                    n,
+                    card: card.clone(),
+                    report: report::report(call, state, &shared),
+                });
+            }
+            self.tell(&wire::Say::State {
+                n,
+                card: self.card.clone(),
+                report,
+            });
+        }
+        if heard.gone {
+            *self.agent.borrow_mut() = None;
+        }
+        show.map_or(Asked::Nothing, |(n, card)| Asked::Show(n, card))
+    }
+
+    /// Tells the server something, while there is one.
+    fn tell(&self, say: &wire::Say) {
+        if let Some(agent) = self.agent.borrow().as_ref() {
+            agent.say(say);
+        }
+    }
+
+    /// Shows card `id` in place of the one on screen, as the server asked in
+    /// question `n`, or says why not and changes nothing. Rows of Omni's are
+    /// fetched on a thread and the card follows in [`App::loaded`]; a source
+    /// that cannot be asked from one is asked here, and the pane answers
+    /// nothing until it did. `parser` reads the input that came meanwhile,
+    /// which was made on the card before. `false` to quit.
+    fn show(&mut self, n: u64, id: &str, parser: &mut Parser) -> Result<bool, String> {
+        if self.loading.is_some() {
+            self.tell(&wire::Say::Kept {
+                n,
+                why: "another card is loading".into(),
+                elsewhere: false,
+            });
+            return Ok(true);
+        }
+        let mut saved = match (self.load)(id) {
+            Ok(saved) => saved,
+            Err(not) => return self.keep(n, not),
+        };
+        if saved.fetches {
+            self.opening = true;
+            let wait = self.restatus("show");
+            self.send("show", &wait)?;
+        }
+        if let Some(job) = saved.job.take() {
+            let Ok((got, wake)) = fetch_on_thread(job) else {
+                let why = "this pane could start no thread".into();
+                return self.keep(
+                    n,
+                    Not {
+                        why,
+                        elsewhere: true,
+                    },
+                );
+            };
+            self.loading = Some(Loading {
+                n,
+                id: id.to_string(),
+                saved,
+                got,
+                wake,
+            });
+            return Ok(true);
+        }
+        match content(&saved.json, &self.painter, self.fetch) {
+            Ok(content) => self.put(n, id, saved.fetches, content, parser),
+            Err(e) => {
+                let not = Not::of(&e, saved.fetches);
+                self.keep(n, not)
+            }
+        }
+    }
+
+    /// The card that was loading is here, or is not to be had. `false` to
+    /// quit.
+    fn loaded(&mut self, parser: &mut Parser) -> Result<bool, String> {
+        use std::sync::mpsc::TryRecvError;
+        let Some(loading) = &self.loading else {
+            return Ok(true);
+        };
+        let got = match loading.got.try_recv() {
+            Ok(got) => got,
+            Err(TryRecvError::Empty) => return Ok(true),
+            Err(TryRecvError::Disconnected) => {
+                return Err("fetching the card's rows ended without them".into());
+            }
+        };
+        let Some(Loading { n, id, saved, .. }) = self.loading.take() else {
+            return Ok(true);
+        };
+        match got {
+            Ok(call) => {
+                let content = Content::of(call);
+                self.put(n, &id, saved.fetches, content, parser)
+            }
+            Err(not) => self.keep(n, not),
+        }
+    }
+
+    /// Puts card `id`, as question `n` asked, in place of the one on screen,
+    /// once the input that came before it was acted on. `false` to quit.
+    fn put(
+        &mut self,
+        n: u64,
+        id: &str,
+        fetches: bool,
+        content: Content,
+        parser: &mut Parser,
+    ) -> Result<bool, String> {
+        self.leaving = true;
+        for _ in 0..DRAIN_READS {
+            match self.tty.waiting()? {
+                Waiting::Nothing => break,
+                Waiting::End => return Ok(false),
+                Waiting::Input(bytes) => {
+                    if !self.handle(&parser.parse(&bytes))? {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        self.leaving = false;
+        // A resize while the card loaded is read here, not after it: the
+        // card is drawn once, at the size the split has now.
+        let was = self.size;
+        let resized = self.tty.size().filter(|now| *now != was);
+        if let Some(now) = resized {
+            self.size = now;
+        }
+        match self.swap(id, fetches, content, resized.is_some()) {
+            Ok(u) => {
+                self.send("show", &u)?;
+                self.tell(&wire::Say::Shown { n });
+                Ok(true)
+            }
+            Err(e) => {
+                if resized.is_some() {
+                    self.resize()?;
+                }
+                self.keep(n, Not::of(&e, fetches))
+            }
+        }
+    }
+
+    /// Keeps the card on screen, and says that the card asked for in
+    /// question `n` is not there.
+    fn keep(&mut self, n: u64, not: Not) -> Result<bool, String> {
+        let Not { why, elsewhere } = not;
+        self.opening = false;
+        // Why is for the agent, whose words it is in; the user asks it.
+        let u = self.say(
+            "show",
+            Note::new(
+                "another card was not opened; ask the agent why",
+                "a card was not opened",
+            ),
+        );
+        self.send("show", &u)?;
+        self.tell(&wire::Say::Kept { n, why, elsewhere });
+        Ok(true)
+    }
+
+    /// The update that puts card `id` in place of the one on screen: every
+    /// new picture is placed before an old one is deleted, or, where the
+    /// size changed (`resized`), the screen cleared and drawn whole at the
+    /// new size, in the same one update. `fetches` says its rows come from
+    /// a source. On an error the pane is as it was.
+    fn swap(
+        &mut self,
+        id: &str,
+        fetches: bool,
+        content: Content,
+        resized: bool,
+    ) -> Result<Update, String> {
+        // Whether the card on screen has its title on the view's first rows.
+        let titled = self.kept_rows(self.page().offset) > 0;
+        let old = (
+            std::mem::replace(&mut self.content, content),
+            std::mem::take(&mut self.slots),
+            std::mem::take(&mut self.ids),
+            self.overlay.take(),
+            self.narrow,
+            std::mem::take(&mut self.sizes),
+            std::mem::take(&mut self.lost),
+            self.kept.take(),
+            self.kept_sent,
+        );
+        let drawn = self.lay_out().and_then(|()| {
+            for (id, was) in self.ids.iter_mut().zip(&old.2) {
+                *id = other_id(*was);
+            }
+            self.begin("show");
+            let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
+            if resized {
+                bytes.extend(pane::CLEAR.as_bytes());
+                bytes.extend(self.page_bytes());
+            }
+            let mut cards = 0;
+            for i in 0..self.drawn() {
+                cards += usize::from(self.draw_card(i, self.ids[i], "show", &mut bytes)?);
+            }
+            // The pointer may rest on a mark of the new card: its tooltip
+            // is there at once, under the id the old one does not have.
+            let target = self.pointer.and_then(|(x, y)| self.target(x, y));
+            if let Some((s, h)) = target {
+                let id = if old.3.map(|o| o.id) == Some(OVERLAY_IDS[0]) {
+                    OVERLAY_IDS[1]
+                } else {
+                    OVERLAY_IDS[0]
+                };
+                if let Some((placed, tip)) = self.overlay_bytes(s, h, id, "show", TipAt::Any)? {
+                    bytes.extend(placed);
+                    self.overlay = Some(Overlay {
+                        target: (s, h),
+                        id,
+                        tip,
+                    });
+                }
+            }
+            Ok((bytes, cards))
+        });
+        let (mut bytes, cards) = match drawn {
+            Ok(drawn) => drawn,
+            Err(e) => {
+                (
+                    self.content,
+                    self.slots,
+                    self.ids,
+                    self.overlay,
+                    self.narrow,
+                    self.sizes,
+                    self.lost,
+                    self.kept,
+                    self.kept_sent,
+                ) = old;
+                return Err(e);
+            }
+        };
+        let (was, _, ids, overlay, ..) = old;
+        // A clear deleted them already.
+        for id in ids.into_iter().filter(|_| !resized) {
+            bytes.extend(self.delete(id));
+        }
+        // The title kept over the page before goes with its cards: the new
+        // page stands at its top, under its own heading.
+        if titled && !resized {
+            bytes.extend(self.delete(TITLE_ID));
+        }
+        if let Some(overlay) = overlay.filter(|_| !resized) {
+            bytes.extend(self.delete(overlay.id));
+            bytes.extend(self.delete(overlay.id + TIP_OFFSET));
+        }
+        let last = std::mem::replace(&mut self.card, id.to_string());
+        self.before = match was {
+            Content::Dashboard { call, state, .. } if !state.is_empty() => {
+                Some((last, call, state))
+            }
+            _ => None,
+        };
+        self.opening = false;
+        // A key left out as the card before went is said to be, then what
+        // the new cards say.
+        let changed = self.note.take().filter(|n| n.long == CHANGED);
+        self.note = match (changed, read_note(&self.content, &self.painter)) {
+            (Some(changed), Some(said)) => Some(Note::from(format!("{} {said}", changed.long))),
+            (changed, said) => changed.or(said.map(Note::from)),
+        };
+        self.quotes_rows.set(self.quotes_rows.get() || fetches);
+        self.fence = Some(Instant::now());
+        self.answers_due = self.answers_due.saturating_add(1);
+        bytes.extend(self.status_bytes());
+        self.end_update(&mut bytes);
+        bytes.extend(pane::FENCE.as_bytes());
+        Ok(Update { bytes, cards })
+    }
+
+    /// Takes the screen again after a stop, at `size`: what the terminal
+    /// still owed went with the input thrown away as it stopped.
+    fn again(&mut self, size: (u16, u16)) -> Result<(), String> {
+        self.size = size;
+        self.fence = None;
+        self.answers_due = 0;
+        self.resize()
+    }
+
     fn resize(&mut self) -> Result<(), String> {
         self.begin("resize");
         self.lay_out()?;
         let u = self.draw_all("resize")?;
         self.send("resize", &u)
+    }
+}
+
+/// A card has two image ids: the other of the two `id` is one of.
+fn other_id(id: u32) -> u32 {
+    if id % 2 == FIRST_ID % 2 {
+        id + 1
+    } else {
+        id - 1
     }
 }
 
@@ -1608,13 +2853,21 @@ fn cell_rows(height: f32, cell: f32) -> u16 {
 
 /// Runs `tiles pane` with the registered data `sources` and returns its
 /// exit code.
-pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
+pub fn main(words: &[String], sources: &[&dyn Source]) -> ExitCode {
     let started = Instant::now();
-    let args = match parse_args(args) {
+    // The session's side, for an add-on with no MCP server (ADR-213).
+    if words.first().map(String::as_str) == Some(session::FLAG) {
+        if words.len() > 1 {
+            let why = format!("pane {} takes no arguments", session::FLAG);
+            return crate::help::Misuse::of("pane", why).exit();
+        }
+        return crate::serve::pane_session(sources);
+    }
+    let args = match parse_args(words) {
         Ok(args) => args,
         Err(why) => return crate::help::Misuse::of("pane", why).exit(),
     };
-    match run(&args, sources, started) {
+    match run(words, &args, sources, started) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("tiles pane: {}", one_line(&e));
@@ -1623,30 +2876,180 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
     }
 }
 
-fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), String> {
-    let (json, name) = read_call(&args.fixture)?;
+/// Starts this pane again without [`open::LINE_ENV`], so no program it starts
+/// gets the line's token, and with the address it holds where `args` need it;
+/// returns only why it could not. Safe Rust cannot take a variable out of the
+/// process that runs.
+fn without_line_env(words: &[String], args: &Args) -> String {
+    let Ok(tiles) = std::env::current_exe() else {
+        return "where tiles is cannot be read".into();
+    };
+    let mut again = std::process::Command::new(tiles);
+    again.arg("pane").args(words).env_remove(open::LINE_ENV);
+    if args.linked && args.agent.is_none() {
+        let Some(address) = crate::serve::env(open::LINE_ENV) else {
+            return link::GONE.into();
+        };
+        again.args(["--agent", &address]);
+    }
+    format!("tiles could not be started again: {}", again.exec().kind())
+}
+
+fn run(
+    words: &[String],
+    args: &Args,
+    sources: &[&dyn Source],
+    started: Instant,
+) -> Result<(), String> {
+    if std::env::var_os(open::LINE_ENV).is_some() {
+        return Err(without_line_env(words, args));
+    }
+    if args.linked && args.agent.is_none() {
+        return Err(link::GONE.into());
+    }
+    let (link, note) = match args
+        .agent
+        .as_deref()
+        .map(|address| link::Guest::open(address, &args.fixture))
+    {
+        None => (None, None),
+        Some(Ok(guest)) => (Some(guest), None),
+        Some(Err(e)) if args.linked => return Err(e),
+        Some(Err(e)) => (None, Some(e)),
+    };
+    let link = RefCell::new(link);
+    // A refusal of a card's fetched rows may quote one, so the agent is told
+    // only that there was one, and reads why from the chart tool.
+    let quotes_rows = Cell::new(false);
+    let shown = show(args, sources, started, &link, note, &quotes_rows);
+    if let Some(agent) = link.borrow().as_ref() {
+        agent.say(&match &shown {
+            Ok(()) => wire::Say::Closed,
+            Err(_) if quotes_rows.get() => wire::Say::Failed {
+                why: NO_ROWS.into(),
+            },
+            Err(e) => wire::Say::Failed { why: one_line(e) },
+        });
+    }
+    shown
+}
+
+/// Shows the pane `args` names until it ends. `quotes_rows` is set once an
+/// error may quote a fetched row.
+#[allow(clippy::too_many_lines)] // One start, step by step.
+fn show(
+    args: &Args,
+    sources: &[&dyn Source],
+    started: Instant,
+    link: &Link,
+    note: Option<String>,
+    quotes_rows: &Cell<bool>,
+) -> Result<(), String> {
+    // Read before anything slow, to tell whether it changes meanwhile.
+    let first_size = screen::size();
+    let json = read_call(&args.fixture, args.agent.is_some())?;
     let painter = EnginePainter::new()?;
-    let fetcher = crate::serve::Fetcher::new(sources, crate::serve::own_login);
+    // A pane an agent opened reaches what its session does and no more
+    // (ADR-071): the Omni CLI's login is a person's own unless `tiles run`
+    // or the Codex install counted it (ADR-072). The login is found before
+    // any row is asked for, so why there is none quotes no row and the agent
+    // is told it.
+    let session: SessionOmni = RefCell::new(
+        link.borrow()
+            .as_ref()
+            .and_then(|agent| agent.omni().cloned()),
+    );
+    let login = || {
+        if args.agent.is_some() {
+            crate::serve::pane_login(session.borrow().as_ref())
+        } else {
+            crate::serve::own_login()
+        }
+    };
+    let fetcher = crate::serve::Fetcher::new(sources, login);
+    let asks = tiles_mcp::card::call_asks(&json).unwrap_or_default();
+    if args.agent.is_some() && asks.omni {
+        fetcher.omni_login()?;
+    }
+    quotes_rows.set(asks != tiles_mcp::card::Asks::default());
+    let load = |id: &str| {
+        let not = |elsewhere| {
+            move |e: String| Not {
+                why: one_line(&e),
+                elsewhere,
+            }
+        };
+        let json = read_call(id, true).map_err(not(false))?;
+        let asks = tiles_mcp::card::call_asks(&json).map_err(|e| not(false)(e.to_string()))?;
+        if asks.warehouse {
+            fetcher.warehouse().map_err(not(true))?;
+            if asks.omni {
+                fetcher.omni_login().map_err(not(true))?;
+            }
+        }
+        let job = (asks.omni && !asks.warehouse).then(|| {
+            let (omni, session) = (fetcher.shared_omni(), session.borrow().clone());
+            let json = json.clone();
+            let job: Job = Box::new(move || {
+                let login = || crate::serve::pane_login(session.as_ref());
+                let omni = crate::serve::omni_of(&omni, login).map_err(|e| Not {
+                    why: one_line(&e),
+                    elsewhere: true,
+                })?;
+                let fetch = |query: Query<'_>, _| match query {
+                    Query::Omni(source) => crate::serve::omni_rows(omni, source),
+                    Query::Warehouse(_) => Err("no warehouse is asked here".into()),
+                    Query::File(source) => crate::file_rows::fetch(source),
+                };
+                EnginePainter::new()
+                    .and_then(|painter| {
+                        Call::read(&json, &painter, &fetch).map_err(|e| e.to_string())
+                    })
+                    .map_err(|e| Not::of(&e, true))
+            });
+            job
+        });
+        Ok(Saved {
+            json,
+            fetches: asks != tiles_mcp::card::Asks::default(),
+            job,
+        })
+    };
     let fetch = |query: Query<'_>, at: Instant| fetcher.fetch(query, at);
     let content = content(&json, &painter, &fetch)?;
-    let note = read_note(&content, &painter);
+    // Why the line could not be opened, then what the cards say.
+    let note = match (note, read_note(&content, &painter)) {
+        (Some(why), Some(said)) => Some(format!("{why} {said}")),
+        (why, said) => why.or(said),
+    };
     let raw = std::env::var_os("TILES_TRACE_RAW")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);
     let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?.raw_to(raw)?);
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
-    let probed = screen.probe(PROBE_WAIT);
+    let mut parser = Parser::new();
+    let probed = screen.probe(PROBE_WAIT, &mut parser);
     let look = tiles_mcp::look_from_env(&crate::serve::env);
-    let size = screen::size();
     let env = |k: &str| std::env::var(k).ok();
-    let terminal = tiles_term::detect::detect(&env, None).map_or(Terminal::Unknown, |d| d.terminal);
+    let found = tiles_term::detect::detect(&env, None).ok();
+    let terminal = found.as_ref().map_or(Terminal::Unknown, |d| d.terminal);
+    let keeps_presses = terminal == Terminal::Rex && found.is_some_and(|d| d.multiplexer.is_none());
+    let settled = size::settle(
+        args.agent.is_some(),
+        first_size,
+        screen::size,
+        |within| signals.wait_signal(within),
+        || {
+            let page = painter.engine().tokens().palette(look.theme).page();
+            screen::write(pane::blank([page.r, page.g, page.b]).as_bytes())
+        },
+    )?;
+    let Some(size) = settled.size else {
+        return Ok(());
+    };
     let cell = cell_of(terminal, probed.cell, look.scale).unwrap_or((16, 32));
-    let mut setup = pane::MOUSE.to_string();
-    if probed.pixels {
-        setup.push_str(pane::PIXEL_MOUSE);
-    }
-    screen::write(setup.as_bytes())?;
+    screen::write(modes(probed).as_bytes())?;
     trace.line(
         "start",
         format_args!(
@@ -1656,6 +3059,15 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
             cell.0,
             cell.1,
             look.scale
+        ),
+    );
+    trace.line(
+        "size",
+        format_args!(
+            "waited_ms={:.3} rows={} cols={}",
+            settled.waited.as_secs_f64() * 1000.0,
+            size.0,
+            size.1
         ),
     );
     trace::sample(Arc::clone(&trace), SAMPLE_EVERY);
@@ -1671,12 +3083,33 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
         moves: Moves::of(terminal),
         sizes: Vec::new(),
         slots: Vec::new(),
+        narrow: None,
+        kept: None,
+        kept_sent: None,
         ids: Vec::new(),
         lost: Vec::new(),
         overlay: None,
         pointer: None,
-        name,
-        note,
+        offered: Cell::default(),
+        note: note.map(Note::from),
+        focus: probed.focus,
+        arrived: false,
+        pressed: false,
+        keeps_presses,
+        card: args.fixture.clone(),
+        before: None,
+        loading: None,
+        opening: false,
+        leaving: false,
+        fence: None,
+        // A late reply to the probe is not the answer to a fence.
+        answers_due: u32::from(!probed.answered),
+        tty: &screen::Held,
+        load: &load,
+        quotes_rows,
+        omni: &session,
+        order: wire::Order::default(),
+        agent: link,
         trace,
         update: 0,
     };
@@ -1684,24 +3117,70 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
     app.lay_out()?;
     let first = app.draw_all("first")?;
     app.send("first", &first)?;
+    if let Some(agent) = link.borrow().as_ref() {
+        agent.say(&wire::Say::Ready);
+    }
     #[cfg(debug_assertions)]
     assert!(
         std::env::var_os("TILES_PANE_TEST_PANIC").is_none(),
         "TILES_PANE_TEST_PANIC: a panic after the first frame, to prove the screen comes back"
     );
-    serve(&mut app, &signals, probed)?;
+    serve(&mut app, &signals, probed, parser)?;
     drop(screen);
     Ok(())
 }
 
-/// Reads input and signals until the pane ends.
-fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Result<(), String> {
-    let mut parser = Parser::new();
+/// The mouse modes the pane turns on once it has its size.
+fn modes(probed: screen::Probed) -> String {
+    let mut modes = pane::MOUSE.to_string();
+    if probed.pixels {
+        modes.push_str(pane::PIXEL_MOUSE);
+    }
+    modes
+}
+
+/// Reads input and signals until the pane ends, with `parser`, which read
+/// the start-up probe's replies.
+fn serve(
+    app: &mut App,
+    signals: &screen::Signals,
+    probed: screen::Probed,
+    mut parser: Parser,
+) -> Result<(), String> {
     let mut events = Vec::new();
+    let modes = modes(probed);
+    // When the ESC that began nothing yet was read.
+    let mut lone: Option<Instant> = None;
     loop {
-        let ready = signals.wait();
+        lone = parser
+            .escape_waits()
+            .then(|| lone.unwrap_or_else(Instant::now));
+        let ready = {
+            use std::os::fd::AsFd as _;
+            let agent = app.agent.borrow();
+            let loading = app.loading.as_ref().map(|l| l.wake.as_fd());
+            // The only timer: while an ESC waits to be the Escape key.
+            let within = lone.map(|at| ESCAPE_WAIT.saturating_sub(at.elapsed()));
+            signals.wait(agent.as_ref().map(|a| a.as_fd()), loading, within)
+        };
         if ready.quit {
             break;
+        }
+        if ready.cont {
+            // The shell drew on the screen meanwhile, and the size may be
+            // another; every card is drawn again.
+            screen::take_again(&modes)?;
+            app.again(screen::size())?;
+        }
+        if ready.stop {
+            // The screen is the shell's until SIGCONT takes it again, which
+            // draws every card and reads what waits.
+            signals.stop();
+            // What the terminal sent as the screen went back was thrown
+            // away, so a report or a paste cut there never ends: the pane
+            // reads from the start again.
+            parser = Parser::new();
+            continue;
         }
         // Drawn again even at the same size: a terminal may have dropped
         // the pictures drawn while it resized.
@@ -1719,8 +3198,26 @@ fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Re
             }
             app.resize()?;
         }
+        if ready.agent {
+            match app.answer() {
+                Asked::Nothing => {}
+                Asked::Close => break,
+                Asked::Show(n, card) => {
+                    if !app.show(n, &card, &mut parser)? {
+                        break;
+                    }
+                }
+            }
+        }
+        if ready.loaded && !app.loaded(&mut parser)? {
+            break;
+        }
         if ready.input {
-            let Some(bytes) = screen::read()? else { break };
+            let bytes = match app.tty.waiting()? {
+                Waiting::Nothing => continue,
+                Waiting::End => break,
+                Waiting::Input(bytes) => bytes,
+            };
             events.clear();
             parser.feed(&bytes, &mut events);
             let reports = events
@@ -1734,6 +3231,18 @@ fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Re
             if !app.handle(&events)? {
                 break;
             }
+        } else if let (true, Some(waited)) = (ready.quiet, lone.map(|at| at.elapsed())) {
+            // Nothing followed the ESC: it is the Escape key. Input that
+            // came by now was read above instead, and goes on from it.
+            events.clear();
+            parser.quiet(&mut events);
+            app.trace.line(
+                "escape",
+                format_args!("waited_ms={:.1}", waited.as_secs_f64() * 1000.0),
+            );
+            if !app.handle(&events)? {
+                break;
+            }
         }
     }
     Ok(())
@@ -1741,7 +3250,9 @@ fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Re
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args};
+    use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
+
+    mod hidden_colours;
 
     fn usage() -> String {
         TAKES_ONE.to_string()
@@ -1757,7 +3268,9 @@ mod tests {
             parse_args(&args(&["d.json", "--trace", "t.txt"])),
             Ok(Args {
                 fixture: "d.json".into(),
-                trace: Some("t.txt".into())
+                trace: Some("t.txt".into()),
+                agent: None,
+                linked: false,
             })
         );
         assert_eq!(parse_args(&args(&[])), Err(usage()));
@@ -1770,6 +3283,57 @@ mod tests {
                 .contains("standard input"),
             "standard input is the keyboard"
         );
+    }
+
+    #[test]
+    fn a_fixture_file_is_read_and_a_missing_one_refused() {
+        let dir = std::env::temp_dir().join(format!("tiles-pane-call-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sales.json");
+        std::fs::write(&path, "{\"data\": 1}").unwrap();
+        assert_eq!(
+            read_call(path.to_str().unwrap(), false),
+            Ok("{\"data\": 1}".to_string())
+        );
+        // A path that is no card id and no file is a file that cannot be
+        // opened, never a card looked up in the cache.
+        let gone = dir.join("gone.json");
+        let refused = read_call(gone.to_str().unwrap(), false).unwrap_err();
+        assert!(refused.starts_with("cannot open"), "{refused}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A file in the working directory whose name is also a card id is the
+    /// file for a person, and never for the agent, which opens only a card
+    /// (ADR-073). The working directory belongs to the whole test process, so
+    /// the check runs in a child copy of this test binary started in a
+    /// scratch folder, with a scratch cache that holds no card.
+    #[test]
+    fn a_file_named_like_a_card_id_is_read_as_the_file() {
+        const CHILD: &str = "TILES_TEST_CARD_ID_FILE";
+        if std::env::var_os(CHILD).is_some() {
+            assert_eq!(read_call("a1b2c3", false), Ok("{}".to_string()));
+            let refused = read_call("a1b2c3", true).unwrap_err();
+            assert!(refused.contains("no card a1b2c3"), "{refused}");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("tiles-pane-card-id-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a1b2c3"), "{}").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "pane::tests::a_file_named_like_a_card_id_is_read_as_the_file",
+                "--exact",
+            ])
+            .current_dir(&dir)
+            .env(CHILD, "1")
+            .env("TILES_CACHE_DIR", dir.join("cache"))
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let out = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success(), "{out}");
+        assert!(out.contains("1 passed"), "{out}");
     }
 
     #[test]
@@ -1787,6 +3351,1987 @@ mod tests {
         assert!(text.contains("\n  tiles pane      "), "{text}");
         let help = crate::help::command("pane", &[]).unwrap();
         assert!(help.contains(&format!("usage: {USAGE}\n")), "{help}");
+    }
+
+    use super::{
+        App, Cell, Content, Event, Key, Look, Not, Parser, Saved, State, Terminal, Trace, Waiting,
+    };
+    use std::cell::RefCell;
+    use std::time::{Duration, Instant};
+    use tiles_mcp::card::{Call, EnginePainter, Query};
+    use tiles_term::input::{Mouse, MouseKind, Paste};
+
+    /// A terminal that keeps what is written to it and sends what it is given.
+    #[derive(Default)]
+    struct Screen {
+        written: RefCell<Vec<u8>>,
+        sends: RefCell<Vec<Vec<u8>>>,
+        /// Its size, where a test changes it.
+        size: Cell<Option<(u16, u16)>>,
+    }
+
+    impl super::Tty for Screen {
+        fn write(&self, bytes: &[u8]) -> Result<(), String> {
+            self.written.borrow_mut().extend_from_slice(bytes);
+            Ok(())
+        }
+
+        fn waiting(&self) -> Result<Waiting, String> {
+            let mut sends = self.sends.borrow_mut();
+            if sends.is_empty() {
+                return Ok(Waiting::Nothing);
+            }
+            let next = sends.remove(0);
+            Ok(if next.is_empty() {
+                Waiting::End
+            } else {
+                Waiting::Input(next)
+            })
+        }
+
+        fn size(&self) -> Option<(u16, u16)> {
+            self.size.get()
+        }
+    }
+
+    /// `f` on a pane of `json`, `size` rows and columns, laid out on `tty`
+    /// and, unless `link` holds one, with no server.
+    fn with_app<T>(
+        json: &str,
+        size: (u16, u16),
+        link: &super::Link,
+        tty: &Screen,
+        f: impl FnOnce(&mut App<'_>) -> T,
+    ) -> T {
+        let fetch = |_: Query<'_>, _: Instant| -> Result<_, String> { Err("no source".into()) };
+        with_app_fetching(json, size, link, tty, &fetch, f)
+    }
+
+    /// The same, with the rows a call names fetched by `fetch`.
+    fn with_app_fetching<T>(
+        json: &str,
+        size: (u16, u16),
+        link: &super::Link,
+        tty: &Screen,
+        fetch: &tiles_mcp::card::Fetch<'_>,
+        f: impl FnOnce(&mut App<'_>) -> T,
+    ) -> T {
+        let painter = EnginePainter::new().unwrap();
+        let call = Call::read(json, &painter, fetch).unwrap();
+        let load = |id: &str| match id {
+            "d4e5f6" => Ok(Saved {
+                json: OTHER.into(),
+                fetches: false,
+                job: None,
+            }),
+            "bad0ad" => Ok(Saved {
+                json: "{}".into(),
+                fetches: false,
+                job: None,
+            }),
+            "b111ed" => Ok(Saved {
+                json: BILL.into(),
+                fetches: false,
+                job: None,
+            }),
+            "0419a1" => Ok(Saved {
+                json: BY_MONTH.into(),
+                fetches: true,
+                job: None,
+            }),
+            "0419a2" => Err(Not {
+                why: "no Omni login".into(),
+                elsewhere: true,
+            }),
+            _ => Err(Not {
+                why: "no card of that id".into(),
+                elsewhere: false,
+            }),
+        };
+        let quotes_rows = Cell::new(false);
+        let mut app = App {
+            fetch,
+            content: Content::Dashboard {
+                shown: call.intents.clone(),
+                call,
+                state: State::default(),
+                page: super::Page::default(),
+            },
+            painter,
+            look: Look::default(),
+            terminal: Terminal::Unknown,
+            cell: (16, 32),
+            size,
+            pixels: true,
+            moves: super::Moves::of(Terminal::Unknown),
+            sizes: Vec::new(),
+            slots: Vec::new(),
+            narrow: None,
+            kept: None,
+            kept_sent: None,
+            ids: Vec::new(),
+            lost: Vec::new(),
+            overlay: None,
+            pointer: None,
+            offered: Cell::default(),
+            note: None,
+            focus: None,
+            arrived: false,
+            pressed: false,
+            keeps_presses: false,
+            card: "a1b2c3".into(),
+            before: None,
+            loading: None,
+            opening: false,
+            leaving: false,
+            fence: None,
+            answers_due: 0,
+            tty,
+            load: &load,
+            quotes_rows: &quotes_rows,
+            omni: &RefCell::new(None),
+            order: super::wire::Order::default(),
+            agent: link,
+            trace: std::sync::Arc::new(Trace::open(None, Instant::now()).unwrap()),
+            update: 0,
+        };
+        app.lay_out().unwrap();
+        f(&mut app)
+    }
+
+    /// The status line's text, its colours and cursor moves left out.
+    fn line(app: &App<'_>) -> String {
+        let bytes = String::from_utf8(app.status_bytes()).unwrap();
+        let mut out = String::new();
+        let mut rest = bytes.chars();
+        while let Some(c) = rest.next() {
+            if c == '\x1b' {
+                let end = rest.by_ref().find(char::is_ascii_alphabetic);
+                if end == Some('H') {
+                    out.push_str("  ");
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    const BARS: &str = r#"{"v":1,"form":"column","title":"Orders by day",
+        "claim":{"kind":"rank","tone":"neutral"},"fields":{"x":"day","y":"orders"},
+        "data":{"rows":[{"day":"Mon","orders":3},{"day":"Tue","orders":5},
+        {"day":"Wed","orders":4}]}}"#;
+    const OTHER: &str = r#"{"v":1,"form":"column","title":"Orders by week",
+        "claim":{"kind":"rank","tone":"neutral"},"fields":{"x":"week","y":"orders"},
+        "data":{"rows":[{"week":"W1","orders":3},{"week":"W2","orders":5}]}}"#;
+
+    /// A waterfall whose last row is the sum of the rows before it, and no
+    /// `total` (ADR-135).
+    const BILL: &str = r#"{"v":1,"form":"waterfall","title":"The bill rose to $153,000",
+        "claim":{"kind":"change","tone":"bad"},"fields":{"x":"service","y":"usd"},"unit":"usd",
+        "data":{"rows":[{"service":"Last month","usd":120000},{"service":"Compute","usd":41000},
+        {"service":"Storage","usd":9000},{"service":"Reserved instances","usd":-12000},
+        {"service":"Egress","usd":-5000},{"service":"This month","usd":153000}]}}"#;
+    /// The sentence ADR-135 gives for a closing total read from the rows.
+    const READ_TOTAL: &str = "Tiles drew the last row as the closing total, since the rows \
+        before it add up to it; if it is one more step, send the chart again with total false.";
+
+    fn no_server() -> super::Link {
+        RefCell::new(None)
+    }
+
+    // A card shown in an open pane says what it read from its rows, as the
+    // same card does in a new pane, after a key that was left out as it came.
+    #[test]
+    fn a_card_shown_in_an_open_pane_says_what_it_read_from_its_rows() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            assert!(app.show(1, "b111ed", &mut Parser::new()).unwrap());
+            assert_eq!(app.note.as_ref().map(|n| n.long.as_str()), Some(READ_TOTAL));
+            assert!(app.show(2, "d4e5f6", &mut Parser::new()).unwrap());
+            assert_eq!(app.note, None);
+            app.note = Some(super::changed());
+            assert!(app.show(3, "b111ed", &mut Parser::new()).unwrap());
+            assert_eq!(
+                app.note.as_ref().map(|n| n.long.clone()),
+                Some(format!("{} {READ_TOTAL}", super::CHANGED))
+            );
+        });
+    }
+
+    // What a click does is said whole or not at all, at every width: cut, or
+    // without what it is clicked on, it may read as a click on the pane.
+    fn said_whole(guide: super::Guide, set: impl Fn(&mut App<'_>)) {
+        said_whole_on(BARS, guide, set);
+    }
+
+    /// The same on a pane of the cards of `json`.
+    fn said_whole_on(json: &str, guide: super::Guide, set: impl Fn(&mut App<'_>)) {
+        let (long, short) = (guide.0.trim(), guide.1.trim());
+        let mut seen = (0, 0);
+        with_app(json, (24, 160), &no_server(), &Screen::default(), |app| {
+            set(app);
+            for cols in 1..=240 {
+                app.size.1 = cols;
+                let text = line(app);
+                let (has_long, has_short) = (text.contains(long), text.contains(short));
+                if cols >= 160 {
+                    assert!(has_long, "{cols}: {text}");
+                }
+                if has_long {
+                    // This guide, and not a longer one that opens with it.
+                    let every = "on every chart";
+                    assert_eq!(text.contains(every), long.contains(every), "{cols}: {text}");
+                    seen.0 += 1;
+                } else if has_short {
+                    seen.1 += 1;
+                } else {
+                    for word in ["click", "value", "keyboard", "now"] {
+                        assert!(!text.contains(word), "{cols}: {text}");
+                    }
+                }
+                assert!(!text.contains("click to focus"), "{cols}: {text}");
+                assert!(!text.contains("mark"), "{cols}: {text}");
+                assert!(
+                    text.chars().count() <= usize::from(cols) + 4,
+                    "{cols}: {text}"
+                );
+            }
+        });
+        assert!(seen.0 > 50 && seen.1 > 5, "{guide:?}: {seen:?}");
+    }
+
+    /// A fixture of `fixtures/pane`.
+    fn pane_fixture(name: &str) -> String {
+        let path = format!("{}/../../fixtures/pane/{name}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn the_hint_is_whole_at_every_width() {
+        // On a pane of one card, and of several.
+        said_whole(super::HINT, |_| {});
+        said_whole_on(&pane_fixture("dashboard.json"), super::HINT, |_| {});
+    }
+
+    /// The status line as the pane would write it now, with no space
+    /// round it.
+    fn said(app: &App<'_>) -> String {
+        line(app).trim().into()
+    }
+
+    /// The status lines written to `tty`, oldest first, as [`said`] has
+    /// them.
+    fn lines_written(tty: &Screen) -> Vec<String> {
+        let written = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
+        let mut lines = Vec::new();
+        for piece in written.split("\x1b[2K").skip(1) {
+            let piece = piece.split("\x1b[?2026l").next().unwrap_or_default();
+            let piece = piece.split("\x1b_G").next().unwrap_or_default();
+            let mut out = String::new();
+            let mut rest = piece.chars();
+            while let Some(c) = rest.next() {
+                if c != '\x1b' {
+                    out.push(c);
+                } else if rest.by_ref().find(char::is_ascii_alphabetic) == Some('H') {
+                    out.push_str("  ");
+                }
+            }
+            lines.push(out.trim().into());
+        }
+        lines
+    }
+
+    /// A card id in `text`: a word of six hexadecimal digits.
+    fn card_id(text: &str) -> Option<&str> {
+        text.split(|c: char| !c.is_ascii_alphanumeric())
+            .find(|w| w.len() == 6 && w.chars().all(|c| c.is_ascii_hexdigit()))
+    }
+
+    // ADR-205: the status line names no card. An id is the agent's word for
+    // a card, and the review of a live pane found `card e8d966` on the line.
+    #[test]
+    fn the_status_line_never_holds_a_card_id() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let first = app.draw_all("test").unwrap();
+            app.send("test", &first).unwrap();
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            // A card that opens, one whose rows are asked for first, and
+            // each that does not open.
+            let ids = ["d4e5f6", "0419a1", "bad0ad", "ffffff", "0419a2", "b111ed"];
+            for (n, id) in (1..).zip(ids) {
+                app.show(n, id, &mut Parser::new()).unwrap();
+                for cols in [30, 60, 120, 200] {
+                    app.size.1 = cols;
+                    let text = line(app);
+                    assert_eq!(card_id(&text), None, "{id} at {cols}: {text}");
+                }
+                app.size.1 = 120;
+            }
+        });
+        let lines = lines_written(&tty);
+        assert!(lines.len() >= 8, "{lines:?}");
+        assert!(
+            lines.iter().any(|l| l.contains("opening another card…")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains("was not opened")),
+            "{lines:?}"
+        );
+        for text in &lines {
+            assert_eq!(card_id(text), None, "{text}");
+        }
+        assert_eq!(card_id("opening card d4e5f6…"), Some("d4e5f6"));
+    }
+
+    /// The count in the status line's `↓ N more cards`, if it says that
+    /// whole, with `card` for one.
+    fn more(text: &str) -> Option<usize> {
+        let rest = text.split("↓ ").nth(1)?;
+        let (n, rest) = rest.split_once(' ')?;
+        let n: usize = n.parse().ok()?;
+        let unit = if n == 1 { "more card " } else { "more cards " };
+        rest.starts_with(unit).then_some(n)
+    }
+
+    /// The cards of the pane whose last row is not in view and that are not
+    /// wholly above it.
+    fn ends_below(app: &App<'_>) -> usize {
+        let view = app.page().offset + app.card_rows();
+        (0..app.slots.len())
+            .filter(|&i| app.slots[i].intent.is_some())
+            .filter(|&i| match app.shown(i) {
+                Some(part) => part.skip + part.rows < app.slots[i].cells.1,
+                None => app.slots[i].at.1 >= view,
+            })
+            .count()
+    }
+
+    /// Acts on `events` and returns the status line then on the terminal:
+    /// the last one written for them, else `screen`, the one before.
+    fn act(app: &mut App<'_>, tty: &Screen, screen: &str, events: &[Event]) -> String {
+        tty.written.borrow_mut().clear();
+        app.handle(events).unwrap();
+        lines_written(tty).pop().unwrap_or_else(|| screen.into())
+    }
+
+    /// The first frame's status line, written to `tty`.
+    fn first_line(app: &mut App<'_>, tty: &Screen) -> String {
+        let first = app.draw_all("test").unwrap();
+        app.send("test", &first).unwrap();
+        lines_written(tty).pop().unwrap()
+    }
+
+    // ADR-205: a dashboard taller than the pane says how many cards end
+    // below it and that the arrows scroll, on every scroll; one that fits
+    // says neither.
+    #[test]
+    fn the_status_line_counts_the_cards_below_the_view() {
+        let tty = Screen::default();
+        let tall = pane_fixture("tall-dashboard.json");
+        // In 30 rows the page's three lines of tiles (ADR-204) leave one at a time.
+        with_app(&tall, (30, 160), &no_server(), &tty, |app| {
+            let cards = app.slots.iter().filter(|s| s.intent.is_some()).count();
+            let mut screen = first_line(app, &tty);
+            let top = more(&screen).expect("cards below the first screen");
+            assert_eq!(top, ends_below(app), "{screen}");
+            assert!((2..cards).contains(&top), "{top} of {cards}");
+            let mut seen = vec![top];
+            // Whether the guide is said in full at each of a few widths.
+            let guides = |app: &mut App<'_>| -> Vec<bool> {
+                let said = (80..=160).step_by(8).map(|cols| {
+                    app.size.1 = cols;
+                    line(app).contains(super::HINT.0.trim())
+                });
+                let said = said.collect();
+                app.size.1 = 160;
+                said
+            };
+            let at_top = guides(app);
+            assert!(
+                at_top.contains(&true) && at_top.contains(&false),
+                "{at_top:?}"
+            );
+            while !app.page().foot {
+                screen = act(app, &tty, &screen, &[Event::Key(Key::Down)]);
+                // The guide keeps its words as the count shrinks and goes.
+                assert_eq!(guides(app), at_top, "{screen}");
+                // The line on screen is the one this scroll wrote.
+                assert_eq!(screen, said(app));
+                assert!(screen.contains(" ↑↓  scroll"), "{screen}");
+                let now = more(&screen).unwrap_or(0);
+                assert_eq!(now, ends_below(app), "{screen}");
+                if now != seen[seen.len() - 1] {
+                    seen.push(now);
+                }
+            }
+            // Fewer at each change, down to none at the foot.
+            assert!(
+                seen.len() >= 3 && seen.is_sorted_by(|a, b| a > b),
+                "{seen:?}"
+            );
+            assert_eq!(seen.last(), Some(&0), "{seen:?}");
+            assert!(!screen.contains("more"), "{screen}");
+            // Back at the top the count is back, and a narrow pane keeps it
+            // in fewer words before it gives it up.
+            screen = act(app, &tty, &screen, &[Event::Key(Key::Home)]);
+            assert_eq!(more(&screen), Some(top));
+            let mut forms = std::collections::BTreeSet::new();
+            for cols in 1..=160 {
+                app.size.1 = cols;
+                let text = line(app);
+                let short = format!("↓ {top} more ");
+                forms.insert(match more(&text) {
+                    Some(_) => "whole",
+                    None if text.contains(&short) => "short",
+                    None => {
+                        assert!(!text.contains("more"), "{text}");
+                        "none"
+                    }
+                });
+            }
+            assert_eq!(forms.len(), 3, "{forms:?}");
+        });
+        // Two cards one under the other: both, one and neither end below
+        // the pane as it grows, and one card is `1 more card`.
+        let two = format!("{},\"rows\":[[{OTHER}]]}}", BARS.strip_suffix('}').unwrap());
+        let mut counts = std::collections::BTreeSet::new();
+        for rows in 8..=80 {
+            with_app(&two, (rows, 60), &no_server(), &Screen::default(), |app| {
+                // Laid out at 60 columns, where each chart takes a line (ADR-204).
+                app.size.1 = 120;
+                let text = line(app);
+                let count = more(&text).unwrap_or(0);
+                assert_eq!(count, ends_below(app), "{rows}: {text}");
+                assert_eq!(text.contains("scroll"), count > 0, "{rows}: {text}");
+                assert!(text.contains(" q  close"), "{rows}: {text}");
+                counts.insert(count);
+            });
+        }
+        assert_eq!(counts.into_iter().collect::<Vec<_>>(), [0, 1, 2]);
+        // A pane too short for the dashboard's heading counts the cards
+        // under it, and not the heading.
+        let mut cut = 0;
+        for rows in 2..=6 {
+            with_app(
+                &tall,
+                (rows, 160),
+                &no_server(),
+                &Screen::default(),
+                |app| {
+                    let cards = app.slots.iter().filter(|s| s.intent.is_some()).count();
+                    let heading = app.slots.iter().find(|s| s.intent.is_none()).unwrap();
+                    cut += usize::from(heading.at.1 + heading.cells.1 > app.card_rows());
+                    assert_eq!(more(&line(app)), Some(cards), "{rows}: {}", line(app));
+                },
+            );
+        }
+        assert!(cut > 0, "the heading was never cut");
+    }
+
+    /// Where the status line's left side ends, where its right side starts
+    /// (`None` when it has none), and the column after its last character,
+    /// by the cursor moves it writes.
+    fn extent(app: &App<'_>) -> (usize, Option<usize>, usize) {
+        let bytes = String::from_utf8(app.status_bytes()).unwrap();
+        let (mut col, mut end, mut left, mut right) = (0, 0, 0, None);
+        let mut moves = 0;
+        let mut rest = bytes.chars();
+        while let Some(c) = rest.next() {
+            if c != '\x1b' {
+                col += 1;
+                end = col;
+                continue;
+            }
+            let mut args = String::new();
+            let last = rest.by_ref().skip(1).find(|c| {
+                args.push(*c);
+                c.is_ascii_alphabetic()
+            });
+            if last == Some('H') {
+                let to = args.trim_end_matches('H').split(';').nth(1).unwrap();
+                moves += 1;
+                if moves == 2 {
+                    (left, right) = (end, Some(to.parse::<usize>().unwrap() - 1));
+                }
+                col = to.parse::<usize>().unwrap() - 1;
+            }
+        }
+        if right.is_none() {
+            left = end;
+        }
+        (left, right, end)
+    }
+
+    /// The number of cards below that `text` gives, and whether in words
+    /// (`↓ 3 more`) or bare (`↓ 3`).
+    fn count_said(text: &str) -> Option<(usize, bool)> {
+        text.split("↓ ").skip(1).find_map(|rest| {
+            let digits = rest.chars().take_while(char::is_ascii_digit).count();
+            let n = rest[..digits].parse().ok()?;
+            Some((n, rest[digits..].starts_with(" more")))
+        })
+    }
+
+    /// Holds what ADR-205 says of a narrow line for the pane as it stands,
+    /// with `picked` saying whether a value is highlighted. Returns how
+    /// many parts of the right side the line gave up.
+    fn held_when_narrow(app: &App<'_>, picked: bool) -> usize {
+        let (text, cols) = (said(app), usize::from(app.size.1));
+        let (left, right, end) = extent(app);
+        let at = format!(
+            "{}x{cols}, {} rows down, pointer {:?}: {text:?}",
+            app.size.0,
+            app.page().offset,
+            app.pointer
+        );
+        // The last column stays empty.
+        assert!(end < cols, "{at}");
+        assert!(text.ends_with(" q  close"), "{at}");
+        let below = ends_below(app);
+        let count = count_said(&text);
+        assert_eq!(count.map(|c| c.0), (below > 0).then_some(below), "{at}");
+        // The right side's other parts, in the order they are given up,
+        // each with the columns it takes in the tight form.
+        let offers = app.offers();
+        let parts = [
+            (app.scrolls(), text.contains(" ↑↓  scroll"), 12),
+            (offers.sort, text.contains(" s  sort"), 9),
+            (offers.drill, text.contains(" d  drill"), 10),
+            (offers.up, text.contains(" u  up"), 7),
+            (below > 0, count.is_some_and(|c| c.1), 5),
+            (picked, text.contains(" r  reset"), 10),
+        ];
+        assert!(parts.iter().all(|p| p.0 || !p.1), "{at}");
+        let on: Vec<_> = parts.iter().filter(|p| p.0).collect();
+        let gone = on.iter().take_while(|p| !p.1).count();
+        assert!(on[gone..].iter().all(|p| p.1), "out of order, {at}");
+        let whole = if app.note.is_some() {
+            // A note is cut to the room, at a word.
+            assert!(text.contains("July"), "{at}");
+            None
+        } else if picked {
+            assert!(text.starts_with("1 value highlighted"), "{at}");
+            Some(text.contains("highlighted, "))
+        } else {
+            assert!(text.starts_with("click a value"), "{at}");
+            Some(true)
+        };
+        if whole == Some(true) {
+            // No part goes sooner than it must: the last one given up does
+            // not fit back.
+            let slack = right.unwrap() - left - 2;
+            assert!(gone == 0 || slack < on[gone - 1].2, "{slack} spare, {at}");
+        } else if whole == Some(false) {
+            // The left side is shortened only once the right is at its
+            // least.
+            assert_eq!(gone, on.len(), "{at}");
+        }
+        gone
+    }
+
+    // ADR-205: a line too narrow for all of it gives up its parts one at a
+    // time, and `q close` and the number of cards below are the last to go.
+    // A read of the first version found the whole right side gone at 40
+    // columns, at 60 once a value was picked, and at about 80 with a value
+    // picked and the pointer on a card `s` sorts.
+    #[test]
+    fn the_status_line_keeps_q_close_and_the_count_at_every_width() {
+        let sizes = [24, 40].into_iter().flat_map(|rows| {
+            [40, 60, 79, 80, 83, 100, 120]
+                .into_iter()
+                .map(move |cols| (rows, cols))
+        });
+        let mut seen = std::collections::BTreeMap::new();
+        for (name, size) in ["dashboard.json", "tall-dashboard.json"]
+            .into_iter()
+            .flat_map(|name| sizes.clone().map(move |size| (name, size)))
+        {
+            let tty = Screen::default();
+            with_app(&pane_fixture(name), size, &no_server(), &tty, |app| {
+                // Cells of 8 by 16 pixels at one pixel a point, so that the
+                // cards draw at 40 columns too.
+                app.look.scale = 1.0;
+                app.cell = (8, 16);
+                app.lay_out().unwrap();
+                assert!(app.narrow.is_none(), "{name} at {size:?}");
+                let (rows, view) = (super::scroll::page_rows(&app.slots), app.card_rows());
+                let most = super::Page::most(rows, view);
+                assert!(most > 0, "{name} at {size:?} fits the pane");
+                for state in ["hint", "picked", "note"] {
+                    let picked = state != "hint";
+                    if state == "picked" {
+                        let Content::Dashboard { page, .. } = &mut app.content else {
+                            panic!("a dashboard");
+                        };
+                        *page = super::Page::default();
+                        first_line(app, &tty);
+                        let (x, y) = mark(app);
+                        app.handle(&[press(x, y)]).unwrap();
+                        assert!(focus(app).is_some(), "{name} at {size:?}");
+                    }
+                    app.note = (state == "note")
+                        .then(|| "July was the busiest month: the period by week".into());
+                    for offset in (0..most).step_by(4).chain([most]) {
+                        let Content::Dashboard { page, .. } = &mut app.content else {
+                            panic!("a dashboard");
+                        };
+                        *page = super::Page::default();
+                        page.by(isize::try_from(offset).unwrap_or(isize::MAX), rows, view);
+                        // The pointer off every card, then on each in view.
+                        let over = (0..app.slots.len()).filter_map(|i| {
+                            let (slot, part) = (&app.slots[i], app.shown(i)?);
+                            let at = |cell: u16, cells: u16, px: u16| {
+                                (u32::from(cell) * 2 + u32::from(cells)) * u32::from(px) / 2
+                            };
+                            Some((
+                                at(slot.at.0, slot.cells.0, app.cell.0),
+                                at(part.row, part.rows, app.cell.1),
+                            ))
+                        });
+                        let over: Vec<_> = over.collect();
+                        for pointer in std::iter::once(None).chain(over.into_iter().map(Some)) {
+                            app.pointer = pointer;
+                            let gone = held_when_narrow(app, picked);
+                            *seen.entry((size.1, state, gone)).or_insert(0) += 1;
+                        }
+                    }
+                }
+            });
+        }
+        // At 120 columns nothing is given up; at 40 the arrows always are,
+        // and with a value picked `r reset` too.
+        let gone = |cols: u16, state: &str| -> Vec<usize> {
+            let of = seen.keys().filter(|k| k.0 == cols && k.1 == state);
+            of.map(|k| k.2).collect()
+        };
+        assert_eq!(gone(120, "hint"), [0], "{seen:?}");
+        assert_eq!(gone(120, "picked"), [0], "{seen:?}");
+        assert!(!gone(40, "hint").contains(&0), "{seen:?}");
+        assert!(gone(40, "picked").iter().all(|&n| n >= 2), "{seen:?}");
+        // About 80 columns with a value picked: the arrows go where the
+        // pointer is on a card `s` sorts, and nothing else does.
+        for cols in [79, 80, 83] {
+            assert_eq!(gone(cols, "picked"), [0, 1], "{cols}: {seen:?}");
+        }
+        // The two lines that read `click a value` and `1 value highlighted,
+        // 0 cards` and nothing more at 40 columns.
+        let tty = Screen::default();
+        let json = pane_fixture("dashboard.json");
+        with_app(&json, (24, 40), &no_server(), &tty, |app| {
+            app.look.scale = 1.0;
+            app.cell = (8, 16);
+            app.lay_out().unwrap();
+            let n = ends_below(app);
+            assert_eq!(said(app), format!("click a value  ↓ {n} more  q  close"));
+            first_line(app, &tty);
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            (app.note, app.pointer) = (None, None);
+            assert_eq!(said(app), format!("1 value highlighted  ↓ {n}  q  close"));
+        });
+    }
+
+    fn move_to(x: u32, y: u32) -> Event {
+        Event::Mouse(Mouse {
+            kind: MouseKind::Move { held: None },
+            x,
+            y,
+        })
+    }
+
+    /// The middle of slot `i` of the pane, in device pixels on the screen.
+    fn middle(app: &App<'_>, i: usize) -> (u32, u32) {
+        let slot = &app.slots[i];
+        let at = |cell: u16, cells: u16, px: u16| {
+            (u32::from(cell) * 2 + u32::from(cells)) * u32::from(px) / 2
+        };
+        (
+            at(slot.at.0, slot.cells.0, app.cell.0),
+            at(slot.at.1 - app.page().offset, slot.cells.1, app.cell.1),
+        )
+    }
+
+    // ADR-205: `s` is offered only while the pointer is over a card it
+    // sorts, `r` only once something is picked, and neither `d` nor `u` on
+    // cards no source can drill.
+    #[test]
+    fn the_status_line_offers_sort_only_over_a_card_it_sorts() {
+        let tty = Screen::default();
+        let json = pane_fixture("dashboard.json");
+        with_app(&json, (200, 160), &no_server(), &tty, |app| {
+            let first = first_line(app, &tty);
+            for key in [" s  sort", " d  drill", " u  up", " r  reset", "scroll"] {
+                assert!(!first.contains(key), "{key}: {first}");
+            }
+            assert!(first.contains(" q  close"), "{first}");
+            let Content::Dashboard { shown, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            let forms: Vec<String> = shown.iter().map(|i| i.form.clone()).collect();
+            let mut sorted = Vec::new();
+            let mut screen = first.clone();
+            for i in 0..app.slots.len() {
+                let Some(card) = app.slots[i].intent else {
+                    continue;
+                };
+                let (x, y) = middle(app, i);
+                screen = act(app, &tty, &screen, &[move_to(x, y)]);
+                assert_eq!(screen, said(app), "over the {}", forms[card]);
+                if screen.contains(" s  sort") {
+                    sorted.push(forms[card].as_str());
+                }
+                assert!(
+                    !screen.contains("drill") && !screen.contains(" u  up"),
+                    "{screen}"
+                );
+                // Off every card again, the key is gone from the screen.
+                screen = act(app, &tty, &screen, &[move_to(0, 0)]);
+                assert_eq!(screen, first, "off the {}", forms[card]);
+            }
+            sorted.sort_unstable();
+            assert_eq!(sorted, ["column", "stacked-bar"], "of {forms:?}");
+            // The guide keeps its words wherever the pointer is.
+            for cols in 60..=200 {
+                app.size.1 = cols;
+                app.pointer = None;
+                let away = line(app).contains(super::HINT.0.trim());
+                for i in 0..app.slots.len() {
+                    app.pointer = Some(middle(app, i));
+                    let over = line(app).contains(super::HINT.0.trim());
+                    assert_eq!(over, away, "{cols} over slot {i}: {}", line(app));
+                }
+            }
+            app.size.1 = 160;
+            let (x, y) = mark(app);
+            screen = act(app, &tty, &screen, &[press(x, y)]);
+            assert!(screen.contains(" r  reset"), "{screen}");
+            screen = act(
+                app,
+                &tty,
+                &screen,
+                &[Event::Key(Key::Char('r')), move_to(0, 0)],
+            );
+            assert_eq!(screen, first);
+        });
+    }
+
+    #[test]
+    fn the_hint_of_a_terminal_that_may_keep_a_press_is_whole_at_every_width() {
+        let set = |app: &mut App<'_>| app.keeps_presses = true;
+        said_whole(super::HINT_MAYBE, set);
+        said_whole_on(&pane_fixture("dashboard.json"), super::HINT_MAYBE, set);
+    }
+
+    #[test]
+    fn the_hint_of_a_pane_without_the_keyboard_is_whole_at_every_width() {
+        let set = |app: &mut App<'_>| {
+            app.keeps_presses = true;
+            app.focus = Some(false);
+        };
+        said_whole(super::HINT_AWAY, set);
+        said_whole_on(&pane_fixture("dashboard.json"), super::HINT_AWAY, set);
+    }
+
+    // Review round 3, item 11: a note is whole, short, or ends at a whole
+    // word with an ellipsis, and fits.
+    #[test]
+    fn a_note_is_never_cut_inside_a_word() {
+        let note = super::changed();
+        let short = note.short.clone().unwrap();
+        let words: Vec<&str> = short.split(' ').collect();
+        let mut seen = std::collections::BTreeSet::new();
+        for room in 0..60 {
+            let fitted = note.fit(room);
+            assert!(fitted.chars().count() <= room, "{room}: {fitted:?}");
+            let text = fitted.trim_start();
+            let ok = text.is_empty()
+                || text == note.long
+                || text == short
+                || text.strip_suffix('…').is_some_and(|cut| {
+                    let cut: Vec<&str> = cut.split(' ').collect();
+                    cut.len() < words.len() && words.starts_with(&cut)
+                });
+            assert!(ok, "{room}: {fitted:?}");
+            seen.insert(if text.ends_with('…') {
+                "cut".to_string()
+            } else {
+                text.to_string()
+            });
+        }
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        // One with no short form ends after a whole word of its own.
+        let one = super::Note::from("Revenue by region kept its picture");
+        assert_eq!(one.fit(20), "   Revenue by…");
+    }
+
+    // Item 21 of the author's list: a note reads whole at 40 columns, and
+    // at 70 the card change still says what to do.
+    #[test]
+    fn a_note_is_readable_on_a_narrow_pane() {
+        // In 20 rows the card is not fitted to the pane (ADR-204) and ends below it.
+        with_app(BARS, (20, 120), &no_server(), &Screen::default(), |app| {
+            app.note = Some("no value there".into());
+            app.size.1 = 40;
+            assert!(line(app).contains("no value there"), "{}", line(app));
+            app.size.1 = 30;
+            // At 30 it is cut at a word beside the count, which it never
+            // takes the place of.
+            assert_eq!(said(app), "no value…  ↓ 1  q  close");
+            app.note = Some(super::changed());
+            for cols in 20..=120 {
+                app.size.1 = cols;
+                let text = line(app);
+                assert!(
+                    !text.contains("do that ag ") && !text.ends_with("ag"),
+                    "{cols}: {text}"
+                );
+                // `line` writes two spaces for each move: one to the line,
+                // one to the keys.
+                assert!(
+                    text.chars().count() <= usize::from(cols) + 3,
+                    "{cols}: {text}"
+                );
+                if cols >= 70 {
+                    assert!(text.contains("do that again"), "{cols}: {text}");
+                }
+            }
+        });
+    }
+
+    /// The columns from the pane's left edge to the right edge of its
+    /// widest card, as drawn.
+    fn cards_right(app: &App<'_>) -> u16 {
+        let px = app
+            .slots
+            .iter()
+            .map(|s| f32::from(s.at.0) * 16.0 + s.scene.width * app.look.scale)
+            .fold(0.0, f32::max);
+        super::cell_rows(px, 16.0)
+    }
+
+    // A card is never cut on the right: it narrows with the pane down to
+    // the narrowest width it reads at, the engine's, and below that no card
+    // is drawn and one line says how wide the pane must be.
+    #[test]
+    fn a_card_narrows_with_the_pane_and_is_never_cut() {
+        let tty = Screen::default();
+        with_app(BARS, (24, 120), &no_server(), &tty, |app| {
+            let card = |app: &App<'_>| app.slots.last().unwrap().scene.width;
+            let wide = card(app);
+            // The engine's narrowest card, in columns, and the pane's margin
+            // before it.
+            let engine = (1..=u16::MAX)
+                .find(|c| f32::from(*c) * 16.0 >= tiles_engine::MIN_WIDTH * app.look.scale)
+                .unwrap();
+            let floor = engine + tiles_mcp::card::PANE_MARGIN;
+            app.size.1 = floor;
+            app.lay_out().unwrap();
+            let drawn = app.draw_all("test").unwrap();
+            assert!(drawn.cards >= 1, "the card at {floor}");
+            assert!(cards_right(app) <= floor, "cut at {floor}");
+            assert!(card(app) < wide, "narrowed at {floor}");
+            assert!(!line(app).contains("too narrow"), "{}", line(app));
+            for cols in (8..floor).rev() {
+                app.size.1 = cols;
+                app.lay_out().unwrap();
+                let drawn = app.draw_all("test").unwrap();
+                assert_eq!(drawn.cards, 0, "a card drawn at {cols}");
+                let text = line(app);
+                assert!(text.contains(&floor.to_string()), "{cols}: {text}");
+                assert!(
+                    text.chars().count() <= usize::from(cols) + 3,
+                    "{cols}: {text}"
+                );
+                if cols >= 30 {
+                    assert!(text.contains("too narrow"), "{cols}: {text}");
+                }
+                assert_eq!(app.target(20 * 16, 5 * 32), None, "a mark under {cols}");
+            }
+            // Wider again, the card is back.
+            app.size.1 = 80;
+            app.lay_out().unwrap();
+            assert!(app.draw_all("test").unwrap().cards >= 1);
+            assert!(!line(app).contains("too narrow"), "{}", line(app));
+        });
+    }
+
+    #[test]
+    fn no_card_is_cut_at_any_width() {
+        with_app(BARS, (24, 120), &no_server(), &Screen::default(), |app| {
+            for cols in 8..=160 {
+                app.size.1 = cols;
+                app.lay_out().unwrap();
+                if app.draw_all("test").unwrap().cards > 0 {
+                    assert!(cards_right(app) <= cols, "cut at {cols}");
+                }
+            }
+        });
+    }
+
+    // Review round 3, item 11: a pane that shows another card with the
+    // pointer on a mark has its tooltip at once, under another id.
+    #[test]
+    fn a_card_shown_under_the_pointer_has_its_tooltip_at_once() {
+        // A mark of the card to come, where the pointer rests.
+        let (x, y) = with_app(OTHER, (40, 120), &no_server(), &Screen::default(), |app| {
+            mark(app)
+        });
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let old = super::OVERLAY_IDS[0];
+            app.pointer = Some((x, y));
+            app.overlay = Some(super::Overlay {
+                target: (0, 0),
+                id: old,
+                tip: 0,
+            });
+            tty.written.borrow_mut().clear();
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            let new = app.overlay.expect("a tooltip on the new card").id;
+            assert_ne!(new, old);
+            let out = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
+            let placed = out.find(&format!("i={new},p=1")).unwrap();
+            let gone = out.find(&format!("a=d,d=I,q=2,i={old}\x1b")).unwrap();
+            assert!(
+                placed < gone,
+                "the new one is there before the old one goes"
+            );
+        });
+    }
+
+    // Inbox 001, ADR-013: a pick on a card whose rows came from Omni reaches
+    // the agent, in pane_state's words and its JSON, by its column alone; the
+    // replay's labels, found nowhere else, go only with the opt-in.
+    #[test]
+    fn a_pick_on_fetched_rows_reaches_the_agent_without_their_labels() {
+        use super::link::{Guest, Host, Read};
+        use super::wire::{Ask, Say};
+        use tiles_omni::replay::{Exchange, ReplayServer, recorded};
+        const KEY: &str = "omni_planted_key_7Yq2xL9vR4";
+        const LABELS: [&str; 2] = ["REPLAYREGIONQ7K", "REPLAYREGIONW3Z"];
+        let rows = format!(
+            r#"[{{"orders.region":"{}","orders.revenue":9}},{{"orders.region":"{}","orders.revenue":4}}]"#,
+            LABELS[0], LABELS[1]
+        );
+        let server = ReplayServer::start(
+            KEY,
+            std::iter::once(Exchange::new("POST", "/v1/query/run", 200, rows))
+                .chain(recorded())
+                .collect(),
+        );
+        let client = tiles_omni::OmniClient::new(server.config());
+        let fetch = |q: Query<'_>, _: Instant| match q {
+            Query::Omni(s) => client
+                .query(s)
+                .map(tiles_mcp::card::Fetched::omni)
+                .map_err(|e| e.to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
+        };
+        let json = r#"{"v":1,"form":"bar","title":"One region leads revenue",
+          "claim":{"kind":"rank","tone":"neutral"},
+          "fields":{"x":"orders.region","y":"orders.revenue"},
+          "data":{"omni":{"topic":"orders","fields":["orders.region","orders.revenue"]}}}"#;
+        for (shared, opted_in) in [(vec![], false), (vec!["Omni".to_string()], true)] {
+            let mut host = Host::new().unwrap();
+            let link = RefCell::new(Some(Guest::open(&host.address(), "a1b2c3").unwrap()));
+            host.listen(Duration::from_secs(5));
+            with_app_fetching(json, (40, 120), &link, &Screen::default(), &fetch, |app| {
+                let (x, y) = mark(app);
+                app.handle(&[press(x, y)]).unwrap();
+                assert!(focus(app).is_some_and(|v| LABELS.contains(&v.as_str())));
+                app.heard(Read {
+                    said: vec![Ask::State {
+                        n: 1,
+                        shared: shared.clone(),
+                    }],
+                    gone: false,
+                });
+            });
+            let heard = host.listen(Duration::from_secs(5));
+            let Some(Say::State { report, .. }) = heard.last() else {
+                panic!("{heard:?}");
+            };
+            let read = report.by_card("a1b2c3");
+            assert_eq!(read["a1b2c3"]["focus"]["column"], "orders.region");
+            assert_eq!(read["a1b2c3"]["focus"]["rows"], serde_json::json!([]));
+            let said = format!("{heard:?}{}{read}", report.words("a1b2c3"));
+            let named = LABELS.iter().filter(|l| said.contains(*l)).count();
+            assert_eq!(named, usize::from(opted_in), "{said}");
+        }
+        assert_eq!(server.unrecorded(), []);
+    }
+
+    #[test]
+    fn the_hint_of_a_pane_that_got_the_keyboard_is_whole_at_every_width() {
+        let set = |app: &mut App<'_>| app.arrived = true;
+        said_whole(super::HINT_HERE, set);
+        said_whole_on(&pane_fixture("dashboard.json"), super::HINT_HERE, set);
+    }
+
+    fn press(x: u32, y: u32) -> Event {
+        Event::Mouse(Mouse {
+            kind: MouseKind::Press(0),
+            x,
+            y,
+        })
+    }
+
+    /// The middle of the first mark on the pane.
+    fn mark(app: &App<'_>) -> (u32, u32) {
+        let slot = app.slots.iter().find(|s| s.intent.is_some()).unwrap();
+        let hit = slot.hits.iter().find(|h| h.row.is_some()).unwrap();
+        let at = |cell: u16, px: u16, a: i32, b: i32| {
+            u32::from(cell) * u32::from(px) + u32::try_from(i32::midpoint(a, b)).unwrap()
+        };
+        (
+            at(slot.at.0, app.cell.0, hit.left, hit.right),
+            at(slot.at.1, app.cell.1, hit.top, hit.bottom),
+        )
+    }
+
+    fn focus(app: &App<'_>) -> Option<String> {
+        match &app.content {
+            Content::Dashboard { state, .. } => state.focus.as_ref().map(|f| f.value.clone()),
+            Content::Stress { .. } => None,
+        }
+    }
+
+    // ADR-073: a pane too narrow for its cards takes no click on one, so a
+    // click that gives it the keyboard leaves the focus the user made.
+    #[test]
+    fn a_click_on_a_pane_too_narrow_for_its_card_keeps_the_focus() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            app.size.1 = 20;
+            app.lay_out().unwrap();
+            assert!(app.narrow.is_some());
+            app.handle(&[press(x, y), press(16, 32)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            app.size.1 = 120;
+            app.lay_out().unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+        });
+    }
+
+    // ADR-073: no pick goes to a card it was not made on.
+    #[test]
+    fn a_press_on_its_way_as_the_card_changes_is_no_pick_on_the_new_card() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            assert_eq!((app.card.as_str(), focus(app)), ("d4e5f6", None));
+            let (card, _, was) = app.before.as_ref().unwrap();
+            assert_eq!(card, "a1b2c3");
+            assert_eq!(was.focus.as_ref().unwrap().value, "Mon");
+            // Before the terminal says it drew the card: told, not taken, and
+            // a key that acts on a card as well.
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y), Event::Key(Key::Char('s'))])
+                .unwrap();
+            assert_eq!(focus(app), None);
+            assert!(line(app).contains(super::CHANGED), "{}", line(app));
+            assert!(app.handle(&[Event::DeviceAttributes, press(x, y)]).unwrap());
+            assert_eq!(focus(app).as_deref(), Some("W1"));
+            // A terminal that never says so is not waited for.
+            assert!(app.show(2, "d4e5f6", &mut Parser::new()).unwrap());
+            app.fence = Instant::now().checked_sub(super::FENCE_WAIT);
+            app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("W1"));
+        });
+    }
+
+    // A stop throws away what the terminal still sends, the answer to a
+    // fence too: once the pane runs again, the next card's answer is the one
+    // it waits for.
+    #[test]
+    fn a_fence_pending_as_the_pane_stops_is_clear_once_it_runs_again() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            app.again((40, 120)).unwrap();
+            assert!(app.fence.is_none());
+            assert!(app.show(2, "d4e5f6", &mut Parser::new()).unwrap());
+            let (x, y) = mark(app);
+            app.handle(&[Event::DeviceAttributes, press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("W1"));
+        });
+    }
+
+    // What the pane reads and does not act on yet: a paste, the keys that
+    // edit a line, text outside ASCII and a button's release change nothing
+    // and write nothing, and the pane goes on.
+    #[test]
+    fn what_the_pane_does_not_act_on_yet_changes_nothing_and_writes_nothing() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            tty.written.borrow_mut().clear();
+            let paste = Event::Paste(Paste {
+                bytes: b"q quits, r resets, s sorts, d and u drill\x03\x04\r".to_vec(),
+                cut: false,
+            });
+            let up = |button| {
+                let kind = MouseKind::Release(button);
+                Event::Mouse(Mouse { kind, x, y })
+            };
+            let keys = [
+                Key::Enter,
+                Key::Tab,
+                Key::Backspace,
+                Key::Escape,
+                Key::Left,
+                Key::Right,
+                Key::Char('\u{e9}'),
+                Key::Char('\u{fffd}'),
+            ];
+            let mut events = vec![paste, up(0), up(1), up(2)];
+            events.extend(keys.map(Event::Key));
+            assert!(app.handle(&events).unwrap(), "the pane goes on");
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            let written = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
+            assert_eq!(written, "", "nothing is drawn");
+        });
+    }
+
+    // Until the pane acts on a drag, motion with a button held is the hover
+    // it always was: the same bytes as motion with none.
+    #[test]
+    fn motion_with_a_button_held_hovers_as_motion_with_none() {
+        let hover = |held: Option<u8>| {
+            let tty = Screen::default();
+            with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+                let (x, y) = mark(app);
+                tty.written.borrow_mut().clear();
+                let kind = MouseKind::Move { held };
+                app.handle(&[Event::Mouse(Mouse { kind, x, y })]).unwrap();
+                assert!(app.overlay.is_some(), "{held:?}");
+            });
+            tty.written.take()
+        };
+        let plain = hover(None);
+        assert!(
+            plain.starts_with(tiles_term::pane::BEGIN_UPDATE.as_bytes()),
+            "the hover is drawn"
+        );
+        for held in 0..3 {
+            assert!(hover(Some(held)) == plain, "button {held}");
+        }
+    }
+
+    // Nor is the answer to one card's fence the answer to the next one's.
+    #[test]
+    fn a_press_between_two_cards_shown_at_once_is_a_pick_on_neither() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            assert!(app.show(2, "d4e5f6", &mut Parser::new()).unwrap());
+            let (x, y) = mark(app);
+            app.handle(&[Event::DeviceAttributes, press(x, y)]).unwrap();
+            assert_eq!(focus(app), None);
+            app.handle(&[Event::DeviceAttributes, press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("W1"));
+        });
+    }
+
+    // Killing the server leaves the panes there are as they are.
+    #[test]
+    fn a_server_that_went_has_no_card_drawn() {
+        use super::Asked;
+        use super::link::{Guest, Host, Read};
+        let host = Host::new().unwrap();
+        let link = RefCell::new(Some(Guest::open(&host.address(), "a1b2c3").unwrap()));
+        with_app(BARS, (40, 120), &link, &Screen::default(), |app| {
+            // As a system gives it that keeps what was not read.
+            let asked = app.heard(Read {
+                said: vec![super::wire::Ask::Show {
+                    n: 1,
+                    card: "d4e5f6".into(),
+                }],
+                gone: true,
+            });
+            assert!(matches!(asked, Asked::Nothing));
+            assert!(app.agent.borrow().is_none());
+        });
+    }
+
+    // The answer to a question the server asks after a card is not read
+    // before it knows the card was taken.
+    #[test]
+    fn a_card_is_taken_before_a_later_question_is_answered() {
+        use super::link::{Guest, Host};
+        use super::wire::{Ask, Say};
+        let mut host = Host::new().unwrap();
+        let link = RefCell::new(Some(Guest::open(&host.address(), "a1b2c3").unwrap()));
+        host.listen(Duration::from_secs(5));
+        with_app(BARS, (40, 120), &link, &Screen::default(), |app| {
+            assert!(host.ask(&Ask::Show {
+                n: 1,
+                card: "d4e5f6".into(),
+            }));
+            assert!(host.ask(&Ask::State {
+                n: 2,
+                shared: Vec::new(),
+            }));
+            std::thread::sleep(Duration::from_millis(50));
+            app.answer();
+            let heard = host.listen(Duration::from_secs(5));
+            assert_eq!(heard.first(), Some(&Say::Taken { n: 1 }), "{heard:?}");
+            assert!(matches!(heard[1], Say::State { n: 2, .. }), "{heard:?}");
+        });
+    }
+
+    // ADR-073: what the login is checked against is told once, and a replayed
+    // card, one asked for too late and one that is no card's id are none.
+    #[test]
+    fn the_first_omni_on_the_line_stands_and_only_a_card_in_its_turn_is_shown() {
+        use super::Asked;
+        use super::link::{Guest, Host};
+        use super::wire::{Ask, Omni};
+        let host = Host::new().unwrap();
+        let link = RefCell::new(Some(Guest::open(&host.address(), "a1b2c3").unwrap()));
+        with_app(BARS, (40, 120), &link, &Screen::default(), |app| {
+            let mut asked = |asks: &[Ask]| {
+                for ask in asks {
+                    assert!(host.ask(ask));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                match app.answer() {
+                    Asked::Show(n, card) => Some((n, card)),
+                    Asked::Nothing => None,
+                    Asked::Close => Some((0, "close".into())),
+                }
+            };
+            let omni = |url: &str| {
+                Ask::Omni(Omni {
+                    url: url.into(),
+                    model: None,
+                })
+            };
+            let show = |n, card: &str| Ask::Show {
+                n,
+                card: card.into(),
+            };
+            assert_eq!(
+                asked(&[omni("https://a.example"), show(1, "d4e5f6")]),
+                Some((1, "d4e5f6".into()))
+            );
+            assert_eq!(asked(&[omni("https://b.example"), show(1, "d4e5f6")]), None);
+            assert_eq!(asked(&[show(2, "../x")]), None);
+            assert_eq!(
+                asked(&[show(3, "d4e5f6"), Ask::Close]),
+                Some((0, "close".into()))
+            );
+            assert_eq!(app.omni.borrow().as_ref().unwrap().url, "https://a.example");
+        });
+    }
+
+    // A click made while the card loads was made on the one on screen.
+    #[test]
+    fn a_click_made_while_another_card_loads_is_a_pick_on_the_one_on_screen() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            let click = format!("\x1b[<0;{};{}M", x + 1, y + 1).into_bytes();
+            // Cut in two reads.
+            let (a, b) = click.split_at(5);
+            *tty.sends.borrow_mut() = vec![a.to_vec(), b.to_vec()];
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            assert_eq!((app.card.as_str(), focus(app)), ("d4e5f6", None));
+            let was = &app.before.as_ref().unwrap().2;
+            assert_eq!(was.focus.as_ref().unwrap().value, "Mon");
+        });
+        for sends in [b"q".to_vec(), Vec::new()] {
+            let tty = Screen::default();
+            with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+                *tty.sends.borrow_mut() = vec![sends];
+                assert!(!app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+                assert_eq!(app.card, "a1b2c3", "the user left first");
+            });
+        }
+    }
+
+    // Nothing is cleared and nothing is bare between the two cards.
+    // Review round 3, item 6: a split resized while another card loads is
+    // drawn once, at its new size, in one update.
+    #[test]
+    fn a_card_shown_after_a_resize_is_drawn_once_at_the_new_size() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            tty.written.borrow_mut().clear();
+            tty.size.set(Some((30, 70)));
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            assert_eq!(app.size, (30, 70));
+            let out = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
+            assert_eq!(out.matches("\x1b[?2026h").count(), 1, "one update: {out:?}");
+            assert!(
+                out.contains(tiles_term::pane::CLEAR),
+                "the old size's frame is cleared"
+            );
+            assert!(
+                out.contains("\x1b[30;1H"),
+                "the status line on the new last row"
+            );
+            assert!(!out.contains("\x1b[40;1H"), "nothing on the old last row");
+            assert!(
+                app.slots.iter().all(|s| s.at.0 + s.cells.0 <= 70),
+                "every card within the new width"
+            );
+        });
+    }
+
+    #[test]
+    fn another_card_is_placed_in_one_update_before_the_old_one_is_deleted() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            let hover = Event::Mouse(Mouse {
+                kind: MouseKind::Move { held: None },
+                x,
+                y,
+            });
+            app.handle(&[hover]).unwrap();
+            let overlay = app.overlay.unwrap().id;
+            let old = app.ids.clone();
+            tty.written.borrow_mut().clear();
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            let out = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
+            assert!(out.starts_with("\x1b[?2026h"), "one update");
+            assert!(out.ends_with("\x1b[?2026l\x1b[c"), "and the fence after it");
+            assert_eq!(out.matches("\x1b[?2026").count(), 2);
+            assert!(
+                !out.contains("[2J") && !out.contains("d=A"),
+                "nothing is cleared"
+            );
+            let last_placed = app
+                .ids
+                .iter()
+                .map(|id| out.find(&format!("i={id},p=1")).unwrap())
+                .max()
+                .unwrap();
+            for id in old
+                .iter()
+                .copied()
+                .chain([overlay, overlay + super::TIP_OFFSET])
+            {
+                assert!(!app.ids.contains(&id));
+                let gone = out.find(&format!("a=d,d=I,q=2,i={id}\x1b")).unwrap();
+                assert!(last_placed < gone, "{id} goes before the new card is there");
+            }
+        });
+    }
+
+    #[test]
+    fn a_card_that_cannot_be_drawn_leaves_everything_as_it_was() {
+        use super::link::{Guest, Host};
+        use super::wire::Say;
+        let mut host = Host::new().unwrap();
+        let guest = Guest::open(&host.address(), "a1b2c3").unwrap();
+        let link = RefCell::new(Some(guest));
+        host.listen(Duration::from_secs(5));
+        with_app(BARS, (40, 120), &link, &Screen::default(), |app| {
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            let shown = (app.ids.clone(), app.slots.len(), line(app));
+            for (n, id, other) in [
+                (1, "bad0ad", false),
+                (2, "ffffff", false),
+                // A query that failed here fails in any pane.
+                (3, "0419a1", false),
+                (4, "0419a2", true),
+            ] {
+                assert!(app.show(n, id, &mut Parser::new()).unwrap());
+                assert_eq!(
+                    (app.card.as_str(), focus(app).as_deref()),
+                    ("a1b2c3", Some("Mon"))
+                );
+                assert_eq!(
+                    (app.ids.clone(), app.slots.len()),
+                    (shown.0.clone(), shown.1)
+                );
+                assert!(app.before.is_none() && app.fence.is_none());
+                // Review round 3, item 11: the user is not told the agent's
+                // words; the agent is.
+                assert!(
+                    line(app).contains("another card was not opened; ask the agent why"),
+                    "{id}: {}",
+                    line(app)
+                );
+                assert!(!line(app).contains("chart"), "{}", line(app));
+                let heard = host.listen(Duration::from_secs(5));
+                let Some(Say::Kept {
+                    n: to,
+                    why,
+                    elsewhere,
+                }) = heard.last()
+                else {
+                    panic!("{heard:?}");
+                };
+                assert_eq!((*to, *elsewhere), (n, other), "{id}");
+                assert!(!why.contains('\n'));
+                if id == "0419a1" {
+                    assert_eq!(
+                        why,
+                        super::NO_ROWS,
+                        "a reason that may quote a row stays here"
+                    );
+                    assert!(!line(app).contains("no source"));
+                }
+            }
+            // Nor does one the engine refuses once it is being laid out.
+            let mut content = super::content(OTHER, &app.painter, app.fetch).unwrap();
+            let Content::Dashboard { shown: cards, .. } = &mut content else {
+                panic!("a dashboard");
+            };
+            cards[0].form = "none".into();
+            assert!(app.swap("d4e5f6", false, content, false).is_err());
+            assert_eq!(
+                (
+                    app.ids.clone(),
+                    app.slots.len(),
+                    app.card.as_str(),
+                    focus(app).as_deref()
+                ),
+                (shown.0.clone(), shown.1, "a1b2c3", Some("Mon"))
+            );
+            // The next one that can be drawn is.
+            assert!(app.show(5, "d4e5f6", &mut Parser::new()).unwrap());
+            let heard = host.listen(Duration::from_secs(5));
+            assert_eq!(heard, [Say::Shown { n: 5 }]);
+            assert!(app.ids.iter().all(|id| !shown.0.contains(id)));
+        });
+    }
+
+    // The same of a pane too narrow for its card: it stays too narrow, and
+    // draws no card cut on the right.
+    #[test]
+    fn a_card_that_cannot_be_drawn_leaves_a_narrow_pane_narrow() {
+        with_app(BARS, (40, 120), &no_server(), &Screen::default(), |app| {
+            let scale = app.look.scale;
+            let engine = (1..=u16::MAX)
+                .find(|c| f32::from(*c) * 16.0 >= tiles_engine::MIN_WIDTH * scale)
+                .unwrap();
+            app.size.1 = engine + tiles_mcp::card::PANE_MARGIN - 1;
+            app.lay_out().unwrap();
+            let narrow = app.narrow;
+            assert!(narrow.is_some());
+            let shown = line(app);
+            // A scale a card is laid out at and the engine draws none at.
+            app.look.scale = 0.25;
+            let content = super::content(OTHER, &app.painter, app.fetch).unwrap();
+            assert!(app.swap("d4e5f6", false, content, false).is_err());
+            app.look.scale = scale;
+            assert_eq!(app.narrow, narrow);
+            assert_eq!(line(app), shown);
+            assert_eq!(app.draw_all("test").unwrap().cards, 0);
+        });
+    }
+
+    // The same of a page of many cards and a card of one the engine lays
+    // out and cannot draw: each card's picture size and lost mark stay
+    // the page's, so a hover and a scroll after it reach every card.
+    #[test]
+    fn a_card_that_cannot_be_drawn_leaves_every_card_of_a_page_as_it_was() {
+        let json = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/pane/dashboard.json"
+        ))
+        .unwrap();
+        with_app(&json, (20, 160), &no_server(), &Screen::default(), |app| {
+            app.draw_all("test").unwrap();
+            let shown = (
+                app.ids.clone(),
+                app.slots.len(),
+                app.sizes.clone(),
+                app.lost.clone(),
+                app.narrow,
+            );
+            assert!(shown.1 > 1 && shown.4.is_none(), "{shown:?}");
+            assert!(shown.2.iter().any(|s| s.0 > 0 && s.1 > 0), "{shown:?}");
+            let (x, y) = mark(app);
+            let scale = app.look.scale;
+            // A scale a card is laid out at and the engine draws none at.
+            app.look.scale = 0.25;
+            let content = super::content(OTHER, &app.painter, app.fetch).unwrap();
+            assert!(app.swap("d4e5f6", false, content, false).is_err());
+            app.look.scale = scale;
+            assert_eq!(
+                (
+                    app.ids.clone(),
+                    app.slots.len(),
+                    app.sizes.clone(),
+                    app.lost.clone(),
+                    app.narrow
+                ),
+                shown
+            );
+            assert!(app.hover(x, y).unwrap().is_some());
+            assert!(app.hover(0, 0).unwrap().is_some());
+            assert!(app.scroll_page(1).unwrap().is_some());
+        });
+    }
+
+    // ADR-205: `d` is offered while the pointer is over a card drawn from an
+    // Omni date field that has a finer timeframe, and `u` once it is
+    // drilled; the line on screen follows the pointer on and off the card.
+    #[test]
+    fn the_status_line_offers_drill_and_up_only_over_a_card_they_act_on() {
+        use tiles_mcp::card::Fetched;
+        use tiles_omni::replay::{ReplayServer, recorded};
+        let server = ReplayServer::start("replay-key", recorded());
+        let client = tiles_omni::OmniClient::new(server.config());
+        let fetch = |q: Query<'_>, _: Instant| match q {
+            Query::Omni(s) => client
+                .query(s)
+                .map(Fetched::omni)
+                .map_err(|e| e.to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
+        };
+        let tty = Screen::default();
+        with_app_fetching(BY_MONTH, (40, 120), &no_server(), &tty, &fetch, |app| {
+            let keys =
+                |text: &str| [" s  sort", " d  drill", " u  up"].map(|key| text.contains(key));
+            let mut screen = first_line(app, &tty);
+            assert_eq!(keys(&screen), [false; 3], "{screen}");
+            // August's column, the month the replay answers a drill into.
+            let Content::Dashboard { shown, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            let x = shown[0].column("x").unwrap();
+            let rows = &shown[0].table.rows;
+            let august = rows.iter().position(|r| r[x].label() == "2026-08-01");
+            let slot = app.slots.iter().find(|s| s.intent.is_some()).unwrap();
+            let hit = slot.hits.iter().find(|h| h.row == august).unwrap();
+            let at = |cell: u16, px: u16, a: i32, b: i32| {
+                u32::from(cell) * u32::from(px) + u32::try_from(i32::midpoint(a, b)).unwrap()
+            };
+            let (x, y) = (
+                at(slot.at.0, app.cell.0, hit.left, hit.right),
+                at(slot.at.1, app.cell.1, hit.top, hit.bottom),
+            );
+            let steps: [(&[Event], [bool; 3]); 4] = [
+                (&[move_to(x, y)], [true, true, false]),
+                (&[Event::Key(Key::Char('d'))], [true, true, true]),
+                (&[move_to(0, 0)], [false; 3]),
+                (
+                    &[move_to(x, y), Event::Key(Key::Char('u'))],
+                    [true, true, false],
+                ),
+            ];
+            for (events, offered) in steps {
+                screen = act(app, &tty, &screen, events);
+                assert_eq!(screen, said(app), "{events:?}");
+                assert_eq!(keys(&screen), offered, "{events:?}: {screen}");
+            }
+            // A card that already fetches the most fields Omni takes has no
+            // room for a finer one: `d` there would only say so, and the
+            // line leaves it out.
+            let most = tiles_intent::source::MAX_COLUMNS;
+            let fields: Vec<String> = ["orders.created_at[month]", "orders.count"]
+                .into_iter()
+                .map(String::from)
+                .chain((2..most).map(|i| format!("orders.m{i}")))
+                .map(|f| format!("\"{f}\""))
+                .collect();
+            let listed = r#""fields":["orders.created_at[month]","orders.count"]"#;
+            assert!(BY_MONTH.contains(listed));
+            let full = BY_MONTH.replace(listed, &format!(r#""fields":[{}]"#, fields.join(",")));
+            let full = tiles_intent::parse_request(&full).unwrap();
+            assert_eq!(full.omni().unwrap().fields.len(), most);
+            let Content::Dashboard { call, .. } = &mut app.content else {
+                panic!("a dashboard");
+            };
+            call.requests[0] = full;
+            screen = act(app, &tty, &screen, &[move_to(0, 0), move_to(x, y)]);
+            assert_eq!(screen, said(app));
+            assert_eq!(keys(&screen), [true, false, false], "{screen}");
+            assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+        });
+    }
+
+    /// The seven-card dashboard of the half-window split.
+    fn seven_cards() -> String {
+        std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/pane/seven-cards.json"
+        ))
+        .unwrap()
+    }
+
+    /// The text of what an update writes, its picture data aside.
+    fn text(update: &super::Update) -> String {
+        String::from_utf8_lossy(&update.bytes).into_owned()
+    }
+
+    // ADR-204: once the page has left its top, the title stands on the
+    // view's first rows in place of the heading, and the cards show from
+    // under it; it goes as the page comes back to its top.
+    #[test]
+    fn the_title_stays_at_the_top_once_the_page_has_left_its_top() {
+        let title = format!("i={}", super::TITLE_ID);
+        for moves in [super::Moves::Place, super::Moves::Recut] {
+            with_app(
+                &seven_cards(),
+                (30, 83),
+                &no_server(),
+                &Screen::default(),
+                |app| {
+                    app.moves = moves;
+                    // Where a scroll places pictures again the title's
+                    // goes with the page, shown nowhere yet.
+                    let place = moves == super::Moves::Place;
+                    let all = app.draw_all("test").unwrap();
+                    assert_eq!(
+                        text(&all).contains(&format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,{title},")),
+                        place,
+                        "{moves:?}"
+                    );
+                    let kept = app.kept.clone().expect("a pane of 30 rows keeps its title");
+                    assert_eq!(kept.rows, 2, "{moves:?}");
+                    assert_eq!(app.kept_rows(0), 0);
+                    assert!(app.shown(0).is_some(), "{moves:?}: the heading at the top");
+                    // One row down the title is on the view's first row,
+                    // placed where its picture is held and sent where not,
+                    // and the heading is no longer shown: the title is on
+                    // the view once.
+                    let one = app.scroll_page(1).unwrap().unwrap();
+                    let at = super::pane::move_to(0, app.slots[0].at.0);
+                    let how = if place { "a=p" } else { "a=T" };
+                    assert!(
+                        text(&one).contains(&format!("{at}\x1b_G{how}"))
+                            && text(&one).contains(&title),
+                        "{moves:?}: the title is shown on the first row"
+                    );
+                    assert!(app.shown(0).is_none(), "{moves:?}: the heading stays");
+                    // No card shows a row under the title, and a pointer on
+                    // it is on no card.
+                    app.scroll_page(4).unwrap().unwrap();
+                    for i in 0..app.slots.len() {
+                        if let Some(shown) = app.shown(i) {
+                            assert!(shown.row >= kept.rows, "{moves:?}: slot {i} at {shown:?}");
+                        }
+                    }
+                    let under = (0..app.slots.len())
+                        .find(|&i| {
+                            app.slots[i].at.1 <= 6 && app.slots[i].at.1 + app.slots[i].cells.1 > 6
+                        })
+                        .expect("a card stands on the page's seventh row");
+                    assert!(app.slots[under].intent.is_some(), "{moves:?}");
+                    let x = u32::from(app.slots[under].at.0 + 4) * 16;
+                    assert!(app.slot_at(x, 2 * 32 - 1).is_none(), "{moves:?}");
+                    assert!(app.target(x, 2 * 32 - 1).is_none(), "{moves:?}");
+                    assert!(app.slot_at(x, 2 * 32 + 1).is_some(), "{moves:?}");
+                    // It stays as the page goes on, with nothing sent for it.
+                    let on = app.scroll_page(3).unwrap().unwrap();
+                    assert!(
+                        !text(&on).contains(&title),
+                        "{moves:?}: nothing more is sent"
+                    );
+                    // Back at the page's top it goes; down again it is
+                    // placed where a scroll places pictures, else sent.
+                    let back = app.scroll_page(-8).unwrap().unwrap();
+                    assert!(text(&back).contains(&title), "{moves:?}: it goes");
+                    assert_eq!(app.kept_rows(app.page().offset), 0);
+                    let again = app.scroll_page(1).unwrap().unwrap();
+                    let placed = text(&again).contains(&format!("{at}\x1b_Ga=p"));
+                    assert_eq!(placed, moves == super::Moves::Place, "{moves:?}");
+                    assert!(text(&again).contains(&title), "{moves:?}");
+                },
+            );
+        }
+        // A short pane has no rows to spare: its heading scrolls away.
+        with_app(
+            &seven_cards(),
+            (23, 83),
+            &no_server(),
+            &Screen::default(),
+            |app| {
+                app.draw_all("test").unwrap();
+                assert_eq!(app.kept, None);
+                let down = app.scroll_page(6).unwrap().unwrap();
+                assert!(!text(&down).contains(&title));
+            },
+        );
+    }
+
+    // ADR-204: the pane the split gave is laid out again as it is resized,
+    // by the same app with no reopen: three tiles in a line in half a
+    // window, the trend beside a chart once it is wide, one chart a line
+    // when narrow, and a page a few rows too tall for its pane fitted.
+    #[test]
+    fn a_resize_sets_the_same_cards_on_the_new_sizes_grid() {
+        fn lines(app: &App<'_>) -> Vec<Vec<(u16, u16)>> {
+            let mut out: Vec<(u16, Vec<(u16, u16)>)> = Vec::new();
+            for s in &app.slots {
+                match out.last_mut() {
+                    Some((top, line)) if *top == s.at.1 => line.push((s.at.0, s.cells.0)),
+                    _ => out.push((s.at.1, vec![(s.at.0, s.cells.0)])),
+                }
+            }
+            out.into_iter().map(|(_, line)| line).collect()
+        }
+        let tty = Screen::default();
+        with_app(&seven_cards(), (45, 83), &no_server(), &tty, |app| {
+            let resize = |app: &mut App<'_>, size: (u16, u16)| {
+                app.size = size;
+                app.resize().unwrap();
+            };
+            app.draw_all("test").unwrap();
+            let forms = |app: &App<'_>| -> Vec<String> {
+                app.slots.iter().map(|s| s.scene.form.clone()).collect()
+            };
+            let half = [
+                vec![(2, 79)],
+                vec![(2, 26), (29, 25), (55, 26)],
+                vec![(2, 79)],
+                vec![(2, 39), (42, 39)],
+                vec![(2, 79)],
+            ];
+            assert_eq!(lines(app), half);
+            let cards = forms(app);
+            // Wide: twelve tracks, the trend on eight beside the bar chart.
+            resize(app, (45, 124));
+            assert_eq!(
+                lines(app),
+                [
+                    vec![(2, 120)],
+                    vec![(2, 39), (42, 40), (83, 39)],
+                    vec![(2, 80), (83, 39)],
+                    vec![(2, 60), (63, 59)],
+                ]
+            );
+            assert_eq!(forms(app), cards, "the same cards in the same order");
+            // Narrow: the scorecards two to a line at most, each other
+            // card the pane's whole width.
+            resize(app, (45, 60));
+            let narrow = lines(app);
+            assert_eq!(narrow[0], [(2, 56)]);
+            assert_eq!(narrow[1].len(), 2, "{narrow:?}");
+            assert_eq!(narrow[2..], vec![vec![(2, 56)]; 5], "{narrow:?}");
+            assert_eq!(forms(app), cards);
+            // And back: the first layout again.
+            resize(app, (45, 83));
+            assert_eq!(lines(app), half);
+            // A pane with rows to spare shows the page whole; one four
+            // rows short of it shortens the plots to fit, and scrolls
+            // nowhere; one far shorter leaves the page as it was.
+            resize(app, (200, 124));
+            let whole = super::scroll::page_rows(&app.slots);
+            resize(app, (whole - 4 + 1, 124));
+            assert_eq!(super::scroll::page_rows(&app.slots), whole - 4);
+            assert!(
+                app.scroll_page(1).unwrap().is_none(),
+                "a fitted page has no scroll"
+            );
+            assert_eq!(app.kept_rows(app.page().offset), 0);
+            resize(app, (whole / 2, 124));
+            assert_eq!(super::scroll::page_rows(&app.slots), whole);
+            assert!(app.scroll_page(1).unwrap().is_some());
+        });
+    }
+
+    // Another card shown while the page is off its top stands at its own
+    // top, so the title kept over the page before is taken off with that
+    // page's cards: left placed, it showed across the new heading.
+    #[test]
+    fn lab_a_card_shown_over_a_scrolled_page_takes_the_kept_title_off() {
+        let title = format!("i={}", super::TITLE_ID);
+        let gone = format!("\x1b_Ga=d,d=I,q=2,{title}\x1b\\");
+        let mut other: serde_json::Value = serde_json::from_str(&seven_cards()).unwrap();
+        other["dashboard"]["title"] = "Another dashboard".into();
+        let other = other.to_string();
+        let show = |app: &mut super::App<'_>, json: &str| {
+            let content = super::content(json, &app.painter, app.fetch).unwrap();
+            app.swap("d4e5f6", false, content, false).unwrap()
+        };
+        for moves in [super::Moves::Place, super::Moves::Recut] {
+            for (what, json) in [("a lone chart", OTHER), ("a dashboard", other.as_str())] {
+                with_app(
+                    &seven_cards(),
+                    (30, 83),
+                    &no_server(),
+                    &Screen::default(),
+                    |app| {
+                        app.moves = moves;
+                        app.draw_all("test").unwrap();
+                        let down = app.scroll_page(5).unwrap().unwrap();
+                        assert!(
+                            text(&down).contains(&title),
+                            "{moves:?}: the title is shown"
+                        );
+                        assert!(app.kept_rows(app.page().offset) > 0, "{moves:?}");
+                        let shown = text(&show(app, json));
+                        assert_eq!(app.page().offset, 0, "{moves:?} {what}: at its top");
+                        assert!(!shown.contains("a=d,d=A"), "{moves:?} {what}: no clear");
+                        assert!(
+                            shown.contains(&gone),
+                            "{moves:?} {what}: nothing in the update takes the old title's \
+                             picture off"
+                        );
+                        // Once, and after every new card is placed, as
+                        // the old cards' own pictures go.
+                        let placed = shown.rfind("\x1b_Ga=p").max(shown.rfind("\x1b_Ga=T"));
+                        assert!(placed.is_some(), "{moves:?} {what}: a card is placed");
+                        assert!(shown.find(&gone) > placed, "{moves:?} {what}");
+                        assert_eq!(shown.matches(&title).count(), 1, "{moves:?} {what}");
+                        // The new page keeps its own title, sent whole the
+                        // first time it leaves its top; a lone chart has
+                        // none.
+                        let down = app.scroll_page(1).unwrap();
+                        let down = down.as_ref().map(text).unwrap_or_default();
+                        assert_eq!(
+                            down.contains(&format!("\x1b_Ga=T,f=32,o=z,t=d,q=2,C=1,{title},")),
+                            what == "a dashboard",
+                            "{moves:?} {what}"
+                        );
+                        assert_eq!(app.kept.is_some(), what == "a dashboard");
+                    },
+                );
+            }
+            // At the page's top no title is on the view: nothing is sent
+            // for it.
+            with_app(
+                &seven_cards(),
+                (30, 83),
+                &no_server(),
+                &Screen::default(),
+                |app| {
+                    app.moves = moves;
+                    app.draw_all("test").unwrap();
+                    let shown = text(&show(app, &other));
+                    assert!(!shown.contains(&title), "{moves:?}: no title was shown");
+                },
+            );
+        }
+    }
+
+    // A card the engine lays out and cannot draw, shown over a scrolled
+    // page, leaves the page's title kept on the view's first rows as it
+    // was: the cards still show from under it, and it goes as the page
+    // comes back to its top.
+    #[test]
+    fn a_card_that_cannot_be_drawn_leaves_the_kept_title_as_it_was() {
+        let title = format!("i={}", super::TITLE_ID);
+        let mut other: serde_json::Value = serde_json::from_str(&seven_cards()).unwrap();
+        other["dashboard"]["title"] = "Another dashboard".into();
+        let other = other.to_string();
+        for moves in [super::Moves::Place, super::Moves::Recut] {
+            for (what, json) in [("a lone chart", OTHER), ("a dashboard", other.as_str())] {
+                with_app(
+                    &seven_cards(),
+                    (30, 83),
+                    &no_server(),
+                    &Screen::default(),
+                    |app| {
+                        app.moves = moves;
+                        app.draw_all("test").unwrap();
+                        assert!(app.scroll_page(5).unwrap().is_some(), "{moves:?}");
+                        let kept = (app.kept.clone(), app.kept_sent);
+                        let rows = app.kept_rows(app.page().offset);
+                        assert!(rows > 0, "{moves:?}");
+                        let scale = app.look.scale;
+                        // A scale a card is laid out at and the engine
+                        // draws none at.
+                        app.look.scale = 0.25;
+                        let content = super::content(json, &app.painter, app.fetch).unwrap();
+                        assert!(
+                            app.swap("d4e5f6", false, content, false).is_err(),
+                            "{moves:?} {what}"
+                        );
+                        app.look.scale = scale;
+                        assert_eq!((app.kept.clone(), app.kept_sent), kept, "{moves:?} {what}");
+                        assert_eq!(app.kept_rows(app.page().offset), rows, "{moves:?} {what}");
+                        for i in 0..app.slots.len() {
+                            if let Some(s) = app.shown(i) {
+                                assert!(s.row >= rows, "{moves:?} {what}: card {i} at {s:?}");
+                            }
+                        }
+                        let offset = isize::try_from(app.page().offset).unwrap();
+                        let up = app.scroll_page(-offset).unwrap().unwrap();
+                        assert!(
+                            text(&up).contains(&title),
+                            "{moves:?} {what}: the title is taken off"
+                        );
+                        assert_eq!(app.kept_rows(app.page().offset), 0, "{moves:?} {what}");
+                    },
+                );
+            }
+        }
+    }
+
+    // The kept title is the heading's own, one line of it at the heading's
+    // left edge, in the middle of its rows; a long one is cut with an
+    // ellipsis and never wraps.
+    #[test]
+    fn the_kept_title_is_the_headings_first_line_in_the_middle_of_its_rows() {
+        with_app(
+            &seven_cards(),
+            (30, 83),
+            &no_server(),
+            &Screen::default(),
+            |app| {
+                let kept = app.kept.clone().unwrap();
+                let line = |scene: &super::Scene| {
+                    scene
+                        .part(tiles_engine::scene::Part::Title)
+                        .find_map(|i| match &i.shape {
+                            tiles_engine::scene::Shape::Text {
+                                text, x, y, style, ..
+                            } => Some((text.clone(), *x, *y, *style)),
+                            _ => None,
+                        })
+                        .unwrap()
+                };
+                let (own, kept_line) = (line(&app.slots[0].scene), line(&kept.scene));
+                assert_eq!(kept_line.0, own.0);
+                assert_eq!((kept_line.1, kept_line.3), (own.1, own.3));
+                // The heading's title stands under one row of air, 16 px;
+                // the kept one's 20 px line has 6 px over it and 6 under
+                // in its two rows.
+                assert!((app.look.cell_height_css() - 16.0).abs() < 0.01);
+                assert!(
+                    (kept_line.2 - (own.2 - 16.0 + 6.0)).abs() < 0.01,
+                    "{kept_line:?} {own:?}"
+                );
+                assert!((kept.scene.height - 32.0).abs() < 0.01);
+                assert_eq!(kept.scene.width, app.slots[0].scene.width);
+                assert_eq!(kept.scene.items.len(), 1);
+            },
+        );
+        let mut long: serde_json::Value = serde_json::from_str(&seven_cards()).unwrap();
+        long["dashboard"]["title"] =
+            "Acme Cloud in the fourth quarter of 2026, every plan and every region, week by week"
+                .into();
+        let json = long.to_string();
+        with_app(&json, (30, 83), &no_server(), &Screen::default(), |app| {
+            let kept = app.kept.clone().unwrap();
+            let texts: Vec<_> = kept
+                .scene
+                .items
+                .iter()
+                .filter_map(|i| match &i.shape {
+                    tiles_engine::scene::Shape::Text { text, x, style, .. } => {
+                        Some((text.clone(), x + app.engine().text_width(text, *style)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(texts.len(), 1, "{texts:?}");
+            assert!(texts[0].0.ends_with('…'), "{texts:?}");
+            assert!(texts[0].1 <= kept.scene.width, "{texts:?}");
+            assert_eq!(kept.rows, 2);
+        });
     }
 
     /// A column card of Lumen Coffee's orders by month, from Omni.
@@ -1883,6 +5428,109 @@ mod tests {
         assert_eq!(deeper.fields["x"], "orders.created_at[date]");
         assert_eq!(within.len(), 2);
         assert_eq!(within[1].1, "2026-08-03");
+    }
+
+    // ADR-013: the pane's own answer to the server holds a fetched card's
+    // labels only for an origin the server says the user opted in to.
+    #[test]
+    fn the_pane_answers_with_fetched_labels_only_when_asked_for_their_origin() {
+        use super::board;
+        use super::link::{Guest, Host};
+        use super::wire::{Ask, Say};
+        use tiles_mcp::card::Fetched;
+        use tiles_omni::replay::{ReplayServer, recorded};
+
+        let server = ReplayServer::start("replay-key", recorded());
+        let client = tiles_omni::OmniClient::new(server.config());
+        let fetch = |q: Query<'_>, _: Instant| match q {
+            Query::Omni(s) => client
+                .query(s)
+                .map(Fetched::omni)
+                .map_err(|e| e.to_string()),
+            Query::Warehouse(_) => Err("no warehouse".to_string()),
+            Query::File(_) => Err("no file".to_string()),
+        };
+        let painter = EnginePainter::new().unwrap();
+        let call = Call::read(BY_MONTH, &painter, &fetch).unwrap();
+        let state = State {
+            focus: board::pick(&call.intents, 0, 1, painter.engine().forms()),
+            ..State::default()
+        };
+        let label = state.focus.as_ref().unwrap().value.clone();
+        let mut host = Host::new().unwrap();
+        let guest = Guest::open(&host.address(), "a1b2c3").unwrap();
+        let link = std::cell::RefCell::new(Some(guest));
+        let no_load = |_: &str| {
+            Err(super::Not {
+                why: "no card".into(),
+                elsewhere: false,
+            })
+        };
+        let mut app = App {
+            fetch: &fetch,
+            content: Content::Dashboard {
+                shown: call.intents.clone(),
+                call,
+                state,
+                page: super::Page::default(),
+            },
+            painter,
+            look: Look::default(),
+            terminal: Terminal::Unknown,
+            cell: (16, 32),
+            size: (24, 80),
+            pixels: false,
+            moves: super::Moves::of(Terminal::Unknown),
+            sizes: Vec::new(),
+            slots: Vec::new(),
+            narrow: None,
+            kept: None,
+            kept_sent: None,
+            ids: Vec::new(),
+            lost: Vec::new(),
+            overlay: None,
+            pointer: None,
+            offered: Cell::default(),
+            note: None,
+            focus: None,
+            arrived: false,
+            pressed: false,
+            keeps_presses: false,
+            card: "a1b2c3".into(),
+            before: None,
+            loading: None,
+            opening: false,
+            leaving: false,
+            fence: None,
+            answers_due: 0,
+            tty: &Screen::default(),
+            load: &no_load,
+            quotes_rows: &Cell::new(false),
+            omni: &RefCell::new(None),
+            order: super::wire::Order::default(),
+            agent: &link,
+            trace: std::sync::Arc::new(Trace::open(None, Instant::now()).unwrap()),
+            update: 0,
+        };
+        for (n, shared, shown) in [
+            (1, vec![], false),
+            (2, vec!["BigQuery".to_string()], false),
+            (3, vec!["Omni".to_string()], true),
+        ] {
+            assert!(host.ask(&Ask::State { n, shared }));
+            assert!(matches!(app.answer(), super::Asked::Nothing));
+            let report = host
+                .listen(Duration::from_secs(5))
+                .into_iter()
+                .find_map(|say| match say {
+                    Say::State { n: to, report, .. } if to == n => Some(report),
+                    _ => None,
+                })
+                .unwrap();
+            let said = format!("{report:?}");
+            assert!(said.contains("orders.created_at[month]"), "{said}");
+            assert_eq!(said.contains(&label), shown, "{said}");
+        }
     }
 
     #[test]
@@ -2019,7 +5667,7 @@ mod tests {
             panic!("a chart call is a dashboard of one card")
         };
         let (laid, _) = call
-            .lay_out_pane(&shown, &painter, &Look::default())
+            .lay_out_pane(&shown, &painter, &Look::default(), None)
             .unwrap();
         let values: Vec<&str> = laid
             .cards

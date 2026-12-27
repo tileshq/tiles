@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 #[cfg(feature = "compose")]
-use tiles_term::compose::types::Source;
+use tiles_term::compose::types::{Source, Work};
 use tiles_term::image::Rgba;
 
 use super::paint::{CardInfo, Cut, CutWork, Pictures, row_span};
@@ -555,6 +555,36 @@ impl Pictures for CachePictures {
         encode(self.band(id, first, count)?)
     }
 
+    /// The card's band as [`Pictures::band_png`] encodes it, from its
+    /// pixels as decoded once or its PNG decoded by the work and kept; an
+    /// entrance frame's band as [`Pictures::frame_band_png`] has it, its
+    /// file read by the work, under the same limits. Only the card's
+    /// geometry, had already, and whether the frame's file is there are
+    /// looked at now.
+    #[cfg(feature = "compose")]
+    fn png_work(&mut self, id: &str, frame: Option<u16>, first: u16, count: u16) -> Option<Work> {
+        let card = self.card(id)?;
+        let rows = card.rows;
+        if let Some(n) = frame {
+            if n >= card.frames {
+                return None;
+            }
+            let path = self.folder.cards.join(format!("{id}-anim-{n:02}.png"));
+            if !std::fs::metadata(&path).ok()?.is_file() {
+                return None;
+            }
+            return Some(Box::new(move || {
+                let png = read_file(&path, MAX_CARD_BYTES).ok()??;
+                if first == 0 && count >= rows {
+                    return Some(png);
+                }
+                encode(rows_of(&decode(&png)?, rows, first, count))
+            }));
+        }
+        let pixels = self.band_source(id, first, count)?;
+        Some(Box::new(move || encode(pixels()?)))
+    }
+
     fn frames(&mut self, id: &str) -> Vec<Vec<u8>> {
         let Some(card) = self.card(id) else {
             return Vec::new();
@@ -1005,6 +1035,62 @@ mod tests {
             "not there"
         );
         assert!(pictures.frame_band_png("a1b2c3", 1, 0, 1).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A picture `w` by `h` pixels whose every pixel row is a colour of its
+    /// own, so that no two cuts of it are the same bytes.
+    #[cfg(feature = "compose")]
+    fn striped(w: u32, h: u32, shade: u8) -> Vec<u8> {
+        let rgba = (0..h)
+            .flat_map(|y| {
+                let y = u8::try_from(y % 251).unwrap();
+                [y, shade, y.wrapping_mul(3), 255].repeat(usize::try_from(w).unwrap())
+            })
+            .collect();
+        tiles_engine::frame_png(&tiles_engine::Frame {
+            width: i32::try_from(w).unwrap(),
+            height: i32::try_from(h).unwrap(),
+            rgba,
+        })
+        .unwrap()
+    }
+
+    /// The work the cut-picture route hands the maker (ADR-199), done on
+    /// another thread, gives the very bytes `band_png` and `frame_band_png`
+    /// give here: a band of the settled card, a band of an entrance frame,
+    /// and a frame's own file where all of it shows. Asking reads and
+    /// decodes nothing: a frame written again before the work runs is cut
+    /// as written then.
+    #[cfg(feature = "compose")]
+    #[test]
+    fn a_bands_png_made_on_another_thread_is_the_png_made_here() {
+        let (dir, mut pictures) = folder("png-away");
+        let cards = dir.join("cards");
+        std::fs::write(cards.join("a1b2c3.png"), striped(64, 69, 20)).unwrap();
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), striped(64, 69, 90)).unwrap();
+        std::fs::write(
+            cards.join("a1b2c3.json"),
+            r#"{"cols": 4, "rows": 3, "frames": 2, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        let away = |work: super::Work| std::thread::spawn(work).join().unwrap();
+        let band = pictures.png_work("a1b2c3", None, 1, 2).unwrap();
+        let here = pictures.band_png("a1b2c3", 1, 2).unwrap();
+        assert_ne!(here, pictures.band_png("a1b2c3", 0, 2).unwrap());
+        assert_eq!(away(band), Some(here), "the settled card's second-row band");
+        let step = pictures.png_work("a1b2c3", Some(0), 1, 2).unwrap();
+        // Written again after the ask: the work reads it as it is then.
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), striped(64, 69, 140)).unwrap();
+        let here = pictures.frame_band_png("a1b2c3", 0, 1, 2).unwrap();
+        assert_eq!(away(step), Some(here), "an entrance frame's band");
+        let whole = pictures.png_work("a1b2c3", Some(0), 0, 3).unwrap();
+        let file = std::fs::read(cards.join("a1b2c3-anim-00.png")).unwrap();
+        assert_eq!(away(whole), Some(file), "a frame's own file, as it is");
+        assert!(
+            pictures.png_work("a1b2c3", Some(1), 1, 2).is_none(),
+            "not there"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

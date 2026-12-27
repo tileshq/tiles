@@ -84,15 +84,156 @@ impl Drop for Lab {
 
 /// What the screen showed, what Tiles wrote to the file `report`, every
 /// byte the harness read and the line it was typed, how long after its
-/// questions Tiles gave the terminal its line settings back, and how long
-/// after them Tiles ended.
+/// questions Tiles ended, when the session's last line came, what the
+/// test saw of the terminal's line settings ([`Polls`]) and when it wrote
+/// each of its writes.
 struct Seen {
     screen: Vec<u8>,
     report: String,
     read: Vec<u8>,
     keys: Option<String>,
-    let_go: Option<Duration>,
     took: Option<Duration>,
+    done: Option<Instant>,
+    polls: Polls,
+    wrote: Vec<Wrote>,
+}
+
+/// Each look at the terminal's line settings, from before Tiles starts
+/// until the session ends: when, and whether the terminal was raw (no line
+/// editing). Tiles holds the terminal raw from just before its questions
+/// until its wait ends, then puts its line settings back: the first time it
+/// is raw is Tiles' wait. A look 5 ms after the last unless this process is
+/// held up: on a busy runner the test can stand still for seconds while
+/// Tiles, another process, goes on (a 23 Dec macOS run saw a named terminal
+/// waited for 5.7 s, PR 271's Intel release dry run 0.0 s, the test having
+/// seen the questions only once Tiles had ended).
+type Polls = Vec<(Instant, bool)>;
+
+/// One of a session's writes to the terminal: how long after the questions
+/// it was due, and when it began.
+struct Wrote {
+    due: Duration,
+    began: Instant,
+}
+
+/// Tiles' first hold of the terminal raw, as far as the looks can tell: at
+/// least from the first look that saw it raw to the last, at most from the
+/// look before to the look after.
+struct Held {
+    least: Duration,
+    /// `None`: the terminal was still raw at the last look.
+    most: Option<Duration>,
+    /// The last look before Tiles took it, and the first that saw it
+    /// given back.
+    before: Option<Instant>,
+    back: Option<Instant>,
+}
+
+/// How many times a session the test could not see is run, at most: each
+/// is a whole session, a second run on a runner that stood the test still
+/// for seconds once.
+const TRIES: usize = 3;
+
+/// The longest the test may stand still between two looks at the terminal
+/// and still be sure when Tiles ended.
+const STILL: Duration = Duration::from_millis(500);
+
+/// [`Held`] from `polls`. Where no look saw the terminal raw, Tiles held
+/// it at most for the longest time between two looks.
+fn held(polls: &[(Instant, bool)]) -> Held {
+    let Some(first) = polls.iter().position(|(_, raw)| *raw) else {
+        let most = polls
+            .windows(2)
+            .map(|w| w[1].0 - w[0].0)
+            .max()
+            .unwrap_or_default();
+        return Held {
+            least: Duration::ZERO,
+            most: Some(most),
+            before: None,
+            back: None,
+        };
+    };
+    let end = polls[first..]
+        .iter()
+        .position(|(_, raw)| !*raw)
+        .map(|n| first + n);
+    let last = end.map_or(polls.len() - 1, |e| e - 1);
+    let before = first.checked_sub(1).map_or(polls[first].0, |b| polls[b].0);
+    Held {
+        least: polls[last].0 - polls[first].0,
+        most: end.map(|e| polls[e].0 - before),
+        before: Some(before),
+        back: end.map(|e| polls[e].0),
+    }
+}
+
+/// The longest the test stood still between two looks from `from` to `to`.
+fn stood_still(polls: &[(Instant, bool)], from: Instant, to: Instant) -> Duration {
+    polls
+        .windows(2)
+        .filter(|w| w[1].0 >= from && w[0].0 <= to)
+        .map(|w| w[1].0 - w[0].0)
+        .max()
+        .unwrap_or_default()
+}
+
+/// How late after it was due a write may begin and still come while Tiles
+/// waits: every write is due 6 s after the questions or sooner, and Tiles
+/// waits 10 s for kitty, the terminal every session with writes runs in.
+const LEEWAY: Duration = Duration::from_secs(2);
+
+/// Whether each of the session's writes came as it was meant to, while
+/// Tiles waited: began within [`LEEWAY`] of when it was due, counted from
+/// the last look before Tiles took the terminal raw, just before its
+/// questions; or after Tiles had let the terminal go sooner than the write
+/// was due, which is Tiles' fault and the test's assertions say so.
+/// Otherwise the test stood still past the moment and the session shows
+/// nothing: why, as an error.
+fn writes_in_time(seen: &Seen) -> Result<(), String> {
+    let held = held(&seen.polls);
+    for w in &seen.wrote {
+        let late = held
+            .before
+            .map(|before| w.began.saturating_duration_since(before));
+        let in_time = late.is_some_and(|late| late <= w.due + LEEWAY);
+        let let_go_sooner = held.most.is_some_and(|most| most < w.due);
+        if !in_time && !let_go_sooner {
+            let late = late.map_or("an unseen time".to_string(), |l| {
+                format!("{:.1} s", l.as_secs_f32())
+            });
+            return Err(format!(
+                "a write due {:.1} s after the questions began {late} after Tiles took the \
+                 terminal",
+                w.due.as_secs_f32()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Runs `session` until `sure` is sure of what the test saw, at most
+/// [`TRIES`] times, saying why it ran it again.
+fn surely(
+    name: &str,
+    session: impl Fn() -> Seen,
+    sure: impl Fn(&Seen) -> Result<(), String>,
+) -> Seen {
+    let mut why = Vec::new();
+    for _ in 0..TRIES {
+        let seen = session();
+        match sure(&seen) {
+            Ok(()) => return seen,
+            Err(e) => {
+                eprintln!("{name}: run again: {e}");
+                why.push(e);
+            }
+        }
+    }
+    panic!(
+        "{name}: the test stood still on each of {TRIES} runs, so it saw nothing: {}",
+        why.join("; ")
+    );
 }
 
 /// The terminal a session runs in: kitty, named by its environment, or one
@@ -157,27 +298,18 @@ fn questions_of(args: &str, terminal: Named, env: &[(&str, &str)]) -> &'static [
     tiles_term::detect::questions(&lookup).as_bytes()
 }
 
-/// Watches the terminal `tty` until Tiles gives it its line settings back,
-/// and returns that moment, or nothing if `done` or `ended` comes first while
-/// the terminal is still raw. Tiles holds the terminal raw from before its
-/// questions until its wait ends, then puts its line settings back: the first
-/// moment it is no longer raw is the end of the wait, before any work that
-/// follows.
-fn watch_let_go(
-    tty: std::os::fd::OwnedFd,
-    done: Arc<Mutex<Option<Instant>>>,
-    ended: Arc<AtomicBool>,
-) -> std::thread::JoinHandle<Option<Instant>> {
+/// Looks at the terminal `tty`'s line settings every 5 ms until `ended`
+/// ([`Polls`]).
+fn watch_raw(tty: std::os::fd::OwnedFd, ended: Arc<AtomicBool>) -> std::thread::JoinHandle<Polls> {
     std::thread::spawn(move || {
+        let mut polls = Vec::new();
         loop {
-            let over = ended.load(Ordering::SeqCst) || done.lock().unwrap().is_some();
+            let over = ended.load(Ordering::SeqCst);
             let cooked = rustix::termios::tcgetattr(&tty)
                 .is_ok_and(|t| t.local_modes.contains(rustix::termios::LocalModes::ICANON));
-            if cooked {
-                return Some(Instant::now());
-            }
+            polls.push((Instant::now(), !cooked));
             if over {
-                return None;
+                return polls;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -219,8 +351,24 @@ fn read_answering(
     })
 }
 
-/// [`session_of`] with each of `env` set in the session too.
+/// [`session_of`] with each of `env` set in the session too, run again
+/// where the test stood still past a write's moment ([`writes_in_time`]).
 fn session_in(
+    name: &str,
+    args: &str,
+    terminal: Named,
+    env: &[(&str, &str)],
+    writes: &[(Duration, &'static [u8])],
+) -> Seen {
+    surely(
+        name,
+        || session_once(name, args, terminal, env, writes),
+        writes_in_time,
+    )
+}
+
+/// One run of [`session_in`].
+fn session_once(
     name: &str,
     args: &str,
     terminal: Named,
@@ -267,6 +415,11 @@ fn session_in(
     for (k, v) in env {
         command = command.env(k, v);
     }
+    let ended = Arc::new(AtomicBool::new(false));
+    let polls = watch_raw(
+        pty.as_fd().try_clone_to_owned().unwrap(),
+        Arc::clone(&ended),
+    );
     let mut child = command.spawn(pts).unwrap();
     let screen = Arc::new(Mutex::new(Vec::new()));
     let done = Arc::new(Mutex::new(None));
@@ -284,30 +437,31 @@ fn session_in(
         std::thread::sleep(Duration::from_millis(5));
     }
     let asked = Instant::now();
-    let ended = Arc::new(AtomicBool::new(false));
-    let let_go = watch_let_go(
-        pty.as_fd().try_clone_to_owned().unwrap(),
-        Arc::clone(&done),
-        Arc::clone(&ended),
-    );
+    let mut wrote = Vec::new();
     for (at, bytes) in writes {
         std::thread::sleep(at.saturating_sub(asked.elapsed()));
+        wrote.push(Wrote {
+            due: *at,
+            began: Instant::now(),
+        });
         pty.write_all(bytes).unwrap();
     }
     child.wait().unwrap();
     ended.store(true, Ordering::SeqCst);
-    let let_go = let_go.join().unwrap().map(|at| at - asked);
+    let polls = polls.join().unwrap();
     drop(pty);
     read.join().unwrap();
     let screen = screen.lock().unwrap().clone();
-    let took = done.lock().unwrap().map(|at| at - asked);
+    let done = *done.lock().unwrap();
     Seen {
         screen,
         report: std::fs::read_to_string(&report).unwrap_or_default(),
         read: std::fs::read(&read_by).unwrap_or_default(),
         keys: std::fs::read_to_string(&keys).ok(),
-        let_go,
-        took,
+        took: done.map(|at| at - asked),
+        done,
+        polls,
+        wrote,
     }
 }
 
@@ -441,36 +595,56 @@ fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
     // `tiles check`: the wait, then its report (each harness's version),
     // which is bounded apart from the wait below.
     let check = "check > \"$REPORT\" 2>&1";
-    let named = std::thread::spawn(move || session_of("silent-kitty", check, Named::Kitty, &[]));
-    let unnamed = session_of("silent", check, Named::Unnamed, &[]);
-    let named = named.join().unwrap();
-    // The wait alone is timed, from the questions to the moment Tiles gives
-    // the terminal its line settings back. What `tiles check` does after it
-    // (asking each harness on the path for its version: the fake `codex`, a
-    // Python start) is not: timed to `tiles-done` instead, every run on a
-    // loaded Mac (load 16 to 21) came to 13.2 to 13.3 s, past the ceiling.
-    // The bounds are for the wait alone: up to 3 s past it for a thread
-    // woken late on a busy host.
-    for (name, seen, least, most) in [
-        ("a named terminal", &named, 9.5, 13.0),
-        ("a terminal Tiles cannot name", &unnamed, 2.5, 6.0),
-    ] {
+    // The wait alone is timed: how long Tiles holds the terminal raw, from
+    // just before its questions until it gives the terminal its line
+    // settings back. What `tiles check` does after it (asking each harness
+    // on the path for its version: the fake `codex`, a Python start) is not:
+    // timed to `tiles-done` instead, every run on a loaded Mac (load 16 to
+    // 21) came to 13.2 to 13.3 s, past the ceiling. The bounds are for the
+    // wait alone: up to 3 s past it for Tiles woken late on a busy host.
+    let bounds = [
+        ("a named terminal", "silent-kitty", Named::Kitty, 9.5, 13.0),
+        (
+            "a terminal Tiles cannot name",
+            "silent",
+            Named::Unnamed,
+            2.5,
+            6.0,
+        ),
+    ];
+    let runs: Vec<_> = bounds
+        .into_iter()
+        .map(|(name, lab, terminal, least, most)| {
+            let run = std::thread::spawn(move || {
+                surely(
+                    lab,
+                    || session_of(lab, check, terminal, &[]),
+                    |seen| sure_of_wait(seen, least, most),
+                )
+            });
+            (name, run, least, most)
+        })
+        .collect();
+    for (name, run, least, most) in runs {
+        let seen = run.join().unwrap();
+        let held = held(&seen.polls);
         let took = seen.took.expect("Tiles never ended").as_secs_f32();
-        let waited = seen
-            .let_go
+        let at_most = held
+            .most
             .unwrap_or_else(|| panic!("{name}: Tiles never gave the terminal back"))
             .as_secs_f32();
+        let at_least = held.least.as_secs_f32();
         assert!(
-            (least..most).contains(&waited),
-            "{name} that never answers was waited for {waited:.1} s, not {least} to {most} \
-             (Tiles ended {took:.1} s after its questions)"
+            least <= at_least && at_most < most,
+            "{name} that never answers was held raw {at_least:.1} to {at_most:.1} s, not \
+             {least} to {most} (Tiles ended {took:.1} s after its questions)"
         );
         // What follows the wait (each harness's version, the report) stays
         // bounded, loosely, so a stall there still fails: it took 3.2 s on a
         // Mac at load 16 to 21, and 0.05 to 1.4 s on Linux at load 21 to 23.
-        let after = took - waited;
+        let after = after_wait(&seen).as_secs_f32();
         assert!(
-            after < 8.0,
+            after < AFTER.as_secs_f32(),
             "{name}: Tiles ended {after:.1} s after its wait, not within 8 s"
         );
         // Nothing but the questions reaches the screen while Tiles waits.
@@ -485,6 +659,50 @@ fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
             "{name}: the screen showed more than the questions while Tiles waited"
         );
     }
+}
+
+/// How long after its wait `tiles check` may take to end.
+const AFTER: Duration = Duration::from_secs(8);
+
+/// From the first look that saw the terminal given back to the session's
+/// last line.
+fn after_wait(seen: &Seen) -> Duration {
+    match (held(&seen.polls).back, seen.done) {
+        (Some(back), Some(done)) => done.saturating_duration_since(back),
+        _ => Duration::ZERO,
+    }
+}
+
+/// Whether the test saw enough of a session's wait to say it was or was
+/// not `least` to `most` seconds long, and Tiles ended within [`AFTER`] of
+/// it: sure where the looks bound the hold within the bounds, or outside
+/// them however long the test stood still, and where Tiles ended in time or
+/// the test did not stand still meanwhile. Else why not, as an error.
+fn sure_of_wait(seen: &Seen, least: f32, most: f32) -> Result<(), String> {
+    let held = held(&seen.polls);
+    let at_least = held.least.as_secs_f32();
+    let at_most = held.most.map_or(f32::INFINITY, |m| m.as_secs_f32());
+    let inside = least <= at_least && at_most < most;
+    // Never given back is sure: Tiles ended with the terminal raw.
+    let outside = held.most.is_none() || at_most < least || most <= at_least;
+    if !inside && !outside {
+        return Err(format!(
+            "Tiles held the terminal raw {at_least:.1} to {at_most:.1} s, as far as the test \
+             saw between its looks"
+        ));
+    }
+    let after = after_wait(seen);
+    if let (Some(back), Some(done)) = (held.back, seen.done) {
+        let still = stood_still(&seen.polls, back, done);
+        if after >= AFTER && still > STILL {
+            return Err(format!(
+                "Tiles ended {:.1} s after its wait, while the test stood still {:.1} s",
+                after.as_secs_f32(),
+                still.as_secs_f32()
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[test]

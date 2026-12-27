@@ -387,6 +387,59 @@ fn a_person_s_text_beside_a_broken_token_keeps_every_other_character() {
     }
 }
 
+/// The input the fuzz job found on 2 December on its second cut (333 bytes,
+/// the kitty placeholder sink): the block whole and shown, then written
+/// again with row 02's `]` replaced by a stray byte. The row stood as its
+/// own text among the card's placeholder cells.
+const ROW_LEFT_AS_TEXT: &[u8] = b"\x00\x16N\x1b[?1049h\x1b[2J\x1b[2;3HHere.\xff\
+\x1b[?2026h\x1b[4;3H[tile:a1b2c3 01/03]\x1b[?2026l\xff\
+\x1b[?2026h\x1b[4;3H[tile:a1b2c3 01/03]\x1b[5;3H[tile:a1b2c3 02/03]\x1b[?2026l\xff\
+\x1b[?2026h\x1b[4;3H[tile:a1b2c3 01/03]\x1b[5;3H[tile:a1b2c3 02/03]\
+\x1b[6;3H[tile:a1b2c3 03/03]\x1b[?2026l\xff\xfd@\xff\
+\x1b[?2026h\x1b[4;3H[tile:a1b2c3 01/03]\x1b[5;3H[tile:a1b2c3 02/03\xee\
+\x1b[6;3H[tile:a1b2c3 03/03]\x1b[8;3Hafter\x1b[?2026l";
+
+#[test]
+fn the_second_fuzz_job_s_input_shows_no_marker_text_on_any_sink() {
+    assert_eq!(ROW_LEFT_AS_TEXT.len(), 333);
+    for sink in SINKS {
+        stream(&on(sink, ROW_LEFT_AS_TEXT));
+    }
+}
+
+/// A shown block's row written again broken in its last cells, by a stray
+/// byte or a character, after the block was whole: the row's token text is
+/// never drawn, on any sink, whatever came between.
+#[test]
+fn a_shown_block_s_row_broken_after_is_never_drawn_as_text() {
+    let whole = [token("01/03"), token("02/03"), token("03/03")];
+    let whole: Vec<&str> = whole.iter().map(String::as_str).collect();
+    for tail in ["\u{fffd}", "x", " ", "]]", "0", "\u{fffd}]"] {
+        let broken = format!("[tile:a1b2c3 02/03{tail}");
+        let short = "[tile:a1b2c3 02/03".to_string();
+        for row in [broken, short] {
+            let middle = [whole[0], row.as_str(), whole[2]];
+            for sink in SINKS {
+                stream(&session(sink, &[&whole, &middle]));
+                stream(&session(sink, &[&whole, &middle, &whole]));
+                stream(&session(sink, &[&middle, &whole, &middle]));
+            }
+        }
+    }
+    // The fuzz job's own bytes: a stray byte where the `]` stood.
+    for sink in SINKS {
+        let mut input = vec![sink, 0x16, 0x4e];
+        input.extend_from_slice(b"\x1b[?1049h\x1b[2J\xff");
+        input.extend(update(&whole));
+        input.extend_from_slice(b"\xff\xfd\x32\xff");
+        input.extend_from_slice(
+            b"\x1b[?2026h\x1b[4;3H[tile:a1b2c3 01/03]\x1b[5;3H[tile:a1b2c3 02/03\xee\
+\x1b[6;3H[tile:a1b2c3 03/03]\x1b[?2026l",
+        );
+        stream(&input);
+    }
+}
+
 /// Every seed of the fuzz job's corpus, on every sink.
 #[test]
 fn every_seed_of_the_fuzz_corpus_passes_on_every_sink() {

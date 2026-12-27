@@ -10,6 +10,7 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::LONGEST;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::{Art, CardId};
 use tiles_term::kitty;
@@ -442,9 +443,16 @@ fn a_block_held_before_its_card_is_known_keeps_its_card_back_at_the_end() {
 /// the end, where what comes under it settles before its card enters: a
 /// card shown above would be taken away there, so none shows above, and
 /// the card, once shown, stays (ADR-100: a card once shown stays).
+///
+/// The last wait is past [`LONGEST`]: TLC's trace of `HoldEnds` in
+/// `verify/formal/pipe/LiveWheel.cfg`, the person reading above for longer
+/// than any hold lasts. The block stays blank above for as long as they
+/// read there, by design (finding F4 of ADR-026), and its hold ends once
+/// the view is back at the end, as `HoldEnds` says.
 #[test]
 fn a_block_held_under_a_dialog_shows_no_card_above_until_its_reveal() {
-    for wait in [20, 100, 400] {
+    let past = u64::try_from(LONGEST.as_millis()).unwrap_or(u64::MAX) + 4000;
+    for wait in [20, 100, 400, past] {
         let facts = Facts::default();
         let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
         let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
@@ -491,13 +499,15 @@ fn a_block_held_under_a_dialog_shows_no_card_above_until_its_reveal() {
             "the whole block in view, a line up: {}",
             seen.screen().contents()
         );
+        assert_eq!(placed(&seen), 0, "wait={wait}: blank above: {log:?}");
+        let back = log.len();
         pipe.typed();
         pipe.touched(now);
         run(&mut pipe, &mut deck, &mut seen, &mut now, 3000, &mut log);
         let first = log.iter().position(|n| *n > 0);
         assert!(
-            first.is_some_and(|f| log[f..].iter().all(|n| *n > 0)),
-            "wait={wait}: the card shows and stays: {log:?}"
+            first.is_some_and(|f| f >= back && log[f..].iter().all(|n| *n > 0)),
+            "wait={wait}: the card shows back at the end and stays: {log:?}"
         );
     }
 }

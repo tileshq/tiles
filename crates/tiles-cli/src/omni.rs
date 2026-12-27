@@ -613,6 +613,30 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_intent_file_of_2_mb_is_read_and_one_byte_more_is_refused() {
+        let refuse = || -> Result<OmniClient, OmniError> { panic!("must not connect") };
+        let limit = usize::try_from(super::MAX_INTENT_BYTES).unwrap();
+        let dir = std::env::temp_dir().join(format!("tiles-omni-limit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = "{\"omni\": 1}";
+        for (size, expected) in [(limit, "no `data` key"), (limit + 1, "over 2 MB")] {
+            let path = dir.join(format!("{size}.json"));
+            std::fs::write(&path, format!("{body}{}", " ".repeat(size - body.len()))).unwrap();
+            let result = drive(&refuse, &["rows", path.to_str().unwrap()], "");
+            assert_eq!(result.code, 1, "{size}");
+            assert!(result.err.contains(expected), "{size}: {}", result.err);
+            let stdin = std::fs::read_to_string(&path).unwrap();
+            let result = drive(&refuse, &["rows", "-"], &stdin);
+            assert!(
+                result.err.contains(expected),
+                "{size} on stdin: {}",
+                result.err
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     struct Store(std::cell::RefCell<Vec<(String, String)>>);
 
     impl tiles_omni::SecretStore for Store {
@@ -777,12 +801,12 @@ mod tests {
             serde_json::from_slice(&std::fs::read(dirs.opencode_file()).unwrap()).unwrap();
         assert_eq!(
             config["permission"],
-            serde_json::json!({
+            crate::install::with_pane(serde_json::json!({
                 "tiles_chart": "ask",
                 "tiles_theme": "ask",
                 "tiles_omni_topics": "ask",
                 "tiles_omni_fields": "ask",
-            })
+            }))
         );
         assert!(!said.contains("by hand"), "{said}");
         let _ = std::fs::remove_dir_all(&root);

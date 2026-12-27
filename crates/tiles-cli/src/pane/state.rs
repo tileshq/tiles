@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tiles_engine::Form;
 use tiles_intent::source::{DataSource, OmniSource};
-use tiles_intent::{Cell, Intent, Request};
+use tiles_intent::{Cell, Intent, Lead, Request};
 
 use super::board::{self, Selection};
 
@@ -156,6 +156,66 @@ impl State {
         out
     }
 
+    /// By its index, the intent each card that hides series would draw
+    /// with them all shown: its [`State::base`], the focus where the card
+    /// as drawn takes it, then its sort. The engine lays the card out
+    /// against it, so each series left keeps the colour it has there
+    /// (ADR-214).
+    #[must_use]
+    pub fn whole(&self, call: &[Intent], forms: &[Form]) -> BTreeMap<usize, Intent> {
+        let mut out = BTreeMap::new();
+        for (&card, names) in &self.hidden {
+            let Some(base) = self.base(call, card) else {
+                continue;
+            };
+            // A card that hides the focused value draws as its call says,
+            // and so does the card it keeps its colours from.
+            let focus = self
+                .focus
+                .as_ref()
+                .filter(|f| board::takes(&without(base, names), forms, &f.column, &f.value));
+            let mut all = board::apply(std::slice::from_ref(base), focus, forms);
+            let Some(mut all) = all.pop() else {
+                continue;
+            };
+            if let Some(order) = self.sorts.get(&card) {
+                all = sorted(&all, *order);
+            }
+            out.insert(card, all);
+        }
+        out
+    }
+
+    /// [`State::whole`] for the cards as `shown` draws them: each focused
+    /// as its card is drawn, whatever the state asks. A card that refused a
+    /// focus keeps its picture (ADR-065), and is laid out again against the
+    /// card with every series as that picture has it (ADR-214).
+    #[must_use]
+    pub fn whole_as(
+        &self,
+        call: &[Intent],
+        forms: &[Form],
+        shown: &[Intent],
+    ) -> BTreeMap<usize, Intent> {
+        let unfocused = State {
+            focus: None,
+            ..self.clone()
+        };
+        let mut out = unfocused.whole(call, forms);
+        for (card, all) in &mut out {
+            let Some(drawn) = shown.get(*card).filter(|d| d.lead.is_some()) else {
+                continue;
+            };
+            all.lead = Some(Lead {
+                highlight: std::mem::take(&mut all.highlight),
+                tone: all.claim.tone,
+            });
+            all.highlight.clone_from(&drawn.highlight);
+            all.claim.tone = drawn.claim.tone;
+        }
+        out
+    }
+
     /// Hides series `name` on card `card`, or shows it again when hidden.
     /// A card keeps at least one series: hiding its last is refused.
     ///
@@ -225,7 +285,7 @@ impl State {
     ///
     /// The card's form keeps its own order.
     pub fn sort(&mut self, intent: &Intent, card: usize) -> Result<Option<Order>, String> {
-        if !SORTABLE.contains(&intent.form.as_str()) {
+        if !sorts(intent) {
             return Err(format!(
                 "a {} keeps its own order; s sorts columns, stacks and dots",
                 intent.form
@@ -243,6 +303,51 @@ impl State {
         };
         Ok(next)
     }
+}
+
+/// Whether `s` sorts a card drawn from `intent`: its form draws one mark
+/// or group per category in an order the user may change.
+#[must_use]
+pub fn sorts(intent: &Intent) -> bool {
+    SORTABLE.contains(&intent.form.as_str())
+}
+
+/// Whether `d` drills a card drawn from `request`: its rows come from an
+/// Omni date field that has a finer timeframe, and the query has room for
+/// it among the fields Omni takes.
+#[must_use]
+pub fn drills(request: &Request) -> bool {
+    drill_fields(request).is_ok()
+}
+
+/// What `d` asks Omni for to drill a card drawn from `request`: the
+/// query's source, the drilled field, the next finer one, and the fields
+/// fetched with the finer one beside the drilled one.
+fn drill_fields(
+    request: &Request,
+) -> Result<(&OmniSource, &String, String, Vec<String>), &'static str> {
+    let (Some(source), Some(x)) = (request.omni(), request.fields.get("x")) else {
+        return Err("d drills only a card drawn from an Omni date field");
+    };
+    let Some(next) = finer(x) else {
+        return Err(if x.contains('[') {
+            "this card is at Omni's finest timeframe"
+        } else {
+            "d drills only a card drawn from an Omni date field"
+        });
+    };
+    let mut fields = source.fields.clone();
+    if !fields.contains(&next) {
+        if fields.len() >= tiles_intent::source::MAX_COLUMNS {
+            return Err("this card already fetches the most fields Omni takes");
+        }
+        let at = fields
+            .iter()
+            .position(|f| f == x)
+            .map_or(fields.len(), |i| i + 1);
+        fields.insert(at, next.clone());
+    }
+    Ok((source, x, next, fields))
 }
 
 /// Card `card`'s entry in `into` set back to the one in `from`.
@@ -408,27 +513,7 @@ pub fn finer(field: &str) -> Option<String> {
 /// The card's rows do not come from an Omni date field with a finer
 /// timeframe, or the query already fetches the most fields Omni takes.
 pub fn drill(request: &Request, label: &str) -> Result<Request, String> {
-    let (Some(source), Some(x)) = (request.omni(), request.fields.get("x")) else {
-        return Err("d drills only a card drawn from an Omni date field".into());
-    };
-    let Some(next) = finer(x) else {
-        return Err(if x.contains('[') {
-            "this card is at Omni's finest timeframe".into()
-        } else {
-            "d drills only a card drawn from an Omni date field".into()
-        });
-    };
-    let mut fields = source.fields.clone();
-    if !fields.contains(&next) {
-        if fields.len() >= tiles_intent::source::MAX_COLUMNS {
-            return Err("this card already fetches the most fields Omni takes".into());
-        }
-        let at = fields
-            .iter()
-            .position(|f| f == x)
-            .map_or(fields.len(), |i| i + 1);
-        fields.insert(at, next.clone());
-    }
+    let (source, x, next, fields) = drill_fields(request)?;
     debug_assert!(
         fields.iter().filter(|f| **f == next).count() == 1
             && fields.len() <= tiles_intent::source::MAX_COLUMNS,
@@ -476,7 +561,9 @@ pub fn inside(intent: &Intent, within: &[(String, String)]) -> Intent {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Order, State, drill, finer, inside, legend_series, series, sorted, without};
+    use super::{
+        Order, State, drill, drills, finer, inside, legend_series, series, sorted, without,
+    };
     use crate::pane::board::Selection;
     use tiles_intent::Intent;
 
@@ -539,6 +626,47 @@ mod tests {
     }
 
     #[test]
+    fn the_status_line_names_each_sort() {
+        assert_eq!(Order::Desc.name(), "largest first");
+        assert_eq!(Order::Asc.name(), "smallest first");
+    }
+
+    #[test]
+    fn a_state_is_empty_only_with_nothing_picked() {
+        assert!(State::default().is_empty());
+        let level = super::Drilled {
+            request: by_month(),
+            within: ("orders.created_at[month]".into(), "2026-08-01".into()),
+            intent: line(),
+        };
+        let picked = [
+            State {
+                focus: Some(Selection {
+                    card: 0,
+                    column: "month".into(),
+                    value: "Jan".into(),
+                }),
+                ..State::default()
+            },
+            State {
+                hidden: [(0, BTreeSet::from(["Filter".to_string()]))].into(),
+                ..State::default()
+            },
+            State {
+                sorts: [(0, Order::Desc)].into(),
+                ..State::default()
+            },
+            State {
+                drills: [(0, vec![level])].into(),
+                ..State::default()
+            },
+        ];
+        for state in picked {
+            assert!(!state.is_empty(), "{state:?}");
+        }
+    }
+
+    #[test]
     fn a_legend_entry_hides_its_series_and_never_the_last() {
         let call = [grouped()];
         let mut state = State::default();
@@ -558,6 +686,55 @@ mod tests {
         assert_eq!(
             state.apply(&call, &tiles_engine::forms::load(None).unwrap()),
             call
+        );
+    }
+
+    #[test]
+    fn the_card_with_every_series_is_what_a_card_hiding_some_would_draw() {
+        let forms = tiles_engine::forms::load(None).unwrap();
+        let call = [grouped(), grouped()];
+        let on = |value: &str| Selection {
+            card: 1,
+            column: "product".into(),
+            value: value.into(),
+        };
+        let mut state = State::default();
+        assert!(state.whole(&call, &forms).is_empty(), "no card hides any");
+        state.toggle(&call, 0, "Filter").unwrap();
+        // Only the card that hides a series, as the call sent it.
+        assert_eq!(state.whole(&call, &forms), [(0, grouped())].into());
+        // Sorted as the card is.
+        state.sorts.insert(0, Order::Desc);
+        let whole = state.whole(&call, &forms);
+        assert_eq!(whole[&0], sorted(&grouped(), Order::Desc));
+        // Focused where the card as drawn takes the focus.
+        state.focus = Some(on("Espresso"));
+        let whole = state.whole(&call, &forms);
+        let unhidden = State {
+            hidden: std::collections::BTreeMap::new(),
+            ..state.clone()
+        };
+        assert_eq!(whole[&0].highlight, ["Espresso"]);
+        assert_eq!(whole[&0], unhidden.apply(&call, &forms)[0]);
+        // The same from the cards as drawn, and with no focus for a card
+        // that kept its picture from before the focus.
+        let shown = state.apply(&call, &forms);
+        assert_eq!(state.whole_as(&call, &forms, &shown), whole);
+        let kept = State {
+            focus: None,
+            ..state.clone()
+        };
+        let shown = kept.apply(&call, &forms);
+        assert_eq!(
+            state.whole_as(&call, &forms, &shown)[&0],
+            sorted(&grouped(), Order::Desc)
+        );
+        // And as its call says where the card hides the focused value.
+        state.focus = Some(on("Filter"));
+        assert_eq!(state.apply(&call, &forms)[0].lead, None);
+        assert_eq!(
+            state.whole(&call, &forms)[&0],
+            sorted(&grouped(), Order::Desc)
         );
     }
 
@@ -845,6 +1022,26 @@ mod tests {
         )
         .unwrap();
         assert!(drill(&inline, "a").unwrap_err().contains("Omni date field"));
+        assert!(!drills(&inline));
+        assert!(drills(&by_month()));
+    }
+
+    #[test]
+    fn a_query_with_no_room_for_a_finer_field_does_not_drill() {
+        let mut fields = vec![
+            "\"orders.created_at[month]\"".to_owned(),
+            "\"orders.count\"".to_owned(),
+        ];
+        fields.extend((fields.len()..16).map(|i| format!("\"orders.m{i}\"")));
+        let full = tiles_intent::parse_request(&format!(
+            r#"{{"v":1,"form":"column","title":"t","claim":{{"kind":"rank","tone":"good"}},
+            "fields":{{"x":"orders.created_at[month]","y":"orders.count"}},
+            "data":{{"omni":{{"topic":"orders","fields":[{}]}}}}}}"#,
+            fields.join(",")
+        ))
+        .unwrap();
+        assert!(!drills(&full));
+        assert!(drill(&full, "2026-08").unwrap_err().contains("most fields"));
     }
 
     #[test]
