@@ -1742,7 +1742,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
     def names_a_secret(value) -> bool:
         """Whether any expression in a job, an `env:` mapping or other value reads the secrets context, as secrets.X, secrets['X'] or whole."""
         expressions = re.findall(r"\$\{\{(.*?)\}\}", str(value or {}), re.S)
-        return any(re.search(r"\bsecrets\b", expression) for expression in expressions)
+        return any(re.search(r"\bsecrets\b", expression, re.I) for expression in expressions)
 
     def runs_untrusted_code(self, job: dict) -> list[str]:
         """What in the job runs cargo, rustup, Homebrew or the built binary."""
@@ -1835,7 +1835,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             self.assertEqual(self.runs_untrusted_code(job(run)), [], run)
 
     def test_an_env_names_a_secret_by_any_spelling(self):
-        for value in ("${{ secrets.TILES_DESIGN_DEPLOY_KEY }}", "${{ secrets['APPLE_ID'] }}", "${{ toJSON(secrets) }}", "${{ secrets.X != '' }}"):
+        for value in ("${{ secrets.TILES_DESIGN_DEPLOY_KEY }}", "${{ secrets['APPLE_ID'] }}", "${{ toJSON(secrets) }}", "${{ secrets.X != '' }}", "${{ Secrets.X }}", "${{ SECRETS['X'] }}"):
             self.assertTrue(self.names_a_secret({"KEY": value}), value)
         for value in ("${{ github.token }}", "${{ inputs.no_secrets }}", "secrets.X", "${{ github.repository }}"):
             self.assertFalse(self.names_a_secret({"KEY": value}), value)
