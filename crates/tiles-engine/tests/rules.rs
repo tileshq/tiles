@@ -17846,6 +17846,62 @@ fn m4_a_band_lines_written_values_keep_clear_of_its_line() {
     }
 }
 
+/// A dot plot's grey row rule never strikes through the value written
+/// beside its dot: on the fixture and both worst cases, whose rows run
+/// below zero, at every width from the narrowest a card is drawn to
+/// 1280 px.
+#[test]
+fn a_dot_plots_row_rule_keeps_clear_of_its_values() {
+    let e = engine();
+    for (name, v) in [
+        ("dot-plot", fixture("dot-plot")),
+        ("dot-plot-worst", worst_case("dot-plot-worst")),
+        ("dot-plot-one-row", worst_case("dot-plot-one-row")),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let mut written = 0;
+        let widths = std::iter::successors(Some(tiles_engine::MIN_WIDTH), |w| Some(w + 8.0))
+            .take_while(|w| *w <= 1280.0);
+        for width in widths {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{name} at {width}: {err}"));
+            let rules: Vec<(Vec<(f32, f32)>, f32)> = s
+                .part(Part::Guide)
+                .filter_map(|g| match &g.shape {
+                    Shape::Line { points, width } => Some((points.clone(), width / 2.0)),
+                    _ => None,
+                })
+                .collect();
+            assert!(!rules.is_empty(), "{name} at {width} px: draws row rules");
+            for item in s.part(Part::Value) {
+                written += 1;
+                let b = text_box(&e, item);
+                for (points, half) in &rules {
+                    let b = skia_safe::Rect::from_ltrb(
+                        b.left - half,
+                        b.top - half,
+                        b.right + half,
+                        b.bottom + half,
+                    );
+                    assert!(
+                        !points.windows(2).any(|p| segment_crosses(p[0], p[1], &b)),
+                        "{name} at {width} px: a row rule strikes through {:?}",
+                        item.text()
+                    );
+                }
+            }
+        }
+        assert!(written > 0, "{name}: writes values");
+    }
+}
+
 /// A worst case by its file name in `tests/intents/worst-case/`.
 fn worst_case(name: &str) -> serde_json::Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
