@@ -2003,6 +2003,50 @@ fn a_cut_picture_blanks_only_the_columns_it_covers() {
     }
 }
 
+/// A block erased and written again inside the harness's side panel in one
+/// read, right of the conversation's edge, has no column to draw in: its
+/// tokens are blanked there, as a half-seen block's are, and the card it
+/// showed in the conversation is taken off, not left over the harness's
+/// new text.
+#[test]
+fn a_copy_written_inside_the_side_panel_is_blanked_and_its_card_goes() {
+    // `OpenCode` at 130 columns: its panel takes the last 42, from column 88.
+    let at = |col: u16| -> Vec<u8> {
+        (1..=3u16)
+            .flat_map(|row| format!("\x1b[{row};{col}H[tile:a1b2c3 {row:02}/03]").into_bytes())
+            .collect()
+    };
+    let erase = b"\x1b[1;1H\x1b[2K\x1b[2;1H\x1b[2K\x1b[3;1H\x1b[2K";
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = in_cache(
+            Painter::new(10, 130, route, Fake::default()).with_panel(Some((120, 42))),
+            &["a1b2c3"],
+        );
+        let mut term = vt100::Parser::new(10, 130, 0);
+        term.process(&p.feed(&at(3)));
+        let images: Vec<u32> = p
+            .strips
+            .get("a1b2c3")
+            .map(|s| s.iter().flat_map(|s| s.images.clone()).collect())
+            .unwrap_or_default();
+        let moved = [erase.as_slice(), &at(91)].concat();
+        let paint = p.feed(&moved);
+        term.process(&paint);
+        let rows = screen_rows(&term);
+        for (y, row) in rows[..3].iter().enumerate() {
+            assert!(
+                !row.contains("[tile:"),
+                "{route:?}: row {y} blanked: {row:?}"
+            );
+        }
+        assert!(!p.strips.contains_key("a1b2c3"), "{route:?}: card dropped");
+        let gone = deleted(&paint);
+        for image in images {
+            assert!(gone.contains(&image), "{route:?}: picture {image} deleted");
+        }
+    }
+}
+
 #[test]
 fn the_early_card_stops_at_the_harness_footer() {
     let mut p = animated(6);

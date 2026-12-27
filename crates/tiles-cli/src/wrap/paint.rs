@@ -1217,6 +1217,14 @@ pub fn conversation_cols(panel: Option<(u16, u16)>, cols: u16) -> u16 {
     }
 }
 
+/// The tokens of `found` left of the conversation's `edge`
+/// ([`conversation_cols`]): a block written at or right of a side panel's
+/// edge has no column to draw in, so it makes no copy, its tokens are
+/// blanked as a half-seen block's are, and a card it showed goes.
+fn left_of(found: &[(u16, Token)], edge: u16) -> impl Iterator<Item = &(u16, Token)> {
+    found.iter().filter(move |(_, t)| t.col < usize::from(edge))
+}
+
 impl<P: Pictures> Painter<P> {
     /// A painter for a screen of `rows` by `cols`.
     pub fn new(rows: u16, cols: u16, route: Route, pictures: P) -> Self {
@@ -3018,7 +3026,7 @@ impl<P: Pictures> Painter<P> {
         // Group tokens into copies: same card, same first screen row, same column.
         let mut copies: Copies = HashMap::new();
         let mut totals: HashMap<String, u16> = HashMap::new();
-        for (y, t) in &found {
+        for (y, t) in left_of(&found, conversation_cols(self.panel, cols)) {
             let y = self.under_title(*y, t, &found);
             let top = i32::from(y) - i32::from(t.row) + 1;
             copies
