@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -3735,10 +3736,12 @@ class CiWorkflow(unittest.TestCase):
             self.assertIs(job["continue-on-error"], True, name)
             self.assertNotIn(name, self.jobs())
         self.assertEqual(doc["jobs"]["in-diff"]["if"], "github.event_name == 'pull_request'")
-        self.assertIn("github.event_name != 'schedule' || vars.PUBLIC == 'true'", doc["jobs"]["weekly"]["if"])
+        self.assertEqual(
+            doc["jobs"]["weekly"]["if"],
+            "github.event_name != 'pull_request' && (github.event_name != 'schedule' || vars.PUBLIC == 'true')",
+        )
         self.assertEqual(doc["jobs"]["weekly"]["strategy"]["matrix"]["shard"], [str(k) for k in range(32)])
-        config = (HERE.parent / ".cargo/mutants.toml").read_text()
-        globs = re.findall(r'^  "([^"]+)",$', config.split("examine_globs = [", 1)[1].split("]", 1)[0], re.M)
+        globs = tomllib.loads((HERE.parent / ".cargo/mutants.toml").read_text())["examine_globs"]
         self.assertEqual(doc["on"]["pull_request"]["paths"], globs + [".cargo/mutants.toml", ".github/workflows/mutants.yml"])
 
     def test_every_action_is_pinned_to_a_commit(self):
