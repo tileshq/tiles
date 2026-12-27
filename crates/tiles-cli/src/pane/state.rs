@@ -156,6 +156,36 @@ impl State {
         out
     }
 
+    /// By its index, the intent each card that hides series would draw
+    /// with them all shown: its [`State::base`], the focus where the card
+    /// as drawn takes it, then its sort. The engine lays the card out
+    /// against it, so each series left keeps the colour it has there
+    /// (ADR-214).
+    #[must_use]
+    pub fn whole(&self, call: &[Intent], forms: &[Form]) -> BTreeMap<usize, Intent> {
+        let mut out = BTreeMap::new();
+        for (&card, names) in &self.hidden {
+            let Some(base) = self.base(call, card) else {
+                continue;
+            };
+            // A card that hides the focused value draws as its call says,
+            // and so does the card it keeps its colours from.
+            let focus = self
+                .focus
+                .as_ref()
+                .filter(|f| board::takes(&without(base, names), forms, &f.column, &f.value));
+            let mut all = board::apply(std::slice::from_ref(base), focus, forms);
+            let Some(mut all) = all.pop() else {
+                continue;
+            };
+            if let Some(order) = self.sorts.get(&card) {
+                all = sorted(&all, *order);
+            }
+            out.insert(card, all);
+        }
+        out
+    }
+
     /// Hides series `name` on card `card`, or shows it again when hidden.
     /// A card keeps at least one series: hiding its last is refused.
     ///
@@ -585,6 +615,42 @@ mod tests {
         assert_eq!(
             state.apply(&call, &tiles_engine::forms::load(None).unwrap()),
             call
+        );
+    }
+
+    #[test]
+    fn the_card_with_every_series_is_what_a_card_hiding_some_would_draw() {
+        let forms = tiles_engine::forms::load(None).unwrap();
+        let call = [grouped(), grouped()];
+        let on = |value: &str| Selection {
+            card: 1,
+            column: "product".into(),
+            value: value.into(),
+        };
+        let mut state = State::default();
+        assert!(state.whole(&call, &forms).is_empty(), "no card hides any");
+        state.toggle(&call, 0, "Filter").unwrap();
+        // Only the card that hides a series, as the call sent it.
+        assert_eq!(state.whole(&call, &forms), [(0, grouped())].into());
+        // Sorted as the card is.
+        state.sorts.insert(0, Order::Desc);
+        let whole = state.whole(&call, &forms);
+        assert_eq!(whole[&0], sorted(&grouped(), Order::Desc));
+        // Focused where the card as drawn takes the focus.
+        state.focus = Some(on("Espresso"));
+        let whole = state.whole(&call, &forms);
+        let unhidden = State {
+            hidden: std::collections::BTreeMap::new(),
+            ..state.clone()
+        };
+        assert_eq!(whole[&0].highlight, ["Espresso"]);
+        assert_eq!(whole[&0], unhidden.apply(&call, &forms)[0]);
+        // And as its call says where the card hides the focused value.
+        state.focus = Some(on("Filter"));
+        assert_eq!(state.apply(&call, &forms)[0].lead, None);
+        assert_eq!(
+            state.whole(&call, &forms)[&0],
+            sorted(&grouped(), Order::Desc)
         );
     }
 

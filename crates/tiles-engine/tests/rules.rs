@@ -339,6 +339,218 @@ fn k6_series_follow_the_fixed_categorical_order() {
     );
 }
 
+/// The colour role and colour of each series' marks on `scene`, drawn from
+/// `intent`, by the series of the row each mark draws.
+fn series_mark_colours(scene: &Scene, intent: &tiles_intent::Intent) -> Vec<(String, String)> {
+    let sc = intent.column("series").unwrap();
+    let mut out: Vec<(String, String)> = scene
+        .marks()
+        .filter(|i| i.text().is_none())
+        .filter_map(|i| {
+            let row = intent.table.rows.get(i.datum?)?;
+            Some((row[sc].label(), format!("{:?} {:?}", i.emphasis, i.color)))
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[test]
+fn k6_a_card_laid_out_against_the_card_with_every_series_keeps_each_colour() {
+    // ADR-214: a series takes its colour by its name among every series of
+    // the card it is laid out against, not by its place among those left.
+    let e = engine();
+    let mut kept = 0;
+    for form in [
+        "multi-line",
+        "grouped-bar",
+        "stacked-bar",
+        "stacked-100-bar",
+        "bump",
+        "slope",
+    ] {
+        for named in [true, false] {
+            let mut v = fixture(form);
+            if !named {
+                v.as_object_mut().unwrap().remove("highlight");
+            }
+            let all = tiles_intent::parse(&v.to_string()).unwrap();
+            let whole = e.scene(&all, &Options::default()).unwrap();
+            let before = series_mark_colours(&whole, &all);
+            let sc = all.column("series").unwrap();
+            let mut names: Vec<String> = all.table.rows.iter().map(|r| r[sc].label()).collect();
+            names.dedup();
+            names.sort();
+            names.dedup();
+            assert!(names.len() >= 2, "{form}");
+            for gone in &names {
+                let mut left = all.clone();
+                left.table.rows.retain(|r| r[sc].label() != *gone);
+                left.highlight.retain(|h| h != gone);
+                let what = format!("{form}, named {named}, without {gone}");
+                let align = tiles_engine::Align::default();
+                let Ok(scene) = e.scene_keeping(&left, &all, &Options::default(), align) else {
+                    continue;
+                };
+                let want: Vec<_> = before.iter().filter(|(n, _)| n != gone).cloned().collect();
+                assert!(!want.is_empty(), "{what}: no mark names its series");
+                assert_eq!(series_mark_colours(&scene, &left), want, "{what}");
+                // Laid out as a card of its own, the series left take the
+                // first colours, or lose the greys they had beside the named
+                // one: what the card with them all is there to prevent.
+                let own = e.scene(&left, &Options::default()).unwrap();
+                if series_mark_colours(&own, &left) != want {
+                    kept += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        kept >= 12,
+        "{kept} cards were only right against their whole"
+    );
+}
+
+/// `intent` with `value` focused as the pane focuses it: its only
+/// highlight, in the accent, with what the call named kept as its lead.
+fn focused_on(intent: &tiles_intent::Intent, value: &str) -> tiles_intent::Intent {
+    let mut out = intent.clone();
+    out.lead = Some(tiles_intent::Lead {
+        highlight: intent.highlight.clone(),
+        tone: intent.claim.tone,
+    });
+    out.highlight = vec![value.to_string()];
+    out.claim.tone = tiles_intent::Tone::Neutral;
+    out
+}
+
+/// `intent` without the rows of the series `gone`.
+fn without_series(intent: &tiles_intent::Intent, gone: &str) -> tiles_intent::Intent {
+    let sc = intent.column("series").unwrap();
+    let mut left = intent.clone();
+    left.table.rows.retain(|r| r[sc].label() != gone);
+    left.highlight.retain(|h| h != gone);
+    left
+}
+
+/// The grouped-bar fixture with a third year, under `title`.
+fn three_years(title: &str) -> tiles_intent::Intent {
+    let mut v = fixture("grouped-bar");
+    let rows = v["data"]["rows"].as_array_mut().unwrap();
+    for (region, deals) in [("North", 101), ("South", 99), ("East", 84), ("West", 77)] {
+        rows.push(serde_json::json!({"region": region, "year": "2024", "deals": deals}));
+    }
+    v["title"] = title.into();
+    tiles_intent::parse(&v.to_string()).unwrap()
+}
+
+#[test]
+fn k6_a_card_laid_out_against_itself_is_the_card() {
+    // ADR-214: with nothing hidden the card with every series is the card
+    // itself, as the call sent it and with each value focused (ADR-078),
+    // where a title names its series or its line as where a highlight does.
+    let e = engine();
+    let (opts, align) = (Options::default(), tiles_engine::Align::default());
+    let mut focused = 0;
+    let mut cards = vec![three_years("Every region closed more deals in 2026")];
+    for form in [
+        "multi-line",
+        "grouped-bar",
+        "stacked-bar",
+        "stacked-100-bar",
+        "small-multiples",
+        "bump",
+        "slope",
+        "bar-line",
+    ] {
+        cards.push(tiles_intent::parse(&fixture(form).to_string()).unwrap());
+    }
+    for call in cards {
+        let mut drawn = vec![call.clone()];
+        for role in ["series", "x"] {
+            let Some(c) = call.column(role) else { continue };
+            let mut labels: Vec<String> = call.table.rows.iter().map(|r| r[c].label()).collect();
+            labels.sort();
+            labels.dedup();
+            drawn.extend(labels.iter().map(|l| focused_on(&call, l)));
+        }
+        for card in drawn {
+            let Ok(own) = e.scene_aligned(&card, &opts, align) else {
+                continue;
+            };
+            let kept = e.scene_keeping(&card, &card, &opts, align).unwrap();
+            assert!(
+                kept == own,
+                "{} with {:?} focused",
+                call.form,
+                card.highlight
+            );
+            focused += usize::from(card.lead.is_some());
+        }
+    }
+    assert!(focused >= 40, "{focused} focused cards were drawn");
+}
+
+#[test]
+fn k6_a_card_reads_no_series_from_its_title_that_the_card_with_every_series_did_not() {
+    // A title that names two series names none (K1), and names one once the
+    // other is hidden: the card left stays as it was, no series named.
+    let e = engine();
+    let (opts, align) = (Options::default(), tiles_engine::Align::default());
+    let all = three_years("Deals closed in 2025 against 2026");
+    let named = |s: &Scene| s.items.iter().any(|i| i.highlighted);
+    assert!(!named(&e.scene(&all, &opts).unwrap()));
+    let left = without_series(&all, "2025");
+    assert!(
+        named(&e.scene(&left, &opts).unwrap()),
+        "by itself the card left reads 2026 from its title"
+    );
+    assert!(!named(&e.scene_keeping(&left, &all, &opts, align).unwrap()));
+    // And one the title of the card with every series does name still
+    // leads the card left, focused or not.
+    let all = three_years("Every region closed more deals in 2026");
+    let left = without_series(&all, "2024");
+    assert!(named(&e.scene_keeping(&left, &all, &opts, align).unwrap()));
+    let (all, left) = (focused_on(&all, "North"), focused_on(&left, "North"));
+    let own = e.scene_aligned(&left, &opts, align).unwrap();
+    let kept = e.scene_keeping(&left, &all, &opts, align).unwrap();
+    let order = |s: &Scene| -> Vec<Option<usize>> { s.marks().map(|i| i.datum).collect() };
+    assert_eq!(order(&kept), order(&own), "the card's order");
+    assert_eq!(hit_map(&kept, 1.0), hit_map(&own, 1.0), "the card's room");
+}
+
+#[test]
+fn k6_a_card_with_every_series_that_would_be_refused_keeps_no_colour() {
+    // Five stacked series draw apart with none named and not beside a
+    // focused one: laid out against that card, two of the four left would
+    // share a grey, so the card left is laid out by itself.
+    let e = engine();
+    let (opts, align) = (Options::default(), tiles_engine::Align::default());
+    let mut v = fixture("stacked-bar");
+    v.as_object_mut().unwrap().remove("highlight");
+    let plans = ["Free", "Starter", "Growth", "Scale", "Enterprise"];
+    let rows: Vec<serde_json::Value> = ["Q1", "Q2", "Q3"]
+        .iter()
+        .flat_map(|q| {
+            plans.iter().enumerate().map(
+                move |(i, plan)| serde_json::json!({"quarter": q, "plan": plan, "accounts": 10 + i}),
+            )
+        })
+        .collect();
+    v["data"] = serde_json::json!({ "rows": rows });
+    let call = tiles_intent::parse(&v.to_string()).unwrap();
+    assert!(e.scene(&call, &opts).is_ok());
+    let all = focused_on(&call, "Growth");
+    assert!(e.scene(&all, &opts).is_err(), "five refuse the focus");
+    for gone in ["Free", "Starter", "Scale", "Enterprise"] {
+        let left = focused_on(&without_series(&call, gone), "Growth");
+        let own = e.scene_aligned(&left, &opts, align).unwrap();
+        let kept = e.scene_keeping(&left, &all, &opts, align).unwrap();
+        assert!(kept == own, "without {gone}");
+    }
+}
+
 #[test]
 fn m1_bars_carry_their_values_and_have_no_y_axis() {
     for form in [
