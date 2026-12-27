@@ -626,6 +626,27 @@ fn newest(cards: &Path, theme: Theme) -> Vec<String> {
     out
 }
 
+/// The cards saved for `session`: those the screen draws, then those that
+/// took the text route, which no screen draws.
+fn session_cards(cards: &Path, session: &str) -> (Vec<String>, Vec<String>) {
+    let mut made = Vec::new();
+    let mut as_text = Vec::new();
+    for id in saved(cards).into_iter().rev() {
+        let Some(meta) = read_json(&cards.join(format!("{id}.json"))) else {
+            continue;
+        };
+        if meta.get("session").and_then(serde_json::Value::as_str) != Some(session) {
+            continue;
+        }
+        if meta.get("text_route") == Some(&serde_json::Value::Bool(true)) {
+            as_text.push(id);
+        } else {
+            made.push(id);
+        }
+    }
+    (made, as_text)
+}
+
 /// When `TILES_TRACE` names a file: whether the last session in it saw every
 /// card it made whole on screen, its block's last row in and its card
 /// known, which the composed screen needs before it draws one and says in
@@ -656,16 +677,7 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
         .take_while(char::is_ascii_hexdigit)
         .collect();
     let after = &text[start..];
-    let made: Vec<String> = saved(cards)
-        .into_iter()
-        .rev()
-        .filter(|id| {
-            read_json(&cards.join(format!("{id}.json"))).is_some_and(|m| {
-                m.get("session").and_then(serde_json::Value::as_str) == Some(session.as_str())
-                    && m.get("text_route") != Some(&serde_json::Value::Bool(true))
-            })
-        })
-        .collect();
+    let (made, as_text) = session_cards(cards, &session);
     // A session that gave up drew no card from then on, whatever it saw
     // whole before.
     if let Some(why) = after
@@ -680,7 +692,7 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
             ),
         ));
     }
-    if made.is_empty() {
+    if made.is_empty() && as_text.is_empty() {
         // A card another session's tiles server made is none of this
         // session's: its block is never said whole.
         return Some(line(
@@ -700,7 +712,19 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
             format!("{n} cards")
         }
     };
-    let saw = if made.len() == 1 { "its" } else { "all" };
+    let its = |n: usize| if n == 1 { "its" } else { "all" };
+    if made.is_empty() {
+        return Some(line(
+            true,
+            &format!(
+                "trace: the last session in {shown} sent {} {} as text, not drawn: {}",
+                its(as_text.len()),
+                cards(as_text.len()),
+                as_text.join(", ")
+            ),
+        ));
+    }
+    let saw = its(made.len());
     Some(if blank.is_empty() {
         line(
             true,
@@ -1476,6 +1500,61 @@ mod tests {
             ),
             "{lines:#?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A session whose cards all took the text route sent each to the
+    /// person as text: the trace line passes and names them; one that
+    /// saved no card still made none.
+    #[test]
+    fn the_trace_check_passes_a_session_whose_cards_all_went_out_as_text() {
+        let dir = cache("trace-all-text");
+        let session = |s: u64| format!("{s:016x}");
+        for (id, s) in [("a1a1a1", 0xd1), ("b2b2b2", 0xd2), ("c3c3c3", 0xd2)] {
+            card(
+                &dir,
+                id,
+                Theme::default().name(),
+                "neutral",
+                20,
+                &session(s),
+            );
+            let geometry = dir.join("cards").join(format!("{id}.json"));
+            let mut meta: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&geometry).unwrap()).unwrap();
+            meta["text_route"] = true.into();
+            std::fs::write(&geometry, meta.to_string()).unwrap();
+        }
+        let trace = dir.join("trace.txt");
+        let path = trace.display().to_string();
+        let vars = [
+            ("TERM_PROGRAM", "Apple_Terminal"),
+            ("TILES_TRACE", path.as_str()),
+        ];
+        let header =
+            |s| crate::wrap::trace_header(s, tiles_term::detect::Route::Text, (50, 154), None);
+        for (s, want) in [
+            (
+                0xd1,
+                format!(
+                    "pass trace: the last session in {path} sent its 1 card as text, not drawn: a1a1a1"
+                ),
+            ),
+            (
+                0xd2,
+                format!(
+                    "pass trace: the last session in {path} sent all 2 cards as text, not drawn: b2b2b2, c3c3c3"
+                ),
+            ),
+            (
+                0xd3,
+                format!("fail trace: the last session in {path} made no card"),
+            ),
+        ] {
+            std::fs::write(&trace, format!("{}\n", header(s))).unwrap();
+            let lines = run(&vars, &dir, None);
+            assert!(has(&lines, &want), "{want}\n{lines:#?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
