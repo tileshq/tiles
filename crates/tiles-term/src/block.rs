@@ -19,11 +19,9 @@ pub const MAX_ROWS: u16 = 99;
 pub const TOKEN_LEN: usize = 19;
 
 /// Length of a short row: `[t` + `NN` + `]`.
-#[cfg(feature = "compose")]
 pub const SHORT_LEN: usize = 5;
 /// A short block carries a whole token at least every this many rows, so a
 /// view of that many rows of it always names its card.
-#[cfg(feature = "compose")]
 pub const ANCHOR_EVERY: u16 = 8;
 
 /// One token found on a screen row.
@@ -70,7 +68,6 @@ pub fn lines(id: &str, rows: u16, title: &str, cols: usize) -> Vec<String> {
 /// [`lines`] with `[tNN]` in place of the token on most rows: the first, the
 /// last and every [`ANCHOR_EVERY`]th stay whole. Only the invisible screen
 /// finds them again, so no other route is given it.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn short_lines(id: &str, rows: u16, title: &str, cols: usize) -> Vec<String> {
     let mut out = lines(id, rows, title, cols);
@@ -84,7 +81,6 @@ pub fn short_lines(id: &str, rows: u16, title: &str, cols: usize) -> Vec<String>
 }
 
 /// The row a short row names, from 1.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn short_row(word: &str) -> Option<u16> {
     let digits = word.strip_prefix("[t")?.strip_suffix(']')?;
@@ -94,7 +90,6 @@ pub fn short_row(word: &str) -> Option<u16> {
 }
 
 /// Whether `word` is a short row with its first digit and not yet its end.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn short_typed(word: &str) -> bool {
     word.strip_prefix("[t")
@@ -217,7 +212,6 @@ mod tests {
         assert_eq!(lines("5fab86", 500, "t", 80).len(), 99);
     }
 
-    #[cfg(feature = "compose")]
     #[test]
     fn a_short_block_is_whole_every_eighth_row_and_at_its_ends() {
         for rows in 1..=99 {

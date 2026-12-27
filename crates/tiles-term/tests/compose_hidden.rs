@@ -1,6 +1,5 @@
 //! What the agent asks the person to approve is shown whole, whatever marker
 //! text stands in it.
-#![cfg(feature = "compose")]
 
 use std::collections::HashMap;
 use std::time::Duration;

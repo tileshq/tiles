@@ -12,7 +12,6 @@
 
 pub mod b64;
 pub mod block;
-#[cfg(feature = "compose")]
 pub mod compose;
 pub mod detect;
 mod diacritics;

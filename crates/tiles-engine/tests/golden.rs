@@ -283,6 +283,28 @@ fn a_bump_chart_at_432_px_matches_its_baselines() {
     }
 }
 
+/// The calendar heatmap at 432 px, the narrowest width a card is drawn,
+/// where a cell is narrower than its named value, in every theme, at
+/// scale 1.
+#[test]
+fn a_calendar_heatmap_at_432_px_matches_its_baselines() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("calendar-heatmap"))
+        .expect("calendar-heatmap fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 432.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("calendar-heatmap should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("calendar-heatmap-432-{}", theme.name()), &png);
+    }
+}
+
 /// The timeline of work to a release, on dates, with progress and today
 /// (ADR-167), in every theme, at scale 1.
 #[test]

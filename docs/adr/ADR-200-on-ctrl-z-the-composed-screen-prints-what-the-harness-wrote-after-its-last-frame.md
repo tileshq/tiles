@@ -1,6 +1,6 @@
 # ADR-200: On Ctrl-Z the composed screen prints what the harness wrote after its last frame
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1` with [ADR-100](ADR-100-the-invisible-screen.md); adds to its way out
+- Status: Accepted; adds to [ADR-100](ADR-100-the-invisible-screen.md)'s way out
 - Date: 2026-12-25
 - Decision: When the harness stops itself, Tiles gives the terminal back and prints the rows the harness wrote on its main screen below its last frame, and nothing else; the exit does not print them again
 

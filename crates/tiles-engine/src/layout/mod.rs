@@ -492,7 +492,6 @@ pub(crate) fn scene(
         // A subtitle that only repeats the title says nothing.
         Some(s) if s.trim().eq_ignore_ascii_case(intent.title.trim()) => String::new(),
         Some(s) => s.clone(),
-        #[cfg(feature = "compose")]
         None if align.own => default_subtitle(form, intent),
         None if align.compact || align.among => String::new(),
         None => default_subtitle(form, intent),
@@ -526,7 +525,6 @@ pub(crate) fn scene(
     } else {
         t.text.chart_gap
     };
-    #[cfg(feature = "compose")]
     let top = top + align.drop;
 
     let base = Ctx {
@@ -549,11 +547,8 @@ pub(crate) fn scene(
         ask: None,
         flex: None,
         under: align.under,
-        #[cfg(feature = "compose")]
         reach: align.reach,
-        #[cfg(feature = "compose")]
         bars: align.bars,
-        #[cfg(feature = "compose")]
         own: align.own,
     };
     // Where the card's foot stands at the height asked for: whole pixels at
@@ -3263,13 +3258,10 @@ struct Ctx<'a> {
     /// ([`crate::Align::under`]).
     under: bool,
     /// The scale shared with another card ([`crate::Align::reach`]).
-    #[cfg(feature = "compose")]
     reach: Option<(f64, f64)>,
     /// The place and length of its bars ([`crate::Align::bars`]).
-    #[cfg(feature = "compose")]
     bars: Option<(f32, f32)>,
     /// Whether it carries an axis of its own ([`crate::Align::own`]).
-    #[cfg(feature = "compose")]
     own: bool,
 }
 

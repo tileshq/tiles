@@ -2,7 +2,6 @@
 //! job found is replayed by every `cargo test`: an agent's output through
 //! the whole invisible screen, checked as `fuzz/fuzz_targets/compose_stream.rs`
 //! checks it. Keep [`stream`] in step with that target.
-#![cfg(feature = "compose")]
 
 use std::time::Duration;
 

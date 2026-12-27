@@ -3,7 +3,6 @@
 //! the cell, so its card is the one an answer in time draws (ADR-108,
 //! ADR-140), unless the person set `TILES_SCALE`, and the scale is worked
 //! out once.
-#![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;
@@ -136,7 +135,6 @@ fn session(name: &str, answers: &[u8], with: With) -> Seen {
         .env("HOME", &lab.0)
         .env("LAB", &lab.0)
         .env("INTENT", intent)
-        .env("TILES_COMPOSE", "1")
         .env("TILES_CACHE_DIR", &cache)
         .env("TILES_UPDATE_CHECK", "off")
         .env("TERM", "xterm-256color")

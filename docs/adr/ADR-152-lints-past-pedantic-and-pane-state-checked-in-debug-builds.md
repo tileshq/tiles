@@ -14,7 +14,7 @@ The pane ([ADR-063](ADR-063-interactive-pane-in-the-skia-engine.md), [ADR-065](A
 
 ### Lints
 
-Each lint below is on at `warn` in `[workspace.lints]`, so CI's `-D warnings` makes it an error, in both of its clippy runs: the default build and the one with the invisible screen's `compose` feature. `Cargo.toml` names the fault each one finds.
+Each lint below is on at `warn` in `[workspace.lints]`, so CI's `-D warnings` makes it an error, in both of its clippy runs: the default build and the one with the invisible screen's `compose` feature. (Amended by [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md): the feature is gone, and the one clippy run builds the invisible screen.) `Cargo.toml` names the fault each one finds.
 
 | Lint | Group | Fault it finds | Hits fixed |
 |---|---|---|---|

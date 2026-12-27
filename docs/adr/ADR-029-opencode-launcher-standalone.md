@@ -1,6 +1,6 @@
 # ADR-029: `tiles run opencode` gives the OpenCode launcher a private server with `--standalone`, and `tiles check` names the OpenCode it found
 
-- Status: Accepted; amends [ADR-011](ADR-011-surfaces-v0-1.md)'s OpenCode row; [ADR-127](ADR-127-setup-installs-nothing-for-the-opencode-launcher.md) has `tiles setup` write no `config.json` for a launcher, so its `opencode install:` line does not show there after a fresh setup
+- Status: Accepted; amends [ADR-011](ADR-011-surfaces-v0-1.md)'s OpenCode row; [ADR-127](ADR-127-setup-installs-nothing-for-the-opencode-launcher.md) has `tiles setup` write no `config.json` for a launcher, so its `opencode install:` line does not show there after a fresh setup; since [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md) the `trace:` line names no other session's cards
 - Date: 2026-10-19
 - Decision: `tiles run opencode` reads `opencode --help` and passes `--standalone` to a launcher whose TUI would attach to a background service; `tiles check` and `tiles doctor` print the OpenCode version, its CLI and the version Tiles was proved on
 

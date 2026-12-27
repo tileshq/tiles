@@ -1,7 +1,7 @@
 //! `tiles replay <log>`: a log of `TILES_COMPOSE_RECORD` through the same
-//! pipe a session runs, on the log's own clock, and its numbers. Only in a
-//! build with the `compose` feature. Pictures are stand-ins of a fixed size,
-//! so the bytes out count cells and commands and not the cards' pixels.
+//! pipe a session runs, on the log's own clock, and its numbers. Pictures
+//! are stand-ins of a fixed size, so the bytes out count cells and commands
+//! and not the cards' pixels.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;

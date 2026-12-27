@@ -155,7 +155,7 @@ fn server_env(
         Some("1"),
         "foot's 1x display proves scale 1"
     );
-    look.extend(tiles_mcp::block_env(true, &none));
+    look.extend(tiles_mcp::block_env(true, false, &none));
     let setup = Setup {
         tiles: PathBuf::from("/opt/tiles"),
         addons: PathBuf::from("/c/addons"),
@@ -168,7 +168,6 @@ fn server_env(
         settings: None,
         look_env: look,
         opener_env: Vec::new(),
-        force_wrapper: false,
         composed: true,
         session: run.session,
         opencode: None,
