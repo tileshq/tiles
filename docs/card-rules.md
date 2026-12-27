@@ -19,7 +19,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 
 | # | Rule | Checked by |
 |---|---|---|
-| T1 | Inter, bundled in the binary, for every character it has; on macOS PingFang SC, Geeza Pro and Apple Color Emoji for the rest, and no other system font (ADR-050) | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/src/text.rs` |
+| T1 | Inter, bundled in the binary, for every character it has; on macOS PingFang SC, Geeza Pro, Apple Color Emoji and Apple SD Gothic Neo for the rest, and no other system font (ADR-050) | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/src/text.rs` |
 | T2 | The title states the finding, wrapped into balanced lines | test `crates/tiles-engine/tests/rules.rs` |
 | T3 | The subtitle says what is measured, and defaults to "y by x" | test `crates/tiles-engine/tests/rules.rs` |
 | T4 | Labels are small and quiet; values are small and firm | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/tests/golden.rs` |
