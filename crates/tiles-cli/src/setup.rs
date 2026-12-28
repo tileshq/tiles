@@ -1338,9 +1338,7 @@ fn binary_row(
         };
         Row::new(Mark::Done, ON_PATH, state)
     } else if let Some(dir) = added {
-        // A shell wired before this run, with nothing left to edit, already
-        // puts the folder there: setup added nothing.
-        let state = if shell.is_some_and(|p| p.edits.is_empty() && !p.wired.is_empty()) {
+        let state = if shell.is_some_and(|p| !p.wired.is_empty() && !p.adds_path()) {
             format!(
                 "already set up: the shell wiring puts {} on PATH; open a new terminal tab",
                 dir.display()

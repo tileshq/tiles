@@ -417,6 +417,13 @@ impl Edit {
             Edit::Append(path, _) => format!("add 2 lines to the end of {}", path.display()),
         }
     }
+
+    /// Whether it writes the lines that put the folder of `tiles` on `PATH`.
+    fn writes_path(&self) -> bool {
+        match self {
+            Edit::Write(_, text) | Edit::Append(_, text) => text.starts_with(PATH_MARK),
+        }
+    }
 }
 
 /// Where the shell wiring stands on this machine.
@@ -465,12 +472,17 @@ impl Plan {
     /// `PATH` lines put [`Plan::path`] on `PATH`, made now or kept.
     #[must_use]
     pub fn off(mut self) -> Self {
-        self.edits.retain(|e| match e {
-            Edit::Write(_, text) | Edit::Append(_, text) => text.starts_with(PATH_MARK),
-        });
+        self.edits.retain(Edit::writes_path);
         self.wired.clear();
         self.left.clear();
         self
+    }
+
+    /// Whether one of the edits writes the lines that put [`Plan::path`] on
+    /// `PATH`.
+    #[must_use]
+    pub fn adds_path(&self) -> bool {
+        self.edits.iter().any(Edit::writes_path)
     }
 
     /// The shells the edits wire: those not wired yet, or every shell when
