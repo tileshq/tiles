@@ -1,8 +1,10 @@
 //! A dashboard saved as a file (ADR-198): `tiles pane <call> --save <file>`
 //! writes it, owner-only, when the pane starts and again when it ends with
-//! what was focused and hidden; `tiles pane <file>` opens it again. The
-//! format and its strict reader are [`tiles_intent::document`]: no fetched
-//! row, host, path or token reaches the file.
+//! what was focused and hidden; `w` in the pane asks for a name and writes
+//! `<name>.tiles` in the working folder; `tiles pane <file>` and
+//! `tiles pane <name>` open it again. The format and its strict reader are
+//! [`tiles_intent::document`]: no fetched row, host, path or token reaches
+//! the file.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -16,6 +18,43 @@ use super::state::State;
 
 /// The mode a saved dashboard is written with: its owner alone reads it.
 pub const MODE: u32 = 0o600;
+/// The ending of a dashboard saved under a name: `<name>.tiles` in the
+/// working folder, where a project keeps its dashboards.
+pub const ENDING: &str = ".tiles";
+/// Longest name of a saved dashboard, in characters.
+pub const MAX_NAME_CHARS: usize = 64;
+/// What a name may hold, as the status line says it.
+pub const NAME_RULE: &str = "a name is letters, digits, - and _, 64 at most";
+
+/// Whether `c` may stand in a saved dashboard's name.
+fn is_name_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '-' || c == '_'
+}
+
+/// Whether `name` can name a saved dashboard: 1 to [`MAX_NAME_CHARS`]
+/// letters, digits, `-` and `_`, not starting with `-`. It holds no `/` and
+/// no `.`, so a name is never a path out of the working folder.
+pub fn is_name(name: &str) -> bool {
+    (1..=MAX_NAME_CHARS).contains(&name.chars().count())
+        && !name.starts_with('-')
+        && name.chars().all(is_name_char)
+}
+
+/// The file a dashboard named `name` is saved as in `folder`.
+pub fn file_of(folder: &Path, name: &str) -> PathBuf {
+    folder.join(format!("{name}{ENDING}"))
+}
+
+/// The name `path` is saved under in `folder`, when it is that folder's
+/// `<name>.tiles`.
+pub fn name_of(folder: &Path, path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?.strip_suffix(ENDING)?;
+    if !is_name(name) {
+        return None;
+    }
+    let there = std::fs::canonicalize(file_of(folder, name)).ok()?;
+    (std::fs::canonicalize(path).ok()? == there).then(|| name.to_string())
+}
 
 /// Whether `text` is a saved dashboard rather than a chart call: an object
 /// whose `kind` is text that starts `tiles-`, which no chart call holds.
@@ -108,6 +147,166 @@ impl Saving {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// The dashboard it saves.
+    pub fn doc(&self) -> &Document {
+        &self.doc
+    }
+}
+
+/// A name being typed after `w`, for the dashboard `doc`.
+struct Prompt {
+    name: String,
+    doc: Document,
+    /// Enter writes over another dashboard saved under this name.
+    replaces: bool,
+}
+
+/// What the pane keeps to save the dashboard on screen under a name
+/// (ADR-198): `w` asks for the name, Enter writes `<name>.tiles` in the
+/// working folder, readable by its owner alone.
+pub struct Keep {
+    /// The chart call the cards on screen were read from.
+    json: String,
+    /// The saved dashboard they are, once opened from its file or saved:
+    /// its id and its cards' ids stay on the next save.
+    doc: Option<Document>,
+    /// The name it was opened by or last saved under, which `w` offers.
+    name: Option<String>,
+    /// Where named dashboards are: the working folder.
+    folder: PathBuf,
+    prompt: Option<Prompt>,
+}
+
+impl Keep {
+    /// For the cards of call `json`, which are saved dashboard `doc` under
+    /// `name` where the pane opened one, with names kept in `folder`.
+    pub fn new(json: String, doc: Option<Document>, name: Option<String>, folder: PathBuf) -> Self {
+        Self {
+            json,
+            doc,
+            name,
+            folder,
+            prompt: None,
+        }
+    }
+
+    /// The cards of another call, `json`, took the pane: they are no saved
+    /// dashboard yet, and a name being typed was for the cards before.
+    pub fn shows(&mut self, json: String) {
+        self.json = json;
+        self.doc = None;
+        self.name = None;
+        self.prompt = None;
+    }
+
+    /// The name being typed, while one is.
+    pub fn typing(&self) -> Option<&str> {
+        self.prompt.as_ref().map(|p| p.name.as_str())
+    }
+
+    /// Starts asking for a name, offering the one the dashboard has.
+    ///
+    /// # Errors
+    ///
+    /// Why the cards on screen cannot be saved, such as a card that reads
+    /// its rows from a file.
+    pub fn ask(&mut self) -> Result<(), String> {
+        let doc = match &self.doc {
+            Some(doc) => doc.clone(),
+            None => Document::from_call(&self.json, &new_id()?)
+                .map_err(|e| format!("cannot save the dashboard: {e}"))?,
+        };
+        self.prompt = Some(Prompt {
+            name: self.name.clone().unwrap_or_default(),
+            doc,
+            replaces: false,
+        });
+        Ok(())
+    }
+
+    /// Adds `c` to the name being typed; `false` where a name cannot hold
+    /// it or is full.
+    pub fn push(&mut self, c: char) -> bool {
+        let Some(prompt) = &mut self.prompt else {
+            return false;
+        };
+        prompt.replaces = false;
+        let fits = prompt.name.chars().count() < MAX_NAME_CHARS;
+        let leads = prompt.name.is_empty() && c == '-';
+        if !fits || leads || !is_name_char(c) {
+            return false;
+        }
+        prompt.name.push(c);
+        true
+    }
+
+    /// Takes the last character off the name being typed.
+    pub fn pop(&mut self) {
+        if let Some(prompt) = &mut self.prompt {
+            prompt.replaces = false;
+            prompt.name.pop();
+        }
+    }
+
+    /// Stops asking, and saves nothing.
+    pub fn cancel(&mut self) {
+        self.prompt = None;
+    }
+
+    /// Saves the dashboard under the name typed, with the view `state`
+    /// holds, and stops asking; returns what the status line says of it.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was written, the name still being asked for: it is no
+    /// name, another dashboard is saved under it and Enter was not pressed
+    /// again, a file that is no saved dashboard is there, or the file
+    /// cannot be written.
+    pub fn save(&mut self, state: &State) -> Result<String, String> {
+        let Some(prompt) = &mut self.prompt else {
+            return Err("no name is being typed".into());
+        };
+        if !is_name(&prompt.name) {
+            return Err(NAME_RULE.into());
+        }
+        let path = file_of(&self.folder, &prompt.name);
+        if !prompt.replaces && holds_another(&path, &prompt.doc)? {
+            prompt.replaces = true;
+            return Err(format!(
+                "{} is another dashboard saved here; Enter again replaces it, Esc keeps it",
+                prompt.name
+            ));
+        }
+        let mut saving = Saving {
+            path,
+            doc: prompt.doc.clone(),
+        };
+        saving.write(state)?;
+        let name = std::mem::take(&mut prompt.name);
+        self.prompt = None;
+        self.doc = Some(saving.doc);
+        let said = format!("saved as {name}; open it again with tiles pane {name}");
+        self.name = Some(name);
+        Ok(said)
+    }
+}
+
+/// Whether the file at `path` is a saved dashboard other than `doc`, by
+/// its id.
+///
+/// # Errors
+///
+/// `path` is there and is no saved dashboard, which is never written over.
+fn holds_another(path: &Path, doc: &Document) -> Result<bool, String> {
+    refuse_other(path)?;
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Ok(false);
+    };
+    let id = serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("id")?.as_str().map(str::to_string));
+    Ok(id.as_deref() != Some(doc.id.as_str()))
 }
 
 /// Refuses `path` when it is there and is not a saved dashboard, so a
@@ -155,7 +354,9 @@ mod tests {
 
     use tiles_intent::document::Document;
 
-    use super::{Saving, is_document, new_id, state_of, view_of};
+    use super::{
+        Keep, NAME_RULE, Saving, file_of, is_document, is_name, name_of, new_id, state_of, view_of,
+    };
     use crate::pane::board::Selection;
     use crate::pane::state::State;
 
@@ -248,5 +449,128 @@ mod tests {
         );
         assert!(!is_document(r#"{"kind":"rank"}"#));
         assert!(is_document(r#"{"kind":"tiles-board"}"#));
+    }
+
+    /// What Enter does with `name` typed after `w`.
+    fn save_as(keep: &mut Keep, name: &str) -> Result<String, String> {
+        keep.ask().unwrap();
+        while keep.typing().is_some_and(|n| !n.is_empty()) {
+            keep.pop();
+        }
+        for c in name.chars() {
+            assert!(keep.push(c), "{c:?} of {name}");
+        }
+        keep.save(&State::default())
+    }
+
+    // ADR-198: a name is letters, digits, `-` and `_`, so it is never a
+    // path out of the working folder or a flag.
+    #[test]
+    fn a_name_is_letters_digits_dash_and_underscore() {
+        for name in ["weekly", "q3-board_2", "\u{dc}bersicht", "a"] {
+            assert!(is_name(name), "{name}");
+        }
+        let long = "n".repeat(65);
+        for name in ["", "-x", "a/b", "a.b", "..", "a b", "~", long.as_str()] {
+            assert!(!is_name(name), "{name}");
+        }
+        let mut keep = Keep::new(fixture(), None, None, dir("chars"));
+        keep.ask().unwrap();
+        assert_eq!(keep.typing(), Some(""));
+        for c in ['-', '/', '.', ' ', '\n', '\u{1b}'] {
+            assert!(!keep.push(c), "{c:?}");
+        }
+        assert_eq!(keep.typing(), Some(""));
+        assert_eq!(keep.save(&State::default()), Err(NAME_RULE.to_string()));
+        assert!(keep.typing().is_some(), "the name is still asked for");
+        keep.cancel();
+        assert_eq!(keep.typing(), None);
+    }
+
+    // ADR-198: `w` and a name write `<name>.tiles` in the working folder,
+    // its owner's alone; the name is offered again and the id stays; another
+    // dashboard under that name is replaced only on a second Enter; a file
+    // that is no saved dashboard is never written over.
+    #[test]
+    fn a_dashboard_is_saved_under_a_name_and_another_is_not_replaced_unasked() {
+        let dir = dir("named");
+        let mut keep = Keep::new(fixture(), None, None, dir.clone());
+        let said = save_as(&mut keep, "monday").unwrap();
+        assert_eq!(
+            said,
+            "saved as monday; open it again with tiles pane monday"
+        );
+        assert_eq!(keep.typing(), None);
+        let file = file_of(&dir, "monday");
+        assert_eq!(file, dir.join("monday.tiles"));
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "{mode:o}");
+        let first = Document::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(name_of(&dir, &file).as_deref(), Some("monday"));
+        assert_eq!(name_of(&dir, &dir.join("gone.tiles")), None);
+
+        // Saved again: the name is offered, and the dashboard keeps its id.
+        keep.ask().unwrap();
+        assert_eq!(keep.typing(), Some("monday"));
+        let hidden = State {
+            hidden: BTreeMap::from([(6, BTreeSet::from(["Card".to_string()]))]),
+            ..State::default()
+        };
+        keep.save(&hidden).unwrap();
+        let again = Document::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(again.id, first.id);
+        assert_eq!(
+            view_of(&state_of(&again.placed_view(), 8)),
+            view_of(&hidden)
+        );
+
+        // Another dashboard under the same name waits for a second Enter.
+        let mut other = Keep::new(fixture(), None, None, dir.clone());
+        let asked = save_as(&mut other, "monday").unwrap_err();
+        assert!(
+            asked.contains("monday is another dashboard saved here"),
+            "{asked}"
+        );
+        assert_eq!(other.typing(), Some("monday"));
+        let kept = Document::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(kept.id, first.id, "nothing was written");
+        // A change to the name asks again; the same name twice replaces it.
+        assert!(other.push('s'));
+        other.pop();
+        assert!(other.save(&State::default()).is_err());
+        other.save(&State::default()).unwrap();
+        let replaced = Document::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_ne!(replaced.id, first.id);
+
+        // A file that is no saved dashboard is left as it is.
+        std::fs::write(dir.join("notes.tiles"), "my notes").unwrap();
+        let refused = save_as(&mut other, "notes").unwrap_err();
+        assert!(
+            refused.contains("is not a dashboard Tiles saved"),
+            "{refused}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("notes.tiles")).unwrap(),
+            "my notes"
+        );
+
+        // The cards of another call are no saved dashboard yet.
+        other.shows(fixture());
+        other.ask().unwrap();
+        assert_eq!(other.typing(), Some(""), "no name is offered");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198: a card that reads a file names a path, so `w` says the
+    // dashboard cannot be saved and asks for no name.
+    #[test]
+    fn a_dashboard_with_a_file_card_is_asked_no_name() {
+        let call = r#"{"v":1,"form":"column","title":"Germany places the most orders",
+            "claim":{"kind":"rank","tone":"good"},"fields":{"x":"region","y":"orders"},
+            "data":{"file":{"path":"orders.csv"}}}"#;
+        let mut keep = Keep::new(call.into(), None, None, dir("file-card"));
+        let refused = keep.ask().unwrap_err();
+        assert!(refused.contains("cannot be saved"), "{refused}");
+        assert_eq!(keep.typing(), None);
     }
 }

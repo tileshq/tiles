@@ -5027,3 +5027,76 @@ fn a_dashboard_with_a_file_card_is_refused_on_save() {
     assert!(err.contains("cannot be saved"), "{err}");
     assert!(!exists, "nothing is written");
 }
+
+// ADR-198: `w` asks for a name on the status line, Enter writes
+// `<name>.tiles` in the working folder for its owner alone, and
+// `tiles pane <name>` run there opens the same cards again.
+#[test]
+fn a_dashboard_saved_with_w_opens_again_by_its_name() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = std::env::temp_dir().join(format!("tiles-pane-named-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut pane = Pane::start_in(
+        "name",
+        &fixture("dashboard.json"),
+        &[],
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    let first_frame = pane.first_frame();
+    assert!(has(&pane.seen, b" w \x1b"), "the status line offers w");
+    pane.send(b"w");
+    let asked = pane.wait_from(first_frame, b"save as ");
+    // `q` in a name is a letter, and the pane goes on.
+    pane.send(b"quarter-4");
+    let typed = pane.wait_from(asked, b"quarter-4");
+    pane.send(b"\r");
+    pane.wait_from(
+        typed,
+        b"saved as quarter-4; open it again with tiles pane quarter-4",
+    );
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    let file = dir.join("quarter-4.tiles");
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "{mode:o}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let doc = tiles_intent::document::Document::read(&text).unwrap();
+    assert_eq!(doc.cards.len(), 8);
+    let first = updates(&trace, "first")[0].to_string();
+
+    let mut again = Pane::start_with(
+        "by-name",
+        &["quarter-4".as_ref()],
+        &[],
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    again.first_frame();
+    again.send(b"q");
+    let (status, _, trace) = again.finish();
+    assert!(status.success(), "{status:?}");
+    let reopened = updates(&trace, "first")[0];
+    assert_eq!(
+        first.rsplit(' ').next(),
+        reopened.rsplit(' ').next(),
+        "the same cards: {first} against {reopened}"
+    );
+
+    // A name nothing is saved under is refused in plain words.
+    let out = std::process::Command::new(TILES)
+        .args(["pane", "monday"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("no dashboard is saved as monday in this folder"),
+        "{err}"
+    );
+}

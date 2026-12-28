@@ -1,7 +1,7 @@
-//! `tiles pane <chart.json|card id|dashboard file>`: the interactive
+//! `tiles pane <chart.json|card id|name>`: the interactive
 //! dashboard pane (ADR-063, ADR-065). It draws the cards of a chart call as
 //! the chart tool takes it, of a card the chart tool drew, or of a
-//! dashboard `--save` wrote (ADR-198), with their rows: the rows
+//! dashboard saved as a file or under a name (ADR-198), with their rows: the rows
 //! the call holds, or rows fetched from Omni or a warehouse through the
 //! same source seam as an inline card, held in this process's memory only
 //! (ADR-027).
@@ -17,7 +17,9 @@
 //! hides its series, `s` sorts the card under the pointer, `d` drills into
 //! the period under it by asking Omni for the next finer timeframe, `u`
 //! goes back up and `r` clears it all; each sends only the cards whose
-//! scene changed. A click that picked nothing says so in the status line,
+//! scene changed. `w` asks on the status line for a name and saves the
+//! dashboard under it in the working folder (ADR-198). A click that picked
+//! nothing says so in the status line,
 //! which says in plain words what a click does, how many cards end below
 //! the pane, and only the keys that do something now (ADR-205). A
 //! dashboard taller than the pane scrolls with the wheel, the arrows, the
@@ -74,7 +76,7 @@ use state::{Drilled, State};
 use trace::Trace;
 
 /// The command's usage line.
-pub const USAGE: &str = "tiles pane <chart.json|card id> [--save <file>] [--trace <file>]";
+pub const USAGE: &str = "tiles pane <chart.json|card id|name> [--save <file>] [--trace <file>]";
 
 /// Rows of the stress grid on screen at once.
 const STRESS_ROWS: usize = 40;
@@ -205,6 +207,10 @@ const KEY_SORT: KeyCap = (" s ", " sort");
 const KEY_DRILL: KeyCap = (" d ", " drill");
 const KEY_UP: KeyCap = (" u ", " up");
 const KEY_RESET: KeyCap = (" r ", " reset");
+const KEY_SAVE: KeyCap = (" w ", " save");
+/// The keys of the name prompt `w` opens.
+const KEY_ENTER: KeyCap = (" enter ", " save");
+const KEY_ESCAPE: KeyCap = (" esc ", " cancel");
 const KEY_CLOSE: KeyCap = (" q ", " close");
 
 /// What a text at the left of the status line is, which says when a narrow
@@ -325,7 +331,7 @@ struct Args {
 }
 
 /// Why the pane's words name no one call to show.
-const TAKES_ONE: &str = "pane takes one chart file or card id";
+const TAKES_ONE: &str = "pane takes one chart file, card id or saved dashboard";
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut fixture = None;
@@ -383,40 +389,74 @@ fn read_call(input: &str, by_agent: bool) -> Result<String, String> {
     crate::read_input(input)
 }
 
-/// What the pane was asked to show: the chart call that draws it, and the
+/// What the pane was asked to show: the chart call that draws it, the
 /// saved dashboard it was read from, where the pane's words name one
-/// (ADR-198).
+/// (ADR-198), and the name that dashboard is saved under in the working
+/// folder.
+#[derive(Debug)]
 struct Opened {
     json: String,
     doc: Option<Document>,
+    name: Option<String>,
 }
 
 impl Opened {
     /// A chart call, as a file or a card holds it.
     fn call(json: String) -> Self {
-        Self { json, doc: None }
+        Self {
+            json,
+            doc: None,
+            name: None,
+        }
     }
 }
 
-/// Reads what `input` names: for a person a saved dashboard's file, read
-/// strictly (ADR-198), else what [`read_call`] reads. A pane the agent
-/// opened (`by_agent`) shows only what its session drew, never a dashboard
-/// file.
-fn open_input(input: &str, by_agent: bool) -> Result<Opened, String> {
+/// Reads what `input` names: for a person a saved dashboard, read strictly
+/// (ADR-198), by its file or by the name it is saved under in `folder`,
+/// the working folder, else what [`read_call`] reads. A file `input` names
+/// comes first, then a dashboard saved under that name, then a card. A
+/// pane the agent opened (`by_agent`) shows only what its session drew,
+/// never a saved dashboard.
+fn open_input(input: &str, by_agent: bool, folder: &std::path::Path) -> Result<Opened, String> {
     let path = std::path::Path::new(input);
-    if by_agent || (tiles_term::block::is_card_id(input) && !path.exists()) {
-        return read_call(input, by_agent).map(Opened::call);
+    if by_agent {
+        return read_call(input, true).map(Opened::call);
     }
-    let text = crate::read_input_within(input, document::MAX_DOCUMENT_BYTES)?;
+    let named = (!path.exists() && saved::is_name(input))
+        .then(|| saved::file_of(folder, input))
+        .filter(|file| file.is_file());
+    if named.is_none() && !path.exists() {
+        if tiles_term::block::is_card_id(input) {
+            return read_call(input, false).map(Opened::call);
+        }
+        if saved::is_name(input) {
+            return Err(format!(
+                "cannot open {input}: it is no file, and no dashboard is saved as {input} in \
+                 this folder"
+            ));
+        }
+    }
+    let file = named.as_deref().unwrap_or(path);
+    let shown = file
+        .file_name()
+        .map_or_else(|| input.to_string(), |n| n.to_string_lossy().into_owned());
+    let text = crate::read_input_within(&file.to_string_lossy(), document::MAX_DOCUMENT_BYTES)?;
     if saved::is_document(&text) {
-        let name = path
-            .file_name()
-            .map_or_else(|| input.to_string(), |n| n.to_string_lossy().into_owned());
-        let doc = Document::read(&text).map_err(|e| format!("{name}: {e}"))?;
+        let doc = Document::read(&text).map_err(|e| format!("{shown}: {e}"))?;
         return Ok(Opened {
             json: doc.to_call(),
             doc: Some(doc),
+            name: saved::name_of(folder, file),
         });
+    }
+    if named.is_some() {
+        // A file under a saved name is only ever a dashboard: why it does
+        // not read as one, such as a file cut short.
+        let why = Document::read(&text).err().map(|e| format!(": {e}"));
+        return Err(format!(
+            "{shown} is not a dashboard Tiles saved{}",
+            why.unwrap_or_default()
+        ));
     }
     if text.len() > tiles_intent::MAX_PAYLOAD_BYTES {
         return Err(format!(
@@ -724,6 +764,8 @@ struct App<'a> {
     order: wire::Order,
     /// The line to the MCP server that opened the pane, until it goes.
     agent: &'a Link,
+    /// What `w` saves, and the name being typed for it.
+    keeps: saved::Keep,
     trace: Arc<Trace>,
     update: u64,
 }
@@ -1331,7 +1373,7 @@ impl App<'_> {
 
     /// The keys that do something now, for the right of the status line
     /// (ADR-205): the arrows where the page scrolls, those of `offers`,
-    /// `r` once something is picked, and `q`.
+    /// `r` once something is picked, `w` over a dashboard, and `q`.
     fn keys(&self, offers: Offers) -> Vec<KeyCap> {
         let picked = matches!(&self.content, Content::Dashboard { state, .. } if !state.is_empty());
         [
@@ -1340,6 +1382,7 @@ impl App<'_> {
             (offers.drill, KEY_DRILL),
             (offers.up, KEY_UP),
             (picked, KEY_RESET),
+            (matches!(self.content, Content::Dashboard { .. }), KEY_SAVE),
             (true, KEY_CLOSE),
         ]
         .into_iter()
@@ -1352,6 +1395,10 @@ impl App<'_> {
     /// the right how many cards end below the pane and the keys that do
     /// something now. It names no card and no file.
     fn status_bytes(&self) -> Vec<u8> {
+        if let Some(name) = self.keeps.typing() {
+            self.offered.set(Offers::default());
+            return self.prompt_bytes(name);
+        }
         if let Some(need) = self.narrow {
             self.offered.set(Offers::default());
             return self.narrow_bytes(need);
@@ -1404,11 +1451,77 @@ impl App<'_> {
         pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &keys).into_bytes()
     }
 
+    /// The status line while a name is typed after `w` (ADR-198): `save as`
+    /// and the name, any note after it, and at the right what Enter and
+    /// Escape do. A line too narrow for all of it gives up the keys, then
+    /// the note's words that do not fit, and shows the name's end.
+    fn prompt_bytes(&self, name: &str) -> Vec<u8> {
+        const ASKS: &str = "save as ";
+        const CURSOR: &str = "\u{258f}";
+        let pal = self.engine().tokens().palette(self.look.theme);
+        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let room = usize::from(self.size.1).saturating_sub(1);
+        let right = Right {
+            wide: true,
+            count: None,
+            keys: vec![KEY_ENTER, KEY_ESCAPE],
+        };
+        // The name's end, where the line holds less than all of it; and
+        // nothing before it on a line that would hold only a few of its
+        // characters after `save as`.
+        let chars = name.chars().count();
+        let margin = usize::from(tiles_mcp::card::PANE_MARGIN);
+        let lead = margin + ASKS.len();
+        let (inset, asks) = if room.saturating_sub(lead + 1) >= chars.min(12) {
+            (margin, ASKS)
+        } else {
+            (0, "")
+        };
+        let most = room.saturating_sub(inset + asks.len() + 1).max(1);
+        let shown: String = if chars > most {
+            let tail: String = name.chars().skip(chars + 1 - most).collect();
+            format!("…{tail}")
+        } else {
+            name.to_string()
+        };
+        let asked = inset + asks.len() + shown.chars().count() + 1;
+        let keys_fit = asked + 2 + right.width() <= room;
+        let beside = if keys_fit { 2 + right.width() } else { 0 };
+        let note = self
+            .note
+            .as_ref()
+            .map(|n| n.fit(room.saturating_sub(asked + beside)))
+            .unwrap_or_default();
+        let pad = " ".repeat(inset);
+        let left = [
+            pane::Span::new(&pad, muted),
+            pane::Span::new(asks, muted),
+            pane::Span::new(&shown, ink),
+            pane::Span::new(CURSOR, ink),
+            pane::Span::new(&note, muted),
+        ];
+        let mut keys = Vec::new();
+        for (cap, does) in &right.keys {
+            if !keys.is_empty() {
+                keys.push(pane::Span::new("  ", muted));
+            }
+            keys.push(pane::Span {
+                bg: Some(rgb(pal.grid)),
+                ..pane::Span::new(cap, ink)
+            });
+            keys.push(pane::Span::new(does, muted));
+        }
+        let edge = " ".repeat(margin);
+        keys.push(pane::Span::new(&edge, muted));
+        pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &keys).into_bytes()
+    }
+
     /// Fits the status line to the pane's width (ADR-205): shortens
     /// `texts`, its left side, where it must, and returns its right side.
     /// A line too narrow for all of it gives up one part at a time: the
     /// guide's long form, the room between the keys and the count's
-    /// `cards`, then `↑↓`, `s`, `d`, `u`, the count's `more` and `r`; then,
+    /// `cards`, then `w`, `↑↓`, `s`, `d`, `u`, the count's `more` and `r`; then,
     /// at the left, what else stands, the pick's words after its comma, the
     /// guide, the pick, the note's words that do not fit, and that a card
     /// is opening; and last the count and `q`. Nothing is cut inside a
@@ -1445,28 +1558,29 @@ impl App<'_> {
             count: count(0),
             keys: self.keys(offers),
         };
-        for step in 0..14 {
+        for step in 0..15 {
             if fits(texts, &right) {
                 break;
             }
             match step {
                 // The right side, down to the count and `q`.
                 0 => (right.wide, right.count) = (false, count(1)),
-                1 => right.without(KEY_SCROLL),
-                2 => right.without(KEY_SORT),
-                3 => right.without(KEY_DRILL),
-                4 => right.without(KEY_UP),
-                5 => right.count = count(2),
-                6 => right.without(KEY_RESET),
+                1 => right.without(KEY_SAVE),
+                2 => right.without(KEY_SCROLL),
+                3 => right.without(KEY_SORT),
+                4 => right.without(KEY_DRILL),
+                5 => right.without(KEY_UP),
+                6 => right.count = count(2),
+                7 => right.without(KEY_RESET),
                 // The left side.
-                7 => {
+                8 => {
                     while !fits(texts, &right)
                         && let Some(i) = at(texts, Part::Also)
                     {
                         texts.remove(i);
                     }
                 }
-                8 => {
+                9 => {
                     if let Some(i) = at(texts, Part::Pick)
                         && let Some(comma) = texts[i].1.rfind(',')
                     {
@@ -1476,9 +1590,9 @@ impl App<'_> {
                         texts[i].1 = "   opening…".into();
                     }
                 }
-                9 => texts.retain(|t| t.0 != Part::Guide),
-                10 => texts.retain(|t| t.0 != Part::Pick),
-                11 => {
+                10 => texts.retain(|t| t.0 != Part::Guide),
+                11 => texts.retain(|t| t.0 != Part::Pick),
+                12 => {
                     if let (Some(note), Some(i)) = (&self.note, at(texts, Part::Note)) {
                         // A note that opens the line has no gap before it.
                         let gap = if i == 0 {
@@ -1491,7 +1605,7 @@ impl App<'_> {
                         texts.retain(|t| !t.1.is_empty());
                     }
                 }
-                12 => texts.retain(|t| t.0 != Part::Opening),
+                13 => texts.retain(|t| t.0 != Part::Opening),
                 // And the count, so that `q` is the last to go.
                 _ => right.count = None,
             }
@@ -2086,6 +2200,75 @@ impl App<'_> {
         self.status_update()
     }
 
+    /// `w`: asks on the status line for the name to save the dashboard
+    /// under (ADR-198), or says why the cards on screen cannot be saved.
+    fn ask_name(&mut self) -> Update {
+        let asked = match &self.content {
+            Content::Dashboard { .. } => self.keeps.ask(),
+            Content::Stress { .. } => {
+                Err("the stress grid is no dashboard, so it cannot be saved".into())
+            }
+        };
+        self.begin("save");
+        self.note = asked
+            .err()
+            .map(|why| Note::new(why, "this dashboard cannot be saved"));
+        self.status_update()
+    }
+
+    /// Acts on `event` where a name is being typed after `w` and the event
+    /// is that prompt's: a character or pasted text goes into the name,
+    /// Backspace takes its last character off, Enter saves the dashboard
+    /// under it and Escape leaves it unsaved. Pasted text is never a key,
+    /// so a line end in it saves nothing. `None` for any other event, which
+    /// acts as it always does.
+    fn typed(&mut self, event: &Event) -> Option<Update> {
+        self.keeps.typing()?;
+        let said = match event {
+            Event::Key(Key::Char(c)) => (!self.keeps.push(*c)).then(|| saved::NAME_RULE.into()),
+            Event::Paste(paste) => {
+                self.paste_seen(paste);
+                let text = String::from_utf8_lossy(&paste.bytes);
+                // Every character a name can hold goes in, past one it cannot.
+                let mut all = true;
+                for c in text.chars() {
+                    all &= self.keeps.push(c);
+                }
+                (!all).then(|| saved::NAME_RULE.into())
+            }
+            Event::Key(Key::Backspace) => {
+                self.keeps.pop();
+                None
+            }
+            Event::Key(Key::Escape) => {
+                self.keeps.cancel();
+                None
+            }
+            Event::Key(Key::Enter) => {
+                let Content::Dashboard { state, .. } = &self.content else {
+                    return None;
+                };
+                Some(self.keeps.save(state).unwrap_or_else(|why| why))
+            }
+            _ => return None,
+        };
+        self.begin("save");
+        self.note = said.map(Note::from);
+        Some(self.status_update())
+    }
+
+    /// What the trace says of pasted text.
+    fn paste_seen(&self, paste: &tiles_term::input::Paste) {
+        self.trace.line(
+            "paste",
+            format_args!(
+                "bytes={} cut={}",
+                paste.bytes.len(),
+                if paste.cut { "yes" } else { "no" }
+            ),
+        );
+    }
+
     /// The status line as it stands, and nothing else changed.
     fn restatus(&mut self, kind: &str) -> Update {
         self.begin(kind);
@@ -2406,13 +2589,18 @@ impl App<'_> {
                     self.fence = None;
                 }
             }
-            if self.leaving && matches!(event, Event::Key(Key::Char('d'))) {
-                // Not asked of a source for a card about to go.
+            // A name being typed takes the keys that spell and end it.
+            if let Some(u) = self.typed(event) {
+                self.send("save", &u)?;
+                continue;
+            }
+            if self.leaving && matches!(event, Event::Key(Key::Char('d' | 'w'))) {
+                // Not asked of a source, nor saved, for a card about to go.
                 self.note = Some(changed());
                 continue;
             }
             let acts = matches!(event, Event::Mouse(m) if m.kind == MouseKind::Press(0))
-                || matches!(event, Event::Key(Key::Char('s' | 'd' | 'u' | 'r')));
+                || matches!(event, Event::Key(Key::Char('s' | 'd' | 'u' | 'r' | 'w')));
             if acts && self.fence.is_some_and(|sent| sent.elapsed() < FENCE_WAIT) {
                 let u = self.say("late", changed());
                 self.send("late", &u)?;
@@ -2432,19 +2620,13 @@ impl App<'_> {
                 Event::Key(Key::Char('d')) => self.drill()?.map(|u| ("drill", u)),
                 Event::Key(Key::Char('u')) => self.undrill()?.map(|u| ("drill", u)),
                 Event::Key(Key::Char('r')) => self.reset()?.map(|u| ("reset", u)),
+                Event::Key(Key::Char('w')) => Some(("save", self.ask_name())),
                 Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
                 Event::Key(Key::End) => self.scroll_page(isize::MAX)?.map(|u| ("scroll", u)),
                 Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput) => return Ok(false),
                 // Pasted text is dropped whole: none of it is a key.
                 Event::Paste(ref paste) => {
-                    self.trace.line(
-                        "paste",
-                        format_args!(
-                            "bytes={} cut={}",
-                            paste.bytes.len(),
-                            if paste.cut { "yes" } else { "no" }
-                        ),
-                    );
+                    self.paste_seen(paste);
                     None
                 }
                 Event::CellSize { width, height } => {
@@ -2590,7 +2772,7 @@ impl App<'_> {
             return Ok(true);
         }
         match content(&saved.json, &self.painter, self.fetch) {
-            Ok(content) => self.put(n, id, saved.fetches, content, parser),
+            Ok(content) => self.put(n, id, saved, content, parser),
             Err(e) => {
                 let not = Not::of(&e, saved.fetches);
                 self.keep(n, not)
@@ -2618,22 +2800,24 @@ impl App<'_> {
         match got {
             Ok(call) => {
                 let content = Content::of(call);
-                self.put(n, &id, saved.fetches, content, parser)
+                self.put(n, &id, saved, content, parser)
             }
             Err(not) => self.keep(n, not),
         }
     }
 
-    /// Puts card `id`, as question `n` asked, in place of the one on screen,
-    /// once the input that came before it was acted on. `false` to quit.
+    /// Puts card `id`, read from `saved` as question `n` asked, in place of
+    /// the one on screen, once the input that came before it was acted on.
+    /// `false` to quit.
     fn put(
         &mut self,
         n: u64,
         id: &str,
-        fetches: bool,
+        saved: Saved,
         content: Content,
         parser: &mut Parser,
     ) -> Result<bool, String> {
+        let Saved { json, fetches, .. } = saved;
         self.leaving = true;
         for _ in 0..DRAIN_READS {
             match self.tty.waiting()? {
@@ -2656,6 +2840,8 @@ impl App<'_> {
         }
         match self.swap(id, fetches, content, resized.is_some()) {
             Ok(u) => {
+                // What `w` saves is the call on screen now.
+                self.keeps.shows(json);
                 self.send("show", &u)?;
                 self.tell(&wire::Say::Shown { n });
                 Ok(true)
@@ -2999,7 +3185,7 @@ fn run(
     // The agent may show another card in its pane, which the file named at
     // the start would not be.
     if args.save.is_some() && args.agent.is_some() {
-        return Err("--save keeps a pane a person opened, not one the agent opened".into());
+        return Err("--save keeps a pane a person opened; in one the agent opened, press w".into());
     }
     let (link, note) = match args
         .agent
@@ -3041,7 +3227,12 @@ fn show(
 ) -> Result<(), String> {
     // Read before anything slow, to tell whether it changes meanwhile.
     let first_size = screen::size();
-    let Opened { json, doc: opened } = open_input(&args.fixture, args.agent.is_some())?;
+    let folder = PathBuf::from(".");
+    let Opened {
+        json,
+        doc: opened,
+        name,
+    } = open_input(&args.fixture, args.agent.is_some(), &folder)?;
     let painter = EnginePainter::new()?;
     // A pane an agent opened reaches what its session does and no more
     // (ADR-071): the Omni CLI's login is a person's own unless `tiles run`
@@ -3131,6 +3322,9 @@ fn show(
             return Err("the stress grid is no dashboard, so it cannot be saved".into());
         }
     };
+    // What `w` saves: the dashboard `--save` wrote, else the one opened.
+    let kept = saving.as_ref().map(|s| s.doc().clone()).or(opened);
+    let keeps = saved::Keep::new(json, kept, name, folder);
     let raw = std::env::var_os("TILES_TRACE_RAW")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);
@@ -3219,6 +3413,7 @@ fn show(
         omni: &session,
         order: wire::Order::default(),
         agent: link,
+        keeps,
         trace,
         update: 0,
     };
@@ -3500,6 +3695,8 @@ mod tests {
         sends: RefCell<Vec<Vec<u8>>>,
         /// Its size, where a test changes it.
         size: Cell<Option<(u16, u16)>>,
+        /// The folder its pane saves named dashboards in.
+        folder: std::path::PathBuf,
     }
 
     impl super::Tty for Screen {
@@ -3624,6 +3821,7 @@ mod tests {
             omni: &RefCell::new(None),
             order: super::wire::Order::default(),
             agent: link,
+            keeps: super::saved::Keep::new(json.into(), None, None, tty.folder.clone()),
             trace: std::sync::Arc::new(Trace::open(None, Instant::now()).unwrap()),
             update: 0,
         };
@@ -5641,6 +5839,7 @@ mod tests {
             omni: &RefCell::new(None),
             order: super::wire::Order::default(),
             agent: &link,
+            keeps: super::saved::Keep::new(String::new(), None, None, std::path::PathBuf::new()),
             trace: std::sync::Arc::new(Trace::open(None, Instant::now()).unwrap()),
             update: 0,
         };
@@ -5823,6 +6022,8 @@ mod tests {
         use super::{Content, Opened, content, open_input, restore, saved};
         use tiles_mcp::card::EnginePainter;
 
+        let here = std::path::Path::new(".");
+
         let painter = EnginePainter::new().unwrap();
         let refuse = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| -> Result<_, String> {
             panic!("an inline card reaches no source")
@@ -5831,7 +6032,9 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../../fixtures/pane/dashboard.json"
         );
-        let Opened { json, doc: opened } = open_input(fixture, false).unwrap();
+        let Opened {
+            json, doc: opened, ..
+        } = open_input(fixture, false, here).unwrap();
         assert!(opened.is_none(), "a chart call is no saved dashboard");
         let Content::Dashboard { call, .. } = content(&json, &painter, &refuse).unwrap() else {
             panic!("a dashboard")
@@ -5854,7 +6057,7 @@ mod tests {
 
         // The agent's pane shows a card its session drew, never a file.
         assert!(
-            open_input(file.to_str().unwrap(), true)
+            open_input(file.to_str().unwrap(), true, here)
                 .unwrap()
                 .doc
                 .is_none()
@@ -5862,7 +6065,8 @@ mod tests {
         let Opened {
             json: again,
             doc: opened,
-        } = open_input(file.to_str().unwrap(), false).unwrap();
+            ..
+        } = open_input(file.to_str().unwrap(), false, here).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let doc = opened.unwrap();
         let mut reopened = content(&again, &painter, &refuse).unwrap();
@@ -5931,6 +6135,189 @@ mod tests {
         assert!(!text.contains("\"view\""), "{text}");
         assert!(!text.contains("replay-key"), "{text}");
         assert!(!text.contains("127.0.0.1"), "{text}");
+    }
+
+    /// A scratch folder for a test's named dashboards.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("tiles-pane-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn keys(text: &str) -> Vec<Event> {
+        text.chars().map(|c| Event::Key(Key::Char(c))).collect()
+    }
+
+    // ADR-198: `w` asks on the status line for a name, the keys typed spell
+    // it, `q` among them, and Enter writes the dashboard under it in the
+    // working folder with what is focused; Escape saves nothing.
+    #[test]
+    fn w_asks_for_a_name_and_enter_saves_the_dashboard_under_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = scratch("w-key");
+        let tty = Screen {
+            folder: dir.clone(),
+            ..Screen::default()
+        };
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            assert!(line(app).contains(" w  save"), "{}", line(app));
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+
+            // Escape leaves it unsaved, and the keys act again.
+            app.handle(&keys("w")).unwrap();
+            assert!(line(app).contains("save as \u{258f}"), "{}", line(app));
+            assert!(
+                line(app).contains(" enter  save   esc  cancel"),
+                "{}",
+                line(app)
+            );
+            app.handle(&keys("draft")).unwrap();
+            assert!(app.handle(&[Event::Key(Key::Escape)]).unwrap());
+            assert!(!line(app).contains("save as"), "{}", line(app));
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+
+            // A name with `q`, `r` and `s` in it: none of them acts.
+            app.handle(&keys("w")).unwrap();
+            assert!(app.handle(&keys("qrs-1x")).unwrap(), "q is a letter here");
+            assert!(app.handle(&[Event::Key(Key::Backspace)]).unwrap());
+            assert!(line(app).contains("save as qrs-1\u{258f}"), "{}", line(app));
+            assert_eq!(focus(app).as_deref(), Some("Mon"), "r reset nothing");
+            // What a name cannot hold is said, and is not in it.
+            app.handle(&keys("/")).unwrap();
+            assert!(
+                line(app).contains("qrs-1\u{258f}   a name is letters"),
+                "{}",
+                line(app)
+            );
+            app.handle(&[Event::Key(Key::Enter)]).unwrap();
+            let said = line(app);
+            assert!(
+                said.contains("saved as qrs-1; open it again with tiles pane qrs-1"),
+                "{said}"
+            );
+            assert!(!said.contains("save as"), "{said}");
+        });
+        let file = dir.join("qrs-1.tiles");
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "{mode:o}");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let doc = tiles_intent::document::Document::read(&text).unwrap();
+        assert_eq!(
+            doc.placed_view().focus,
+            Some((0, "day".into(), "Mon".into())),
+            "{text}"
+        );
+
+        // It opens again by its name, for a person and never for the agent.
+        let opened = super::open_input("qrs-1", false, &dir).unwrap();
+        assert_eq!(opened.doc, Some(doc));
+        assert_eq!(opened.name.as_deref(), Some("qrs-1"));
+        assert!(super::open_input("qrs-1", true, &dir).is_err());
+        let missing = super::open_input("monday", false, &dir).unwrap_err();
+        assert!(
+            missing.starts_with("cannot open monday: it is no file, and no dashboard is saved as"),
+            "{missing}"
+        );
+        // A name that is also a card id is the dashboard saved under it.
+        std::fs::copy(&file, dir.join("a1b2c3.tiles")).unwrap();
+        assert!(
+            super::open_input("a1b2c3", false, &dir)
+                .unwrap()
+                .doc
+                .is_some()
+        );
+        // A file under a name that is no saved dashboard is refused.
+        std::fs::write(dir.join("notes.tiles"), BARS).unwrap();
+        let refused = super::open_input("notes", false, &dir).unwrap_err();
+        assert_eq!(
+            refused,
+            "notes.tiles is not a dashboard Tiles saved: kind: is missing; open a file Tiles \
+             saved with tiles pane --save"
+        );
+        // One cut short says where it stops being JSON, and none of its text.
+        let whole = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(dir.join("cut.tiles"), &whole[..300]).unwrap();
+        let refused = super::open_input("cut", false, &dir).unwrap_err();
+        assert!(
+            refused.starts_with(
+                "cut.tiles is not a dashboard Tiles saved: arguments: is not JSON (line "
+            ),
+            "{refused}"
+        );
+        assert!(!refused.contains("tiles-dashboard"), "{refused}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198 and ADR-210: pasted text goes into the name as text, never as
+    // keys, so a line end in it saves nothing; and the cards of another
+    // call end the prompt, which was for the cards before.
+    #[test]
+    fn a_paste_into_the_name_is_text_and_another_card_ends_the_prompt() {
+        let dir = scratch("w-paste");
+        let tty = Screen {
+            folder: dir.clone(),
+            ..Screen::default()
+        };
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            app.handle(&keys("w")).unwrap();
+            let paste = Event::Paste(Paste {
+                bytes: b"week 1\rq".to_vec(),
+                cut: false,
+            });
+            assert!(app.handle(&[paste]).unwrap());
+            assert!(
+                line(app).contains("save as week1q\u{258f}"),
+                "{}",
+                line(app)
+            );
+            assert_eq!(
+                std::fs::read_dir(&dir).unwrap().count(),
+                0,
+                "nothing is saved"
+            );
+
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            assert!(!line(app).contains("save as"), "{}", line(app));
+            // A `w` on its way as the card changed saves neither card.
+            app.handle(&keys("w")).unwrap();
+            assert!(line(app).contains("do that again"), "{}", line(app));
+            // What `w` saves now is the card on screen.
+            app.handle(&[Event::DeviceAttributes]).unwrap();
+            app.handle(&keys("wweeks")).unwrap();
+            app.handle(&[Event::Key(Key::Enter)]).unwrap();
+        });
+        let text = std::fs::read_to_string(dir.join("weeks.tiles")).unwrap();
+        assert!(text.contains("Orders by week"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The name prompt at every width: the name's end and its cursor are
+    // always there, and the line never passes the last column but one.
+    #[test]
+    fn the_name_prompt_fits_every_width() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            app.handle(&keys("w")).unwrap();
+            app.handle(&keys(&"n".repeat(63))).unwrap();
+            app.handle(&keys("z")).unwrap();
+            for cols in 4..=140u16 {
+                app.size = (40, cols);
+                // `line` puts two spaces where the cursor moves: before the
+                // line, and before its keys where it has them.
+                let said = line(app);
+                let said = said.trim();
+                let moved = if said.contains(" enter ") { 2 } else { 0 };
+                assert!(said.contains("z\u{258f}"), "{cols}: {said}");
+                assert!(
+                    said.chars().count() < usize::from(cols) + moved,
+                    "{cols}: {said}"
+                );
+            }
+        });
     }
 
     #[test]

@@ -324,8 +324,11 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         #[cfg(debug_assertions)]
         "pane" => Help {
             summary: "show a card as an interactive dashboard (dev builds)",
-            about: "tiles pane shows a chart file, a saved card or a dashboard file \
-                    --save wrote as an interactive dashboard. Only a development build has it."
+            about: "tiles pane shows a chart file, a saved card, or a dashboard saved as a \
+                    file or under a name, as an interactive dashboard. In it, w saves the \
+                    dashboard under a name you type, as <name>.tiles in the folder you \
+                    are in, and tiles pane <name> opens it again there. Only a \
+                    development build has it."
                 .into(),
             usage: one(crate::pane::USAGE),
             options: vec![
