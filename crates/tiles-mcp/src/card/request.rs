@@ -95,8 +95,8 @@ fn read(
     Ok(request)
 }
 
-/// The note a call carries when its `dashboard` was text and Tiles read
-/// that text as the dashboard's title (ADR-207).
+/// The note a call carries when its `dashboard` was text that is not empty
+/// and Tiles read that text as the dashboard's title (ADR-207).
 pub const BARE_TITLE: &str =
     "Tiles read the text under dashboard as dashboard.title; send the title under dashboard.title.";
 
@@ -114,13 +114,14 @@ struct Board {
 }
 
 /// The `dashboard` key ([`Board`]). Text under it can only be the title, so
-/// it is read as one (ADR-207). A note with no title is refused, and where
+/// it is read as one (ADR-207), and noted unless it is empty: empty text is
+/// no title, so none was read. A note with no title is refused, and where
 /// the call holds `several` cards its fix no longer offers to leave the key
 /// out, since such a call always has a title (ADR-202).
 fn dashboard(v: Option<serde_json::Value>, several: bool) -> Result<Board, IntentError> {
     use serde_json::Value;
     let mut notes = Vec::new();
-    let bare = matches!(v, Some(Value::String(_)));
+    let bare = v.as_ref().is_some_and(was_sent);
     let v = match v {
         Some(title @ Value::String(_)) => Some(serde_json::json!({ "title": title })),
         v => v,

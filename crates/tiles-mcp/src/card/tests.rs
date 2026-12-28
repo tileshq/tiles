@@ -2695,6 +2695,48 @@ fn a_dashboard_heading_of_fillers_is_no_heading() {
     );
 }
 
+/// Empty text under `dashboard` is no title, as an empty `dashboard.title`
+/// is, so the card comes with no note that a title was read (ADR-207).
+/// Text with nothing to see was still sent as a title, and says so.
+#[test]
+fn empty_text_under_dashboard_is_no_title_and_reads_none() {
+    use serde_json::json;
+    let painter = EnginePainter::new().unwrap();
+    let card = |dashboard: Option<serde_json::Value>| {
+        let mut v = big_number("Revenue", 1.0);
+        if let Some(d) = dashboard {
+            v["dashboard"] = d;
+        }
+        make(
+            &v.to_string(),
+            &painter,
+            &no_omni,
+            &cache(),
+            &Look::default(),
+        )
+        .unwrap()
+    };
+    let none = card(None);
+    for dashboard in [json!(""), json!({ "title": "" })] {
+        let drawn = card(Some(dashboard.clone()));
+        assert_eq!(drawn.heading, None, "{dashboard}");
+        assert!(drawn.notes.is_empty(), "{dashboard}: {:?}", drawn.notes);
+        assert!(drawn.png == none.png, "{dashboard} draws another picture");
+    }
+    let blank = card(Some(json!("   ")));
+    assert_eq!(blank.heading, None);
+    assert_eq!(
+        blank.notes,
+        [
+            super::BARE_TITLE,
+            "The dashboard's title had nothing to see, so Tiles drew no heading."
+        ]
+    );
+    let titled = card(Some(json!("2026 sales")));
+    assert_eq!(titled.heading.as_deref(), Some("2026 sales"));
+    assert_eq!(titled.notes, [super::BARE_TITLE]);
+}
+
 /// ADR-202: a new call of several cards always comes under a dashboard
 /// title. With none that can be seen it is refused under `dashboard.title`
 /// with one fix, wherever the other cards are, and nothing is drawn or
