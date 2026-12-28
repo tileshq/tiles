@@ -1839,11 +1839,17 @@ fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
     let not_cellar = dir.join("opt/homebrew/notcellar/tiles/1.0/bin");
     std::fs::create_dir_all(&not_cellar).unwrap();
     std::fs::write(not_cellar.join("tiles"), "x").unwrap();
+    // A tiles in Homebrew's own keg for tiles, but outside its bin, is not
+    // the one Homebrew links and upgrades.
+    let not_bin = dir.join("opt/homebrew/Cellar/tiles/0.3.1/libexec");
+    std::fs::create_dir_all(&not_bin).unwrap();
+    std::fs::write(not_bin.join("tiles"), "x").unwrap();
     for running in [
         local.join("tiles"),
         own.join("tiles"),
         other.join("tiles"),
         not_cellar.join("tiles"),
+        not_bin.join("tiles"),
     ] {
         assert_eq!(
             installed(false, Some(&running), &package, None),
