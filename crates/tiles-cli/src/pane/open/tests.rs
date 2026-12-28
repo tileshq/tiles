@@ -89,6 +89,26 @@ fn processes(top: &str) -> impl Fn(&Cmd) -> Option<String> {
 }
 
 const GHOSTTY_APP: &str = "/Applications/Ghostty.app/Contents/MacOS/ghostty";
+/// herdr's server, which a pane's shell is a child of (herdr 0.9.5 on Linux).
+const HERDR_SERVER: (&str, &str) = ("?", "herdr server --session main");
+
+/// `reply` for a session in a herdr pane: `ps` lists it under herdr's server.
+fn in_a_herdr_pane(
+    reply: impl Fn(&Cmd) -> Result<String, String>,
+) -> impl Fn(&Cmd) -> Result<String, String> {
+    let tree = processes(HERDR_SERVER.1);
+    move |cmd: &Cmd| tree(cmd).map_or_else(|| reply(cmd), Ok)
+}
+
+/// The program above a session with `pairs`: herdr's server where they name
+/// a herdr pane, else `other`.
+fn top(pairs: &[(&str, &str)], other: &'static str) -> &'static str {
+    if pairs.contains(&("TERM_PROGRAM", "herdr")) {
+        HERDR_SERVER.1
+    } else {
+        other
+    }
+}
 
 fn by_hand(how: Opened) -> String {
     match how {
@@ -112,7 +132,7 @@ fn herdr_splits_its_own_pane_and_runs_the_command_in_the_new_one() {
             String::new()
         })
     };
-    let (place, how, ran) = opened(&herdr, reply);
+    let (place, how, ran) = opened(&herdr, in_a_herdr_pane(reply));
     assert_eq!((place, how), (Place::Herdr, Opened::Split));
     let ran: Vec<String> = ran.iter().map(spelled).collect();
     assert_eq!(
@@ -127,11 +147,12 @@ fn herdr_splits_its_own_pane_and_runs_the_command_in_the_new_one() {
 #[test]
 fn herdr_closes_a_split_it_cannot_use_and_trusts_no_id_that_is_not_one() {
     let herdr = [("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")];
-    let (_, how, ran) = opened(&herdr, |cmd: &Cmd| match cmd.args[1].as_str() {
+    let fails = |cmd: &Cmd| match cmd.args[1].as_str() {
         "split" => Ok(r#"{"result":{"pane":{"pane_id":"w1:p2"}}}"#.into()),
         "run" => Err("herdr failed: no".into()),
         _ => Ok(String::new()),
-    });
+    };
+    let (_, how, ran) = opened(&herdr, in_a_herdr_pane(fails));
     assert_eq!(by_hand(how), "herdr failed: no");
     assert_eq!(spelled(&ran[2]), "herdr | pane | close | w1:p2");
     for said in [
@@ -143,7 +164,7 @@ fn herdr_closes_a_split_it_cannot_use_and_trusts_no_id_that_is_not_one() {
         // Its own pane: running there would type into the agent.
         r#"{"result":{"pane":{"pane_id":"w1:p1"}}}"#,
     ] {
-        let (_, how, ran) = opened(&herdr, |_: &Cmd| Ok(said.to_string()));
+        let (_, how, ran) = opened(&herdr, in_a_herdr_pane(|_: &Cmd| Ok(said.to_string())));
         assert_eq!(
             by_hand(how),
             "herdr opened a split but did not say which, so it stays empty; close it"
@@ -871,7 +892,7 @@ fn nothing_outside_zellij_is_split_from_inside_it() {
         let (_, how, ran) = opened(&inside, fine);
         by_hand(how);
         assert_eq!(ran, [], "{inside:?}");
-        let (_, _, ran) = opened(outer, fine);
+        let (_, _, ran) = opened(outer, in_a_herdr_pane(fine));
         assert_ne!(ran, [], "{outer:?} alone is asked");
     }
     let tmux = [
@@ -981,6 +1002,7 @@ fn where_ps_cannot_run_the_reason_is_ps_and_not_another_pane() {
         &WEZTERM[..],
         &[("TERM_PROGRAM", "iTerm.app")][..],
         &[("TERM_PROGRAM", "ghostty")][..],
+        &[("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")][..],
     ];
     for pairs in places {
         for (said, why) in [
@@ -1044,9 +1066,6 @@ fn listed(chain: &[(&str, &str)]) -> impl Fn(&Cmd) -> Option<String> + use<> {
 
 /// The MCP server, which has no tty.
 const MCP: (&str, &str) = ("?", "/opt/tiles mcp");
-/// herdr's server, which a pane's shell is a child of (herdr 0.9.5 on Linux).
-const HERDR_SERVER: (&str, &str) = ("?", "herdr server --session main");
-
 // A terminal started from the shell of a herdr pane keeps that pane's
 // `TERM_PROGRAM` and `HERDR_PANE_ID`. Konsole, urxvt and st name themselves in
 // no variable `Place::of` reads, so only the processes above a session tell
@@ -1145,7 +1164,8 @@ fn herdr_and_rex_are_not_split_from_another_emulator_started_in_them() {
             assert_eq!(ran, [], "{pairs:?}");
             assert!(ENV.contains(&emulator.0), "the server sees {}", emulator.0);
         }
-        let (_, _, ran) = opened(&[&place[..], &[("TERM", "xterm-256color")]].concat(), fine);
+        let alone = [&place[..], &[("TERM", "xterm-256color")]].concat();
+        let (_, _, ran) = opened(&alone, in_a_herdr_pane(fine));
         assert_eq!(ran.len(), 1, "{place:?} alone is split");
     }
     let rex = [("TERM", "xterm-rex"), ("TERM_PROGRAM", "rex"), emulators[0]];
@@ -1170,7 +1190,7 @@ fn a_command_that_fails_leaves_the_user_the_command() {
         &[("TERM_PROGRAM", "iTerm.app")][..],
         &[("TERM_PROGRAM", "ghostty")][..],
     ] {
-        let tree = processes(GHOSTTY_APP);
+        let tree = processes(top(pairs, GHOSTTY_APP));
         let (_, how, ran) = opened(pairs, |cmd: &Cmd| {
             tree(cmd).ok_or_else(|| "it could not be run".to_string())
         });
@@ -1194,7 +1214,7 @@ fn a_command_that_did_not_answer_may_have_split() {
         &[("TERM_PROGRAM", "iTerm.app")][..],
         &[("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")][..],
     ] {
-        let tree = processes("iTerm2");
+        let tree = processes(top(pairs, "iTerm2"));
         let (_, how, ran) = opened(pairs, |cmd: &Cmd| {
             tree(cmd).ok_or_else(|| "osascript did not answer".to_string())
         });
@@ -1250,11 +1270,12 @@ fn a_command_that_did_not_answer_may_have_split() {
 // answer opened no split: the user is left the command with that reason.
 #[test]
 fn a_step_that_did_not_answer_around_the_split_opened_none() {
-    // ps, before WezTerm, iTerm2 or Ghostty is asked for a split.
+    // ps, before WezTerm, iTerm2, Ghostty or herdr is asked for a split.
     for pairs in [
         &WEZTERM[..],
         &[("TERM_PROGRAM", "iTerm.app")][..],
         &[("TERM_PROGRAM", "ghostty")][..],
+        &[("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")][..],
     ] {
         let (_, how, _) = opened(pairs, |cmd: &Cmd| {
             if cmd.program == PS {
@@ -1290,11 +1311,12 @@ fn a_step_that_did_not_answer_around_the_split_opened_none() {
     }
     // herdr's run, after which the split is closed.
     let herdr = [("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")];
-    let (_, how, ran) = opened(&herdr, |cmd: &Cmd| match cmd.args[1].as_str() {
+    let unanswered = |cmd: &Cmd| match cmd.args[1].as_str() {
         "split" => Ok(r#"{"result":{"pane":{"pane_id":"w1:p2"}}}"#.into()),
         "run" => Err("herdr did not answer".into()),
         _ => Ok(String::new()),
-    });
+    };
+    let (_, how, ran) = opened(&herdr, in_a_herdr_pane(unanswered));
     assert_eq!(by_hand(how), "herdr did not answer");
     assert_eq!(spelled(&ran[2]), "herdr | pane | close | w1:p2");
 }
@@ -1380,7 +1402,7 @@ fn a_server_with_only_the_handed_variables_opens_what_the_terminals_own_would() 
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
-        let tree = processes(GHOSTTY_APP);
+        let tree = processes(top(&pairs, GHOSTTY_APP));
         let reply = |cmd: &Cmd| {
             Ok(
                 tree(cmd).unwrap_or_else(|| match cmd.args.get(1).map(String::as_str) {

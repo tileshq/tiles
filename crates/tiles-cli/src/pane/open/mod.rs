@@ -7,7 +7,10 @@
 //! on, so `WezTerm`, iTerm2 and Ghostty are split only at a pane on this
 //! session's own tty ([`Above::ttys`]); a Ghostty that reports no ttys only
 //! at its one pane, when no other terminal stands between it and this
-//! session. In tmux, where the pane would stay blank, nothing is opened.
+//! session. herdr names a session's pane only in a variable, so it is split
+//! only where a herdr process stands above this session with no tty between
+//! the two but the session's own. In tmux, where the pane would stay blank,
+//! nothing is opened.
 //! Every command is an argument list run without a shell; a line a
 //! shell does read is built by [`tiles_term::shell::line`], which refuses a
 //! word that could drive the terminal. Nothing here writes to a terminal
@@ -30,7 +33,7 @@ const GHOSTTY: &str = include_str!("ghostty.js");
 const ITERM2: &str = include_str!("iterm2.applescript");
 const OSASCRIPT: &str = "/usr/bin/osascript";
 /// Looked up on `PATH` off macOS: not every Linux has it in `/bin`.
-const PS: &str = if cfg!(target_os = "macos") {
+pub(super) const PS: &str = if cfg!(target_os = "macos") {
     "/bin/ps"
 } else {
     "ps"
@@ -169,8 +172,9 @@ impl Place {
     /// either. A tmux that sets `TERM`, or that `TERM_PROGRAM` names, is the
     /// place whatever else is set, but for a `TERM` of kitty, Alacritty or
     /// foot, which set no `TERM_PROGRAM` and so keep tmux's when started from
-    /// its shell. herdr and Rex, whose openers see no tty, are not named
-    /// by `TERM_PROGRAM` where one of [`EMULATORS`] is set.
+    /// its shell. herdr and Rex are not named by `TERM_PROGRAM` where one of
+    /// [`EMULATORS`] is set: Rex's opener sees no tty, and herdr's sees one
+    /// only in the processes above this session.
     /// Outside a multiplexer and Orca, `TILES_TERMINAL` names the terminal.
     ///
     /// # Errors
@@ -348,7 +352,8 @@ fn asked(said: Result<String, String>) -> Result<String, Unsplit> {
 
 /// Opens a split to the right of this session running `start`, or says why
 /// the user has to. `pid` is this process, whose ancestors' ttys tell the
-/// panes of `WezTerm`, Ghostty and iTerm2 apart.
+/// panes of `WezTerm`, Ghostty and iTerm2 apart, and a herdr pane from a
+/// terminal started in it.
 pub fn open(
     place: Place,
     start: &Start,
@@ -363,7 +368,7 @@ pub fn open(
     let get = |k: &str| env(k).filter(|v| !v.is_empty());
     let need = |k: &str| get(k).ok_or_else(|| format!("{k} is not set"));
     let done = match place {
-        Place::Herdr => herdr(&get, &need, &line, run),
+        Place::Herdr => herdr(&get, &need, &line, run, pid),
         Place::Tmux => Err(
             "tmux shows no pictures, so the pane would stay blank in any split or window of it"
                 .into(),
@@ -485,13 +490,37 @@ fn kitty(
     .map(drop)
 }
 
+/// herdr names a session's pane only in `HERDR_PANE_ID`, which a terminal
+/// started from that pane's shell keeps. A pane's shell is a child of herdr's
+/// server, so the pane is this session's only where a herdr process stands
+/// above it with no tty between the two but the session's own
+/// ([`Above::ttys`]).
 fn herdr(
     get: &dyn Fn(&str) -> Option<String>,
     need: &dyn Fn(&str) -> Result<String, String>,
     line: &str,
     run: &Run<'_>,
+    pid: u32,
 ) -> Result<(), Unsplit> {
     let pane = need("HERDR_PANE_ID")?;
+    let above = Above::of(run, pid);
+    let at = above
+        .chain
+        .iter()
+        .position(|a| {
+            let program = a.command.split_whitespace().next().unwrap_or_default();
+            program.rsplit('/').next() == Some("herdr")
+        })
+        .ok_or_else(|| above.why("this session runs under no herdr process"))?;
+    let mine = above.ttys();
+    let direct = !mine.is_empty()
+        && above.chain[..at]
+            .iter()
+            .filter_map(|a| a.tty.as_deref())
+            .all(|tty| mine.contains(&tty));
+    if !direct {
+        return Err("the herdr pane in HERDR_PANE_ID is not the one this session is in".into());
+    }
     let bin = get("HERDR_BIN_PATH").unwrap_or_else(|| "herdr".into());
     let said = asked(run(&Cmd::new(
         bin.clone(),
