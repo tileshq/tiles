@@ -455,6 +455,9 @@ pub struct Plan {
     /// How to put [`Plan::path`] on `PATH` by hand, for the startup file of
     /// the login shell, when the scripts do not.
     pub hint: Option<String>,
+    /// The login shell, the one a new terminal tab starts, when `$SHELL`
+    /// names zsh, bash or fish.
+    pub login: Option<Kind>,
 }
 
 impl Plan {
@@ -488,6 +491,13 @@ impl Plan {
         } else {
             pending
         }
+    }
+
+    /// Whether a new terminal tab starts one of [`Plan::shells`], so reads
+    /// what the edits put on `PATH`: not for a tcsh or other login shell.
+    #[must_use]
+    pub fn reaches_login(&self) -> bool {
+        self.login.is_some_and(|k| self.shells.contains(&k))
     }
 }
 
@@ -709,6 +719,7 @@ pub fn plan(
                 &d.display().to_string(),
             )
         }),
+        login,
         ..Plan::default()
     };
     let mut held_by = Vec::new();

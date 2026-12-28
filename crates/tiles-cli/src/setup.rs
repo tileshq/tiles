@@ -1286,14 +1286,16 @@ fn shell_edits(
     let failed = (go && !dry_run && !shell.edits.is_empty())
         .then(|| crate::shell::apply(&shell.edits).err())
         .flatten();
+    // A new tab of a login shell the wiring leaves out reads none of it.
+    let reaches = !shell.files.is_empty() && shell.reaches_login();
     let added = shell
         .path
         .as_deref()
-        .filter(|_| written && failed.is_none() && !shell.files.is_empty());
+        .filter(|_| written && failed.is_none() && reaches);
     let would = shell
         .path
         .as_deref()
-        .filter(|_| dry_run && !shell.files.is_empty() && !shell.edits.is_empty());
+        .filter(|_| dry_run && reaches && !shell.edits.is_empty());
     (failed, (added, would))
 }
 

@@ -2872,6 +2872,67 @@ fn declined_the_path_hint_names_the_bash_login_file_that_exists() {
 }
 
 #[test]
+fn a_login_shell_the_wiring_leaves_out_is_not_told_tiles_was_added_to_path() {
+    let dirs = dirs("shell-tcsh-zshrc");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    std::fs::write(&places.zshrc, "export EDITOR=vi\n").unwrap();
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(
+        vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+        warp(),
+        &copies,
+        &[],
+    );
+    r.shell = crate::shell::plan(
+        &places,
+        &|k| match k {
+            "SHELL" => Some("/bin/tcsh".into()),
+            "PATH" => Some("/usr/bin:/bin".into()),
+            _ => None,
+        },
+        &bin.join("tiles"),
+        &crate::shell::Found {
+            harnesses: vec![Harness::Pi],
+            ..crate::shell::Found::default()
+        },
+    );
+    let dir = bin.display();
+    // A new tcsh tab reads neither .zshrc nor Tiles' files.
+    let off = format!(
+        "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab)\n"
+    );
+
+    let dry = Args {
+        dry_run: true,
+        ..Args::default()
+    };
+    let (text, _, _) = drive(dry, &r, None);
+    assert!(text.contains(&off), "{text}");
+    assert!(!text.contains("through the shell wiring"), "{text}");
+
+    let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains("  Shell          (added Tiles to zsh; open a new terminal tab to use it)\n"),
+        "{text}"
+    );
+    assert!(text.contains(&off), "{text}");
+    assert!(!text.contains("to PATH; open a new terminal tab"), "{text}");
+    assert!(
+        text.contains("Not yet: see the Tiles on PATH line, then "),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
 fn with_no_harness_a_no_still_says_what_to_install() {
     let dirs = dirs("shell-no-harness-no");
     std::fs::create_dir_all(&dirs.home).unwrap();
