@@ -202,7 +202,46 @@ const KEY_SORT: KeyCap = (" s ", " sort");
 const KEY_DRILL: KeyCap = (" d ", " drill");
 const KEY_UP: KeyCap = (" u ", " up");
 const KEY_RESET: KeyCap = (" r ", " reset");
+const KEY_HELP: KeyCap = (" ? ", " keys");
 const KEY_CLOSE: KeyCap = (" q ", " close");
+/// What `?` shows in place of the cards (ADR-197): each key and gesture of
+/// the pane and what it does, in the order a user meets them. Every line
+/// passes through the sanitizer, as the status line does, and any key
+/// closes it.
+const HELP: [(&str, &str); 11] = [
+    ("point", "show the values under the pointer"),
+    (
+        "click",
+        "highlight that value on every chart; click it again, or empty space, to clear",
+    ),
+    ("click a legend entry", "hide that series on its card"),
+    ("s", "sort the card under the pointer"),
+    (
+        "d",
+        "drill a card drawn from an Omni date field one timeframe finer",
+    ),
+    ("u", "go back up from a drill"),
+    ("r", "reset: clear everything picked"),
+    ("↑ ↓, wheel", "scroll a dashboard taller than the pane"),
+    (
+        "Page Up, Page Down, Home, End",
+        "scroll a page, or to the top or the foot",
+    ),
+    ("q", "close the pane"),
+    ("?", "show these keys"),
+];
+/// The title over the keys `?` shows.
+const HELP_TITLE: &str = "Keys";
+/// The first row of the keys `?` shows, under their title, in a pane with
+/// the rows for both; a shorter pane shows the keys alone, from its top.
+const HELP_ROW: u16 = 3;
+/// What the status line says under the keys `?` shows, in the longest form
+/// that fits.
+const HELP_CLOSES: [&str; 3] = [
+    "press any key to go back to the cards",
+    "any key goes back",
+    "any key",
+];
 
 /// What a text at the left of the status line is, which says when a narrow
 /// line gives it up (ADR-205).
@@ -593,6 +632,8 @@ struct App<'a> {
     lost: Vec<bool>,
     /// The hover overlay on screen.
     overlay: Option<Overlay>,
+    /// The keys `?` shows are on screen in place of the cards ([`HELP`]).
+    help: bool,
     /// The pointer's last place in device pixels, which the keys act at.
     pointer: Option<(u32, u32)>,
     /// The keys the status line on screen offers for the card under the
@@ -1242,7 +1283,7 @@ impl App<'_> {
 
     /// The keys that do something now, for the right of the status line
     /// (ADR-205): the arrows where the page scrolls, those of `offers`,
-    /// `r` once something is picked, and `q`.
+    /// `r` once something is picked, `?` for every key (ADR-197), and `q`.
     fn keys(&self, offers: Offers) -> Vec<KeyCap> {
         let picked = matches!(&self.content, Content::Dashboard { state, .. } if !state.is_empty());
         [
@@ -1251,6 +1292,7 @@ impl App<'_> {
             (offers.drill, KEY_DRILL),
             (offers.up, KEY_UP),
             (picked, KEY_RESET),
+            (true, KEY_HELP),
             (true, KEY_CLOSE),
         ]
         .into_iter()
@@ -1261,8 +1303,13 @@ impl App<'_> {
     /// The status line (ADR-070, ADR-205), in the theme's colours. At the
     /// left what the user picked or what a click does, then any note; at
     /// the right how many cards end below the pane and the keys that do
-    /// something now. It names no card and no file.
+    /// something now. It names no card and no file. Under the keys `?`
+    /// shows it says how to close them ([`App::help_status`]).
     fn status_bytes(&self) -> Vec<u8> {
+        if self.help {
+            self.offered.set(Offers::default());
+            return self.help_status();
+        }
         if let Some(need) = self.narrow {
             self.offered.set(Offers::default());
             return self.narrow_bytes(need);
@@ -1318,8 +1365,9 @@ impl App<'_> {
     /// Fits the status line to the pane's width (ADR-205): shortens
     /// `texts`, its left side, where it must, and returns its right side.
     /// A line too narrow for all of it gives up one part at a time: the
-    /// guide's long form, the room between the keys and the count's
-    /// `cards`, then `↑↓`, `s`, `d`, `u`, the count's `more` and `r`; then,
+    /// guide's long form, `?` (ADR-197), the room between the keys and the
+    /// count's `cards`, then `↑↓`, `s`, `d`, `u`, the count's `more` and
+    /// `r`; then,
     /// at the left, what else stands, the pick's words after its comma, the
     /// guide, the pick, the note's words that do not fit, and that a card
     /// is opening; and last the count and `q`. Nothing is cut inside a
@@ -1339,13 +1387,15 @@ impl App<'_> {
         let count = |form: usize| (self.below() > 0).then(|| below[form].clone());
         // The guide keeps one form wherever the pointer is and however far
         // the page is scrolled: the one that fits beside every key a card
-        // of this pane may add and the widest count.
+        // of this pane may add and the widest count. `?` is not among
+        // them: it goes before the guide shortens for it.
         let cards = self.slots.iter().filter(|s| s.intent.is_some()).count();
-        let widest = Right {
+        let mut widest = Right {
             wide: true,
             count: self.scrolls().then(|| below_forms(cards)[0].clone()),
             keys: self.keys(self.offers_anywhere().or(offers)),
         };
+        widest.without(KEY_HELP);
         if let (Some(guide), Some(i)) = (guide, at(texts, Part::Guide))
             && !fits(texts, &widest)
         {
@@ -1356,28 +1406,30 @@ impl App<'_> {
             count: count(0),
             keys: self.keys(offers),
         };
-        for step in 0..14 {
+        for step in 0..15 {
             if fits(texts, &right) {
                 break;
             }
             match step {
-                // The right side, down to the count and `q`.
-                0 => (right.wide, right.count) = (false, count(1)),
-                1 => right.without(KEY_SCROLL),
-                2 => right.without(KEY_SORT),
-                3 => right.without(KEY_DRILL),
-                4 => right.without(KEY_UP),
-                5 => right.count = count(2),
-                6 => right.without(KEY_RESET),
+                // The right side, down to the count and `q`: first `?`,
+                // which opens the keys whether or not the line shows it.
+                0 => right.without(KEY_HELP),
+                1 => (right.wide, right.count) = (false, count(1)),
+                2 => right.without(KEY_SCROLL),
+                3 => right.without(KEY_SORT),
+                4 => right.without(KEY_DRILL),
+                5 => right.without(KEY_UP),
+                6 => right.count = count(2),
+                7 => right.without(KEY_RESET),
                 // The left side.
-                7 => {
+                8 => {
                     while !fits(texts, &right)
                         && let Some(i) = at(texts, Part::Also)
                     {
                         texts.remove(i);
                     }
                 }
-                8 => {
+                9 => {
                     if let Some(i) = at(texts, Part::Pick)
                         && let Some(comma) = texts[i].1.rfind(',')
                     {
@@ -1387,9 +1439,9 @@ impl App<'_> {
                         texts[i].1 = "   opening…".into();
                     }
                 }
-                9 => texts.retain(|t| t.0 != Part::Guide),
-                10 => texts.retain(|t| t.0 != Part::Pick),
-                11 => {
+                10 => texts.retain(|t| t.0 != Part::Guide),
+                11 => texts.retain(|t| t.0 != Part::Pick),
+                12 => {
                     if let (Some(note), Some(i)) = (&self.note, at(texts, Part::Note)) {
                         // A note that opens the line has no gap before it.
                         let gap = if i == 0 {
@@ -1402,7 +1454,7 @@ impl App<'_> {
                         texts.retain(|t| !t.1.is_empty());
                     }
                 }
-                12 => texts.retain(|t| t.0 != Part::Opening),
+                13 => texts.retain(|t| t.0 != Part::Opening),
                 // And the count, so that `q` is the last to go.
                 _ => right.count = None,
             }
@@ -1482,8 +1534,12 @@ impl App<'_> {
         bytes.extend(pane::END_UPDATE.as_bytes());
     }
 
-    /// Every card from nothing: the first frame and after a resize.
+    /// Every card from nothing: the first frame and after a resize; the
+    /// keys `?` shows in their place while those are open.
     fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
+        if self.help {
+            return Ok(self.help_frame());
+        }
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(pane::CLEAR.as_bytes());
         bytes.extend(self.page_bytes());
@@ -1499,6 +1555,135 @@ impl App<'_> {
         bytes.extend(self.status_bytes());
         self.end_update(&mut bytes);
         Ok(Update { bytes, cards })
+    }
+
+    /// Shows the keys ([`HELP`]) in place of every card, until a key closes
+    /// them ([`App::close_help`]).
+    fn open_help(&mut self) -> Update {
+        self.begin("help");
+        self.help = true;
+        // The screen is cleared of every picture, the overlay's too.
+        self.overlay = None;
+        self.help_frame()
+    }
+
+    /// Closes the keys and draws every card again from nothing, as after a
+    /// resize: the terminal holds none of their pictures by now.
+    fn close_help(&mut self) -> Result<Update, String> {
+        self.begin("help");
+        self.help = false;
+        self.lay_out()?;
+        self.draw_all("help")
+    }
+
+    /// What the keys on screen do with `event` (ADR-197): any key closes
+    /// them and does nothing else, `q` too, and the pointer draws nothing
+    /// and picks nothing. `Some(false)` to quit, on Control-C and
+    /// Control-D; `Some(true)` once the event is spent; `None` for
+    /// anything else, an answer or a report of the terminal's or a paste,
+    /// which is read as ever.
+    fn help_takes(&mut self, event: &Event) -> Result<Option<bool>, String> {
+        match *event {
+            Event::Key(Key::Interrupt | Key::EndOfInput) => Ok(Some(false)),
+            Event::Key(_) => {
+                let u = self.close_help()?;
+                self.send("help", &u)?;
+                Ok(Some(true))
+            }
+            Event::Mouse(m) => {
+                // Where the pointer is, and that a press reached the pane,
+                // stay true for when the cards are back.
+                match m.kind {
+                    MouseKind::Move { .. } | MouseKind::ScrollUp | MouseKind::ScrollDown => {
+                        self.pointer = Some(self.pixel(m.x, m.y));
+                    }
+                    MouseKind::Press(_) => {
+                        self.pressed = true;
+                        self.arrived = false;
+                    }
+                    MouseKind::Release(_) => {}
+                }
+                Ok(Some(true))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The screen cleared of every picture, the page, the keys and the
+    /// status line that says how to close them.
+    fn help_frame(&self) -> Update {
+        let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
+        bytes.extend(pane::CLEAR.as_bytes());
+        bytes.extend(self.page_bytes());
+        bytes.extend(self.help_bytes());
+        bytes.extend(self.status_bytes());
+        self.end_update(&mut bytes);
+        Update { bytes, cards: 0 }
+    }
+
+    /// The keys' title and one line a key, each through
+    /// [`pane::status_spans`] and so the sanitizer, as many as fit above
+    /// the status line, each cut to the pane's width. A pane too short for
+    /// the title and every key shows the keys alone. The keys stand in one
+    /// column where every line fits beside it.
+    fn help_bytes(&self) -> Vec<u8> {
+        let pal = self.engine().tokens().palette(self.look.theme);
+        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let (ink, muted, cap) = (rgb(pal.ink), rgb(pal.muted), rgb(pal.grid));
+        let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
+        let status = self.size.0.saturating_sub(1);
+        let chars = |s: &str| s.chars().count();
+        let widest = HELP.iter().map(|(k, _)| chars(k)).max().unwrap_or(0);
+        let longest = HELP.iter().map(|(_, w)| chars(w)).max().unwrap_or(0);
+        // The cap's spaces, the gap and the last column, which stays empty.
+        let column = 2 * inset.len() + widest + 2 + 2 + longest < usize::from(self.size.1);
+        let titled = usize::from(status) >= usize::from(HELP_ROW) + HELP.len();
+        let first = if titled { HELP_ROW } else { 0 };
+        let mut out = String::new();
+        if titled {
+            let title = [
+                pane::Span::new(&inset, muted),
+                pane::Span {
+                    bold: true,
+                    ..pane::Span::new(HELP_TITLE, ink)
+                },
+            ];
+            out.push_str(&pane::status_spans(1, self.size.1, &title, &[]));
+        }
+        for ((key, what), row) in HELP.iter().zip(first..status) {
+            let key = format!(" {key} ");
+            let pad = if column { widest + 2 } else { chars(&key) };
+            let gap = " ".repeat(pad - chars(&key) + 2);
+            let line = [
+                pane::Span::new(&inset, muted),
+                pane::Span {
+                    bg: Some(cap),
+                    ..pane::Span::new(&key, ink)
+                },
+                pane::Span::new(&gap, muted),
+                pane::Span::new(what, ink),
+            ];
+            out.push_str(&pane::status_spans(row, self.size.1, &line, &[]));
+        }
+        out.into_bytes()
+    }
+
+    /// The status line under the keys `?` shows: how to close them, in the
+    /// longest form that fits.
+    fn help_status(&self) -> Vec<u8> {
+        let pal = self.engine().tokens().palette(self.look.theme);
+        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
+        let room = usize::from(self.size.1.saturating_sub(1));
+        let inset = " ".repeat(usize::from(tiles_mcp::card::PANE_MARGIN));
+        let (inset, text) = HELP_CLOSES
+            .iter()
+            .find(|f| inset.len() + f.len() <= room)
+            .map_or(("", HELP_CLOSES[HELP_CLOSES.len() - 1]), |f| {
+                (inset.as_str(), *f)
+            });
+        let left = [pane::Span::new(inset, muted), pane::Span::new(text, ink)];
+        pane::status_spans(self.size.0.saturating_sub(1), self.size.1, &left, &[]).into_bytes()
     }
 
     /// Adds slot `i`'s [`App::card_bytes`] as image `id` to `bytes`, and
@@ -2284,6 +2469,14 @@ impl App<'_> {
         let mut moved = None;
         let mut scrolled = 0isize;
         for (i, event) in events.iter().enumerate() {
+            if self.help
+                && let Some(goes_on) = self.help_takes(event)?
+            {
+                if !goes_on {
+                    return Ok(false);
+                }
+                continue;
+            }
             if let Event::Mouse(m) = *event {
                 // A wheel step reports where the pointer is, too.
                 if matches!(
@@ -2345,6 +2538,7 @@ impl App<'_> {
                 Event::Key(Key::Char('r')) => self.reset()?.map(|u| ("reset", u)),
                 Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
                 Event::Key(Key::End) => self.scroll_page(isize::MAX)?.map(|u| ("scroll", u)),
+                Event::Key(Key::Char('?')) => Some(("help", self.open_help())),
                 Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput) => return Ok(false),
                 // Pasted text is dropped whole: none of it is a key.
                 Event::Paste(ref paste) => {
@@ -2565,14 +2759,17 @@ impl App<'_> {
         if let Some(now) = resized {
             self.size = now;
         }
-        match self.swap(id, fetches, content, resized.is_some()) {
+        // Another card closes the keys `?` showed: the screen is drawn
+        // whole, as at a new size.
+        let whole = std::mem::take(&mut self.help) || resized.is_some();
+        match self.swap(id, fetches, content, whole) {
             Ok(u) => {
                 self.send("show", &u)?;
                 self.tell(&wire::Say::Shown { n });
                 Ok(true)
             }
             Err(e) => {
-                if resized.is_some() {
+                if whole {
                     self.resize()?;
                 }
                 self.keep(n, Not::of(&e, fetches))
@@ -3089,6 +3286,7 @@ fn show(
         ids: Vec::new(),
         lost: Vec::new(),
         overlay: None,
+        help: false,
         pointer: None,
         offered: Cell::default(),
         note: note.map(Note::from),
@@ -3345,12 +3543,25 @@ mod tests {
 
     #[test]
     fn the_usage_text_names_the_pane() {
-        // A build with the pane (this one, with debug assertions) lists it
-        // with its help; a release build leaves it out (ADR-070).
+        // A build with the pane (this one, with debug assertions, and a
+        // nightly one) lists it with its help; a stable release build
+        // leaves it out (ADR-197).
         let text = crate::help::overview(&[]);
         assert!(text.contains("\n  tiles pane      "), "{text}");
         let help = crate::help::command("pane", &[]).unwrap();
         assert!(help.contains(&format!("usage: {USAGE}\n")), "{help}");
+        // What scripts/check-release-binary.py looks for in a binary, to
+        // tell one with the pane from one without: its list holds these
+        // words, and the usage text starts with them, so a reworded usage
+        // cannot leave that check looking for words no build has.
+        let needle = "tiles pane <chart.json";
+        assert!(USAGE.starts_with(needle), "{USAGE}");
+        let script = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/check-release-binary.py"
+        );
+        let script = std::fs::read_to_string(script).unwrap();
+        assert!(script.contains(&format!("b\"{needle}\"")), "{needle}");
     }
 
     use super::{
@@ -3472,6 +3683,7 @@ mod tests {
             ids: Vec::new(),
             lost: Vec::new(),
             overlay: None,
+            help: false,
             pointer: None,
             offered: Cell::default(),
             note: None,
@@ -4370,6 +4582,300 @@ mod tests {
         let set = |app: &mut App<'_>| app.arrived = true;
         said_whole(super::HINT_HERE, set);
         said_whole_on(&pane_fixture("dashboard.json"), super::HINT_HERE, set);
+    }
+
+    /// What `bytes` write as text, line by line: each cursor move starts a
+    /// line of its own, and every other control sequence and picture is
+    /// left out. Panics on any control sequence but a cursor move, an
+    /// erase, a colour, an update's markers and a picture's.
+    fn screen_text(bytes: &[u8]) -> String {
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        let mut out = String::new();
+        let mut rest = text.chars().peekable();
+        while let Some(c) = rest.next() {
+            match c {
+                '\x1b' if rest.peek() == Some(&'_') => {
+                    // A picture's command, to the string terminator.
+                    let mut last = ' ';
+                    for c in rest.by_ref() {
+                        if last == '\x1b' && c == '\\' {
+                            break;
+                        }
+                        last = c;
+                    }
+                }
+                '\x1b' => {
+                    assert_eq!(rest.next(), Some('['), "{text:?}");
+                    let mut params = String::new();
+                    let end = loop {
+                        let c = rest.next().unwrap();
+                        if c.is_ascii_alphabetic() {
+                            break c;
+                        }
+                        params.push(c);
+                    };
+                    let allowed = matches!(
+                        (end, params.as_str()),
+                        ('H' | 'm', _) | ('K' | 'J', "2") | ('h' | 'l', "?2026")
+                    );
+                    assert!(allowed, "CSI {params}{end} in {text:?}");
+                    if end == 'H' {
+                        out.push('\n');
+                    }
+                }
+                c => {
+                    assert!(!c.is_control(), "{c:?} in {text:?}");
+                    out.push(c);
+                }
+            }
+        }
+        out
+    }
+
+    fn take(tty: &Screen) -> Vec<u8> {
+        std::mem::take(&mut *tty.written.borrow_mut())
+    }
+
+    /// Every key and gesture the pane acts on, with words of what `?` says
+    /// it does: written here by hand, not read from the pane's own table.
+    const EVERY_KEY: [(&str, &str); 11] = [
+        ("point", "values under the pointer"),
+        ("click", "highlight that value on every chart"),
+        ("click a legend entry", "hide that series"),
+        ("s", "sort"),
+        ("d", "drill"),
+        ("u", "back up from a drill"),
+        ("r", "reset"),
+        ("↑ ↓, wheel", "scroll a dashboard"),
+        ("Page Up, Page Down, Home, End", "scroll a page"),
+        ("q", "close the pane"),
+        ("?", "show these keys"),
+    ];
+
+    // ADR-197: `?` shows every key and gesture with what it does, in place
+    // of the cards, as text with no control sequence but a cursor move, an
+    // erase and a colour; the pointer does nothing then, and any key closes
+    // them and does nothing else, `q` included, and draws the cards again.
+    #[test]
+    fn the_keys_show_every_key_through_the_sanitizer_and_any_key_closes_them() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[move_to(x, y)]).unwrap();
+            assert!(app.overlay.is_some());
+            let keys = [
+                Key::Char('q'),
+                Key::Char('s'),
+                Key::Char('d'),
+                Key::Char('u'),
+                Key::Char('r'),
+                Key::Char('x'),
+                Key::Char('?'),
+                Key::Enter,
+                Key::Escape,
+                Key::Down,
+                Key::PageDown,
+                Key::Home,
+            ];
+            let sent = |b: &[u8]| String::from_utf8_lossy(b).matches("a=T").count();
+            for key in keys {
+                take(&tty);
+                assert!(app.handle(&[Event::Key(Key::Char('?'))]).unwrap());
+                assert!(app.help && app.overlay.is_none(), "{key:?}");
+                let shown = take(&tty);
+                assert!(shown.starts_with(super::pane::BEGIN_UPDATE.as_bytes()));
+                assert!(shown.ends_with(super::pane::END_UPDATE.as_bytes()));
+                let text = screen_text(&shown);
+                assert!(text.contains("\n  Keys\n"), "{text}");
+                for (k, does) in EVERY_KEY {
+                    let line = text
+                        .lines()
+                        .find(|l| l.starts_with(&format!("   {k}   ")))
+                        .unwrap_or_else(|| panic!("{k}: {text}"));
+                    assert!(line.contains(does), "{k}: {line}");
+                }
+                assert_eq!(
+                    text.lines().filter(|l| !l.trim().is_empty()).count(),
+                    EVERY_KEY.len() + 2,
+                    "the title, a line a key and the status line: {text}"
+                );
+                assert!(
+                    text.trim_end()
+                        .ends_with("\n  press any key to go back to the cards"),
+                    "{text}"
+                );
+                assert_eq!(sent(&shown), 1, "the page alone");
+                // The pointer draws nothing, a click picks nothing, and
+                // pasted text is no key.
+                let paste = Event::Paste(Paste {
+                    bytes: b"q".to_vec(),
+                    cut: false,
+                });
+                app.handle(&[move_to(x, y), press(x, y), paste]).unwrap();
+                assert!(take(&tty).is_empty(), "{key:?}");
+                assert_eq!(focus(app), None);
+                assert!(app.help, "{key:?}");
+                assert!(app.handle(&[Event::Key(key)]).unwrap(), "{key:?} quit");
+                assert!(!app.help, "{key:?}");
+                let closed = take(&tty);
+                assert!(sent(&closed) > 1, "{key:?}: the page and the cards again");
+                let closed = screen_text(&closed);
+                assert!(!closed.contains("any key"), "{key:?}: {closed}");
+                assert!(closed.contains("close"), "{key:?}: {closed}");
+                match &app.content {
+                    Content::Dashboard { state, page, .. } => {
+                        assert!(state.is_empty(), "{key:?}");
+                        assert_eq!(page.offset, 0, "{key:?}");
+                    }
+                    Content::Stress { .. } => unreachable!(),
+                }
+            }
+            // Control-C and Control-D still quit.
+            for quit in [Key::Interrupt, Key::EndOfInput] {
+                app.help = false;
+                app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
+                assert!(!app.handle(&[Event::Key(quit)]).unwrap());
+            }
+        });
+    }
+
+    // The keys fit any pane: each line is cut to its width, none goes below
+    // the status line, a pane too short for the title shows the keys alone,
+    // and a resize draws them again at the new size.
+    #[test]
+    fn the_keys_are_cut_to_a_small_pane_and_drawn_again_on_a_resize() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
+            let wide = screen_text(&take(&tty));
+            assert!(
+                wide.contains("   Page Up, Page Down, Home, End   scroll a page"),
+                "{wide}"
+            );
+            assert!(wide.contains("   q                               close"));
+            for (rows, cols) in [(15, 60), (12, 80), (8, 30), (3, 12), (1, 4), (24, 80)] {
+                app.size = (rows, cols);
+                app.resize().unwrap();
+                let bytes = take(&tty);
+                let text = screen_text(&bytes);
+                assert!(app.help);
+                for line in text.lines() {
+                    assert!(
+                        line.chars().count() < usize::from(cols),
+                        "{line:?} at {cols}"
+                    );
+                }
+                let moves = String::from_utf8_lossy(&bytes)
+                    .split("\x1b[")
+                    .filter_map(|s| s.split_once('H').map(|(at, _)| at.to_string()))
+                    .filter(|at| at.chars().all(|c| c.is_ascii_digit() || c == ';'))
+                    .filter_map(|at| at.split_once(';')?.0.parse::<u16>().ok())
+                    .collect::<Vec<_>>();
+                assert!(
+                    moves.iter().all(|row| *row <= rows),
+                    "{moves:?} in {rows} rows"
+                );
+                let keys = text.lines().filter(|l| l.starts_with("   ")).count();
+                let title = text.contains("\n  Keys\n");
+                let expected = match rows {
+                    15.. => (EVERY_KEY.len(), true),
+                    // No room for the title and every key: the keys alone.
+                    _ => (EVERY_KEY.len().min(usize::from(rows) - 1), false),
+                };
+                assert_eq!((keys, title), expected, "{rows}x{cols}: {text}");
+                let closes = match cols {
+                    60.. => "\n  press any key to go back to the cards",
+                    30 => "\n  any key goes back",
+                    12 => "\n  any key",
+                    // Too narrow for any of it: cut, like any line.
+                    _ => "\nan…",
+                };
+                assert!(text.trim_end().ends_with(closes), "{rows}x{cols}: {text}");
+            }
+            assert!(app.handle(&[Event::Key(Key::Char('?'))]).unwrap());
+            assert!(!app.help);
+        });
+    }
+
+    // Another card the agent shows closes the keys: it is drawn whole, with
+    // none of the keys' lines left under it.
+    #[test]
+    fn a_card_shown_over_the_keys_closes_them_and_is_drawn_whole() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let mut parser = Parser::default();
+            app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
+            take(&tty);
+            assert!(app.show(1, "d4e5f6", &mut parser).unwrap());
+            assert!(!app.help);
+            let raw = String::from_utf8_lossy(&take(&tty)).into_owned();
+            assert!(raw.contains(super::pane::CLEAR), "{raw:?}");
+            assert!(raw.matches("a=T").count() > 1, "the page and the card");
+            assert!(!raw.contains("any key"), "{raw:?}");
+            // A card that cannot be read changes nothing on screen: the keys
+            // stay, under the line that says how to close them, and the
+            // note that it was not opened shows once they are closed.
+            app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
+            take(&tty);
+            assert!(app.show(2, "bad0ad", &mut parser).unwrap());
+            assert!(app.help);
+            assert_eq!(
+                lines_written(&tty),
+                ["press any key to go back to the cards"]
+            );
+            take(&tty);
+            app.handle(&[Event::Key(Key::Char('x'))]).unwrap();
+            assert!(!app.help);
+            let last = lines_written(&tty).pop().unwrap();
+            assert!(last.contains("another card was not opened"), "{last}");
+        });
+    }
+
+    // ADR-197: the status line names `?` before `q` wherever all else fits
+    // beside it, and gives it up before anything else: at the first width
+    // too narrow for it the line is the one a column wider without it, and
+    // no narrower line has it. The guide shortens no sooner for it.
+    #[test]
+    fn the_status_line_names_the_keys_key_only_where_nothing_gives_way_to_it() {
+        const HELP: &str = "?  keys   ";
+        // The widest pane too narrow for it: the short guide, `q close`,
+        // and on the dashboard the count and `↑↓ scroll`, fill the line.
+        for (json, widest_without) in [(BARS.to_string(), 38), (pane_fixture("dashboard.json"), 67)]
+        {
+            let tty = Screen::default();
+            with_app(&json, (24, 200), &no_server(), &tty, |app| {
+                app.focus = Some(true);
+                let wide = said(app);
+                assert!(
+                    wide.starts_with(super::HINT.0.trim())
+                        && wide.ends_with("   ?  keys   q  close"),
+                    "{wide}"
+                );
+                let (mut before, mut gone) = (wide, None);
+                for cols in (20..200).rev() {
+                    app.size = (24, cols);
+                    app.lay_out().unwrap();
+                    if app.narrow.is_some() {
+                        break;
+                    }
+                    let line = said(app);
+                    if gone.is_some() {
+                        assert!(!line.contains('?'), "{cols}: {line}");
+                    } else if line.contains('?') {
+                        assert!(line.ends_with("   ?  keys   q  close"), "{cols}: {line}");
+                    } else {
+                        // Everything else stays as it was a column wider.
+                        assert_eq!(line, before.replace(HELP, ""), "{cols}");
+                        gone = Some(cols);
+                    }
+                    before = line;
+                }
+                assert_eq!(gone, Some(widest_without));
+                // It opens the keys whether or not the line names it.
+                assert!(app.handle(&[Event::Key(Key::Char('?'))]).unwrap());
+                assert!(app.help);
+            });
+        }
     }
 
     fn press(x: u32, y: u32) -> Event {
@@ -5489,6 +5995,7 @@ mod tests {
             ids: Vec::new(),
             lost: Vec::new(),
             overlay: None,
+            help: false,
             pointer: None,
             offered: Cell::default(),
             note: None,
