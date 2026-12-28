@@ -191,11 +191,28 @@ impl Pane {
         }
     }
 
-    /// Answers the probe, and waits for nothing after it.
+    /// Answers the probe, and waits for nothing after it. Returns a moment
+    /// before the answer was written: the pane's wait for its size starts
+    /// once it has read the answer, so no sooner than that. The thread then
+    /// stands still for `held`, as one the machine took the processor from
+    /// does.
     #[cfg(debug_assertions)]
-    fn answer(&mut self) {
-        self.wait_for(b"\x1b[c");
+    fn answer(&mut self, held: Duration) -> Instant {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while !has(&self.seen, b"\x1b[c") {
+            assert!(
+                Instant::now() < deadline,
+                "no probe in {} bytes",
+                self.seen.len()
+            );
+            if let Ok(chunk) = self.chunks.recv_timeout(Duration::from_millis(100)) {
+                self.seen.extend_from_slice(&chunk);
+            }
+        }
+        let before = Instant::now();
         self.send(PROBE_REPLY);
+        std::thread::sleep(held);
+        before
     }
 
     /// Waits for the first frame, ended by the status line and the end of
@@ -977,21 +994,54 @@ fn waited_ms(trace: &str) -> f64 {
 // told two sizes, and the pane rightly drew the first: such a try proves
 // nothing and is made again. So does a try whose second step came as the
 // pane's 600 ms wait for its size ran out: the pane rightly drew what it had
-// been told by then, and the cap, not the window, decided the frame.
+// been told by then, and the cap, not the window, decided the frame. That
+// wait starts once the pane has read the probe's answer, so the test's clock
+// starts a moment before it writes the answer: it can only take the pane's
+// wait for longer than it was, and a try it calls in time was.
 #[cfg(debug_assertions)]
 #[test]
 fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
-    /// The window the pane is given, in milliseconds.
-    const QUIET: &str = "300";
-    /// That window, less what a signal may take to arrive.
-    const APART: Duration = Duration::from_millis(290);
-    /// The pane's longest wait for its size. It mirrors `size::WAIT` in
-    /// src/pane/size.rs, which this test cannot reach, and must change with it.
-    const CAP: Duration = Duration::from_millis(600);
-    /// The cap, less what a signal may take to arrive.
-    const BEFORE_CAP: Duration = CAP.saturating_sub(Duration::from_millis(10));
+    if let Err(void) = told_its_size_late(5, Duration::ZERO) {
+        panic!(
+            "no try told both sizes within {APART:?} of each other and the last \
+             within {BEFORE_CAP:?} of the answer; (apart, last after the answer): {void:?}"
+        );
+    }
+}
+
+// A machine may take the processor from the test's thread right after it
+// wrote the probe's answer. Here it stands still there for the pane's whole
+// wait, which can so run out before either size is told: the pane then
+// rightly draws at 24 rows of 80 columns, and nothing of the try may be judged.
+#[cfg(debug_assertions)]
+#[test]
+fn a_late_size_try_held_after_its_answer_is_void() {
+    let judged = told_its_size_late(1, SIZE_CAP);
+    assert!(judged.is_err(), "a try the pane's cap decided was judged");
+}
+
+/// The window the late-size tests give the pane, in milliseconds.
+#[cfg(debug_assertions)]
+const QUIET: &str = "300";
+/// That window, less what a signal may take to arrive.
+#[cfg(debug_assertions)]
+const APART: Duration = Duration::from_millis(290);
+/// The pane's longest wait for its size. It mirrors `size::WAIT` in
+/// src/pane/size.rs, which these tests cannot reach, and must change with it.
+#[cfg(debug_assertions)]
+const SIZE_CAP: Duration = Duration::from_millis(600);
+/// The cap, less what a signal may take to arrive.
+#[cfg(debug_assertions)]
+const BEFORE_CAP: Duration = SIZE_CAP.saturating_sub(Duration::from_millis(10));
+
+/// Tells a split its size late, up to `tries` times, and judges the first
+/// try that is not void; `held` is how long the thread stands still once it
+/// has answered the probe. When every try was void, how far apart each told
+/// its sizes and how long after the answer it told the last.
+#[cfg(debug_assertions)]
+fn told_its_size_late(tries: usize, held: Duration) -> Result<(), Vec<(Duration, Duration)>> {
     let mut void = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..tries {
         let line = Line::new();
         let mut pane = Pane::start(
             "late-size",
@@ -1002,16 +1052,12 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
                 ("TILES_TEST_QUIET", QUIET),
             ],
         );
-        pane.answer();
-        let answered = Instant::now();
+        let answered = pane.answer(held);
         std::thread::sleep(Duration::from_millis(300));
         while let Ok(chunk) = pane.chunks.try_recv() {
             pane.seen.extend_from_slice(&chunk);
         }
-        assert!(
-            !has(&pane.seen, b"i=700"),
-            "a card drawn at a size not told"
-        );
+        let early = has(&pane.seen, b"i=700");
         let told = Instant::now();
         pane.pty.resize(size(50, 100)).unwrap();
         std::thread::sleep(Duration::from_millis(20));
@@ -1026,6 +1072,7 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
             void.push((gap, last));
             continue;
         }
+        assert!(!early, "a card drawn at a size not told");
         assert!(has(&out, b"\x1b[60;1H\x1b[2K"), "the status line's row");
         for row in [24, 50] {
             let at = format!("\x1b[{row};1H\x1b[2K");
@@ -1035,12 +1082,9 @@ fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
             );
         }
         assert!(updates(&trace, "resize").is_empty(), "{trace}");
-        return;
+        return Ok(());
     }
-    panic!(
-        "no try told both sizes within {APART:?} of each other and the last \
-         within {BEFORE_CAP:?} of the answer; (apart, last after the answer): {void:?}"
-    );
+    Err(void)
 }
 
 // A terminal that never says another size is drawn at once, unless the pane
@@ -1092,7 +1136,7 @@ fn a_pane_that_waits_for_its_size_still_ends_on_a_signal() {
             ("TILES_TEST_SIZE", "24x80"),
         ],
     );
-    pane.answer();
+    pane.answer(Duration::ZERO);
     std::thread::sleep(Duration::from_millis(50));
     let pid = pane.child.id().to_string();
     let killed = std::process::Command::new("kill")
