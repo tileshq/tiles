@@ -617,40 +617,70 @@ fn a_line_left_a_row_over_is_laid_out_again_a_row_shorter() {
     );
 }
 
-// ADR-204: a line laid out again has its plots a row shorter, and never
-// under their fewest rows. The demo's bar chart alone is 12 rows on cells
-// of 28.5 CSS pixels (57 device pixels at two to one). A row short of that,
-// its plot shorter by the row leaves it a row over, and a whole row more
-// would take its plot under 6 rows: it stops at 6, and the card fits.
+// ADR-221: a line laid out again has its plots a row shorter, and never
+// under their fewest rows. The demo's page on cells of 19.5 CSS pixels (39
+// device pixels at two to one), 14 rows short of its whole, is fitted with
+// its plots at their shortest: the plain theme's plot of 220 px less 4 rows
+// of 19.5, 142 px shorter. A line laid out again a row shorter there stops
+// at that, where a whole row more would ask 156.
 #[test]
 fn a_line_laid_out_again_keeps_its_plots_fewest_rows() {
     let painter = EnginePainter::new().unwrap();
+    let json = fixture("seven-cards.json");
+    let cell = 39.0 / 2.0;
+    let at = |view: Option<u16>| {
+        lay_on(&painter, &json, 83, view, (18.0, 39.0, 2.0))
+            .0
+            .expect("the fixture should lay out")
+    };
+    let whole = at(None);
+    let view = whole.cells.1 - 14;
+    let page = at(Some(view));
+    assert_eq!(page.cells.1, view, "the page fits its rows");
+    let most = 220.0 - 4.0 * cell;
+    let asked: Vec<f32> = page
+        .cards
+        .iter()
+        .filter_map(|c| c.align.map(|a| a.shorter))
+        .collect();
+    assert!(
+        asked.iter().any(|s| (s - most).abs() < 0.5),
+        "no plot asked {most} px shorter: {asked:?}"
+    );
+    assert!(
+        asked.iter().all(|s| *s <= most + 0.5),
+        "a plot asked more than {most} px shorter: {asked:?}"
+    );
+    for c in &page.cards {
+        let plot = c.scene.plot.height();
+        assert!(
+            c.align.is_none_or(|a| a.shorter < 0.5) || plot >= 4.0 * cell - 0.5,
+            "a {} plot is {plot} px, under 4 rows of {cell}",
+            c.scene.form
+        );
+    }
+}
+
+// ADR-221: a card that stands alone on its page keeps the single fit of
+// ADR-204. The demo's bar chart alone is 12 rows on cells of 28.5 CSS
+// pixels (57 device pixels at two to one); a row short of that, its plot
+// shorter by the row leaves it a row over, so it is left whole and scrolls.
+#[test]
+fn a_card_alone_a_row_over_after_its_fit_is_left_whole() {
+    let painter = EnginePainter::new().unwrap();
     let call: serde_json::Value = serde_json::from_str(&fixture("seven-cards.json")).unwrap();
     let bar = call["rows"][1][0].to_string();
-    let cell = 57.0 / 2.0;
     let at = |view: Option<u16>| {
         lay_on(&painter, &bar, 83, view, (18.0, 57.0, 2.0))
             .0
             .expect("the card should lay out")
     };
     let whole = at(None);
-    let view = whole.cells.1 - 1;
-    let page = at(Some(view));
-    let card = &page.cards[0];
-    assert_eq!(card.scene.form, "bar");
-    // Its plot was asked to be shorter by more than the row its card lost:
-    // it was laid out a second time.
-    assert!(
-        card.align.is_some_and(|a| a.shorter > cell + 0.5),
-        "asked {:?} px shorter, a row is {cell}",
-        card.align.map(|a| a.shorter)
-    );
-    assert_eq!(page.cells.1, view, "the card fits its rows");
-    let plot = card.scene.plot.height();
-    assert!(
-        plot >= 6.0 * cell - 0.5,
-        "the plot is {plot} px, under 6 rows of {cell}"
-    );
+    assert_eq!(whole.cards[0].scene.form, "bar");
+    assert_eq!(whole.cells.1, 12, "the bar chart alone");
+    let page = at(Some(11));
+    assert_eq!(page.cells.1, 12, "a row short, it stays 12 rows");
+    assert_eq!(page, whole, "a row short, it is left whole");
 }
 
 // ADR-204: a card that stands alone on its page is on a card's own

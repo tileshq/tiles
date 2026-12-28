@@ -472,12 +472,15 @@ impl EnginePainter {
         let mut fitted = Vec::new();
         for i in (0..rows.len()).filter(|&i| want[i] < now[i]) {
             // A plot shorter by the rows to lose can leave its card a row
-            // over, where the card had rounded up to its cells by less.
+            // over, where the card had rounded up to its cells by less: a
+            // line of a page of several is then laid out a row shorter.
             let mut shorter = (f32::from(now[i] - want[i]) * cell).min(most);
             let line = loop {
                 match lay(i, shorter, None) {
                     Some(line) if rows_of(&line) <= want[i] => break line,
-                    Some(_) if shorter < most => shorter = (shorter + cell).min(most),
+                    Some(_) if set.dense && shorter < most => {
+                        shorter = (shorter + cell).min(most);
+                    }
                     _ => return,
                 }
             };
