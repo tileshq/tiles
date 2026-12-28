@@ -587,9 +587,10 @@ struct App<'a> {
     kept_sent: Option<(u32, u32)>,
     /// Each slot's image id on screen.
     ids: Vec<u32>,
-    /// Each slot whose picture the terminal may have dropped: kitty frees
+    /// Each slot whose picture the terminal may not hold: kitty frees
     /// every picture with no placement when it frees one (`d=I`), so a
-    /// card out of view then is sent again when it comes back.
+    /// card out of view then is sent again when it comes back, as is one
+    /// out of view at a resize, not sent then.
     lost: Vec<bool>,
     /// The hover overlay on screen.
     overlay: Option<Overlay>,
@@ -1482,13 +1483,27 @@ impl App<'_> {
         bytes.extend(pane::END_UPDATE.as_bytes());
     }
 
-    /// Every card from nothing: the first frame and after a resize.
+    /// Every card from nothing, for the first frame: where a scroll places
+    /// pictures again ([`Moves::Place`]) one with no row in view is sent
+    /// too, so the first scrolls send no pixels.
     fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
+        self.draw_page(kind, true)
+    }
+
+    /// The screen cleared and the page drawn from nothing. Where a scroll
+    /// places pictures again ([`Moves::Place`]) a card with no row in view
+    /// is sent only `ahead`; else it is left lost, for a scroll to send as
+    /// it comes into view.
+    fn draw_page(&mut self, kind: &str, ahead: bool) -> Result<Update, String> {
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(pane::CLEAR.as_bytes());
         bytes.extend(self.page_bytes());
         let mut cards = 0;
         for i in 0..self.drawn() {
+            if !ahead && self.moves == Moves::Place && self.shown(i).is_none() {
+                self.lost[i] = true;
+                continue;
+            }
             cards += usize::from(self.draw_card(i, self.ids[i], kind, &mut bytes)?);
         }
         if self.kept_rows(self.page().offset) > 0 {
@@ -2721,10 +2736,13 @@ impl App<'_> {
         self.resize()
     }
 
+    /// Lays the page out and draws it from nothing at the pane's size: the
+    /// cards with a row in view and no other, so what a resize draws does
+    /// not grow with the page outside the view (ADR-209).
     fn resize(&mut self) -> Result<(), String> {
         self.begin("resize");
         self.lay_out()?;
-        let u = self.draw_all("resize")?;
+        let u = self.draw_page("resize", false)?;
         self.send("resize", &u)
     }
 }
@@ -5063,6 +5081,70 @@ mod tests {
                 assert!(!text(&down).contains(&title));
             },
         );
+    }
+
+    // ADR-209: what a frame draws grows with the cards in view, never with
+    // the page outside it. Where a scroll places pictures again (kitty,
+    // Ghostty) a window's new size sends the cards with a row in view and no
+    // other, at the page's top and at its foot; each of the others is sent
+    // as a scroll brings it into view, once, and placed from then on.
+    #[test]
+    fn a_resize_sends_only_the_cards_with_a_row_in_view() {
+        // How often `bytes` send picture `id` whole, placing it nowhere.
+        let sent = |bytes: &[u8], id: u32| {
+            let sends = format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={id},");
+            bytes
+                .windows(sends.len())
+                .filter(|w| *w == sends.as_bytes())
+                .count()
+        };
+        // Every scroll update from here to the page's end, `by` rows a step.
+        let walk = |app: &mut App<'_>, by: isize| {
+            let mut all = Vec::new();
+            while let Some(update) = app.scroll_page(by).unwrap() {
+                all.extend(update.bytes);
+            }
+            all
+        };
+        for foot in [false, true] {
+            let tty = Screen::default();
+            with_app(&seven_cards(), (30, 83), &no_server(), &tty, |app| {
+                app.moves = super::Moves::Place;
+                app.draw_all("test").unwrap();
+                if foot {
+                    app.scroll_page(isize::MAX).unwrap().unwrap();
+                }
+                app.size.0 -= 2;
+                app.resize().unwrap();
+                let resized = tty.written.take();
+                let seen: Vec<bool> = (0..app.slots.len())
+                    .map(|i| app.shown(i).is_some())
+                    .collect();
+                assert!(
+                    seen.contains(&true) && seen.contains(&false),
+                    "foot {foot}: some cards in view, some not: {seen:?}"
+                );
+                for (i, seen) in seen.iter().enumerate() {
+                    assert_eq!(
+                        sent(&resized, app.ids[i]),
+                        usize::from(*seen),
+                        "foot {foot}: slot {i}, in view {seen}, at the resize"
+                    );
+                }
+                // To the page's other end and back: every card comes into
+                // view, and none twice with its picture gone.
+                let by = if foot { -3 } else { 3 };
+                let mut scrolled = walk(app, by);
+                scrolled.extend(walk(app, -by));
+                for i in 0..app.slots.len() {
+                    assert_eq!(
+                        sent(&resized, app.ids[i]) + sent(&scrolled, app.ids[i]),
+                        1,
+                        "foot {foot}: slot {i} sent once in all"
+                    );
+                }
+            });
+        }
     }
 
     // ADR-204: the pane the split gave is laid out again as it is resized,

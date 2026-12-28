@@ -4478,6 +4478,79 @@ fn a_resize_at_the_foot_traces_only_the_cards_it_sends() {
     assert!(resize[0].ends_with(&format!("cards={in_view}")), "{trace}");
 }
 
+// Where a scroll places the pictures the terminal holds again (kitty,
+// Ghostty), a resize at the foot of a tall page sends only the cards with
+// a row in view too, each whole: what a resize draws does not grow with
+// the page outside the view (ADR-209). A card out of view then is sent as
+// a scroll brings it back, and placed from then on.
+#[test]
+fn a_resize_where_a_scroll_places_pictures_sends_only_the_cards_in_view() {
+    let (board, rows) = tall();
+    let most = rows - VIEW;
+    let cards = board.laid.cards.len();
+    let at_foot: Vec<bool> = (0..cards)
+        .map(|i| placed(&board, i, most).is_some())
+        .collect();
+    let at_top: Vec<bool> = (0..cards).map(|i| placed(&board, i, 0).is_some()).collect();
+    let in_view = at_foot.iter().filter(|seen| **seen).count();
+    let back = (0..cards).filter(|&i| at_top[i] && !at_foot[i]).count();
+    assert!(in_view > 0 && in_view < cards, "some cards out of view");
+    assert!(back > 0, "the heading at least comes back at the top");
+    let mut pane = Pane::start_in(
+        "tall-resize-place",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    winch(&pane);
+    pane.wait_trace("kind=resize bytes", 1);
+    let begin = pane.wait_from(from, b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J");
+    from = pane.wait_from(begin, b"\x1b[?2026l");
+    let update = pane.seen[begin..from].to_vec();
+    let home = scrolled(&mut pane, &mut from, HOME, 2);
+    let foot = scrolled(&mut pane, &mut from, END, 3);
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    // Card `i`'s whole picture, sent and placed nowhere by that command.
+    let sent = |bytes: &[u8], i: usize| {
+        has(
+            bytes,
+            format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={},", 7_000_000 + 2 * i).as_bytes(),
+        )
+    };
+    for i in 0..cards {
+        assert_eq!(sent(&update, i), at_foot[i], "card {i} at the resize");
+        assert_eq!(
+            placed(&board, i, most).is_some_and(|at| has(&update, &at)),
+            at_foot[i],
+            "card {i} placed at the resize"
+        );
+        assert_eq!(
+            sent(&home, i),
+            at_top[i] && !at_foot[i],
+            "card {i}, out of view at the resize, as the page comes back to its top"
+        );
+        assert!(!sent(&foot, i), "card {i} is held: End places it again");
+    }
+    let resize = updates(&trace, "resize");
+    let n = resize[0]
+        .split(' ')
+        .find_map(|w| w.strip_prefix("update="))
+        .unwrap();
+    let drawn = trace
+        .matches(&format!(" draw update={n} kind=resize card="))
+        .count();
+    assert_eq!(drawn, in_view, "{trace}");
+    assert!(resize[0].ends_with(&format!("cards={in_view}")), "{trace}");
+    let scroll = updates(&trace, "scroll");
+    assert!(scroll[1].ends_with(&format!("cards={back}")), "{trace}");
+    assert!(scroll[2].ends_with("cards=0"), "{trace}");
+}
+
 // A window shrunk at the foot of the page keeps the foot there: the last
 // card's last row on the row above the status line, every card in view
 // placed where the page at its new foot puts it, so no band of empty rows
