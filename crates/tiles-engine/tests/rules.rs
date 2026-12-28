@@ -5794,7 +5794,7 @@ fn assert_values_clear(e: &Engine, s: &Scene, n: usize, what: &str) {
             .filter(|bar| bar.left < a.right && a.left < bar.right)
             .count();
         assert!(
-            values.len() < n || over <= 1,
+            s.y_axis || over <= 1,
             "{what}: value {a:?} reaches over the next column"
         );
     }
@@ -5848,7 +5848,10 @@ fn m7_column_values_wider_than_their_columns_never_run_into_the_next() {
     let mut width = tiles_engine::MIN_WIDTH;
     while width <= 720.0 {
         for n in 2..=10 {
-            for named in [&[][..], &[1], &[0, 1]] {
+            for named in [&[][..], &[1], &[0, 1], &[0, 1, 2], &[2, 3, 4]] {
+                if named.iter().any(|&i| i >= n) {
+                    continue;
+                }
                 for (base, target) in [
                     (412_345, false),
                     (412_345, true),
@@ -5865,6 +5868,19 @@ fn m7_column_values_wider_than_their_columns_never_run_into_the_next() {
             }
         }
         width += 8.0;
+    }
+    // Three named columns low, high, low: the middle value clears both, and
+    // the third, clear of the middle one, still meets the first.
+    for n in 3..=8 {
+        for target in [false, true] {
+            let mut v = currency_columns(n, 412_345, &[0, 1, 2], target);
+            for (i, revenue) in [420_000, 560_000, 430_000].into_iter().enumerate() {
+                v["data"]["rows"][i]["revenue"] = revenue.into();
+            }
+            let s = at(&v, tiles_engine::MIN_WIDTH);
+            let what = format!("{n} columns low, high, low at 280 px, target {target}");
+            assert_values_clear(&e, &s, n, &what);
+        }
     }
 }
 

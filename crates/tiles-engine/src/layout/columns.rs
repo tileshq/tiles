@@ -117,7 +117,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     }
     let mut named: Option<(Rect, Rect)> = None;
     let mut tops = Vec::new();
-    let mut last: Option<Rect> = None;
+    let mut written: Vec<Rect> = Vec::new();
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
         let (e, col) = c.mark_color(hl);
@@ -163,17 +163,16 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         c.items[fade].grow = Grow::Fade;
         let value = c.text_box(&c.items[fade]);
         // Named values side by side on narrow columns: one that would meet
-        // the value before it is left out, and read from the axis.
-        if let (Some(b), Some(before)) = (value, last)
-            && b.left < before.right
-            && before.left < b.right
-            && b.top < before.bottom
-            && before.top < b.bottom
-        {
-            c.items.truncate(fade);
-            continue;
+        // a value already written is left out, and read from the axis.
+        if let Some(b) = value {
+            if written.iter().any(|w| {
+                b.left < w.right && w.left < b.right && b.top < w.bottom && w.top < b.bottom
+            }) {
+                c.items.truncate(fade);
+                continue;
+            }
+            written.push(b);
         }
-        last = value.or(last);
         if let (true, Some((_, own)), Some(b)) = (first, named.as_mut(), value) {
             own.join(b);
         }
