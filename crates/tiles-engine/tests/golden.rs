@@ -477,6 +477,57 @@ fn scatter_bubble_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A scorecard among others, with its change under its number in its
+/// claim's colour: churn that fell from 3.0% to 2.8%, good news, and
+/// refunds that rose from $19.4K to $23.9K, bad news. At a card's least
+/// width, in every theme, at scale 1.
+#[test]
+fn a_scorecards_change_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let fall = serde_json::json!({
+        "v": 1, "form": "big-number", "title": "Churn",
+        "claim": {"kind": "change", "tone": "good"},
+        "fields": {"x": "month", "y": "churn"}, "unit": "percent",
+        "data": {"rows": [
+            {"month": "Sep", "churn": 3.3},
+            {"month": "Oct", "churn": 3.1},
+            {"month": "Nov", "churn": 3.0},
+            {"month": "Dec", "churn": 2.8},
+        ]},
+    });
+    let rise = serde_json::json!({
+        "v": 1, "form": "big-number", "title": "Refunds",
+        "claim": {"kind": "change", "tone": "bad"},
+        "fields": {"x": "month", "y": "refunds"}, "unit": "usd",
+        "data": {"rows": [
+            {"month": "Sep", "refunds": 18_900},
+            {"month": "Oct", "refunds": 18_200},
+            {"month": "Nov", "refunds": 19_400},
+            {"month": "Dec", "refunds": 23_900},
+        ]},
+    });
+    let among = Align {
+        compact: true,
+        among: true,
+        ..Align::default()
+    };
+    for (name, card) in [("fall-good", fall), ("rise-bad", rise)] {
+        let intent = tiles_intent::parse(&card.to_string()).expect("the scorecard should parse");
+        for &theme in Theme::all() {
+            let opts = Options {
+                width: tiles_engine::MIN_WIDTH,
+                theme,
+                ..Options::default()
+            };
+            let scene = engine
+                .scene_aligned(&intent, &opts, among)
+                .expect("the scorecard should lay out");
+            let png = engine.png(&scene, 1.0).expect("the card should draw");
+            assert_golden(&format!("big-number-{name}-{}", theme.name()), &png);
+        }
+    }
+}
+
 /// A big number under 10,000, written in full (ADR-206): 1,284 customers
 /// over twelve months, in every theme, at scale 1.
 #[test]
