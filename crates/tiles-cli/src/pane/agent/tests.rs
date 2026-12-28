@@ -97,6 +97,8 @@ enum Takes {
     Nothing,
     /// Reads that it should, and is gone.
     Dies,
+    /// Nothing, and its first frame comes a while after it starts.
+    Late,
 }
 
 /// A pane run by `line` that answers until it is told to close, and hands
@@ -121,6 +123,9 @@ fn pane_that(
         } else {
             Guest::open_as(&address, &card, pid).unwrap()
         };
+        if takes == Takes::Late {
+            std::thread::sleep(Duration::from_millis(300));
+        }
         guest.say(&Say::Ready);
         let start = Instant::now();
         let mut asks = Vec::new();
@@ -235,7 +240,7 @@ fn pane_that(
                                 elsewhere: takes == Takes::Cannot,
                             });
                         }
-                        Takes::Nothing | Takes::Busy => {}
+                        Takes::Nothing | Takes::Busy | Takes::Late => {}
                         Takes::Dies => {
                             guest.say(&Say::Taken { n });
                             let _ = std::process::Command::new("kill")
@@ -256,6 +261,22 @@ fn pane_that(
         }
         asks
     })
+}
+
+/// What the pane says once it has started, or after 5 s.
+fn settled(
+    agent: &Agent<'_>,
+    card: Option<&str>,
+    shared: &[String],
+) -> (String, Option<serde_json::Value>) {
+    let start = Instant::now();
+    loop {
+        let read = agent.state(card, shared).unwrap();
+        if !read.0.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
+            return read;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn focus() -> Report {
@@ -1710,14 +1731,26 @@ fn without_a_split_the_result_is_the_command_and_the_pane_it_starts_is_read() {
     assert!(said.contains("has not started"), "{said}");
     // The user runs it.
     let user = pane(line, focus());
-    let start = Instant::now();
-    let said = loop {
-        let said = agent.state(None, &[]).unwrap().0;
-        if !said.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
-            break said;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let said = settled(&agent, None, &[]).0;
+    assert!(said.contains("focused a mark by region"), "{said}");
+    drop(agent);
+    user.join().unwrap();
+}
+
+// A read waits for nothing, so one made after a pane said hello and before
+// its first frame says the pane is still loading: a test that reads a pane
+// it just started asks again until that pane has loaded.
+#[test]
+fn a_pane_whose_first_frame_comes_late_is_read_once_it_has_loaded() {
+    let never = |_: &Cmd| -> Result<String, String> { panic!("ran") };
+    let agent = Agent::new(&vscode, &never, tiles(), None);
+    let said = agent.open(ID, ROWS, &[]).unwrap();
+    let line = said
+        .lines()
+        .find(|l| l.starts_with("/opt/tiles pane a1b2c3 --agent /dev/"))
+        .unwrap_or_else(|| panic!("no command in {said}"));
+    let user = pane_that(line, focus(), Takes::Late, std::process::id());
+    let said = settled(&agent, None, &[]).0;
     assert!(said.contains("focused a mark by region"), "{said}");
     drop(agent);
     user.join().unwrap();
@@ -1776,16 +1809,7 @@ fn a_pane_shows_a_card_only_once_it_is_up_beside_the_terminal() {
         .find(|l| l.starts_with("/opt/tiles pane a1b2c3 --agent /dev/"))
         .unwrap();
     let user = pane(line, focus());
-    let start = Instant::now();
-    while agent
-        .state(None, &[])
-        .unwrap()
-        .0
-        .contains("has not started")
-    {
-        assert!(start.elapsed() < Duration::from_secs(5));
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    settled(&agent, None, &[]);
     assert!(agent.shows(ID));
     drop(agent);
     user.join().unwrap();
@@ -1845,14 +1869,7 @@ fn a_split_that_did_not_answer_and_started_no_pane_leaves_the_command() {
             .contains("has not started")
     );
     let user = pane(line, focus());
-    let start = Instant::now();
-    let said = loop {
-        let said = agent.state(None, &[]).unwrap().0;
-        if !said.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
-            break said;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let said = settled(&agent, None, &[]).0;
     assert!(said.contains("focused a mark by region"), "{said}");
     drop(agent);
     user.join().unwrap();
@@ -1896,14 +1913,7 @@ fn in_tmux_nothing_is_run_and_the_reason_comes_before_a_linked_command() {
                 .contains("has not started")
         );
         let user = pane_that(line, focus(), Takes::Shows, std::process::id());
-        let start = Instant::now();
-        let said = loop {
-            let said = agent.state(None, &[]).unwrap().0;
-            if !said.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
-                break said;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
+        let said = settled(&agent, None, &[]).0;
         assert!(said.contains("focused a mark by region"), "{said}");
         // That pane takes another card, with nothing to run.
         let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
