@@ -142,19 +142,20 @@ fn with_waiting_watched<T>(
 }
 
 /// The pixel in the middle of the mark of the row whose x is `label`, on
-/// the lone card of `app`.
+/// the first card of `app` that has such a row.
 fn mark(app: &App<'_>, label: &str) -> (u32, u32) {
     let Content::Dashboard { shown, .. } = &app.content else {
         panic!("a dashboard");
     };
-    let x = shown[0].column("x").unwrap();
-    let row = shown[0]
-        .table
-        .rows
-        .iter()
-        .position(|r| r[x].label() == label);
-    let slot = app.slots.iter().find(|s| s.intent.is_some()).unwrap();
-    let hit = slot.hits.iter().find(|h| h.row == row).unwrap();
+    let found = shown.iter().enumerate().find_map(|(card, intent)| {
+        let x = intent.column("x")?;
+        let rows = &intent.table.rows;
+        let row = rows.iter().position(|r| r[x].label() == label)?;
+        Some((card, row))
+    });
+    let (card, row) = found.unwrap();
+    let slot = app.slots.iter().find(|s| s.intent == Some(card)).unwrap();
+    let hit = slot.hits.iter().find(|h| h.row == Some(row)).unwrap();
     let at = |cell: u16, px: u16, a: i32, b: i32| {
         u32::from(cell) * u32::from(px) + u32::try_from(i32::midpoint(a, b)).unwrap()
     };
@@ -984,4 +985,58 @@ fn a_card_that_holds_its_rows_reads_no_clock() {
         );
         assert!(!subtitle.contains("reports/"), "{subtitle:?}");
     });
+}
+
+// The time of day a drill asked is read only where the drilled card says
+// it (ADR-220): a lone card's drill reads the clock once and writes the
+// time under its title; a dashboard card's reads none, since the heading
+// keeps the time its first rows were asked for.
+#[test]
+fn a_drill_reads_the_clock_only_for_a_card_that_says_when() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static READ: AtomicUsize = AtomicUsize::new(0);
+    fn clock() -> String {
+        READ.fetch_add(1, Ordering::SeqCst);
+        "10:02".to_string()
+    }
+    let read = || READ.load(Ordering::SeqCst);
+    let with = |keys: &str| BY_MONTH.replacen(r#"{"v":1,"#, &format!(r#"{{{keys},"v":1,"#), 1);
+    let said = "2026-08-01 by week · Omni topic orders · asked at 10:02";
+    let unsaid = "2026-08-01 by week";
+    let headed = with(r#""dashboard":{"title":"Orders this year"}"#);
+    let cases = [
+        (BY_MONTH.to_string(), 1, said),
+        // Under a heading, alone or beside another card, and beside
+        // another card under none.
+        (headed, 0, unsaid),
+        (board(BY_MONTH, BARS, None), 0, unsaid),
+        (with(&format!(r#""row":[{BARS}]"#)), 0, unsaid),
+    ];
+    for (json, reads, subtitle) in cases {
+        let server = ReplayServer::start("replay-key", recorded());
+        let client = Arc::new(OmniClient::new(server.config()));
+        let (tty, gate) = (Screen::default(), Gate::new());
+        let rows = rows_at(&client, &gate);
+        let rows: &Rows<'_> = &rows;
+        let (size, link) = ((40, 120), no_server());
+        with_app_asking(&json, size, &link, &tty, &omni(&client), rows, |app| {
+            app.clock = &clock;
+            let before = read();
+            let screen = first_line(app, &tty);
+            let august = mark(app, "2026-08-01");
+            let d = Event::Key(Key::Char('d'));
+            let screen = act(app, &tty, &screen, &[move_to(august.0, august.1), d]);
+            assert!(screen.contains("asking Omni"), "{screen}");
+            gate.open();
+            assert!(settle(app).unwrap());
+            let Content::Dashboard { state, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            let levels: Vec<_> = state.drills.values().flatten().collect();
+            assert_eq!(levels.len(), 1, "{:?}", lines_written(&tty));
+            assert_eq!(levels[0].intent.subtitle.as_deref(), Some(subtitle));
+            assert_eq!(read() - before, reads, "{subtitle}");
+        });
+        assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+    }
 }
