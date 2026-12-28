@@ -3404,6 +3404,104 @@ fn q_during_a_load_ends_at_once() {
     }
 }
 
+/// A pane a person started on a call whose one card's rows are a
+/// warehouse's, which answers `wait` milliseconds after it is asked
+/// (`TILES_TEST_WAREHOUSE_WAIT`): the pane and the folder of its call.
+#[cfg(debug_assertions)]
+fn warehouse_load(name: &str, wait: &str) -> (Pane, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "Tuesday had the most orders",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "day", "y": "orders" },
+        "data": { "warehouse": { "sql": "SELECT day, orders FROM orders_by_day" } },
+    });
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    let pane = Pane::start(name, &file, &[("TILES_TEST_WAREHOUSE_WAIT", wait)]);
+    (pane, dir)
+}
+
+// ADR-220: a warehouse is asked on the pane's own thread, and the pane is
+// closed all the same while it is: `q`, Control-C, Control-D and each signal
+// that ends a pane end this one at once, with the screen given back, and not
+// only once the warehouse answered, here six seconds later.
+#[cfg(debug_assertions)]
+#[test]
+fn q_during_a_warehouse_load_ends_at_once() {
+    for way in ["q", "control-c", "control-d", "INT", "TERM", "HUP"] {
+        let (mut pane, dir) = warehouse_load(&format!("warehouse-{way}"), "6000");
+        assert!(
+            pane.sees_within(b" close", FRAME_WITHIN),
+            "{way}: no frame while the warehouse had not answered:\n{}",
+            pane.trace()
+        );
+        pane.first_frame();
+        pane.wait_trace_alive(" load what=first", 1);
+        let asked = Instant::now();
+        match way {
+            "q" => pane.send(b"q"),
+            "control-c" => pane.send(b"\x03"),
+            "control-d" => pane.send(b"\x04"),
+            signal => {
+                let killed = std::process::Command::new("kill")
+                    .args([format!("-{signal}"), pane.child.id().to_string()])
+                    .status()
+                    .unwrap();
+                assert!(killed.success());
+            }
+        }
+        let status = pane.exit();
+        let waited = asked.elapsed();
+        assert!(status.success(), "{way}: {status:?}");
+        assert!(waited < Duration::from_millis(1300), "{way}: {waited:?}");
+        let (_, out, trace) = pane.finish();
+        assert!(out.ends_with(LEAVE), "{way}");
+        assert!(!trace.contains(" loaded "), "{way}: no row was here: {trace}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// ADR-220: what the terminal sends while a warehouse is asked is read then
+// and acted on once it answered: here a key that closes nothing and a focus
+// report, 300 ms into a wait of 900 ms. The pane stays, the card takes its
+// waiting card's place in one update, and `q` closes it.
+#[cfg(debug_assertions)]
+#[test]
+fn a_slow_warehouse_card_takes_the_place_of_its_waiting_card() {
+    let (mut pane, dir) = warehouse_load("warehouse-load", "900");
+    let frame = pane.first_frame();
+    let waiting = status_line(&pane.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    pane.wait_trace_alive(" load what=first", 1);
+    std::thread::sleep(Duration::from_millis(300));
+    pane.send(b"s\x1b[O");
+    pane.cards_in_place(frame);
+    let said = status_line(&pane.seen);
+    assert!(!said.contains("loading"), "{said:?}");
+    let trace = pane.trace();
+    let at = |what: &str| {
+        trace
+            .find(what)
+            .unwrap_or_else(|| panic!("no {what:?} in:\n{trace}"))
+    };
+    let order = [
+        at("kind=first bytes="),
+        at(" load what=first"),
+        at(" loaded what=first ok=yes"),
+        at("kind=show bytes="),
+    ];
+    assert!(order.is_sorted(), "{order:?}:\n{trace}");
+    assert_eq!(updates(&trace, "show").len(), 1, "{trace}");
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ADR-220: a card whose rows come from a file waits on screen while they
 // are read, here held back 700 ms, and is drawn in its waiting card's place
 // in one update once they are: the frame, the asking, the rows and the card,

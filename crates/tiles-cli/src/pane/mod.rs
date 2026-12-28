@@ -3240,6 +3240,75 @@ fn rows_wait() {
     }
 }
 
+/// In a build with debug assertions and with `TILES_TEST_WAREHOUSE_WAIT`
+/// set, a warehouse that answers every query that many milliseconds later,
+/// a minute at the most, with three rows of its own, so a pane's wait for a
+/// warehouse can be seen and timed where none is configured.
+#[cfg(debug_assertions)]
+struct SlowWarehouse(Duration);
+
+#[cfg(debug_assertions)]
+impl SlowWarehouse {
+    /// What its rows go by.
+    const ORIGIN: &'static str = "Test warehouse";
+
+    /// The one the environment asks for, if it does.
+    fn from_env() -> Option<Self> {
+        let ms = std::env::var("TILES_TEST_WAREHOUSE_WAIT").ok()?;
+        let ms = ms.parse::<u64>().ok()?;
+        Some(Self(Duration::from_millis(ms.min(60_000))))
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Source for SlowWarehouse {
+    fn name(&self) -> &'static str {
+        "test-warehouse"
+    }
+
+    fn usage(&self) -> &'static str {
+        "tiles test-warehouse"
+    }
+
+    fn doctor(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn command(&self, _: &[String]) -> Result<String, String> {
+        Err("the test warehouse has no command".into())
+    }
+
+    fn offer(&self) -> Option<tiles_mcp::source::Offer> {
+        Some(tiles_mcp::source::Offer {
+            name: self.name(),
+            origin: Self::ORIGIN,
+            tools: Vec::new(),
+            instruction: String::new(),
+            chart_line: String::new(),
+            tool_timeout: self.0,
+        })
+    }
+
+    fn fetch(
+        &self,
+        _: &tiles_intent::source::WarehouseSource,
+        _: Instant,
+    ) -> Option<Result<Fetched, String>> {
+        const ROWS: &[u8] =
+            br#"[{"day":"Mon","orders":3},{"day":"Tue","orders":5},{"day":"Wed","orders":4}]"#;
+        std::thread::sleep(self.0);
+        let format = tiles_intent::source::FileFormat::Json;
+        Some(
+            tiles_intent::source::read_rows(ROWS, format)
+                .map(|table| Fetched {
+                    origin: Self::ORIGIN.into(),
+                    ..Fetched::omni(table)
+                })
+                .map_err(|e| e.to_string()),
+        )
+    }
+}
+
 /// Whose Omni login a thread asks with.
 #[derive(Clone)]
 enum By {
@@ -3399,6 +3468,16 @@ pub fn main(words: &[String], sources: &[&dyn Source]) -> ExitCode {
         Ok(args) => args,
         Err(why) => return crate::help::Misuse::of("pane", why).exit(),
     };
+    #[cfg(debug_assertions)]
+    let slow = SlowWarehouse::from_env();
+    #[cfg(debug_assertions)]
+    let with_slow: Vec<&dyn Source> = sources
+        .iter()
+        .copied()
+        .chain(slow.as_ref().map(|slow| slow as &dyn Source))
+        .collect();
+    #[cfg(debug_assertions)]
+    let sources = &with_slow[..];
     match run(words, &args, sources, started) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
