@@ -13,7 +13,7 @@ use tiles_term::detect::{Answer, answer};
 
 /// Rows one notch of the wheel scrolls.
 const NOTCH: i32 = 3;
-/// Longest sequence waited for across two reads.
+/// Longest key or report waited for across two reads.
 const MAX_HELD: usize = 64;
 /// Longest answer string, an OSC, DCS, APC or PM, waited for across two
 /// reads: kitty's XTGETTCAP answers run past [`MAX_HELD`].
