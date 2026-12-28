@@ -15,6 +15,9 @@ use tiles_term::detect::{Answer, answer};
 const NOTCH: i32 = 3;
 /// Longest sequence waited for across two reads.
 const MAX_HELD: usize = 64;
+/// Longest answer string, an OSC, DCS, APC or PM, waited for across two
+/// reads: kitty's XTGETTCAP answers run past [`MAX_HELD`].
+const MAX_STRING: usize = 256;
 /// How long the rest of a cut sequence is waited for.
 const CUT: Duration = Duration::from_millis(50);
 /// What a read of the keys holds at most (`wrap::read_keys`).
@@ -1181,6 +1184,125 @@ mod tests {
             [Act::Answer(read.to_vec())]
         );
         assert_eq!(typed(read), b"");
+    }
+
+    /// A pipe for [`Input::take`]: 24 rows of 80, kitty's placeholders.
+    fn a_pipe() -> Pipe {
+        use tiles_term::compose::{facts::Facts, route::Sink, sink};
+        let facts = Facts::default();
+        let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+        Pipe::new((24, 80), facts, sink, None)
+    }
+
+    /// A late answer the pty hands over in two reads is read as it would
+    /// be in one, wherever the reads split it: an OSC, a DCS, an APC or a
+    /// PM string, to its BEL or its ST. Split right after its first two
+    /// bytes, only a read that filled its buffer holds them.
+    #[test]
+    fn a_late_string_cut_across_two_reads_is_read_as_one() {
+        let own = view(Mouse::Own);
+        for whole in [
+            &b"\x1b]11;rgb:1e1e/1e1e/1e1e\x1b\\"[..],
+            b"\x1b]11;rgb:0/0/0\x07",
+            b"\x1b]4;15;rgb:ffff/ffff/ffff\x1b\\",
+            b"\x1bP>|kitty(0.32.2)\x1b\\",
+            b"\x1bP1+r6b697474792d71756572792d6f735f6e616d65=6c696e7578\x1b\\",
+            b"\x1b_Gi=31;OK\x1b\\",
+            b"\x1b^note\x1b\\",
+        ] {
+            let once = Input::default().feed(whole, false, &own);
+            for at in 1..whole.len() {
+                let mut input = Input::default();
+                let mut acts = input.feed(&whole[..at], at < 3, &own);
+                acts.extend(input.feed(&whole[at..], false, &own));
+                assert_eq!(acts, once, "{whole:?} cut at {at}");
+                assert!(input.due().is_none(), "{whole:?} cut at {at}");
+            }
+        }
+    }
+
+    /// The reads of the hostile fuzz's split theme answer, through
+    /// [`Input::take`]: the agent is typed nothing of it.
+    #[test]
+    fn a_theme_answer_cut_across_two_reads_types_nothing() {
+        let mut pipe = a_pipe();
+        let mut input = Input::default();
+        let now = Duration::from_secs(1);
+        let first = input.take(b"\x1b]11;rgb:1e1e/1e1e/1e1e", &mut pipe, now);
+        assert_eq!(first, b"", "the first read");
+        let then = now + Duration::from_millis(2);
+        assert_eq!(input.take(b"\x1b\\", &mut pipe, then), b"", "the second");
+        assert!(input.due().is_none());
+    }
+
+    /// Alt with `]`, `P`, `_` or `^` is a key, and reaches the agent: at
+    /// once when typed alone or before another key, or a byte no answer
+    /// has; once the wait for the rest of an answer ends when text follows
+    /// it in the same read, or a full read ends with it; and at once when
+    /// what follows it is longer than any answer waited for.
+    #[test]
+    fn alt_with_a_strings_letter_still_reaches_the_agent() {
+        let none = view(Mouse::Off);
+        for letter in [b']', b'P', b'_', b'^'] {
+            let alt = [0x1b, letter];
+            assert_eq!(feed(&alt, &none), [Act::Agent(alt.to_vec())], "{alt:?}");
+            for after in [&b"\x1b[A"[..], b"\x1bx", b"\r", b"\t", b"\x7f"] {
+                let read = [&alt[..], after].concat();
+                assert_eq!(to_agent(&feed(&read, &none)), read, "{read:?}");
+            }
+            let read = [&alt[..], b"\x03"].concat();
+            assert_eq!(
+                feed(&read, &none),
+                [Act::Agent(read.clone()), Act::Interrupt(Stop::CtrlC)],
+                "{read:?}"
+            );
+            let long = [&alt[..], &[b'a'; MAX_STRING]].concat();
+            assert_eq!(to_agent(&feed(&long, &none)), long, "{letter}");
+            for (read, full) in [([&alt[..], b"ab"].concat(), false), (alt.to_vec(), true)] {
+                let mut input = Input::default();
+                assert_eq!(input.feed(&read, full, &none), [], "{read:?}");
+                assert_eq!(to_agent(&input.flush(&none)), read, "{read:?}");
+                assert!(input.due().is_none());
+            }
+        }
+        // Through the session's loop: Alt and `]`, then text, come once the
+        // wait ends.
+        let mut pipe = a_pipe();
+        let mut input = Input::default();
+        let now = Duration::from_secs(1);
+        assert_eq!(input.take(b"\x1b]x", &mut pipe, now), b"");
+        assert_eq!(input.take(&[], &mut pipe, now + CUT), b"\x1b]x");
+    }
+
+    /// The rest of a cut sequence is waited for [`CUT`] from the read that
+    /// cut it, through [`Input::take`] with no bytes as the session's loop
+    /// calls it, and no longer: what came then goes on to the agent.
+    #[test]
+    fn a_cut_sequence_is_waited_for_until_its_wait_ends_and_no_longer() {
+        let mut pipe = a_pipe();
+        let mut input = Input::default();
+        let now = Duration::from_secs(1);
+        assert_eq!(input.take(b"\x1b[1;5", &mut pipe, now), b"");
+        assert_eq!(input.due(), Some(now + CUT));
+        let just_before = now + CUT - Duration::from_millis(1);
+        assert_eq!(input.take(&[], &mut pipe, now), b"", "at once");
+        assert_eq!(input.take(&[], &mut pipe, just_before), b"", "1 ms before");
+        assert_eq!(input.due(), Some(now + CUT), "still waited for");
+        assert_eq!(input.take(&[], &mut pipe, now + CUT), b"\x1b[1;5");
+        assert_eq!(input.due(), None);
+        assert_eq!(input.take(&[], &mut pipe, now + CUT * 2), b"", "once");
+        // A read of its rest in time ends the wait, the sequence whole.
+        let mut input = Input::default();
+        assert_eq!(input.take(b"\x1b[1;5", &mut pipe, now), b"");
+        assert_eq!(input.take(b"A", &mut pipe, just_before), b"\x1b[1;5A");
+        assert_eq!(input.due(), None);
+        // A later read that cuts again waits from that read.
+        let mut input = Input::default();
+        assert_eq!(input.take(b"\x1b[1", &mut pipe, now), b"");
+        assert_eq!(input.take(b";5", &mut pipe, just_before), b"");
+        assert_eq!(input.due(), Some(just_before + CUT));
+        assert_eq!(input.take(&[], &mut pipe, now + CUT), b"", "from the later");
+        assert_eq!(input.take(&[], &mut pipe, just_before + CUT), b"\x1b[1;5");
     }
 
     #[test]
