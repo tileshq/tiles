@@ -183,7 +183,8 @@ fn version(tag: Option<&str>) -> String {
 }
 
 /// The terminal's picture answers for the route. Where cards show in the
-/// window beside the terminal (`window`), it needs none.
+/// window beside the terminal (`window`), it needs none. On the text route
+/// it names the terminals that draw cards as pictures, as doctor does.
 fn graphics(i: &Inputs<'_>, route: Route, window: bool) -> String {
     let Some(r) = i.replies else {
         let why = i.not_asked.unwrap_or("stdin or stdout is not a terminal");
@@ -214,10 +215,15 @@ fn graphics(i: &Inputs<'_>, route: Route, window: bool) -> String {
         Route::Sixel => r.sixel,
         Route::Text => false,
     };
+    let next = if route == Route::Text {
+        format!("; {} draw cards as pictures", crate::companion::INLINE)
+    } else {
+        String::new()
+    };
     line(
         ok,
         &format!(
-            "graphics: kitty {}, sixel {}, for the {} route",
+            "graphics: kitty {}, sixel {}, for the {} route{next}",
             crate::doctor::graphics_answer(r, i.env),
             yes(r.sixel),
             route.name()
@@ -2360,7 +2366,8 @@ pass pi version: Pi 1.10.0, the version Tiles is tested with
     }
 
     /// With the window turned off, or off macOS, Terminal.app shows no
-    /// picture: those lines fail and say each card is drawn as text.
+    /// picture: those lines fail, say each card is drawn as text, and name
+    /// the terminals that draw cards as pictures.
     #[test]
     fn terminal_app_with_no_window_fails_and_says_why() {
         let dir = cache("apple-off");
@@ -2375,15 +2382,22 @@ pass pi version: Pi 1.10.0, the version Tiles is tested with
             fails(&[apple, ("TILES_WINDOW", "off")], true).join("\n"),
             "\
 fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); TILES_WINDOW is off, so tiles run draws each card as text
-fail graphics: kitty not asked, sixel no, for the text route
+fail graphics: kitty not asked, sixel no, for the text route; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw cards as pictures
 fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)"
         );
         assert_eq!(
             fails(&[apple], false).join("\n"),
             "\
 fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so tiles run draws each card as text
-fail graphics: kitty not asked, sixel no, for the text route
+fail graphics: kitty not asked, sixel no, for the text route; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw cards as pictures
 fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)"
+        );
+        // A VTE terminal (GNOME Terminal and others) goes the same route.
+        let vte = fails(&[("VTE_VERSION", "7600")], false);
+        assert!(
+            vte.iter().any(|l| l
+                == "fail graphics: kitty not asked, sixel no, for the text route; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw cards as pictures"),
+            "{vte:#?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
