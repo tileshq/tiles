@@ -307,16 +307,22 @@ pub struct Plain {
 /// The terminals that are not sent the kitty graphics question. Each draws
 /// text whatever it would answer ([`detect`] reads that answer only where
 /// nothing names the terminal and no multiplexer drops graphics), so the
-/// question can only show. [`plain`] says which one this is; a terminal not
+/// question can only show. The one exception is a stale `TMUX` (a terminal
+/// opened from a tmux shell): the terminal's own XTVERSION answer refutes it
+/// ([`STRAY_TMUX`]) and the terminal takes its own route, which needs no
+/// answer to that question. [`plain`] says which one this is; a terminal not
 /// here is sent all of [`QUERIES`].
 mod plain_terminals {
     use super::{Plain, QUERIES_NO_DCS, QUERIES_NO_GRAPHICS};
 
     /// tmux, which takes the question as the pane's title and shows it in
-    /// the status line.
+    /// the status line. It answers none of the XTGETTCAP questions (tmux
+    /// 3.4 sends nothing back), and GNU screen started from its shell keeps
+    /// TMUX and is named tmux too, so it is asked no DCS string, which
+    /// screen would print.
     pub const TMUX: Plain = Plain {
         name: "tmux",
-        asked: QUERIES_NO_GRAPHICS,
+        asked: QUERIES_NO_DCS,
     };
     /// GNU screen, which passes no graphics, writes a DCS string's body to
     /// the terminal it runs in as text, and answers DA1 alone.
@@ -872,8 +878,8 @@ pub struct Detected {
     /// Why, in one line.
     pub reason: String,
     /// Variables that named a multiplexer and were not counted, and why
-    /// ([`STRAY_HERDR`], [`STRAY_HERDR_UNKNOWN`]); the trace's session line
-    /// says so too.
+    /// ([`STRAY_HERDR`], [`STRAY_HERDR_UNKNOWN`], [`STRAY_TMUX`]); the
+    /// trace's session line says so too.
     pub ignored: Option<&'static str>,
 }
 
@@ -896,6 +902,11 @@ pub const STRAY_HERDR: &str =
 /// libghostty XTVERSION answer, which herdr always gives, so no herdr pane
 /// is between.
 pub const STRAY_HERDR_UNKNOWN: &str = "HERDR_* ignored: a terminal Tiles does not know gave no libghostty XTVERSION answer, which herdr always gives";
+
+/// Why `TMUX` was not counted: the terminal answered XTVERSION with its own
+/// name, and tmux answers it as tmux, so no tmux pane is between.
+pub const STRAY_TMUX: &str =
+    "TMUX ignored: the terminal answered XTVERSION itself, where tmux answers tmux";
 
 /// The environment override for the terminal.
 pub const ENV_TERMINAL: &str = "TILES_TERMINAL";
@@ -954,13 +965,20 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     Some(found)
 }
 
+/// Whether tmux's own `TERM_PROGRAM` or `TERM` names it, as tmux sets them in
+/// its panes.
+fn tmux_names_itself(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env("TERM_PROGRAM").is_some_and(|p| p.eq_ignore_ascii_case("tmux"))
+        || env("TERM").is_some_and(|t| t.to_ascii_lowercase().starts_with("tmux"))
+}
+
 fn multiplexer_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<Multiplexer> {
     let has = |k: &str| env(k).is_some_and(|v| !v.is_empty());
     let term = env("TERM").unwrap_or_default().to_ascii_lowercase();
     let program = env("TERM_PROGRAM").unwrap_or_default().to_ascii_lowercase();
     // Innermost first: a multiplexer inherits the variables of the one it
     // runs in, but sets TERM_PROGRAM or TERM itself.
-    if program == "tmux" || term.starts_with("tmux") {
+    if tmux_names_itself(env) {
         Some(Multiplexer::Tmux)
     } else if program == "herdr" {
         Some(Multiplexer::Herdr)
@@ -1065,6 +1083,17 @@ pub fn detect(
     {
         multiplexer = None;
         ignored = Some(STRAY_HERDR);
+    }
+    // The same for a terminal opened from a shell in a tmux pane: it keeps
+    // TMUX but sets its own TERM_PROGRAM and TERM. tmux answers XTVERSION
+    // itself, as tmux (read above), so a terminal's own answer proves no
+    // tmux pane is between.
+    if multiplexer == Some(Multiplexer::Tmux)
+        && !tmux_names_itself(env)
+        && replies.and_then(terminal_from_replies).is_some()
+    {
+        multiplexer = None;
+        ignored = Some(STRAY_TMUX);
     }
     let forced_terminal = match env(ENV_TERMINAL).filter(|v| !v.is_empty()) {
         Some(name) => Some(Terminal::from_name(&name).ok_or_else(|| {
@@ -1417,6 +1446,45 @@ mod tests {
     }
 
     #[test]
+    fn a_ghostty_opened_from_a_tmux_shell_is_ghostty_alone() {
+        // Ghostty started from a shell in a tmux pane sets its own TERM and
+        // TERM_PROGRAM and keeps the pane's TMUX.
+        let pairs = [
+            ("TERM", "xterm-ghostty"),
+            ("TERM_PROGRAM", "ghostty"),
+            ("TMUX", "/stale,1,0"),
+        ];
+        let r = Replies::parse(b"\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22;52c");
+        let d = detect(&env(&pairs), Some(&r)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.route, d.ignored),
+            (
+                Terminal::Ghostty,
+                None,
+                Route::KittyPlaceholders,
+                Some(super::STRAY_TMUX)
+            )
+        );
+        assert!(d.reason.contains(super::STRAY_TMUX), "{}", d.reason);
+        // In a real tmux pane tmux answers XTVERSION itself.
+        let r = Replies::parse(b"\x1bP>|tmux 3.4\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&pairs), Some(&r)).unwrap();
+        assert_eq!(
+            (d.multiplexer, d.route, d.ignored),
+            (Some(Multiplexer::Tmux), Route::Text, None)
+        );
+        // With no answer nothing proves the pane is not there.
+        let r = Replies::parse(b"\x1b[?62;22c");
+        for r in [Some(&r), None] {
+            let d = detect(&env(&pairs), r).unwrap();
+            assert_eq!(
+                (d.multiplexer, d.route, d.ignored),
+                (Some(Multiplexer::Tmux), Route::Text, None)
+            );
+        }
+    }
+
+    #[test]
     fn overrides_win_and_are_reported() {
         let d = detect(
             &env(&[
@@ -1737,7 +1805,17 @@ mod tests {
         );
         assert_eq!(
             super::questions(&env(&[("TMUX", "/t,1,0")])),
-            super::QUERIES_NO_GRAPHICS
+            super::QUERIES_NO_DCS
+        );
+        // GNU screen started from a tmux shell keeps its TMUX and is named
+        // tmux, so tmux's list is what screen writes out.
+        assert_eq!(
+            super::questions(&env(&[
+                ("TERM", "screen.xterm-256color"),
+                ("STY", "1.a"),
+                ("TMUX", "/t,1,0"),
+            ])),
+            super::QUERIES_NO_DCS
         );
     }
 
