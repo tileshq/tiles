@@ -15,7 +15,8 @@
 //! its fallback, so it may write fewer line values, column values or
 //! category labels than it did under ADR-143, as `bar_line_sweep_adr143.txt`
 //! records them, and the cards that do are counted and held to the measured
-//! number.
+//! number on a build from source, and within a margin of it on a design pack
+//! build (ADR-174).
 //!
 //! The default run judges every seventh card; the whole sweep is ignored by
 //! default and runs with `cargo test -p tiles-engine --test bar_line_sweep
@@ -628,7 +629,8 @@ fn sweep(every: usize) -> Tally {
 /// Hard geometric invariants must stay zero on every card, and written-value
 /// floors / residue ceilings guard against silent regressions. The floors and
 /// ceilings were measured on the plain tokens, so only a build from source is
-/// held to them; a design pack build is held to the invariants (ADR-174).
+/// held to them exactly; a design pack build is held to the invariants and to
+/// a coarse floor around the plain record (ADR-174).
 fn assert_sweep(t: &Tally, recorded: &Tally) {
     assert_eq!(
         [
@@ -659,9 +661,28 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
         "the sweep's cards"
     );
     if tiles_engine::SEAL_SOURCE != "assets" {
+        // A sanity floor, not a measurement: a design's marks and type may
+        // write a few fewer values on a few more cards, never a collapse.
+        let more = recorded.cards / PACK_MORE_CARDS_PER;
+        assert!(
+            t.written * 10 >= recorded.written * PACK_WRITTEN_TENTHS
+                && t.column_written * 10 >= recorded.column_written * PACK_WRITTEN_TENTHS,
+            "M22: a build from {} writes at least nine tenths of the plain record's line and \
+             column values (ADR-174): {t:#?}",
+            tiles_engine::SEAL_SOURCE
+        );
+        assert!(
+            t.fewer_values <= recorded.fewer_values + more
+                && t.fewer_column_values <= recorded.fewer_column_values + more
+                && t.fewer_category_labels <= recorded.fewer_category_labels + more,
+            "M22: on a build from {}, at most one card in {PACK_MORE_CARDS_PER} more than the \
+             plain record writes fewer line values, column values or category labels than \
+             under ADR-143 (ADR-174): {t:#?}",
+            tiles_engine::SEAL_SOURCE
+        );
         println!(
-            "M22: the written floors and residue ceilings are a plain-tokens record, \
-             not checked on a build from {} (ADR-174)",
+            "M22: held to the plain record within a margin on a build from {}; its exact \
+             floors and residue ceilings are a plain-tokens record (ADR-174)",
             tiles_engine::SEAL_SOURCE
         );
         return;
@@ -731,8 +752,8 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
 // Measured at the head across the 1/7 sample (1,628 cards) and full sweep
 // (11,400 cards): least written and most of each residue, and the cards
 // writing fewer line values, column values and category labels than under
-// ADR-143. Measured on the plain tokens: a build from a design pack is not
-// held to them (ADR-174).
+// ADR-143. Measured on the plain tokens: a build from a design pack is held
+// only to the coarse margin below (ADR-174).
 const SAMPLE_CARDS: usize = 1_628;
 const SAMPLE_REFUSED: usize = 7;
 const SAMPLE_WRITTEN: usize = 20_273;
@@ -747,3 +768,9 @@ const ALL_NAMED_FLOAT: usize = 943;
 const ALL_NAMED_MISSING: usize = 95;
 const ALL_LAST_MISSING: usize = 563;
 const ALL_FEWER: (usize, usize, usize) = (486, 454, 2_885);
+/// A design pack build writes at least this many tenths of the plain record's
+/// line and column values (ADR-174).
+const PACK_WRITTEN_TENTHS: usize = 9;
+/// A design pack build may have one card in this many more than the plain
+/// record writing fewer values or labels than under ADR-143 (ADR-174).
+const PACK_MORE_CARDS_PER: usize = 20;
