@@ -4539,6 +4539,62 @@ fn a_shrink_at_the_foot_keeps_the_last_row_above_the_status_line() {
     );
 }
 
+// A smaller font at the foot of the page keeps the foot there. The window
+// keeps its pixels, so it holds more rows and columns of smaller cells, and
+// a terminal that answers its cell size says the new one only after the
+// pane has laid the page out for the new rows at the old cells, where the
+// page fits the view whole. At the new cells it does not: End then has
+// nothing left to scroll, and Home has.
+#[test]
+fn a_smaller_font_at_the_foot_keeps_the_page_at_its_foot() {
+    // A window of 3200 by 1600 pixels, its cells 16 by 32 and then, one
+    // font size down, 14 by 28.
+    let (rows, smaller) = (50, (57, 228));
+    let cell = (14, 28);
+    let mut pane = Pane::start_in(
+        "tall-zoom",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (rows, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    pane.pty
+        .resize(pty_process::Size::new_with_pixel(
+            smaller.0,
+            smaller.1,
+            COLS * CELL.0,
+            rows * CELL.1,
+        ))
+        .unwrap();
+    // The pane asks for the cell size again, and draws for the new rows
+    // before it reads the answer.
+    let asked = pane.wait_from(from, b"\x1b[16t");
+    pane.send(format!("\x1b[6;{};{}t", cell.1, cell.0).as_bytes());
+    pane.wait_trace("kind=resize bytes", 2);
+    // What it drew between the two holds the page whole: from its top,
+    // the heading on the view's first row.
+    let between = pane.wait_from(asked, b"\x1b[?2026l");
+    let heading = format!(
+        "\x1b[1;{}H\x1b_Ga=p,q=2,C=1,i=7000000,p=1,x=0,y=0,w=",
+        tiles_mcp::card::PANE_MARGIN + 1
+    );
+    assert!(
+        has(&pane.seen[asked..between], heading.as_bytes()),
+        "the page at the old cells fits the new rows"
+    );
+    pane.send(&[END, HOME].concat());
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(
+        updates(&trace, "scroll").len(),
+        2,
+        "End before the zoom and Home after it, no End between: {trace}"
+    );
+}
+
 // Every update leaves the cursor at the start of the pane's last row, so a
 // window that shrinks next finds it there: Ghostty 1.4.0 showed nothing
 // after a shrink that came with the cursor higher up, where the last

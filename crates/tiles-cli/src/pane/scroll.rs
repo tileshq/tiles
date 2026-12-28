@@ -20,7 +20,8 @@ pub struct Page {
     /// Rows of the page above the view.
     pub offset: u16,
     /// Whether its last row is on the view's last, where a resize keeps
-    /// it.
+    /// it: through a view that holds the page whole too, so a page at its
+    /// foot is there again in the next view shorter than it.
     pub foot: bool,
 }
 
@@ -33,7 +34,10 @@ impl Page {
     }
 
     /// Keeps the offset on the page after a resize, a page at its foot
-    /// still at its foot.
+    /// still at its foot. A view that holds the page whole does not end
+    /// that: a terminal's new rows come before its new cell size, and the
+    /// page laid out between the two can fit a view it is about to
+    /// outgrow again.
     pub fn clamp(&mut self, rows: u16, view: u16) {
         let most = Self::most(rows, view);
         self.offset = if self.foot {
@@ -41,7 +45,7 @@ impl Page {
         } else {
             self.offset.min(most)
         };
-        self.foot = most > 0 && self.offset == most;
+        self.foot = self.foot || (most > 0 && self.offset == most);
     }
 
     /// Moves `by` rows, down when positive, stopping at both ends; whether
@@ -319,6 +323,23 @@ mod tests {
         page.clamp(100, 200);
         page.clamp(100, 20);
         assert_eq!(page.offset, 0);
+    }
+
+    #[test]
+    fn a_page_at_its_foot_is_there_again_after_a_view_that_held_it_whole() {
+        let mut page = Page::default();
+        page.by(isize::MAX, 100, 40);
+        // A view that holds the page whole shows it from its top.
+        page.clamp(100, 200);
+        assert_eq!(page.offset, 0);
+        // A page of other rows in a view shorter than it: at its foot.
+        page.clamp(120, 50);
+        assert_eq!((page.offset, page.foot), (70, true));
+        // A page never scrolled starts at its top after the same views.
+        let mut page = Page::default();
+        page.clamp(100, 200);
+        page.clamp(120, 50);
+        assert_eq!((page.offset, page.foot), (0, false));
     }
 
     #[test]
