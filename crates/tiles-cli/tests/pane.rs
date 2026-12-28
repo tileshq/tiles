@@ -313,7 +313,7 @@ impl Pane {
             .unwrap_or_else(|| self.child.id())
     }
 
-    /// Stops the pane, writes `sent` to its terminal, does `also`, and lets
+    /// Stops the pane, does `first`, writes `sent` to its terminal, and lets
     /// the pane go on to its end. Fails if anything is left for the
     /// terminal's next reader, and returns how many bytes the pane read on
     /// its way out.
@@ -322,11 +322,16 @@ impl Pane {
     /// pane threw its input away would be left: so all of it is written
     /// while the pane is stopped, and only then does it go on.
     ///
+    /// `first` comes before `sent`, never after it. Linux looks again at
+    /// what a stopped pane waits for once it goes on, but macOS lets its
+    /// wait end while it is stopped, on the first thing that arrives: what
+    /// `first` gives the pane is there by the time any of `sent` is.
+    ///
     /// The pane must have been started with `TILES_TEST_SHELL`. macOS
     /// revokes a session leader's terminal as the leader exits, so what a
     /// pane that led its session left could not be read there; the shell
     /// leads it instead, and holds the terminal until this has read it.
-    fn ends_leaving_nothing(&mut self, sent: &[u8], also: impl FnOnce()) -> usize {
+    fn ends_leaving_nothing(&mut self, first: impl FnOnce(), sent: &[u8]) -> usize {
         use rustix::fs::{Mode, OFlags};
         use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
         let (shell, pane) = (self.child.id(), self.pid());
@@ -344,8 +349,8 @@ impl Pane {
             std::thread::sleep(Duration::from_millis(10));
         }
         let before = self.trace().len();
+        first();
         self.send_unread(sent);
-        also();
         signal("CONT", pane);
         // Its shell stops once the pane has ended.
         let ends = Instant::now() + ENDS_WITHIN;
@@ -3384,7 +3389,7 @@ fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
     let reports = if cfg!(target_os = "macos") { 300 } else { 1800 };
     let mut sent = b"q".to_vec();
     sent.extend(b"\x1b[I".repeat(reports));
-    let read = pane.ends_leaving_nothing(&sent, || {});
+    let read = pane.ends_leaving_nothing(|| {}, &sent);
     assert!(
         cfg!(target_os = "macos") || read < sent.len(),
         "the pane read all {read} bytes, so none was thrown away"
@@ -3393,7 +3398,9 @@ fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
     assert!(status.success(), "{status:?}");
     assert!(out.ends_with(LEAVE));
     // Its server's close is acted on before any input is read: all of it is
-    // still to be read as the pane leaves, on macOS too.
+    // still to be read as the pane leaves, on macOS too. The close is on the
+    // line before the first byte of input is, so the pane never finds input
+    // without it.
     #[cfg(debug_assertions)]
     {
         let mut line = Line::new();
@@ -3401,10 +3408,14 @@ fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
         let mut pane = Pane::start("unread", &fixture("dashboard.json"), &[agent, shell]);
         pane.first_frame();
         let sent = b"\x1b[I".repeat(300);
-        let read = pane.ends_leaving_nothing(&sent, || {
-            writeln!(line.master, r#"{{"ask":"close"}}"#).unwrap();
-        });
-        assert_eq!(read, 0, "the pane read what it was to throw away");
+        let close = || writeln!(line.master, r#"{{"ask":"close"}}"#).unwrap();
+        let read = pane.ends_leaving_nothing(close, &sent);
+        assert_eq!(
+            read,
+            0,
+            "the pane read what it was to throw away:\n{}",
+            pane.trace()
+        );
         let (status, out, _) = pane.finish();
         assert!(status.success(), "{status:?}");
         assert!(out.ends_with(LEAVE));
