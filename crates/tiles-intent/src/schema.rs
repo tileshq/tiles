@@ -449,7 +449,7 @@ const READ_TOO: [(&str, &str); 2] = [
     ),
     (
         "against",
-        "a word for the first row as first and sets the change against the row before the last",
+        "first in any letter case as first and sets the change against the row before the last",
     ),
 ];
 

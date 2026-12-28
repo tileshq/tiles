@@ -1140,8 +1140,8 @@ fn times_and_sizes_are_units_read_from_their_words() {
 }
 
 /// What a scorecard's change is set against is read from its words
-/// (ADR-223): the first row as that row, the row before the last as none,
-/// and any other value left out with a note, so the card still draws its
+/// (ADR-223): `first` in any letter case as the first row, and any other
+/// value left out with a note, so the card still draws its
 /// change against the row before the last. A call without the key reads as
 /// it did before the key.
 #[test]
@@ -1166,24 +1166,17 @@ fn the_row_a_change_is_against_is_read_from_its_words() {
     assert_eq!(sent("null"), none);
     let i = sent("\" First \"");
     assert_eq!((i.against, i.notes.len()), (Some(Against::First), 0));
-    let i = sent("\"the first row\"");
-    assert_eq!(i.against, Some(Against::First));
-    assert_eq!(i.notes, ["Tiles read against \"the first row\" as first."]);
-    let i = sent("\"previous\"");
-    assert_eq!(i.against, None);
-    assert_eq!(
-        i.notes,
-        ["Tiles read against \"previous\" as the row before the last."]
-    );
-    let i = sent("\"Sep\"");
-    assert_eq!(i.against, None);
-    assert_eq!(
-        i.notes,
-        [
-            "Tiles set the change against the row before the last, since \"Sep\" is not a row it \
-          takes (first)."
-        ]
-    );
+    for word in ["the first row", "previous", "Sep"] {
+        let i = sent(&format!("\"{word}\""));
+        assert_eq!(i.against, None);
+        assert_eq!(
+            i.notes,
+            [format!(
+                "Tiles set the change against the row before the last, since \"{word}\" is not a \
+                 row it takes (first)."
+            )]
+        );
+    }
     let i = sent("0");
     assert_eq!(i.against, None);
     assert_eq!(

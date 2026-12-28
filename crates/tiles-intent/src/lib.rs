@@ -1431,8 +1431,9 @@ const KEYS: [&str; 19] = [
 /// is read as 1, a claim kind or tone is read in lower case and a missing
 /// or unknown one takes the default, claim keys Tiles does not know are
 /// left out, a unit spelled as a symbol or a word is read as that unit and
-/// an unknown one is left out, a scale or a row to set a change against
-/// spelled in other words is read as it and an unknown one is left out,
+/// an unknown one is left out, a scale spelled in other words is read as
+/// it and an unknown one is left out, `first` in any letter case is the row
+/// to set a change against and any other is left out,
 /// text under `data.file` is the file's path (ADR-207), highlight text
 /// holding a JSON list of names and numbers is that list (the trimmed text
 /// is put in `read`, since the rows may show it is a category's own label),
@@ -1625,38 +1626,22 @@ fn loosen_scale(o: &mut serde_json::Map<String, Value>, notes: &mut Vec<String>)
     }
 }
 
-/// [`loosen`] for `against`: a word for the first row is that row, a word
-/// for the row before the last is none, and any other value is left out,
-/// each noted (ADR-223).
+/// [`loosen`] for `against`: `first`, trimmed and in any letter case, is
+/// the first row, and any other value is left out with a note (ADR-223).
 fn loosen_against(o: &mut serde_json::Map<String, Value>, notes: &mut Vec<String>) {
     match o.get("against").cloned() {
         None | Some(Value::Null) => {}
         Some(Value::String(sent)) => {
             let shown = clip(&one_line(&sent));
-            let read = match sent.trim().to_lowercase().as_str() {
-                "first" => Some("first"),
-                "first row" | "the first row" | "start" => {
-                    notes.push(format!("Tiles read against \"{shown}\" as first."));
-                    Some("first")
-                }
-                "" | "previous" | "previous row" | "the previous row" | "prev" | "none" => {
-                    notes.push(format!(
-                        "Tiles read against \"{shown}\" as the row before the last."
-                    ));
-                    None
-                }
-                _ => {
-                    notes.push(format!(
-                        "Tiles set the change against the row before the last, since \
-                         \"{shown}\" is not a row it takes (first)."
-                    ));
-                    None
-                }
-            };
-            match read {
-                Some(name) => o.insert("against".into(), name.into()),
-                None => o.remove("against"),
-            };
+            if sent.trim().eq_ignore_ascii_case("first") {
+                o.insert("against".into(), "first".into());
+            } else {
+                o.remove("against");
+                notes.push(format!(
+                    "Tiles set the change against the row before the last, since \
+                     \"{shown}\" is not a row it takes (first)."
+                ));
+            }
         }
         Some(_) => {
             o.remove("against");
