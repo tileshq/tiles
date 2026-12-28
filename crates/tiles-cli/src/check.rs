@@ -987,7 +987,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The cell size line names TILES_CELL_PX only when the size came from
+    /// The cell size line names `TILES_CELL_PX` only when the size came from
     /// that variable; a size the terminal gave is named by its source alone.
     #[test]
     fn cell_size_names_tiles_cell_px_only_when_it_is_set() {
