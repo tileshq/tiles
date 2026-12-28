@@ -18932,6 +18932,34 @@ fn m29_the_named_label_stays_in_the_plot_at_every_width() {
     }
 }
 
+/// M29 at every width from the narrowest card: the worst case's named
+/// label keeps the 5 px it keeps from its own point from every other point
+/// too, moving to the point's other side where its right side would come
+/// nearer (ADR-177). At 432 px "Priya" ran into the grey point at 1.28M.
+#[test]
+fn m29_the_named_label_stays_clear_of_every_other_point() {
+    let e = engine();
+    let v = worst_case("scatter-worst");
+    // The plain route: mended, the title names no point, so none is labelled.
+    for width in (432..=900).map(|w: u16| f32::from(w)) {
+        let s = scatter_at(&v, width, false, false);
+        let labels: Vec<&Item> = s.part(Part::Value).collect();
+        assert_eq!(labels.len(), 1, "M29: one named label at {width} px");
+        let b = text_box(&e, labels[0]);
+        for m in s.marks().filter(|m| !m.highlighted) {
+            let Shape::Circle { cx, cy, r } = m.shape else {
+                continue;
+            };
+            let room = r + 5.0;
+            let disc = skia_safe::Rect::from_ltrb(cx - room, cy - room, cx + room, cy + room);
+            assert!(
+                !overlaps(&b, &disc),
+                "M29: the label {b:?} comes within 5 px of the point at ({cx}, {cy}) at {width} px"
+            );
+        }
+    }
+}
+
 /// M29: a quadrant outside the data widens the scales to reach it; a named
 /// label whose right side would cross a quarter's name moves to the point's
 /// other side and the name stays; a quarter too short for a line goes
