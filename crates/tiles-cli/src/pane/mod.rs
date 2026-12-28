@@ -415,17 +415,28 @@ impl Content {
     }
 }
 
-/// What the cards `content` shows read from their rows rather than from
-/// what the call says, such as a last row drawn as a waterfall's closing
-/// total (ADR-135), as one note for the status line at the first frame.
+/// What reading the call changed on the cards `content` shows, as one
+/// note for the status line at the first frame, in the words and the
+/// order `tiles render` prints: what the pass that corrects a call left
+/// out or read otherwise (ADR-020), such as a highlight the title does
+/// not name (ADR-003), then what a card reads from its rows rather than
+/// from what the call says, such as a last row drawn as a waterfall's
+/// closing total (ADR-135). A correction may quote a label, and no label
+/// from fetched rows is terminal text (ADR-070): a card whose rows Tiles
+/// fetched says only what it read from them, which names none.
 fn read_note(content: &Content, painter: &EnginePainter) -> Option<String> {
-    let Content::Dashboard { shown, .. } = content else {
+    let Content::Dashboard { call, shown, .. } = content else {
         return None;
     };
     let mut notes: Vec<String> = Vec::new();
-    for note in shown.iter().flat_map(|i| painter.engine().read_notes(i)) {
-        if !notes.contains(&note) {
-            notes.push(note);
+    for (i, intent) in shown.iter().enumerate() {
+        let own_rows = call.origins.get(i).is_some_and(Option::is_none);
+        let corrected: &[String] = if own_rows { &intent.notes } else { &[] };
+        let read = painter.engine().read_notes(intent);
+        for note in corrected.iter().cloned().chain(read) {
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
         }
     }
     (!notes.is_empty()).then(|| notes.join(" "))
