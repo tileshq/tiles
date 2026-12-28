@@ -1306,6 +1306,28 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_call_with_an_empty_form_or_none_is_named_several_cards() {
+        let dir = cache("empty-form");
+        for (id, call) in [
+            (
+                "cc0001",
+                serde_json::json!({ "v": 1, "form": "", "title": ROW_VALUE }),
+            ),
+            ("cc0002", serde_json::json!({ "v": 1, "title": ROW_VALUE })),
+        ] {
+            card_with(&dir, id, "dark", &call, 25, "00000000000000aa");
+        }
+        let lines = run(&[("TILES_THEME", "dark")], &dir, None);
+        for id in ["cc0001", "cc0002"] {
+            let want = format!(
+                "pass card {id}: several cards, dark theme, no claim given, 25 rows of 50, at most 40"
+            );
+            assert!(has(&lines, &want), "{want}\n{lines:#?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     #[allow(clippy::too_many_lines)] // One trace file, rewritten case by case.
     fn the_trace_check_reads_the_last_session_only() {
         let dir = cache("trace");
