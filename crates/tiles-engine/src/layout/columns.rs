@@ -28,6 +28,9 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let pts = c.categories("y");
     let values: Vec<f64> = pts.iter().map(|p| p.value).collect();
     let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
+    // The shorter form a value too wide for its column takes, as a headline
+    // writes it: $412K.
+    let short = NumberFormat::for_headline(&values).with_unit(c.intent.unit);
     // A target's rule stays on the plot (ADR-165).
     let target = c.intent.target.as_ref().map(|t| t.value);
     let (lo, hi) = nice(
@@ -160,12 +163,20 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         if !labelled[i] {
             continue;
         }
+        // A value wider than its column takes the shorter form, and one
+        // that still does not fit is left out, read from the axis.
+        let text = [nf.format(p.value), short.format(p.value)]
+            .into_iter()
+            .find(|t| c.width_of(t, vs) <= band.width + VALUE_SLACK);
+        let Some(text) = text else {
+            continue;
+        };
         let center = if p.value >= 0.0 { yv - off } else { yv + off };
         let vc = c.value_color(hl);
         let fade = c.items.len();
         c.text(
             Part::Value,
-            nf.format(p.value),
+            text,
             band.center(i),
             center + (MIDDLE * vs.size).round(),
             vs,

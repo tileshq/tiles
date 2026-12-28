@@ -5780,9 +5780,8 @@ fn currency_columns(n: usize, base: i64, named: &[usize], target: bool) -> serde
 }
 
 /// No value box meets another value's box, an axis tick label or another
-/// column's bar; where every column carries its value, none reaches over
-/// another column; and a card that leaves a value out has an axis to read it
-/// from (M1, M7).
+/// column's bar; none reaches over another column, axis or not; and a card
+/// that leaves a value out has an axis to read it from (M1, M7).
 fn assert_values_clear(e: &Engine, s: &Scene, n: usize, what: &str) {
     let values: Vec<skia_safe::Rect> = s.part(Part::Value).map(|t| text_box(e, t)).collect();
     let ticks: Vec<skia_safe::Rect> = s.part(Part::AxisLabel).map(|t| text_box(e, t)).collect();
@@ -5809,10 +5808,7 @@ fn assert_values_clear(e: &Engine, s: &Scene, n: usize, what: &str) {
             .iter()
             .filter(|bar| bar.left < a.right && a.left < bar.right)
             .count();
-        assert!(
-            s.y_axis || over <= 1,
-            "{what}: value {a:?} reaches over the next column"
-        );
+        assert!(over <= 1, "{what}: value {a:?} reaches over the next column");
     }
     if values.len() < n {
         assert!(
@@ -5907,6 +5903,100 @@ fn m7_column_values_wider_than_their_columns_never_run_into_the_next() {
                     width += 8.0;
                 }
             }
+        }
+    }
+}
+
+/// Six months of dollar `values`, the months `named` named by `title`, with
+/// the wide target where `target` holds.
+fn named_months(values: [i64; 6], named: &[&str], title: &str, target: bool) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+        .iter()
+        .zip(values)
+        .map(|(m, r)| serde_json::json!({"month": m, "revenue": r}))
+        .collect();
+    let mut v = serde_json::json!({
+        "v": 1, "form": "column", "title": title, "unit": "usd",
+        "claim": {"kind": "change", "tone": "neutral"},
+        "fields": {"x": "month", "y": "revenue"}, "data": {"rows": rows},
+        "highlight": named
+    });
+    if target {
+        v["target"] = serde_json::json!({"value": 987_654.32, "label": "Plan"});
+    }
+    v
+}
+
+/// The value written over column `i`, if any.
+fn value_over(e: &Engine, s: &Scene, i: usize) -> Option<String> {
+    let bar = rect(s.marks().nth(i).unwrap());
+    s.part(Part::Value)
+        .find(|t| {
+            let b = text_box(e, t);
+            let mid = f32::midpoint(b.left, b.right);
+            bar.left <= mid && mid <= bar.right
+        })
+        .and_then(|t| t.text().map(String::from))
+}
+
+#[test]
+fn m7_a_named_value_wider_than_its_column_takes_the_shorter_form_or_is_left_out() {
+    // Seen live at 280 px: a named value centred on its column with no width
+    // check ran under the next columns' bars. Each case gives a named month,
+    // its value in full and in the shorter form (three significant figures
+    // and a thousands suffix, as a headline writes it), and whether the
+    // shorter one must be written.
+    let e = engine();
+    let cases: [(serde_json::Value, &[(usize, &str, &str, bool)]); 2] = [
+        (
+            named_months(
+                [452_000, 467_890, 478_123, 412_345, 485_000, 491_535],
+                &["Apr"],
+                "Revenue dipped in Apr",
+                false,
+            ),
+            &[(3, "$412,345", "$412K", true)],
+        ),
+        (
+            named_months(
+                [420_000, 560_000, 430_000, 412_345, 444_021, 491_535],
+                &["Jan", "Feb", "Mar"],
+                "Revenue peaked in Feb",
+                true,
+            ),
+            &[
+                (0, "$420,000", "$420K", false),
+                (1, "$560,000", "$560K", true),
+                (2, "$430,000", "$430K", false),
+            ],
+        ),
+    ];
+    for (v, named) in cases {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let opts = Options {
+            width: tiles_engine::MIN_WIDTH,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let what = format!("{} at 280 px", v["title"]);
+        assert_values_clear(&e, &s, 6, &what);
+        let t = &e.tokens().text;
+        let vs = tiles_engine::text::Style::new(t.value_size, t.value_weight).tabular();
+        for &(i, full, short, written) in named {
+            let room = rect(s.marks().nth(i).unwrap()).width() + 2.0;
+            let got = value_over(&e, &s, i);
+            let want = if e.text_width(full, vs) <= room {
+                full
+            } else if e.text_width(short, vs) <= room {
+                short
+            } else {
+                assert_eq!(got, None, "{what}: column {i} fits neither form");
+                continue;
+            };
+            if let Some(got) = &got {
+                assert_eq!(got, want, "{what}: column {i}'s value");
+            }
+            assert!(!written || got.is_some(), "{what}: column {i} writes {want}");
         }
     }
 }
