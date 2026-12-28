@@ -668,3 +668,135 @@ fn several_long_lines_keep_their_own_points() {
         assert!(line.len() < 3000 && line.windows(2).all(|p| p[0].0 <= p[1].0));
     }
 }
+
+/// The labels under a `form` card `width` px wide with `xs` along its x
+/// axis: a line, or a band-line with a band about it.
+fn under_at(form: &str, xs: &[String], width: f32) -> Vec<String> {
+    let rows: Vec<Value> = xs
+        .iter()
+        .enumerate()
+        .map(|(i, x)| json!({"at": x, "p50": 100 + i % 7 * 10, "p5": 50, "p95": 300}))
+        .collect();
+    let fields = if form == "band-line" {
+        json!({"x": "at", "y": "p50", "lo": "p5", "hi": "p95"})
+    } else {
+        json!({"x": "at", "y": "p50"})
+    };
+    let v = json!({"v":1,"form":form,"title":"Latency held all day",
+        "claim":{"kind":"trend","tone":"good"},"fields":fields,
+        "data":{"rows":rows}});
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let options = Options {
+        width,
+        ..Options::default()
+    };
+    drawn_under(&engine().scene(&intent, &options).unwrap())
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect()
+}
+
+/// That labels drawn at `at` are evenly apart, the step being the widest
+/// gap, but for a first or last label that is the run's own, which sits
+/// from half a step to a step from its neighbour (ADR-164); the step must
+/// be one of `steps`.
+fn assert_even(at: &[i64], steps: &[i64], drawn: &[String], what: &str) {
+    let gaps: Vec<i64> = at.windows(2).map(|w| w[1] - w[0]).collect();
+    let step = *gaps
+        .iter()
+        .max()
+        .unwrap_or_else(|| panic!("{what}: {drawn:?}"));
+    let inner = gaps.get(1..gaps.len().saturating_sub(1)).unwrap_or(&[]);
+    let ends = [gaps[0], gaps[gaps.len() - 1]];
+    assert!(
+        steps.contains(&step)
+            && inner.iter().all(|g| *g == step)
+            && ends.iter().all(|g| 2 * g >= step),
+        "{what}: {drawn:?}"
+    );
+}
+
+#[test]
+fn a_day_of_times_draws_them_evenly_apart_on_or_off_the_round_steps() {
+    // (first, every, count) in seconds: windows from 00:10, each hour at
+    // half past and ten-minute windows from 09:05 fall on no round step of
+    // the clock; quarter hours from 09:00 to 17:00 have round steps that
+    // jump from three ticks to one; quarter hours from midnight, as on the
+    // band-line fixture, fall on them.
+    let runs = [
+        (600, 900, 96),
+        (1800, 3600, 24),
+        (9 * 3600 + 300, 600, 60),
+        (9 * 3600, 900, 33),
+        (0, 900, 96),
+    ];
+    let minutes = |l: &String| -> i64 {
+        let (h, m) = l.split_once(':').unwrap_or_else(|| panic!("{l}"));
+        h.parse::<i64>().unwrap() * 60 + m.parse::<i64>().unwrap()
+    };
+    // The clock steps in minutes, from a quarter hour to twelve hours.
+    let steps = [15, 30, 60, 120, 180, 360, 720];
+    for (first, every, n) in runs {
+        let xs: Vec<String> = (0..n)
+            .map(|i| {
+                let t = first + i * every;
+                format!("2026-12-21T{:02}:{:02}", t / 3600, t / 60 % 60)
+            })
+            .collect();
+        for form in ["line", "band-line"] {
+            for width in (280..=640).step_by(8) {
+                #[allow(clippy::cast_precision_loss)]
+                // A card's width in px.
+                let drawn = under_at(form, &xs, width as f32);
+                let at: Vec<i64> = drawn.iter().map(minutes).collect();
+                // Off the round steps, the step counts from the first time.
+                if first % 900 != 0 {
+                    assert_eq!(at[0] * 60, first, "{form} at {width} px: {drawn:?}");
+                }
+                assert_even(
+                    &at,
+                    &steps,
+                    &drawn,
+                    &format!("{form} at {width} px from {first} s"),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_decade_of_months_draws_even_years() {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    // The first of each month from January 2016 to December 2025.
+    let xs: Vec<String> = (0..120)
+        .map(|m| format!("{}-{:02}-01", 2016 + m / 12, m % 12 + 1))
+        .collect();
+    for width in (400..=640).step_by(16) {
+        #[allow(clippy::cast_precision_loss)]
+        // A card's width in px.
+        let drawn = under_at("line", &xs, width as f32);
+        // Months since January 2000.
+        let at: Vec<i64> = drawn
+            .iter()
+            .map(|l| {
+                let (m, y) = l
+                    .split_once(' ')
+                    .unwrap_or_else(|| panic!("{l}: {drawn:?}"));
+                let m = MONTHS.iter().position(|n| *n == m);
+                let m = m.unwrap_or_else(|| panic!("{l}: {drawn:?}"));
+                y.parse::<i64>().unwrap() * 12 + i64::try_from(m).unwrap()
+            })
+            .collect();
+        assert!(at.len() >= 3, "{width} px: {drawn:?}");
+        // Two, five or ten years, every label between the ends a January
+        // of a year the step divides.
+        assert_even(&at, &[24, 60, 120], &drawn, &format!("{width} px"));
+        let step = at.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+        assert!(
+            at[1..at.len() - 1].iter().all(|m| m % step == 0),
+            "{width} px: {drawn:?}"
+        );
+    }
+}

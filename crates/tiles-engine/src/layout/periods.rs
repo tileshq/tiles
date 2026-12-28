@@ -833,6 +833,103 @@ mod tests {
         }
     }
 
+    /// The first of each month from `year`-01 for `months` months.
+    fn monthly(year: i64, months: i64) -> Vec<String> {
+        (0..months)
+            .map(|m| format!("{:04}-{:02}-01", year + m / 12, m % 12 + 1))
+            .collect()
+    }
+
+    #[test]
+    fn a_decade_of_months_steps_by_years() {
+        // Ten years of months: twelve months is ten labels, more than fit,
+        // so every other year from an even one.
+        let decade = monthly(2016, 120);
+        let refs: Vec<&str> = decade.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 5, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["Jan 16", "Jan 18", "Jan 20", "Jan 22", "Jan 24"]
+        );
+        // Forty years from 1986: every ten years, from a year ten divides.
+        let forty = monthly(1986, 480);
+        let refs: Vec<&str> = forty.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["Jan 90", "Jan 00", "Jan 10", "Jan 20"]);
+        // Thirty years from 1996: every five years, from a year five
+        // divides.
+        let thirty = monthly(1996, 360);
+        let refs: Vec<&str> = thirty.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["Jan 00", "Jan 05", "Jan 10", "Jan 15", "Jan 20", "Jan 25"]
+        );
+    }
+
+    /// `n` times `every` seconds apart on 21 December 2026, from `first`
+    /// seconds past midnight.
+    fn clock_run(first: i64, every: i64, n: i64) -> Vec<String> {
+        (0..n)
+            .map(|i| {
+                let t = first + i * every;
+                format!("2026-12-21T{:02}:{:02}", t / 3600, t / 60 % 60)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn times_off_every_round_step_keep_a_clock_step_from_the_first() {
+        // Each hour at half past: no step of an hour or more lands on any.
+        let run = clock_run(1800, 3600, 24);
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 8, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "00:30", "03:30", "06:30", "09:30", "12:30", "15:30", "18:30", "21:30"
+            ]
+        );
+        // Fifteen-minute windows from 00:10: none falls on a quarter hour.
+        let run = clock_run(600, 900, 96);
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["00:10", "06:10", "12:10", "18:10"]);
+        // Ten-minute windows from 09:05 to 18:55, with room for one more
+        // than the step's: the last, past half a step, is kept too.
+        let run = clock_run(9 * 3600 + 300, 600, 60);
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 3, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:05", "15:05", "18:55"]);
+        // Readings ten seconds apart from 09:00:01: a step of whole minutes
+        // from the first, never one of seconds such as every 30 s.
+        let run: Vec<String> = (0..12)
+            .map(|i| {
+                format!(
+                    "2026-12-21T09:{:02}:{:02}",
+                    (1 + 10 * i) / 60,
+                    (1 + 10 * i) % 60
+                )
+            })
+            .collect();
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:00:01", "09:01:01", "09:01:51"]);
+    }
+
+    #[test]
+    fn a_run_whose_round_steps_skip_its_room_keeps_a_clock_step_from_the_first() {
+        // Quarter hours from 09:00 to 17:00 with room for two: three hours
+        // land on three, six hours on 12:00 alone.
+        let run = clock_run(9 * 3600, 900, 33);
+        let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 2, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:00", "15:00"]);
+        // With room for three, the round step holds as before.
+        let out = readable(&at(&refs), true, |_| 3, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:00", "12:00", "15:00"]);
+    }
+
     /// The ISO date `days` after 1970-01-01.
     fn civil(days: i64) -> String {
         let z = days + 719_468;
