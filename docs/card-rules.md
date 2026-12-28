@@ -51,7 +51,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | M4 | Lines are firm with points; areas are light and start at zero; a step line holds each value level until the next and marks only the periods the title names (ADR-165) | test `crates/tiles-engine/tests/rules.rs` |
 | M5 | The plot has no frame | test `crates/tiles-engine/tests/golden.rs` |
 | M6 | Hairlines and edges are crisp at every scale | test `crates/tiles-engine/tests/crisp.rs` |
-| M7 | A long run of columns, or columns narrower than any of their values, gets a light axis, and only the named values are written, none meeting the one before it | test `crates/tiles-engine/tests/rules.rs` |
+| M7 | A long run of columns, or columns narrower than any of their values, gets a light axis, and only the named values are written, none meeting another value or another column | test `crates/tiles-engine/tests/rules.rs` |
 | M8 | Several lines are named at their ends, with a legend only when the names cannot fit, and a series focused on the pane moves none of them (ADR-078) | test `crates/tiles-engine/tests/rules.rs` |
 | M9 | A note sits beside the mark it is about, clear of every other text and line, or is refused, and a value focused on the pane leaves it there (ADR-078) | test `crates/tiles-engine/tests/rules.rs` |
 | M10 | The exception the title names leads, and a value focused on the pane moves no row (ADR-078); a dot plot sets its dots from zero | test `crates/tiles-engine/tests/rules.rs` |

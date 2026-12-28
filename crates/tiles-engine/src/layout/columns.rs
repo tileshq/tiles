@@ -115,20 +115,26 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     if axis {
         c.y_axis(&y, Some(AXIS_TICKS), band.start, right);
     }
+    let tops: Vec<Rect> = pts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let (x0, yv) = (band.at(i), y.map(p.value));
+            Rect::from_ltrb(x0, yv.min(zero), x0 + band.width, yv.max(zero))
+        })
+        .collect();
     let mut named: Option<(Rect, Rect)> = None;
-    let mut tops = Vec::new();
     let mut written: Vec<Rect> = Vec::new();
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
         let (e, col) = c.mark_color(hl);
-        let (x0, w) = (band.at(i), band.width);
         let yv = y.map(p.value);
-        let (rect, corners) = if p.value >= 0.0 {
-            (Rect::from_ltrb(x0, yv, x0 + w, zero), Corners::Top)
+        let rect = tops[i];
+        let corners = if p.value >= 0.0 {
+            Corners::Top
         } else {
-            (Rect::from_ltrb(x0, zero, x0 + w, yv), Corners::Bottom)
+            Corners::Bottom
         };
-        tops.push(rect);
         let first = c.leads(&p.label) && named.is_none();
         if first {
             named = Some((rect, rect));
@@ -162,12 +168,14 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         );
         c.items[fade].grow = Grow::Fade;
         let value = c.text_box(&c.items[fade]);
-        // Named values side by side on narrow columns: one that would meet
-        // a value already written is left out, and read from the axis.
+        // Named values on narrow columns: one that would meet a value
+        // already written, or another column, is left out, and read from the
+        // axis.
         if let Some(b) = value {
-            if written.iter().any(|w| {
-                b.left < w.right && w.left < b.right && b.top < w.bottom && w.top < b.bottom
-            }) {
+            let meets =
+                |w: &Rect| b.left < w.right && w.left < b.right && b.top < w.bottom && w.top < b.bottom;
+            let others = tops.iter().enumerate().filter(|(j, _)| *j != i);
+            if written.iter().any(meets) || others.map(|(_, r)| r).any(meets) {
                 c.items.truncate(fade);
                 continue;
             }

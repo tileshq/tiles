@@ -5779,15 +5779,23 @@ fn currency_columns(n: usize, base: i64, named: &[usize], target: bool) -> serde
     v
 }
 
-/// No value box meets another value's box; where every column carries its
-/// value, none reaches over another column; and a card that leaves a value
-/// out has an axis to read it from (M1, M7).
+/// No value box meets another value's box or another column's bar; where
+/// every column carries its value, none reaches over another column; and a
+/// card that leaves a value out has an axis to read it from (M1, M7).
 fn assert_values_clear(e: &Engine, s: &Scene, n: usize, what: &str) {
     let values: Vec<skia_safe::Rect> = s.part(Part::Value).map(|t| text_box(e, t)).collect();
     let bars: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
     for (i, a) in values.iter().enumerate() {
         for b in &values[i + 1..] {
             assert!(!overlaps(a, b), "{what}: values {a:?} and {b:?} meet");
+        }
+        // A value is centred on its own column; any other it meets covers it.
+        let mid = (a.left + a.right) / 2.0;
+        for bar in bars.iter().filter(|b| !(b.left <= mid && mid <= b.right)) {
+            assert!(
+                !overlaps(a, bar),
+                "{what}: value {a:?} meets the column {bar:?}"
+            );
         }
         let over = bars
             .iter()
@@ -5843,12 +5851,13 @@ fn m7_column_values_wider_than_their_columns_never_run_into_the_next() {
             );
         }
     }
-    // Over every width a column card is drawn at, with nothing, one or two
-    // neighbouring columns named, no value meets another.
+    // Over every width a column card is drawn at, with nothing, one or
+    // several neighbouring columns named, a dip among them, no value meets
+    // another value or another column.
     let mut width = tiles_engine::MIN_WIDTH;
     while width <= 720.0 {
         for n in 2..=10 {
-            for named in [&[][..], &[1], &[0, 1], &[0, 1, 2], &[2, 3, 4]] {
+            for named in [&[][..], &[1], &[3], &[0, 1], &[0, 1, 2], &[2, 3, 4]] {
                 if named.iter().any(|&i| i >= n) {
                     continue;
                 }
