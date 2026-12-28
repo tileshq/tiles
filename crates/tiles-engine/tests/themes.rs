@@ -358,6 +358,18 @@ fn a_near_context_slot_past_the_categories_fails() {
     );
 }
 
+/// The theme's last category is a slot near_context may list: moved onto a
+/// context grey and listed, it passes the check.
+#[test]
+fn the_last_category_may_be_listed_near_a_context_grey() {
+    let plain = themes_in("plain/tokens.json");
+    let mut p = plain.into_iter().find(|p| p.name == "light").unwrap();
+    let n = p.categorical.len();
+    p.categorical[n - 1] = p.context[0];
+    p.near_context = vec![n];
+    assert_eq!(near_context_failures("t", &p), Vec::<String>::new());
+}
+
 /// Least contrast of a value written in a series colour on its card: the
 /// text floor `ink` and `muted` meet (ADR-163). A bar-line writes its line's
 /// values and right-hand axis in the line's colour.
