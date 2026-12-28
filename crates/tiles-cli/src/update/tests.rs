@@ -2106,7 +2106,7 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
         root.display()
     );
     let switch = format!(
-        "nothing was changed. Run {install} to update it, or cargo uninstall --root {} tiles-cli, then tiles update, to switch to the release build",
+        "nothing was changed. Run {install} to update it, or TILES_BIN_DIR=~/.local/bin tiles update, then cargo uninstall --root {} tiles-cli, to switch to the release build",
         root.display()
     );
 
@@ -2169,6 +2169,115 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
         ["tiles is already 9.9.9, the latest release; nothing to do"]
     );
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+/// cargo's `tiles` 0.0.0 in `m.root/cargo/bin`, running, with cargo's
+/// home set; returns it and cargo's root.
+fn cargos_running(m: &mut Machine) -> (PathBuf, PathBuf) {
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.0.0 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.0.0";
+    let root = std::fs::canonicalize(&home).unwrap();
+    (cargos, root)
+}
+
+#[test]
+fn a_switch_from_cargos_tiles_to_the_release_build_never_leaves_no_tiles() {
+    // No cargo on PATH. The way to the release build must not start with
+    // cargo uninstall and then need the tiles it took away.
+    let mut m = Machine::new("cargo-switch");
+    let (cargos, root) = cargos_running(&mut m);
+    let before = std::fs::read(&cargos).unwrap();
+    let uninstall = format!("cargo uninstall --root {} tiles-cli", root.display());
+    let e = m.run(&Args::default()).unwrap_err();
+    assert!(
+        e.ends_with(&format!(
+            " to update it, or TILES_BIN_DIR=~/.local/bin tiles update, then {uninstall}, to switch to the release build"
+        )),
+        "{e}"
+    );
+    assert!(
+        !e.contains(&format!("{uninstall}, then tiles update")),
+        "{e}"
+    );
+
+    // Its first step, run from cargo's tiles, installs the release build
+    // where TILES_BIN_DIR names, with no cargo, and leaves cargo's copy
+    // for the cargo uninstall after it.
+    m.vars.insert(
+        "TILES_BIN_DIR".into(),
+        m.root.join("bin").display().to_string(),
+    );
+    let lines = m.run(&Args::default()).unwrap();
+    assert_eq!(
+        lines[0],
+        format!(
+            "updated tiles from 0.0.0 to 9.9.9 at {}",
+            m.dest().display()
+        )
+    );
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn tiles_update_from_cargos_tiles_refuses_a_release_archive_it_would_not_install() {
+    // On a Mac with cargo on PATH and a signed release downloaded by hand:
+    // cargo's tiles rebuilds with cargo, so the archive is refused, never
+    // passed over in silence for a cargo build.
+    let mut m = Machine::new("cargo-by-hand");
+    m.gh = None;
+    let (cargos, root) = cargos_running(&mut m);
+    let before = std::fs::read(&cargos).unwrap();
+    let local = std::fs::read(m.dest()).unwrap();
+    m.cargo = Some(fake_cargo(&m, &m.root.join("cargo"), false));
+    let downloads = m.root.join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let (archive, sums) = release(&downloads, "9.9.9", "9.9.9");
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    m.vars
+        .insert("TILES_SUMS".into(), sums.display().to_string());
+    let refusal = format!(
+        "cargo installed this tiles, {}, and tiles update rebuilds it with cargo, so it does not install TILES_ARCHIVE; nothing was changed. Unset TILES_ARCHIVE and TILES_SUMS to rebuild it with cargo, or also set TILES_BIN_DIR=~/.local/bin to install the archive there, then run cargo uninstall --root {} tiles-cli, to switch to the release build",
+        cargos.display(),
+        root.display()
+    );
+    let check = Args {
+        check: true,
+        ..Args::default()
+    };
+    for args in [Args::default(), check] {
+        assert_eq!(m.run(&args).unwrap_err(), refusal);
+    }
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    assert_eq!(std::fs::read(m.dest()).unwrap(), local);
+
+    // With TILES_BIN_DIR too, the archive is checked and installed there.
+    m.vars.insert(
+        "TILES_BIN_DIR".into(),
+        m.root.join("bin").display().to_string(),
+    );
+    let lines = m.run(&Args::default()).unwrap();
+    assert_eq!(
+        lines[0],
+        format!(
+            "updated tiles from 0.0.0 to 9.9.9 at {}",
+            m.dest().display()
+        )
+    );
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
     let _ = std::fs::remove_dir_all(&m.root);
 }
 
@@ -2377,7 +2486,7 @@ fn tiles_update_builds_a_cargo_install_root_copy_in_its_own_root() {
     assert_eq!(
         m.run(&Args::default()).unwrap_err(),
         format!(
-            "cargo install finished, but {} still says version 0.3.1, not 9.9.9. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or cargo uninstall --root {r} tiles-cli, then tiles update, to switch to the release build",
+            "cargo install finished, but {} still says version 0.3.1, not 9.9.9. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or TILES_BIN_DIR=~/.local/bin tiles update, then cargo uninstall --root {r} tiles-cli, to switch to the release build",
             rooted.display(),
             r = root.display()
         )
