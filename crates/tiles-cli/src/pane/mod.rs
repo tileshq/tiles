@@ -4656,6 +4656,23 @@ mod tests {
         });
     }
 
+    // ADR-222: a pointer that reported again is where it says it is, so the
+    // tooltip it brought back stays through the next redraw.
+    #[test]
+    fn a_pointer_that_reported_again_keeps_its_tooltip_through_a_sort() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[Event::Focus(true), move_to(x, y)]).unwrap();
+            app.handle(&[Event::Focus(false)]).unwrap();
+            assert_eq!(app.overlay, None, "the tooltip goes with the keyboard");
+            app.handle(&[Event::Focus(true), move_to(x, y)]).unwrap();
+            assert!(app.overlay.is_some(), "a tooltip once the pointer moves");
+            app.handle(&[Event::Key(Key::Char('s'))]).unwrap();
+            assert!(app.overlay.is_some(), "it stays through a sort");
+        });
+    }
+
     // ADR-222: in a terminal that keeps a press from a pane without the
     // keyboard, the tooltip that comes back says so.
     #[test]
