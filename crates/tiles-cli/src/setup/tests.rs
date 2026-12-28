@@ -1444,7 +1444,7 @@ fn each_row_says_why_a_reply_other_than_yes_changed_nothing() {
     let (root, _places, shell) = zsh_machine("shell-reply");
     for (reply, why) in [
         (None, "skipped: no answer"),
-        (Some("maybe\n"), "skipped: you answered no"),
+        (Some("maybe\n"), "skipped: you did not answer yes"),
         (Some("\n"), "skipped: you answered no"),
         (Some("n\n"), "skipped: you answered no"),
         (Some("No\n"), "skipped: you answered no"),
