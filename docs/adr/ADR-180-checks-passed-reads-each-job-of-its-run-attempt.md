@@ -22,4 +22,4 @@ On #125's run 51232940584, attempt 1, GitHub cancelled the `lint (macOS)` leg at
 - A cancelled or failed matrix leg turns `checks passed` red. When GitHub cancels a leg for want of a runner, re-running the failed jobs once the run is done is the way to green, as for any failed job.
 - `checks passed` takes a few seconds more, for a sparse checkout and one or two API calls.
 - A new job the check should not wait for, such as an advisory one, joins `ADVISORY` by its name, or `CiWorkflow` fails.
-- Tests: `CiChecksPassed` in `scripts/test_policy_scripts.py`, over the recorded job lists in `fixtures/github/ci-checks-passed/` (#125's attempt with the cancelled leg must fail, #114's green run must pass) and edits of them, and the script run as the step runs it against a loopback replay of both.
+- Tests: `CiChecksPassed` in `scripts/test_policy_scripts.py`, over the recorded job lists in `fixtures/github/ci-checks-passed/` (its README lists each case) and edits of them, and the script run as the step runs it against a loopback replay of them.
