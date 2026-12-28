@@ -242,6 +242,34 @@ fn widest(bytes: &[u8]) -> usize {
     most
 }
 
+/// The columns and rows the last picture in `bytes` was placed on.
+fn placed(bytes: &[u8]) -> (u32, u32) {
+    let text = String::from_utf8_lossy(bytes);
+    let keys = text
+        .rsplit("\x1b_Ga=p,")
+        .next()
+        .and_then(|p| p.split(';').next())
+        .unwrap_or_default()
+        .split('\x1b')
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let key = |name: &str| {
+        keys.split(',')
+            .find_map(|kv| kv.strip_prefix(name)?.strip_prefix('='))
+            .map_or(0, |v| v.parse().unwrap())
+    };
+    (key("c"), key("r"))
+}
+
+/// Whether a picture `w` by `h` pixels fills the cells it was placed on
+/// in `bytes` in shape, as the same layout on cells each of 9 by 18 or
+/// larger: its width a column is half its height a row, to a pixel.
+fn fills_its_cells((w, h): (u32, u32), bytes: &[u8]) -> bool {
+    let (cols, rows) = placed(bytes);
+    cols > 0 && rows > 0 && (w * rows * 2).abs_diff(h * cols) <= 2 * rows
+}
+
 /// Pictures sent whole in `bytes`.
 fn pictures(bytes: &[u8]) -> usize {
     let text = String::from_utf8_lossy(bytes);
@@ -412,10 +440,15 @@ fn a_block_revealed_after_a_resize_is_drawn_for_the_window() {
     s.until("\u{10EEEE}");
     s.settle(Duration::from_millis(900));
     let bytes = s.bytes();
-    let (cols, (w, _)) = (widest(&bytes), s.last_picture());
+    let (cols, picture) = (widest(&bytes), s.last_picture());
     let narrow = u32::try_from(cols).unwrap();
     assert!((30..=46).contains(&cols), "{cols} columns in 48");
-    assert_eq!(w, narrow * 18, "drawn for its {cols} columns");
+    assert_eq!(placed(&bytes).0, narrow, "placed on its {cols} columns");
+    assert!(
+        fills_its_cells(picture, &bytes),
+        "drawn for its {cols} columns: {picture:?} on {:?}",
+        placed(&bytes)
+    );
 }
 
 #[test]
@@ -433,7 +466,13 @@ fn a_card_scrolled_away_and_back_is_drawn_for_the_window() {
     let bytes = s.bytes();
     let cols = u32::try_from(widest(&bytes)).unwrap();
     assert!(pictures(&bytes) > before, "drawn again");
-    assert_eq!(s.last_picture().0, cols * 18, "for its {cols} columns");
+    assert_eq!(placed(&bytes).0, cols, "placed on its {cols} columns");
+    assert!(
+        fills_its_cells(s.last_picture(), &bytes),
+        "for its {cols} columns: {:?} on {:?}",
+        s.last_picture(),
+        placed(&bytes)
+    );
 }
 
 #[test]

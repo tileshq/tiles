@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use super::draw::{draw, over_fewer_cells};
+use super::draw::draw;
 use super::save::save;
 use super::{Card, Drawn, Fetched, Look, Painter, Query, Theme, cells_of};
 use crate::cache::Cache;
@@ -326,8 +326,7 @@ pub fn redraw(id: &str, painter: &dyn Painter, cache: &Cache, theme: Theme) -> R
 /// columns wide and at most `rows` rows tall, on cells `zoom` times as large
 /// as those it was made for, settled, in the theme it has. The picture and the cells it covers; nothing is saved.
 /// Narrower than the engine draws it is the narrowest drawing over fewer
-/// cells; a single chart that was held to rows ([`Look::chart_rows`]) is
-/// painted smaller for them instead, with the pixels of the cells it covers.
+/// cells.
 ///
 /// # Errors
 ///
@@ -374,7 +373,6 @@ pub fn refit(
         beside: geometry["beside"] == true,
         ..Look::default()
     };
-    let held = geometry.get("chart_rows").is_some();
     let mut best = None;
     for _ in 0..TRIES {
         let (_, drawn, _) = draw_saved(id, painter, cache, Some(&look), theme)?;
@@ -384,11 +382,10 @@ pub fn refit(
             return Ok((art.png, (wide, tall)));
         }
         if wide > cols || tall > rows {
-            // The same layout over fewer cells, as on larger ones; a single
-            // chart held to rows keeps the pixels of its cells.
+            // The same layout over fewer cells, as on larger ones.
             let zoom = (f32::from(wide) / f32::from(cols.max(1)))
                 .max(f32::from(tall) / f32::from(rows.max(1)));
-            look = over_fewer_cells(&look, zoom, held && art.faces.len() == 1);
+            look.cell_px = (look.cell_px.0 * zoom, look.cell_px.1 * zoom);
             continue;
         }
         // Narrower: the widest it is drawn, or a window to widen.

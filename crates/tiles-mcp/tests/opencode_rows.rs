@@ -91,14 +91,6 @@ fn block_lines(card: &Card) -> usize {
         .count()
 }
 
-/// The pixels of `covered` cells, each `one` device pixels.
-fn pixels(covered: (u16, u16), one: (u16, u16)) -> (u32, u32) {
-    (
-        u32::from(covered.0) * u32::from(one.0),
-        u32::from(covered.1) * u32::from(one.1),
-    )
-}
-
 /// A PNG's width and height, from its header.
 fn png_size(png: &[u8]) -> (u32, u32) {
     let at = |i: usize| u32::from_be_bytes(png[i..i + 4].try_into().unwrap());
@@ -109,7 +101,7 @@ fn png_size(png: &[u8]) -> (u32, u32) {
 fn a_single_chart_in_opencodes_conversation_is_at_most_16_rows() {
     let painter = EnginePainter::new().unwrap();
     let (cache, dir) = cache("single");
-    let (mut drawn, mut tall, mut exact, mut over) = (0, 0, 0, Vec::new());
+    let (mut drawn, mut tall, mut over) = (0, 0, Vec::new());
     for (name, json, windows) in fixtures() {
         for &window in windows {
             let elsewhere = look(None, "block", window);
@@ -140,18 +132,6 @@ fn a_single_chart_in_opencodes_conversation_is_at_most_16_rows() {
                 card.cells.0 <= opencode.room(),
                 "{at}: within the conversation"
             );
-            // Painted smaller, down to half a pixel a CSS pixel: a chart no
-            // more than that much taller keeps the pixels of its cells.
-            let (_, one, scale) = window;
-            let finer = u32::from(free.cells.1) * 12 <= u32::from(MOST) * 20 * u32::from(scale);
-            if finer && free.size_px == pixels(free.cells, one) {
-                exact += 1;
-                assert_eq!(
-                    card.size_px,
-                    pixels(card.cells, one),
-                    "{at}: the pixels of its cells"
-                );
-            }
         }
     }
     let _ = std::fs::remove_dir_all(dir);
@@ -162,10 +142,7 @@ fn a_single_chart_in_opencodes_conversation_is_at_most_16_rows() {
         over.len(),
         over.join("\n")
     );
-    assert!(
-        tall >= 20 && exact >= 20,
-        "{tall} charts were taller elsewhere, {exact} with the pixels of their cells"
-    );
+    assert!(tall >= 20, "{tall} charts were taller elsewhere");
 }
 
 #[test]
@@ -252,11 +229,9 @@ fn a_held_chart_is_drawn_again_on_its_cells() {
     let (cache, dir) = cache("again");
     let json = fixture("column");
     for window in WINDOWS {
-        let (_, one, _) = window;
         let opencode = look(Some("opencode"), "block", window);
         let card = make(&json, &painter, &no_rows, &cache, &opencode).unwrap();
         assert!(card.cells.1 <= MOST, "{window:?}: {:?}", card.cells);
-        assert_eq!(card.size_px, pixels(card.cells, one), "{window:?}");
         assert_eq!(png_size(&card.png), card.size_px, "{window:?}");
         // The call is saved with the rows it was held to, and no other
         // session's card with any.
@@ -278,10 +253,10 @@ fn a_held_chart_is_drawn_again_on_its_cells() {
         let again = std::fs::read(&card.path).unwrap();
         assert_eq!(png_size(&again), card.size_px, "{window:?}");
         // For a window that changed: on its own cells, and on fewer
-        // columns, each time with the pixels of the cells it covers.
+        // columns.
         for cols in [card.cells.0, card.cells.0 - 6] {
             let at = format!("{window:?}, {cols} of {:?}", card.cells);
-            let (png, fitted) =
+            let (_, fitted) =
                 refit(&card.id, &painter, &cache, cols, (1.0, 1.0), card.cells.1).unwrap();
             // As wide as asked, or the widest the card is drawn on its rows.
             assert!(
@@ -289,7 +264,6 @@ fn a_held_chart_is_drawn_again_on_its_cells() {
                 "{at}: {fitted:?}"
             );
             assert!(fitted.1 <= card.cells.1, "{at}: {fitted:?}");
-            assert_eq!(png_size(&png), pixels(fitted, one), "{at}: {fitted:?}");
         }
     }
     let _ = std::fs::remove_dir_all(dir);

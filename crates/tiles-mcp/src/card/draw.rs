@@ -3,9 +3,7 @@
 use tiles_intent::{Intent, IntentError};
 
 use super::request::{asks, label, load, new_requests, requests};
-use super::{
-    Asked, Drawn, Fetch, Heading, Look, MIN_SCALE, Painted, Painter, Refusal, Tile, whole,
-};
+use super::{Asked, Drawn, Fetch, Heading, Look, Painted, Painter, Refusal, Tile, whole};
 use crate::board;
 
 /// The sentence for each asked row that went on more lines than one.
@@ -237,8 +235,7 @@ fn picture(
 /// The zoom at which a picture `tall` rows is drawn smaller when it is
 /// more than `most` rows tall: the same layout over fewer cells, as if
 /// each cell were larger, so the terminal shows it whole. The pixels stay
-/// as sharp; only the cells change (a single chart held to rows has the
-/// pixels of its cells, [`zoomed`]). The rows it covers at that zoom come
+/// as sharp; only the cells change. The rows it covers at that zoom come
 /// first; the zoom is 1 where it was not drawn smaller. Only its layout is
 /// measured; nothing is painted.
 fn fit_rows(
@@ -281,9 +278,7 @@ fn paint_at(
 }
 
 /// `rows` and `look` at `zoom`: each cell that much larger, and each card
-/// that many fewer columns. A single chart the session holds to rows
-/// ([`Look::chart_rows`]) is painted smaller instead
-/// ([`over_fewer_cells`]), on the same cells.
+/// that many fewer columns.
 fn zoomed<'a>(rows: &[Vec<Tile<'a>>], look: &Look, zoom: f32) -> (Vec<Vec<Tile<'a>>>, Look) {
     let fewer = rows
         .iter()
@@ -296,28 +291,11 @@ fn zoomed<'a>(rows: &[Vec<Tile<'a>>], look: &Look, zoom: f32) -> (Vec<Vec<Tile<'
                 .collect()
         })
         .collect();
-    let held = look.chart_rows.is_some() && rows.iter().map(Vec::len).sum::<usize>() == 1;
-    (fewer, over_fewer_cells(look, zoom, held))
-}
-
-/// `look` for the same layout over cells `zoom` times as large, so over
-/// that many fewer of them: as sharp as it was, for the terminal to scale
-/// to its cells. With `finer` it is painted at a scale that much smaller
-/// instead, as far as the engine paints ([`MIN_SCALE`]), and only what is
-/// left of `zoom` goes to larger cells: the picture then has the pixels of
-/// the cells it covers, so a terminal that scales none shows it whole.
-pub(super) fn over_fewer_cells(look: &Look, zoom: f32, finer: bool) -> Look {
-    let by = if finer {
-        zoom.min(look.scale / MIN_SCALE).max(1.0)
-    } else {
-        1.0
-    };
-    let larger = zoom / by;
-    Look {
-        scale: (look.scale / by).max(MIN_SCALE),
-        cell_px: (look.cell_px.0 * larger, look.cell_px.1 * larger),
+    let larger = Look {
+        cell_px: (look.cell_px.0 * zoom, look.cell_px.1 * zoom),
         ..*look
-    }
+    };
+    (fewer, larger)
 }
 
 /// `cols` over `zoom`, rounded up so the card keeps at least its width.
