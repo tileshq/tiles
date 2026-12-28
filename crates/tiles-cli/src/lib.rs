@@ -677,20 +677,41 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
     lines.join("\n")
 }
 
-/// Prints `tiles doctor`'s lines to `out`. A reader that is gone, as `head
-/// -1` is once it has its line, ends the printing without a word and exits
-/// 1, as `tiles setup` ends on a write that fails: Rust ignores the broken
-/// pipe's signal, and `println!` would panic there instead. Any other write
-/// that fails is said on standard error.
+/// Prints `tiles doctor`'s lines to `out`, as [`print_out`] prints.
 fn print_doctor(out: &mut impl Write, text: &str) -> ExitCode {
-    match writeln!(out, "{text}").and_then(|()| out.flush()) {
+    print_out(out, &format!("{text}\n"), "the doctor lines")
+}
+
+/// Prints `text`, a command's lines, to `out`. A reader that is gone, as
+/// `head -1` is once it has its line, ends the printing without a word and
+/// exits 1, as `tiles setup` ends on a write that fails: Rust ignores the
+/// broken pipe's signal, and `println!` would panic there instead. Any
+/// other write that fails is said on standard error: could not print
+/// `what`, and why.
+fn print_out(out: &mut impl Write, text: &str, what: &str) -> ExitCode {
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
         Err(e) => {
-            let said = refusal(&format!("could not print the doctor lines: {e}"), None);
+            let said = refusal(&format!("could not print {what}: {e}"), None);
             let _ = writeln!(std::io::stderr(), "{said}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Prints `text` to standard output, as [`print_out`] prints.
+pub(crate) fn print(text: &str) -> ExitCode {
+    print_out(&mut std::io::stdout().lock(), text, "to standard output")
+}
+
+/// Prints `line` and a newline to standard output, in place of `println!`,
+/// for a line said while a command works. A line that cannot be printed
+/// ends tiles there with exit 1, as [`print_out`] ends the printing: the
+/// command stops where `println!` panicked, and nothing after the line runs.
+pub(crate) fn say(line: &str) {
+    if print(&format!("{line}\n")) != ExitCode::SUCCESS {
+        std::process::exit(1);
     }
 }
 
@@ -720,10 +741,10 @@ fn check_main(tag: Option<&str>) -> ExitCode {
         },
     });
     for l in &lines {
-        println!("{l}");
+        say(l);
     }
     if typed {
-        println!("{KEYS_NOT_KEPT}");
+        say(KEYS_NOT_KEPT);
     }
     if lines.iter().all(|l| l.starts_with("pass ")) {
         ExitCode::SUCCESS
@@ -755,7 +776,7 @@ fn install_main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
         forms,
         dry_run,
     };
-    let said = &mut |line: &str| println!("{line}");
+    let said = &mut |line: &str| say(line);
     match install.run(&login::here, &install::run_program, said, &mut |note| {
         eprintln!("tiles: {note}");
     }) {
@@ -927,10 +948,7 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
         Err(misuse) => return misuse.exit(),
     };
     match result {
-        Ok(text) => {
-            println!("{text}");
-            ExitCode::SUCCESS
-        }
+        Ok(text) => print(&format!("{text}\n")),
         Err(e) => {
             let cols = rustix::termios::tcgetwinsize(rustix::stdio::stderr())
                 .ok()

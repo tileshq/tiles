@@ -1478,7 +1478,7 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
         |off: bool, last: Option<&str>| match tiles_mcp::settings::save_shell_off(&env, off) {
             Ok(_) => {
                 if let Some(line) = last {
-                    println!("{}", clean(line));
+                    crate::say(&clean(line));
                 }
                 ExitCode::SUCCESS
             }
@@ -1499,7 +1499,7 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
             return ExitCode::FAILURE;
         }
         for line in on_lines(plan.as_ref(), dry_run) {
-            println!("{}", clean(&line));
+            crate::say(&clean(&line));
         }
         return if dry_run {
             ExitCode::SUCCESS
@@ -1511,7 +1511,7 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     match undo(&places, dry_run) {
         Ok(done) if done.is_empty() => {
             if dry_run {
-                println!("Nothing to remove: no shell is wired.");
+                crate::say("Nothing to remove: no shell is wired.");
                 return ExitCode::SUCCESS;
             }
             record(
@@ -1523,7 +1523,7 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
         }
         Ok(done) => {
             for d in &done {
-                println!("{}", clean(&d.describe(dry_run)));
+                crate::say(&clean(&d.describe(dry_run)));
             }
             if dry_run {
                 return ExitCode::SUCCESS;

@@ -465,3 +465,83 @@ esac",
     assert!(!root.join("home/.local/bin/tiles").exists());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// `tiles update` into a reader that has gone, as `tiles update --check |
+/// head -1` leaves it once `head` has its line: it stops printing without a
+/// word and exits 1, as `tiles doctor` does, and never panics on the broken
+/// pipe. A line said before cargo builds the update ends the update there,
+/// so cargo never runs.
+#[test]
+fn tiles_update_into_a_reader_that_has_gone_ends_without_a_word() {
+    let gone = || {
+        let (reader, writer) = std::io::pipe().unwrap();
+        // Gone before tiles writes a byte, on every run.
+        drop(reader);
+        writer
+    };
+    let root = machine("pipe");
+    let out = Command::new(TILES)
+        .args(["update", "--check"])
+        .env(
+            "PATH",
+            format!(
+                "{}:{}:/usr/bin:/bin",
+                root.join("path").display(),
+                root.join("bin").display()
+            ),
+        )
+        .env("HOME", root.join("home"))
+        .env("TILES_BIN_DIR", root.join("bin"))
+        .env("TMPDIR", root.join("tmp"))
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env_remove("TILES_ARCHIVE")
+        .env_remove("TILES_SUMS")
+        .env_remove("TILES_RELEASES_REPO")
+        .stdout(gone())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.is_empty(), "{said}");
+    assert_eq!(out.status.code(), Some(1), "{said}");
+
+    let home = root.join("home/.cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    std::fs::copy(TILES, &cargos).unwrap();
+    script(
+        &root.join("path/cargo"),
+        &format!("touch '{}'", root.join("cargo-ran").display()),
+    );
+    let out = Command::new(&cargos)
+        .arg("update")
+        .env(
+            "PATH",
+            format!(
+                "{}:{}:/usr/bin:/bin",
+                root.join("path").display(),
+                home.join("bin").display()
+            ),
+        )
+        .env("HOME", root.join("home"))
+        .env("CARGO_HOME", &home)
+        .env("TMPDIR", root.join("tmp"))
+        .env_remove("TILES_BIN_DIR")
+        .env_remove("TILES_ARCHIVE")
+        .env_remove("TILES_SUMS")
+        .env_remove("TILES_RELEASES_REPO")
+        .stdin(Stdio::null())
+        .stdout(gone())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.is_empty(), "{said}");
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(!root.join("cargo-ran").exists(), "cargo ran");
+    let _ = std::fs::remove_dir_all(&root);
+}

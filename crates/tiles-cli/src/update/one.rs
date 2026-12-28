@@ -526,10 +526,10 @@ pub(super) fn by_brew(
             shown(brewed)
         )
     })?;
-    println!(
+    crate::say(&format!(
         "Homebrew keeps this machine's tiles, {}; running {BREW_UPGRADE}",
         shown(brewed)
-    );
+    ));
     let before = fs::canonicalize(brewed).ok();
     let status = brew_upgrade(&brew).map_err(|e| format!("cannot run {}: {e}", shown(&brew)))?;
     if !status.success() {
