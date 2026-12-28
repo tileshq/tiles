@@ -178,7 +178,7 @@ fn gives_command(why: &str) -> bool {
 /// two lines for the person (ADR-121). Only a build with the pane writes
 /// one, and only it holds the name of the tool that reads the pane
 /// (ADR-070).
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[must_use]
 pub fn pane_result(card: &Card, said: &str, shared: &[String]) -> String {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);

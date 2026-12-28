@@ -545,7 +545,7 @@ impl Server<'_> {
         {
             said.push_str(BESIDE);
         }
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         if self.panes.is_some() {
             let key = self.chart_pane().is_some();
             crate::pane::list(&mut tools, self.reach().fetches(), key);
@@ -557,7 +557,7 @@ impl Server<'_> {
     /// run` started, which names its harness ([`crate::HARNESS_ENV`]) and
     /// pre-approves opening the pane. Elsewhere opening it asks, through
     /// `pane_open`, so the key is neither listed nor honoured (ADR-203).
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     fn chart_pane(&self) -> Option<&dyn Panes> {
         self.panes
             .filter(|_| (self.env)(crate::HARNESS_ENV).is_some())
@@ -583,7 +583,7 @@ impl Server<'_> {
     /// the chart call's key where that is listed ([`Self::chart_pane`]),
     /// by the pane's tool where only the tools are, and not at all without
     /// a pane.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     fn pane_route(&self) -> instructions::Pane {
         match (self.panes, self.chart_pane()) {
             (None, _) => instructions::Pane::None,
@@ -593,7 +593,7 @@ impl Server<'_> {
     }
 
     /// A build without the pane (ADR-070) has no way to open one.
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(any(debug_assertions, feature = "nightly")))]
     #[allow(clippy::unused_self)]
     fn pane_route(&self) -> instructions::Pane {
         instructions::Pane::None
@@ -619,7 +619,7 @@ impl Server<'_> {
             Ok(for_pane) => for_pane,
             Err(e) => return refused(&Refusal::Intent(e), log),
         };
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         if let (true, Some(panes)) = (for_pane, self.chart_pane()) {
             return crate::pane::chart(&call, panes, self, cache, log);
         }
@@ -629,7 +629,9 @@ impl Server<'_> {
                 let _ = writeln!(log, "tiles: drew card {} ({})", card.id, card.forms());
                 self.drawn.borrow_mut().insert(card.id.clone());
                 if for_pane {
-                    let note = if cfg!(debug_assertions) && self.panes.is_some() {
+                    let note = if cfg!(any(debug_assertions, feature = "nightly"))
+                        && self.panes.is_some()
+                    {
                         card::pane_only_under_run_note(&card)
                     } else {
                         card::no_pane_note(&card)
@@ -701,7 +703,7 @@ impl Server<'_> {
                 true,
             ),
         };
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         if let Some(panes) = self.panes
             && crate::PANE_TOOLS.contains(&name)
         {

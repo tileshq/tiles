@@ -16,9 +16,9 @@ use std::fmt::Write as _;
 use tiles_intent::schema::FormEntry;
 use tiles_intent::{ClaimKind, Tone, Unit};
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 use crate::card::PANE_KEY;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 use crate::pane::OPEN_TOOL;
 use crate::{OMNI_FIELDS_TOOL, OMNI_TOPICS_TOOL, TOOL_NAME};
 
@@ -105,14 +105,14 @@ pub enum Pane {
 /// The exception to the block sentence where the chart call's `pane` key
 /// opens the pane ([`Pane::Key`]): such a call returns no block (ADR-203),
 /// so a model told to copy one does not look for it or make one up.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 const PANE_HAS_NO_BLOCK: &str = " A call that opened in the pane beside the terminal returns \
     no block: put none in your reply for it.";
 
 /// Adds the sentence that says how to show a dashboard in the pane, for
 /// [`session`]: by the chart call's key ([`Pane::Key`], ADR-203) or by the
 /// pane's tool after the drawing ([`Pane::Tool`], ADR-202).
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn say_pane(text: &mut String, pane: Pane) {
     match pane {
         Pane::None => {}
@@ -159,7 +159,11 @@ fn say_pane(text: &mut String, pane: Pane) {
 pub fn session(
     draw: Draw,
     reach: &Reach,
-    #[cfg_attr(not(debug_assertions), allow(unused_variables))] pane: Pane,
+    #[cfg_attr(
+        not(any(debug_assertions, feature = "nightly")),
+        allow(unused_variables)
+    )]
+    pane: Pane,
 ) -> String {
     let mut text = format!(
         "This terminal session runs with Tiles, which draws chart cards inline in the user's \
@@ -197,7 +201,7 @@ pub fn session(
          unless the user asks for a link, a shareable page or a file. If the tool refuses the call, fix the key it names and call \
          it again."
     );
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     say_pane(&mut text, pane);
     if reach.omni {
         let _ = write!(
@@ -219,7 +223,7 @@ pub fn session(
                  fenced block in your reply exactly as written, fence lines included. The chart \
                  shows in place of the block, so do not tell the user it might not appear.",
             );
-            #[cfg(debug_assertions)]
+            #[cfg(any(debug_assertions, feature = "nightly"))]
             if pane == Pane::Key {
                 text.push_str(PANE_HAS_NO_BLOCK);
             }
@@ -258,7 +262,11 @@ pub const OPENCODE_SERVER: &str = "tiles";
 #[must_use]
 pub fn code_mode(
     forms: &[FormEntry],
-    #[cfg_attr(not(debug_assertions), allow(unused_variables))] pane: Pane,
+    #[cfg_attr(
+        not(any(debug_assertions, feature = "nightly")),
+        allow(unused_variables)
+    )]
+    pane: Pane,
 ) -> String {
     let server = OPENCODE_SERVER;
     let mut text = format!(
@@ -266,7 +274,7 @@ pub fn code_mode(
          tools.{server}.{TOOL_NAME}({{title, form, claim, fields, data}})`, its keys the \
          object's own"
     );
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     match pane {
         Pane::None => {}
         Pane::Tool => {
@@ -477,7 +485,7 @@ mod tests {
                 let without = session_for(draw, &reach, Pane::None);
                 let with = session_for(draw, &reach, Pane::Tool);
                 assert!(!without.contains("pane"), "{without}");
-                if !cfg!(debug_assertions) {
+                if !cfg!(any(debug_assertions, feature = "nightly")) {
                     assert_eq!(with, without);
                     continue;
                 }
@@ -500,7 +508,7 @@ mod tests {
             for reach in [Reach::default(), Reach::omni(true)] {
                 let without = session_for(draw, &reach, Pane::None);
                 let with = session_for(draw, &reach, Pane::Key);
-                if !cfg!(debug_assertions) {
+                if !cfg!(any(debug_assertions, feature = "nightly")) {
                     assert_eq!(with, without);
                     continue;
                 }
@@ -586,7 +594,7 @@ mod tests {
         // the pane is the chart call with the key.
         let key = ", a call for the pane adds `pane: true` to them, and a chart already drawn \
             opens there with `await tools.tiles.pane_open({card})`";
-        if cfg!(debug_assertions) {
+        if cfg!(any(debug_assertions, feature = "nightly")) {
             assert_eq!(with.matches(pane).count(), 1, "{with}");
             assert_eq!(with.replacen(pane, "", 1), without);
             assert_eq!(keyed.matches(key).count(), 1, "{keyed}");
@@ -616,8 +624,12 @@ mod tests {
         const EXCEPT: &str = "returns no block: put none in your reply for it.";
         let told = |draw, pane| session_for(draw, &Reach::default(), pane);
         let block = told(Draw::Block, Pane::Key);
-        assert_eq!(block.contains(EXCEPT), cfg!(debug_assertions), "{block}");
-        if cfg!(debug_assertions) {
+        assert_eq!(
+            block.contains(EXCEPT),
+            cfg!(any(debug_assertions, feature = "nightly")),
+            "{block}"
+        );
+        if cfg!(any(debug_assertions, feature = "nightly")) {
             assert!(
                 block.find("put the fenced block in your reply") < block.find(EXCEPT),
                 "{block}"

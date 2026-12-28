@@ -30,11 +30,14 @@ pub const TOOLS_LISTED: &str = "claude, codex, opencode or pi";
 /// them, each as typed: `cache`, `shell` and `omni` take a second word.
 const GROUPS: [(&str, &[&str]); 4] = [
     ("Start here", &["setup", "run", "check", "doctor", "update"]),
-    ("Cards", &["theme", "open", "copy", "save", "cache clear"]),
+    (
+        "Cards",
+        &["theme", "open", "copy", "save", "pane", "cache clear"],
+    ),
     ("Set up by hand", &["install", "shell off", "omni set-key"]),
     (
         "For scripts and add-ons",
-        &["render", "forms", "card", "mcp", "pane"],
+        &["render", "forms", "card", "mcp"],
     ),
 ];
 
@@ -321,11 +324,12 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             usage: one("tiles mcp"),
             options: vec![],
         },
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         "pane" => Help {
-            summary: "show a card as an interactive dashboard (dev builds)",
+            summary: "show a card as an interactive dashboard",
             about: "tiles pane shows a chart file or a saved card as an interactive \
-                    dashboard. Only a development build has it."
+                    dashboard: point at a mark for its values, click one to highlight \
+                    it on every card, and press ? for the keys."
                 .into(),
             usage: one(crate::pane::USAGE),
             options: vec![opt(

@@ -2153,7 +2153,7 @@ fn a_server_that_is_told_nothing_describes_its_chart_tool_as_main_does() {
 
 /// A pane that records what it is asked and answers with `said`, or
 /// `read` where it is read and has that to say.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[derive(Default)]
 struct FakePanes {
     asked: std::cell::RefCell<Vec<String>>,
@@ -2165,7 +2165,7 @@ struct FakePanes {
     by_hand: bool,
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 impl super::Panes for FakePanes {
     fn open(&self, id: &str, asks: card::Asks, shared: &[String]) -> Result<String, String> {
         let omni = if asks.omni { " omni" } else { "" };
@@ -2200,7 +2200,7 @@ impl super::Panes for FakePanes {
 }
 
 /// [`with_draw`]'s server with `panes`, over a cache of its own.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn with_panes<T>(
     name: &str,
     browse: bool,
@@ -2229,12 +2229,12 @@ fn with_panes<T>(
     out
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn pane_call(s: &Server<'_>, tool: &str, args: Value) -> Value {
     ask(s, "tools/call", json!({ "name": tool, "arguments": args }))
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn the_pane_tools_are_listed_only_with_a_pane_and_opening_is_never_read_only() {
     let names = |s: &Server<'_>| -> Vec<String> {
@@ -2276,7 +2276,7 @@ fn the_pane_tools_are_listed_only_with_a_pane_and_opening_is_never_read_only() {
     }
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn the_pane_opens_only_a_card_by_its_id() {
     let panes = FakePanes {
@@ -2316,7 +2316,7 @@ fn the_pane_opens_only_a_card_by_its_id() {
 /// A pane call refused for its arguments names the keys that are extra, a
 /// card that is missing, or the kind of value under `card`, and ends with
 /// the call that passes (ADR-207). Nothing of it reaches the pane.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_pane_call_refused_for_its_arguments_names_them() {
     let panes = FakePanes::default();
@@ -2417,10 +2417,10 @@ fn a_pane_call_refused_for_its_arguments_names_them() {
 // picks as JSON". A read too long for one result loses words, never JSON.
 /// What ends a pane tool's words cut to fit, so the model knows some are
 /// missing.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 const CUT_SAID: &str = "\n(The rest was cut: the answer was too long.)";
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_long_read_of_one_card_is_cut_in_its_words_and_ends_with_its_json_whole() {
     let titles: Vec<String> = (0..100)
@@ -2477,7 +2477,7 @@ fn a_long_read_of_one_card_is_cut_in_its_words_and_ends_with_its_json_whole() {
 
 // ADR-073: the cache holds every session's cards, and a session opens only
 // the ones it drew itself.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_card_another_session_drew_opens_no_pane() {
     let dir = std::env::temp_dir().join(format!("tiles-mcp-pane-shared-{}", std::process::id()));
@@ -2515,7 +2515,7 @@ fn a_card_another_session_drew_opens_no_pane() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn opening_says_whether_the_cards_rows_come_from_omni() {
     let panes = FakePanes::default();
@@ -2539,7 +2539,7 @@ fn opening_says_whether_the_cards_rows_come_from_omni() {
     });
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn reading_the_pane_passes_only_the_origins_the_user_opted_in_to() {
     let panes = FakePanes::default();
@@ -2552,7 +2552,7 @@ fn reading_the_pane_passes_only_the_origins_the_user_opted_in_to() {
     assert_eq!(*panes.asked.borrow(), ["state ", "state Omni"]);
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn the_hostile_corpus_never_reaches_a_pane_result_raw() {
     for e in corpus() {
@@ -2581,7 +2581,7 @@ fn the_hostile_corpus_never_reaches_a_pane_result_raw() {
 
 /// The look `tiles run` hands its server: the session's token and an
 /// entrance to draw.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn run_look() -> Look {
     Look {
         session: Some(7),
@@ -2594,14 +2594,14 @@ fn run_look() -> Look {
 /// What `tiles run` sets in its server's environment: the harness the
 /// server works for, here Claude Code, which reads results as a server
 /// with none does.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn run_env(key: &str) -> Option<String> {
     (key == crate::HARNESS_ENV).then(|| "claude".to_string())
 }
 
 /// [`with_panes`]'s server inside a `tiles run` session ([`run_look`],
 /// [`run_env`]), its cards reaching the user as `draw` says.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn with_run_panes<T>(
     name: &str,
     draw: Draw,
@@ -2612,12 +2612,12 @@ fn with_run_panes<T>(
 }
 
 /// A session's geometry and environment, as [`Server`]'s `look` and `env`.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 type Session<'a> = (&'a dyn Fn() -> Look, &'a dyn Fn(&str) -> Option<String>);
 
 /// [`with_panes`]'s server in a session whose geometry and environment
 /// `session` gives, its cards reaching the user as `draw` says.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn with_session_panes<T>(
     name: &str,
     session: Session<'_>,
@@ -2647,7 +2647,7 @@ fn with_session_panes<T>(
 }
 
 /// A dashboard of three cards in two rows under a title, as a chart call.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn dashboard() -> Value {
     let card = |title: &str| {
         let mut v: Value = serde_json::from_str(INTENT).unwrap();
@@ -2662,7 +2662,7 @@ fn dashboard() -> Value {
 }
 
 /// The cards in `cache`, by id.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn cards_in(cache: &Cache) -> Vec<String> {
     let folder = cache.card_path("000000");
     let mut ids: Vec<String> = std::fs::read_dir(folder.parent().unwrap())
@@ -2678,7 +2678,7 @@ fn cards_in(cache: &Cache) -> Vec<String> {
 /// Whether result `text` holds anything a surface draws a card inline from:
 /// a placeholder block, which the wrapper draws over, or the file and cells
 /// the Claude Code mod reads (`adapters/claude/hooks/card.ts`).
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn draws_inline(text: &str) -> bool {
     text.contains("[tile:")
         || text.contains("```")
@@ -2691,7 +2691,7 @@ fn draws_inline(text: &str) -> bool {
 // call, opens in the pane, and gives no surface anything to draw inline: no
 // block for the wrapper, no file and cells for the mod, no card of the
 // session's for the wrapper to send ahead, and no entrance.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_call_for_the_pane_opens_there_and_returns_nothing_to_draw() {
     for draw in [Draw::Block, Draw::Image, Draw::Text] {
@@ -2796,7 +2796,7 @@ fn a_call_for_the_pane_opens_there_and_returns_nothing_to_draw() {
 // ADR-203: opening an earlier chart in the pane says to leave its block out
 // only where there is a block and a pane: not on a route whose result held
 // a picture or text, and not where the pane is a command yet to be run.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn pane_open_says_to_leave_the_block_out_only_where_a_block_and_a_pane_are() {
     const LEAVE: &str = "leave its [tile:] block out of your reply";
@@ -2824,7 +2824,7 @@ fn pane_open_says_to_leave_the_block_out_only_where_a_block_and_a_pane_are() {
 // ADR-203: where no pane is up after the call, the card it saved is drawn
 // inline, once, with the reason and the command where there is one. Never
 // both unsaid, and never nothing.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn a_call_for_the_pane_falls_back_inline_with_the_reason_when_no_pane_is_up() {
     const BY_HAND: &str = "Tiles could not split VS Code: it has no command for one. Ask the \
@@ -2955,7 +2955,7 @@ fn a_server_without_a_pane_draws_a_pane_call_inline_and_says_so() {
 // with its id opens it, which it then does. That server has a pane, so the
 // note is not the one of a server without any. Under `tiles run` the key is
 // listed and the call opens the pane.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn only_a_session_tiles_run_started_lists_and_honours_the_pane_key() {
     const NOTE: &str = "The pane key opens the pane only in a session tiles run started, so the \
@@ -3047,7 +3047,7 @@ fn only_a_session_tiles_run_started_lists_and_honours_the_pane_key() {
 // key, so both say to draw the dashboard and then call `pane_open`
 // (ADR-202), the instruction only where the chart tool lists no key. A
 // server with no pane names none of it.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn the_instruction_and_pane_open_name_the_key_only_where_it_is_listed() {
     const BY_KEY: &str = "show it in the pane beside this terminal: send pane: true at the top \
@@ -3125,7 +3125,7 @@ fn the_instruction_and_pane_open_name_the_key_only_where_it_is_listed() {
 
 // ADR-203: the key is offered only where it can open a pane, takes true or
 // false, and a refused call opens nothing.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn the_pane_key_is_listed_only_with_a_pane_and_must_be_true_or_false() {
     let key = |tools: &Value| tools["tools"][0]["inputSchema"]["properties"]["pane"].clone();
@@ -3193,7 +3193,7 @@ fn the_pane_key_is_listed_only_with_a_pane_and_must_be_true_or_false() {
 
 // ADR-203: what the pane says goes through the one sanitizer on its way
 // into a chart result, opened or fallen back.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn the_hostile_corpus_never_reaches_a_pane_calls_result_raw() {
     for e in corpus() {

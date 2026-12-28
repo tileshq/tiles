@@ -400,7 +400,7 @@ fn claude_plan(c: &mut Command) -> (Option<String>, serde_json::Map<String, serd
 const DRY_RUN: [&str; 5] = ["run", "--dry-run", "--terminal", "warp", "claude"];
 
 // ADR-073: the openers read the terminal's own variables, and `--terminal`.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn the_mcp_server_gets_the_terminals_own_variables() {
     let root = machine("opener-env");
@@ -1160,7 +1160,7 @@ fn a_pi_that_keeps_its_tool_json(root: &Path) {
 // answers them and the variables the openers read, as the other harnesses'
 // servers are (ADR-073), and its instruction names the pane. That command,
 // run as the extension runs it, answers a call.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 #[test]
 fn pis_extension_gets_the_panes_command_and_the_terminals_own_variables() {
     use std::io::{BufRead as _, Write as _};

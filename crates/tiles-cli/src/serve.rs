@@ -28,7 +28,7 @@ use tiles_omni::{
     env_text,
 };
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 use crate::pane::agent::Omni as Session;
 
 pub(crate) fn env(key: &str) -> Option<String> {
@@ -313,26 +313,26 @@ pub(crate) fn session_source() -> Login<tiles_omni::Source> {
 }
 
 /// Why a pane an agent opened has no Omni login.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 const NO_PANE_LOGIN: &str = "no Omni login in this split's environment; export it where the terminal starts, or run tiles omni set-key <your Omni URL>";
 
 /// Why a pane an agent opened refuses the Omni login it found.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 const OTHER_PANE_LOGIN: &str = "the Omni login in this split's environment is for another Omni URL than the agent's session uses; export the session's login where the terminal starts";
 
 /// Why a pane an agent opened refuses an Omni login of another model limit.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 const OTHER_PANE_MODEL: &str = "the Omni model limit in this split's environment is not the agent's session's; set TILES_OMNI_MODEL_ID where the terminal starts to what the session has, or unset it if the session has none";
 
 /// Why a pane whose line to its session is gone asks Omni for nothing.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 const NO_PANE_SESSION: &str = "this pane's line to the agent's session is gone, so which Omni URL the session uses is not known; ask the agent to open the pane again, or run tiles pane <card id> on its own";
 
 /// The login a pane an agent opened uses: what its session's server would
 /// find in the split's own environment, and only for the Omni URL and model
 /// limit `session` its line says the session uses. The agent is told why
 /// there is none, so a refusal names no host and no model.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 pub(crate) fn pane_login(session: Option<&Session>) -> Result<OmniConfig, String> {
     let login = match run_omni() {
         Some(false) => return Err(WITHOUT_OMNI.to_string()),
@@ -343,7 +343,7 @@ pub(crate) fn pane_login(session: Option<&Session>) -> Result<OmniConfig, String
 }
 
 /// `login`, when it is for the Omni URL and model limit of `session`.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn for_session(login: OmniConfig, session: Option<&Session>) -> Result<OmniConfig, String> {
     let Some(session) = session else {
         return Err(NO_PANE_SESSION.to_string());
@@ -359,7 +359,7 @@ fn for_session(login: OmniConfig, session: Option<&Session>) -> Result<OmniConfi
 }
 
 /// What a pane's login must match of `login`.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn session_of(login: &OmniConfig) -> Session {
     Session {
         url: login.base.to_string(),
@@ -534,19 +534,19 @@ impl<'a> Fetcher<'a> {
 
     /// Finds the Omni login rows will be asked for with, or says why there is
     /// none.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     pub(crate) fn omni_login(&self) -> Result<(), String> {
         self.omni.client().map(drop)
     }
 
     /// Its Omni client, for another thread to ask with or to make.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     pub(crate) fn shared_omni(&self) -> SharedOmni {
         Arc::clone(&self.omni.client)
     }
 
     /// Whether a source here runs warehouse queries, or says there is none.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     pub(crate) fn warehouse(&self) -> Result<(), String> {
         if self.offered.is_empty() {
             Err(NO_WAREHOUSE.into())
@@ -599,7 +599,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         }
     };
     let started = this_session();
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     let pane = session_pane(&started);
     let (offers_omni, login) = session_omni(started);
     let omni = Omni::started(login);
@@ -616,9 +616,9 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         fetch: &fetch,
         browse: offers_omni.then_some(&omni as &dyn Browse),
         sources: offered.clone(),
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "nightly"))]
         panes: Some(&pane),
-        #[cfg(not(debug_assertions))]
+        #[cfg(not(any(debug_assertions, feature = "nightly")))]
         panes: None,
         cache: session_cache(),
         look: &look,
@@ -641,7 +641,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
 /// The pane of a session that found `started` as it began: it reads this
 /// process's variables and tells the panes it opens which Omni login the
 /// session has, if any (ADR-073).
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn session_pane(
     started: &Result<(Option<bool>, Login<OmniConfig>), String>,
 ) -> crate::pane::agent::Agent<'static> {
@@ -657,7 +657,7 @@ fn session_pane(
 /// closes. Its pane is the one `tiles mcp` has ([`session_pane`]), with the
 /// Omni login found once, as it starts, and its answers are the server's on
 /// the block route too ([`Draw::Block`]).
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 pub fn pane_session(sources: &[&dyn Source]) -> ExitCode {
     let pane = session_pane(&this_session());
     let served = crate::pane::session::serve(
@@ -836,7 +836,7 @@ mod tests {
 
     // A pane asks for its login at each card: one refused, as by a locked
     // Keychain, may be given the next time.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     #[test]
     fn a_refused_login_is_asked_for_again_and_a_found_one_is_not() {
         let asked = std::cell::Cell::new(0);
@@ -856,7 +856,7 @@ mod tests {
     }
 
     // ADR-073: a pane an agent opened asks only its session's Omni.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "nightly"))]
     #[test]
     fn a_login_is_used_only_for_the_sessions_omni_url_and_model_limit() {
         const MODELS: [&str; 2] = [
