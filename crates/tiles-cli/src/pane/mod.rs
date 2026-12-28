@@ -2856,20 +2856,14 @@ fn start_cell(
         .map_or_else(|| (px(8.0), px(16.0)), |(c, _)| c)
 }
 
-/// Whether this pane's scale is given, by `TILES_SCALE` or by a scale
-/// saved with `tiles setup --scale`, so that the Mac's displays are neither
-/// asked nor their kept answer read (ADR-179).
-fn scale_given(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env("TILES_SCALE").is_some() || tiles_mcp::settings::saved_scale(env).is_some()
-}
-
-/// The displays this pane's scale may come from: none where its scale is
-/// given, else those `keep` starts asking ([`crate::displays::for_pane`]).
+/// The displays this pane's scale may come from (ADR-179): none where
+/// `TILES_SCALE` sets it, else those `keep` starts asking
+/// ([`crate::displays::for_pane`]).
 fn displays_of(
     env: &dyn Fn(&str) -> Option<String>,
     keep: impl FnOnce(&dyn Fn(&str) -> Option<String>) -> fn() -> crate::displays::Displays,
 ) -> fn() -> crate::displays::Displays {
-    if scale_given(env) {
+    if env("TILES_SCALE").is_some() {
         crate::displays::none
     } else {
         keep(env)
@@ -2880,8 +2874,8 @@ fn displays_of(
 /// ([`tiles_mcp::look_from_env`]), at the scale [`crate::run::scale`] finds
 /// (ADR-179): `TILES_SCALE` when set, as the session that opened the pane
 /// gives it; else what `terminal` proves by `reply`, its `CSI 16 t` cell,
-/// beside the `window`'s; else the saved one; else the scale every one of
-/// the Mac's `displays` has; else the 2 of before.
+/// beside the `window`'s; else the scale every one of the Mac's `displays`
+/// has; else the saved one; else the 2 of before.
 fn look_of(
     env: &dyn Fn(&str) -> Option<String>,
     terminal: Terminal,
@@ -2893,13 +2887,6 @@ fn look_of(
     let replies = tiles_term::detect::Replies {
         cell_px: reply,
         ..Default::default()
-    };
-    // A saved scale comes before the displays' answer, which is then not
-    // asked for.
-    let displays = if scale_given(env) {
-        crate::displays::none
-    } else {
-        displays
     };
     let found = crate::run::scale(Some(&replies), env, terminal, window, displays)
         .map(|(scale, _)| scale.to_string());
@@ -3339,9 +3326,9 @@ mod tests {
     mod hidden_colours;
 
     /// A pane started with no `TILES_SCALE` draws at the scale `tiles run`
-    /// finds (ADR-179): what the terminal's cell proves, then the saved one,
-    /// then the scale every display of the Mac shares, then 2. A scale that
-    /// is set wins over all of them.
+    /// finds (ADR-179): what the terminal's cell proves, then the scale
+    /// every display of the Mac shares, then the saved one, then 2. A scale
+    /// that is set wins over all of them.
     #[test]
     fn a_pane_given_no_scale_draws_at_the_one_tiles_run_finds() {
         use crate::displays::Displays;
@@ -3360,19 +3347,28 @@ mod tests {
         assert!(is(asked, 2.0), "TILES_SCALE=2 on 1x displays: {asked}");
         let unproved = scale(&unset, crate::displays::none);
         assert!(is(unproved, 2.0), "nothing proves a scale: {unproved}");
-        // The saved setting, where the displays are not asked.
+        let mixed = scale(&unset, || Displays::NoScale);
+        assert!(is(mixed, 2.0), "displays of mixed scales: {mixed}");
         let dir = std::env::temp_dir().join(format!("tiles-pane-scale-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config.json"), r#"{"scale": 1}"#).unwrap();
         let saved = |k: &str| (k == "TILES_CONFIG_DIR").then(|| dir.display().to_string());
-        let kept = scale(&saved, crate::displays::none);
-        assert!(is(kept, 1.0), "tiles setup --scale 1: {kept}");
-        // A saved scale comes before the displays'.
-        std::fs::write(dir.join("config.json"), r#"{"scale": 2}"#).unwrap();
-        let over = scale(&saved, || Displays::Scale(1.0));
+        let unasked = scale(&saved, crate::displays::none);
         assert!(
-            is(over, 2.0),
-            "tiles setup --scale 2 on 1x displays: {over}"
+            is(unasked, 1.0),
+            "tiles setup --scale 1, displays unasked: {unasked}"
+        );
+        let none = scale(&saved, || Displays::NoScale);
+        assert!(
+            is(none, 1.0),
+            "tiles setup --scale 1 on mixed displays: {none}"
+        );
+        // The displays' scale comes before a saved one.
+        std::fs::write(dir.join("config.json"), r#"{"scale": 2}"#).unwrap();
+        let under = scale(&saved, || Displays::Scale(1.0));
+        assert!(
+            is(under, 1.0),
+            "tiles setup --scale 2 on 1x displays: {under}"
         );
         std::fs::remove_dir_all(&dir).unwrap();
         // The terminal's own word comes before the displays': a cell
@@ -3399,6 +3395,26 @@ mod tests {
         dir
     }
 
+    /// A test's own settings folder, with `saved` saved as with `tiles setup
+    /// --scale` and `kept` in `displays.json`, and an environment naming it.
+    fn settings_with(
+        name: &str,
+        saved: Option<u8>,
+        kept: Option<&str>,
+    ) -> (std::path::PathBuf, impl Fn(&str) -> Option<String>) {
+        let dir = settings_dir(name);
+        if let Some(n) = saved {
+            std::fs::write(dir.join("config.json"), format!(r#"{{"scale": {n}}}"#)).unwrap();
+        }
+        if let Some(kept) = kept {
+            std::fs::write(dir.join("displays.json"), kept).unwrap();
+        }
+        let at = dir.display().to_string();
+        (dir, move |k: &str| {
+            (k == "TILES_CONFIG_DIR").then(|| at.clone())
+        })
+    }
+
     /// The answer kept in `file`, as the JSON it holds.
     fn kept_in(file: &std::path::Path) -> Option<serde_json::Value> {
         serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
@@ -3417,9 +3433,23 @@ mod tests {
     }
 
     /// A question that takes 400 ms and finds every display at 1x.
-    fn slow_1x() -> crate::displays::Displays {
+    #[allow(clippy::unnecessary_wraps)] // The type a question has.
+    fn slow_1x() -> Option<crate::displays::Displays> {
         std::thread::sleep(std::time::Duration::from_millis(400));
-        crate::displays::Displays::Scale(1.0)
+        Some(crate::displays::Displays::Scale(1.0))
+    }
+
+    /// A question that takes 400 ms and fails, as `osascript` timing out.
+    fn slow_failure() -> Option<crate::displays::Displays> {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        None
+    }
+
+    /// A question that takes 400 ms and finds displays of mixed scales.
+    #[allow(clippy::unnecessary_wraps)] // The type a question has.
+    fn slow_mixed() -> Option<crate::displays::Displays> {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Some(crate::displays::Displays::NoScale)
     }
 
     #[test]
@@ -3533,48 +3563,192 @@ mod tests {
     }
 
     #[test]
-    fn a_scale_set_or_saved_wins_over_a_kept_answer_and_asks_reads_and_writes_nothing() {
+    fn a_set_scale_wins_over_a_kept_answer_asking_reading_and_writing_nothing_and_a_saved_one_does_not()
+     {
         use crate::displays::{Displays, Kept};
         use std::sync::atomic::{AtomicUsize, Ordering};
         static ASKED: AtomicUsize = AtomicUsize::new(0);
-        fn counted() -> Displays {
+        #[allow(clippy::unnecessary_wraps)] // The type a question has.
+        fn counted() -> Option<Displays> {
             ASKED.fetch_add(1, Ordering::SeqCst);
-            Displays::Scale(4.0)
+            Some(Displays::Scale(4.0))
         }
-        static KEPT: Kept = Kept::new(counted);
-        let dir = settings_dir("kept-given");
+        static SET: Kept = Kept::new(counted);
+        static UNDER_ONE: Kept = Kept::new(slow_1x);
+        static UNDER_NONE: Kept = Kept::new(slow_mixed);
+        let dir = settings_dir("kept-set");
         let file = dir.join("displays.json");
         std::fs::write(&file, r#"{"scale": 1}"#).unwrap();
         let at = dir.display().to_string();
-        let set = |k: &str| match k {
+        let env = |k: &str| match k {
             "TILES_CONFIG_DIR" => Some(at.clone()),
             "TILES_SCALE" => Some("3".to_string()),
             _ => None,
         };
-        let saved = |k: &str| (k == "TILES_CONFIG_DIR").then(|| at.clone());
-        for (name, env, want) in [
-            (
-                "TILES_SCALE=3",
-                &set as &dyn Fn(&str) -> Option<String>,
-                3.0,
-            ),
-            ("tiles setup --scale 2", &saved, 2.0),
-        ] {
-            if name.starts_with("tiles setup") {
-                std::fs::write(dir.join("config.json"), r#"{"scale": 2}"#).unwrap();
-            }
-            let displays = displays_of(env, |_| {
-                KEPT.start(Some(file.clone()));
-                || KEPT.answer()
-            });
-            let scale = look_of(env, Terminal::Ghostty, GHOSTTY_CELL, GHOSTTY_CELL, displays).scale;
-            assert!((scale - want).abs() < f32::EPSILON, "{name}: {scale}");
-            assert_eq!(displays(), Displays::Unasked, "{name}");
-        }
+        let displays = displays_of(&env, |_| {
+            SET.start(Some(file.clone()));
+            || SET.answer()
+        });
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
+        assert!((scale - 3.0).abs() < f32::EPSILON, "TILES_SCALE=3: {scale}");
+        assert_eq!(displays(), Displays::Unasked);
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(ASKED.load(Ordering::SeqCst), 0, "the displays were asked");
-        assert_eq!(KEPT.answer(), Displays::Unasked, "the kept answer was read");
+        assert_eq!(SET.answer(), Displays::Unasked, "the kept answer was read");
         assert_eq!(kept_in(&file), Some(serde_json::json!({"scale": 1})));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // A saved scale gives way to a kept answer of one scale, and is
+        // drawn at where the kept answer is of no one scale.
+        let (dir, env) = settings_with("saved-under-one", Some(2), Some(r#"{"scale": 1}"#));
+        let displays = displays_of(&env, |_| {
+            UNDER_ONE.start(Some(dir.join("displays.json")));
+            || UNDER_ONE.answer()
+        });
+        let t = std::time::Instant::now();
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
+        let took = t.elapsed();
+        assert!(
+            (scale - 1.0).abs() < f32::EPSILON,
+            "--scale 2, kept 1x: {scale}"
+        );
+        assert!(
+            took < std::time::Duration::from_millis(200),
+            "waited {took:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let (dir, env) = settings_with("saved-under-none", Some(1), Some(r#"{"scale": null}"#));
+        let displays = displays_of(&env, |_| {
+            UNDER_NONE.start(Some(dir.join("displays.json")));
+            || UNDER_NONE.answer()
+        });
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
+        assert!(
+            (scale - 1.0).abs() < f32::EPSILON,
+            "--scale 1, kept none: {scale}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_question_leaves_the_kept_answer_and_the_pane_draws_at_it() {
+        use crate::displays::Kept;
+        static KEPT: Kept = Kept::new(slow_failure);
+        let dir = settings_dir("kept-failed");
+        let file = dir.join("displays.json");
+        std::fs::write(&file, r#"{"scale": 1}"#).unwrap();
+        let at = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| at.clone());
+        let displays = displays_of(&env, |_| {
+            KEPT.start(Some(file.clone()));
+            || KEPT.answer()
+        });
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
+        assert!((scale - 1.0).abs() < f32::EPSILON, "the kept 1x: {scale}");
+        // Long past the question's 400 ms.
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        assert_eq!(kept_in(&file), Some(serde_json::json!({"scale": 1})));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn with_nothing_kept_a_failed_question_keeps_nothing_and_the_pane_draws_at_the_saved_scale_else_2()
+     {
+        use crate::displays::Kept;
+        static UNSAVED: Kept = Kept::new(slow_failure);
+        static SAVED: Kept = Kept::new(slow_failure);
+        let (dir, env) = settings_with("failed-unsaved", None, None);
+        let displays = displays_of(&env, |_| {
+            UNSAVED.start(Some(dir.join("displays.json")));
+            || UNSAVED.answer()
+        });
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
+        assert!((scale - 2.0).abs() < f32::EPSILON, "nothing saved: {scale}");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            0,
+            "a file was written"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let (dir, env) = settings_with("failed-saved", Some(1), None);
+        let displays = displays_of(&env, |_| {
+            SAVED.start(Some(dir.join("displays.json")));
+            || SAVED.answer()
+        });
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
+        assert!((scale - 1.0).abs() < f32::EPSILON, "--scale 1: {scale}");
+        assert!(
+            !dir.join("displays.json").exists(),
+            "{:?}",
+            kept_in(&dir.join("displays.json"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn displays_that_answer_no_one_scale_are_kept_as_such() {
+        use crate::displays::Kept;
+        static KEPT: Kept = Kept::new(slow_mixed);
+        let dir = settings_dir("kept-mixed");
+        let file = dir.join("displays.json");
+        let at = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| at.clone());
+        let displays = displays_of(&env, |_| {
+            KEPT.start(Some(file.clone()));
+            || KEPT.answer()
+        });
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
+        assert!((scale - 2.0).abs() < f32::EPSILON, "no one scale: {scale}");
+        assert_eq!(kept_in(&file), Some(serde_json::json!({"scale": null})));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -80,10 +80,19 @@ fn start_on(cell: &'static OnceLock<Displays>, ask: fn() -> Displays) {
 }
 
 /// The question itself: nothing off macOS, over SSH or with
-/// `TILES_DISPLAYS=off`, else the system's answer.
+/// `TILES_DISPLAYS=off`, else the system's answer, with a question that
+/// failed read as displays that gave no scale.
 fn ask() -> Displays {
+    asked().unwrap_or(Displays::NoScale)
+}
+
+/// The question, told apart from its failure: nothing off macOS, over SSH
+/// or with `TILES_DISPLAYS=off`; else what the displays answered, `None`
+/// where `osascript` failed, timed out or printed nothing that reads as
+/// their scales.
+fn asked() -> Option<Displays> {
     if !asked_here(&|k| std::env::var(k).ok()) {
-        return Displays::Unasked;
+        return Some(Displays::Unasked);
     }
     crate::opencode::ask_with(
         Path::new(OSASCRIPT),
@@ -91,8 +100,7 @@ fn ask() -> Displays {
         PATIENCE,
     )
     .as_deref()
-    .and_then(shared)
-    .map_or(Displays::NoScale, Displays::Scale)
+    .and_then(said)
 }
 
 /// Whether the displays are asked here: on macOS, outside SSH, and unless
@@ -102,7 +110,7 @@ fn asked_here(env: &dyn Fn(&str) -> Option<String>) -> bool {
 }
 
 /// No display asked: for a test that must not ask this machine's, and for
-/// a pane whose scale is set or saved.
+/// a pane whose scale is set.
 #[cfg(any(test, debug_assertions))]
 #[must_use]
 pub fn none() -> Displays {
@@ -129,25 +137,22 @@ fn over_ssh(env: &dyn Fn(&str) -> Option<String>) -> bool {
         .any(|k| env(k).is_some_and(|v| !v.is_empty()))
 }
 
-/// The one whole scale, 1 to 4, that every display in `answer` (one
-/// backing scale a line) has; `None` for no display, a line that is not a
-/// scale, or two displays of different scales.
-fn shared(answer: &str) -> Option<f32> {
-    let mut one: Option<u8> = None;
+/// What the displays said in `answer`, one backing scale a line: the one
+/// whole scale, 1 to 4, every display has, else no scale, for displays
+/// that differ or share no whole scale from 1 to 4; `None` for an answer
+/// with no display or a line that is not a scale, which says nothing.
+fn said(answer: &str) -> Option<Displays> {
+    let mut scales = Vec::new();
     for line in answer.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let v = line.parse::<f32>().ok().filter(|v| v.is_finite())?;
-        let n = v.round();
-        if (n - v).abs() > 0.25 || !(1.0..=4.0).contains(&n) {
-            return None;
-        }
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1 to 4.
-        let n = n as u8;
-        if one.is_some_and(|o| o != n) {
-            return None;
-        }
-        one = Some(n);
+        scales.push(line.parse::<f32>().ok().filter(|v| v.is_finite())?);
     }
-    one.map(f32::from)
+    let n = scales.first()?.round();
+    let whole = (1.0..=4.0).contains(&n) && scales.iter().all(|v| (v - n).abs() <= 0.25);
+    Some(if whole {
+        Displays::Scale(n)
+    } else {
+        Displays::NoScale
+    })
 }
 
 /// The file beside Tiles' settings that keeps the displays' last answer
@@ -165,7 +170,7 @@ const KEPT_MAX: u64 = 32;
 /// for the next pane when it differs from the kept one.
 #[cfg(debug_assertions)]
 pub struct Kept {
-    ask: fn() -> Displays,
+    ask: fn() -> Option<Displays>,
     /// The file the answer is kept in, and what it held, once started.
     started: OnceLock<(Option<PathBuf>, Option<Displays>)>,
     asked: OnceLock<Displays>,
@@ -173,9 +178,10 @@ pub struct Kept {
 
 #[cfg(debug_assertions)]
 impl Kept {
-    /// Displays that `ask` asks, once started.
+    /// Displays that `ask` asks, once started: `None` from it is a
+    /// question that failed, never kept.
     #[must_use]
-    pub const fn new(ask: fn() -> Displays) -> Self {
+    pub const fn new(ask: fn() -> Option<Displays>) -> Self {
         Self {
             ask,
             started: OnceLock::new(),
@@ -208,26 +214,27 @@ impl Kept {
     }
 
     /// The fresh answer, asked once, and kept in the file when it differs
-    /// from what the file held.
+    /// from what the file held; a question that failed is no scale, and
+    /// leaves the file as it was.
     fn fresh(&self) -> Displays {
         *self.asked.get_or_init(|| {
             let fresh = (self.ask)();
-            if let Some((Some(file), kept)) = self.started.get()
+            if let (Some(fresh), Some((Some(file), kept))) = (fresh, self.started.get())
                 && *kept != Some(fresh)
             {
                 keep(file, fresh);
             }
-            fresh
+            fresh.unwrap_or(Displays::NoScale)
         })
     }
 }
 
 /// The question a pane asks.
 #[cfg(debug_assertions)]
-static PANE: Kept = Kept::new(ask);
+static PANE: Kept = Kept::new(asked);
 
-/// The displays a pane whose scale is neither set nor saved finds its
-/// scale from (ADR-179): where they are asked here, the answer kept in
+/// The displays a pane whose scale is not set finds its scale from
+/// (ADR-179): where they are asked here, the answer kept in
 /// [`KEPT_FILE`] beside the settings `env` names, else that of the question
 /// this starts; where they are not, none, and the file is left alone.
 #[cfg(debug_assertions)]
@@ -267,9 +274,10 @@ fn read_kept(file: &Path) -> Option<Displays> {
     }
 }
 
-/// Keeps `answer` in `file`, whole: written to a fresh temporary file
-/// beside it, owner-only, then renamed over it, in a folder made as the
-/// settings file's is. An answer of displays not asked is not kept.
+/// Keeps `answer` in `file`, whole: written to a new temporary file of one
+/// name beside it, replacing any left there, owner-only, then renamed over
+/// it, in a folder made as the settings file's is. An answer of displays
+/// not asked is not kept.
 #[cfg(debug_assertions)]
 fn keep(file: &Path, answer: Displays) {
     use std::io::Write as _;
@@ -282,7 +290,7 @@ fn keep(file: &Path, answer: Displays) {
     let Some(dir) = file.parent() else {
         return;
     };
-    let tmp = file.with_extension(format!("tmp{}", std::process::id()));
+    let tmp = file.with_extension("tmp");
     let _ = std::fs::remove_file(&tmp);
     let written = std::fs::DirBuilder::new()
         .recursive(true)
@@ -304,22 +312,25 @@ fn keep(file: &Path, answer: Displays) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Displays, answer, on, over_ssh, shared, start_on};
+    use super::{Displays, answer, on, over_ssh, said, start_on};
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
     #[test]
-    fn displays_of_one_scale_prove_it_and_mixed_ones_prove_none() {
-        assert_eq!(shared("2\n"), Some(2.0), "a Retina laptop alone");
-        assert_eq!(shared("1\n1\n"), Some(1.0), "two 1x displays");
-        assert_eq!(shared("2\n2\n2"), Some(2.0));
-        assert_eq!(shared("2\n1\n"), None, "a Retina laptop and a 1x monitor");
-        assert_eq!(shared(""), None, "no display, as in a session with none");
-        assert_eq!(shared("2\nexecution error: -1743\n"), None);
-        assert_eq!(shared("1.5\n"), None, "between whole scales");
-        assert_eq!(shared("8\n"), None);
-        assert_eq!(shared("NaN\n"), None);
+    fn displays_of_one_scale_prove_it_mixed_ones_prove_none_and_no_answer_says_nothing() {
+        let one = |s: f32| Some(Displays::Scale(s));
+        let none = Some(Displays::NoScale);
+        assert_eq!(said("2\n"), one(2.0), "a Retina laptop alone");
+        assert_eq!(said("1\n1\n"), one(1.0), "two 1x displays");
+        assert_eq!(said("2\n2\n2"), one(2.0));
+        assert_eq!(said("2\n1\n"), none, "a Retina laptop and a 1x monitor");
+        assert_eq!(said("1.5\n"), none, "between whole scales");
+        assert_eq!(said("8\n"), none);
+        assert_eq!(said("2\n8\n"), none);
+        assert_eq!(said(""), None, "nothing printed");
+        assert_eq!(said("2\nexecution error: -1743\n"), None);
+        assert_eq!(said("NaN\n"), None);
     }
 
     #[test]
