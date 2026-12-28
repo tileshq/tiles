@@ -4750,6 +4750,29 @@ mod tests {
                 assert!(shown.ends_with(super::pane::END_UPDATE.as_bytes()));
                 let text = screen_text(&shown);
                 assert!(text.contains("\n  Keys\n"), "{text}");
+                // The title alone is bold, in the theme's ink, and each key
+                // stands on a cap of the theme's grid colour, as the keys
+                // of the status line do.
+                let raw = String::from_utf8_lossy(&shown);
+                let pal = app.engine().tokens().palette(app.look.theme);
+                let sgr = |c: tiles_engine::color::Rgba| format!("{};{};{}", c.r, c.g, c.b);
+                let (ink, cap) = (sgr(pal.ink), sgr(pal.grid));
+                assert!(
+                    raw.contains(&format!("\x1b[1;38;2;{ink}mKeys\x1b[0m")),
+                    "{raw:?}"
+                );
+                assert_eq!(raw.matches("\x1b[1;38;2;").count(), 1, "{raw:?}");
+                for (k, _) in EVERY_KEY {
+                    assert!(
+                        raw.contains(&format!("\x1b[38;2;{ink};48;2;{cap}m {k} \x1b[0m")),
+                        "{k}: {raw:?}"
+                    );
+                }
+                assert_eq!(
+                    raw.matches(&format!(";48;2;{cap}m")).count(),
+                    EVERY_KEY.len(),
+                    "a cap a key and no other: {raw:?}"
+                );
                 for (k, does) in EVERY_KEY {
                     let line = text
                         .lines()
