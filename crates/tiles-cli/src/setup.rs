@@ -1232,7 +1232,7 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
         let adds = plan
             .path
             .as_ref()
-            .filter(|_| plan.adds_path())
+            .filter(|_| !plan.puts_path_already())
             .map_or_else(String::new, |dir| {
                 format!("; it also adds {} to PATH", dir.display())
             });
@@ -1342,7 +1342,7 @@ fn binary_row(
         };
         Row::new(Mark::Done, ON_PATH, state)
     } else if let Some(dir) = added {
-        let state = if shell.is_some_and(|p| !p.wired.is_empty() && !p.adds_path()) {
+        let state = if shell.is_some_and(crate::shell::Plan::puts_path_already) {
             format!(
                 "already set up: the shell wiring puts {} on PATH; open a new terminal tab",
                 dir.display()

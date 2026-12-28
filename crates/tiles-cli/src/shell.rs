@@ -478,11 +478,11 @@ impl Plan {
         self
     }
 
-    /// Whether one of the edits writes the lines that put [`Plan::path`] on
-    /// `PATH`.
+    /// Whether the shell is wired already and none of the edits writes the
+    /// lines that put [`Plan::path`] on `PATH`: the wiring puts it there.
     #[must_use]
-    pub fn adds_path(&self) -> bool {
-        self.edits.iter().any(Edit::writes_path)
+    pub fn puts_path_already(&self) -> bool {
+        !self.wired.is_empty() && !self.edits.iter().any(Edit::writes_path)
     }
 
     /// The shells the edits wire: those not wired yet, or every shell when

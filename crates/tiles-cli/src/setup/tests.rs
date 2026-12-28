@@ -3108,3 +3108,60 @@ fn a_script_rewrite_alone_does_not_say_it_added_the_folder_to_path() {
     assert_ne!(std::fs::read_to_string(&places.script).unwrap(), script);
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
+
+/// After `tiles shell off`, which keeps `path.sh` and the lines that read
+/// it, interactive setup wires the shell again: the Shell line before the
+/// question and the `Tiles on PATH` line after it agree that setup puts the
+/// folder of `tiles` on `PATH`.
+#[test]
+fn wiring_again_after_shell_off_says_the_same_of_path_before_and_after() {
+    let dirs = dirs("shell-off-rewire");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    auto_with_shell_off(&places, &bin, "zsh");
+    assert!(places.path_sh.is_file());
+    assert!(!places.script.exists());
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(
+        vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+        warp(),
+        &copies,
+        &[],
+    );
+    r.shell = crate::shell::plan(
+        &places,
+        &|k| match k {
+            "SHELL" => Some("/bin/zsh".into()),
+            "PATH" => Some("/usr/bin:/bin".into()),
+            _ => None,
+        },
+        &bin.join("tiles"),
+        &crate::shell::Found {
+            harnesses: vec![Harness::Pi],
+            ..crate::shell::Found::default()
+        },
+    );
+    let path_sh = std::fs::read_to_string(&places.path_sh).unwrap();
+    let dir = bin.display();
+    let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains(&format!("; it also adds {dir} to PATH")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (added {dir} to PATH; open a new terminal tab)\n"
+        )),
+        "{text}"
+    );
+    assert!(places.script.is_file());
+    assert_eq!(std::fs::read_to_string(&places.path_sh).unwrap(), path_sh);
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
