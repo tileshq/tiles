@@ -9,6 +9,8 @@
 //! `tiles setup --scale` instead.
 
 use std::path::Path;
+#[cfg(debug_assertions)]
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -80,8 +82,7 @@ fn start_on(cell: &'static OnceLock<Displays>, ask: fn() -> Displays) {
 /// The question itself: nothing off macOS, over SSH or with
 /// `TILES_DISPLAYS=off`, else the system's answer.
 fn ask() -> Displays {
-    let env = |k: &str| std::env::var(k).ok();
-    if !cfg!(target_os = "macos") || over_ssh(&env) || !on(&env) {
+    if !asked_here(&|k| std::env::var(k).ok()) {
         return Displays::Unasked;
     }
     crate::opencode::ask_with(
@@ -94,8 +95,15 @@ fn ask() -> Displays {
     .map_or(Displays::NoScale, Displays::Scale)
 }
 
-/// No display asked, for a test that must not ask this machine's.
-#[cfg(test)]
+/// Whether the displays are asked here: on macOS, outside SSH, and unless
+/// `TILES_DISPLAYS=off`.
+fn asked_here(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    cfg!(target_os = "macos") && !over_ssh(env) && on(env)
+}
+
+/// No display asked: for a test that must not ask this machine's, and for
+/// a pane whose scale is set or saved.
+#[cfg(any(test, debug_assertions))]
 #[must_use]
 pub fn none() -> Displays {
     Displays::Unasked
@@ -140,6 +148,158 @@ fn shared(answer: &str) -> Option<f32> {
         one = Some(n);
     }
     one.map(f32::from)
+}
+
+/// The file beside Tiles' settings that keeps the displays' last answer
+/// for the next pane (ADR-179): `{"scale": n}` for displays that all have
+/// the whole scale n, `{"scale": null}` for displays that gave none.
+#[cfg(debug_assertions)]
+const KEPT_FILE: &str = "displays.json";
+
+/// The most of [`KEPT_FILE`] read: anything longer is no kept answer.
+#[cfg(debug_assertions)]
+const KEPT_MAX: u64 = 32;
+
+/// A pane's displays (ADR-179): the answer kept from the last question,
+/// used at once, else the fresh one, waited for. The fresh answer is kept
+/// for the next pane when it differs from the kept one.
+#[cfg(debug_assertions)]
+pub struct Kept {
+    ask: fn() -> Displays,
+    /// The file the answer is kept in, and what it held, once started.
+    started: OnceLock<(Option<PathBuf>, Option<Displays>)>,
+    asked: OnceLock<Displays>,
+}
+
+#[cfg(debug_assertions)]
+impl Kept {
+    /// Displays that `ask` asks, once started.
+    #[must_use]
+    pub const fn new(ask: fn() -> Displays) -> Self {
+        Self {
+            ask,
+            started: OnceLock::new(),
+            asked: OnceLock::new(),
+        }
+    }
+
+    /// Reads the answer kept in `file`, then asks on a thread of its own.
+    pub fn start(&'static self, file: Option<PathBuf>) {
+        let mut first = false;
+        self.started.get_or_init(|| {
+            first = true;
+            let kept = file.as_deref().and_then(read_kept);
+            (file, kept)
+        });
+        if first {
+            std::thread::spawn(move || self.fresh());
+        }
+    }
+
+    /// The kept answer, else the fresh one, waited for; nothing asked
+    /// before [`Kept::start`].
+    #[must_use]
+    pub fn answer(&'static self) -> Displays {
+        match self.started.get() {
+            None => Displays::Unasked,
+            Some((_, Some(kept))) => *kept,
+            Some((_, None)) => self.fresh(),
+        }
+    }
+
+    /// The fresh answer, asked once, and kept in the file when it differs
+    /// from what the file held.
+    fn fresh(&self) -> Displays {
+        *self.asked.get_or_init(|| {
+            let fresh = (self.ask)();
+            if let Some((Some(file), kept)) = self.started.get()
+                && *kept != Some(fresh)
+            {
+                keep(file, fresh);
+            }
+            fresh
+        })
+    }
+}
+
+/// The question a pane asks.
+#[cfg(debug_assertions)]
+static PANE: Kept = Kept::new(ask);
+
+/// The displays a pane whose scale is neither set nor saved finds its
+/// scale from (ADR-179): where they are asked here, the answer kept in
+/// [`KEPT_FILE`] beside the settings `env` names, else that of the question
+/// this starts; where they are not, none, and the file is left alone.
+#[cfg(debug_assertions)]
+pub fn for_pane(env: &dyn Fn(&str) -> Option<String>) -> fn() -> Displays {
+    if !asked_here(env) {
+        return none;
+    }
+    PANE.start(tiles_mcp::settings::path(env).map(|p| p.with_file_name(KEPT_FILE)));
+    || PANE.answer()
+}
+
+/// The answer kept in `file`: exactly `{"scale": n}`, n from 1 to 4, or
+/// `{"scale": null}`; anything else, or longer, is none.
+#[cfg(debug_assertions)]
+fn read_kept(file: &Path) -> Option<Displays> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .ok()?
+        .take(KEPT_MAX + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > KEPT_MAX {
+        return None;
+    }
+    let serde_json::Value::Object(kept) = serde_json::from_slice(&bytes).ok()? else {
+        return None;
+    };
+    match (kept.len(), kept.get("scale")?) {
+        (1, serde_json::Value::Null) => Some(Displays::NoScale),
+        (1, n) => n
+            .as_u64()
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| (1..=4).contains(n))
+            .map(|n| Displays::Scale(f32::from(n))),
+        _ => None,
+    }
+}
+
+/// Keeps `answer` in `file`, whole: written to a fresh temporary file
+/// beside it, owner-only, then renamed over it, in a folder made as the
+/// settings file's is. An answer of displays not asked is not kept.
+#[cfg(debug_assertions)]
+fn keep(file: &Path, answer: Displays) {
+    use std::io::Write as _;
+    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+    let text = match answer {
+        Displays::Scale(s) => format!("{{\"scale\": {s}}}\n"),
+        Displays::NoScale => "{\"scale\": null}\n".to_string(),
+        Displays::Unasked => return,
+    };
+    let Some(dir) = file.parent() else {
+        return;
+    };
+    let tmp = file.with_extension(format!("tmp{}", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    let written = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .and_then(|()| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)
+        })
+        .and_then(|mut f| f.write_all(text.as_bytes()))
+        .and_then(|()| std::fs::rename(&tmp, file));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 #[cfg(test)]
@@ -211,5 +371,73 @@ mod tests {
         assert_eq!(ASKED.load(Ordering::SeqCst), 1, "asked once a process");
         assert_eq!(Displays::NoScale.scale(), None);
         assert_eq!(Displays::Unasked.scale(), None);
+    }
+
+    /// A folder of its own for a test's settings.
+    fn settings_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("tiles-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_kept_answer_is_exactly_one_scale_from_1_to_4_or_none() {
+        let dir = settings_dir("kept-shapes");
+        let file = dir.join("displays.json");
+        let kept = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            super::read_kept(&file)
+        };
+        assert_eq!(kept(r#"{"scale": 1}"#), Some(Displays::Scale(1.0)));
+        assert_eq!(kept("{\"scale\":4}\n"), Some(Displays::Scale(4.0)));
+        assert_eq!(kept(r#"{"scale": null}"#), Some(Displays::NoScale));
+        for other in [
+            "",
+            "2",
+            "null",
+            r#"{"scale": 0}"#,
+            r#"{"scale": 5}"#,
+            r#"{"scale": -1}"#,
+            r#"{"scale": 1.5}"#,
+            r#"{"scale": "2"}"#,
+            r#"{"theme": "paper"}"#,
+            r#"{"scale": 2, "theme": "paper"}"#,
+            r#"[{"scale": 2}]"#,
+        ] {
+            assert_eq!(kept(other), None, "{other}");
+        }
+        let oversized = format!(r#"{{"scale": 2{}}}"#, " ".repeat(64));
+        assert_eq!(kept(&oversized), None, "oversized");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(super::read_kept(&file), None, "no file");
+    }
+
+    #[test]
+    fn where_the_displays_are_not_asked_a_pane_neither_reads_nor_writes_the_kept_answer() {
+        let dir = settings_dir("kept-unasked");
+        let file = dir.join("displays.json");
+        std::fs::write(&file, r#"{"scale": 1}"#).unwrap();
+        let at = dir.display().to_string();
+        for (k, v) in [
+            ("TILES_DISPLAYS", "off"),
+            ("SSH_CONNECTION", "10.0.0.2 50000 10.0.0.1 22"),
+        ] {
+            let env = |key: &str| match key {
+                "TILES_CONFIG_DIR" => Some(at.clone()),
+                key if key == k => Some(v.to_string()),
+                _ => None,
+            };
+            let displays = super::for_pane(&env);
+            assert_eq!(displays(), Displays::Unasked, "{k}={v}");
+        }
+        assert!(super::PANE.started.get().is_none(), "the file was read");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            r#"{"scale": 1}"#,
+            "the file was written"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
