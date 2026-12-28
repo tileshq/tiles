@@ -294,7 +294,8 @@ const PROBE_WAIT: Duration = Duration::from_millis(500);
 const FENCE_WAIT: Duration = Duration::from_millis(500);
 /// How long an ESC with nothing after it waits before it is the Escape key:
 /// an arrow, a mouse report and a character typed with Alt held begin with
-/// the same byte, and a terminal sends the rest of those at once.
+/// the same byte, and a terminal sends the rest of those at once. Waited
+/// only while [`escape_acts`].
 const ESCAPE_WAIT: Duration = Duration::from_millis(50);
 /// Most reads of input already there before another card is drawn.
 const DRAIN_READS: usize = 64;
@@ -3139,6 +3140,17 @@ fn modes(probed: screen::Probed) -> String {
     modes
 }
 
+/// Whether anything acts on the Escape key now. Only then is an ESC given
+/// [`ESCAPE_WAIT`] to be that key (ADR-210): the wait cuts in two a sequence
+/// whose ESC came that long before the rest, as over a link that stalls
+/// there, and the rest of a paste's start marker is then typed keys. Nothing
+/// acts on Escape yet, so no ESC is given the wait. In a build with debug
+/// assertions `TILES_PANE_TEST_ESCAPE` stands in for what will, so the wait
+/// stays tested.
+fn escape_acts() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("TILES_PANE_TEST_ESCAPE").is_some()
+}
+
 /// Reads input and signals until the pane ends, with `parser`, which read
 /// the start-up probe's replies.
 fn serve(
@@ -3149,12 +3161,12 @@ fn serve(
 ) -> Result<(), String> {
     let mut events = Vec::new();
     let modes = modes(probed);
-    // When the ESC that began nothing yet was read.
+    let escape = escape_acts();
+    // When the ESC that began nothing yet was read, while it may be the
+    // Escape key.
     let mut lone: Option<Instant> = None;
     loop {
-        lone = parser
-            .escape_waits()
-            .then(|| lone.unwrap_or_else(Instant::now));
+        lone = (escape && parser.escape_waits()).then(|| lone.unwrap_or_else(Instant::now));
         let ready = {
             use std::os::fd::AsFd as _;
             let agent = app.agent.borrow();

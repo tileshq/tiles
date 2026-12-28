@@ -3414,12 +3414,71 @@ fn a_paste_cut_off_by_a_stop_leaves_the_keys_after_it_read() {
     assert!(!trace.contains(" paste bytes="), "{trace}");
 }
 
-// ADR-210: an ESC with nothing after it is the Escape key, which does
-// nothing yet, and the key typed after it is itself; `q` with Alt held
-// (ESC and `q` together) is no `q`.
+/// Sends an ESC by itself, waits until the pane has read it alone, and
+/// then waits six times as long as an ESC waits to be the Escape key: what
+/// is sent next is the rest of a sequence whose first byte came long
+/// before it, as over a link that stalled there.
+fn esc_long_before(pane: &mut Pane) {
+    const ALONE: &str = " read bytes=1 reports=0";
+    let read = pane.trace().matches(ALONE).count();
+    pane.send(b"\x1b");
+    pane.wait_trace_alive(ALONE, read + 1);
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+// ADR-210: nothing acts on the Escape key yet, so no ESC is given 50 ms to
+// be it: a sequence whose ESC came long before the rest is read whole, as
+// it is at any other split. A paste cut there is still one paste, whose `q`
+// closes nothing, and an arrow cut there still scrolls. The price is that
+// a character typed after a lone ESC is read as typed with Alt held, and
+// dropped.
+#[test]
+fn a_sequence_whose_esc_came_long_before_the_rest_is_read_whole() {
+    let mut pane = Pane::start_in(
+        "split-esc",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    pane.first_frame();
+    let pasted = b"r resets, q quits";
+    esc_long_before(&mut pane);
+    pane.send(&[b"[200~", &pasted[..], b"\x1b[201~"].concat());
+    pane.wait_trace_alive(" paste bytes=", 1);
+    esc_long_before(&mut pane);
+    pane.send(b"[B");
+    pane.wait_trace_alive("kind=scroll bytes", 1);
+    // The ESC and the `q` after it are Alt-q, which closes nothing: only a
+    // pane still there scrolls again.
+    esc_long_before(&mut pane);
+    pane.send(b"q");
+    pane.send(DOWN);
+    pane.wait_trace_alive("kind=scroll bytes", 2);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(kinds(&trace), ["first", "scroll", "scroll"]);
+    assert!(
+        trace.contains(&format!(" paste bytes={} cut=no", pasted.len())),
+        "one paste, dropped whole: {trace}"
+    );
+    assert!(!trace.contains(" escape waited_ms="), "{trace}");
+    assert!(out.ends_with(LEAVE));
+}
+
+// ADR-210: while something acts on the Escape key, which only
+// `TILES_PANE_TEST_ESCAPE` stands in for yet, an ESC with nothing after it
+// for 50 ms is that key, and the key typed after it is itself; `q` with Alt
+// held (ESC and `q` together) is no `q`.
+#[cfg(debug_assertions)]
 #[test]
 fn a_key_typed_after_escape_acts_and_alt_q_does_not_quit() {
-    let mut pane = Pane::start("escape", &fixture("dashboard.json"), &[]);
+    let mut pane = Pane::start(
+        "escape",
+        &fixture("dashboard.json"),
+        &[("TILES_PANE_TEST_ESCAPE", "1")],
+    );
     pane.first_frame();
     pane.send(b"\x1bq");
     pane.send(b"\x1b");
