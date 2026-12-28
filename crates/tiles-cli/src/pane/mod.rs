@@ -315,7 +315,7 @@ struct Args {
     /// command, so the usage text leaves it out.
     agent: Option<String>,
     /// The pane ends where it has no line, and where `agent` is not given
-    /// [`open::LINE_ENV`] names it: what Ghostty types into a split.
+    /// [`open::LINE_ENV`] names it: the command a Ghostty split is given.
     linked: bool,
 }
 
@@ -2922,19 +2922,49 @@ fn run(
     // only that there was one, and reads why from the chart tool.
     let quotes_rows = Cell::new(false);
     let shown = show(args, sources, started, &link, note, &quotes_rows);
+    end(&link, shown, quotes_rows.get(), &agent::run)
+}
+
+/// Ends the pane as `shown` says it went, in this order. The server is told
+/// first, so it never waits on a terminal. Then a pane that ended well closes
+/// the split it is in where its terminal keeps that open after the pane, as
+/// Ghostty does a split it was given a command for (ADR-224): the server
+/// names such a split over the line, a pane told of none asks nothing, and a
+/// split that does not close is left to Ghostty, which says there that the
+/// process ended until a key is pressed. The screen the pane still holds
+/// goes back last, so a split that closes shows nothing in between. A pane
+/// that failed gave its screen back already, and its split stays, with why.
+fn end<S>(
+    link: &Link,
+    shown: Result<S, String>,
+    quotes_rows: bool,
+    run: &open::Run<'_>,
+) -> Result<(), String> {
     if let Some(agent) = link.borrow().as_ref() {
         agent.say(&match &shown {
-            Ok(()) => wire::Say::Closed,
-            Err(_) if quotes_rows.get() => wire::Say::Failed {
+            Ok(_) => wire::Say::Closed,
+            Err(_) if quotes_rows => wire::Say::Failed {
                 why: NO_ROWS.into(),
             },
             Err(e) => wire::Say::Failed { why: one_line(e) },
         });
     }
-    shown
+    let screen = shown?;
+    // The line is read once more: the server names the split after Ghostty
+    // answered it, which may be after the pane last read.
+    let kept = link.borrow_mut().as_mut().and_then(|agent| {
+        agent.read();
+        agent.kept().cloned()
+    });
+    if let Some(kept) = kept {
+        let _ = open::close(&kept, run);
+    }
+    drop(screen);
+    Ok(())
 }
 
-/// Shows the pane `args` names until it ends. `quotes_rows` is set once an
+/// Shows the pane `args` names until it ends, and returns the screen it
+/// still holds then: [`end`] gives it back. `quotes_rows` is set once an
 /// error may quote a fetched row.
 #[allow(clippy::too_many_lines)] // One start, step by step.
 fn show(
@@ -2944,7 +2974,7 @@ fn show(
     link: &Link,
     note: Option<String>,
     quotes_rows: &Cell<bool>,
-) -> Result<(), String> {
+) -> Result<screen::Screen, String> {
     // Read before anything slow, to tell whether it changes meanwhile.
     let first_size = screen::size();
     let json = read_call(&args.fixture, args.agent.is_some())?;
@@ -3046,7 +3076,7 @@ fn show(
         },
     )?;
     let Some(size) = settled.size else {
-        return Ok(());
+        return Ok(screen);
     };
     let cell = cell_of(terminal, probed.cell, look.scale).unwrap_or((16, 32));
     screen::write(modes(probed).as_bytes())?;
@@ -3126,8 +3156,7 @@ fn show(
         "TILES_PANE_TEST_PANIC: a panic after the first frame, to prove the screen comes back"
     );
     serve(&mut app, &signals, probed, parser)?;
-    drop(screen);
-    Ok(())
+    Ok(screen)
 }
 
 /// The mouse modes the pane turns on once it has its size.
@@ -3252,6 +3281,7 @@ fn serve(
 mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
+    mod end;
     mod hidden_colours;
 
     fn usage() -> String {

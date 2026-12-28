@@ -2978,8 +2978,8 @@ impl Line {
     }
 }
 
-// ADR-073: what Ghostty types into a split names no line; the split's
-// environment does, and no program the pane starts gets it from there.
+// ADR-073, ADR-224: the command a Ghostty split is given names no line; the
+// split's environment does, and no program the pane starts gets it from there.
 #[cfg(debug_assertions)]
 #[test]
 fn a_linked_pane_takes_the_line_in_its_environment_and_hands_it_to_no_child() {

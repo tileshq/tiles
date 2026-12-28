@@ -136,7 +136,7 @@ fn pane_that(
                     std::thread::sleep(FREE);
                 }
                 match ask {
-                    Ask::Omni(_) => {}
+                    Ask::Omni(_) | Ask::Split { .. } => {}
                     Ask::State { n, .. } => {
                         if takes == Takes::Drills && before.is_some() {
                             takes = Takes::Shows;
@@ -1813,6 +1813,60 @@ fn a_split_that_did_not_answer_in_time_is_open_once_its_pane_starts() {
         "The pane is open on card a1b2c3, in a split to the right in iTerm2."
     );
     assert!(held.borrow().is_some());
+}
+
+fn ghostty(k: &str) -> Option<String> {
+    (k == "TERM_PROGRAM").then(|| "ghostty".into())
+}
+
+// ADR-224: Ghostty keeps a split that was given a command open after it
+// ends, so the pane in it closes it as it ends. Ghostty names the split's
+// terminal only as it splits, when the pane already runs, so the server
+// tells the pane over its line which split it is in.
+#[test]
+fn a_pane_in_a_ghostty_split_is_told_which_split_to_close() {
+    const SPLIT: &str = "5F1C0E0A-7B1D-4E55-9C3A-0D2B6A1F9E77";
+    let held = RefCell::new(None);
+    let start = |cmd: &Cmd| -> Result<String, String> {
+        if cmd.program != "/usr/bin/osascript" {
+            // ps: this process on the terminal's own tty, under Ghostty.
+            let listed = match cmd.args.last().map(String::as_str) {
+                Some("9") => "    1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty\n",
+                _ => "    9 ttys001  /opt/tiles mcp\n",
+            };
+            return Ok(listed.into());
+        }
+        if cmd.args[5] == "list" {
+            return Ok("B\t/dev/ttys001\n".into());
+        }
+        assert_eq!(cmd.args[4..7], ["9", "split", "B"]);
+        assert_eq!(cmd.args[8], "/opt/tiles pane a1b2c3 --linked");
+        let address = cmd.args[9].strip_prefix("TILES_PANE_LINE=").unwrap();
+        let pane = Guest::open(address, ID).unwrap();
+        pane.say(&Say::Ready);
+        *held.borrow_mut() = Some(pane);
+        Ok(format!("ok\t{SPLIT}\n"))
+    };
+    let agent = Agent::new(&ghostty, &start, tiles(), None);
+    assert_eq!(
+        agent.open(ID, ROWS, &[]).unwrap(),
+        "The pane is open on card a1b2c3, in a split to the right in Ghostty."
+    );
+    let mut pane = held.take().unwrap();
+    let begun = Instant::now();
+    while pane.kept().is_none() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(5),
+            "the pane was not told its split"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        pane.read();
+    }
+    assert_eq!(
+        pane.kept(),
+        super::super::open::Kept::new(9, SPLIT).as_ref()
+    );
+    drop(agent);
 }
 
 // No pane started: whether a split opened is not known, so the result says
