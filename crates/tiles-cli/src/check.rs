@@ -1004,6 +1004,56 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// With no terminal to ask, displays asked that gave no one scale still
+    /// say so, and displays left unasked add nothing.
+    #[test]
+    fn with_no_terminal_to_ask_displays_that_gave_no_scale_say_so() {
+        let dir = cache("scale-unasked");
+        let env = |k: &str| (k == "TERM_PROGRAM").then(|| "WarpTerminal".to_string());
+        let which = |_: &str| None;
+        let check = |displays: fn() -> crate::displays::Displays| {
+            report(&Inputs {
+                env: &env,
+                replies: None,
+                not_asked: Some("not a terminal"),
+                screen: crate::run::Screen {
+                    size: (24, 100),
+                    window: None,
+                    displays,
+                },
+                which: &which,
+                cache: Ok(dir.clone()),
+                tag: None,
+                opencode: None,
+                opencode_install: None,
+                reduce_motion: None,
+                versions: &[],
+                macos: false,
+                copies: None,
+            })
+        };
+        let lines = check(|| crate::displays::Displays::NoScale);
+        assert!(
+            has(
+                &lines,
+                "pass scale: 2 device px per CSS px, the default; the terminal was not asked and \
+                 the displays gave none (mixed scales, or no answer); on a 1x display, set it to \
+                 1 with tiles setup --scale 1"
+            ),
+            "{lines:#?}"
+        );
+        let lines = check(crate::displays::none);
+        assert!(
+            has(
+                &lines,
+                "pass scale: 2 device px per CSS px, the default; the terminal was not asked; on \
+                 a 1x display, set it to 1 with tiles setup --scale 1"
+            ),
+            "{lines:#?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The cell size line names `TILES_CELL_PX` only when the size came from
     /// that variable; a size the terminal gave is named by its source alone,
     /// and a value the card server ignores names the cell cards use, failing

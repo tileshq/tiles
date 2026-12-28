@@ -1396,6 +1396,24 @@ fn a_scale_saved_by_setup_reaches_the_server_and_auto_forgets_it() {
             .find(|s| text.contains(&format!("\"TILES_SCALE\":\"{s}\"")))
     };
     assert_eq!(given(), None, "nothing proves a scale: the server's 2");
+    // TILES_DISPLAYS=off leaves the displays unasked on every OS, so check
+    // names no displays that gave none. Whether the terminal can be asked
+    // depends on where the test runs.
+    let text = text_of(&tiles(&["check"]));
+    let scale = text.lines().find(|l| l.starts_with("pass scale: "));
+    assert!(
+        [
+            "the terminal reported no scale",
+            "the terminal was not asked"
+        ]
+        .into_iter()
+        .any(|why| scale
+            == Some(&*format!(
+                "pass scale: 2 device px per CSS px, the default; {why}; on a 1x display, set it \
+                 to 1 with tiles setup --scale 1"
+            ))),
+        "{text}"
+    );
     let out = tiles(&["setup", "--scale", "1"]);
     assert!(out.status.success(), "{}", text_of(&out));
     assert!(
