@@ -54,7 +54,7 @@ enum State {
     Csi,
     Str(Kind),
     StrEsc(Kind),
-    /// A character an escape ended at, dropped whole.
+    /// A character an escape or a CSI ended at, dropped whole.
     Char,
 }
 
