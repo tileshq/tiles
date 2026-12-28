@@ -3257,6 +3257,129 @@ fn while_another_card_loads_the_one_on_screen_answers() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// How long a pane may take to draw its first frame while its rows are
+/// still being asked for: far under the time the stand-in's Omni is left
+/// unanswered, and far over a loaded machine's start.
+#[cfg(debug_assertions)]
+const FRAME_WITHIN: Duration = Duration::from_secs(20);
+
+/// A pane a person started on a call whose one card's rows are Omni's,
+/// which never answers: the pane, the Omni and the folder of its call.
+#[cfg(debug_assertions)]
+fn first_load(name: &str) -> (Pane, std::net::TcpListener, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "Revenue by region",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "o.region", "y": "o.revenue" },
+        "data": { "omni": { "topic": "orders", "fields": ["o.region", "o.revenue"] } },
+    });
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    // Connections wait in its backlog.
+    let omni = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://127.0.0.1:{}", omni.local_addr().unwrap().port());
+    let pane = Pane::start(
+        name,
+        &file,
+        &[
+            ("TILES_OMNI_URL", &url),
+            ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+            ("TILES_OMNI_MODEL_ID", ""),
+        ],
+    );
+    (pane, omni, dir)
+}
+
+impl Pane {
+    /// Whether `needle` arrives within `limit`, answering the probe on the
+    /// way: for what a pane that waits for its rows may never write.
+    #[cfg(debug_assertions)]
+    fn sees_within(&mut self, needle: &[u8], limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        let mut answered = has(&self.seen, b"\x1b[c");
+        while !has(&self.seen, needle) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            if let Ok(chunk) = self.chunks.recv_timeout(Duration::from_millis(100)) {
+                self.seen.extend_from_slice(&chunk);
+            }
+            if !answered && has(&self.seen, b"\x1b[c") {
+                self.pty.write_all(PROBE_REPLY).unwrap();
+                answered = true;
+            }
+        }
+        true
+    }
+}
+
+// The pane takes the screen and draws its frame before any row is here: the
+// card says it waits for its rows, the status line says so too, and the pane
+// reads its keys.
+#[cfg(debug_assertions)]
+#[test]
+fn the_first_frame_comes_before_the_rows() {
+    let (mut pane, omni, dir) = first_load("frame-first");
+    assert!(
+        pane.sees_within(b" close", FRAME_WITHIN),
+        "no frame while Omni had not answered:\n{}",
+        pane.trace()
+    );
+    pane.first_frame();
+    let said = status_line(&pane.seen);
+    assert!(said.contains("loading the rows…"), "{said:?}");
+    let trace = pane.trace();
+    let first = updates(&trace, "first");
+    assert_eq!(first.len(), 1, "{trace}");
+    assert!(first[0].contains(" cards=1"), "one waiting card: {trace}");
+    assert!(trace.contains(" load "), "the rows are asked for: {trace}");
+    assert!(!trace.contains(" loaded "), "no row is here: {trace}");
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    drop(omni);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// A first card that loads takes none of the ways out from the user.
+#[cfg(debug_assertions)]
+#[test]
+fn q_during_a_load_ends_at_once() {
+    for way in ["q", "control-c", "INT", "TERM", "HUP"] {
+        let (mut pane, omni, dir) = first_load(&format!("first-{way}"));
+        assert!(
+            pane.sees_within(b" close", FRAME_WITHIN),
+            "{way}: no frame while Omni had not answered:\n{}",
+            pane.trace()
+        );
+        pane.first_frame();
+        let asked = Instant::now();
+        match way {
+            "q" => pane.send(b"q"),
+            "control-c" => pane.send(b"\x03"),
+            signal => {
+                let killed = std::process::Command::new("kill")
+                    .args([format!("-{signal}"), pane.child.id().to_string()])
+                    .status()
+                    .unwrap();
+                assert!(killed.success());
+            }
+        }
+        let status = pane.exit();
+        let waited = asked.elapsed();
+        assert!(status.success(), "{way}: {status:?}");
+        assert!(waited < Duration::from_millis(1300), "{way}: {waited:?}");
+        let (_, out, _) = pane.finish();
+        assert!(out.ends_with(LEAVE), "{way}");
+        drop(omni);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 // What the terminal sent before the pane left is not the shell's to read.
 #[test]
 fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
