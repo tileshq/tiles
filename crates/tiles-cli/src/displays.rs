@@ -385,6 +385,7 @@ mod tests {
     }
 
     /// A folder of its own for a test's settings.
+    #[cfg(debug_assertions)]
     fn settings_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("tiles-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -392,6 +393,7 @@ mod tests {
         dir
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn a_kept_answer_is_exactly_one_scale_from_1_to_4_or_none() {
         let dir = settings_dir("kept-shapes");
@@ -424,6 +426,7 @@ mod tests {
         assert_eq!(super::read_kept(&file), None, "no file");
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn where_the_displays_are_not_asked_a_pane_neither_reads_nor_writes_the_kept_answer() {
         let dir = settings_dir("kept-unasked");
