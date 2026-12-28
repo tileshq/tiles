@@ -10,8 +10,8 @@ use std::process::{Command, Stdio};
 use super::{
     Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Version,
     archive_version, doctor_line, due, elsewhere, expected_sum, installed, kept_after,
-    latest_from_metadata, left_in, metadata_url, notice, parse, read_state, refresh, release_key,
-    repo, sha256, state_path, target_for, target_of, update,
+    latest_from_metadata, left_in, metadata_url, notice, parse, path_hint, read_state, refresh,
+    release_key, repo, sha256, state_path, target_for, target_of, update,
 };
 
 const TARGET: &str = "aarch64-apple-darwin";
@@ -1425,6 +1425,46 @@ fn the_path_hint_names_the_startup_file_of_the_login_shell() {
         assert_eq!(lines[1], said, "{shell} {made:?}");
     }
     let _ = std::fs::remove_dir_all(&m.root);
+}
+
+/// The hint for zsh and bash, pasted into sh, adds a line to the startup
+/// file that puts exactly its folder at the front of `PATH`, though the
+/// folder's name holds a space, a quote, a backslash or a character a
+/// double-quoted word reads; fish's hint keeps a quote inside its quoted
+/// word.
+#[test]
+fn the_path_hint_run_by_sh_puts_exactly_its_folder_on_path() {
+    let root = scratch("hint-quoted");
+    for name in ["my bin", "it's", "a\"b$c`d", r"back\slash\$n"] {
+        let dir = root.join(name).display().to_string();
+        for (login, rc) in [("/bin/zsh", ".zshrc"), ("/bin/bash", ".bash_profile")] {
+            let _ = std::fs::remove_file(root.join(rc));
+            let hint = path_hint(login, Some(&root), &dir).unwrap();
+            let ran = Command::new("sh")
+                .args(["-c", &hint])
+                .env("HOME", &root)
+                .output()
+                .unwrap();
+            assert!(ran.status.success(), "{hint}: {ran:?}");
+            let read = Command::new("sh")
+                .args(["-c", &format!(". ./{rc} && printf %s \"$PATH\"")])
+                .current_dir(&root)
+                .env("PATH", "/usr/bin:/bin")
+                .output()
+                .unwrap();
+            assert!(read.status.success(), "{hint}: {read:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&read.stdout),
+                format!("{dir}:/usr/bin:/bin"),
+                "{hint}"
+            );
+        }
+    }
+    assert_eq!(
+        path_hint("/usr/bin/fish", None, "/x/it's").unwrap(),
+        r"fish_add_path '/x/it\'s'"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[cfg(target_os = "macos")]
