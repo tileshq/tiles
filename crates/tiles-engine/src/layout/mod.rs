@@ -498,7 +498,7 @@ fn scene_on(
     let note = match &intent.lead {
         Some(lead) if intent.note.is_some() => {
             let call = without_focus(intent, lead);
-            let own = scene(tokens, fonts, form, &call, opts, align, all)?;
+            let own = scene_on(tokens, fonts, form, &call, opts, align, all)?;
             Some(note_items(&own))
         }
         _ => None,

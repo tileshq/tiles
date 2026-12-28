@@ -591,6 +591,14 @@ fn a_card_alone_on_its_page_is_fitted_only_within_a_quarter() {
         assert_eq!(page.cells.1, view, "{short} rows short");
         let plot = page.cards[0].scene.plot.height();
         assert!(plot >= 6.0 * 16.0 - 0.5, "{short} rows short: {plot} px");
+        // Shortened only, as ADR-204 fits it: no height is asked of it.
+        let card = &page.cards[0];
+        assert!(
+            card.align.is_some_and(|a| a.height.is_none()) && card.scene.fit.is_none(),
+            "{short} rows short: asked {:?}, fit {:?}",
+            card.align.map(|a| a.height),
+            card.scene.fit
+        );
     }
     let most = *gave.last().expect("some shortfall fits");
     assert_eq!(gave, (1..=most).collect::<Vec<_>>());

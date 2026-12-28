@@ -278,3 +278,60 @@ fn a_dense_plot_shortens_to_four_rows_and_keeps_its_scale() {
         "{plots} cards with a plot, {scales} with a scale"
     );
 }
+
+/// A gallery fixture, as the call sends it.
+fn gallery(case: &str) -> serde_json::Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/intents/gallery")
+        .join(format!("{case}.json"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The knockouts and texts of `scene`'s note, each with where it is set.
+fn note(scene: &Scene, text: &str) -> Vec<Shape> {
+    scene
+        .items
+        .iter()
+        .filter(|i| i.part == Part::Knockout || i.text() == Some(text))
+        .map(|i| i.shape.clone())
+        .collect()
+}
+
+// A dense card with a note of its own, on its page's measures and on a
+// plot shortened for the page, keeps its note where it stands with no
+// focus when one of its values is focused: a focus moves nothing
+// (ADR-078).
+#[test]
+fn a_focus_leaves_a_dense_cards_note_where_it_stands() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let opts = Options {
+        width: 432.0,
+        ..Options::default()
+    };
+    for case in ["dumbbell", "column-highlight"] {
+        let v = gallery(case);
+        let text = v["note"].as_str().unwrap();
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for shorter in [0.0, 32.0] {
+            let align = Align {
+                shorter,
+                ..among(&engine, &intent, true)
+            };
+            let here = format!("{case}, {shorter} px shorter");
+            let before = note(&engine.scene_aligned(&intent, &opts, align).unwrap(), text);
+            assert!(before.len() >= 2, "{here}: the note is drawn");
+            let x = v["fields"]["x"].as_str().unwrap();
+            for row in v["data"]["rows"].as_array().unwrap() {
+                let name = row[x].as_str().unwrap();
+                let mut focused = intent.clone();
+                focused.lead = Some(tiles_intent::Lead {
+                    highlight: std::mem::replace(&mut focused.highlight, vec![name.to_string()]),
+                    tone: intent.claim.tone,
+                });
+                focused.claim.tone = tiles_intent::Tone::Good;
+                let after = engine.scene_aligned(&focused, &opts, align).unwrap();
+                assert_eq!(before, note(&after, text), "{here}: {name} focused");
+            }
+        }
+    }
+}

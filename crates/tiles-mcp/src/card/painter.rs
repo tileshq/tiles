@@ -386,13 +386,13 @@ impl EnginePainter {
     /// Shortens the plots of `lines` so a pane's page fits `view` rows,
     /// where its plots have the rows to give: a row at a time off the
     /// tallest line that has one, so the lines end as even as they can;
-    /// every plot of a line by the same, and no text smaller. Each
-    /// shortened line then stands at its whole rows, its plots taking what
-    /// the rows leave (ADR-211). A page of several cards is fitted however
-    /// far it is over, no plot under [`DENSE_PLOT_ROWS`] rows (ADR-221); a
-    /// card that stands alone only where it is over by a quarter of the
-    /// view at the most, its plot never under [`PLOT_ROWS`] rows
-    /// (ADR-204). A page its plots cannot bring to fit is left whole and
+    /// every plot of a line by the same, and no text smaller. A page of
+    /// several cards is fitted however far it is over, no plot under
+    /// [`DENSE_PLOT_ROWS`] rows, and each of its shortened lines then
+    /// stands at its whole rows, its plots taking what the rows leave
+    /// (ADR-211, ADR-221). A card that stands alone is only shortened,
+    /// where it is over by a quarter of the view at the most, its plot
+    /// never under [`PLOT_ROWS`] rows (ADR-204). A page its plots cannot bring to fit is left whole and
     /// scrolls. `above` is the rows over the first line.
     fn fit_page(
         &self,
@@ -480,12 +480,14 @@ impl EnginePainter {
                     _ => return,
                 }
             };
-            // The line at its whole rows: its plots take what they leave.
-            let whole = Some(f32::from(want[i]) * cell);
-            match lay(i, shorter, whole) {
-                Some(exact) if rows_of(&exact) == want[i] => fitted.push((i, exact)),
-                _ => fitted.push((i, line)),
-            }
+            // A line of a page of several at its whole rows: its plots take
+            // what they leave.
+            let exact = set
+                .dense
+                .then(|| lay(i, shorter, Some(f32::from(want[i]) * cell)))
+                .flatten()
+                .filter(|exact| rows_of(exact) == want[i]);
+            fitted.push((i, exact.unwrap_or(line)));
         }
         for (i, line) in fitted {
             lines[i] = line;
