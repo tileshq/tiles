@@ -1044,6 +1044,79 @@ mod tests {
         assert!(drill(&full, "2026-08").unwrap_err().contains("most fields"));
     }
 
+    const MONTH: &str = "orders.created_at[month]";
+    const WEEK: &str = "orders.created_at[week]";
+
+    /// Orders by month from a query that also fetches the weeks, named
+    /// before the months, then `more` fields, sorted by `sorts`.
+    fn by_month_with_weeks(more: usize, sorts: &[(&str, bool)]) -> tiles_intent::Request {
+        let mut fields = vec![WEEK.to_owned(), MONTH.to_owned(), "orders.count".to_owned()];
+        fields.extend((0..more).map(|i| format!("orders.m{i}")));
+        let sorts: Vec<_> = sorts
+            .iter()
+            .map(|(field, desc)| serde_json::json!({"field": field, "desc": desc}))
+            .collect();
+        let call = serde_json::json!({
+            "v": 1, "form": "column", "title": "August is busiest",
+            "claim": {"kind": "rank", "tone": "good"},
+            "fields": {"x": MONTH, "y": "orders.count"},
+            "data": {"omni": {"topic": "orders", "fields": fields, "sorts": sorts}}
+        });
+        tiles_intent::parse_request(&call.to_string()).unwrap()
+    }
+
+    fn sort(field: &str, desc: bool) -> tiles_intent::source::Sort {
+        tiles_intent::source::Sort {
+            field: field.to_owned(),
+            desc,
+        }
+    }
+
+    // A call may fetch the finer timeframe beside the one its card draws.
+    // The drill then asks for the fields the call named, each once.
+    #[test]
+    fn a_drill_of_a_query_that_already_fetches_the_finer_timeframe_adds_no_field() {
+        let months = by_month_with_weeks(0, &[(MONTH, true)]);
+        assert!(drills(&months));
+        let r = drill(&months, "2026-08").unwrap();
+        let source = r.omni().unwrap();
+        assert_eq!(
+            source.fields,
+            [WEEK, MONTH, "orders.count"],
+            "the week is asked for once, where the call named it"
+        );
+        assert_eq!(source.validate(), Ok(()));
+        assert_eq!(r.fields["x"], WEEK);
+        assert_eq!(r.subtitle.as_deref(), Some("2026-08 by week"));
+        // The sort by the drilled month is a sort by the week, the same way.
+        assert_eq!(source.sorts, [sort(WEEK, true)]);
+    }
+
+    // A query sorted by the week already keeps its sorts: the source check
+    // refuses a second sort by one field.
+    #[test]
+    fn a_drill_keeps_the_sorts_of_a_query_already_sorted_by_the_finer_timeframe() {
+        let months = by_month_with_weeks(0, &[(MONTH, false), (WEEK, true)]);
+        let r = drill(&months, "2026-08").unwrap();
+        let source = r.omni().unwrap();
+        assert_eq!(source.sorts, [sort(MONTH, false), sort(WEEK, true)]);
+        assert_eq!(source.validate(), Ok(()));
+        assert_eq!(r.fields["x"], WEEK);
+    }
+
+    // A query at the most fields Omni takes has no room for a finer field,
+    // and needs none when it fetches that field already.
+    #[test]
+    fn a_full_query_that_already_fetches_the_finer_timeframe_drills() {
+        let full = by_month_with_weeks(tiles_intent::source::MAX_COLUMNS - 3, &[]);
+        let fields = full.omni().unwrap().fields.clone();
+        assert_eq!(fields.len(), tiles_intent::source::MAX_COLUMNS);
+        assert!(drills(&full));
+        let r = drill(&full, "2026-08").unwrap();
+        assert_eq!(r.omni().unwrap().fields, fields);
+        assert_eq!(r.fields["x"], WEEK);
+    }
+
     #[test]
     fn a_drilled_card_keeps_only_the_rows_inside_its_period() {
         let weeks = intent(
