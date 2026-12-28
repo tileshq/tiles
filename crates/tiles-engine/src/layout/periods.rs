@@ -408,9 +408,10 @@ fn keep(labels: &[(String, f32)], on: &[usize], room: usize) -> Vec<usize> {
 /// them and no more than fit, nor than `ticks`: a round clock step, a day,
 /// a week from a Monday, or months or years from January; else a clock
 /// step of whole minutes counted from the first; else every stamp, for the
-/// check under the plot to thin. A step of seconds shorter than the run's
-/// smallest gap between two stamps is not tried: it lands on them unevenly,
-/// as a fortnight from a Monday does on the first of each month.
+/// check under the plot to thin. Where the run's gaps between two stamps
+/// are not all whole multiples of its smallest, a step of seconds shorter
+/// than that gap is not tried: it lands on them unevenly, as a fortnight
+/// from a Monday does on the first of each month.
 fn times(
     labels: &[(String, f32)],
     stamps: &[Stamp],
@@ -457,11 +458,16 @@ fn times(
     // so the times drawn are still evenly apart. Dates, whole days apart,
     // land on every such step, so it never thins them.
     let first = stamps[0].seconds();
-    let gap = stamps
+    let gaps: Vec<i64> = stamps
         .windows(2)
         .map(|w| (w[1].seconds() - w[0].seconds()).abs())
-        .min()
-        .unwrap_or(0);
+        .collect();
+    let least = gaps.iter().copied().min().unwrap_or(0);
+    let gap = if least > 0 && gaps.iter().any(|g| g % least != 0) {
+        least
+    } else {
+        0
+    };
     let from_first = TIME_STEPS
         .into_iter()
         .filter(|n| n % 60 == 0 && *n < DAY)
@@ -973,20 +979,61 @@ mod tests {
                 "{months} months newest first from {year}, room {room}"
             );
         }
-        // Days and weeks, a step no shorter than their gap, keep their
-        // Mondays and fortnights.
-        let start = stamp("2026-11-30").unwrap().days();
-        let days: Vec<String> = (0..28).map(|d| civil(start + d)).collect();
+    }
+
+    /// `n` dates `every` days apart from `first`.
+    fn every_days(first: &str, every: i64, n: i64) -> Vec<String> {
+        let start = stamp(first).unwrap().days();
+        (0..n).map(|i| civil(start + every * i)).collect()
+    }
+
+    #[test]
+    fn evenly_spaced_days_and_weeks_keep_every_step_of_days() {
+        // Days keep their Mondays.
+        let days = every_days("2026-11-30", 1, 28);
         let refs: Vec<&str> = days.iter().map(String::as_str).collect();
         let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
         assert_eq!(texts(&out), ["30 Nov", "7 Dec", "14 Dec", "21 Dec"]);
-        let start = stamp("2026-10-05").unwrap().days();
-        let weeks: Vec<String> = (0..12).map(|w| civil(start + 7 * w)).collect();
+        // A week is an odd number of days, so two days land on every other
+        // week, from an even day since 1970: Mondays from 12 October.
+        let weeks = every_days("2026-10-05", 7, 12);
         let refs: Vec<&str> = weeks.iter().map(String::as_str).collect();
         let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
         assert_eq!(
             texts(&out),
-            ["5 Oct", "19 Oct", "2 Nov", "16 Nov", "30 Nov", "14 Dec"]
+            ["12 Oct", "26 Oct", "9 Nov", "23 Nov", "7 Dec", "21 Dec"]
+        );
+        // Sundays, which no week from a Monday lands on, keep a fortnight.
+        let sundays = every_days("2026-10-04", 7, 12);
+        let refs: Vec<&str> = sundays.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["4 Oct", "18 Oct", "1 Nov", "15 Nov", "29 Nov", "13 Dec"]
+        );
+        let out = readable(&at(&refs[..8]), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["4 Oct", "18 Oct", "1 Nov", "15 Nov"]);
+        // Eight Mondays from 3 August, as the weekly orders line runs on;
+        // with room for one more, the last, a week past, is kept too.
+        let weeks = every_days("2026-08-03", 7, 8);
+        let refs: Vec<&str> = weeks.iter().map(String::as_str).collect();
+        for room in 4..=7 {
+            let out = readable(&at(&refs), true, |_| room, usize::MAX).unwrap();
+            let want: &[&str] = if room == 4 {
+                &["3 Aug", "17 Aug", "31 Aug", "14 Sep"]
+            } else {
+                &["3 Aug", "17 Aug", "31 Aug", "14 Sep", "21 Sep"]
+            };
+            assert_eq!(texts(&out), want, "room {room}");
+        }
+        // A week left out keeps the fortnights of the weeks given.
+        let mut gapped = every_days("2026-10-04", 7, 12);
+        gapped.remove(3);
+        let refs: Vec<&str> = gapped.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["4 Oct", "18 Oct", "1 Nov", "15 Nov", "29 Nov", "13 Dec"]
         );
     }
 
