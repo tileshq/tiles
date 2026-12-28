@@ -205,6 +205,7 @@ fn omni_login(cli: bool) -> Login<OmniConfig> {
 }
 
 /// The login of a command a person runs, the Omni CLI's included.
+#[cfg(any(debug_assertions, feature = "nightly"))]
 pub(crate) fn own_login() -> Result<OmniConfig, String> {
     omni_login(true).into_result().map_err(|e| e.to_string())
 }
