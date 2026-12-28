@@ -1633,17 +1633,21 @@ impl App<'_> {
                 Ok(Some(true))
             }
             Event::Mouse(m) => {
-                // Where the pointer is, and that a press reached the pane,
-                // stay true for when the cards are back.
+                // Where the pointer is, whether it may have left the
+                // window (ADR-222), and that a press reached the pane, stay
+                // true for when the cards are back.
                 match m.kind {
                     MouseKind::Move { .. } | MouseKind::ScrollUp | MouseKind::ScrollDown => {
                         self.pointer = Some(self.pixel(m.x, m.y));
+                        self.astray = false;
                     }
                     MouseKind::Press(_) => {
                         self.pressed = true;
                         self.arrived = false;
                     }
                     MouseKind::Release(_) => {}
+                    // The keys show no tooltip to take away.
+                    MouseKind::Leave => self.astray = true,
                 }
                 Ok(Some(true))
             }
@@ -4917,6 +4921,56 @@ mod tests {
         });
     }
 
+    // ADR-197, ADR-222: the terminal's word that the pointer left the
+    // window is kept while the keys are up, and draws nothing then. The
+    // cards that come back have no tooltip where the pointer was until it
+    // reports again.
+    #[test]
+    fn a_pointer_that_left_while_the_keys_were_up_has_no_tooltip_on_the_cards_again() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[move_to(x, y), Event::Key(Key::Char('?'))])
+                .unwrap();
+            assert!(app.help);
+            take(&tty);
+            let left = Parser::new().parse(b"\x1b[<288;1;1M");
+            assert_eq!(left.len(), 1, "the report is read");
+            app.handle(&left).unwrap();
+            assert!(take(&tty).is_empty(), "the keys stay as they are");
+            assert!(app.help, "and stay up");
+            app.handle(&[Event::Key(Key::Char('x'))]).unwrap();
+            assert!(!app.help);
+            app.handle(&[Event::Key(Key::Char('s'))]).unwrap();
+            assert_eq!(app.overlay, None, "none where the pointer was");
+            assert_eq!(app.pointer, Some((x, y)), "the keys act where it was");
+            app.handle(&[move_to(x, y)]).unwrap();
+            assert!(app.overlay.is_some(), "a tooltip once the pointer is back");
+        });
+    }
+
+    // ADR-197, ADR-222: a pointer that left and reports again while the
+    // keys are up is where it says it is, though nothing is drawn for it
+    // then. The cards that come back have its tooltip at their next redraw.
+    #[test]
+    fn a_pointer_back_while_the_keys_were_up_has_its_tooltip_on_the_cards_again() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[move_to(x, y)]).unwrap();
+            app.handle(&Parser::new().parse(b"\x1b[<288;1;1M")).unwrap();
+            assert_eq!(app.overlay, None, "the tooltip goes with the pointer");
+            app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
+            take(&tty);
+            app.handle(&[move_to(x, y)]).unwrap();
+            assert!(take(&tty).is_empty(), "the pointer draws nothing");
+            app.handle(&[Event::Key(Key::Char('x'))]).unwrap();
+            assert!(!app.help);
+            app.handle(&[Event::Key(Key::Char('s'))]).unwrap();
+            assert!(app.overlay.is_some(), "its tooltip at the next redraw");
+        });
+    }
+
     // ADR-197: the status line names `?` before `q` wherever all else fits
     // beside it, and gives it up before anything else: at the first width
     // too narrow for it the line is the one a column wider without it, and
@@ -4926,15 +4980,17 @@ mod tests {
         const HELP: &str = "?  keys   ";
         // The widest pane too narrow for it: the short guide, `q close`,
         // and on the dashboard the count and `↑↓ scroll`, fill the line.
-        for (json, widest_without) in [(BARS.to_string(), 38), (pane_fixture("dashboard.json"), 67)]
-        {
+        // A pane of one card names no other chart in its hint (ADR-222).
+        for (json, hint, widest_without) in [
+            (BARS.to_string(), super::HINT_ONE, 38),
+            (pane_fixture("dashboard.json"), super::HINT, 67),
+        ] {
             let tty = Screen::default();
             with_app(&json, (24, 200), &no_server(), &tty, |app| {
                 app.focus = Some(true);
                 let wide = said(app);
                 assert!(
-                    wide.starts_with(super::HINT.0.trim())
-                        && wide.ends_with("   ?  keys   q  close"),
+                    wide.starts_with(hint.0.trim()) && wide.ends_with("   ?  keys   q  close"),
                     "{wide}"
                 );
                 let (mut before, mut gone) = (wide, None);
