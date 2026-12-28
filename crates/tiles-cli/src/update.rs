@@ -1077,10 +1077,14 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
 /// for the startup file a new terminal reads: for bash the first of
 /// `~/.bash_profile`, `~/.bash_login` and `~/.profile` in `home` that
 /// exists, else `~/.bash_profile`, and `~/.zshrc` for zsh; `None` for any
-/// other shell, whose startup file is not known.
+/// other shell, whose startup file is not known. Pasted, the line adds
+/// exactly `dir`, whatever its name holds.
 pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> Option<String> {
     if login.ends_with("/fish") {
-        return Some(format!("fish_add_path '{dir}'"));
+        return Some(format!(
+            "fish_add_path {}",
+            crate::shell::fish_word(Path::new(dir))
+        ));
     }
     let rc = if login.ends_with("/bash") {
         [".bash_profile", ".bash_login", ".profile"]
@@ -1092,7 +1096,24 @@ pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> Option<S
     } else {
         return None;
     };
-    Some(format!("echo 'export PATH=\"{dir}:$PATH\"' >> ~/{rc}"))
+    // `dir` inside the line's double quotes, and the line inside single
+    // quotes; zsh's echo reads a backslash as an escape, printf's %s not.
+    let write = if dir.contains('\\') {
+        r"printf '%s\n'"
+    } else {
+        "echo"
+    };
+    let dir: String = dir
+        .chars()
+        .flat_map(|c| {
+            matches!(c, '\\' | '"' | '$' | '`')
+                .then_some('\\')
+                .into_iter()
+                .chain([c])
+        })
+        .collect();
+    let line = format!("export PATH=\"{dir}:$PATH\"").replace('\'', r"'\''");
+    Some(format!("{write} '{line}' >> ~/{rc}"))
 }
 
 /// The lines after an update: the old and new versions, where the

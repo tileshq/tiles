@@ -67,7 +67,7 @@ fn sh_word(p: &Path) -> String {
 }
 
 /// `p` as one single-quoted fish word.
-fn fish_word(p: &Path) -> String {
+pub(crate) fn fish_word(p: &Path) -> String {
     format!(
         "'{}'",
         p.display()
@@ -950,14 +950,14 @@ pub fn lost_tiles(
 /// The last line of `tiles shell off`, once it removed the wiring: `tiles
 /// setup` by name, or `tiles`, the one [`lost_tiles`] found, by its full
 /// path, with `~` for `home`, since a new terminal tab may not find it by
-/// name.
+/// name, quoted for sh where its name needs it.
 #[must_use]
 pub fn off_line(tiles: Option<&Path>, home: &Path) -> String {
     let name = tiles.filter(|t| t.is_absolute()).map_or_else(
         || "tiles".to_string(),
         |t| match t.strip_prefix(home) {
-            Ok(rest) if home.is_absolute() => format!("~/{}", rest.display()),
-            _ => t.display().to_string(),
+            Ok(rest) if home.is_absolute() => format!("~/{}", crate::copies::word(rest)),
+            _ => crate::copies::word(t),
         },
     );
     format!(

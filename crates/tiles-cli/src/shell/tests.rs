@@ -1009,6 +1009,38 @@ fn shell_off_names_tiles_shell_on_by_name_unless_tiles_leaves_path() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// The `tiles shell on` that shell off's last line names, pasted into sh,
+/// runs exactly that `tiles`, though its folder's name holds a space or a
+/// quote, under the home folder or not.
+#[test]
+fn the_off_line_run_by_sh_names_exactly_its_tiles() {
+    let (root, _) = home("off-line-quoted");
+    let names = ["my bin", "it's"];
+    let under = names.iter().map(|n| root.join(n).join("tiles"));
+    let other = names
+        .iter()
+        .map(|n| Path::new("/opt").join(n).join("tiles"));
+    for tiles in under.chain(other) {
+        let line = off_line(Some(&tiles), &root);
+        let shown = line
+            .split_once("leave them so; ")
+            .and_then(|(_, rest)| rest.strip_suffix(" wires them again."))
+            .unwrap();
+        let ran = std::process::Command::new("sh")
+            .args(["-c", &format!("printf '%s\\n' {shown}")])
+            .env("HOME", &root)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{line}: {ran:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&ran.stdout),
+            format!("{}\nshell\non\n", tiles.display()),
+            "{line}"
+        );
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
 /// `tiles shell off` after a v0.3.0 script was brought up with the line
 /// that puts the folder of `tiles` on `PATH`: the line moves to setup's
 /// PATH files, which shell off keeps, read in place of each harness block,
