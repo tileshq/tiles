@@ -226,8 +226,9 @@ fn graphics(i: &Inputs<'_>, route: Route, window: bool) -> String {
 }
 
 /// The cell size `tiles run` would pass, and the two candidates it chose
-/// from. None found fails, except where cards show in the window beside
-/// the terminal (`window`), which shows them at the default size.
+/// from. None found, or a `TILES_CELL_PX` cards ignore, fails, except where
+/// cards show in the window beside the terminal (`window`), which shows
+/// them at the default size.
 fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
     let scale = crate::run::scale(
         i.replies,
@@ -277,7 +278,7 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
             let (w, h) = tiles_mcp::card::Look::default().cell_px;
             let (ws, hs) = (tiles_mcp::CELL_PX_WIDTHS, tiles_mcp::CELL_PX_HEIGHTS);
             line(
-                false,
+                window,
                 &format!(
                     "cell size: TILES_CELL_PX={c} is not a cell size cards take (WxH device px, \
                      {}-{} by {}-{}), so cards use {w}x{h} device px, the default cell \
@@ -1005,7 +1006,8 @@ mod tests {
 
     /// The cell size line names `TILES_CELL_PX` only when the size came from
     /// that variable; a size the terminal gave is named by its source alone,
-    /// and a value the card server ignores fails with the cell cards use.
+    /// and a value the card server ignores names the cell cards use, failing
+    /// unless cards show in the window beside the terminal.
     #[test]
     fn cell_size_names_tiles_cell_px_only_when_it_is_set() {
         let dir = cache("cell-px");
@@ -2331,6 +2333,28 @@ pass pi version: Pi 1.10.0, the version Tiles is tested with
 {}",
                 tail(&dir)
             )
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A `TILES_CELL_PX` cards ignore leaves them at the default cell, which
+    /// the window beside Terminal.app shows, so the cell size line passes
+    /// there and still names the value.
+    #[test]
+    fn terminal_app_on_macos_passes_a_tiles_cell_px_cards_ignore() {
+        let dir = cache("apple-cell-px");
+        let lines = whole(
+            &[("TERM_PROGRAM", "Apple_Terminal"), ("TILES_CELL_PX", "abc")],
+            APPLE_TERMINAL,
+            None,
+            &ALL[..1],
+            true,
+            &dir,
+        );
+        assert!(
+            lines.iter().any(|l| l
+                == "pass cell size: TILES_CELL_PX=abc is not a cell size cards take (WxH device px, 2-200 by 2-400), so cards use 16x32 device px, the default cell (cell-size reply: none; window size: none)"),
+            "{lines:#?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
