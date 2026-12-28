@@ -21,7 +21,7 @@ WezTerm, iTerm2 and Ghostty are already split only at a pane on the session's ow
 ## Consequences
 
 - A session reaches its pane only through the processes `ps` lists above it. One started in the pane through `script` or another pty wrapper than `tiles run` gets the command, as in WezTerm; so does a harness that starts its MCP server from a process outside the pane.
-- Opening a pane in herdr costs one `ps` call for each process up to herdr's, 32 at most, before the split is asked for.
+- Opening a pane in herdr costs one `ps` call for each process above the session, up to process 1 and 32 at most, before the split is asked for.
 - A terminal started inside Rex that sets none of the variables `Place::of` reads still splits the Rex block it was started from.
 - Not proved live. The rule rests on the processes read above one session in herdr 0.9.5 on Linux; herdr on macOS was not read. Owed: in a herdr pane, the split still opens for Claude Code and Codex, with and without `tiles run`; and in a terminal with `TERM=xterm-256color` started from a herdr pane's shell, nothing is split and the result is the command.
 - Tests: `herdr_is_split_only_from_the_pane_this_session_is_in` in `crates/tiles-cli/src/pane/open/tests.rs`, for the pane itself, `tiles run`'s wrapper in it, a window of Konsole, urxvt or st started from it with and without the wrapper, a terminal that left the shell's tty, a session on no tty and one under no herdr process; herdr in `where_ps_cannot_run_the_reason_is_ps_and_not_another_pane` and `a_step_that_did_not_answer_around_the_split_opened_none` beside it; `in_a_terminal_started_from_a_herdr_pane_the_result_is_the_command` in `crates/tiles-cli/src/pane/agent/tests.rs` for the result's words.
