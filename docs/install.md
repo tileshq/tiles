@@ -199,6 +199,24 @@ At most once a day, `tiles run` and `tiles doctor` ask GitHub whether a newer re
 
 `tiles run` also names a harness version Tiles was not proved on, before the harness starts and again after it exits: `Tiles was proved on Claude Code 2.1.354, and this is 2.2.0; if a card misdraws, run tiles check`. From a wired prompt it prints that line only when the harness has already answered `--version`, so the harness never waits on it. `tiles check` fails that harness's `version:` line, and `tiles doctor` prints each harness's version beside the newest one Tiles was proved on.
 
+## Nightly builds
+
+Besides releases, the release workflow publishes nightly builds of `main`, for testing what comes next. A nightly is a prerelease named `v<X.Y.Z>-nightly.<date>.<run>`, where X.Y.Z is the patch after the latest release, so it sorts above that release and below the next one. One is made at most every 6 hours, and only when `main` has changed since the last one and its CI passed. Nightlies carry what is not in a release yet, may break, and are only for a `tiles` that `install.sh` installed; the newest 20 are kept.
+
+Nothing reaches a nightly unless you ask for it: `tiles update`, `install.sh` and the daily notice never name a nightly on the stable track. To follow nightlies, with a `tiles` that `install.sh` installed:
+
+```sh
+tiles update --channel nightly   # installs the newest nightly, and follows nightlies from then on
+tiles update                      # then: the newest nightly, or a release newer than it
+tiles update --channel stable    # back to the latest release, even when it is older than the nightly
+```
+
+or install one straight away with `curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh -s nightly`. The track is kept in `update-track` in Tiles' state folder (`$TILES_STATE_DIR`, else `$XDG_STATE_HOME/tiles`, else `~/.local/state/tiles`), and `tiles doctor` says when you are on it. A `tiles` from Homebrew, cargo or the package refuses the nightly track and names the commands that switch it to an `install.sh` install first.
+
+Each nightly's `SHA256SUMS` is signed with the Tiles nightly key under the namespace `tiles-nightly`, a key of its own that `install.sh` pins beside the release key. A nightly signed with the release key, or a release signed with the nightly key, is refused. `tiles update` and `install.sh` check it the same way as a release's; to check one by hand, run the commands [above](#checking-a-download-by-hand) with `tiles-nightly` in place of `tiles-release` and the nightly key's public half from `install.sh`'s `nightly_signing_key` line.
+
+A release is always a fresh build of the commit of a nightly that was run first ([release.md](release.md)).
+
 ## Removing it
 
 First run `tiles shell off`, which takes the two lines `tiles setup` added for the harnesses out of your shell's startup files and deletes Tiles' shell scripts. It leaves what keeps `tiles` on your `PATH`: if `tiles setup` put its folder there, delete the two lines that start `# Added by tiles setup to put tiles on PATH` from those startup files, and `~/.config/tiles/path.sh` and `~/.config/fish/conf.d/tiles-path.fish`. For a Homebrew install: `brew uninstall tiles`. For a package install: `sudo rm /usr/local/bin/tiles && sudo rm -r /usr/local/share/tiles && sudo pkgutil --forget io.github.tileshq.tiles`. For an `install.sh` install: `rm ~/.local/bin/tiles`. Then remove Tiles from each harness: `claude mcp remove tiles --scope user`, `codex mcp remove tiles`, and the files [surfaces.md](surfaces.md) lists for Pi and OpenCode.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import datetime
 import hashlib
 import importlib.util
 import io
@@ -37,6 +38,7 @@ adr_index = load("adr_index")
 check_docs = load("check-docs")
 network = load("check-network-owners")
 release_binary = load("check-release-binary")
+nightly_gate = load("nightly-gate")
 check_pr = load("check_pr")
 check_words = load("check-words")
 ci_main_gate = load("ci-main-gate")
@@ -947,6 +949,26 @@ class ReleaseBinary(unittest.TestCase):
             self.assertTrue(any(p.startswith("unreleased command") for p in problems), name)
         self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
 
+    def test_a_nightly_build_may_carry_the_unreleased_commands_and_nothing_else(self):
+        binary = b"\x00\x7fELF       tiles pane <chart.json|card id> pane_open pane_state Zenbu Labs\x00"
+        self.assertEqual(release_binary.scan(binary, self.ROOT, [], nightly=True), [])
+        self.assertTrue(release_binary.scan(binary, self.ROOT, []))
+        leaky = binary + b"/home/runner/work/tiles/crates/tiles-cli/src/main.rs"
+        self.assertTrue(any(p.startswith("path ") for p in release_binary.scan(leaky, self.ROOT, [], nightly=True)))
+        # The release workflow passes --nightly only for a nightly's build.
+        workflow = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
+        steps = {ReleaseDryRun.label(s): s for s in workflow["jobs"]["build"]["steps"]}
+        leak = steps[ReleaseDryRun.LEAK_CHECK]
+        self.assertIn(" ${FEATURES:+--nightly} ", leak["run"])
+        build = steps["Build, with every source path remapped and the tag as the version"]
+        for step in (leak, build):
+            self.assertEqual(step["env"]["FEATURES"], "${{ needs.gate.outputs.channel == 'nightly' && 'nightly' || '' }}")
+            for channel, features in (("nightly", "nightly"), ("stable", "")):
+                self.assertEqual(github_expression(step["env"]["FEATURES"], {}, {"needs.gate.outputs.channel": channel}), features)
+        self.assertIn(' ${FEATURES:+--features "$FEATURES"} ', build["run"])
+        manifest = tomllib.loads((HERE.parent / "crates/tiles-cli/Cargo.toml").read_text())
+        self.assertEqual(manifest["features"], {"nightly": []})
+
     def test_finds_plain_tokens_and_forms(self):
         assets = self.ROOT / "crates/tiles-engine/assets"
         tokens = assets / "plain/tokens.json"
@@ -1616,10 +1638,11 @@ class ReleaseDryRun(unittest.TestCase):
                 self.assertEqual(mine.get("uses"), step.get("uses"), label)
                 self.assertEqual(mine.get("with"), step.get("with"), label)
                 self.assertEqual(mine.get("id"), step.get("id"), label)
-                # The dry run's TAG is the workflow's; the pack and the secrets stay in the release.
+                # The dry run's TAG is the workflow's, and it builds a release, with
+                # no FEATURES; the pack and the secrets stay in the release.
                 theirs_env = {
                     k: v for k, v in (step.get("env") or {}).items()
-                    if k not in ("TAG", "TILES_DESIGN_PACK") and "secrets." not in str(v)
+                    if k not in ("TAG", "TILES_DESIGN_PACK", "FEATURES") and "secrets." not in str(v)
                 }
                 self.assertEqual(mine.get("env") or {}, theirs_env, label)
         self.assertRegex(dry["env"]["TAG"], r"^v\d+\.\d+\.\d+$")
@@ -1652,6 +1675,8 @@ class ReleaseDryRun(unittest.TestCase):
                 known = {
                     "${{ matrix.target }}": leg["target"],
                     "${{ github.ref_name }}": dry["env"]["TAG"],
+                    "${{ needs.gate.outputs.tag }}": dry["env"]["TAG"],
+                    "${{ needs.gate.outputs.channel == 'nightly' && 'nightly' || '' }}": "",
                     "${{ runner.temp }}": str(temp),
                 }
                 for step in (build, arch):
@@ -1722,7 +1747,7 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
     """
 
     # The jobs that deploy to `release` or name a secret, and no others.
-    SECRET_HOLDERS = ("preflight", "design-pack", "sign", "publish", "bump-formula")
+    SECRET_HOLDERS = ("preflight", "design-pack", "sign", "publish", "publish-nightly", "bump-formula")
 
     # Commands that run code a dependency or Homebrew supplies.
     DEPENDENCY_CODE = re.compile(r"(?<![\w.-])(cargo|rustup|brew)(?![\w.-])")
@@ -1810,8 +1835,8 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
             ),
             # The build job's env names a secret, so every step of it gets it.
             "build env names a secret": (
-                "  build:\n    needs: design-pack\n",
-                "  build:\n    needs: design-pack\n    env:\n      DESIGN_DEPLOY_KEY: ${{ secrets['TILES_DESIGN_DEPLOY_KEY'] }}\n",
+                "  build:\n    needs: [gate, design-pack]\n",
+                "  build:\n    needs: [gate, design-pack]\n    env:\n      DESIGN_DEPLOY_KEY: ${{ secrets['TILES_DESIGN_DEPLOY_KEY'] }}\n",
             ),
             # A new job outside SECRET_HOLDERS names a secret in its env, though it runs no dependency code.
             "new job env names a secret": (
@@ -1848,8 +1873,8 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
     def test_the_build_takes_the_pack_from_a_one_day_artifact_and_checks_its_pin(self):
         jobs = yaml_subset(self.WORKFLOW.read_text())["jobs"]
         pack_job, build = jobs["design-pack"], jobs["build"]
-        self.assertEqual(pack_job["needs"], "preflight")
-        self.assertEqual(build["needs"], "design-pack")
+        self.assertEqual(pack_job["needs"], ["gate", "preflight"])
+        self.assertEqual(build["needs"], ["gate", "design-pack"])
         self.assertEqual(pack_job["permissions"], {"contents": "read"})
         checkout = pack_job["steps"][0]
         self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/design-pack.sha256")
@@ -1935,6 +1960,402 @@ class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
                     self.assertEqual(uploaded.read_bytes(), b"pinned pack")
                 else:
                     self.assertIn("does not have the hash scripts/design-pack.sha256 pins", result.stdout)
+
+
+class NightlyChannel(unittest.TestCase):
+    """release.yml's nightly channel: scripts/nightly-gate.py decides, the nightly key signs, stable never sees one."""
+
+    NOW = datetime.datetime(2026, 1, 2, 18, 0, tzinfo=datetime.timezone.utc)
+    HEAD = "a" * 40
+
+    def facts(self, **change) -> "nightly_gate.Facts":
+        hours = lambda h: (self.NOW - datetime.timedelta(hours=h)).isoformat().replace("+00:00", "Z")  # noqa: E731
+        base = dict(
+            event="schedule",
+            run_sha=self.HEAD,
+            run_number=1480,
+            now=self.NOW,
+            head=self.HEAD,
+            head_ci="success",
+            releases=[
+                {"tag_name": "v0.4.0", "draft": False, "prerelease": False, "published_at": hours(100)},
+                {"tag_name": "v0.4.1-nightly.20260101.1400", "draft": False, "prerelease": True, "published_at": hours(7)},
+                {"tag_name": "v0.4.1-nightly.20260101.1300", "draft": False, "prerelease": True, "published_at": hours(13)},
+                {"tag_name": "v0.4.0-rc.1", "draft": False, "prerelease": True, "published_at": hours(200)},
+            ],
+            ahead_of_newest="ahead",
+            last_failure=None,
+        )
+        base.update(change)
+        return nightly_gate.Facts(**base)
+
+    def test_a_nightly_of_a_green_head_ahead_of_the_last_one_six_hours_on(self):
+        out, why = nightly_gate.decide(self.facts())
+        self.assertEqual(out, {"channel": "nightly", "tag": "v0.4.1-nightly.20260102.1480", "sha": self.HEAD, "previous": "v0.4.1-nightly.20260101.1400"}, why)
+        # The tag reads as a nightly to Tiles' own parser rules: X.Y.Z, 8 digits of date, the run.
+        self.assertTrue(nightly_gate.is_nightly(out["tag"]))
+        # With no nightly yet, the first one has no notes start.
+        first, _ = nightly_gate.decide(self.facts(releases=self.facts().releases[:1], ahead_of_newest=None))
+        self.assertEqual(first["previous"], "")
+        self.assertEqual(first["tag"], "v0.4.1-nightly.20260102.1480")
+        # With no release at all, the base is 0.0.1.
+        bare, _ = nightly_gate.decide(self.facts(releases=[], ahead_of_newest=None))
+        self.assertEqual(bare["tag"], "v0.0.1-nightly.20260102.1480")
+
+    def test_each_reason_to_wait_makes_nothing(self):
+        hours = lambda h: self.NOW - datetime.timedelta(hours=h)  # noqa: E731
+        recent = self.facts().releases[:1] + [{"tag_name": "v0.4.1-nightly.20260102.1470", "draft": False, "prerelease": True, "published_at": hours(5).isoformat()}]
+        cases = {
+            "a push": dict(event="push"),
+            "main moved": dict(head="b" * 40),
+            "CI still running": dict(head_ci=None),
+            "CI red": dict(head_ci="failure"),
+            "CI cancelled": dict(head_ci="cancelled"),
+            "nothing new": dict(ahead_of_newest="identical"),
+            "behind": dict(ahead_of_newest="behind"),
+            "a nightly under 6 h old": dict(releases=recent),
+            "a failure under 6 h ago": dict(last_failure=hours(5)),
+            "a run number that sorts lower": dict(run_number=1, releases=recent[:1] + [{"tag_name": "v0.4.1-nightly.20260102.1470", "draft": False, "prerelease": True, "published_at": hours(7).isoformat()}]),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                out, why = nightly_gate.decide(self.facts(**change))
+                self.assertIsNone(out, why)
+                self.assertTrue(why)
+        # A dispatch skips only the gap, for a hotfix.
+        for change in (dict(releases=recent), dict(last_failure=hours(1))):
+            out, why = nightly_gate.decide(self.facts(event="workflow_dispatch", **change))
+            self.assertIsNotNone(out, why)
+        for change in (dict(head_ci="failure"), dict(ahead_of_newest="identical")):
+            self.assertIsNone(nightly_gate.decide(self.facts(event="workflow_dispatch", **change))[0])
+        # Exactly 6 h is old enough; a draft nightly does not count.
+        self.assertIsNotNone(nightly_gate.decide(self.facts(last_failure=hours(6)))[0])
+        drafted = self.facts().releases[:1] + [{"tag_name": "v0.4.1-nightly.20260102.1479", "draft": True, "prerelease": True, "published_at": hours(1).isoformat()}]
+        self.assertEqual(nightly_gate.decide(self.facts(releases=drafted, ahead_of_newest=None))[0]["previous"], "")
+
+    def test_the_order_puts_a_nightly_below_its_release(self):
+        order = ["v0.4.0", "v0.4.1-nightly.20260101.9", "v0.4.1-nightly.20260102.10", "v0.4.1-nightly.20260102.1234", "v0.4.1", "v0.4.2-nightly.20260101.1"]
+        self.assertEqual(sorted(order, key=nightly_gate.version), order)
+        for bad in ("v0.4.1-rc.1", "v0.4.1-nightly.2026010.1", "0.4.1", "v0.4.1-nightly.20260102.1.2"):
+            self.assertIsNone(nightly_gate.version(bad), bad)
+
+    def promotion(self, **change) -> "nightly_gate.Promotion":
+        base = dict(
+            event="push",
+            tag="v0.4.1",
+            run_sha=self.HEAD,
+            annotated=True,
+            message="Promotes v0.4.1-nightly.20260106.1480; run here as tiles 0.4.1-nightly.20260106.1480 on 2026-01-07\n",
+            tagged=self.HEAD,
+            nightly={"draft": False, "prerelease": True},
+            nightly_sha=self.HEAD,
+        )
+        base.update(change)
+        return nightly_gate.Promotion(**base)
+
+    def test_a_release_only_promotes_a_published_nightly_of_its_own_commit(self):
+        out, why = nightly_gate.promoted(self.promotion())
+        self.assertEqual(out, {"channel": "stable", "tag": "v0.4.1", "sha": self.HEAD, "previous": ""}, why)
+        cases = {
+            "a dispatch": dict(event="workflow_dispatch"),
+            "a nightly's tag": dict(tag="v0.4.1-nightly.20260106.1480"),
+            "an rc tag": dict(tag="v0.4.1-rc.1"),
+            "a lightweight tag": dict(annotated=False, message=""),
+            "no nightly named": dict(message="Release 0.4.1"),
+            "a release named": dict(message="Promotes v0.4.0"),
+            "a pulled nightly": dict(nightly=None),
+            "a draft nightly": dict(nightly={"draft": True, "prerelease": True}),
+            "a release, not a prerelease": dict(nightly={"draft": False, "prerelease": False}),
+            "another commit": dict(nightly_sha="b" * 40),
+            "the run at another commit": dict(run_sha="b" * 40),
+            "not newer": dict(tag="v0.4.0"),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                out, why = nightly_gate.promoted(self.promotion(**change))
+                self.assertIsNone(out, why)
+                self.assertTrue(why)
+
+    def test_prune_keeps_the_newest_twenty_and_any_a_release_promotes(self):
+        releases = [{"tag_name": f"v0.4.1-nightly.202601{d:02d}.{d}", "prerelease": True} for d in range(1, 26)]
+        releases += [{"tag_name": "v0.4.0", "prerelease": False}, {"tag_name": "v0.3.0-rc.1", "prerelease": True}]
+        gone = nightly_gate.prune(releases, {"v0.4.1-nightly.20260102.2"})
+        self.assertEqual(gone, ["v0.4.1-nightly.20260105.5", "v0.4.1-nightly.20260104.4", "v0.4.1-nightly.20260103.3", "v0.4.1-nightly.20260101.1"])
+        self.assertEqual(nightly_gate.prune(releases[:20], set()), [])
+
+    def test_the_gate_reads_github_and_writes_its_outputs(self):
+        """nightly-gate.py nightly and stable, end to end, against a stub gh answering as GitHub's API does."""
+        now = datetime.datetime.now(datetime.timezone.utc)
+        stamp = lambda h: (now - datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        answers = {
+            "repos/tileshq/tiles/commits/main": {"sha": self.HEAD},
+            f"repos/tileshq/tiles/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha={self.HEAD}&per_page=20": {"workflow_runs": [
+                {"run_number": 9, "status": "completed", "conclusion": "success"},
+                {"run_number": 10, "status": "in_progress", "conclusion": None},
+            ]},
+            "repos/tileshq/tiles/releases?per_page=100": [
+                {"tag_name": "v0.4.0", "draft": False, "prerelease": False, "published_at": stamp(90)},
+                {"tag_name": "v0.4.1-nightly.20260101.7", "draft": False, "prerelease": True, "published_at": stamp(8)},
+            ],
+            f"repos/tileshq/tiles/compare/v0.4.1-nightly.20260101.7...{self.HEAD}": {"status": "ahead"},
+            "repos/tileshq/tiles/actions/workflows/release.yml/runs?status=failure&per_page=30": {"workflow_runs": [
+                {"event": "push", "run_started_at": stamp(1), "created_at": stamp(1)},
+                {"event": "schedule", "run_started_at": stamp(7), "created_at": stamp(7)},
+            ]},
+            "repos/tileshq/tiles/git/ref/tags/v0.4.1": {"object": {"type": "tag", "sha": "t" * 40}},
+            "repos/tileshq/tiles/git/ref/tags/v0.4.0": {"object": {"type": "commit", "sha": "d" * 40}},
+            f"repos/tileshq/tiles/git/tags/{'t' * 40}": {"message": "Promotes v0.4.1-nightly.20260101.7; run here\n", "object": {"sha": self.HEAD}},
+            "repos/tileshq/tiles/releases/tags/v0.4.1-nightly.20260101.7": {"draft": False, "prerelease": True},
+            "repos/tileshq/tiles/git/ref/tags/v0.4.1-nightly.20260101.7": {"object": {"type": "commit", "sha": self.HEAD}},
+        }
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        (root / "answers.json").write_text(json.dumps(answers))
+        gh = root / "bin/gh"
+        gh.write_text(
+            f"#!{sys.executable}\nimport json, sys\n"
+            f"answers = json.load(open({str(root / 'answers.json')!r}))\n"
+            "path = sys.argv[-1]\n"
+            "if sys.argv[1:3] != ['api', '-H'] or path not in answers:\n    sys.exit('gh: not found: ' + path)\n"
+            "print(json.dumps(answers[path]))\n"
+        )
+        gh.chmod(0o755)
+
+        runs = iter(range(100))
+
+        def gate(command: str, **env) -> tuple[subprocess.CompletedProcess, str]:
+            out = root / f"out-{next(runs)}"
+            result = subprocess.run(
+                [sys.executable, str(HERE / "nightly-gate.py"), command],
+                env={"PATH": f"{root / 'bin'}:/usr/bin:/bin", "GITHUB_REPOSITORY": "tileshq/tiles", "GITHUB_SHA": self.HEAD,
+                     "GITHUB_RUN_NUMBER": "1480", "GITHUB_OUTPUT": str(out), **env},
+                capture_output=True,
+                text=True,
+            )
+            return result, out.read_text() if out.exists() else ""
+
+        result, out = gate("nightly", GITHUB_EVENT_NAME="schedule")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(out, f"channel=nightly\ntag=v0.4.1-nightly.{now:%Y%m%d}.1480\nsha={self.HEAD}\nprevious=v0.4.1-nightly.20260101.7\n", result.stdout)
+        result, out = gate("nightly", GITHUB_EVENT_NAME="schedule", GITHUB_SHA="c" * 40)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(out, "channel=\ntag=\nsha=\nprevious=\n")
+        self.assertIn("main moved", result.stdout)
+        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.1")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(out, f"channel=stable\ntag=v0.4.1\nsha={self.HEAD}\nprevious=\n")
+        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.2")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(out, "")
+        self.assertIn("gh: not found", result.stderr)
+        result, _ = gate("prune", GITHUB_EVENT_NAME="schedule")
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+
+    def test_promote_tags_only_a_published_signed_nightly_on_main_that_ran_here(self):
+        """scripts/promote-nightly.sh against a throwaway origin, a stub tiles and a stub gh."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        nightly = "v0.4.1-nightly.20260106.1480"
+        git = lambda *a, cwd=root / "clone": subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+        for key in ("nightly", "other"):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", key, "-f", str(root / key)], check=True, capture_output=True)
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(root / "origin.git")], check=True)
+        subprocess.run(["git", "clone", "-q", str(root / "origin.git"), str(root / "clone")], check=True, capture_output=True)
+        # The clone's own settings, so no hook or identity of the machine running the test applies.
+        (root / "no-hooks").mkdir()
+        settings = (("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false"), ("tag.gpgsign", "false"), ("core.hooksPath", str(root / "no-hooks")))
+        for k, v in settings:
+            git("config", k, v)
+        (root / "clone/scripts").mkdir()
+        (root / "clone/scripts/install.sh").write_text(f"nightly_signing_key='{(root / 'nightly.pub').read_text().strip()}'\n")
+        git("add", ".")
+        git("commit", "-q", "-m", "one")
+        git("tag", nightly)
+        git("push", "-q", "origin", "HEAD:refs/heads/main", nightly)
+        git("checkout", "-q", "-b", "side")
+        git("commit", "-q", "--allow-empty", "-m", "off main")
+        git("tag", "v0.4.1-nightly.20260106.1481")
+        git("push", "-q", "origin", "v0.4.1-nightly.20260106.1481")
+        sums = root / "assets"
+        sums.mkdir()
+        (sums / "SHA256SUMS").write_text("x  tiles\n")
+
+        def sign(key: str):
+            (sums / "SHA256SUMS.sig").unlink(missing_ok=True)
+            subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(root / key), "-n", "tiles-nightly", str(sums / "SHA256SUMS")], check=True, capture_output=True)
+
+        bin_ = root / "bin"
+        bin_.mkdir()
+        (bin_ / "tiles").write_text('#!/bin/sh\necho "$STUB_VERSION"\n')
+        (bin_ / "gh").write_text(
+            "#!/bin/sh\ncase \"$1 $2\" in\n"
+            "  'release view') [ -n \"$STUB_STATE\" ] || exit 1; echo \"$STUB_STATE\" ;;\n"
+            f"  'release download') while [ $# -gt 0 ]; do [ \"$1\" = --dir ] && dir=\"$2\"; shift; done; cp {sums}/SHA256SUMS {sums}/SHA256SUMS.sig \"$dir\" ;;\n"
+            "  *) exit 2 ;;\nesac\n"
+        )
+        for f in ("tiles", "gh"):
+            (bin_ / f).chmod(0o755)
+
+        def promote(tag: str, release: str, **env) -> subprocess.CompletedProcess:
+            full = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(root), "STUB_VERSION": f"tiles {tag[1:]}", "STUB_STATE": "false true", **env}
+            return subprocess.run(["sh", str(HERE / "promote-nightly.sh"), tag, release], cwd=root / "clone", env=full, capture_output=True, text=True)
+
+        sign("nightly")
+        refusals = {
+            "not a nightly tag": (("v0.4.0", "v0.4.1"), {}, "is not a nightly tag"),
+            "not vX.Y.Z": ((nightly, "v0.4.1-rc.1"), {}, "is not vX.Y.Z"),
+            "not newer": ((nightly, "v0.4.0"), {}, "is not newer than"),
+            "another build ran here": ((nightly, "v0.4.1"), {"STUB_VERSION": "tiles 0.4.0"}, "tiles --version prints"),
+            "pulled": ((nightly, "v0.4.1"), {"STUB_STATE": ""}, "a pulled nightly cannot be promoted"),
+            "a draft": ((nightly, "v0.4.1"), {"STUB_STATE": "true true"}, "is not a published prerelease"),
+            "not a prerelease": ((nightly, "v0.4.1"), {"STUB_STATE": "false false"}, "is not a published prerelease"),
+            "off main": (("v0.4.1-nightly.20260106.1481", "v0.4.1"), {}, "is not on main"),
+        }
+        for name, (args, env, words) in refusals.items():
+            with self.subTest(name):
+                result = promote(*args, **env)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(words, result.stderr)
+        sign("other")
+        result = promote(nightly, "v0.4.1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is not signed by the Tiles nightly key", result.stderr)
+        sign("nightly")
+        result = promote(nightly, "v0.4.1", TILES_PROMOTE_DRY_RUN="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would tag v0.4.1", result.stdout)
+        self.assertEqual(git("ls-remote", "--tags", "origin", "v0.4.1"), "")
+        result = promote(nightly, "v0.4.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git("cat-file", "-t", "v0.4.1", cwd=root / "origin.git"), "tag")
+        self.assertEqual(git("rev-parse", "v0.4.1^{commit}", cwd=root / "origin.git"), git("rev-parse", f"{nightly}^{{commit}}", cwd=root / "origin.git"))
+        message = git("tag", "-l", "--format=%(contents)", "v0.4.1", cwd=root / "origin.git")
+        self.assertRegex(message, rf"^Promotes {re.escape(nightly)}; run here as tiles 0\.4\.1-nightly\.20260106\.1480 on \d{{4}}-\d{{2}}-\d{{2}}$")
+        # The release workflow's gate reads that message as a promotion of the nightly.
+        self.assertEqual(nightly_gate.PROMOTES.match(message)[1], nightly)
+        result = promote(nightly, "v0.4.1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is a tag already", result.stderr)
+
+    def jobs(self) -> dict:
+        return yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
+
+    def test_the_workflow_runs_a_nightly_on_a_schedule_or_dispatch_and_a_release_on_a_plain_tag(self):
+        doc = self.jobs()
+        self.assertEqual(doc["on"]["push"], {"tags": ["v*", "!v*-*"]})
+        self.assertEqual(doc["on"]["schedule"], [{"cron": "8,38 * * * *"}])
+        self.assertEqual(doc["on"]["workflow_dispatch"]["inputs"]["channel"]["options"], ["nightly"])
+        self.assertEqual(doc["concurrency"]["cancel-in-progress"], False)
+        for event, group in (("push", "release-stable"), ("schedule", "release-nightly"), ("workflow_dispatch", "release-nightly")):
+            self.assertEqual("release-" + github_expression("${{ " + doc["concurrency"]["group"].split("${{ ", 1)[1], {}, {"github.event_name": event}), group)
+        jobs = doc["jobs"]
+        gate = jobs["gate"]
+        context = lambda event: {"github.repository": "tileshq/tiles", "github.event_name": event}  # noqa: E731
+        cases = [
+            ({"PUBLIC": "true"}, "schedule", True),
+            ({"PUBLIC": "true", "PAUSE_NIGHTLY": "true"}, "schedule", False),
+            ({"PUBLIC": "true", "PAUSE_NIGHTLY": "false"}, "schedule", True),
+            ({"PUBLIC": "true", "PAUSE_NIGHTLY": "true"}, "workflow_dispatch", True),
+            ({"PUBLIC": "true", "PAUSE_NIGHTLY": "true"}, "push", True),
+            ({}, "schedule", False),
+            ({}, "push", False),
+        ]
+        for variables, event, runs in cases:
+            self.assertEqual(github_job_runs(gate["if"], variables, context(event)), runs, (variables, event))
+        self.assertFalse(github_job_runs(gate["if"], {"PUBLIC": "true"}, {"github.repository": "someone/tiles", "github.event_name": "schedule"}))
+        self.assertEqual(gate["permissions"], {"contents": "read", "actions": "read"})
+        self.assertNotIn("environment", gate)
+        # Each secret-holding job deploys to the channel's environment, and only main may deploy to `nightly`.
+        for name in ("preflight", "design-pack", "sign"):
+            for channel, environment in (("nightly", "nightly"), ("stable", "release")):
+                self.assertEqual(github_expression(jobs[name]["environment"], {}, {"needs.gate.outputs.channel": channel}), environment, name)
+        self.assertEqual(jobs["publish-nightly"]["environment"], "nightly")
+        for name in ("publish", "bump-formula"):
+            self.assertEqual(jobs[name]["environment"], "release")
+        # A nightly makes no bottle, package or formula: bottle-tag runs only for a release,
+        # and package, publish and bump-formula wait on it.
+        self.assertEqual(jobs["bottle-tag"]["if"], "needs.gate.outputs.channel == 'stable'")
+        self.assertIn("bottle-tag", jobs["package"]["needs"])
+        self.assertEqual(jobs["publish"]["needs"], "package")
+        self.assertEqual(jobs["publish-nightly"]["if"], "needs.gate.outputs.channel == 'nightly'")
+        self.assertEqual(jobs["prune-nightly"]["needs"], "publish-nightly")
+        self.assertNotIn("environment", jobs["prune-nightly"])
+
+    def test_a_nightly_is_signed_with_the_nightly_key_and_published_as_a_prerelease_never_latest(self):
+        """publish-nightly's steps, run with a throwaway key and a stub gh: SHA256SUMS of the two tarballs
+        and install.sh, signed under tiles-nightly, checked against install.sh's nightly key."""
+        jobs = self.jobs()["jobs"]
+        steps = {ReleaseDryRun.label(s): s for s in jobs["publish-nightly"]["steps"]}
+        check, sign, create = (steps[n] for n in ("Check both tarballs against their hashes", "Sign SHA256SUMS with the nightly key", "Create the nightly prerelease and upload"))
+        self.assertEqual(sign["env"], {"TILES_NIGHTLY_SIGNING_KEY": "${{ secrets.TILES_NIGHTLY_SIGNING_KEY }}"})
+        self.assertNotIn("TILES_SIGNING_KEY", str(jobs["publish-nightly"]).replace("TILES_NIGHTLY_SIGNING_KEY", ""))
+        # Only publish-nightly holds the nightly key; preflight only asks whether it is set.
+        for name, job in jobs.items():
+            reads = re.findall(r"\$\{\{[^}]*secrets\.TILES_NIGHTLY_SIGNING_KEY[^}]*\}\}", str(job))
+            expected = {"publish-nightly": ["${{ secrets.TILES_NIGHTLY_SIGNING_KEY }}"], "preflight": ["${{ secrets.TILES_NIGHTLY_SIGNING_KEY != '' }}"]}
+            self.assertEqual(reads, expected.get(name, []), name)
+        tag = "v0.4.1-nightly.20260102.1480"
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        work, dist, temp, bin_ = root / "work", root / "work/dist", root / "temp", root / "bin"
+        for d in (dist, work / "scripts", temp, bin_):
+            d.mkdir(parents=True)
+        for target in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
+            name = f"tiles-{tag}-{target}.tar.gz"
+            (dist / name).write_bytes(target.encode())
+            (dist / f"{name}.sha256").write_text(f"{hashlib.sha256(target.encode()).hexdigest()}  {name}\n")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "tiles-nightly", "-f", str(root / "nightly")], check=True, capture_output=True)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "tiles-release", "-f", str(root / "release")], check=True, capture_output=True)
+        installer = (HERE / "install.sh").read_text()
+        self.assertRegex(installer, r"(?m)^nightly_signing_key='.*'$")
+        (work / "scripts/install.sh").write_text(re.sub(r"(?m)^nightly_signing_key='.*'$", f"nightly_signing_key='{(root / 'nightly.pub').read_text().strip()}'", installer))
+        (bin_ / "gh").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {root / 'gh.args'}\n")
+        (bin_ / "gh").chmod(0o755)
+        env = {"PATH": f"{bin_}:/usr/bin:/bin", "RUNNER_TEMP": str(temp), "HOME": str(root), "TAG": tag, "RELEASES_REPO": "tileshq/tiles"}
+
+        def run(step, **more):
+            return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=dist, env={**env, **more}, capture_output=True, text=True)
+
+        result = run(check)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        sums = (dist / "SHA256SUMS").read_text().splitlines()
+        self.assertEqual([line.split("  ")[1] for line in sums], [f"tiles-{tag}-aarch64-apple-darwin.tar.gz", f"tiles-{tag}-x86_64-apple-darwin.tar.gz", "install.sh"])
+        # The release key, or a key install.sh does not pin, is refused.
+        result = run(sign, TILES_NIGHTLY_SIGNING_KEY=(root / "release").read_text())
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not match the nightly key install.sh pins", result.stdout)
+        (dist / "SHA256SUMS.sig").unlink()
+        result = run(sign, TILES_NIGHTLY_SIGNING_KEY=(root / "nightly").read_text())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((temp / "tiles-nightly").exists())
+        allowed = root / "allowed"
+        allowed.write_text(f"tiles-nightly namespaces=\"tiles-nightly\" {(root / 'nightly.pub').read_text().strip()}\n")
+        for namespace, ok in (("tiles-nightly", True), ("tiles-release", False)):
+            verify = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(allowed), "-I", "tiles-nightly", "-n", namespace, "-s", str(dist / "SHA256SUMS.sig")],
+                                    stdin=open(dist / "SHA256SUMS"), capture_output=True)
+            self.assertEqual(verify.returncode == 0, ok, namespace)
+        # With install.sh pinning no nightly key, nothing is signed for installers to refuse.
+        (dist / "SHA256SUMS.sig").unlink()
+        (dist / "install.sh").write_text(installer.replace(re.search(r"(?m)^nightly_signing_key='.*'$", installer)[0], "nightly_signing_key=''"))
+        result = run(sign, TILES_NIGHTLY_SIGNING_KEY=(root / "nightly").read_text())
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("install.sh pins no nightly key", result.stdout)
+        for previous, start in (("v0.4.1-nightly.20260101.7", ["--notes-start-tag", "v0.4.1-nightly.20260101.7"]), ("", [])):
+            result = run(create, GH_TOKEN="x", SHA=self.HEAD, PREVIOUS=previous)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            args = (root / "gh.args").read_text().split("\n")[:-1]
+            self.assertEqual(args[:2], ["release", "create"])
+            self.assertEqual(args[2], tag)
+            for flag in ("--prerelease", "--latest=false", "--generate-notes"):
+                self.assertIn(flag, args)
+            self.assertEqual(args[args.index("--target") + 1], self.HEAD)
+            self.assertTrue(args[args.index("--notes") + 1].startswith("Nightly build of main for testing; opt in with `tiles update --channel nightly`"))
+            if start:
+                self.assertEqual(args[args.index("--notes-start-tag"):args.index("--notes-start-tag") + 2], start)
+            else:
+                self.assertNotIn("--notes-start-tag", args)
+            self.assertEqual(sorted(args[-5:]), sorted([f"tiles-{tag}-aarch64-apple-darwin.tar.gz", f"tiles-{tag}-x86_64-apple-darwin.tar.gz", "SHA256SUMS", "SHA256SUMS.sig", "install.sh"]))
 
 
 class ReleaseNotes(unittest.TestCase):
@@ -2885,7 +3306,8 @@ class BumpFormula(unittest.TestCase):
 
         # Homebrew runs only in a job with no secret and no token that can write.
         tag_job = jobs["bottle-tag"]
-        self.assertEqual(tag_job.get("needs"), "preflight")
+        self.assertEqual(tag_job.get("needs"), ["gate", "preflight"])
+        self.assertEqual(tag_job.get("if"), "needs.gate.outputs.channel == 'stable'")
         for variables in ({}, {"RELEASE_ARM64_CROSS": "true"}):
             runs_on = github_expression(tag_job.get("runs-on"), variables)
             self.assertTrue(str(runs_on).startswith("macos-"), (variables, runs_on))
@@ -2914,7 +3336,7 @@ class BumpFormula(unittest.TestCase):
         # leaves the bottles to package, which holds no secret (ADR-216).
         sign_job = jobs["sign"]
         self.assertEqual(sign_job.get("permissions"), {"contents": "read"}, "sign holds the Apple secrets and must only read")
-        self.assertEqual(sign_job.get("needs"), "build")
+        self.assertEqual(sign_job.get("needs"), ["gate", "build"])
         package_job = jobs["package"]
         self.assertEqual(package_job.get("permissions"), {"contents": "read"})
         self.assertEqual(sorted(package_job.get("needs")), ["bottle-tag", "sign"])
@@ -3845,12 +4267,22 @@ class CiWorkflow(unittest.TestCase):
         release = self.workflow("release.yml").split("\njobs:\n", 1)[1]
         parts = re.split(r"^ {2}([a-z][\w-]*):\s*$", release, flags=re.M)
         blocks = dict(zip(parts[1::2], parts[2::2]))
-        self.assertEqual(self.field(blocks["preflight"], "if"), guard)
+        # gate holds the guard first; every other job needs it, directly or
+        # through a job that does, and any `if` of theirs only narrows the
+        # channel, with no status function that would run it past a skip.
+        self.assertTrue(self.field(blocks["gate"], "if").startswith(f"{guard} && "))
+        self.assertIsNone(self.field(blocks["gate"], "needs"))
+        reaches = {"gate"}
         for job, block in blocks.items():
-            if job != "preflight":
-                for need in self.field(block, "needs").strip("[]").split(", "):
+            if job != "gate":
+                needs = self.field(block, "needs").strip("[]").split(", ")
+                for need in needs:
                     self.assertIn(need, blocks, job)
-                self.assertIsNone(self.field(block, "if"), job)
+                self.assertTrue(reaches & set(needs), job)
+                reaches.add(job)
+                condition = self.field(block, "if")
+                if condition is not None:
+                    self.assertRegex(condition, r"^needs\.gate\.outputs\.channel (==|!=) '(stable|nightly|)'$", job)
 
     def test_the_harness_watch_reads_metadata_with_the_least_it_needs(self):
         doc = yaml_subset(self.workflow("harness-watch.yml"))
