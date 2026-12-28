@@ -5746,6 +5746,128 @@ fn m7_a_long_run_of_columns_gets_an_axis_and_writes_only_named_values() {
     assert_eq!(texts(&s, Part::Value).len(), 6, "M7");
 }
 
+/// A column card of `n` dollar values near `base`, named as `named` says,
+/// with a wide target where `target` holds.
+fn currency_columns(n: usize, base: i64, named: &[usize], target: bool) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = (0..n)
+        .map(|i| {
+            let i64_of = i64::try_from(i).unwrap();
+            serde_json::json!({"month": format!("M{}", i + 1), "revenue": base + 7_919 * i64_of * (i64_of % 3)})
+        })
+        .collect();
+    let mut v = serde_json::json!({
+        "v": 1, "form": "column", "title": "Monthly revenue", "unit": "usd",
+        "claim": {"kind": "change", "tone": "neutral"},
+        "fields": {"x": "month", "y": "revenue"}, "data": {"rows": rows}
+    });
+    if !named.is_empty() {
+        let labels: Vec<String> = named.iter().map(|i| format!("M{}", i + 1)).collect();
+        v["highlight"] = labels.into();
+        v["title"] = format!(
+            "Revenue peaked in {}",
+            named
+                .iter()
+                .map(|i| format!("M{}", i + 1))
+                .collect::<Vec<_>>()
+                .join(" and ")
+        )
+        .into();
+    }
+    if target {
+        v["target"] = serde_json::json!({"value": 987_654.32, "label": "Plan"});
+    }
+    v
+}
+
+/// No value box meets another value's box; where every column carries its
+/// value, none reaches over another column; and a card that leaves a value
+/// out has an axis to read it from (M1, M7).
+fn assert_values_clear(e: &Engine, s: &Scene, n: usize, what: &str) {
+    let values: Vec<skia_safe::Rect> = s.part(Part::Value).map(|t| text_box(e, t)).collect();
+    let bars: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+    for (i, a) in values.iter().enumerate() {
+        for b in &values[i + 1..] {
+            assert!(!overlaps(a, b), "{what}: values {a:?} and {b:?} meet");
+        }
+        let over = bars
+            .iter()
+            .filter(|bar| bar.left < a.right && a.left < bar.right)
+            .count();
+        assert!(
+            values.len() < n || over <= 1,
+            "{what}: value {a:?} reaches over the next column"
+        );
+    }
+    if values.len() < n {
+        assert!(
+            s.y_axis,
+            "{what}: {} of {n} values and no axis",
+            values.len()
+        );
+    }
+}
+
+#[test]
+fn m7_column_values_wider_than_their_columns_never_run_into_the_next() {
+    // Six to eight columns of six-figure dollar values on the narrowest
+    // card: every value centred on its column ran into its neighbours.
+    let e = engine();
+    let at = |v: &serde_json::Value, width: f32| {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        e.scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        )
+        .unwrap()
+    };
+    for n in 6..=8 {
+        for target in [false, true] {
+            let v = currency_columns(n, 412_345, &[], target);
+            let what = format!("{n} columns, target {target}");
+            let s = at(&v, tiles_engine::MIN_WIDTH);
+            assert_values_clear(&e, &s, n, &format!("{what} at 280 px"));
+            assert!(
+                s.y_axis,
+                "{what} at 280 px: the values are read from an axis"
+            );
+            // A wide card still writes every value and draws no axis.
+            let s = at(&v, 640.0);
+            assert!(!s.y_axis, "{what} at 640 px: no axis");
+            assert_eq!(
+                s.part(Part::Value).count(),
+                n,
+                "{what} at 640 px: every value"
+            );
+        }
+    }
+    // Over every width a column card is drawn at, with nothing, one or two
+    // neighbouring columns named, no value meets another.
+    let mut width = tiles_engine::MIN_WIDTH;
+    while width <= 720.0 {
+        for n in 2..=10 {
+            for named in [&[][..], &[1], &[0, 1]] {
+                for (base, target) in [
+                    (412_345, false),
+                    (412_345, true),
+                    (41_234, false),
+                    (412, false),
+                ] {
+                    let v = currency_columns(n, base, named, target);
+                    let s = at(&v, width);
+                    let what = format!(
+                        "{n} columns of {base} at {width} px, named {named:?}, target {target}"
+                    );
+                    assert_values_clear(&e, &s, n, &what);
+                }
+            }
+        }
+        width += 8.0;
+    }
+}
+
 #[test]
 fn m4_m8_a_named_slope_line_leads_by_weight_as_a_named_multi_line_does() {
     let marks = engine().tokens().marks.clone();
