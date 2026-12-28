@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use super::super::link::{Guest, Host};
-use super::super::open::Cmd;
+use super::super::open::{Cmd, GHOSTTY};
 use super::super::wire::{Ask, Say};
 use super::super::{Link, NO_ROWS, end};
 
@@ -82,7 +82,7 @@ fn ended(
     let run = |cmd: &Cmd| {
         assert_eq!(cmd.program, "/usr/bin/osascript");
         assert_eq!(cmd.args[..3], ["-l", "JavaScript", "-e"]);
-        assert!(cmd.args[3].contains("\"Clos\""), "Ghostty's own script");
+        assert_eq!(cmd.args[3], GHOSTTY, "Ghostty's own script");
         let mut log = log.borrow_mut();
         log.push(format!("the server heard {:?}", told(host)));
         log.push(cmd.args[4..].join(" "));

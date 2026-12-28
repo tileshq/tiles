@@ -25,7 +25,7 @@ use tiles_term::detect::{self, Multiplexer, Terminal};
 use tiles_term::shell;
 
 /// Ghostty's Apple events, for macOS's `osascript`.
-const GHOSTTY: &str = include_str!("ghostty.js");
+pub(super) const GHOSTTY: &str = include_str!("ghostty.js");
 /// iTerm2's `AppleScript`.
 const ITERM2: &str = include_str!("iterm2.applescript");
 const OSASCRIPT: &str = "/usr/bin/osascript";
