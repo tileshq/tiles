@@ -3253,6 +3253,7 @@ mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     mod hidden_colours;
+    mod line_focus;
 
     fn usage() -> String {
         TAKES_ONE.to_string()
