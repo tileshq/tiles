@@ -1074,6 +1074,8 @@ class ReleaseBinary(unittest.TestCase):
             b"fill(&mut buf, 18, 52, 86)",
             b"[(0, 1), 18, 52, 86, 255]",
             b"fill(buf.at(idx(1)), 18, 52, 86, f(g(1)))",
+            b"f(a(b(c(1))), 18, 52, 86)",
+            b"(18, 52, 86, f(g(h(1))))",
         ]:
             with self.subTest(text=text):
                 self.assertTrue(self.colour_hits(text))
@@ -1094,6 +1096,8 @@ class ReleaseBinary(unittest.TestCase):
             b"(1, (18, 52), 86)",
             b"(1, 18, 52, 86",
             b"(18, 52, 86u7)",
+            b"(a(b(c(d(1)))), 18, 52, 86)",
+            b"(18, 52, 86, f(g(h(i(1)))))",
         ]:
             with self.subTest(text=text):
                 self.assertFalse(self.colour_hits(text))
