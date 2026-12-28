@@ -13,7 +13,9 @@ use tiles_omni::OmniClient;
 use tiles_omni::replay::{ReplayServer, recorded};
 use tiles_term::input::{Event, Key, Parser};
 
-use super::super::{App, Content, Fail, Job, Lost, Rows, RowsJob, no_rows, noted, stamp};
+use super::super::{
+    App, Content, Fail, Job, Lost, Not, Rows, RowsJob, Saved, no_rows, noted, stamp,
+};
 use super::{
     BARS, BY_MONTH, Screen, act, first_line, lines_written, middle, move_to, no_server, press,
     settle, with_app_asking,
@@ -572,7 +574,8 @@ fn the_heading_says_when_it_asked() {
 
 // The time a card's rows were asked for is read only when they are asked
 // for: a card an agent opens whose rows are all in its call reads no clock,
-// and one whose rows come from a source reads it once.
+// and one whose rows come from a source, Omni or a file, reads it once; the
+// file's card then says where its rows came from and when (ADR-220).
 #[test]
 fn a_card_that_holds_its_rows_reads_no_clock() {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -581,23 +584,45 @@ fn a_card_that_holds_its_rows_reads_no_clock() {
         READ.fetch_add(1, Ordering::SeqCst);
         "09:14".to_string()
     }
+    /// A saved card whose rows are read from a file, as the pane loads it.
+    #[allow(clippy::unnecessary_wraps)] // As the pane's load gives it.
+    fn from_a_file(_: &str) -> Result<Saved, Not> {
+        Ok(Saved {
+            json: bars_from(r#""file":{"path":"reports/rows.json"}"#),
+            fetches: false,
+            job: None,
+        })
+    }
     let read = || READ.load(Ordering::SeqCst);
+    let files = |query: Query<'_>, _: Instant| match query {
+        Query::File(_) => Ok(Fetched {
+            table: table(),
+            origin: "a local file".into(),
+            notes: Vec::new(),
+            label: None,
+        }),
+        Query::Omni(_) | Query::Warehouse(_) => Err("no such source here".to_string()),
+    };
     let tty = Screen::default();
     let size = (40, 120);
-    with_app_asking(
-        BARS,
-        size,
-        &no_server(),
-        &tty,
-        &no_source,
-        &no_rows,
-        |app| {
-            app.clock = &clock;
-            assert!(app.show(1, "b111ed", &mut Parser::new()).unwrap());
-            assert!(matches!(app.content, Content::Dashboard { .. }));
-            assert_eq!(read(), 0, "the call holds its rows");
-            assert!(app.show(2, "0419a1", &mut Parser::new()).unwrap());
-            assert_eq!(read(), 1, "the rows are asked of a source");
-        },
-    );
+    with_app_asking(BARS, size, &no_server(), &tty, &files, &no_rows, |app| {
+        app.clock = &clock;
+        assert!(app.show(1, "b111ed", &mut Parser::new()).unwrap());
+        assert!(matches!(app.content, Content::Dashboard { .. }));
+        assert_eq!(read(), 0, "the call holds its rows");
+        assert!(app.show(2, "0419a1", &mut Parser::new()).unwrap());
+        assert_eq!(read(), 1, "the rows are asked of a source");
+        app.load = &from_a_file;
+        assert!(app.show(3, "f11e00", &mut Parser::new()).unwrap());
+        assert_eq!(read(), 2, "the rows are read from a file");
+        let Content::Dashboard { shown, .. } = &app.content else {
+            panic!("a dashboard");
+        };
+        let subtitle = shown[0].subtitle.as_deref().unwrap_or_default();
+        assert!(
+            subtitle.ends_with("rows.json · asked at 09:14"),
+            "{subtitle:?}"
+        );
+        assert!(!subtitle.contains("reports/"), "{subtitle:?}");
+    });
 }

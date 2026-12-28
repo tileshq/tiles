@@ -511,15 +511,23 @@ fn stamp(call: &mut Call, asked: &str) {
 /// with debug assertions, the stress grid when it holds
 /// `"stress": "table"`.
 fn content(json: &str, painter: &EnginePainter, fetch: &Fetch<'_>) -> Result<Content, String> {
-    if cfg!(debug_assertions) {
-        let value: Option<serde_json::Value> = serde_json::from_str(json).ok();
-        if let Some(v) = value.as_ref().filter(|v| v.get("stress").is_some()) {
-            return stress(v);
-        }
+    if let Some(v) = stress_of(json) {
+        return stress(&v);
     }
     Call::read(json, painter, fetch)
         .map(Content::of)
         .map_err(|e| e.to_string())
+}
+
+/// Call `json`, where it asks for a stress scene in a build with debug
+/// assertions.
+fn stress_of(json: &str) -> Option<serde_json::Value> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .filter(|v| v.get("stress").is_some())
 }
 
 impl Content {
@@ -2803,7 +2811,9 @@ impl App<'_> {
             });
             return Ok(true);
         }
-        let asked = saved.fetches.then(|| (self.clock)());
+        let asked = Pending::read(&saved.json)
+            .is_ok_and(|p| p.fetches())
+            .then(|| (self.clock)());
         match content(&saved.json, &self.painter, self.fetch) {
             Ok(mut content) => {
                 if let (Content::Dashboard { call, shown, .. }, Some(asked)) =
@@ -3545,7 +3555,11 @@ fn show(
     // (ADR-220). A person's Omni login is found before that, as an agent's
     // is above, and so is a source that runs a warehouse query, so that
     // there is none is a line in the shell.
-    let waiting = Pending::read(&json).ok().filter(Pending::fetches);
+    let waiting = match Pending::read(&json) {
+        Ok(cards) => cards.fetches().then_some(cards),
+        Err(_) if stress_of(&json).is_some() => None,
+        Err(e) => return Err(tiles_mcp::card::Refusal::Intent(e).to_string()),
+    };
     if waiting.is_some() && args.agent.is_none() && asks.omni {
         fetcher.omni_login().map_err(|e| format!("omni: {e}"))?;
     }

@@ -3517,6 +3517,79 @@ fn a_call_whose_own_rows_break_a_rule_takes_no_screen() {
     );
 }
 
+// ADR-220: a call refused before any source is asked asks none: its first
+// card reads an Omni that never answers, and the line about its second,
+// whose rows name no column `city`, comes at once, with no screen taken.
+#[test]
+fn a_refused_call_asks_no_source() {
+    let dir = std::env::temp_dir().join(format!(
+        "tiles-pane-refused-call-dir-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let card = |title: &str, x: &str, data: serde_json::Value| {
+        serde_json::json!({
+            "v": 1, "form": "bar", "title": title,
+            "claim": { "kind": "rank", "tone": "neutral" },
+            "fields": { "x": x, "y": "o.revenue" },
+            "data": data,
+        })
+    };
+    let mut call = card(
+        "The north leads in Omni",
+        "o.region",
+        serde_json::json!({ "omni": { "topic": "orders", "fields": ["o.region", "o.revenue"] } }),
+    );
+    call["dashboard"] = serde_json::json!({ "title": "Revenue by region" });
+    call["row"] = serde_json::json!([card(
+        "The north leads in the call",
+        "city",
+        serde_json::json!({ "rows": [
+            { "o.region": "North", "o.revenue": 4 },
+            { "o.region": "South", "o.revenue": 3 },
+        ] }),
+    )]);
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    // Connections wait in its backlog.
+    let omni = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://127.0.0.1:{}", omni.local_addr().unwrap().port());
+    let mut pane = Pane::start(
+        "refused-call",
+        &file,
+        &[
+            ("TILES_OMNI_URL", &url),
+            ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+            ("TILES_OMNI_MODEL_ID", ""),
+        ],
+    );
+    let started = Instant::now();
+    let status = pane.exit();
+    let waited = started.elapsed();
+    let (_, out, _) = pane.finish();
+    omni.set_nonblocking(true).unwrap();
+    let asked = omni.accept().map(|_| ());
+    drop(omni);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!status.success(), "{status:?}");
+    assert!(
+        asked
+            .as_ref()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock),
+        "Omni was asked: {asked:?}"
+    );
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
+    assert!(!has(&out, b"\x1b[?1049h"), "no screen is taken");
+    let text = String::from_utf8_lossy(&out);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert_eq!(lines.len(), 1, "{text:?}");
+    assert!(
+        lines[0].contains("fields.x") && lines[0].contains("city"),
+        "{text:?}"
+    );
+}
+
 // What the terminal sent before the pane left is not the shell's to read.
 #[test]
 fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
