@@ -1151,7 +1151,7 @@ fn failed_row(label: &str, e: &str) -> Row {
     let again = if e.ends_with("tiles setup") || e.ends_with("tiles setup again") {
         ""
     } else {
-        "; then tiles setup again"
+        "; fix that, then run tiles setup again"
     };
     Row::new(Mark::Failed, label, format!("failed: {e}{again}"))
 }

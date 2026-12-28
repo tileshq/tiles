@@ -1575,7 +1575,7 @@ fn yes_installs_each_harness_and_reports_a_failure_without_stopping() {
         assert!(text.contains("  Claude Code    (configured)\n"), "{text}");
         assert!(
             text.contains(
-                "  Codex          (failed: codex exited with exit status: 1; then tiles setup again)\n"
+                "  Codex          (failed: codex exited with exit status: 1; fix that, then run tiles setup again)\n"
             ),
             "{text}"
         );
@@ -1593,7 +1593,7 @@ fn a_failed_line_gets_the_fix_unless_it_already_ends_with_one() {
     let state = |e: &str| harness_row(&r, Harness::Codex, &plan, Change::Failed(e)).state;
     assert_eq!(
         state("codex said: run tiles setup with care"),
-        "failed: codex said: run tiles setup with care; then tiles setup again"
+        "failed: codex said: run tiles setup with care; fix that, then run tiles setup again"
     );
     let fixed = format!("claude failed; {CLAUDE_FIX}");
     assert_eq!(state(&fixed), format!("failed: {fixed}"));
