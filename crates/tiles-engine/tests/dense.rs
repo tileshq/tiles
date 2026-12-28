@@ -335,3 +335,50 @@ fn a_focus_leaves_a_dense_cards_note_where_it_stands() {
         }
     }
 }
+
+// A dense matrix card laid out on whole cells, as the pane lays it, keeps
+// no room under its grid and key for a line's descent (ADR-221): it ends as
+// close under them as the same dense card laid out with no cells, within
+// the pixel its foot rounds to, on cells of 16 and of 17 px.
+#[test]
+fn a_dense_matrix_on_whole_cells_keeps_no_room_under_its_chart() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let t = &engine.tokens().card;
+    let inset = t.border + (t.padding * 0.55).round();
+    let under = |s: &Scene| {
+        let lowest = s
+            .items
+            .iter()
+            .map(|i| i.bounds().bottom)
+            .fold(f32::MIN, f32::max);
+        s.card.bottom - inset - lowest
+    };
+    for name in ["matrix", "matrix-revenue"] {
+        let intent = fixture(name);
+        let align = among(&engine, &intent, true);
+        for width in [280.0, 432.0, 632.0] {
+            let at = |cell_height: Option<f32>| {
+                let opts = Options {
+                    width,
+                    cell_height,
+                    ..Options::default()
+                };
+                engine.scene_aligned(&intent, &opts, align).unwrap()
+            };
+            let own = under(&at(None));
+            for cell in [16.0, 17.0] {
+                let on = at(Some(cell));
+                assert!(
+                    (on.height / cell - (on.height / cell).round()).abs() < 1e-3,
+                    "{name} at {width} on {cell} px: whole cells, {}",
+                    on.height
+                );
+                assert!(
+                    under(&on) < own + 1.0,
+                    "{name} at {width} on {cell} px: {} px under its chart, {own} with no cells",
+                    under(&on)
+                );
+            }
+        }
+    }
+}

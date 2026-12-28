@@ -624,7 +624,8 @@ fn scene_on(
         }
         (ctx, chart_height, Some(fit))
     } else if let Some(cell) = opts.cell_height.filter(|c| form.options.matrix && *c > 0.0) {
-        let (ctx, chart_height, met) = fill_cells(&base, cell, align.min_height, opts.width)?;
+        let (ctx, chart_height, met) =
+            fill_cells(&base, cell, (align.min_height, inline_gap), opts.width)?;
         landed = met;
         (ctx, chart_height, None)
     } else {
@@ -668,24 +669,25 @@ fn scene_on(
 /// cells, rather than over an empty band under the grid (ADR-166). A least
 /// height that is only that rounding, as a re-layout of the same tile or a
 /// row whose tallest card this is passes, draws the same card; a taller one
-/// leaves the card its own, to fill as every form does. Returns the chart,
-/// its height, and the foot the card landed on, if it did.
+/// leaves the card its own, to fill as every form does. `gap` is the room
+/// the card keeps under its chart. Returns the chart, its height, and the
+/// foot the card landed on, if it did.
 fn fill_cells<'a>(
     base: &Ctx<'a>,
     cell: f32,
-    min_height: f32,
+    (min_height, gap): (f32, f32),
     card_width: f32,
 ) -> Result<(Ctx<'a>, f32, Option<f32>), IntentError> {
     let (t, top) = (base.t, base.top);
     let inset = t.card.border + t.card.padding;
     let natural = lay(base.clone(), None, card_width)?;
-    let own = (top + natural.1 + INLINE_GAP + inset).ceil() + t.card.margin_bottom;
+    let own = (top + natural.1 + gap + inset).ceil() + t.card.margin_bottom;
     let rounded = (own / cell - 0.01).ceil() * cell;
     if min_height > rounded + 0.5 {
         return Ok((natural.0, natural.1, None));
     }
     let foot = rounded - t.card.margin_bottom;
-    let room = foot - inset - INLINE_GAP - top;
+    let room = foot - inset - gap - top;
     let flex = natural.0.flex;
     let (ctx, chart, fit) = meet(flex, natural, room, |ask| {
         lay(base.clone(), ask, card_width)
