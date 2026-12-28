@@ -307,7 +307,10 @@ pub struct Plain {
 /// The terminals that are not sent the kitty graphics question. Each draws
 /// text whatever it would answer ([`detect`] reads that answer only where
 /// nothing names the terminal and no multiplexer drops graphics), so the
-/// question can only show. [`plain`] says which one this is; a terminal not
+/// question can only show. The one exception is a stale `TMUX` (a terminal
+/// opened from a tmux shell): the terminal's own XTVERSION answer refutes it
+/// ([`STRAY_TMUX`]) and the terminal takes its own route, which needs no
+/// answer to that question. [`plain`] says which one this is; a terminal not
 /// here is sent all of [`QUERIES`].
 mod plain_terminals {
     use super::{Plain, QUERIES_NO_DCS, QUERIES_NO_GRAPHICS};

@@ -1122,7 +1122,9 @@ fn plain_asked(name: &str) -> String {
 type Vars = &'static [(&'static str, &'static str)];
 
 /// Terminals that draw text whatever they answer, by what Tiles can see
-/// before it asks: none of them is sent the kitty graphics question.
+/// before it asks: none of them is sent the kitty graphics question. Only a
+/// `TMUX` a tmux pane left behind gives way after, when the terminal answers
+/// XTVERSION with its own name and takes its own route.
 const PLAIN: &[(&str, Vars)] = &[
     (
         "Terminal.app",
