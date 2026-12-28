@@ -110,6 +110,7 @@ fn event() -> impl Strategy<Value = Event> {
         any::<bool>().prop_map(Event::PixelMouse),
         (1u16.., 1u16..).prop_map(|(width, height)| Event::CellSize { width, height }),
         any::<bool>().prop_map(Event::Focus),
+        any::<[u8; 3]>().prop_map(Event::Background),
         Just(Event::DeviceAttributes),
     ]
 }
@@ -156,6 +157,13 @@ fn sent(event: &Event, alt: bool) -> Vec<u8> {
         }
         Event::CellSize { width, height } => format!("\x1b[6;{height};{width}t").into_bytes(),
         Event::Focus(on) => if on { b"\x1b[I" } else { b"\x1b[O" }.to_vec(),
+        // Two hex digits a channel or each twice, ended by BEL or by ST.
+        Event::Background([r, g, b]) => if alt {
+            format!("\x1b]11;rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}\x1b\\")
+        } else {
+            format!("\x1b]11;rgb:{r:02x}/{g:02x}/{b:02x}\x07")
+        }
+        .into_bytes(),
         Event::DeviceAttributes => b"\x1b[?62;4;22c".to_vec(),
     }
 }

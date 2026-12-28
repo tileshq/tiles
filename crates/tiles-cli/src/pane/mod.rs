@@ -33,6 +33,7 @@
 
 pub mod agent;
 mod board;
+mod dim;
 mod link;
 pub mod open;
 mod report;
@@ -56,7 +57,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tiles_engine::{Moment, Scene};
+use tiles_engine::Scene;
 use tiles_intent::{Intent, one_line};
 use tiles_mcp::card::{Call, EnginePainter, Fetch, Look, Painter as _, Query, Tile};
 use tiles_mcp::source::Source;
@@ -602,6 +603,9 @@ struct App<'a> {
     note: Option<Note>,
     /// Whether the pane has the keyboard, once the terminal said so.
     focus: Option<bool>,
+    /// What the terminal lays over this pane while another split has the
+    /// keyboard, where the pane draws against it (ADR-225).
+    dim: Option<tiles_term::dim::Dim>,
     /// It got the keyboard, and no press reached it then or since.
     arrived: bool,
     /// A press reached it since the last focus report.
@@ -845,10 +849,7 @@ impl App<'_> {
             ));
             return Ok(out);
         }
-        let frame = self
-            .engine()
-            .frame_at(&kept.scene, self.look.scale, Moment::FINAL)
-            .map_err(|e| e.to_string())?;
+        let frame = self.frame(&kept.scene)?;
         let width = u32::try_from(frame.width).unwrap_or(0);
         let height = u32::try_from(frame.height).unwrap_or(0);
         out.extend(kitty::show_rgba_zlib(
@@ -869,10 +870,7 @@ impl App<'_> {
         let Some(kept) = self.kept.as_ref().filter(|_| self.moves == Moves::Place) else {
             return Ok(Vec::new());
         };
-        let frame = self
-            .engine()
-            .frame_at(&kept.scene, self.look.scale, Moment::FINAL)
-            .map_err(|e| e.to_string())?;
+        let frame = self.frame(&kept.scene)?;
         let width = u32::try_from(frame.width).unwrap_or(0);
         let height = u32::try_from(frame.height).unwrap_or(0);
         self.kept_sent = Some((width, height));
@@ -927,7 +925,7 @@ impl App<'_> {
     /// right where there is room.
     fn narrow_bytes(&self, need: u16) -> Vec<u8> {
         let pal = self.engine().tokens().palette(self.look.theme);
-        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let rgb = |c: tiles_engine::color::Rgba| self.sent(c);
         let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
         let room = usize::from(self.size.1.saturating_sub(1));
         let forms = [
@@ -989,11 +987,11 @@ impl App<'_> {
     /// The page: the theme's page colour stretched over the whole window
     /// under the text and the cards ([`kitty::fill`]).
     fn page_bytes(&self) -> Vec<u8> {
-        let c = self.engine().tokens().palette(self.look.theme).page();
+        let [r, g, b] = self.sent(self.engine().tokens().palette(self.look.theme).page());
         let mut out = pane::move_to(0, 0).into_bytes();
         out.extend(kitty::fill(
             PAGE_ID,
-            [c.r, c.g, c.b, 255],
+            [r, g, b, 255],
             self.size.1.max(1),
             self.size.0.max(1),
             Z_PAGE,
@@ -1076,10 +1074,7 @@ impl App<'_> {
         if unseen || (self.shown(i).is_none() && !place) {
             return Ok(Vec::new());
         }
-        let frame = self
-            .engine()
-            .frame_at(&self.slots[i].scene, self.look.scale, Moment::FINAL)
-            .map_err(|e| e.to_string())?;
+        let frame = self.frame(&self.slots[i].scene)?;
         let width = u32::try_from(frame.width).unwrap_or(0);
         let height = u32::try_from(frame.height).unwrap_or(0);
         let rgba = tiles_term::image::Rgba::new(width, height, frame.rgba)
@@ -1268,7 +1263,7 @@ impl App<'_> {
             return self.narrow_bytes(need);
         }
         let pal = self.engine().tokens().palette(self.look.theme);
-        let rgb = |c: tiles_engine::color::Rgba| [c.r, c.g, c.b];
+        let rgb = |c: tiles_engine::color::Rgba| self.sent(c);
         let (ink, muted) = (rgb(pal.ink), rgb(pal.muted));
         let mut texts = self.picked_texts(rgb(pal.accent.mix(pal.ink, 0.45)), muted);
         let guide = self.guide();
@@ -1441,6 +1436,7 @@ impl App<'_> {
     /// any other, and only one the terminal kept needs a word.
     fn focused(&mut self, on: bool, press: bool) -> Result<Option<Update>, String> {
         let before = (self.guide(), self.away());
+        let dimmed = self.dimmed().is_some();
         // Only where a press may have been kept is it worth a word.
         self.arrived = on
             && self.keeps_presses
@@ -1451,6 +1447,12 @@ impl App<'_> {
             };
         self.focus = Some(on);
         self.pressed = false;
+        if self.dimmed().is_some() != dimmed {
+            // The terminal dims this split now, or no longer does: every
+            // colour on it is sent again, for what it will be shown as.
+            self.begin("focus");
+            return self.draw_again("focus").map(Some);
+        }
         if (self.guide(), self.away()) == before {
             return Ok(None);
         }
@@ -1484,6 +1486,24 @@ impl App<'_> {
 
     /// Every card from nothing: the first frame and after a resize.
     fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
+        self.draw_from_nothing(kind, None)
+    }
+
+    /// Every card from nothing where it stands, with no layout: the
+    /// colours to send changed (ADR-225). The hover stays on its mark.
+    fn draw_again(&mut self, kind: &str) -> Result<Update, String> {
+        // The clear takes every picture, the kept title's and the hover's
+        // too.
+        self.kept_sent = None;
+        let hover = self.overlay.take().map(|o| o.target);
+        self.draw_from_nothing(kind, hover)
+    }
+
+    fn draw_from_nothing(
+        &mut self,
+        kind: &str,
+        hover: Option<(usize, usize)>,
+    ) -> Result<Update, String> {
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(pane::CLEAR.as_bytes());
         bytes.extend(self.page_bytes());
@@ -1495,6 +1515,9 @@ impl App<'_> {
             bytes.extend(self.kept_bytes()?);
         } else {
             bytes.extend(self.kept_held()?);
+        }
+        if hover.is_some() {
+            self.set_overlay(hover, kind, false, &mut bytes)?;
         }
         bytes.extend(self.status_bytes());
         self.end_update(&mut bytes);
@@ -1734,10 +1757,7 @@ impl App<'_> {
         &self,
         piece: &tiles_engine::pane::Piece,
     ) -> Result<tiles_term::image::Rgba, String> {
-        let frame = self
-            .engine()
-            .frame_at(&piece.scene, self.look.scale, Moment::FINAL)
-            .map_err(|e| e.to_string())?;
+        let frame = self.frame(&piece.scene)?;
         tiles_term::image::Rgba::new(
             u32::try_from(frame.width).unwrap_or(0),
             u32::try_from(frame.height).unwrap_or(0),
@@ -3029,11 +3049,23 @@ fn show(
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
     let mut parser = Parser::new();
-    let probed = screen.probe(PROBE_WAIT, &mut parser);
     let look = tiles_mcp::look_from_env(&crate::serve::env);
     let env = |k: &str| std::env::var(k).ok();
     let found = tiles_term::detect::detect(&env, None).ok();
     let terminal = found.as_ref().map_or(Terminal::Unknown, |d| d.terminal);
+    // Only a split that may be dimmed is asked what it is dimmed with.
+    let split = dim::Split::of(
+        args.linked,
+        terminal,
+        env(tiles_term::dim::OPACITY_ENV).as_deref(),
+    );
+    let probed = screen.probe(PROBE_WAIT, &mut parser, split.is_some());
+    let dim = split.and_then(|split| {
+        split.dim(
+            probed.background,
+            painter.engine().tokens().palette(look.theme),
+        )
+    });
     let keeps_presses = terminal == Terminal::Rex && found.is_some_and(|d| d.multiplexer.is_none());
     let settled = size::settle(
         args.agent.is_some(),
@@ -3042,7 +3074,12 @@ fn show(
         |within| signals.wait_signal(within),
         || {
             let page = painter.engine().tokens().palette(look.theme).page();
-            screen::write(pane::blank([page.r, page.g, page.b]).as_bytes())
+            let page = [page.r, page.g, page.b];
+            let page = dim
+                .as_ref()
+                .filter(|_| probed.focus == Some(false))
+                .map_or(page, |dim| dim.send(page));
+            screen::write(pane::blank(page).as_bytes())
         },
     )?;
     let Some(size) = settled.size else {
@@ -3070,6 +3107,13 @@ fn show(
             size.1
         ),
     );
+    if let Some(split) = split {
+        let palette = painter.engine().tokens().palette(look.theme);
+        trace.line(
+            "dim",
+            format_args!("{}", split.traced(probed.background, palette)),
+        );
+    }
     trace::sample(Arc::clone(&trace), SAMPLE_EVERY);
     let mut app = App {
         painter,
@@ -3093,6 +3137,7 @@ fn show(
         offered: Cell::default(),
         note: note.map(Note::from),
         focus: probed.focus,
+        dim,
         arrived: false,
         pressed: false,
         keeps_presses,
@@ -3252,6 +3297,7 @@ fn serve(
 mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
+    mod dim;
     mod hidden_colours;
 
     fn usage() -> String {
@@ -3476,6 +3522,7 @@ mod tests {
             offered: Cell::default(),
             note: None,
             focus: None,
+            dim: None,
             arrived: false,
             pressed: false,
             keeps_presses: false,
@@ -5493,6 +5540,7 @@ mod tests {
             offered: Cell::default(),
             note: None,
             focus: None,
+            dim: None,
             arrived: false,
             pressed: false,
             keeps_presses: false,

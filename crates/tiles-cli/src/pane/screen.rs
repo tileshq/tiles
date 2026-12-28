@@ -105,6 +105,8 @@ pub struct Probed {
     /// Whether the pane has the keyboard, where the terminal said so as it
     /// was asked for focus reports (mode 1004).
     pub focus: Option<bool>,
+    /// Its background colour, where it was asked and said (`OSC 11`).
+    pub background: Option<[u8; 3]>,
     /// It sent its device attributes, so a later one answers another
     /// question.
     pub answered: bool,
@@ -146,13 +148,15 @@ impl Screen {
     }
 
     /// Turns focus reports on, asks the terminal about pixel mouse reports
-    /// and its cell size, and reads replies until its device attributes
-    /// arrive or `wait` passes. `parser` is the one the pane reads with
-    /// afterwards: a paste or a report the wait cut in two ends there.
+    /// and its cell size, and with `background` for its background colour,
+    /// and reads replies until its device attributes arrive or `wait`
+    /// passes. `parser` is the one the pane reads with afterwards: a paste
+    /// or a report the wait cut in two ends there.
     #[allow(clippy::unused_self)] // Holding the screen proves raw mode is on.
-    pub fn probe(&self, wait: Duration, parser: &mut Parser) -> Probed {
+    pub fn probe(&self, wait: Duration, parser: &mut Parser, background: bool) -> Probed {
         let mut probed = Probed::default();
-        if write([pane::FOCUS, pane::PROBE].concat().as_bytes()).is_err() {
+        let asks = if background { pane::BACKGROUND } else { "" };
+        if write([pane::FOCUS, asks, pane::PROBE].concat().as_bytes()).is_err() {
             return probed;
         }
         let start = Instant::now();
@@ -166,6 +170,7 @@ impl Screen {
                     Event::PixelMouse(on) => probed.pixels = on,
                     Event::CellSize { width, height } => probed.cell = Some((width, height)),
                     Event::Focus(on) => probed.focus = Some(on),
+                    Event::Background(rgb) => probed.background = Some(rgb),
                     Event::DeviceAttributes => {
                         probed.answered = true;
                         return probed;

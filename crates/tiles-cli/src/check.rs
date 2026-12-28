@@ -88,6 +88,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
         out.push(scale(i, d.terminal));
         out.push(rows(i, d));
         out.push(motion(i, d));
+        out.extend(splits(d.terminal));
         out.extend(harnesses(i.which, d, *window, i.versions));
     }
     out.extend(opencode(i));
@@ -159,6 +160,35 @@ fn motion(i: &Inputs<'_>, d: &Detected) -> String {
         }
     };
     line(true, &fact)
+}
+
+/// That the terminal dims a split while another one has the keyboard, the
+/// cards in it too, and the line of its own config that turns that off
+/// (ADR-225): Ghostty and `WezTerm`, which dim one unless told not to. No
+/// program can turn it off for them, so the line passes and says how. In
+/// Ghostty it also names the variable that tells the pane the dim is off.
+fn splits(terminal: Terminal) -> Option<String> {
+    let (name, setting, then) = match terminal {
+        Terminal::Ghostty => (
+            "Ghostty",
+            "unfocused-split-opacity = 1",
+            ", then set TILES_SPLIT_OPACITY=off so Tiles stops drawing the pane against \
+             the dim",
+        ),
+        Terminal::Wezterm => (
+            "WezTerm",
+            "inactive_pane_hsb = { saturation = 1.0, brightness = 1.0 }",
+            "",
+        ),
+        _ => return None,
+    };
+    Some(line(
+        true,
+        &format!(
+            "splits: {name} dims a split while another one has the keyboard, and the \
+             cards in it; to keep them at full contrast, add {setting} to its config{then}"
+        ),
+    ))
 }
 
 fn version(tag: Option<&str>) -> String {
@@ -2549,6 +2579,68 @@ mod motion_tests {
         .into_iter()
         .find(|l| l.contains(" motion: "))
         .unwrap_or_default()
+    }
+
+    // Ghostty and WezTerm dim a split without the keyboard, cards and all,
+    // and only their own config turns that off: check says which line, and
+    // in Ghostty the variable that then stops the pane drawing against it.
+    #[test]
+    fn check_names_the_setting_that_keeps_a_split_at_full_contrast() {
+        let splits = |terminal: &str| {
+            let env = |k: &str| (k == "TERM_PROGRAM").then(|| terminal.to_string());
+            let which = |_: &str| None;
+            let replies = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62c");
+            let lines = report(&Inputs {
+                env: &env,
+                replies: Some(&replies),
+                not_asked: None,
+                screen: crate::run::Screen {
+                    size: (50, 154),
+                    window: Some((8, 16)),
+                    displays: crate::displays::none,
+                },
+                which: &which,
+                cache: Err("no cache".into()),
+                tag: None,
+                opencode: None,
+                opencode_install: None,
+                reduce_motion: None,
+                versions: &[],
+                macos: false,
+                copies: None,
+            });
+            let at = lines.iter().position(|l| l.contains(" splits: "));
+            // It stands with the terminal's own lines, after the entrance.
+            assert!(at.is_none_or(|at| lines[at - 1].starts_with("pass motion: ")));
+            at.map(|at| lines[at].clone())
+        };
+        assert_eq!(
+            splits("ghostty").as_deref(),
+            Some(
+                "pass splits: Ghostty dims a split while another one has the keyboard, and the \
+                 cards in it; to keep them at full contrast, add unfocused-split-opacity = 1 to \
+                 its config, then set TILES_SPLIT_OPACITY=off so Tiles stops drawing the pane \
+                 against the dim"
+            )
+        );
+        assert_eq!(
+            splits("WezTerm").as_deref(),
+            Some(
+                "pass splits: WezTerm dims a split while another one has the keyboard, and the \
+                 cards in it; to keep them at full contrast, add inactive_pane_hsb = \
+                 { saturation = 1.0, brightness = 1.0 } to its config"
+            )
+        );
+        // No other terminal is known to dim one.
+        for other in [
+            "kitty",
+            "iTerm.app",
+            "WarpTerminal",
+            "Apple_Terminal",
+            "vscode",
+        ] {
+            assert_eq!(splits(other), None, "{other}");
+        }
     }
 
     #[test]

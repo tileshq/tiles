@@ -48,6 +48,7 @@ fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32)
         offered: Cell::default(),
         note: None,
         focus: None,
+        dim: None,
         arrived: false,
         pressed: false,
         keeps_presses: false,

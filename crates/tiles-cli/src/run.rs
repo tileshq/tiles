@@ -285,6 +285,9 @@ pub fn look_env(
     // server reads the saved theme on every card, so `/theme` applies to
     // the next one (ADR-021). The terminal's background no longer picks it.
     let theme = env("TILES_THEME");
+    // So is the share of a split its terminal still shows without the
+    // keyboard, which the pane in a split Tiles opens reads (ADR-225).
+    let opacity = env(tiles_term::dim::OPACITY_ENV).filter(|v| !v.is_empty());
     let mut out = vec![
         (
             "TILES_COLS".to_string(),
@@ -321,6 +324,7 @@ pub fn look_env(
         out.push((tiles_mcp::SCREEN_ROWS_ENV.to_string(), rows.to_string()));
     }
     out.extend(theme.map(|t| ("TILES_THEME".to_string(), t)));
+    out.extend(opacity.map(|o| (tiles_term::dim::OPACITY_ENV.to_string(), o)));
     out
 }
 
@@ -886,6 +890,17 @@ mod tests {
     }
 
     fn env_for(terminal: Terminal, route: Route, name: &str) -> Option<String> {
+        env_in(terminal, route, name, &|_: &str| None)
+    }
+
+    /// `name` as `look_env` gives it to the server in a session whose own
+    /// environment is `env`.
+    fn env_in(
+        terminal: Terminal,
+        route: Route,
+        name: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Option<String> {
         let detected = Detected {
             terminal,
             multiplexer: None,
@@ -898,10 +913,9 @@ mod tests {
             window: Some((16, 32)),
             displays: crate::displays::none,
         };
-        let env = |_: &str| None;
         look_env(
             None,
-            &env,
+            env,
             Path::new("/c"),
             Harness::Claude,
             &detected,
@@ -910,6 +924,31 @@ mod tests {
         .into_iter()
         .find(|(k, _)| k == name)
         .map(|(_, v)| v)
+    }
+
+    // ADR-225: Codex starts its MCP server with a short list of its own
+    // variables, so a split opacity set for the session reaches the server,
+    // and the split it opens, only where `tiles run` hands it over, as it
+    // does the theme. Unset or empty, none is handed over.
+    #[test]
+    fn a_split_opacity_set_for_the_session_reaches_the_server() {
+        let opacity = |value: Option<&str>| {
+            let env = |k: &str| {
+                (k == "TILES_SPLIT_OPACITY")
+                    .then(|| value.map(String::from))
+                    .flatten()
+            };
+            env_in(
+                Terminal::Ghostty,
+                Route::KittyPlaceholders,
+                "TILES_SPLIT_OPACITY",
+                &env,
+            )
+        };
+        assert_eq!(opacity(Some("off")).as_deref(), Some("off"));
+        assert_eq!(opacity(Some("0.5")).as_deref(), Some("0.5"));
+        assert_eq!(opacity(Some("")), None);
+        assert_eq!(opacity(None), None);
     }
 
     #[test]

@@ -28,6 +28,13 @@ pub const PASTE: &str = "\x1b[?2004h";
 /// attributes, whose reply every terminal sends and so ends the wait.
 pub const PROBE: &str = "\x1b[?1016$p\x1b[16t\x1b[c";
 
+/// Asks for the terminal's background colour (`OSC 11 ; ?`), written before
+/// [`PROBE`] so that the reply, where there is one, comes before the one
+/// that ends the wait. The pane asks only where it draws against a dimmed
+/// split ([`crate::dim`]), whose colour is the background's unless the
+/// terminal's settings name another.
+pub const BACKGROUND: &str = "\x1b]11;?\x1b\\";
+
 /// Asks for one cell's size in pixels again, after a resize.
 pub const CELL_SIZE: &str = "\x1b[16t";
 
