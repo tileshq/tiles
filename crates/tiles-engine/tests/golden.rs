@@ -8,6 +8,7 @@
 //! Cargo's test scratch directory. `TILES_BLESS=1` rewrites the baselines; use
 //! it only for an intended visual change, and show the diff in the PR.
 
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -730,15 +731,13 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
             .expect("the baseline directory should be writable");
         std::fs::write(&record, &fonts).expect("the font record should be writable");
     }
-    let checks = checks_macos_baselines(
+    if !macos_baselines_checked_in_this_run(
         &fonts,
         &std::fs::read_to_string(&record).unwrap_or_default(),
-        std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
+        cfg!(target_os = "macos"),
+        &|name| std::env::var_os(name),
         &mut std::io::stderr(),
-        summary_file().as_deref(),
-    )
-    .unwrap_or_else(|e| panic!("{e}"));
-    if !checks {
+    ) {
         return;
     }
     let opts = Options::default();
@@ -821,25 +820,62 @@ fn worst_cases_are_beyond_inter_by_their_decoded_text() {
     );
 }
 
+/// Whether the test checks the macOS baselines in the run it is in, read as
+/// CI runs it: the workflow event (`GITHUB_EVENT_NAME`) and the job summary
+/// file (`GITHUB_STEP_SUMMARY`) come from `env`, the process's environment
+/// in the test. A skip on CI's daily run fails the test, naming the fonts
+/// ([`checks_macos_baselines`]).
+fn macos_baselines_checked_in_this_run(
+    fonts: &str,
+    record: &str,
+    macos: bool,
+    env: &dyn Fn(&str) -> Option<OsString>,
+    out: &mut dyn std::io::Write,
+) -> bool {
+    let event = env("GITHUB_EVENT_NAME").and_then(|v| v.into_string().ok());
+    let summary = env("GITHUB_STEP_SUMMARY").map(PathBuf::from);
+    checks_macos_baselines(
+        fonts,
+        record,
+        macos,
+        event.as_deref(),
+        out,
+        summary.as_deref(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
 /// Whether this machine checks the macOS baselines: only when its system
 /// fonts, `fonts` (one line each, empty on a machine with none), equal
-/// `record`, the text of `worst-case-macos/fonts.txt`. A machine with no
-/// system fonts, Linux among them, expects to check nothing, so it says so
-/// only where the harness hides it and passes, whatever the `event`. One
-/// whose fonts differ says so where a run shows it, which fails CI's daily
-/// run ([`say_skipped`]).
+/// `record`, the text of `worst-case-macos/fonts.txt`. A machine other than
+/// a Mac (`macos`) with no system fonts, Linux among them, expects to check
+/// nothing, so it says so only where the harness hides it and passes,
+/// whatever the `event`. A Mac that loaded none of them, or one whose fonts
+/// differ, says so where a run shows it, which fails CI's daily run
+/// ([`say_skipped`]).
 fn checks_macos_baselines(
     fonts: &str,
     record: &str,
+    macos: bool,
     event: Option<&str>,
     out: &mut dyn std::io::Write,
     summary: Option<&Path>,
 ) -> Result<bool, String> {
     if fonts.is_empty() {
-        eprintln!(
-            "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone"
+        if !macos {
+            eprintln!(
+                "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone"
+            );
+            return Ok(false);
+        }
+        let mut note = String::from(
+            "this Mac loaded none of the system fonts behind Inter: \
+             worst cases beyond Inter are checked with Inter alone",
         );
-        return Ok(false);
+        for line in record.lines() {
+            let _ = write!(note, "\n  only in fonts.txt: {line}");
+        }
+        return say_skipped(&note, event, out, summary).map(|()| false);
     }
     match fonts_differ(record, fonts) {
         None => Ok(true),
@@ -865,12 +901,6 @@ fn fonts_differ(record: &str, fonts: &str) -> Option<String> {
         let _ = write!(note, "\n  only on this machine: {line}");
     }
     Some(note)
-}
-
-/// The GitHub Actions job summary file (`GITHUB_STEP_SUMMARY`), when the
-/// test runs in a CI job.
-fn summary_file() -> Option<PathBuf> {
-    std::env::var_os("GITHUB_STEP_SUMMARY").map(PathBuf::from)
 }
 
 /// Says that the macOS baselines were skipped, so no run reads the test's
@@ -981,10 +1011,11 @@ fn macos_baselines_skipped_for_differing_fonts_fail_the_daily_run() {
     );
 }
 
-/// A machine with no system fonts, Linux CI among them, checks no macOS
-/// baseline and, even on CI's daily run, passes without a `SKIPPED` line or
-/// a job summary block: ADR-050 never checks them there, so nothing was
-/// skipped. A machine whose fonts match the record checks them, quietly.
+/// A machine other than a Mac with no system fonts, Linux CI among them,
+/// checks no macOS baseline and, even on CI's daily run, passes without a
+/// `SKIPPED` line or a job summary block: ADR-050 never checks them there,
+/// so nothing was skipped. A machine whose fonts match the record checks
+/// them, quietly.
 #[test]
 fn macos_baselines_go_quietly_unchecked_where_there_are_no_system_fonts() {
     let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("no-system-fonts-summary.md");
@@ -994,6 +1025,7 @@ fn macos_baselines_go_quietly_unchecked_where_there_are_no_system_fonts() {
         checks_macos_baselines(
             "",
             "PingFang SC 400 aa\n",
+            false,
             Some("schedule"),
             &mut out,
             Some(&summary)
@@ -1015,6 +1047,7 @@ fn macos_baselines_go_quietly_unchecked_where_there_are_no_system_fonts() {
         checks_macos_baselines(
             "PingFang SC 400 aa\n",
             "PingFang SC 400 aa\n",
+            true,
             Some("schedule"),
             &mut out,
             Some(&summary)
@@ -1022,6 +1055,117 @@ fn macos_baselines_go_quietly_unchecked_where_there_are_no_system_fonts() {
         Ok(true)
     );
     assert!(out.is_empty() && !summary.exists());
+}
+
+/// A Mac whose font manager loaded none of the system fonts behind Inter
+/// checks no macOS baseline, so, unlike Linux, it says so where a run shows
+/// it, naming the record's fonts, and fails CI's daily run, also with no
+/// `fonts.txt` to compare. A pull request's run passes.
+#[test]
+fn a_mac_that_loads_no_system_fonts_fails_the_daily_run() {
+    let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mac-no-fonts-summary.md");
+    let _ = std::fs::remove_file(&summary);
+    let mut out = Vec::new();
+    let failure = checks_macos_baselines(
+        "",
+        "PingFang SC 400 aa\n",
+        true,
+        Some("schedule"),
+        &mut out,
+        Some(&summary),
+    )
+    .expect_err("the daily run should fail");
+    assert!(
+        failure.contains("none of the system fonts")
+            && failure.contains("only in fonts.txt: PingFang SC 400 aa"),
+        "the failure does not say no font loaded:\n{failure}"
+    );
+    let out = String::from_utf8(out).expect("the line is text");
+    assert!(
+        out.starts_with("SKIPPED worst_cases_beyond_inter_match_their_macos_baselines: this Mac"),
+        "the run shows no skip line:\n{out}"
+    );
+    let written = std::fs::read_to_string(&summary).unwrap_or_default();
+    assert!(
+        written.contains("SKIPPED") && written.contains("PingFang SC 400 aa"),
+        "the job summary says nothing:\n{written}"
+    );
+    assert!(
+        checks_macos_baselines("", "", true, Some("schedule"), &mut Vec::new(), None).is_err(),
+        "a Mac with no fonts and no fonts.txt passes the daily run"
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        checks_macos_baselines(
+            "",
+            "PingFang SC 400 aa\n",
+            true,
+            Some("pull_request"),
+            &mut out,
+            None
+        ),
+        Ok(false)
+    );
+    assert!(!out.is_empty(), "a pull request's run shows no skip line");
+}
+
+/// The test reads CI's daily run from the workflow event in its
+/// environment, `GITHUB_EVENT_NAME`, and a skip on it fails the test,
+/// naming the fonts that differ, with the skip in the job summary file its
+/// environment names, `GITHUB_STEP_SUMMARY`. The same skip on a pull
+/// request's run, or with no event, passes and checks nothing.
+#[test]
+fn macos_baselines_skipped_fail_the_test_on_the_daily_run_its_environment_names() {
+    let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("macos-skipped-daily-env.md");
+    let _ = std::fs::remove_file(&summary);
+    let daily = |name: &str| match name {
+        "GITHUB_EVENT_NAME" => Some(OsString::from("schedule")),
+        "GITHUB_STEP_SUMMARY" => Some(summary.clone().into_os_string()),
+        _ => None,
+    };
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        macos_baselines_checked_in_this_run(
+            "PingFang SC 400 cc\n",
+            "PingFang SC 400 aa\n",
+            true,
+            &daily,
+            &mut Vec::new(),
+        )
+    }))
+    .expect_err("the daily run should fail the test");
+    let failure = failure
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        failure.starts_with("the daily run must check the macOS font baselines")
+            && failure.contains("PingFang SC 400 aa")
+            && failure.contains("PingFang SC 400 cc"),
+        "the failure does not name the differing fonts:\n{failure}"
+    );
+    let written = std::fs::read_to_string(&summary).unwrap_or_default();
+    assert!(
+        written.contains("SKIPPED") && written.contains("PingFang SC 400 cc"),
+        "the job summary the environment names says nothing:\n{written}"
+    );
+
+    for event in [Some("pull_request"), None] {
+        let env = |name: &str| {
+            event
+                .filter(|_| name == "GITHUB_EVENT_NAME")
+                .map(OsString::from)
+        };
+        assert!(
+            !macos_baselines_checked_in_this_run(
+                "PingFang SC 400 cc\n",
+                "PingFang SC 400 aa\n",
+                true,
+                &env,
+                &mut Vec::new(),
+            ),
+            "a skip checks the baselines on {event:?}"
+        );
+    }
 }
 
 /// Every form refuses a worst case sent with no rows.
