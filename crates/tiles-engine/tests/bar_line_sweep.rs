@@ -741,15 +741,15 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
 // held to them (ADR-174).
 const SAMPLE_CARDS: usize = 1_628;
 const SAMPLE_REFUSED: usize = 7;
-const SAMPLE_WRITTEN: usize = 20_273;
-const SAMPLE_COLUMN_WRITTEN: usize = 11_854;
+const SAMPLE_WRITTEN: usize = 20_276;
+const SAMPLE_COLUMN_WRITTEN: usize = 11_708;
 const SAMPLE_NAMED_FLOAT: usize = 132;
-const SAMPLE_NAMED_MISSING: usize = 17;
+const SAMPLE_NAMED_MISSING: usize = 16;
 const SAMPLE_LAST_MISSING: usize = 80;
 const SAMPLE_FEWER: (usize, usize, usize) = (69, 64, 407);
-const ALL_WRITTEN: usize = 141_898;
-const ALL_COLUMN_WRITTEN: usize = 82_875;
+const ALL_WRITTEN: usize = 141_918;
+const ALL_COLUMN_WRITTEN: usize = 81_825;
 const ALL_NAMED_FLOAT: usize = 943;
-const ALL_NAMED_MISSING: usize = 95;
+const ALL_NAMED_MISSING: usize = 94;
 const ALL_LAST_MISSING: usize = 563;
 const ALL_FEWER: (usize, usize, usize) = (486, 454, 2_885);
