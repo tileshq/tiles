@@ -14,7 +14,7 @@ use super::super::{App, Content};
 use super::{Screen, no_server, with_app};
 
 /// The engine's fixture of `form`.
-fn fixture(form: &str) -> serde_json::Value {
+pub(super) fn fixture(form: &str) -> serde_json::Value {
     let path = format!(
         "{}/../tiles-engine/tests/intents/{form}.json",
         env!("CARGO_MANIFEST_DIR")
@@ -23,7 +23,7 @@ fn fixture(form: &str) -> serde_json::Value {
 }
 
 /// `call` with no series named.
-fn unnamed(mut call: serde_json::Value) -> serde_json::Value {
+pub(super) fn unnamed(mut call: serde_json::Value) -> serde_json::Value {
     call.as_object_mut().unwrap().remove("highlight");
     call
 }
@@ -64,7 +64,7 @@ fn calls() -> Vec<serde_json::Value> {
 }
 
 /// `f` on a pane of `json`, `size` rows and columns.
-fn on_pane<T>(json: &str, size: (u16, u16), f: impl FnOnce(&mut App<'_>) -> T) -> T {
+pub(super) fn on_pane<T>(json: &str, size: (u16, u16), f: impl FnOnce(&mut App<'_>) -> T) -> T {
     with_app(json, size, &no_server(), &Screen::default(), f)
 }
 
@@ -80,7 +80,11 @@ fn card(app: &App<'_>) -> (Scene, Intent) {
 /// Clicks the pane's first card into hiding the series `hidden` and
 /// nothing else, with `focus` clicked: the card as the click draws it, or
 /// `None` where it refuses and keeps its picture.
-fn show(app: &mut App<'_>, hidden: &[&str], focus: Option<&Selection>) -> Option<(Scene, Intent)> {
+pub(super) fn show(
+    app: &mut App<'_>,
+    hidden: &[&str],
+    focus: Option<&Selection>,
+) -> Option<(Scene, Intent)> {
     let Content::Dashboard { call, .. } = &app.content else {
         panic!("a chart call is a dashboard")
     };
