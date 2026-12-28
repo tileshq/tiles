@@ -33,6 +33,8 @@
 
 pub mod agent;
 mod board;
+#[cfg(test)]
+mod held_pictures;
 mod link;
 pub mod open;
 mod report;

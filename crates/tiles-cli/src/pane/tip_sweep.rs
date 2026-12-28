@@ -20,7 +20,12 @@ const TALL: &str = include_str!("../../../../fixtures/pane/tall-dashboard.json")
 
 /// The pane on the tall dashboard in a window `size` (rows, columns) of
 /// cells `cell` device pixels, drawn at `scale`, on Ghostty's route.
-fn app<'a>(fetch: &'a Fetch<'a>, size: (u16, u16), cell: (u16, u16), scale: f32) -> App<'a> {
+pub(super) fn app<'a>(
+    fetch: &'a Fetch<'a>,
+    size: (u16, u16),
+    cell: (u16, u16),
+    scale: f32,
+) -> App<'a> {
     let painter = EnginePainter::new().unwrap();
     let content = content(TALL, &painter, fetch).unwrap();
     let mut app = App {
