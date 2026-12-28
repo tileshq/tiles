@@ -1424,11 +1424,11 @@ fn mode_1047_with_origin_mode_lands_where_the_memory_terminal_has_it() {
     // screens, and keeps the cursor's place on the screen across 1047. The
     // memory terminal keeps both per screen and reads the switch's move
     // under those of the screen switched to (see `switched`), so the two can
-    // part whenever that screen's origin mode or scroll top is not xterm's
-    // one setting, either way. Each row is the bytes, whether it ends on the
-    // alternate screen, the model's cursor, and xterm 390's. The rows that
-    // part are the limit documented in `switched` in table.rs: a fix there
-    // flips their model cursor to xterm's.
+    // part whenever that screen's origin mode or scroll region is not
+    // xterm's one setting, either way. Each row is the bytes, whether it
+    // ends on the alternate screen, the model's cursor, and xterm 390's. The
+    // rows that part are the limit documented in `switched` in table.rs: a
+    // fix there flips their model cursor to xterm's.
     for (bytes, alternate, model, xterm) in [
         // Set on the alternate screen and used on the main one: the model's
         // main screen has origin mode off, so `2;3 H` goes elsewhere there,

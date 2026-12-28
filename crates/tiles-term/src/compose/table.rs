@@ -1238,11 +1238,11 @@ fn switched(on: bool, now: Now) -> Vec<u8> {
     // scroll region, and the cursor keeps its place on the screen across
     // 1047. The memory terminal keeps them per screen and reads this move
     // under those of the screen switched to, so the cursor can land elsewhere
-    // than in xterm whenever that screen's origin mode or scroll top is not
-    // xterm's one setting, on 1047 h and l alike. The table's tests pin where
-    // it lands. Neither `Now` nor the router knows a screen's origin mode or
-    // scroll region, and no harness is known to use 1047 with origin mode,
-    // so it is left so.
+    // than in xterm whenever that screen's origin mode or scroll region is
+    // not xterm's one setting, on 1047 h and l alike. The table's tests pin
+    // where it lands. Neither `Now` nor the router knows a screen's origin
+    // mode or scroll region, and no harness is known to use 1047 with origin
+    // mode, so it is left so.
     format!("{clear}\x1b[?47{set}\x1b[{};{}H", y + 1, x + 1).into_bytes()
 }
 
