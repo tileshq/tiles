@@ -1080,7 +1080,8 @@ const ASKED_BEFORE: &str = concat!(
 );
 
 /// The XTGETTCAP questions (kitty's `dpi_x`, `os_name`, `font_size`), which
-/// Terminal.app prints and GNU screen writes to its terminal as text.
+/// Terminal.app prints and GNU screen writes to its terminal as text, even
+/// where it is named tmux.
 const XTGETTCAP: [&str; 3] = [
     "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
     "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
@@ -1088,14 +1089,28 @@ const XTGETTCAP: [&str; 3] = [
 ];
 
 /// The terminals of [`PLAIN`] that show a DCS string's body.
-const PRINTS_DCS: [&str; 2] = ["Terminal.app", "GNU screen"];
+const PRINTS_DCS: [&str; 3] = [
+    "Terminal.app",
+    "GNU screen",
+    "GNU screen started from a tmux shell",
+];
+
+/// The terminals of [`PLAIN`] named tmux, which are not asked the XTGETTCAP
+/// questions either: GNU screen started from a tmux shell is named tmux too.
+const NAMED_TMUX: [&str; 4] = [
+    "tmux",
+    "an older tmux",
+    "tmux over ssh",
+    "GNU screen started from a tmux shell",
+];
 
 /// What a plain terminal named `name` in [`PLAIN`] is asked: the questions
 /// of before but the kitty graphics question, and where it shows a DCS
-/// string's body ([`PRINTS_DCS`]) but the XTGETTCAP questions too.
+/// string's body ([`PRINTS_DCS`]) or is named tmux ([`NAMED_TMUX`]) but the
+/// XTGETTCAP questions too.
 fn plain_asked(name: &str) -> String {
     let mut asked = ASKED_BEFORE[GRAPHICS.len()..].to_string();
-    if PRINTS_DCS.contains(&name) {
+    if PRINTS_DCS.contains(&name) || NAMED_TMUX.contains(&name) {
         for q in XTGETTCAP {
             asked = asked.replace(q, "");
         }
@@ -1136,6 +1151,15 @@ const PLAIN: &[(&str, Vars)] = &[
     (
         "GNU screen",
         &[("TERM", "screen.xterm-256color"), ("STY", "1.a")],
+    ),
+    (
+        "GNU screen started from a tmux shell",
+        &[
+            ("TERM_PROGRAM", "tmux"),
+            ("TERM", "screen.xterm-256color"),
+            ("TMUX", "/t,1,0"),
+            ("STY", "1.a"),
+        ],
     ),
     ("the Linux console", &[("TERM", "linux")]),
     (

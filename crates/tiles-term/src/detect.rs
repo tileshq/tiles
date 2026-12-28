@@ -313,10 +313,13 @@ mod plain_terminals {
     use super::{Plain, QUERIES_NO_DCS, QUERIES_NO_GRAPHICS};
 
     /// tmux, which takes the question as the pane's title and shows it in
-    /// the status line.
+    /// the status line. It answers none of the XTGETTCAP questions (tmux
+    /// 3.4 sends nothing back), and GNU screen started from its shell keeps
+    /// TMUX and is named tmux too, so it is asked no DCS string, which
+    /// screen would print.
     pub const TMUX: Plain = Plain {
         name: "tmux",
-        asked: QUERIES_NO_GRAPHICS,
+        asked: QUERIES_NO_DCS,
     };
     /// GNU screen, which passes no graphics, writes a DCS string's body to
     /// the terminal it runs in as text, and answers DA1 alone.
@@ -1737,7 +1740,17 @@ mod tests {
         );
         assert_eq!(
             super::questions(&env(&[("TMUX", "/t,1,0")])),
-            super::QUERIES_NO_GRAPHICS
+            super::QUERIES_NO_DCS
+        );
+        // GNU screen started from a tmux shell keeps its TMUX and is named
+        // tmux, so tmux's list is what screen writes out.
+        assert_eq!(
+            super::questions(&env(&[
+                ("TERM", "screen.xterm-256color"),
+                ("STY", "1.a"),
+                ("TMUX", "/t,1,0"),
+            ])),
+            super::QUERIES_NO_DCS
         );
     }
 
