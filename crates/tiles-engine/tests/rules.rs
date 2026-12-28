@@ -4159,13 +4159,20 @@ fn more_series_than_the_palette_can_tell_apart_are_refused_in_every_theme() {
             let err = draw(&intent(form, &fields, &series_rows(limit + 1)), theme)
                 .unwrap_err()
                 .to_string();
+            // Stacked parts add up, so their tail is one more part, Other;
+            // grouped bars and lines may be rates, which are not summed
+            // (ADR-171), so the fix leaves the rest out.
+            let fix = if form == "stacked-bar" {
+                format!("keep the top {} and group the rest as Other", limit - 1)
+            } else {
+                format!("keep the top {limit} and leave the rest out")
+            };
             assert_eq!(
                 err,
                 format!(
                     "fields.series: {} distinct values, at most {limit} can be told apart; \
-                     keep the top {} and group the rest as Other, or pick another form",
+                     {fix}, or pick another form",
                     limit + 1,
-                    limit - 1
                 ),
                 "{form} in {theme:?}"
             );
@@ -4509,36 +4516,124 @@ fn a_crowded_card_with_text_for_a_number_names_the_row_as_sent() {
     assert_eq!(drawn, sent, "the rows stay as sent");
 }
 
-/// A series the data already names `Others` joins the tail on a crowded
-/// stacked bar, so the card draws one Other, never `Others` beside it
-/// (ADR-171).
+/// A series the data already names `Others`, in any letter case and
+/// padded or not, joins the tail on a crowded stacked bar, so the card
+/// draws one Other, never `Others` beside it; a title naming it keeps it no
+/// more than any other part of the tail (ADR-171).
 #[test]
 fn a_crowded_stacked_bar_folds_its_own_others_into_other() {
-    let mut v = seven_services("Cloud spend by service", &[]);
-    for row in v["data"]["rows"].as_array_mut().unwrap() {
-        if row["service"] == "Database" {
-            row["service"] = "Others".into();
+    let limit = engine().tokens().palette(Theme::default()).series;
+    for (label, title) in [
+        ("Others", "Cloud spend by service"),
+        (" others ", "Cloud spend by service"),
+        ("OTHER", "Cloud spend by service"),
+        ("Others", "Others grew fastest"),
+    ] {
+        let mut v = seven_services(title, &[]);
+        for row in v["data"]["rows"].as_array_mut().unwrap() {
+            if row["service"] == "Database" {
+                row["service"] = label.into();
+            }
         }
+        let (mended, s) = mended_scene(&v);
+        s.unwrap_or_else(|e| panic!("seven services with {label:?}: {e}"));
+        let sums = series_sums(&mended);
+        assert_eq!(sums.len(), limit, "{label:?}, {title:?}: {sums:?}");
+        assert_eq!(
+            sums,
+            [
+                ("Compute".to_string(), 120.0),
+                ("Network".into(), 18.0),
+                ("Storage".into(), 54.0),
+                ("Logging".into(), 27.0),
+                ("Other".into(), 3.0 * f64::from(25 + 1 + 4)),
+            ],
+            "{label:?}, {title:?}: it joins Support and Backup in Other"
+        );
+        assert_eq!(
+            mended.notes,
+            [format!(
+                "Form stacked-bar tells at most {limit} series apart, so Tiles kept the {} \
+                 largest and summed the other 3 as one series, \"Other\".",
+                limit - 1
+            )],
+            "{label:?}, {title:?}: nothing named is kept"
+        );
     }
+}
+
+/// A highlight naming a crowded stacked bar's own `Other` or `Others`, in
+/// any letter case, is refused as before, the rows neither grouped nor
+/// noted: the group it names would hold more than the model sent
+/// (ADR-171).
+#[test]
+fn a_crowded_stacked_bar_highlighting_its_own_other_stays_refused() {
+    for label in ["Other", "Others", "others"] {
+        let mut v = seven_services(&format!("{label} drove cloud spend up"), &[label]);
+        for row in v["data"]["rows"].as_array_mut().unwrap() {
+            if row["service"] == "Database" {
+                row["service"] = label.into();
+            }
+        }
+        let (mended, s) = mended_scene(&v);
+        assert_eq!(mended.highlight, [label], "the title names {label:?}");
+        assert!(s.is_err(), "{label:?}: refused");
+        assert!(mended.notes.is_empty(), "{label:?}: {:?}", mended.notes);
+        assert_eq!(series_sums(&mended).len(), 7, "{label:?}: nothing grouped");
+    }
+}
+
+/// A crowded card's series are ranked by the size of their values, so one
+/// far below zero is among the largest: six lines keep it and leave out
+/// the smallest (ADR-171).
+#[test]
+fn a_crowded_card_ranks_a_series_below_zero_by_its_size() {
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|i| {
+            let v = if i == 0 { -100 } else { 10 * (i + 1) };
+            ["W1", "W2", "W3"].map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": v}))
+        })
+        .collect();
+    for form in ["multi-line", "grouped-bar"] {
+        let mut v = intent(
+            form,
+            &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+            &rows,
+        );
+        v["title"] = "Six build jobs' margin by week".into();
+        let (mended, s) = mended_scene(&v);
+        s.unwrap_or_else(|e| panic!("{form}: {e}"));
+        let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(
+            names,
+            ["job0", "job2", "job3", "job4", "job5"],
+            "{form}: job0, at -100, is kept and job1 left out"
+        );
+    }
+}
+
+/// Series named by single letters on a crowded grouped bar titled "A look
+/// at …" take no accent from the title's article, as ADR-156 reads it:
+/// `A`, the smallest, is left out, not kept for the accent (ADR-171).
+#[test]
+fn a_crowded_grouped_bar_of_letters_takes_no_accent_from_an_article() {
+    let rows: Vec<serde_json::Value> = ["A", "B", "C", "D", "E", "F"]
+        .iter()
+        .zip(1..)
+        .flat_map(|(s, i)| ["Q1", "Q2"].map(|q| serde_json::json!({"q": q, "s": s, "v": 10 * i})))
+        .collect();
+    let mut v = intent(
+        "grouped-bar",
+        &serde_json::json!({"x": "q", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "A look at plan revenue by quarter".into();
     let (mended, s) = mended_scene(&v);
-    s.unwrap_or_else(|e| panic!("seven services with Others: {e}"));
-    let sums = series_sums(&mended);
-    assert_eq!(
-        sums.len(),
-        engine().tokens().palette(Theme::default()).series,
-        "{sums:?}"
-    );
-    assert_eq!(
-        sums,
-        [
-            ("Compute".to_string(), 120.0),
-            ("Network".into(), 18.0),
-            ("Storage".into(), 54.0),
-            ("Logging".into(), 27.0),
-            ("Other".into(), 3.0 * f64::from(25 + 1 + 4)),
-        ],
-        "Others joins Support and Backup in Other"
-    );
+    let s = s.unwrap_or_else(|e| panic!("six plans: {e}"));
+    let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(names, ["B", "C", "D", "E", "F"]);
+    assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
+    assert!(!s.marks().any(|m| m.highlighted), "no accent");
 }
 
 /// The series of scene `s`'s marks drawn in the accent, read from
@@ -4649,9 +4744,32 @@ fn crowded_series_keep_every_series_the_title_names() {
         "Support, Backup, Network, Logging and Storage all rose",
         &[],
     ));
-    assert!(s.is_err(), "the named services cannot all be told apart");
+    // The fix says what helps: fewer series named in the title, not the
+    // top four, which would leave out one the title is about.
+    assert_eq!(
+        s.unwrap_err().to_string(),
+        format!(
+            "fields.series: 7 distinct values, at most {} can be told apart; name at most {} \
+             series in the title, keep those and group the rest as Other, or pick another form",
+            pal.series,
+            pal.series - 1
+        )
+    );
     assert!(mended.notes.is_empty(), "{:?}", mended.notes);
     assert!(series_sums(&mended).iter().all(|(n, _)| n != "Other"));
+    // Six lines whose title names all six: the fix names the title, and
+    // groups nothing, since lines are not summed.
+    v["title"] = "job0, job1, job2, job3, job4 and job5 all failed".into();
+    let (mended, s) = mended_scene(&v);
+    assert_eq!(
+        s.unwrap_err().to_string(),
+        format!(
+            "fields.series: 6 distinct values, at most {0} can be told apart; name at most {0} \
+             series in the title, keep those and leave the rest out, or pick another form",
+            pal.series
+        )
+    );
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
 }
 
 /// A highlight naming a period, which the title names, still keeps the
@@ -4799,7 +4917,15 @@ fn crowded_series_never_reorder_the_periods() {
     );
     v["title"] = "Six build jobs by week".into();
     let (mended, s) = mended_scene(&v);
-    assert!(s.is_err(), "the kept lines would open on W2");
+    // Refused, with a fix that sums no lines into Other (ADR-171).
+    let limit = engine().tokens().palette(Theme::default()).series;
+    assert_eq!(
+        s.expect_err("the kept lines would open on W2").to_string(),
+        format!(
+            "fields.series: 6 distinct values, at most {limit} can be told apart; keep the top \
+             {limit} and leave the rest out, or pick another form"
+        )
+    );
     assert!(mended.notes.is_empty(), "{:?}", mended.notes);
 }
 
@@ -4859,14 +4985,20 @@ fn unnamed_stacks_and_groups_beside_a_highlight_stay_apart_or_are_refused() {
         );
         let mut v = intent(form, &fields, &series_rows(neutrals + 2));
         v["highlight"] = serde_json::json!(["S0"]);
+        let fix = if form == "stacked-bar" {
+            format!(
+                "{} beside the highlight and group the rest as Other",
+                neutrals - 1
+            )
+        } else {
+            format!("{neutrals} beside the highlight and leave the rest out")
+        };
         assert_eq!(
             scene_of(&v).unwrap_err().to_string(),
             format!(
                 "fields.series: {} series outside the highlight, at most {neutrals} can be told \
-                 apart; keep the top {} beside the highlight and group the rest as Other, or \
-                 pick another form",
+                 apart; keep the top {fix}, or pick another form",
                 neutrals + 1,
-                neutrals - 1
             ),
             "{form}"
         );
