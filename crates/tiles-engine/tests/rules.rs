@@ -4564,10 +4564,12 @@ fn a_crowded_stacked_bar_folds_its_own_others_into_other() {
 
 /// A highlight naming a crowded stacked bar's own `Other` or `Others`, in
 /// any letter case, is refused as before, the rows neither grouped nor
-/// noted: the group it names would hold more than the model sent
-/// (ADR-171).
+/// noted: the group it names would hold more than the model sent. Its fix
+/// leaves the rest out rather than grouping it into the highlighted
+/// `Other`, and the card it asks for draws (ADR-171).
 #[test]
 fn a_crowded_stacked_bar_highlighting_its_own_other_stays_refused() {
+    let neutrals = engine().tokens().palette(Theme::default()).neutrals.len();
     for label in ["Other", "Others", "others"] {
         let mut v = seven_services(&format!("{label} drove cloud spend up"), &[label]);
         for row in v["data"]["rows"].as_array_mut().unwrap() {
@@ -4577,9 +4579,30 @@ fn a_crowded_stacked_bar_highlighting_its_own_other_stays_refused() {
         }
         let (mended, s) = mended_scene(&v);
         assert_eq!(mended.highlight, [label], "the title names {label:?}");
-        assert!(s.is_err(), "{label:?}: refused");
+        assert_eq!(
+            s.expect_err("refused").to_string(),
+            format!(
+                "fields.series: 6 series outside the highlight, at most {neutrals} can be told \
+                 apart; keep the top {neutrals} beside the highlight and leave the rest out, or \
+                 pick another form"
+            ),
+            "{label:?}: the fix groups nothing into the highlighted {label:?}"
+        );
         assert!(mended.notes.is_empty(), "{label:?}: {:?}", mended.notes);
         assert_eq!(series_sums(&mended).len(), 7, "{label:?}: nothing grouped");
+        // Followed, the fix draws: the highlighted series and the largest
+        // of the rest, as sent.
+        let top = [
+            "Compute", "Storage", "Logging", "Network", "Backup", "Support",
+        ];
+        v["data"]["rows"].as_array_mut().unwrap().retain(|r| {
+            r["service"] == label || top[..neutrals].contains(&r["service"].as_str().unwrap())
+        });
+        let (mended, s) = mended_scene(&v);
+        s.unwrap_or_else(|e| panic!("{label:?} beside the top {neutrals}: {e}"));
+        assert_eq!(mended.highlight, [label]);
+        assert!(mended.notes.is_empty(), "{label:?}: {:?}", mended.notes);
+        assert_eq!(series_sums(&mended).len(), neutrals + 1, "{label:?}");
     }
 }
 
@@ -5079,30 +5102,42 @@ fn unnamed_stacks_and_groups_beside_a_highlight_stay_apart_or_are_refused() {
     }
 }
 
+/// Bar-line's columns sit side by side and may be rates, so its crowded
+/// refusal leaves the rest out rather than grouping it as Other, beside a
+/// named line or not, and keeping the top it names draws (ADR-171).
 #[test]
 fn the_advice_beside_a_named_line_draws_when_followed() {
-    // Beside a bar-line's named line every series, Other too, takes a
-    // neutral, so keeping the top the refusal names plus Other must draw.
-    let neutrals = engine().tokens().palette(Theme::default()).neutrals.len();
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s", "line": "r"});
-    let with_line = |n: usize| {
+    let with_line = |n: usize, named: bool| {
         let mut rows = series_rows(n);
         for row in rows.iter_mut().take(2) {
             row["r"] = 5.into();
         }
         let mut v = intent("bar-line", &fields, &rows);
-        v["highlight"] = serde_json::json!(["r"]);
+        if named {
+            v["highlight"] = serde_json::json!(["r"]);
+        }
         v
     };
-    let err = scene_of(&with_line(neutrals + 1)).unwrap_err().to_string();
-    let top: usize = err
-        .split("keep the top ")
-        .nth(1)
-        .and_then(|t| t.split(' ').next())
-        .and_then(|n| n.parse().ok())
-        .unwrap_or_else(|| panic!("{err}"));
-    scene_of(&with_line(top + 1))
-        .unwrap_or_else(|e| panic!("the top {top} and Other beside the line: {e}"));
+    let pal = engine().tokens().palette(Theme::default()).clone();
+    // Beside a named line every series takes a neutral; else the line takes
+    // a series colour of its own (ADR-159).
+    for (named, told, by) in [
+        (true, pal.neutrals.len(), " beside the highlight"),
+        (false, pal.series - 1, ""),
+    ] {
+        let err = scene_of(&with_line(told + 1, named))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.ends_with(&format!(
+                "; keep the top {told}{by} and leave the rest out, or pick another form"
+            )),
+            "named {named}: {err}"
+        );
+        scene_of(&with_line(told, named))
+            .unwrap_or_else(|e| panic!("the top {told}, named {named}: {e}"));
+    }
 }
 
 #[test]
