@@ -609,11 +609,13 @@ impl Above {
     }
 }
 
-/// Process `pid` and its parent's id.
+/// Process `pid` and its parent's id. `-ww` has `ps` give the command whole:
+/// without it `ps` cuts the command at the width it takes its screen to
+/// have, 79 columns on macOS where it runs on no terminal.
 fn ancestor(run: &Run<'_>, pid: u32) -> Result<(Ancestor, u32), String> {
     let said = run(&Cmd::new(
         PS,
-        &["-o", "ppid=,tty=,command=", "-p", &pid.to_string()],
+        &["-ww", "-o", "ppid=,tty=,command=", "-p", &pid.to_string()],
     ))?;
     let mut words = said.trim().splitn(2, char::is_whitespace);
     let parent = words

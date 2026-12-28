@@ -1,5 +1,6 @@
 //! Each opener's command, built from a terminal's own variables and run by a
-//! fake that records it; nothing here starts a program.
+//! fake that records it; only the two tests of this system's `ps` start a
+//! program.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -1022,6 +1023,50 @@ fn this_systems_ps_lists_this_process_and_its_parent() {
         "{:?}",
         above.failed
     );
+}
+
+/// The command this system's `ps` lists for `program` started under the
+/// name `named`, where `ps` takes its screen to be 79 columns wide: what
+/// macOS's does on no terminal, as under a harness, and any `ps` where
+/// `COLUMNS` says so.
+fn listed_on_a_narrow_screen(program: &str, named: &str, args: &[&str]) -> Result<String, String> {
+    use std::os::unix::process::CommandExt as _;
+    use std::process::{Command, Stdio};
+    let narrow = |cmd: &Cmd| {
+        Command::new(&cmd.program)
+            .args(&cmd.args)
+            .env("COLUMNS", "79")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+            .map_err(|e| e.to_string())
+    };
+    // It reads its standard input, which stays open until it is listed.
+    let mut child = Command::new(program)
+        .arg0(named)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let listed = super::ancestor(&narrow, child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+    listed.map(|(found, _)| found.command)
+}
+
+// ADR-073: Ghostty and `tiles run` are found by their commands, and `ps`
+// cuts a command at the width it takes its screen to have.
+#[test]
+fn this_systems_ps_gives_a_command_longer_than_its_screen_whole() {
+    const HOME: &str = "/Users/a.person.with.a.long.name";
+    let app = format!("{HOME}/Applications/Ghostty.app/Contents/MacOS/ghostty");
+    assert_eq!(listed_on_a_narrow_screen("cat", &app, &[]), Ok(app.clone()));
+    let tiles = format!("{HOME}/Projects/tiles/target/debug/tiles");
+    let wrapper = listed_on_a_narrow_screen("awk", &tiles, &["run"]);
+    assert_eq!(wrapper, Ok(format!("{tiles} run")));
+    assert!(super::is_wrapper(&wrapper.unwrap()));
 }
 
 #[test]
