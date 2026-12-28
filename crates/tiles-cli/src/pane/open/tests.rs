@@ -1024,6 +1024,108 @@ fn this_systems_ps_lists_this_process_and_its_parent() {
     );
 }
 
+/// What `ps` says of this session and of each process above it in turn, by
+/// its tty and command; the last is a child of process 1.
+fn listed(chain: &[(&str, &str)]) -> impl Fn(&Cmd) -> Option<String> + use<> {
+    let mut lines = HashMap::new();
+    let mut pid = PID;
+    for (n, (tty, command)) in chain.iter().enumerate() {
+        let parent = if n + 1 == chain.len() { 1 } else { pid - 1 };
+        lines.insert(pid.to_string(), format!("{parent:>5} {tty:<8} {command}\n"));
+        pid -= 1;
+    }
+    move |cmd: &Cmd| {
+        (cmd.program == PS).then(|| {
+            let line = cmd.args.last().and_then(|pid| lines.get(pid));
+            line.cloned().unwrap_or_default()
+        })
+    }
+}
+
+/// The MCP server, which has no tty.
+const MCP: (&str, &str) = ("?", "/opt/tiles mcp");
+/// herdr's server, which a pane's shell is a child of (herdr 0.9.5 on Linux).
+const HERDR_SERVER: (&str, &str) = ("?", "herdr server --session main");
+
+// A terminal started from the shell of a herdr pane keeps that pane's
+// `TERM_PROGRAM` and `HERDR_PANE_ID`. Konsole, urxvt and st name themselves in
+// no variable `Place::of` reads, so only the processes above a session tell
+// such a window from the pane it was started from.
+#[test]
+fn herdr_is_split_only_from_the_pane_this_session_is_in() {
+    let herdr = |term: &'static str| {
+        [
+            ("TERM", term),
+            ("TERM_PROGRAM", "herdr"),
+            ("HERDR_PANE_ID", "w1:p1"),
+        ]
+    };
+    for term in ["xterm-256color", "rxvt-unicode-256color", "st-256color"] {
+        assert_eq!(Place::of(&env(&herdr(term))), Ok(Place::Herdr), "{term}");
+    }
+    let split = |chain: &[(&str, &str)]| {
+        let tree = listed(chain);
+        opened(&herdr("xterm-256color"), |cmd: &Cmd| {
+            Ok(tree(cmd).unwrap_or_else(|| match cmd.args[1].as_str() {
+                "split" => r#"{"result":{"pane":{"pane_id":"w1:p2"}}}"#.into(),
+                _ => String::new(),
+            }))
+        })
+    };
+    let (pane, wrapper) = (("pts/5", "-bash"), "/opt/tiles run claude");
+    // In the pane, and under `tiles run`'s wrapper there.
+    for chain in [
+        &[MCP, ("pts/5", "claude"), pane, HERDR_SERVER][..],
+        &[
+            MCP,
+            ("pts/9", "claude"),
+            ("pts/5", wrapper),
+            pane,
+            HERDR_SERVER,
+        ],
+    ] {
+        let (_, how, ran) = split(chain);
+        assert_eq!(how, Opened::Split, "{chain:?}");
+        assert_eq!(ran.len(), 2, "{chain:?}");
+    }
+    // In a window of a terminal that was started from the pane's shell.
+    let (agent, own) = (("pts/9", "claude"), ("pts/9", "-bash"));
+    for window in ["/usr/bin/konsole", "urxvt", "st"] {
+        for chain in [
+            &[MCP, agent, own, ("pts/5", window), pane, HERDR_SERVER][..],
+            // Under the wrapper there.
+            &[
+                MCP,
+                ("pts/11", "claude"),
+                ("pts/9", wrapper),
+                own,
+                ("pts/5", window),
+                pane,
+                HERDR_SERVER,
+            ],
+            // A terminal that left the shell's tty, as one under `setsid`.
+            &[MCP, agent, own, ("?", window), pane, HERDR_SERVER],
+        ] {
+            let (_, how, ran) = split(chain);
+            assert_eq!(ran, [], "{chain:?}");
+            assert_eq!(
+                by_hand(how),
+                "the herdr pane in HERDR_PANE_ID is not the one this session is in",
+                "{chain:?}"
+            );
+        }
+    }
+    // A session on no tty is in no pane.
+    let (_, how, ran) = split(&[MCP, HERDR_SERVER]);
+    assert_eq!(ran, []);
+    assert!(by_hand(how).contains("HERDR_PANE_ID is not the one"));
+    // A terminal whose windows are another program's, started elsewhere.
+    let server = ("?", "/usr/libexec/gnome-terminal-server");
+    let (_, how, ran) = split(&[MCP, agent, own, server]);
+    assert_eq!(ran, []);
+    assert_eq!(by_hand(how), "this session runs under no herdr process");
+}
+
 #[test]
 fn herdr_and_rex_are_not_split_from_another_emulator_started_in_them() {
     let places = [
