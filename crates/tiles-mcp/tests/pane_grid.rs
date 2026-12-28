@@ -560,6 +560,63 @@ fn a_page_too_tall_for_its_pane_shortens_its_plots_until_it_fits() {
     );
 }
 
+// ADR-221: a card's foot stands on a whole pixel, so on cells that are not
+// a whole number of CSS pixels tall (39 device pixels at two to one) a plot
+// shorter by the rows its line is to lose can leave the line a row over.
+// The line is then laid out again with its plots a row shorter, so every
+// shortfall the plots can give still fits, no plot under 4 rows.
+#[test]
+fn a_line_left_a_row_over_is_laid_out_again_a_row_shorter() {
+    let painter = EnginePainter::new().unwrap();
+    let json = fixture("seven-cards.json");
+    let cell = 39.0 / 2.0;
+    let at = |view: Option<u16>| {
+        lay_on(&painter, &json, 83, view, (18.0, 39.0, 2.0))
+            .0
+            .expect("the fixture should lay out")
+    };
+    let whole = at(None);
+    let rows = whole.cells.1;
+    let (mut gave, mut again) = (Vec::new(), Vec::new());
+    for short in 1..rows {
+        let view = rows - short;
+        let page = at(Some(view));
+        if page == whole {
+            continue;
+        }
+        gave.push(short);
+        assert_eq!(
+            page.cells.1, view,
+            "{short} rows short: the page fits its rows"
+        );
+        let mut longer = false;
+        for (a, b) in page.cards.iter().zip(&whole.cards) {
+            if a.scene.plot.height() + 0.5 < b.scene.plot.height() {
+                assert!(
+                    a.scene.plot.height() >= 4.0 * cell - 0.5,
+                    "{short} rows short: a {} plot is {} px",
+                    a.scene.form,
+                    a.scene.plot.height()
+                );
+            }
+            // A plot asked to be shorter by more than the rows its card
+            // lost: its line was laid out a second time.
+            let lost = f32::from(b.cells.1.saturating_sub(a.cells.1)) * cell;
+            longer |= a.align.is_some_and(|align| align.shorter > lost + 0.5);
+        }
+        if longer {
+            again.push(short);
+        }
+    }
+    // Every shortfall from one row up to the most the plots can give fits.
+    let most = *gave.last().expect("some shortfall fits");
+    assert_eq!(gave, (1..=most).collect::<Vec<_>>());
+    assert!(
+        !again.is_empty(),
+        "no line of this page lands a row over, so nothing here is laid out again"
+    );
+}
+
 // ADR-204: a card that stands alone on its page is on a card's own
 // measures, and is fitted only where it is within a quarter of fitting,
 // its plot never under 6 rows.
