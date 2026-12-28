@@ -104,9 +104,12 @@ fn runs_as_tiles(path: &str, this: &Path) -> bool {
 /// own, where a typed line wraps and is retyped by eye (ADR-203). `tiles`
 /// goes by its name where this process's `PATH` leads to it first. A
 /// variable is left out only where a pane started without it does the same
-/// from any shell: a scale that is the one drawn at with none, and
-/// [`RUN_OMNI_ENV`] at `0`, since a session started without Omni draws no
-/// card whose rows come from Omni and tells its pane none to ask (ADR-071).
+/// from any shell: [`RUN_OMNI_ENV`] at `0`, since a session started without
+/// Omni draws no card whose rows come from Omni and tells its pane none to
+/// ask (ADR-071). The session's scale always stays, at 2 as well: a pane
+/// started without one finds its own as `tiles run` does (ADR-179), from
+/// the terminal it is started in, the Mac's displays and the saved setting,
+/// and this process cannot vouch that it finds the session's.
 /// The cache and settings directories always stay, whatever their value:
 /// Codex starts its MCP servers with a trimmed environment, so this process
 /// cannot vouch that the user's shell would find the same `XDG_*`
@@ -115,11 +118,7 @@ fn runs_as_tiles(path: &str, this: &Path) -> bool {
 /// ([`super::link`]). A split keeps the whole command, since a terminal
 /// starts it in an environment of its own.
 fn by_hand(start: &Start, tiles: &Path, env: &dyn Fn(&str) -> Option<String>) -> Start {
-    let scale = |value: &str| {
-        tiles_mcp::look_from_env(&|k| (k == SCALE_ENV).then(|| value.to_string())).scale
-    };
     let says_something = |var: &String| match var.split_once('=') {
-        Some((SCALE_ENV, value)) => (scale(value) - scale("")).abs() > f32::EPSILON,
         Some((RUN_OMNI_ENV, value)) => value != "0",
         _ => true,
     };

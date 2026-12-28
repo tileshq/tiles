@@ -2309,11 +2309,18 @@ fn usual_dirs() -> String {
     format!("/usr/bin/env TILES_CACHE_DIR={CACHE} TILES_CONFIG_DIR={CONFIG}")
 }
 
+/// [`usual_dirs`] and then the scale of the session [`given_by_hand`] gives
+/// the command, 2: how its command starts.
+fn usual_start() -> String {
+    format!("{} TILES_SCALE=2", usual_dirs())
+}
+
 // ADR-203: the user types the command by hand from a reply that wraps it, so
 // it is the shortest that starts the same pane from any shell of their own:
-// only a scale of 2 and `TILES_RUN_OMNI=0` are left out, and each variable
-// that says something a shell would not is kept. The line's address is in
-// every one, since only it names the session's line.
+// only `TILES_RUN_OMNI=0` is left out, and each variable that says something
+// a shell would not is kept. The session's scale is one, at 2 as well, since
+// a pane started without it finds its own (ADR-179). The line's address is
+// in every one, since only it names the session's line.
 #[test]
 fn the_command_given_by_hand_leaves_out_only_what_any_shell_does_anyway() {
     let root = std::env::temp_dir().join(format!("tiles-by-hand-{}", std::process::id()));
@@ -2322,14 +2329,19 @@ fn the_command_given_by_hand_leaves_out_only_what_any_shell_does_anyway() {
     let (tiles, bin) = (tiles.to_str().unwrap(), root.join("bin"));
     let given = |set: &[(&str, &str)]| given_by_hand(tiles, bin.to_str().unwrap(), set);
     let rest = format!("tiles pane {ID} --agent {ADDRESS}");
-    let shortest = format!("{} {rest}", usual_dirs());
-    assert_eq!(given(&[]), shortest);
+    let usual = format!("{} {rest}", usual_start());
+    assert_eq!(given(&[]), usual);
     for (set, kept) in [
-        // A theme set for the session, a scale other than the usual, and a
-        // session that reaches Omni through the Omni CLI's login.
-        (&[("TILES_THEME", "light")][..], "TILES_THEME=light"),
+        // A theme set for the session, the session's scale whichever it is
+        // and however it is spelled, and a session that reaches Omni through
+        // the Omni CLI's login.
+        (
+            &[("TILES_THEME", "light")][..],
+            "TILES_THEME=light TILES_SCALE=2",
+        ),
         (&[("TILES_SCALE", "1")], "TILES_SCALE=1"),
-        (&[("TILES_RUN_OMNI", "1")], "TILES_RUN_OMNI=1"),
+        (&[("TILES_SCALE", "2.0")], "TILES_SCALE=2.0"),
+        (&[("TILES_RUN_OMNI", "1")], "TILES_SCALE=2 TILES_RUN_OMNI=1"),
     ] {
         assert_eq!(
             given(set),
@@ -2337,15 +2349,13 @@ fn the_command_given_by_hand_leaves_out_only_what_any_shell_does_anyway() {
             "{set:?}"
         );
     }
-    // The usual scale spelled another way, or no scale and no Omni word at
-    // all, says nothing new.
-    for set in [
-        &[("TILES_SCALE", "2.0")][..],
-        &[("TILES_SCALE", "")],
-        &[("TILES_RUN_OMNI", "")],
-    ] {
-        assert_eq!(given(set), shortest, "{set:?}");
-    }
+    // No Omni word at all says nothing new, and a session with no scale has
+    // none to give: its pane finds its own.
+    assert_eq!(given(&[("TILES_RUN_OMNI", "")]), usual);
+    assert_eq!(
+        given(&[("TILES_SCALE", "")]),
+        format!("{} {rest}", usual_dirs())
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2403,7 +2413,7 @@ fn the_command_given_by_hand_always_names_the_sessions_directories() {
             given(&set),
             format!(
                 "/usr/bin/env TILES_CACHE_DIR={cache} TILES_CONFIG_DIR={config} \
-                 tiles pane {ID} --agent {ADDRESS}"
+                 TILES_SCALE=2 tiles pane {ID} --agent {ADDRESS}"
             ),
             "{set:?}"
         );
@@ -2428,8 +2438,8 @@ fn the_command_given_by_hand_names_tiles_only_where_a_shell_finds_this_one() {
     std::fs::create_dir_all(dir("empty")).unwrap();
     let (bin, linked, other) = (dir("bin"), dir("linked"), dir("other"));
     let (unrun, empty) = (dir("unrun"), dir("empty"));
-    let short = format!("{} tiles pane {ID} --agent {ADDRESS}", usual_dirs());
-    let whole = format!("{} {tiles} pane {ID} --agent {ADDRESS}", usual_dirs());
+    let short = format!("{} tiles pane {ID} --agent {ADDRESS}", usual_start());
+    let whole = format!("{} {tiles} pane {ID} --agent {ADDRESS}", usual_start());
     for (path, named) in [
         (bin.clone(), true),
         (linked, true),
@@ -2449,7 +2459,7 @@ fn the_command_given_by_hand_names_tiles_only_where_a_shell_finds_this_one() {
     // A `tiles` that is no file here, as a test's is, keeps its path.
     assert_eq!(
         given_by_hand("/opt/tiles", &bin, &[]),
-        format!("{} /opt/tiles pane {ID} --agent {ADDRESS}", usual_dirs())
+        format!("{} /opt/tiles pane {ID} --agent {ADDRESS}", usual_start())
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2533,7 +2543,10 @@ fn the_short_command_given_by_hand_still_opens_the_sessions_pane() {
         .find(|l| l.contains(" --agent "))
         .unwrap_or_else(|| panic!("{said}"));
     assert!(
-        line.starts_with(&format!("{} tiles pane a1b2c3 --agent /dev/", usual_dirs())),
+        line.starts_with(&format!(
+            "{} tiles pane a1b2c3 --agent /dev/",
+            usual_start()
+        )),
         "{said}"
     );
     // On a line of its own, after words that end in a colon: how the chart
