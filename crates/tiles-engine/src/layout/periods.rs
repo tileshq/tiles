@@ -310,8 +310,9 @@ fn number_steps() -> impl Iterator<Item = i64> {
 
 /// The periods under a plot as they are best read: ISO dates and times
 /// written short, and, `thin`, a run too long for the plot's width kept at
-/// a round step (a calendar step for times, 1, 2, 2.5 or 5 times a power
-/// of ten for whole numbers) of at most `ticks` labels. `fits` says how
+/// a round step (a calendar step for times, or a clock step from the first
+/// where none suits, as `times` says; 1, 2, 2.5 or 5 times a power of ten
+/// for whole numbers) of at most `ticks` labels. `fits` says how
 /// many labels as wide as the widest given fit across the plot; a run
 /// that fits keeps every label. `None` when the labels are neither dates
 /// nor whole numbers, are already read best as given, or are whole
