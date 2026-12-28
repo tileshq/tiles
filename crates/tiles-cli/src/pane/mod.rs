@@ -3597,18 +3597,33 @@ mod tests {
         assert!(text.contains("\n  tiles pane      "), "{text}");
         let help = crate::help::command("pane", &[]).unwrap();
         assert!(help.contains(&format!("usage: {USAGE}\n")), "{help}");
-        // What scripts/check-release-binary.py looks for in a binary, to
-        // tell one with the pane from one without: its list holds these
-        // words, and the usage text starts with them, so a reworded usage
-        // cannot leave that check looking for words no build has.
-        let needle = "tiles pane <chart.json";
-        assert!(USAGE.starts_with(needle), "{USAGE}");
+        // scripts/check-release-binary.py tells a binary with the pane from
+        // one without by these words: run on bytes that hold the usage text,
+        // it names them as an unreleased command, and on the same bytes
+        // without it, it does not, so a reworded usage cannot leave that
+        // check looking for words no build has.
         let script = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../scripts/check-release-binary.py"
         );
-        let script = std::fs::read_to_string(script).unwrap();
-        assert!(script.contains(&format!("b\"{needle}\"")), "{needle}");
+        let file = std::env::temp_dir().join(format!("tiles-usage-{}", std::process::id()));
+        let check = |usage: &str| {
+            std::fs::write(&file, [b"\0\x7fELF", usage.as_bytes(), b"\0"].concat()).unwrap();
+            std::process::Command::new("python3")
+                .arg(script)
+                .arg(&file)
+                .output()
+                .unwrap()
+        };
+        let line = "unreleased command 'tiles pane <chart.json' is in the binary";
+        let with = check(USAGE);
+        let without = check("");
+        std::fs::remove_file(&file).unwrap();
+        let stderr = String::from_utf8_lossy(&with.stderr);
+        assert_eq!(with.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains(line), "{stderr}");
+        let stderr = String::from_utf8_lossy(&without.stderr);
+        assert!(!stderr.contains(line), "{stderr}");
     }
 
     use super::{
