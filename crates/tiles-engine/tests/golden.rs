@@ -640,6 +640,37 @@ fn every_pane_heading_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// A card of the pane before its rows are here (ADR-220): its title and
+/// what it waits for, as tall as the chart to come; and one left without
+/// rows, its reason wrapped under the title.
+#[test]
+fn every_pane_waiting_card_matches_its_baselines_in_every_theme() {
+    use tiles_engine::pane::Wait;
+    let engine = Engine::new().expect("the embedded assets should load");
+    let title = "Revenue grew 12% in the second quarter";
+    let loading = Wait::Loading("Asking Omni's orders topic for its rows…");
+    let failed = Wait::Failed(
+        "omni: the query was refused: no field named orders.revenue_eur in the orders topic",
+    );
+    for (name, wait, min_height) in [
+        ("pane-waiting", loading, 128.0),
+        ("pane-waiting-failed", failed, 0.0),
+    ] {
+        for &theme in Theme::all() {
+            let opts = Options {
+                width: 416.0,
+                theme,
+                cell_height: Some(16.0),
+            };
+            let scene = engine.pane_waiting(title, wait, min_height, &opts);
+            let png = engine
+                .png(&scene, 1.0)
+                .expect("the waiting card should draw");
+            assert_golden(&format!("{name}-{}", theme.name()), &png);
+        }
+    }
+}
+
 /// The worst cases' names, `<form>-<case>`, sorted, after checking every
 /// form has a `<form>-worst` case.
 fn worst_case_names(engine: &Engine) -> Vec<String> {

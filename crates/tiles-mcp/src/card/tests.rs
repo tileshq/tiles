@@ -5690,3 +5690,167 @@ fn the_needs_its_session_line_names_a_file_as_where_the_rows_came_from() {
         "{omni}"
     );
 }
+
+/// One card of a call: its form, its title and where its rows come from.
+fn asking(form: &str, title: &str, data: &serde_json::Value) -> serde_json::Value {
+    // An Omni card names its columns as Omni's fields.
+    let fields = if data.get("omni").is_some() {
+        serde_json::json!({ "x": "orders.region", "y": "orders.revenue" })
+    } else {
+        serde_json::json!({ "x": "region", "y": "revenue" })
+    };
+    serde_json::json!({
+        "v": 1, "form": form, "title": title,
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": fields,
+        "data": data,
+    })
+}
+
+// ADR-220: the pane reads a call's cards, in the order asked, their titles
+// and where each one's rows come from without asking any source, and lays
+// one waiting card out for each under the call's heading.
+#[test]
+fn a_call_is_read_without_asking_a_source() {
+    use super::{PANE_MARGIN, Pending, RowsFrom};
+    use tiles_engine::pane::Wait;
+
+    let rows = serde_json::json!({ "rows": [
+        { "region": "North", "revenue": 4 }, { "region": "South", "revenue": 3 }
+    ] });
+    let omni = serde_json::json!({ "omni": {
+        "topic": "orders", "fields": ["orders.region", "orders.revenue"]
+    } });
+    let file = serde_json::json!({ "file": { "path": "reports/2026/orders.csv" } });
+    let warehouse = serde_json::json!({ "warehouse": { "sql": "SELECT region, revenue FROM t" } });
+    let mut call = asking("bar", "The north leads in Omni", &omni);
+    call["dashboard"] = serde_json::json!({ "title": "Revenue by region", "note": "All shops" });
+    call["row"] = serde_json::json!([asking("column", "The north leads in a file", &file)]);
+    call["rows"] = serde_json::json!([[
+        asking("lollipop", "The north leads in the call", &rows),
+        asking("bar", "The north leads in the warehouse", &warehouse),
+    ]]);
+    let pending = Pending::read(&call.to_string()).unwrap();
+    let from: Vec<&RowsFrom> = pending.cards.iter().map(|c| &c.from).collect();
+    assert_eq!(
+        from,
+        [
+            &RowsFrom::Omni("orders".into()),
+            &RowsFrom::File("orders.csv".into()),
+            &RowsFrom::Call,
+            &RowsFrom::Warehouse,
+        ]
+    );
+    let forms: Vec<&str> = pending.cards.iter().map(|c| c.form.as_str()).collect();
+    assert_eq!(forms, ["bar", "column", "lollipop", "bar"]);
+    assert!(pending.fetches() && pending.asks_warehouse());
+    let heading = pending.heading.as_ref().unwrap();
+    assert_eq!(
+        (heading.title.as_str(), heading.note.as_deref()),
+        ("Revenue by region", Some("All shops"))
+    );
+
+    // A call that holds its rows waits for nothing, and one that breaks a
+    // rule is refused as the chart tool refuses it.
+    let inline = asking("bar", "The north leads", &rows).to_string();
+    let held = Pending::read(&inline).unwrap();
+    assert!(!held.fetches() && !held.asks_warehouse());
+    let refused = super::Call::read("{}", &EnginePainter::new().unwrap(), &no_omni)
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(Refusal::Intent(Pending::read("{}").unwrap_err()), refused);
+
+    // A waiting card's title is no longer than a card's, and a title a
+    // card refuses is refused here too.
+    let cut = Pending::read(&asking("bar", &"t".repeat(200), &rows).to_string()).unwrap();
+    let title = &cut.cards[0].title;
+    assert_eq!(title.chars().count(), tiles_intent::MAX_TITLE_CHARS);
+    assert!(title.ends_with('…'), "{title:?}");
+    assert!(Pending::read(&asking("bar", "Red\u{1b}[31m", &rows).to_string()).is_err());
+
+    // Laid out: the heading, then a card for each, saying what it is told
+    // to under its own title, inside the pane and clear of the others.
+    let painter = EnginePainter::new().unwrap();
+    let says: Vec<String> = (0..4).map(|i| format!("Waiting for source {i}…")).collect();
+    for cols in [60, 100, 160] {
+        let look = Look {
+            term_cols: cols,
+            ..Look::default()
+        };
+        let laid = pending.lay_out_pane(&painter, &look, |i| Wait::Loading(&says[i]));
+        assert_eq!(laid.cards.len(), 5, "{cols} columns");
+        let texts = |i: usize| {
+            let scene = &laid.cards[i].scene;
+            let lines: Vec<&str> = scene.items.iter().filter_map(|i| i.text()).collect();
+            lines.join(" ")
+        };
+        assert!(texts(0).contains("Revenue by region") && texts(0).contains("All shops"));
+        for (i, card) in pending.cards.iter().enumerate() {
+            let drawn = texts(i + 1);
+            assert!(
+                drawn.contains(&card.title) && drawn.contains(&says[i]),
+                "{cols} columns: {drawn}"
+            );
+        }
+        assert!(laid.cells.0 <= cols, "{cols} columns: {:?}", laid.cells);
+        let boxes: Vec<(u16, u16, u16, u16)> = laid
+            .cards
+            .iter()
+            .map(|c| (c.at.0, c.at.1, c.at.0 + c.cells.0, c.at.1 + c.cells.1))
+            .collect();
+        for (i, a) in boxes.iter().enumerate() {
+            assert!(a.0 >= PANE_MARGIN && a.2 <= cols, "{cols} columns: {a:?}");
+            for b in &boxes[i + 1..] {
+                let apart = a.2 <= b.0 || b.2 <= a.0 || a.3 <= b.1 || b.3 <= a.1;
+                assert!(apart, "{cols} columns: {a:?} over {b:?}");
+            }
+        }
+        // The cards of one line end on one edge; a wide pane has room for
+        // two on a line.
+        let beside = boxes[3].1 == boxes[4].1;
+        assert!(beside || cols < 160, "{cols} columns: {boxes:?}");
+        if beside {
+            assert_eq!(boxes[3].3, boxes[4].3, "{cols} columns");
+        }
+    }
+}
+
+// ADR-220: a refusal about one card's rows names that card by its place
+// in the call, so the pane says why on it; one about the call names none.
+#[test]
+fn a_refusal_names_the_card_it_is_about() {
+    let rows = serde_json::json!({ "rows": [
+        { "region": "North", "revenue": 4 }, { "region": "South", "revenue": 3 }
+    ] });
+    let omni = serde_json::json!({ "omni": {
+        "topic": "orders", "fields": ["orders.region", "orders.revenue"]
+    } });
+    let mut call = asking("bar", "The north leads in the call", &rows);
+    call["dashboard"] = serde_json::json!({ "title": "Revenue by region" });
+    call["row"] = serde_json::json!([
+        asking("column", "The north leads here too", &rows),
+        asking("bar", "The north leads in Omni", &omni),
+    ]);
+    let json = call.to_string();
+    let painter = EnginePainter::new().unwrap();
+    let asked = std::cell::Cell::new(0);
+    let refuses = |query: super::Query<'_>, _: std::time::Instant| {
+        asked.set(asked.get() + 1);
+        assert!(matches!(query, super::Query::Omni(_)));
+        Err("Omni answered 404".to_string())
+    };
+    let named = super::Call::read_naming(&json, &painter, &refuses)
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(named, (Some(2), Refusal::Omni("Omni answered 404".into())));
+    assert_eq!(asked.get(), 1);
+    // The chart tool's own reading refuses in the same words.
+    let plain = super::Call::read(&json, &painter, &refuses)
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(plain, named.1);
+    let broken = super::Call::read_naming("{}", &painter, &refuses)
+        .map(|_| ())
+        .unwrap_err();
+    assert!(matches!(broken, (None, Refusal::Intent(_))), "{broken:?}");
+}

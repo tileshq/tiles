@@ -10,6 +10,7 @@
 mod compare;
 mod draw;
 mod painter;
+mod pending;
 mod redraw;
 mod request;
 mod result;
@@ -31,6 +32,7 @@ use crate::failure::Failure;
 pub use tiles_engine::Theme;
 
 pub use painter::{EnginePainter, Laid, LaidCard, forms};
+pub use pending::{Pending, PendingCard, RowsFrom};
 pub use redraw::refit;
 pub use redraw::{
     Rethemed, Shown, needs_its_session, needs_its_session_note, redraw, reopen, retheme,
@@ -402,11 +404,27 @@ impl Call {
     ///
     /// The call breaks a rule, or a source refused or failed.
     pub fn read(json: &str, painter: &dyn Painter, fetch: &Fetch<'_>) -> Result<Self, Refusal> {
-        let mut asked = request::requests(json).map_err(Refusal::Intent)?;
+        Self::read_naming(json, painter, fetch).map_err(|(_, refusal)| refusal)
+    }
+
+    /// [`Call::read`], a refusal with the place, in the order asked, of the
+    /// card whose rows or intent it is about; none for one about the call
+    /// as a whole. The pane says why on that card (ADR-220).
+    ///
+    /// # Errors
+    ///
+    /// The call breaks a rule, or a source refused or failed.
+    pub fn read_naming(
+        json: &str,
+        painter: &dyn Painter,
+        fetch: &Fetch<'_>,
+    ) -> Result<Self, (Option<usize>, Refusal)> {
+        let mut asked = request::requests(json).map_err(|e| (None, Refusal::Intent(e)))?;
         let shape: Vec<usize> = asked.rows.iter().map(Vec::len).collect();
         let rows = std::mem::take(&mut asked.rows);
         let requests = rows.iter().flatten().map(|(_, r)| r.clone()).collect();
-        let (keys, intents, tables) = request::load(rows, painter, fetch)?;
+        let (keys, intents, tables) =
+            request::load_naming(rows, painter, fetch).map_err(|(at, e)| (Some(at), e))?;
         let mut intents = intents;
         request::label(&mut intents, asked.heading.as_mut(), &tables);
         let origins = tables

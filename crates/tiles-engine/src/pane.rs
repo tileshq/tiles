@@ -1410,6 +1410,105 @@ pub(crate) fn text_grid(
     }
 }
 
+/// What a card says under its title while the pane has no rows to draw it
+/// from ([`crate::Engine::pane_waiting`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wait<'a> {
+    /// Its rows are being asked for, in these words.
+    Loading(&'a str),
+    /// Its rows were not to be had, and these words say why.
+    Failed(&'a str),
+}
+
+/// A card that waits for its rows, or was left without them: its title as
+/// a card writes it and, under it, what [`Wait`] says, in the muted ink
+/// while it loads and in the ink once it failed. It is at least
+/// `min_height` CSS pixels tall, so a page of waiting cards stands roughly
+/// where its charts will, and it ends on whole cells with the rest inside
+/// its box, as a card does.
+pub(crate) fn waiting(
+    tokens: &Tokens,
+    fonts: &Fonts,
+    title: &str,
+    wait: Wait<'_>,
+    min_height: f32,
+    opts: &Options,
+) -> Scene {
+    let t = tokens;
+    let pal = t.palette(opts.theme);
+    let inset = t.card.border + t.card.padding;
+    let left = t.card.margin_x + inset;
+    let width = (opts.width - 2.0 * left).max(1.0);
+    let mut items = Vec::new();
+    let title_style = Style {
+        tracking_em: t.text.title_tracking_em,
+        ..Style::new(t.text.title_size, t.text.title_weight)
+    }
+    .running_as(title);
+    let mut y = t.card.margin_top + inset;
+    let mut put = |text: String, y: f32, part: Part, style: Style, ink: (Emphasis, Rgba)| {
+        items.push(Item::new(
+            part,
+            Shape::Text {
+                text,
+                x: left,
+                y,
+                style,
+                anchor: Anchor::Start,
+            },
+            ink.0,
+            ink.1,
+        ));
+    };
+    for line in fonts.wrap_balanced(title, title_style, width) {
+        let baseline = y + fonts.baseline_in_line(t.text.title_size, t.text.title_line);
+        put(
+            line,
+            baseline,
+            Part::Title,
+            title_style,
+            (Emphasis::Ink, pal.ink),
+        );
+        y += t.text.title_line;
+    }
+    let (says, ink) = match wait {
+        Wait::Loading(says) => (says, (Emphasis::Muted, pal.muted)),
+        Wait::Failed(says) => (says, (Emphasis::Ink, pal.ink)),
+    };
+    let says_style = Style::new(t.text.subtitle_size, 400).running_as(says);
+    let lines = fonts.wrap_balanced(says, says_style, width);
+    if !lines.is_empty() {
+        y += t.text.subtitle_gap;
+    }
+    for line in lines {
+        let baseline = y + fonts.baseline_in_line(t.text.subtitle_size, t.text.subtitle_line);
+        put(line, baseline, Part::Subtitle, says_style, ink);
+        y += t.text.subtitle_line;
+    }
+    let mut height = (y + inset + t.card.margin_bottom).max(min_height).ceil();
+    if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
+        height = (height / cell - 0.01).ceil() * cell;
+    }
+    let card = Rect::from_ltrb(
+        t.card.margin_x,
+        t.card.margin_top,
+        opts.width - t.card.margin_x,
+        height - t.card.margin_bottom,
+    );
+    Scene {
+        form: "waiting".into(),
+        theme: opts.theme,
+        width: opts.width,
+        height,
+        card,
+        boxed: true,
+        plot: Rect::from_ltrb(left, y, left + width, card.bottom - inset),
+        y_axis: false,
+        fit: None,
+        items,
+    }
+}
+
 /// `text` cut with an ellipsis to `max` CSS pixels.
 pub(crate) fn fit(fonts: &Fonts, text: &str, style: Style, max: f32) -> String {
     if fonts.width(text, style) <= max {

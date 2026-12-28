@@ -1,0 +1,587 @@
+//! A pane asks for rows without holding its screen back (ADR-220): its
+//! first cards wait on screen, a drill leaves the card as it was, the
+//! pane answers meanwhile, and the heading says when it asked and where.
+
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tiles_engine::Scene;
+use tiles_intent::source::OmniSource;
+use tiles_mcp::card::{Call, EnginePainter, Fetch, Fetched, Pending, Query};
+use tiles_omni::OmniClient;
+use tiles_omni::replay::{ReplayServer, recorded};
+use tiles_term::input::{Event, Key, Parser};
+
+use super::super::{App, Content, Fail, Job, Lost, Rows, RowsJob, asks_here, noted, stamp};
+use super::{
+    BARS, BY_MONTH, Screen, act, first_line, lines_written, middle, move_to, no_server, press,
+    with_app_asking,
+};
+
+/// A dashboard of `first` and `second` side by side under a heading, its
+/// note `note` where it has one.
+fn board(first: &str, second: &str, note: Option<&str>) -> String {
+    let note = note.map_or(String::new(), |n| format!(r#","note":"{n}""#));
+    let head =
+        format!(r#"{{"dashboard":{{"title":"Orders this year"{note}}},"row":[{second}],"v":1,"#);
+    first.replacen(r#"{"v":1,"#, &head, 1)
+}
+
+/// [`BARS`] with its rows read from `source`.
+fn bars_from(source: &str) -> String {
+    let head = BARS.split(r#""data""#).next().unwrap();
+    format!(r#"{head}"data":{{{source}}}}}"#)
+}
+
+/// Every text of `scene`, in the order drawn, a space between two.
+fn words(scene: &Scene) -> String {
+    let texts: Vec<&str> = scene.items.iter().filter_map(|i| i.text()).collect();
+    texts.join(" ")
+}
+
+/// A fetch that asks the replay server through `client`, and no other
+/// source.
+fn omni(client: &OmniClient) -> impl Fn(Query<'_>, Instant) -> Result<Fetched, String> + '_ {
+    |query, _| match query {
+        Query::Omni(source) => client
+            .query(source)
+            .map(Fetched::omni)
+            .map_err(|e| e.to_string()),
+        Query::Warehouse(_) | Query::File(_) => Err("no such source here".to_string()),
+    }
+}
+
+/// The rows of [`BARS`] as a source answers them.
+fn table() -> tiles_intent::source::Table {
+    let rows = br#"[{"day":"Mon","orders":3},{"day":"Tue","orders":5},{"day":"Wed","orders":4}]"#;
+    tiles_intent::source::read_rows(rows, tiles_intent::source::FileFormat::Json).unwrap()
+}
+
+/// A fetch that reaches no source.
+fn no_source(_: Query<'_>, _: Instant) -> Result<Fetched, String> {
+    Err("no source".into())
+}
+
+/// A gate a job waits at until the test opens it.
+struct Gate {
+    open: Sender<()>,
+    waits: Arc<Mutex<Receiver<()>>>,
+}
+
+impl Gate {
+    fn new() -> Self {
+        let (open, waits) = channel();
+        Self {
+            open,
+            waits: Arc::new(Mutex::new(waits)),
+        }
+    }
+
+    /// What a job calls to wait here.
+    fn wait(&self) -> impl Fn() + Send + 'static {
+        let waits = Arc::clone(&self.waits);
+        move || {
+            let _ = waits.lock().unwrap().recv();
+        }
+    }
+
+    fn open(&self) {
+        self.open.send(()).unwrap();
+    }
+}
+
+/// The job that reads call `json` on a thread once `gate` opens, its Omni
+/// rows from the replay server through `client`.
+fn read_at(json: &str, client: &Arc<OmniClient>, gate: &Gate) -> Job {
+    let (json, client, wait) = (json.to_string(), Arc::clone(client), gate.wait());
+    Box::new(move || {
+        wait();
+        let painter = EnginePainter::new().unwrap();
+        Call::read_naming(&json, &painter, &omni(&client)).map_err(|(card, e)| Fail {
+            why: e.to_string(),
+            elsewhere: false,
+            card,
+        })
+    })
+}
+
+/// `f` on a pane of call `json` as it stands before any of its rows is
+/// here: its waiting cards laid out, and nothing asked for yet.
+fn with_waiting<T>(
+    json: &str,
+    tty: &Screen,
+    fetch: &Fetch<'_>,
+    f: impl FnOnce(&mut App<'_>) -> T,
+) -> T {
+    let size = (40, 120);
+    with_app_asking(BARS, size, &no_server(), tty, fetch, &asks_here, |app| {
+        app.content = Content::Waiting {
+            cards: Pending::read(json).unwrap(),
+            lost: None,
+        };
+        app.opening = true;
+        app.lay_out().unwrap();
+        f(app)
+    })
+}
+
+/// Reads what the pane asked for once it is here: whether the pane stays
+/// open, or why it ends.
+fn settle(app: &mut App<'_>) -> Result<bool, String> {
+    let mut parser = Parser::new();
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let open = app.loaded(&mut parser)?;
+        if !open || (app.loading.is_none() && app.drilling.is_none()) {
+            return Ok(open);
+        }
+        assert!(Instant::now() < end, "what the pane asked for never came");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The pixel in the middle of the mark of the row whose x is `label`, on
+/// the lone card of `app`.
+fn mark(app: &App<'_>, label: &str) -> (u32, u32) {
+    let Content::Dashboard { shown, .. } = &app.content else {
+        panic!("a dashboard");
+    };
+    let x = shown[0].column("x").unwrap();
+    let row = shown[0]
+        .table
+        .rows
+        .iter()
+        .position(|r| r[x].label() == label);
+    let slot = app.slots.iter().find(|s| s.intent.is_some()).unwrap();
+    let hit = slot.hits.iter().find(|h| h.row == row).unwrap();
+    let at = |cell: u16, px: u16, a: i32, b: i32| {
+        u32::from(cell) * u32::from(px) + u32::try_from(i32::midpoint(a, b)).unwrap()
+    };
+    (
+        at(slot.at.0, app.cell.0, hit.left, hit.right),
+        at(slot.at.1, app.cell.1, hit.top, hit.bottom),
+    )
+}
+
+/// The rows a drill asks for on a thread once `gate` opens, from the
+/// replay server through `client`.
+fn rows_at<'a>(
+    client: &'a Arc<OmniClient>,
+    gate: &'a Gate,
+) -> impl Fn(&OmniSource) -> Option<RowsJob> + 'a {
+    move |source| {
+        let (client, wait, source) = (Arc::clone(client), gate.wait(), source.clone());
+        let job: RowsJob = Box::new(move || {
+            wait();
+            client
+                .query(&source)
+                .map(Fetched::omni)
+                .map_err(|e| format!("omni: {e}"))
+        });
+        Some(job)
+    }
+}
+
+// ADR-220: the pane's first frame is its cards waiting, each under its own
+// title and saying what it waits for; they stand through a resize and
+// every key, and the cards take their place in one update once the rows
+// are here.
+#[test]
+fn the_waiting_cards_stand_until_the_rows_are_here() {
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    let json = board(BY_MONTH, BARS, None);
+    with_waiting(&json, &tty, &no_source, |app| {
+        let screen = first_line(app, &tty);
+        assert!(screen.contains("loading the rows…"), "{screen}");
+        let said = |app: &App<'_>| {
+            app.slots
+                .iter()
+                .map(|s| words(&s.scene))
+                .collect::<Vec<_>>()
+        };
+        let waiting = said(app);
+        assert_eq!(waiting.len(), 3, "{waiting:?}");
+        assert!(waiting[0].contains("Orders this year"), "{waiting:?}");
+        assert!(
+            waiting[1].contains("July was the busiest month")
+                && waiting[1].contains("Asking Omni's orders topic for its rows…"),
+            "{waiting:?}"
+        );
+        assert!(
+            waiting[2].contains("Orders by day")
+                && waiting[2].contains("Drawn once the other cards have their rows."),
+            "{waiting:?}"
+        );
+        // No card is side by side with the heading, and none overlaps.
+        assert!(app.slots[1].at.1 >= app.slots[0].at.1 + app.slots[0].cells.1);
+        assert_eq!(app.slots[1].at.1, app.slots[2].at.1);
+        assert_eq!(app.slots[1].cells.1, app.slots[2].cells.1);
+        assert!(app.slots[2].at.0 >= app.slots[1].at.0 + app.slots[1].cells.0);
+
+        let mut parser = Parser::new();
+        let job = read_at(&json, &client, &gate);
+        assert!(app.ask_first(&json, Some(job), &mut parser).unwrap());
+        assert!(app.loading.is_some());
+        // Nothing a key or the pointer asks for changes a waiting card, and
+        // none of it ends the pane.
+        let (x, y) = middle(app, 1);
+        let keys = [
+            move_to(x, y),
+            press(x, y),
+            Event::Key(Key::Char('d')),
+            Event::Key(Key::Char('s')),
+            Event::Key(Key::Char('r')),
+            Event::Key(Key::Char('u')),
+            Event::Key(Key::Down),
+        ];
+        assert!(app.handle(&keys).unwrap());
+        assert_eq!(said(app), waiting);
+        // A new size lays the waiting cards out again.
+        app.size = (30, 100);
+        app.resize().unwrap();
+        assert_eq!(said(app), waiting);
+        assert!(app.loading.is_some());
+        assert!(matches!(app.content, Content::Waiting { lost: None, .. }));
+
+        gate.open();
+        tty.written.borrow_mut().clear();
+        assert!(settle(app).unwrap());
+        assert!(!app.opening);
+        let Content::Dashboard { call, .. } = &app.content else {
+            panic!("the cards take the waiting cards' place");
+        };
+        assert_eq!(call.intents.len(), 2);
+        let line = lines_written(&tty).pop().unwrap();
+        assert!(!line.contains("loading"), "{line}");
+        assert_eq!(app.slots.iter().filter(|s| s.intent.is_some()).count(), 2);
+    });
+    assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+}
+
+// ADR-220: a first load that fails leaves the pane a person started open:
+// the card it is about says why as pixels, the others that they wait on
+// it, and the status line only that there is a reason. A pane an agent
+// opened ends with the reason, as before.
+#[test]
+fn a_failed_fetch_says_why_on_its_card() {
+    const WHY: &str = "Omni answered 404: no topic named orders";
+    let refuses = |query: Query<'_>, _: Instant| -> Result<Fetched, String> {
+        match query {
+            Query::Omni(_) => Err(WHY.into()),
+            Query::Warehouse(_) | Query::File(_) => Err("no such source here".into()),
+        }
+    };
+    // The card that asks Omni is the second of the two.
+    let json = board(BARS, BY_MONTH, None);
+    let failing = |json: &str| -> Job {
+        let json = json.to_string();
+        Box::new(move || {
+            let painter = EnginePainter::new().unwrap();
+            Call::read_naming(&json, &painter, &refuses).map_err(|(card, e)| Fail {
+                why: e.to_string(),
+                elsewhere: false,
+                card,
+            })
+        })
+    };
+    let tty = Screen::default();
+    with_waiting(&json, &tty, &no_source, |app| {
+        first_line(app, &tty);
+        let mut parser = Parser::new();
+        assert!(
+            app.ask_first(&json, Some(failing(&json)), &mut parser)
+                .unwrap()
+        );
+        assert!(settle(app).unwrap(), "the pane stays open");
+        let Content::Waiting { lost, .. } = &app.content else {
+            panic!("the waiting cards stay");
+        };
+        let why = format!("omni: {WHY}");
+        assert_eq!(
+            lost.as_ref(),
+            Some(&Lost {
+                why: why.clone(),
+                card: Some(1)
+            })
+        );
+        assert!(!app.opening && app.loading.is_none());
+        let said: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
+        assert!(said[1].contains("Orders by day"), "{said:?}");
+        assert!(
+            said[1].contains("Not drawn, since another card could not be."),
+            "{said:?}"
+        );
+        assert!(said[2].contains("July was the busiest month"), "{said:?}");
+        assert!(said[2].contains(&why), "{said:?}");
+        // The reason may quote a row: it is pixels only. The status line
+        // says that there is one.
+        let line = lines_written(&tty).pop().unwrap();
+        assert!(
+            line.contains("the rows could not be fetched; the card says why"),
+            "{line}"
+        );
+        assert!(!line.contains("loading"), "{line}");
+        let written = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
+        let text: String = written
+            .split("\x1b_G")
+            .enumerate()
+            .map(|(i, piece)| match piece.split_once("\x1b\\") {
+                Some((_, after)) if i > 0 => after,
+                _ if i > 0 => "",
+                _ => piece,
+            })
+            .collect();
+        assert!(text.contains("the rows could not be fetched"), "{text:?}");
+        assert!(
+            !text.contains("404") && !text.contains("no topic"),
+            "{text:?}"
+        );
+        // It closes as any pane does.
+        assert!(!app.handle(&[Event::Key(Key::Char('q'))]).unwrap());
+    });
+
+    // An agent's pane ends, and the agent is told why by the pane's start.
+    let tty = Screen::default();
+    with_waiting(&json, &tty, &no_source, |app| {
+        app.by_agent = true;
+        first_line(app, &tty);
+        let mut parser = Parser::new();
+        assert!(
+            app.ask_first(&json, Some(failing(&json)), &mut parser)
+                .unwrap()
+        );
+        assert_eq!(settle(app), Err(format!("omni: {WHY}")));
+    });
+}
+
+// ADR-220: a warehouse is asked on the pane's own thread, after the
+// waiting cards are on screen: the cards are there when the call returns.
+#[test]
+fn a_warehouse_is_asked_on_the_pane_thread() {
+    let asked = std::cell::Cell::new(0);
+    let fetch = |query: Query<'_>, _: Instant| match query {
+        Query::Warehouse(_) => {
+            asked.set(asked.get() + 1);
+            Ok(Fetched {
+                origin: "BigQuery".into(),
+                ..Fetched::omni(table())
+            })
+        }
+        Query::Omni(_) | Query::File(_) => Err("no such source here".to_string()),
+    };
+    let json = bars_from(r#""warehouse":{"sql":"SELECT day, orders FROM orders_by_day"}"#);
+    let tty = Screen::default();
+    with_waiting(&json, &tty, &fetch, |app| {
+        let screen = first_line(app, &tty);
+        assert!(screen.contains("loading the rows…"), "{screen}");
+        assert!(words(&app.slots[0].scene).contains("Asking the warehouse for its rows…"));
+        assert_eq!(asked.get(), 0);
+        let mut parser = Parser::new();
+        assert!(app.ask_first(&json, None, &mut parser).unwrap());
+        assert_eq!(asked.get(), 1);
+        assert!(app.loading.is_none() && !app.opening);
+        let Content::Dashboard { call, .. } = &app.content else {
+            panic!("the card is drawn");
+        };
+        assert_eq!(
+            call.intents[0].subtitle.as_deref(),
+            Some("BigQuery · asked at 09:14")
+        );
+    });
+}
+
+// ADR-220: while a drill's rows are asked for, the card stays as it was
+// and the pane answers: the pointer still gets its tooltip, a second `d`
+// is told to wait, and the drilled card follows once Omni answered.
+#[test]
+fn hover_answers_while_a_drill_loads() {
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    let rows = rows_at(&client, &gate);
+    let rows: &Rows<'_> = &rows;
+    let size = (40, 120);
+    with_app_asking(
+        BY_MONTH,
+        size,
+        &no_server(),
+        &tty,
+        &omni(&client),
+        rows,
+        |app| {
+            let mut screen = first_line(app, &tty);
+            let (august, july) = (mark(app, "2026-08-01"), mark(app, "2026-07-01"));
+            let d = Event::Key(Key::Char('d'));
+            screen = act(
+                app,
+                &tty,
+                &screen,
+                &[move_to(august.0, august.1), d.clone()],
+            );
+            assert!(
+                screen.contains("asking Omni for the period by week…"),
+                "{screen}"
+            );
+            assert!(app.drilling.is_some());
+            let drills = |app: &App<'_>| match &app.content {
+                Content::Dashboard { state, .. } => {
+                    state.drills.values().map(Vec::len).sum::<usize>()
+                }
+                _ => panic!("a dashboard"),
+            };
+            assert_eq!(drills(app), 0);
+
+            // The pointer moves to July: its tooltip is drawn at once.
+            let over = app.overlay.map(|o| o.target);
+            tty.written.borrow_mut().clear();
+            assert!(app.handle(&[move_to(july.0, july.1)]).unwrap());
+            let now = app.overlay.map(|o| o.target);
+            assert!(now.is_some() && now != over, "{over:?} then {now:?}");
+            assert_eq!(now, app.target(july.0, july.1));
+            assert!(!tty.written.borrow().is_empty());
+            assert!(app.drilling.is_some());
+
+            // One thing is asked for at a time.
+            screen = act(app, &tty, &screen, &[d]);
+            assert!(screen.contains("still asking for rows"), "{screen}");
+            assert_eq!(drills(app), 0);
+
+            gate.open();
+            tty.written.borrow_mut().clear();
+            assert!(settle(app).unwrap());
+            screen = lines_written(&tty).pop().unwrap();
+            assert!(screen.contains("the period by week"), "{screen}");
+            assert!(!screen.contains("asking"), "{screen}");
+            let Content::Dashboard { state, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            assert_eq!(state.drills[&0].len(), 1);
+            // A lone card says when its drill asked, under its title.
+            assert_eq!(
+                state.drills[&0][0].intent.subtitle.as_deref(),
+                Some("2026-08-01 by week · Omni topic orders · asked at 09:14")
+            );
+        },
+    );
+    assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+}
+
+// ADR-220: `r` and `u` drop a drill that is on its way, and what Omni
+// answers afterwards changes nothing.
+#[test]
+fn a_reset_drops_a_drill_on_its_way() {
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    let rows = rows_at(&client, &gate);
+    let rows: &Rows<'_> = &rows;
+    let size = (40, 120);
+    with_app_asking(
+        BY_MONTH,
+        size,
+        &no_server(),
+        &tty,
+        &omni(&client),
+        rows,
+        |app| {
+            let mut screen = first_line(app, &tty);
+            let august = mark(app, "2026-08-01");
+            let d = Event::Key(Key::Char('d'));
+            screen = act(app, &tty, &screen, &[move_to(august.0, august.1), d]);
+            assert!(screen.contains("asking Omni"), "{screen}");
+            screen = act(app, &tty, &screen, &[Event::Key(Key::Char('r'))]);
+            assert!(!screen.contains("asking Omni"), "{screen}");
+            assert!(app.drilling.is_none());
+            gate.open();
+            assert!(settle(app).unwrap());
+            let Content::Dashboard { state, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            assert!(state.is_empty());
+            assert_eq!(lines_written(&tty).pop().unwrap(), screen);
+        },
+    );
+}
+
+// ADR-220: a card whose rows were fetched says when the pane asked for
+// them and where, in the call's own words and never Omni's host: in the
+// heading's note, or under a lone card's title. A call that holds its rows
+// says neither.
+#[test]
+fn the_heading_says_when_it_asked() {
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let read = |json: &str, tty: &Screen| -> (Option<String>, Vec<Option<String>>, String) {
+        let gate = Gate::new();
+        gate.open();
+        with_waiting(json, tty, &no_source, |app| {
+            first_line(app, tty);
+            let mut parser = Parser::new();
+            let job = read_at(json, &client, &gate);
+            assert!(app.ask_first(json, Some(job), &mut parser).unwrap());
+            assert!(settle(app).unwrap());
+            let Content::Dashboard { call, .. } = &app.content else {
+                panic!("the cards are drawn");
+            };
+            let note = call.heading.as_ref().and_then(|h| h.note.clone());
+            let subtitles = call.intents.iter().map(|i| i.subtitle.clone()).collect();
+            let drawn: Vec<String> = app.slots.iter().map(|s| words(&s.scene)).collect();
+            (note, subtitles, drawn.join(" "))
+        })
+    };
+    let tty = Screen::default();
+    // A dashboard: after its note, or as its note.
+    let (note, subtitles, drawn) = read(&board(BY_MONTH, BARS, Some("All regions")), &tty);
+    let said = "All regions · Omni topic orders · asked at 09:14";
+    assert_eq!(note.as_deref(), Some(said));
+    assert_eq!(subtitles, [None, None]);
+    assert!(drawn.contains(said), "{drawn}");
+    let (note, _, drawn) = read(&board(BARS, BY_MONTH, None), &tty);
+    assert_eq!(note.as_deref(), Some("Omni topic orders · asked at 09:14"));
+    assert!(drawn.contains("asked at 09:14"), "{drawn}");
+    // A lone card: under its title.
+    let (note, subtitles, drawn) = read(BY_MONTH, &tty);
+    assert_eq!(note, None);
+    assert_eq!(
+        subtitles,
+        [Some("Omni topic orders · asked at 09:14".to_string())]
+    );
+    assert!(drawn.contains("asked at 09:14"), "{drawn}");
+    // Never where Omni is.
+    let written = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
+    for text in [&drawn, &written] {
+        assert!(!text.contains("127.0.0.1") && !text.contains("localhost"));
+    }
+
+    // A file by its name, without its folders; rows the call holds by
+    // nothing; and a note with no room for more is left as it is.
+    let painter = EnginePainter::new().unwrap();
+    let inline = Call::read(BARS, &painter, &no_source).unwrap();
+    let file = |query: Query<'_>, _: Instant| match query {
+        Query::File(_) => Ok(Fetched {
+            origin: "a local file".into(),
+            ..Fetched::omni(table())
+        }),
+        Query::Omni(_) | Query::Warehouse(_) => Err("no such source here".to_string()),
+    };
+    let json = bars_from(r#""file":{"path":"reports/2026/orders.csv"}"#);
+    let mut call = Call::read(&json, &painter, &file).unwrap();
+    stamp(&mut call, "09:14");
+    assert_eq!(
+        call.intents[0].subtitle.as_deref(),
+        Some("orders.csv · asked at 09:14")
+    );
+    let mut call = inline;
+    stamp(&mut call, "09:14");
+    assert_eq!(call.intents[0].subtitle, None);
+    let long = "n".repeat(tiles_intent::MAX_SUBTITLE_CHARS - 20);
+    assert_eq!(
+        noted(Some(&long), Some("Omni topic orders"), "09:14"),
+        Some(format!("{long} · asked at 09:14"))
+    );
+    let full = "n".repeat(tiles_intent::MAX_SUBTITLE_CHARS);
+    assert_eq!(noted(Some(&full), Some("Omni topic orders"), "09:14"), None);
+}

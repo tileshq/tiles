@@ -367,35 +367,49 @@ fn read_call(json: &str, titled: bool) -> Result<Asked, IntentError> {
     })
 }
 
+/// What [`load`] gives: each card's refusal key, its intent, and the rows
+/// fetched for it (`None` when the model sent them).
+type Loaded = (Vec<String>, Vec<Intent>, Vec<Option<Fetched>>);
+
 /// The intents asked for, in order, with their refusal keys and the rows
 /// fetched for each (`None` when the model sent them): each request's rows
 /// fetched when it names an Omni topic, a warehouse query or a file, all within one
 /// time budget from `started`, then corrected by [`Painter::mend`].
-#[allow(clippy::type_complexity)] // Three lists, one entry per card, read together.
 pub(super) fn load(
     rows: Vec<Vec<(String, Request)>>,
     painter: &dyn Painter,
     fetch: &Fetch<'_>,
-) -> Result<(Vec<String>, Vec<Intent>, Vec<Option<Fetched>>), Refusal> {
+) -> Result<Loaded, Refusal> {
+    load_naming(rows, painter, fetch).map_err(|(_, refusal)| refusal)
+}
+
+/// [`load`], a refusal with the place, in the order asked, of the card
+/// whose rows or intent it is about.
+pub(super) fn load_naming(
+    rows: Vec<Vec<(String, Request)>>,
+    painter: &dyn Painter,
+    fetch: &Fetch<'_>,
+) -> Result<Loaded, (usize, Refusal)> {
     let started = Instant::now();
     let mut keys = Vec::new();
     let mut intents = Vec::new();
     let mut tables = Vec::new();
-    for (key, request) in rows.into_iter().flatten() {
+    for (at, (key, request)) in rows.into_iter().flatten().enumerate() {
         let fetched = if let Some(source) = request.omni() {
-            Some(fetch(Query::Omni(source), started).map_err(Refusal::Omni)?)
+            Some(fetch(Query::Omni(source), started).map_err(Refusal::Omni))
         } else if let Some(source) = request.warehouse() {
-            Some(fetch(Query::Warehouse(source), started).map_err(Refusal::Warehouse)?)
-        } else if let Some(source) = request.file() {
-            Some(fetch(Query::File(source), started).map_err(Refusal::File)?)
+            Some(fetch(Query::Warehouse(source), started).map_err(Refusal::Warehouse))
         } else {
-            None
+            request
+                .file()
+                .map(|source| fetch(Query::File(source), started).map_err(Refusal::File))
         };
+        let fetched = fetched.transpose().map_err(|e| (at, e))?;
         let mut intent = match &fetched {
             Some(f) => request.with_table(&f.table),
             None => request.into_intent(),
         }
-        .map_err(|e| Refusal::Intent(within(&key, e)))?;
+        .map_err(|e| (at, Refusal::Intent(within(&key, e))))?;
         if let Some(f) = &fetched {
             intent.notes.extend(f.notes.iter().cloned());
         }

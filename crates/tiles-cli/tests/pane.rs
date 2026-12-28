@@ -205,6 +205,16 @@ impl Pane {
         self.wait_from(status, b"\x1b[?2026l")
     }
 
+    /// Waits, from byte `from`, until a pane whose call names a source has
+    /// drawn its cards in place of the waiting ones (ADR-220), and answers
+    /// the question that update ends with, which fences the input meant
+    /// for the waiting cards. Returns where the update ends.
+    fn cards_in_place(&mut self, from: usize) -> usize {
+        let end = self.wait_from(from, b"\x1b[?2026l\x1b[c");
+        self.send(b"\x1b[?62;22c");
+        end
+    }
+
     fn send(&mut self, bytes: &[u8]) {
         self.pty.write_all(bytes).unwrap();
     }
@@ -334,17 +344,31 @@ impl Dashboard {
         let refuse = |_: tiles_mcp::card::Query<'_>, _: Instant| -> Result<_, String> {
             Err("the fixture holds its rows".into())
         };
-        Self::read(json, &refuse, view)
+        Self::read(json, &refuse, view, None)
     }
 
-    /// [`Dashboard::of`] with the rows `fetch` gives.
-    fn fetched(json: &str, fetch: &tiles_mcp::card::Fetch<'_>) -> Self {
-        Self::read(json, fetch, Some(ROWS - 1))
+    /// [`Dashboard::of`] with the rows `fetch` gives, under the note the
+    /// pane writes for fetched rows (ADR-220): `from`, where they came
+    /// from, and the time it asked, here a stand-in as long as any.
+    fn fetched(json: &str, fetch: &tiles_mcp::card::Fetch<'_>, from: &str) -> Self {
+        let note = format!("{from} · asked at 00:00");
+        Self::read(json, fetch, Some(ROWS - 1), Some(note))
     }
 
-    fn read(json: &str, fetch: &tiles_mcp::card::Fetch<'_>, view: Option<u16>) -> Self {
+    fn read(
+        json: &str,
+        fetch: &tiles_mcp::card::Fetch<'_>,
+        view: Option<u16>,
+        note: Option<String>,
+    ) -> Self {
         let painter = tiles_mcp::card::EnginePainter::new().unwrap();
-        let call = tiles_mcp::card::Call::read(json, &painter, fetch).unwrap();
+        let mut call = tiles_mcp::card::Call::read(json, &painter, fetch).unwrap();
+        if let (Some(note), Some(heading)) = (note, call.heading.as_mut()) {
+            heading.note = Some(match heading.note.take() {
+                Some(written) => format!("{written} · {note}"),
+                None => note,
+            });
+        }
         let look = tiles_mcp::card::Look {
             theme: tiles_engine::Theme::default(),
             term_cols: COLS,
@@ -3380,6 +3404,71 @@ fn q_during_a_load_ends_at_once() {
     }
 }
 
+// ADR-220: a card whose rows come from a file waits on screen while they
+// are read, here held back 700 ms, and is drawn in its waiting card's place
+// in one update once they are: the frame, the asking, the rows and the card,
+// in that order.
+#[cfg(debug_assertions)]
+#[test]
+fn a_slowed_file_card_takes_the_place_of_its_waiting_card() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-file-loads-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let rows = serde_json::json!([
+        { "region": "North", "revenue": 4 },
+        { "region": "South", "revenue": 3 },
+        { "region": "West", "revenue": 2 },
+    ]);
+    std::fs::write(dir.join("rows.json"), rows.to_string()).unwrap();
+    let call = serde_json::json!({
+        "v": 1, "form": "bar", "title": "The north leads revenue",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "region", "y": "revenue" },
+        "data": { "file": { "path": "rows.json" } },
+    });
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    let mut pane = Pane::start_in(
+        "file-load",
+        &file,
+        &[("TILES_TEST_ROWS_WAIT", "700")],
+        (ROWS, COLS),
+        Some(&dir),
+    );
+    let frame = pane.first_frame();
+    let waiting = status_line(&pane.seen[..frame]);
+    assert!(waiting.contains("loading the rows…"), "{waiting:?}");
+    pane.cards_in_place(frame);
+    let said = status_line(&pane.seen);
+    assert!(!said.contains("loading"), "{said:?}");
+    let trace = pane.trace();
+    let at = |what: &str| {
+        trace
+            .find(what)
+            .unwrap_or_else(|| panic!("no {what:?} in:\n{trace}"))
+    };
+    let order = [
+        at("kind=first bytes="),
+        at(" load what=first"),
+        at(" loaded what=first ok=yes"),
+        at("kind=show bytes="),
+    ];
+    assert!(order.is_sorted(), "{order:?}:\n{trace}");
+    assert_eq!(updates(&trace, "show").len(), 1, "{trace}");
+    let waited: f64 = trace[order[2]..]
+        .split("ms=")
+        .nth(1)
+        .and_then(|ms| ms.lines().next())
+        .and_then(|ms| ms.trim().parse().ok())
+        .unwrap();
+    assert!(waited >= 700.0, "the rows came after {waited} ms:\n{trace}");
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // What the terminal sent before the pane left is not the shell's to read.
 #[test]
 fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
@@ -4981,7 +5070,7 @@ fn no_fetched_label_reaches_terminal_text() {
         }
         _ => Err("files only".to_string()),
     };
-    let board = Dashboard::fetched(&json, &read);
+    let board = Dashboard::fetched(&json, &read, "3 files");
     let bar = first_mark(&board, "bar");
     let (_, stacked) = board.card("stacked-bar");
     let legend = board
@@ -4995,7 +5084,9 @@ fn no_fetched_label_reaches_terminal_text() {
         i32::midpoint(entry.top, entry.bottom),
     );
     let mut pane = Pane::start_in("fetched", &path, &[], (ROWS, COLS), Some(&dir));
+    // The rows come from files: the waiting cards first, then the cards.
     let first = pane.first_frame();
+    let first = pane.cards_in_place(first);
     pane.send(&report(35, bar.0, bar.1, 'M'));
     pane.wait_from(first, b"\x1b[?2026l");
     pane.send(&[report(0, bar.0, bar.1, 'M'), report(0, bar.0, bar.1, 'm')].concat());
