@@ -523,8 +523,9 @@ fn most(rest: &[u8]) -> usize {
 /// agent. Alt with that letter is still a key: alone, it goes at once, as
 /// Esc and `[` do, unless a read that filled its buffer ends with it; with
 /// a byte after it that no answer has, an arrow, Enter or Ctrl-C, at once;
-/// with text after it in the same read, once [`CUT`] passes or the text
-/// runs past [`MAX_STRING`].
+/// with text after it in the same read, once no read comes for [`CUT`],
+/// each read of more text waiting [`CUT`] again, or the text runs past
+/// [`MAX_STRING`].
 fn owed(body: &[u8], full: bool) -> bool {
     let text = |b: &u8| matches!(b, 0x20..=0x7e | 0x80..=0xff);
     match body.split_last() {
@@ -1301,11 +1302,12 @@ mod tests {
         let mut pipe = a_pipe();
         let mut input = Input::default();
         let now = Duration::from_secs(1);
+        let wait = Duration::from_millis(50);
         assert_eq!(input.take(b"\x1b]x", &mut pipe, now), b"");
-        assert_eq!(input.take(&[], &mut pipe, now + CUT), b"\x1b]x");
+        assert_eq!(input.take(&[], &mut pipe, now + wait), b"\x1b]x");
     }
 
-    /// The rest of a cut sequence is waited for [`CUT`] from the read that
+    /// The rest of a cut sequence is waited for 50 ms from the read that
     /// cut it, through [`Input::take`] with no bytes as the session's loop
     /// calls it, and no longer: what came then goes on to the agent.
     #[test]
@@ -1313,15 +1315,16 @@ mod tests {
         let mut pipe = a_pipe();
         let mut input = Input::default();
         let now = Duration::from_secs(1);
+        let wait = Duration::from_millis(50);
         assert_eq!(input.take(b"\x1b[1;5", &mut pipe, now), b"");
-        assert_eq!(input.due(), Some(now + CUT));
-        let just_before = now + CUT.saturating_sub(Duration::from_millis(1));
+        assert_eq!(input.due(), Some(now + wait));
+        let just_before = now + wait.saturating_sub(Duration::from_millis(1));
         assert_eq!(input.take(&[], &mut pipe, now), b"", "at once");
         assert_eq!(input.take(&[], &mut pipe, just_before), b"", "1 ms before");
-        assert_eq!(input.due(), Some(now + CUT), "still waited for");
-        assert_eq!(input.take(&[], &mut pipe, now + CUT), b"\x1b[1;5");
+        assert_eq!(input.due(), Some(now + wait), "still waited for");
+        assert_eq!(input.take(&[], &mut pipe, now + wait), b"\x1b[1;5");
         assert_eq!(input.due(), None);
-        assert_eq!(input.take(&[], &mut pipe, now + CUT * 2), b"", "once");
+        assert_eq!(input.take(&[], &mut pipe, now + wait * 2), b"", "once");
         // A read of its rest in time ends the wait, the sequence whole.
         let mut input = Input::default();
         assert_eq!(input.take(b"\x1b[1;5", &mut pipe, now), b"");
@@ -1331,9 +1334,13 @@ mod tests {
         let mut input = Input::default();
         assert_eq!(input.take(b"\x1b[1", &mut pipe, now), b"");
         assert_eq!(input.take(b";5", &mut pipe, just_before), b"");
-        assert_eq!(input.due(), Some(just_before + CUT));
-        assert_eq!(input.take(&[], &mut pipe, now + CUT), b"", "from the later");
-        assert_eq!(input.take(&[], &mut pipe, just_before + CUT), b"\x1b[1;5");
+        assert_eq!(input.due(), Some(just_before + wait));
+        assert_eq!(
+            input.take(&[], &mut pipe, now + wait),
+            b"",
+            "from the later"
+        );
+        assert_eq!(input.take(&[], &mut pipe, just_before + wait), b"\x1b[1;5");
     }
 
     #[test]
