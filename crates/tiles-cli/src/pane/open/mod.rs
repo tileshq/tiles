@@ -20,6 +20,11 @@
 //! beside this file and stands in each ported script. VS Code has no
 //! command that splits its terminal. Orca is not split: the pane opens only
 //! as a split of the agent's own terminal, and Orca gets the command.
+//!
+//! Tiles splits only the terminals whose split was seen working live
+//! ([`open`], ADR-197): herdr, kitty, Ghostty 1.3 and newer on macOS, and
+//! iTerm2. `WezTerm` and Rex keep their openers, tested as built, and get the
+//! command until each is seen live.
 
 use tiles_term::detect::{self, Multiplexer, Terminal};
 use tiles_term::shell;
@@ -346,10 +351,34 @@ fn asked(said: Result<String, String>) -> Result<String, Unsplit> {
     })
 }
 
+/// Why Tiles does not split a terminal it has an opener for, but whose split
+/// was not seen working live (ADR-197).
+pub const NOT_SEEN: &str = "Tiles does not open a split in it by itself yet";
+
 /// Opens a split to the right of this session running `start`, or says why
-/// the user has to. `pid` is this process, whose ancestors' ttys tell the
-/// panes of `WezTerm`, Ghostty and iTerm2 apart.
+/// the user has to. Only herdr, kitty, Ghostty (1.3 and newer, on macOS) and
+/// iTerm2 are split, whose splits were seen working live (ADR-197):
+/// `WezTerm` and Rex have openers that are tested as built but were not seen
+/// live, so they get the command, and nothing is run for them, `ps`
+/// included. `pid` is this process, whose ancestors' ttys tell the panes of
+/// Ghostty and iTerm2 apart.
 pub fn open(
+    place: Place,
+    start: &Start,
+    env: &dyn Fn(&str) -> Option<String>,
+    run: &Run<'_>,
+    pid: u32,
+) -> Opened {
+    match place {
+        Place::Terminal(Terminal::Wezterm | Terminal::Rex) => Opened::ByHand(NOT_SEEN.into()),
+        _ => split(place, start, env, run, pid),
+    }
+}
+
+/// What [`open`] does at any place, its allow-list aside: each opener as
+/// built. `pid` is this process, whose ancestors' ttys tell the panes of
+/// `WezTerm`, Ghostty and iTerm2 apart.
+fn split(
     place: Place,
     start: &Start,
     env: &dyn Fn(&str) -> Option<String>,
@@ -613,7 +642,7 @@ impl Above {
 fn ancestor(run: &Run<'_>, pid: u32) -> Result<(Ancestor, u32), String> {
     let said = run(&Cmd::new(
         PS,
-        &["-o", "ppid=,tty=,command=", "-p", &pid.to_string()],
+        &["-ww", "-o", "ppid=,tty=,command=", "-p", &pid.to_string()],
     ))?;
     let mut words = said.trim().splitn(2, char::is_whitespace);
     let parent = words
