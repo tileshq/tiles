@@ -254,8 +254,8 @@ const TIME_STEPS: [i64; 21] = [
 /// The months a tick may keep, at the first stamp of each, past two weeks.
 const MONTH_STEPS: [i64; 5] = [1, 2, 3, 6, 12];
 
-/// The months a time axis's tick may keep past a year: two, five and ten
-/// years, from a year they divide.
+/// The months a tick may keep past a year: two, five and ten years, from a
+/// year they divide.
 const YEAR_STEPS: [i64; 3] = [24, 60, 120];
 
 /// A tick step: whole seconds, or whole months at the first stamp of each.
@@ -403,6 +403,12 @@ fn keep(labels: &[(String, f32)], on: &[usize], room: usize) -> Vec<usize> {
     out
 }
 
+/// A run of stamps written short, and, `thin`, a run too long for the
+/// plot kept at the smallest calendar step that lands on at least two of
+/// them and no more than fit, nor than `ticks`: a round clock step, a day,
+/// a week from a Monday, or months or years from January; else a clock
+/// step of whole minutes counted from the first; else every stamp, for the
+/// check under the plot to thin.
 fn times(
     labels: &[(String, f32)],
     stamps: &[Stamp],
@@ -443,13 +449,26 @@ fn times(
         return every;
     }
     let room = room.min(ticks);
+    // Clock times that no round step suits, such as each hour at half past
+    // or quarter hours whose round steps jump from more ticks than fit to
+    // one, keep a clock step of whole minutes counted from the first time,
+    // so the times drawn are still evenly apart. Dates, whole days apart,
+    // land on every such step, so it never thins them.
+    let first = stamps[0].seconds();
+    let from_first = TIME_STEPS
+        .into_iter()
+        .filter(|n| n % 60 == 0 && *n < DAY)
+        .map(|n| (Step::Seconds(n), Some(first)));
     let steps = TIME_STEPS
         .into_iter()
         .map(Step::Seconds)
-        .chain(MONTH_STEPS.into_iter().map(Step::Months));
-    for step in steps {
-        let on = on(stamps.len(), |i| {
-            step.holds(stamps[i], i.checked_sub(1).map(|p| stamps[p]))
+        .chain(MONTH_STEPS.into_iter().chain(YEAR_STEPS).map(Step::Months))
+        .map(|step| (step, None))
+        .chain(from_first);
+    for (step, from) in steps {
+        let on = on(stamps.len(), |i| match (step, from) {
+            (Step::Seconds(n), Some(first)) => (stamps[i].seconds() - first).rem_euclid(n) == 0,
+            _ => step.holds(stamps[i], i.checked_sub(1).map(|p| stamps[p])),
         });
         if (2..=room).contains(&on.len()) {
             let mut kept = keep(labels, &on, room);

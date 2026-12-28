@@ -404,8 +404,9 @@ fn assert_dated(drawn: &[(String, f32)], at: &[f32], date: impl Fn(usize) -> Str
 
 #[test]
 fn a_thinned_run_of_times_dates_each_day_it_draws() {
-    // Hourly at half past over ten days: no round step holds, so every
-    // n-th label is kept.
+    // Hourly at half past over ten days: no round step holds, nor does a
+    // clock step from the first time keep few enough, so every n-th label
+    // is kept.
     let stamps: Vec<String> = (0..240)
         .map(|i| format!("2026-12-{:02}T{:02}:30:00Z", 10 + i / 24, i % 24))
         .collect();
