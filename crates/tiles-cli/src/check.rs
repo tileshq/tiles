@@ -423,7 +423,7 @@ fn harnesses(
     if found.is_empty() {
         return vec![line(
             false,
-            "coding tools: none of claude, codex, opencode or pi on PATH",
+            "coding tools: none of claude, codex, opencode or pi on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup",
         )];
     }
     found
@@ -2477,7 +2477,7 @@ fail cell size: the terminal was not asked, so cards use 16x32 device px (window
     }
 
     /// A coding tool that is not installed gets no line and fails nothing;
-    /// with none installed, one line says so.
+    /// with none installed, one line says so and names the next step.
     #[test]
     fn a_coding_tool_that_is_not_installed_gets_no_line() {
         let dir = cache("claude-only");
@@ -2505,7 +2505,9 @@ pass claude version: Claude Code 2.1.354, the version Tiles is tested with
             none.iter()
                 .filter(|l| l.starts_with("fail "))
                 .collect::<Vec<_>>(),
-            ["fail coding tools: none of claude, codex, opencode or pi on PATH"]
+            [
+                "fail coding tools: none of claude, codex, opencode or pi on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup"
+            ]
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
