@@ -160,6 +160,12 @@ pub fn release_key() -> &'static str {
 /// cargo's `tiles` gets that far there ([`target_for`]).
 const NO_ARCHIVE: &str = "Tiles ships no release archive for this machine, so TILES_ARCHIVE has nothing to install; unset TILES_ARCHIVE and TILES_SUMS, and tiles update builds the release with cargo";
 
+/// What, set for `tiles update` run from cargo's `tiles`, installs the
+/// release build where `install.sh` puts it, in place of a cargo build: the
+/// first step from cargo's `tiles` to the release build, before the `cargo
+/// uninstall` that takes cargo's away ([`with_cargo`], [`archive_by_cargo`]).
+const TO_RELEASE: &str = "TILES_BIN_DIR=~/.local/bin";
+
 /// The release build for this Mac.
 ///
 /// # Errors
@@ -983,6 +989,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         Path::new(PACKAGE_BIN),
         cargo_home(cx.env).as_deref(),
     );
+    let cargos = cargo_route(cx, installed, &source)?;
     if args.check {
         return Ok(vec![check_line(
             current,
@@ -1001,11 +1008,6 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             args.tag.is_none() && !matches!(source, Source::ByHand(_)),
         )]);
     }
-    let cargos = cx
-        .running
-        .as_deref()
-        .filter(|_| installed == Installed::Cargo)
-        .and_then(|r| Some((r, cargo_root_in(r, cx.env)?)));
     if let Some((running, root)) = cargos {
         return with_cargo(cx.cargo.as_deref(), running, &root, new, cx.target);
     }
@@ -1426,11 +1428,13 @@ fn with_cargo(
 ) -> Result<Vec<String>, String> {
     let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
     let install = cargo_install(new, root);
+    // The release build goes in first, from this tiles, so a tiles is left
+    // once cargo uninstall has taken cargo's away.
     let next = if target.is_empty() {
         format!("Run {install} to update it")
     } else {
         format!(
-            "Run {install} to update it, or {}, then tiles update, to switch to the release build",
+            "Run {install} to update it, or {TO_RELEASE} tiles update, then {}, to switch to the release build",
             cargo_uninstall(root)
         )
     };
@@ -1472,6 +1476,45 @@ fn with_cargo(
         "tiles at {} is version {new}",
         shown(running)
     )])
+}
+
+/// The running `tiles` and cargo's root for it when cargo installed it:
+/// `tiles update` then rebuilds it with cargo ([`with_cargo`]).
+///
+/// # Errors
+///
+/// With a release archive downloaded by hand, which a cargo build would
+/// pass over, on a machine with a release build ([`archive_by_cargo`]);
+/// where there is none, [`NO_ARCHIVE`] refuses it.
+fn cargo_route<'a>(
+    cx: &'a Context<'_>,
+    installed: Installed,
+    source: &Source<'_>,
+) -> Result<Option<(&'a Path, PathBuf)>, String> {
+    let cargos = cx
+        .running
+        .as_deref()
+        .filter(|_| installed == Installed::Cargo)
+        .and_then(|r| Some((r, cargo_root_in(r, cx.env)?)));
+    if let (Some((running, root)), Source::ByHand(_)) = (&cargos, source)
+        && !cx.target.is_empty()
+    {
+        return Err(archive_by_cargo(running, root));
+    }
+    Ok(cargos)
+}
+
+/// Why `tiles update` from `running`, a `tiles` cargo installed in `root`
+/// on a machine with a release build, refuses `TILES_ARCHIVE`: it rebuilds
+/// with cargo. The line names both ways on: without the archive, cargo;
+/// with [`TO_RELEASE`] too, the archive installed in place, then cargo's
+/// copy uninstalled.
+fn archive_by_cargo(running: &Path, root: &Path) -> String {
+    format!(
+        "cargo installed this tiles, {}, and tiles update rebuilds it with cargo, so it does not install TILES_ARCHIVE; nothing was changed. Unset TILES_ARCHIVE and TILES_SUMS to rebuild it with cargo, or also set {TO_RELEASE} to install the archive there, then run {}, to switch to the release build",
+        sanitize::line(&running.display().to_string(), 200),
+        cargo_uninstall(root)
+    )
 }
 
 /// The `tiles` an update in place writes: `$TILES_BIN_DIR/tiles`, else
