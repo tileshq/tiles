@@ -124,7 +124,11 @@ fn a_click_on_a_line_point_focuses_the_line() {
                 app.handle(&[press(x, y)]).unwrap();
                 assert_eq!(focus(app), Some(line.clone()), "{at}: the click");
                 let (_, shown) = card(app);
-                assert_eq!(shown.highlight, [line.clone()], "{at}: the card drawn");
+                assert_eq!(
+                    shown.highlight,
+                    std::slice::from_ref(&line),
+                    "{at}: the card drawn"
+                );
                 assert_eq!(shown.table, call.table, "{at}: every row stays");
                 let slot = app.slots.iter().find(|s| s.intent == Some(0)).unwrap();
                 let drawn = || slot.scene.items.iter().filter(|i| i.part == Part::Mark);
