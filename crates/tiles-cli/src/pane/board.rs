@@ -160,17 +160,15 @@ pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -
 }
 
 /// Whether `intent` takes `value` as its highlight ([`highlighted`]): its
-/// form, found in `forms`, highlights by `column` and its rows hold `value`
-/// there.
+/// form, found in `forms`, highlights by `column` and a row other than a
+/// table's total row ([`is_total`]) holds `value` there.
 #[must_use]
 pub fn takes(intent: &Intent, forms: &[Form], column: &str, value: &str) -> bool {
     intent.table.index(column).is_some_and(|c| {
         colours(intent, forms, c)
-            && intent
-                .table
-                .rows
-                .iter()
-                .any(|r| r.get(c).is_some_and(|v| v.label() == value))
+            && intent.table.rows.iter().enumerate().any(|(i, r)| {
+                r.get(c).is_some_and(|v| v.label() == value) && !is_total(intent, i, forms)
+            })
     })
 }
 

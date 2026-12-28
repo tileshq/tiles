@@ -168,3 +168,34 @@ fn a_click_on_a_waterfalls_closing_total_still_focuses_it() {
         assert!(!line.contains(TOTAL_ROW), "{line}");
     });
 }
+
+// A focus picked on another card asks no table to highlight its total row:
+// a waterfall's closing total may share its name with a table's total row
+// beside it, and the table then keeps its picture, unhighlighted, rather
+// than refuse the focus.
+#[test]
+fn a_waterfalls_closing_total_leaves_a_tables_total_row_beside_it_alone() {
+    let call = r#"{"v":1,"form":"waterfall","title":"Net income","unit":"usd",
+        "claim":{"kind":"change","tone":"good"},"fields":{"x":"line","y":"usd"},
+        "total":"Net income",
+        "data":{"rows":[{"line":"Revenue","usd":500000},{"line":"Cost of sales","usd":-200000},
+        {"line":"Operating costs","usd":-150000},{"line":"Net income","usd":150000}]},
+        "rows":[[{"form":"table","title":"Income statement","unit":"usd",
+        "claim":{"kind":"rank","tone":"neutral"},"fields":{"x":"line","y":"usd"},
+        "total":"Net income",
+        "data":{"rows":[{"line":"Revenue","usd":500000},{"line":"Cost of sales","usd":-200000},
+        {"line":"Operating costs","usd":-150000},{"line":"Net income","usd":150000}]}}]],
+        "dashboard":{"title":"Profit and loss"}}"#;
+    on_pane(call, (90, 160), |app| {
+        let (waterfall, table) = (card_of(app, "waterfall"), card_of(app, "table"));
+        let (x, y) = middle(app, waterfall, "Net income");
+        app.handle(&[press(x, y)]).unwrap();
+        assert_eq!(focus(app).as_deref(), Some("Net income"));
+        let shown = highlights(app);
+        assert_eq!(shown[waterfall], ["Net income"]);
+        assert!(shown[table].is_empty(), "{shown:?}");
+        let line = said(app);
+        assert!(!line.contains("kept its picture"), "{line}");
+        assert!(!line.contains(TOTAL_ROW), "{line}");
+    });
+}
