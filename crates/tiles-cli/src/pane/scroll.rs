@@ -268,9 +268,19 @@ impl Moves {
     }
 }
 
+/// Whether `terminal` frees every picture left with no placement when it
+/// is told to free one (`a=d,d=I`): kitty does (0.32.2), and Ghostty keeps
+/// them (1.4.0). A terminal not known to keep them is taken to free them:
+/// a picture sent again costs its bytes, and one placed after it is gone
+/// shows nothing.
+#[must_use]
+pub fn frees_unplaced(terminal: Terminal) -> bool {
+    terminal != Terminal::Ghostty
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Moves, Page, Shown, page_rows, rows_of, shown, slot_at};
+    use super::{Moves, Page, Shown, frees_unplaced, page_rows, rows_of, shown, slot_at};
     use tiles_term::detect::Terminal;
     use tiles_term::input::{Event, Key, Mouse, MouseKind};
 
@@ -471,6 +481,20 @@ mod tests {
             Terminal::Unknown,
         ] {
             assert_eq!(Moves::of(t), Moves::Recut, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn only_ghostty_is_known_to_keep_a_picture_with_no_placement() {
+        assert!(!frees_unplaced(Terminal::Ghostty));
+        for t in [
+            Terminal::Kitty,
+            Terminal::Warp,
+            Terminal::Wezterm,
+            Terminal::Iterm2,
+            Terminal::Unknown,
+        ] {
+            assert!(frees_unplaced(t), "{t:?}");
         }
     }
 
