@@ -4772,6 +4772,80 @@ fn crowded_series_keep_every_series_the_title_names() {
     assert!(mended.notes.is_empty(), "{:?}", mended.notes);
 }
 
+/// A crowded card whose title names more series beside the highlight than
+/// fit among the neutrals is refused with a fix that says to name fewer
+/// there: a stacked bar keeps one neutral fewer, for Other, and grouped
+/// bars, not summed, leave the rest out (ADR-171).
+#[test]
+fn crowded_series_named_beside_a_highlight_are_refused_naming_fewer() {
+    let neutrals = engine().tokens().palette(Theme::default()).neutrals.len();
+    let others = [
+        "Support", "Network", "Storage", "Database", "Backup", "Logging",
+    ];
+    for (form, keep, rest) in [
+        ("stacked-bar", neutrals - 1, "group the rest as Other"),
+        ("grouped-bar", neutrals, "leave the rest out"),
+    ] {
+        let title = format!("Compute rose as {} fell", others[..=keep].join(", "));
+        let mut v = seven_services(&title, &["Compute"]);
+        v["form"] = form.into();
+        let (mended, s) = mended_scene(&v);
+        assert_eq!(
+            s.unwrap_err().to_string(),
+            format!(
+                "fields.series: 6 series outside the highlight, at most {neutrals} can be told \
+                 apart; name at most {keep} series beside the highlight in the title, keep those \
+                 and {rest}, or pick another form"
+            ),
+            "{form}: {title}"
+        );
+        assert!(mended.notes.is_empty(), "{form}: {:?}", mended.notes);
+        assert_eq!(series_sums(&mended).len(), 7, "{form}: nothing grouped");
+    }
+}
+
+/// The series the highlight names is not counted among those the title
+/// names beside it: a grouped bar titled after its highlight and as many
+/// others as fit, refused only because the kept bars would reorder the
+/// periods, is told to keep the top ones, not to name fewer (ADR-171).
+#[test]
+fn a_crowded_grouped_bar_counts_no_highlight_among_the_titled_series() {
+    let neutrals = engine().tokens().palette(Theme::default()).neutrals.len();
+    let jobs = neutrals + 4;
+    // job0, the smallest, alone opens on W1 before job1 starts at W2.
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for i in 0..jobs {
+        let weeks: &[&str] = if i == 1 {
+            &["W2", "W3"]
+        } else {
+            &["W1", "W2", "W3"]
+        };
+        for w in weeks {
+            rows.push(serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}));
+        }
+    }
+    let lead = format!("job{}", jobs - 1);
+    let beside: Vec<String> = (1..=neutrals).map(|i| format!("job{i}")).collect();
+    let mut v = intent(
+        "grouped-bar",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = format!("{lead} led as {} slipped", beside.join(", ")).into();
+    v["highlight"] = serde_json::json!([lead]);
+    let (mended, s) = mended_scene(&v);
+    assert_eq!(
+        s.expect_err("the kept bars would open on W2").to_string(),
+        format!(
+            "fields.series: {} series outside the highlight, at most {neutrals} can be told \
+             apart; keep the top {neutrals} beside the highlight and leave the rest out, or pick \
+             another form",
+            jobs - 1
+        )
+    );
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
+}
+
 /// A highlight naming a period, which the title names, still keeps the
 /// series the title is about, however small: it is kept in its own colour,
 /// the period keeping the accent, on lines and grouped bars alike
