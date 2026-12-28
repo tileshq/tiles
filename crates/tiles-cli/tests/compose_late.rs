@@ -15,7 +15,8 @@ const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// An agent that calls `chart` once the file `ask` is there, again once
 /// the file `go` is, and a third time once its own window has another size.
-/// It notes each block's row count and every byte typed at it.
+/// It notes each card's columns, as the cache keeps them, with its block's
+/// row count, and every byte typed at it.
 const AGENT: &str = r#"#!/usr/bin/env python3
 import sys
 if sys.argv[1:2] in (["--version"], ["--help"]):
@@ -30,7 +31,8 @@ old = termios.tcgetattr(0)
 tty.setraw(0)
 os.write(1, b"\x1b[?1049hAGENT-UP")
 tiles = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["mcp"]["tiles"]
-server = subprocess.Popen(tiles["command"], env={**os.environ, **tiles.get("environment", {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+env = {**os.environ, **tiles.get("environment", {})}
+server = subprocess.Popen(tiles["command"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 def ask(n, method, params):
     server.stdin.write((json.dumps(dict(jsonrpc="2.0", id=n, method=method, params=params)) + "\n").encode())
     server.stdin.flush()
@@ -44,8 +46,9 @@ def chart(n):
     intent["title"] += " %d" % n
     t = time.time()
     text = "".join(c.get("text", "") for c in ask(n + 1, "tools/call", dict(name="chart", arguments=intent))["result"]["content"])
-    rows = text.split("[tile:")[1].split("/")[1][:2]
-    note("card %d %s %.3f %.3f" % (n, rows, t, time.time()))
+    card, rows = text.split("[tile:")[1].split(" ")[0], text.split("[tile:")[1].split("/")[1][:2]
+    cols = json.load(open(os.path.join(env["TILES_CACHE_DIR"], "cards", card + ".json")))["cols"]
+    note("card %d %dx%s %.3f %.3f" % (n, cols, rows, t, time.time()))
 def typed(until, limit):
     end = time.time() + limit
     while time.time() < end and not until():
@@ -96,10 +99,10 @@ const SAFETY: Duration = Duration::from_secs(60);
 /// The terminal's answer: a window of 9 by 18, read as points.
 const CELL: &[u8] = b"\x1b[6;18;9t";
 
-/// What one session gave: each card's rows, what the agent was typed, the
-/// terminal's bytes.
+/// What one session gave: each card's columns and rows, what the agent was
+/// typed, the terminal's bytes.
 struct Seen {
-    rows: [u16; 3],
+    cells: [(u16, u16); 3],
     typed: String,
     out: String,
 }
@@ -213,17 +216,18 @@ fn session(when: When) -> Seen {
     read.join().unwrap();
     let out = String::from_utf8_lossy(&out.lock().unwrap()).into_owned();
     let notes = notes();
-    let rows = |card: usize| -> u16 {
+    let cells = |card: usize| -> (u16, u16) {
         let line = notes
             .lines()
             .find(|l| l.starts_with(&format!("card {card} ")));
-        line.and_then(|l| l.split(' ').nth(2))
-            .unwrap_or("0")
-            .parse()
-            .unwrap()
+        let (cols, rows) = line
+            .and_then(|l| l.split(' ').nth(2))
+            .and_then(|c| c.split_once('x'))
+            .unwrap_or(("0", "0"));
+        (cols.parse().unwrap(), rows.parse().unwrap())
     };
     Seen {
-        rows: [1, 2, 3].map(rows),
+        cells: [1, 2, 3].map(cells),
         typed: notes
             .lines()
             .filter(|l| l.starts_with("typed"))
@@ -235,9 +239,9 @@ fn session(when: When) -> Seen {
 /// What holds whenever the answer comes.
 fn sound(when: When, seen: &Seen) {
     assert!(
-        seen.rows.iter().all(|r| *r > 0),
+        seen.cells.iter().all(|(cols, rows)| *cols > 0 && *rows > 0),
         "{when:?}: {:?}",
-        seen.rows
+        seen.cells
     );
     assert_eq!(seen.typed, "", "{when:?}: the agent is told nothing");
     assert!(!seen.out.contains("[tile:"), "{when:?}");
@@ -261,14 +265,20 @@ fn a_late_cell_size_counts_for_the_next_card() {
         sound(*when, seen);
     }
     let [(_, never), answered @ ..] = &seen;
-    let guess = never.rows[0];
-    assert_eq!(never.rows, [guess; 3], "never: one guess throughout");
+    let guess = never.cells[0];
+    assert_eq!(never.cells, [guess; 3], "never: one guess throughout");
     for (when, seen) in answered {
-        let [first, second, third] = seen.rows;
-        eprintln!("{when:?}: {:?}; a guess is {guess}", seen.rows);
+        let [first, second, third] = seen.cells;
+        eprintln!("{when:?}: {:?}; a guess is {guess:?}", seen.cells);
         // The window's 9 by 18 read as points is a cell twice as tall, so a
-        // card of half the rows.
-        assert!(second > guess, "{when:?}: {:?} against {guess}", seen.rows);
+        // card of half the rows. A single chart in this agent's conversation
+        // is held to 16 rows, which both are over: each is painted smaller
+        // for them, the answer's taller card the more so, on fewer columns.
+        assert!(
+            second.0 < guess.0 && second.1 <= guess.1,
+            "{when:?}: {:?} against {guess:?}",
+            seen.cells
+        );
         assert_eq!(second, third, "{when:?}: a resize changes nothing");
         // Made before the answer it is a guess, and once the server was told
         // never one; asked for as it comes it may be either.
@@ -277,7 +287,7 @@ fn a_late_cell_size_counts_for_the_next_card() {
             When::AfterTheFirstCard | When::AfterTheSecondQuestion => {
                 assert_eq!(first, guess, "{when:?}");
             }
-            _ => assert!([guess, second].contains(&first), "{when:?}: {first}"),
+            _ => assert!([guess, second].contains(&first), "{when:?}: {first:?}"),
         }
     }
 }

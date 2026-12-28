@@ -12,6 +12,9 @@
 //! Two runs: one recorded before ADR-108, when every card was drawn at scale
 //! 2, and one recorded on ADR-108's cure, where `tiles run` tells the server
 //! foot's scale 1 and the server draws the card and its entrance at 1x.
+//! Both were recorded before a single chart in `OpenCode`'s conversation was
+//! held to 16 rows, so their blocks are their cards' whole height, and their
+//! replay's server holds a chart to none (`recorded_look`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -192,10 +195,25 @@ fn server_env(
     env
 }
 
+/// The geometry the runs' server drew their cards with: what `env` gives
+/// today's, which holds a single chart in `OpenCode`'s conversation to 16
+/// rows, with that taken off. Both runs were recorded before it, a chart of
+/// 41 rows and one of 21, and each log's blocks name those rows.
+fn recorded_look(env: &BTreeMap<String, String>) -> card::Look {
+    let mut look = tiles_mcp::look_from_env(&|k| env.get(k).cloned());
+    assert_eq!(
+        look.chart_rows,
+        Some(card::CHART_ROWS),
+        "the server `tiles run opencode` starts in foot holds a single chart to rows"
+    );
+    look.chart_rows = None;
+    look
+}
+
 /// `run`'s charts drawn by the server under `env` into the cache at `dir`,
 /// each under the id its block names.
 fn made(run: &Run, env: &BTreeMap<String, String>, dir: &Path) {
-    let look = tiles_mcp::look_from_env(&|k| env.get(k).cloned());
+    let look = recorded_look(env);
     let painter = EnginePainter::new().unwrap();
     let fetch = |_: Query<'_>, _: Instant| -> Result<Fetched, String> { Err("no fetch".into()) };
     let drawn = dir.join("drawn");
@@ -497,7 +515,7 @@ fn replay_ahead(run: &'static Run, motion: Motion, ahead: bool) -> (Replayed, Ve
         .unwrap();
     let dir = scratch(&format!("{}-{}", run.file, motion.name()));
     let env = server_env(run, motion, &facts, size);
-    let look = tiles_mcp::look_from_env(&|k| env.get(k).cloned());
+    let look = recorded_look(&env);
     made(run, &env, &dir.join("made"));
     let cache = dir.join("session");
     std::fs::create_dir_all(cache.join("cards")).unwrap();
