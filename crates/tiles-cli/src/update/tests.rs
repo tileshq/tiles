@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{
-    Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Version,
-    archive_version, doctor_line, due, elsewhere, expected_sum, installed, kept_after,
-    latest_from_metadata, left_in, metadata_url, notice, parse, read_state, refresh, release_key,
-    repo, sha256, state_path, target_for, target_of, update,
+    Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Track,
+    Version, archive_version, doctor_line, due, elsewhere, expected_sum, installed, keep_track,
+    kept_after, latest_from_metadata, left_in, metadata_url, newest_from_list, nightly_key,
+    nightly_refused, notice, parse, read_state, refresh, release_key, repo, sha256, state_path,
+    target_for, target_of, track, track_path, update,
 };
 
 const TARGET: &str = "aarch64-apple-darwin";
@@ -82,6 +83,15 @@ fn test_key() -> String {
         .to_string()
 }
 
+/// The other throwaway key's public half, which the tests pin as the
+/// nightly key.
+fn other_key() -> String {
+    std::fs::read_to_string(keys().join("other.pub"))
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
 /// `<sums>.sig`.
 fn sig_of(sums: &Path) -> PathBuf {
     let mut sig = sums.as_os_str().to_owned();
@@ -137,6 +147,15 @@ fn release_running(dir: &Path, version: &str, body: &str) -> (PathBuf, PathBuf) 
     .unwrap();
     sign(&sums, "key", "tiles-release");
     std::fs::remove_dir_all(&stage).unwrap();
+    (archive, sums)
+}
+
+/// A nightly build of `version` in `dir`, as [`release`], with
+/// `SHA256SUMS.sig` by the test nightly key, the other key, under the
+/// nightly namespace.
+fn nightly(dir: &Path, version: &str) -> (PathBuf, PathBuf) {
+    let (archive, sums) = release(dir, version, version);
+    sign(&sums, "other", "tiles-nightly");
     (archive, sums)
 }
 
@@ -228,6 +247,12 @@ struct Machine {
     current: &'static str,
     /// The release key this `tiles` pins: the test key.
     key: String,
+    /// The nightly key this `tiles` pins: the other test key.
+    nightly_key: String,
+    /// The track this machine follows unless `--channel` names one.
+    track: Track,
+    /// What the read of the release list answers on the nightly track.
+    newest: Result<Version, String>,
     ssh_keygen: PathBuf,
     /// Where public release pages are served: by default a loopback port
     /// nothing listens on, so a test never reaches the network.
@@ -262,6 +287,9 @@ impl Machine {
             gh: Some(gh),
             current: "0.1.4",
             key: test_key(),
+            nightly_key: other_key(),
+            track: Track::Stable,
+            newest: Err("GitHub answered 404".into()),
             ssh_keygen: PathBuf::from(SSH_KEYGEN),
             host: CLOSED.to_string(),
             running: None,
@@ -289,6 +317,9 @@ impl Machine {
                 work: self.root.join("work"),
                 latest: &|_| Err("GitHub answered 404".into()),
                 release_key: &self.key,
+                nightly_key: &self.nightly_key,
+                track: self.track,
+                newest: &|_| self.newest.clone(),
                 ssh_keygen: &self.ssh_keygen,
                 curl: Path::new(CURL),
                 host: &self.host,
@@ -346,9 +377,9 @@ fn the_releases_location_is_one_constant_with_an_override() {
 
 #[test]
 fn versions_tags_and_archive_names_parse_strictly() {
-    assert_eq!(Version::parse("v0.1.4"), Some(Version(0, 1, 4)));
-    assert_eq!(Version::parse("0.10.0"), Some(Version(0, 10, 0)));
-    assert!(Version(0, 10, 0) > Version(0, 9, 9));
+    assert_eq!(Version::parse("v0.1.4"), Some(Version::release(0, 1, 4)));
+    assert_eq!(Version::parse("0.10.0"), Some(Version::release(0, 10, 0)));
+    assert!(Version::release(0, 10, 0) > Version::release(0, 9, 9));
     for bad in [
         "",
         "v",
@@ -368,7 +399,8 @@ fn versions_tags_and_archive_names_parse_strictly() {
         Args {
             check: false,
             allow_older: true,
-            tag: Some(Version(0, 1, 5))
+            tag: Some(Version::release(0, 1, 5)),
+            channel: None,
         }
     );
     assert!(args(&["--check"]).unwrap().check);
@@ -382,7 +414,7 @@ fn versions_tags_and_archive_names_parse_strictly() {
     );
     assert_eq!(
         archive_version("tiles-v0.1.5-aarch64-apple-darwin.tar.gz", TARGET),
-        Some(Version(0, 1, 5))
+        Some(Version::release(0, 1, 5))
     );
     assert_eq!(
         archive_version("tiles-v0.1.5-x86_64-apple-darwin.tar.gz", TARGET),
@@ -390,6 +422,94 @@ fn versions_tags_and_archive_names_parse_strictly() {
     );
     assert_eq!(
         archive_version("tiles-v0.1.5-aarch64-apple-darwin.zip", TARGET),
+        None
+    );
+}
+
+#[test]
+fn a_nightly_version_parses_only_as_a_release_one_and_sorts_below_its_release() {
+    let nightly = "v0.4.1-nightly.20260102.1234";
+    // The parser every release path uses still reads X.Y.Z alone.
+    assert_eq!(Version::parse(nightly), None);
+    assert_eq!(Version::parse("0.4.1-nightly.20260102.1234"), None);
+    let v = Version::parse_release(nightly).unwrap();
+    assert!(v.is_nightly());
+    assert_eq!(v.to_string(), "0.4.1-nightly.20260102.1234");
+    assert_eq!(Version::parse_release(&v.to_string()), Some(v));
+    assert_eq!(
+        Version::parse_release("v0.4.1"),
+        Some(Version::release(0, 4, 1))
+    );
+    assert!(!Version::release(0, 4, 1).is_nightly());
+    // 0.4.0 < every 0.4.1 nightly < 0.4.1, nightlies by date, then run.
+    let at = |s: &str| Version::parse_release(s).unwrap();
+    let order = [
+        "0.4.0",
+        "0.4.1-nightly.20260101.9",
+        "0.4.1-nightly.20260102.10",
+        "0.4.1-nightly.20260102.1234",
+        "0.4.1-nightly.20260103.2",
+        "0.4.1",
+        "0.4.2-nightly.20260101.1",
+    ];
+    for pair in order.windows(2) {
+        assert!(at(pair[0]) < at(pair[1]), "{pair:?}");
+    }
+    assert_eq!(
+        at("0.4.1-nightly.00000001.7").to_string(),
+        "0.4.1-nightly.00000001.7"
+    );
+    for bad in [
+        "v0.4.0-rc.1",
+        "v0.4.1-nightly",
+        "v0.4.1-nightly.20260102",
+        "v0.4.1-nightly.2026012.1",
+        "v0.4.1-nightly.202601021.1",
+        "v0.4.1-nightly.20260102.",
+        "v0.4.1-nightly.20260102.1.2",
+        "v0.4.1-nightly.2026O102.1",
+        "v0.4.1-nightly.20260102.1234567890",
+        "v0.4-nightly.20260102.1",
+        "vv0.4.1-nightly.20260102.1",
+        "v0.4.1-beta.20260102.1",
+        "v0.4.1-nightly.20260102.1 ",
+    ] {
+        assert_eq!(Version::parse_release(bad), None, "{bad:?}");
+    }
+    assert_eq!(
+        archive_version(
+            "tiles-v0.4.1-nightly.20260102.1234-aarch64-apple-darwin.tar.gz",
+            TARGET
+        ),
+        Some(v)
+    );
+    // The release list: the newest non-draft tag, a release's or a nightly's.
+    let list = |tags: &[(&str, bool)]| {
+        let body: Vec<serde_json::Value> = tags
+            .iter()
+            .map(|(t, draft)| serde_json::json!({"tag_name": t, "draft": draft}))
+            .collect();
+        newest_from_list(serde_json::Value::Array(body).to_string().as_bytes())
+    };
+    assert_eq!(
+        list(&[
+            ("v0.4.0", false),
+            ("v0.4.1-nightly.20260102.1234", false),
+            ("v0.4.1-nightly.20260103.1", true),
+            ("v0.4.1-rc.1", false),
+            ("0.9.0", false),
+        ]),
+        Some(v)
+    );
+    assert_eq!(
+        list(&[("v0.4.1-nightly.20260102.1234", false), ("v0.4.1", false)]),
+        Some(Version::release(0, 4, 1))
+    );
+    assert_eq!(list(&[]), None);
+    assert_eq!(newest_from_list(b"{\"tag_name\": \"v0.4.1\"}"), None);
+    // Latest-release metadata never names a nightly; one that did is read as none.
+    assert_eq!(
+        latest_from_metadata(br#"{"tag_name": "v0.4.1-nightly.20260102.1234"}"#),
         None
     );
 }
@@ -726,7 +846,7 @@ fn a_tiles_already_at_the_latest_public_release_stops_before_gh_or_a_download() 
 fn a_named_tag_is_downloaded_without_asking_for_the_latest() {
     let m = Machine::new("tag");
     m.run(&Args {
-        tag: Some(Version(9, 9, 9)),
+        tag: Some(Version::release(9, 9, 9)),
         ..Args::default()
     })
     .unwrap();
@@ -817,7 +937,7 @@ fn without_gh_signed_in_the_public_release_is_downloaded_checked_and_installed()
     m.host.clone_from(&releases.host);
     m.gh = None;
     m.run(&Args {
-        tag: Some(Version(9, 9, 9)),
+        tag: Some(Version::release(9, 9, 9)),
         ..Args::default()
     })
     .unwrap();
@@ -932,7 +1052,7 @@ tiles update checks SHA256SUMS.sig against the Tiles release key and the archive
     m.gh = Some(fake_gh(&m.root, &m.root.join("releases"), "v9.9.9", 1));
     let e = m
         .run(&Args {
-            tag: Some(Version(9, 9, 9)),
+            tag: Some(Version::release(9, 9, 9)),
             ..Args::default()
         })
         .unwrap_err();
@@ -976,6 +1096,9 @@ fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
             work: m.root.join("work"),
             latest: &|_| Err(String::new()),
             release_key: &m.key,
+            nightly_key: &m.nightly_key,
+            track: m.track,
+            newest: &|_| m.newest.clone(),
             ssh_keygen: &m.ssh_keygen,
             curl: &curl,
             host: &m.host,
@@ -1165,7 +1288,7 @@ fn a_download_by_hand_is_checked_unquarantined_and_installed() {
         .insert("TILES_SUMS".into(), sums.display().to_string());
     let e = m
         .run(&Args {
-            tag: Some(Version(9, 9, 8)),
+            tag: Some(Version::release(9, 9, 8)),
             ..Args::default()
         })
         .unwrap_err();
@@ -1287,6 +1410,9 @@ fn a_tiles_off_path_or_run_from_elsewhere_is_named() {
             work: m.root.join("work"),
             latest: &|_| Err(String::new()),
             release_key: &m.key,
+            nightly_key: &m.nightly_key,
+            track: m.track,
+            newest: &|_| m.newest.clone(),
             ssh_keygen: &m.ssh_keygen,
             curl: Path::new(CURL),
             host: &m.host,
@@ -1486,7 +1612,7 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
     let asked = std::cell::RefCell::new(Vec::new());
     let fetch = |repo: &str| {
         asked.borrow_mut().push(repo.to_string());
-        Ok(Version(0, 1, 5))
+        Ok(Version::release(0, 1, 5))
     };
     let t = 1_792_436_886;
     let state = refresh(&env, "0.1.4", t, &fetch).unwrap();
@@ -1494,7 +1620,7 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
         state,
         State {
             checked: Some(t),
-            latest: Some(Version(0, 1, 5))
+            latest: Some(Version::release(0, 1, 5))
         }
     );
     assert_eq!(*asked.borrow(), ["tileshq/tiles"]);
@@ -1507,23 +1633,27 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
     refresh(&env, "0.1.4", t, &fetch).unwrap();
     assert_eq!(asked.borrow().len(), 3, "a clock set back checks again");
     assert_eq!(
-        notice("0.1.4", &state, Installed::InPlace).as_deref(),
+        notice("0.1.4", &state, Installed::InPlace, Track::Stable).as_deref(),
         Some("Tiles v0.1.5 is available; run tiles update")
     );
     assert_eq!(
-        notice("0.1.4", &state, Installed::Package).as_deref(),
+        notice("0.1.4", &state, Installed::Package, Track::Stable).as_deref(),
         Some(
             "Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it"
         )
     );
     assert_eq!(
-        notice("0.1.4", &state, Installed::Homebrew).as_deref(),
+        notice("0.1.4", &state, Installed::Homebrew, Track::Stable).as_deref(),
         Some("Tiles v0.1.5 is available; run brew upgrade tileshq/tap/tiles"),
         "never the tiles update that would write a second copy"
     );
-    assert_eq!(notice("0.1.5", &state, Installed::InPlace), None);
-    assert_eq!(notice("0.1.5", &state, Installed::Homebrew), None);
-    assert_eq!(notice("0.2.0", &state, Installed::Package), None);
+    for (current, installed) in [
+        ("0.1.5", Installed::InPlace),
+        ("0.1.5", Installed::Homebrew),
+        ("0.2.0", Installed::Package),
+    ] {
+        assert_eq!(notice(current, &state, installed, Track::Stable), None);
+    }
 
     for off in ["off", "OFF", " off ", "0", "false", "False", "no", "NO"] {
         let other = scratch("daily-off");
@@ -1591,9 +1721,15 @@ fn a_failed_check_counts_and_is_silent() {
             latest: None
         }
     );
-    assert_eq!(notice("0.1.4", &state, Installed::InPlace), None);
+    assert_eq!(
+        notice("0.1.4", &state, Installed::InPlace, Track::Stable),
+        None
+    );
     assert!(!due(&state, t + 60));
-    let ok = refresh(&env, "0.1.4", t + 86_400, &|_| Ok(Version(0, 2, 0))).unwrap();
+    let ok = refresh(&env, "0.1.4", t + 86_400, &|_| {
+        Ok(Version::release(0, 2, 0))
+    })
+    .unwrap();
     let again = refresh(&env, "0.1.4", t + 2 * 86_400, &|_| Err(String::new())).unwrap();
     assert_eq!(
         again.latest, ok.latest,
@@ -1626,7 +1762,7 @@ fn the_state_lives_outside_the_cache() {
 fn the_metadata_tag_is_read_and_nothing_else_trusted() {
     assert_eq!(
         latest_from_metadata(br#"{"tag_name":"v0.1.5","name":"Tiles v0.1.5","body":"notes"}"#),
-        Some(Version(0, 1, 5))
+        Some(Version::release(0, 1, 5))
     );
     assert_eq!(latest_from_metadata(br#"{"message":"Not Found"}"#), None);
     assert_eq!(latest_from_metadata(b"<html>"), None);
@@ -1638,7 +1774,7 @@ fn doctor_names_the_setting_and_the_last_run() {
     let t = 1_792_436_886;
     let ran = State {
         checked: Some(t),
-        latest: Some(Version(0, 1, 4)),
+        latest: Some(Version::release(0, 1, 4)),
     };
     assert_eq!(
         doctor_line(&none, "0.1.4", Some(&ran), t + 3 * 3_600 + 59),
@@ -1699,7 +1835,7 @@ fn hostile_text_never_reaches_the_notice_or_the_doctor_line() {
         )
         .unwrap();
         let state = read_state(&file);
-        if let Some(n) = notice("0.0.1", &state, Installed::InPlace) {
+        if let Some(n) = notice("0.0.1", &state, Installed::InPlace, Track::Stable) {
             assert!(safe(&n), "{n:?}");
         }
         for vars in [
@@ -2419,4 +2555,314 @@ fn a_folder_tiles_update_cannot_write_names_the_next_step_and_keeps_the_old_tile
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
     m.assert_clean();
     let _ = std::fs::remove_dir_all(&m.root);
+}
+
+const NIGHTLY: &str = "9.9.10-nightly.20260102.7";
+
+/// [`Machine::new`] with a nightly build, [`NIGHTLY`], in `nightly/`,
+/// signed with the nightly key, offered by a signed-in fake `gh` and named
+/// by the release list.
+fn nightly_machine(name: &str) -> Machine {
+    let mut m = Machine::new(name);
+    let dir = m.root.join("nightly");
+    std::fs::create_dir_all(&dir).unwrap();
+    nightly(&dir, NIGHTLY);
+    m.gh = Some(fake_gh(&m.root, &dir, "v9.9.9", 0));
+    m.newest = Ok(Version::parse_release(NIGHTLY).unwrap());
+    m.vars.insert(
+        "TILES_STATE_DIR".into(),
+        m.root.join("state").display().to_string(),
+    );
+    m
+}
+
+#[test]
+fn channel_is_stable_or_nightly_and_a_nightly_tag_parses() {
+    let args = |a: &[&str]| parse(&a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        args(&["--channel", "nightly"]).unwrap().channel,
+        Some(Track::Nightly)
+    );
+    assert_eq!(
+        args(&["--channel=stable"]).unwrap().channel,
+        Some(Track::Stable)
+    );
+    assert_eq!(args(&["--check"]).unwrap().channel, None);
+    for bad in [&["--channel"][..], &["--channel", "beta"], &["--channel="]] {
+        assert!(
+            args(bad)
+                .unwrap_err()
+                .starts_with("--channel takes stable or nightly"),
+            "{bad:?}"
+        );
+    }
+    let tagged = args(&["--channel", "nightly", "v0.4.1-nightly.20260102.1234"]).unwrap();
+    assert_eq!(
+        tagged.tag,
+        Version::parse_release("0.4.1-nightly.20260102.1234")
+    );
+    assert!(args(&["v0.4.1-rc.1"]).is_err());
+}
+
+#[test]
+fn the_nightly_track_installs_the_newest_build_signed_with_the_nightly_key() {
+    let m = nightly_machine("nightly-installs");
+    let lines = m
+        .run(&Args {
+            channel: Some(Track::Nightly),
+            ..Args::default()
+        })
+        .unwrap();
+    assert_eq!(
+        lines[0],
+        format!(
+            "updated tiles from 0.1.4 to {NIGHTLY} at {}",
+            m.dest().display()
+        )
+    );
+    assert_eq!(m.installed_says(), format!("tiles {NIGHTLY}\n"));
+    let log = gh_log(&m.root);
+    assert!(
+        log.contains(&format!("release download v{NIGHTLY} ")),
+        "{log}"
+    );
+    assert!(
+        !log.contains("release view"),
+        "the nightly track reads the list: {log}"
+    );
+    // --channel nightly is kept for the next update and the notice.
+    let file = track_path(&|k| m.vars.get(k).cloned()).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "nightly\n");
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions())
+            & 0o777,
+        0o600
+    );
+    m.assert_clean();
+    // Run again, it is already the newest on the track.
+    let mut again = m;
+    again.current = NIGHTLY;
+    again.track = Track::Nightly;
+    assert_eq!(
+        again.run(&Args::default()).unwrap(),
+        [format!(
+            "tiles is already {NIGHTLY}, the newest on the nightly track; nothing to do"
+        )]
+    );
+}
+
+#[test]
+fn a_nightly_signed_with_the_release_key_or_another_namespace_is_refused() {
+    for (key, namespace) in [
+        ("key", "tiles-nightly"),
+        ("key", "tiles-release"),
+        ("other", "tiles-release"),
+    ] {
+        let m = nightly_machine(&format!("nightly-wrong-{key}-{namespace}"));
+        sign(&m.root.join("nightly/SHA256SUMS"), key, namespace);
+        let e = m
+            .run(&Args {
+                channel: Some(Track::Nightly),
+                ..Args::default()
+            })
+            .unwrap_err();
+        assert_eq!(
+            e, "SHA256SUMS is not signed by the Tiles nightly key; nothing was replaced",
+            "{key} {namespace}"
+        );
+        assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+        assert!(track_path(&|k| m.vars.get(k).cloned()).is_some_and(|p| !p.exists()));
+    }
+    // With no nightly key pinned, no nightly checks out.
+    let mut m = nightly_machine("nightly-no-key");
+    m.nightly_key = String::new();
+    assert!(
+        m.run(&Args {
+            channel: Some(Track::Nightly),
+            ..Args::default()
+        })
+        .unwrap_err()
+        .starts_with("SHA256SUMS is not signed by the Tiles nightly key")
+    );
+}
+
+#[test]
+fn the_stable_track_never_installs_or_names_a_nightly() {
+    // A nightly tag or archive on the stable track is refused before
+    // anything is downloaded.
+    let m = nightly_machine("stable-refuses-nightly");
+    let tag = Version::parse_release(NIGHTLY);
+    let e = m
+        .run(&Args {
+            tag,
+            ..Args::default()
+        })
+        .unwrap_err();
+    assert_eq!(
+        e,
+        format!(
+            "v{NIGHTLY} is a nightly build, which only the nightly track installs; run tiles update --channel nightly v{NIGHTLY} to switch to it"
+        )
+    );
+    assert_eq!(gh_log(&m.root), "");
+    let mut hand = nightly_machine("stable-refuses-nightly-archive");
+    let archive = hand
+        .root
+        .join(format!("nightly/tiles-v{NIGHTLY}-{TARGET}.tar.gz"));
+    hand.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    hand.vars.insert(
+        "TILES_SUMS".into(),
+        hand.root.join("nightly/SHA256SUMS").display().to_string(),
+    );
+    assert!(
+        hand.run(&Args::default())
+            .unwrap_err()
+            .contains("is a nightly build")
+    );
+    // The stable track reads the latest release, never the list, even with
+    // a newer nightly out.
+    let mut stable = Machine::new("stable-ignores-list");
+    stable.newest = Ok(Version::parse_release(NIGHTLY).unwrap());
+    stable.run(&Args::default()).unwrap();
+    assert_eq!(stable.installed_says(), "tiles 9.9.9\n");
+    // A nightly signed under the nightly namespace never passes the stable
+    // check: the release key's namespace is tiles-release.
+    let mut swapped = Machine::new("stable-nightly-namespace");
+    sign(
+        &swapped.root.join("releases/SHA256SUMS"),
+        "key",
+        "tiles-nightly",
+    );
+    swapped.nightly_key = test_key();
+    assert_eq!(
+        swapped.run(&Args::default()).unwrap_err(),
+        "SHA256SUMS is not signed by the Tiles release key; nothing was replaced"
+    );
+}
+
+#[test]
+fn channel_stable_leaves_the_nightly_track_for_the_latest_release_even_older() {
+    let mut m = nightly_machine("back-to-stable");
+    m.current = NIGHTLY;
+    m.track = Track::Nightly;
+    let vars = m.vars.clone();
+    let env = |k: &str| vars.get(k).cloned();
+    keep_track(&env, Track::Nightly).unwrap();
+    // On the track, an older release is not installed over a nightly.
+    m.gh = Some(fake_gh(&m.root, &m.root.join("releases"), "v9.9.9", 0));
+    m.newest = Ok(Version::release(9, 9, 9));
+    assert!(
+        m.run(&Args::default())
+            .unwrap_err()
+            .contains("is older than this tiles")
+    );
+    // --channel stable installs the latest release, 9.9.9, below the nightly.
+    let lines = m
+        .run(&Args {
+            channel: Some(Track::Stable),
+            ..Args::default()
+        })
+        .unwrap();
+    assert!(
+        lines[0].starts_with(&format!("updated tiles from {NIGHTLY} to 9.9.9")),
+        "{lines:?}"
+    );
+    assert!(!track_path(&env).unwrap().exists());
+    // --channel stable with no file is no error.
+    assert!(keep_track(&env, Track::Stable).is_ok());
+}
+
+#[test]
+fn the_track_is_nightly_only_by_the_file_or_a_nightly_build_updated_in_place() {
+    let root = scratch("track-file");
+    let vars: HashMap<String, String> =
+        HashMap::from([("TILES_STATE_DIR".into(), root.display().to_string())]);
+    let env = |k: &str| vars.get(k).cloned();
+    assert_eq!(track(&env, "0.4.0", Installed::InPlace), Track::Stable);
+    assert_eq!(track(&env, NIGHTLY, Installed::InPlace), Track::Nightly);
+    std::fs::write(root.join("update-track"), "nightly\n").unwrap();
+    assert_eq!(track(&env, "0.4.0", Installed::InPlace), Track::Nightly);
+    for other in [Installed::Homebrew, Installed::Cargo, Installed::Package] {
+        assert_eq!(track(&env, "0.4.0", other), Track::Stable, "{other:?}");
+        assert_eq!(track(&env, NIGHTLY, other), Track::Stable, "{other:?}");
+    }
+    for word in ["stable", "", "nightly please", "NIGHTLY"] {
+        std::fs::write(root.join("update-track"), word).unwrap();
+        assert_eq!(
+            track(&env, "0.4.0", Installed::InPlace),
+            Track::Stable,
+            "{word:?}"
+        );
+    }
+    std::fs::write(root.join("update-track"), "x".repeat(200)).unwrap();
+    assert_eq!(track(&env, "0.4.0", Installed::InPlace), Track::Stable);
+    assert_eq!(track(&|_| None, "0.4.0", Installed::InPlace), Track::Stable);
+    // Only a tiles updated in place takes the track; the others say how to
+    // switch, with a line install.sh runs.
+    assert_eq!(nightly_refused(Installed::InPlace, "tileshq/tiles"), None);
+    for (installed, first) in [
+        (Installed::Homebrew, "brew uninstall tiles"),
+        (Installed::Cargo, "cargo uninstall tiles-cli"),
+        (Installed::Package, "sudo rm /usr/local/bin/tiles"),
+    ] {
+        let why = nightly_refused(installed, "tileshq/tiles").unwrap();
+        assert!(why.contains(&format!("run {first}")), "{why}");
+        assert!(why.ends_with("then curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh -s nightly"), "{why}");
+    }
+}
+
+#[test]
+fn the_notice_names_a_nightly_only_on_the_nightly_track() {
+    let state = State {
+        checked: Some(1),
+        latest: Version::parse_release(NIGHTLY),
+    };
+    assert_eq!(
+        notice("9.9.9", &state, Installed::InPlace, Track::Stable),
+        None
+    );
+    assert_eq!(
+        notice("9.9.9", &state, Installed::InPlace, Track::Nightly).as_deref(),
+        Some(format!("Tiles v{NIGHTLY} is available; run tiles update").as_str())
+    );
+    // A nightly build gets the daily check, and a newer release is named
+    // on either track.
+    let newer = State {
+        checked: Some(1),
+        latest: Some(Version::release(9, 9, 10)),
+    };
+    for t in [Track::Stable, Track::Nightly] {
+        assert!(
+            notice(NIGHTLY, &newer, Installed::InPlace, t).is_some(),
+            "{t:?}"
+        );
+    }
+    let root = scratch("nightly-state");
+    let vars: HashMap<String, String> =
+        HashMap::from([("TILES_STATE_DIR".into(), root.display().to_string())]);
+    let env = |k: &str| vars.get(k).cloned();
+    let seen = refresh(&env, NIGHTLY, 10 * 86_400, &|_| {
+        Ok(Version::parse_release("9.9.10-nightly.20260103.8").unwrap())
+    })
+    .unwrap();
+    assert_eq!(
+        seen.latest,
+        Version::parse_release("9.9.10-nightly.20260103.8")
+    );
+    assert_eq!(read_state(&root.join("update-check.json")), seen);
+    assert!(
+        doctor_line(&env, NIGHTLY, Some(&seen), 10 * 86_400 + 60)
+            .ends_with("seen v9.9.10-nightly.20260103.8; on the nightly track (tiles update --channel stable leaves it)")
+    );
+}
+
+#[test]
+fn the_nightly_key_is_the_one_install_sh_pins_beside_the_release_key() {
+    let pinned = include_str!("../../../../scripts/install.sh")
+        .lines()
+        .find_map(|l| l.strip_prefix("nightly_signing_key='")?.strip_suffix('\''))
+        .unwrap();
+    assert_eq!(nightly_key(), pinned);
+    assert_ne!(nightly_key(), release_key());
 }
