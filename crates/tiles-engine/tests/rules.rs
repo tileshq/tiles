@@ -4606,6 +4606,63 @@ fn a_crowded_stacked_bar_highlighting_its_own_other_stays_refused() {
     }
 }
 
+/// A crowded stacked-100-bar whose highlight names its own Other is refused
+/// as on a stacked bar, the rows neither grouped nor noted, but its fix
+/// neither leaves the rest out, which would re-base every share (ADR-003),
+/// nor groups it into the highlighted Other: it says to rename that series
+/// or highlight a named one, and the card that asks for draws with the
+/// tail summed as Other (ADR-171).
+#[test]
+fn a_crowded_100_stack_highlighting_its_own_other_is_told_to_rename_it() {
+    let neutrals = engine().tokens().palette(Theme::default()).neutrals.len();
+    for label in ["Other", "Others", "others"] {
+        let mut v = seven_services(&format!("{label} drove cloud spend up"), &[label]);
+        v["form"] = "stacked-100-bar".into();
+        for row in v["data"]["rows"].as_array_mut().unwrap() {
+            if row["service"] == "Database" {
+                row["service"] = label.into();
+            }
+        }
+        let (mended, s) = mended_scene(&v);
+        assert_eq!(mended.highlight, [label], "the title names {label:?}");
+        let err = s.expect_err("refused").to_string();
+        assert_eq!(
+            err,
+            format!(
+                "fields.series: 6 series outside the highlight, at most {neutrals} can be told \
+                 apart; rename the highlighted Other to what it holds so the rest can be grouped \
+                 as Other, or highlight a named series, or pick another form"
+            ),
+            "{label:?}"
+        );
+        assert!(!err.contains("leave the rest out"), "{label:?}: {err}");
+        assert!(!err.contains("group the rest"), "{label:?}: {err}");
+        assert!(mended.notes.is_empty(), "{label:?}: {:?}", mended.notes);
+        assert_eq!(series_sums(&mended).len(), 7, "{label:?}: nothing grouped");
+        // Followed, the fix draws: the series renamed to what it holds and
+        // highlighted, every row kept and the tail summed as Other.
+        for row in v["data"]["rows"].as_array_mut().unwrap() {
+            if row["service"] == label {
+                row["service"] = "Database".into();
+            }
+        }
+        v["title"] = "Database drove cloud spend up".into();
+        v["highlight"] = serde_json::json!(["Database"]);
+        let (mended, s) = mended_scene(&v);
+        s.unwrap_or_else(|e| panic!("{label:?} renamed Database: {e}"));
+        assert_eq!(mended.highlight, ["Database"]);
+        let sums = series_sums(&mended);
+        assert_eq!(sums.len(), neutrals + 1, "{label:?}: {sums:?}");
+        assert_eq!(
+            sums.iter().filter(|(n, _)| n == "Other").count(),
+            1,
+            "{label:?}: {sums:?}"
+        );
+        let total: f64 = sums.iter().map(|(_, t)| t).sum();
+        assert_eq!(total, 3.0 * 103.0, "{label:?}: no row left out");
+    }
+}
+
 /// A crowded card's series are ranked by the size of their values, so one
 /// far below zero is among the largest: six lines keep it and leave out
 /// the smallest (ADR-171).

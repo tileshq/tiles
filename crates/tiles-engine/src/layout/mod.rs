@@ -5044,10 +5044,18 @@ fn distinct_series_colours(
 /// the rest as Other, one colour going to it, except on grouped bars,
 /// bar-line's columns and lines, which may be rates or averages that are
 /// not summed, and where the highlight names a series called Other, which
-/// the rest would join, `other`: those leave the rest out (ADR-171). Where
-/// the title names more series than that, `titled`, the model's route keeps
-/// every one, so the fix says to name fewer there.
+/// the rest would join, `other`: those leave the rest out (ADR-171). A 100%
+/// stack whose highlight names its own Other cannot do either, as leaving
+/// rows out re-bases every share (ADR-003), so it is told to rename that
+/// series to what it holds or highlight a named one. Where the title names
+/// more series than that, `titled`, the model's route keeps every one, so
+/// the fix says to name fewer there.
 fn crowded_fix(form: &Form, told: usize, beside: bool, (titled, other): (usize, bool)) -> String {
+    if other && form.layout == Layout::Shares {
+        return "rename the highlighted Other to what it holds so the rest can be grouped as \
+                Other, or highlight a named series, or pick another form"
+            .to_string();
+    }
     let summed = !matches!(
         form.layout,
         Layout::Grouped | Layout::BarLine | Layout::Line | Layout::Slope | Layout::Bump
