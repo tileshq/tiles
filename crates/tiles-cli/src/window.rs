@@ -59,8 +59,10 @@ pub fn wanted(env: &dyn Fn(&str) -> Option<String>) -> bool {
 /// `tiles` as `tiles copy <id>` and `tiles save <id>` for card `id`. The
 /// paths, title and id go as arguments, never into the script. A button is
 /// the person's own click, so the commands run outside any `tiles run`
-/// session, whatever shell opened the window (ADR-217).
-fn command(png: &Path, title: &str, light: bool, tiles: &Path, id: &str) -> Command {
+/// session, whatever shell opened the window (ADR-217). Only when `debug`,
+/// as in a debug build, does `TILES_WINDOW_PRESS` reach the window, so a
+/// release window never presses its own button (ADR-218).
+fn command(png: &Path, title: &str, light: bool, tiles: &Path, id: &str, debug: bool) -> Command {
     let mut cmd = Command::new(OSASCRIPT);
     cmd.args(["-l", "JavaScript", "-e", SCRIPT])
         .arg(png)
@@ -70,6 +72,9 @@ fn command(png: &Path, title: &str, light: bool, tiles: &Path, id: &str) -> Comm
         .arg(id)
         .env_remove("TILES_RUN")
         .env_remove("TILES_DRAW");
+    if !debug {
+        cmd.env_remove("TILES_WINDOW_PRESS");
+    }
     cmd
 }
 
@@ -107,7 +112,12 @@ pub fn show(png: &Path, title: &str, light: bool, id: &str) -> Result<(), String
         .open(&log)
         .map_err(|e| format!("cannot start {OSASCRIPT}: {e}"))?;
     let _ = std::fs::remove_file(&log);
-    launch(command(png, title, light, &tiles, id), err, READY_WITHIN).map(drop)
+    launch(
+        command(png, title, light, &tiles, id, cfg!(debug_assertions)),
+        err,
+        READY_WITHIN,
+    )
+    .map(drop)
 }
 
 /// Starts `cmd` in a process group of its own, its stderr into `err`, and
@@ -275,6 +285,7 @@ mod tests {
             true,
             Path::new("/opt/my tools/tiles"),
             "a1b2c3",
+            true,
         );
         assert_eq!(cmd.get_program(), "/usr/bin/osascript");
         let args: Vec<String> = cmd
@@ -297,6 +308,25 @@ mod tests {
             assert!(cmd.get_envs().any(|(n, v)| n == k && v.is_none()), "{k}");
         }
         assert!(args[3].starts_with(super::MARK), "{}", &args[3][..40]);
+    }
+
+    #[test]
+    fn a_release_window_never_presses_its_own_button() {
+        let press = |debug: bool| {
+            command(
+                Path::new("/c/a1b2c3.png"),
+                "Revenue",
+                true,
+                Path::new("/opt/tiles"),
+                "a1b2c3",
+                debug,
+            )
+            .get_envs()
+            .find(|(n, _)| *n == "TILES_WINDOW_PRESS")
+            .map(|(_, v)| v.is_none())
+        };
+        assert_eq!(press(false), Some(true), "a release build removes it");
+        assert_eq!(press(true), None, "a debug build passes it on as it is");
     }
 
     #[test]
