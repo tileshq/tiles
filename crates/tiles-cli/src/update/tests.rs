@@ -2065,6 +2065,68 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A root with `bin/tiles` and a `.crates2.json` that lists one install,
+/// `id` with `bins`, as `cargo install --root` leaves it.
+fn cargo_root_listing(dir: &Path, id: &str, bins: &str) -> PathBuf {
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::write(dir.join("bin/tiles"), "x").unwrap();
+    std::fs::write(
+        dir.join(".crates2.json"),
+        format!(r#"{{"installs":{{"{id}":{{"bins":{bins}}}}}}}"#),
+    )
+    .unwrap();
+    dir.join("bin/tiles")
+}
+
+#[test]
+fn a_record_of_another_package_with_a_tiles_binary_is_not_cargos_tiles() {
+    // Another package that also installs a binary named tiles: its record
+    // lists a tiles bin, but not the package Tiles is built from, so the
+    // tiles beside it is not one tiles update may rebuild with cargo.
+    let dir = scratch("cargo-other-pkg");
+    let package = dir.join("usr/local/bin/tiles");
+    let other = cargo_root_listing(
+        &dir.join("other"),
+        "other-pkg 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
+        r#"["tiles"]"#,
+    );
+    let ours = cargo_root_listing(
+        &dir.join("ours"),
+        "tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.3.2#0123abcd)",
+        r#"["tiles"]"#,
+    );
+    assert_eq!(
+        installed(false, Some(&other), &package, None),
+        Installed::InPlace
+    );
+    assert_eq!(
+        installed(false, Some(&ours), &package, None),
+        Installed::Cargo
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_record_of_tiles_cli_without_its_tiles_binary_is_not_cargos_tiles() {
+    // A record of the package Tiles is built from that lists no tiles
+    // binary (installed with --bin of another one): the tiles beside it
+    // was not put there by that install.
+    let dir = scratch("cargo-other-bin");
+    let package = dir.join("usr/local/bin/tiles");
+    let id = "tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.3.2#0123abcd)";
+    let other = cargo_root_listing(&dir.join("other"), id, r#"["tiles-x"]"#);
+    let ours = cargo_root_listing(&dir.join("ours"), id, r#"["tiles-x","tiles"]"#);
+    assert_eq!(
+        installed(false, Some(&other), &package, None),
+        Installed::InPlace
+    );
+    assert_eq!(
+        installed(false, Some(&ours), &package, None),
+        Installed::Cargo
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A fake `cargo` in `m.root/tools` that logs what it is given to
 /// `cargo.log` and, as `cargo install` does, builds a `tiles` reporting
 /// the `TILES_VERSION` it was built with into `<root>/bin`, the `--root`
