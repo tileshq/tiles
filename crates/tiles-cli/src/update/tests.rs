@@ -2262,6 +2262,35 @@ fn tiles_update_from_cargos_tiles_refuses_a_release_archive_it_would_not_install
     assert_eq!(std::fs::read(&cargos).unwrap(), before);
     assert_eq!(std::fs::read(m.dest()).unwrap(), local);
 
+    // An archive of this tiles' own release would install nothing, so it
+    // is not refused, and no switch is offered that ends with no tiles.
+    let same = downloads.join("same");
+    std::fs::create_dir_all(&same).unwrap();
+    let (archive_same, sums_same) = release(&same, "0.0.0", "0.0.0");
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive_same.display().to_string());
+    m.vars
+        .insert("TILES_SUMS".into(), sums_same.display().to_string());
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        ["tiles is already 0.0.0; nothing to do"]
+    );
+    assert_eq!(
+        m.run(&Args {
+            check: true,
+            ..Args::default()
+        })
+        .unwrap(),
+        ["tiles 0.0.0 is the latest release of tileshq/tiles"]
+    );
+    assert!(!m.root.join("cargo.log").exists(), "cargo ran");
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+    assert_eq!(std::fs::read(m.dest()).unwrap(), local);
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    m.vars
+        .insert("TILES_SUMS".into(), sums.display().to_string());
+
     // With TILES_BIN_DIR too, the archive is checked and installed there.
     m.vars.insert(
         "TILES_BIN_DIR".into(),

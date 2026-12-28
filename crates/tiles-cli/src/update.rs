@@ -989,7 +989,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         Path::new(PACKAGE_BIN),
         cargo_home(cx.env).as_deref(),
     );
-    let cargos = cargo_route(cx, installed, &source)?;
+    let cargos = cargo_route(cx, installed, &source, args, current)?;
     if args.check {
         return Ok(vec![check_line(
             current,
@@ -1483,21 +1483,30 @@ fn with_cargo(
 ///
 /// # Errors
 ///
-/// With a release archive downloaded by hand, which a cargo build would
-/// pass over, on a machine with a release build ([`archive_by_cargo`]);
-/// where there is none, [`NO_ARCHIVE`] refuses it.
+/// With a release archive downloaded by hand that `args` would install
+/// over `current`, newer for `--check`, which a cargo build would pass
+/// over ([`archive_by_cargo`]). Any other archive goes on to the usual
+/// line; where there is no release build, [`NO_ARCHIVE`] refuses it.
 fn cargo_route<'a>(
     cx: &'a Context<'_>,
     installed: Installed,
     source: &Source<'_>,
+    args: &Args,
+    current: Option<Version>,
 ) -> Result<Option<(&'a Path, PathBuf)>, String> {
     let cargos = cx
         .running
         .as_deref()
         .filter(|_| installed == Installed::Cargo)
         .and_then(|r| Some((r, cargo_root_in(r, cx.env)?)));
-    if let (Some((running, root)), Source::ByHand(_)) = (&cargos, source)
-        && !cx.target.is_empty()
+    if let (Some((running, root)), Source::ByHand(hand)) = (&cargos, source)
+        && let Ok(v) = version_of_archive(&hand.archive, cx.target)
+        && args.tag.is_none_or(|t| t == v)
+        && if args.check {
+            current.is_none_or(|c| v > c)
+        } else {
+            worth_installing(current, v, args.allow_older) == Ok(true)
+        }
     {
         return Err(archive_by_cargo(running, root));
     }
