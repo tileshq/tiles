@@ -5808,7 +5808,10 @@ fn assert_values_clear(e: &Engine, s: &Scene, n: usize, what: &str) {
             .iter()
             .filter(|bar| bar.left < a.right && a.left < bar.right)
             .count();
-        assert!(over <= 1, "{what}: value {a:?} reaches over the next column");
+        assert!(
+            over <= 1,
+            "{what}: value {a:?} reaches over the next column"
+        );
     }
     if values.len() < n {
         assert!(
@@ -5939,6 +5942,10 @@ fn value_over(e: &Engine, s: &Scene, i: usize) -> Option<String> {
         .and_then(|t| t.text().map(String::from))
 }
 
+/// A named column, its value in full and in the shorter form, and whether
+/// the shorter one must be written.
+type NamedValue<'a> = (usize, &'a str, &'a str, bool);
+
 #[test]
 fn m7_a_named_value_wider_than_its_column_takes_the_shorter_form_or_is_left_out() {
     // Seen live at 280 px: a named value centred on its column with no width
@@ -5947,7 +5954,7 @@ fn m7_a_named_value_wider_than_its_column_takes_the_shorter_form_or_is_left_out(
     // and a thousands suffix, as a headline writes it), and whether the
     // shorter one must be written.
     let e = engine();
-    let cases: [(serde_json::Value, &[(usize, &str, &str, bool)]); 2] = [
+    let cases: [(serde_json::Value, &[NamedValue]); 2] = [
         (
             named_months(
                 [452_000, 467_890, 478_123, 412_345, 485_000, 491_535],
@@ -5971,34 +5978,46 @@ fn m7_a_named_value_wider_than_its_column_takes_the_shorter_form_or_is_left_out(
             ],
         ),
     ];
+    // At 280 px neither form fits a named column, so the cases are also drawn
+    // wider, where the shorter form fits and then the full one does.
+    let mut shortened = 0;
     for (v, named) in cases {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
-        let opts = Options {
-            width: tiles_engine::MIN_WIDTH,
-            ..Options::default()
-        };
-        let s = e.scene(&intent, &opts).unwrap();
-        let what = format!("{} at 280 px", v["title"]);
-        assert_values_clear(&e, &s, 6, &what);
-        let t = &e.tokens().text;
-        let vs = tiles_engine::text::Style::new(t.value_size, t.value_weight).tabular();
-        for &(i, full, short, written) in named {
-            let room = rect(s.marks().nth(i).unwrap()).width() + 2.0;
-            let got = value_over(&e, &s, i);
-            let want = if e.text_width(full, vs) <= room {
-                full
-            } else if e.text_width(short, vs) <= room {
-                short
-            } else {
-                assert_eq!(got, None, "{what}: column {i} fits neither form");
-                continue;
+        for width in [tiles_engine::MIN_WIDTH, 360.0, 440.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
             };
-            if let Some(got) = &got {
-                assert_eq!(got, want, "{what}: column {i}'s value");
+            let s = e.scene(&intent, &opts).unwrap();
+            let what = format!("{} at {width} px", v["title"]);
+            assert_values_clear(&e, &s, 6, &what);
+            let t = &e.tokens().text;
+            let vs = tiles_engine::text::Style::new(t.value_size, t.value_weight).tabular();
+            for &(i, full, short, written) in named {
+                let room = rect(s.marks().nth(i).unwrap()).width() + 2.0;
+                let got = value_over(&e, &s, i);
+                let want = if e.text_width(full, vs) <= room {
+                    full
+                } else if e.text_width(short, vs) <= room {
+                    short
+                } else {
+                    assert_eq!(got, None, "{what}: column {i} fits neither form");
+                    continue;
+                };
+                if let Some(got) = &got {
+                    assert_eq!(got, want, "{what}: column {i}'s value");
+                }
+                assert!(
+                    !written || got.is_some(),
+                    "{what}: column {i} writes {want}"
+                );
+                if got.as_deref() == Some(short) {
+                    shortened += 1;
+                }
             }
-            assert!(!written || got.is_some(), "{what}: column {i} writes {want}");
         }
     }
+    assert!(shortened > 0, "no named value took the shorter form");
 }
 
 #[test]
