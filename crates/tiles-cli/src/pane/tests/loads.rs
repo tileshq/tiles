@@ -632,8 +632,8 @@ fn the_pane_wakes_when_a_drill_is_answered() {
     assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
 }
 
-// ADR-220: `r` and `u` drop a drill that is on its way, and what Omni
-// answers afterwards changes nothing.
+// ADR-220: `r` drops a drill that is on its way, and what Omni answers
+// afterwards changes nothing.
 #[test]
 fn a_reset_drops_a_drill_on_its_way() {
     let server = ReplayServer::start("replay-key", recorded());
@@ -665,6 +665,188 @@ fn a_reset_drops_a_drill_on_its_way() {
             };
             assert!(state.is_empty());
             assert_eq!(lines_written(&tty).pop().unwrap(), screen);
+        },
+    );
+}
+
+// ADR-220: `u` drops a drill that is on its way as `r` does, also a
+// card's first, which has no level to go back up from, and wherever the
+// pointer is: the status line stops saying that Omni is asked, and what
+// Omni answers afterwards changes nothing.
+#[test]
+fn u_drops_a_drill_on_its_way() {
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    let rows = rows_at(&client, &gate);
+    let rows: &Rows<'_> = &rows;
+    let size = (40, 120);
+    with_app_asking(
+        BY_MONTH,
+        size,
+        &no_server(),
+        &tty,
+        &omni(&client),
+        rows,
+        |app| {
+            let mut screen = first_line(app, &tty);
+            let august = move_to(mark(app, "2026-08-01").0, mark(app, "2026-08-01").1);
+            let (d, u) = (Event::Key(Key::Char('d')), Event::Key(Key::Char('u')));
+            // The card's first drill, the pointer still on the card.
+            screen = act(app, &tty, &screen, &[august.clone(), d.clone()]);
+            assert!(screen.contains("asking Omni"), "{screen}");
+            screen = act(app, &tty, &screen, std::slice::from_ref(&u));
+            assert!(app.drilling.is_none(), "u left the drill on its way");
+            assert!(!screen.contains("asking Omni"), "{screen}");
+            assert!(!screen.contains("point at a drilled card"), "{screen}");
+            // Another, the pointer moved off every card before `u`.
+            screen = act(app, &tty, &screen, &[august, d]);
+            assert!(app.drilling.is_some(), "{screen}");
+            let off = (1, u32::from(size.0 - 1) * u32::from(app.cell.1) + 1);
+            assert_eq!(app.card_at(off.0, off.1), None);
+            screen = act(app, &tty, &screen, &[move_to(off.0, off.1), u.clone()]);
+            assert!(app.drilling.is_none(), "u left the drill on its way");
+            assert!(!screen.contains("asking Omni"), "{screen}");
+            assert!(!screen.contains("point at a drilled card"), "{screen}");
+
+            gate.open();
+            gate.open();
+            assert!(settle(app).unwrap());
+            let Content::Dashboard { state, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            assert!(state.is_empty());
+            assert_eq!(lines_written(&tty).pop().unwrap(), screen);
+            // With no drill on its way and no level to leave, `u` says what
+            // it needs.
+            screen = act(app, &tty, &screen, &[u]);
+            assert!(screen.contains("point at a drilled card"), "{screen}");
+        },
+    );
+}
+
+/// A saved card whose rows a thread asks for and is refused.
+#[allow(clippy::unnecessary_wraps)] // As the pane's load gives it.
+fn refused_on_a_thread(_: &str) -> Result<Saved, Not> {
+    Ok(Saved {
+        json: BY_MONTH.into(),
+        fetches: true,
+        job: Some(Box::new(|| {
+            Err(Fail {
+                why: "omni: Omni answered 404".into(),
+                elsewhere: false,
+                card: None,
+            })
+        })),
+    })
+}
+
+// ADR-220: a card an agent opens takes a drill that is on its way only
+// once it is on screen in place of the drilled card. A card that is not
+// shown, since no card has its id, it cannot be drawn or its rows were
+// refused, leaves the drill on its way: the pane waits on the card first,
+// then on the drill, and the drilled card follows.
+#[test]
+fn a_card_that_is_not_shown_leaves_a_drill_on_its_way() {
+    use std::os::fd::AsRawFd as _;
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    let rows = rows_at(&client, &gate);
+    let rows: &Rows<'_> = &rows;
+    let size = (40, 120);
+    with_app_asking(
+        BY_MONTH,
+        size,
+        &no_server(),
+        &tty,
+        &omni(&client),
+        rows,
+        |app| {
+            let screen = first_line(app, &tty);
+            let august = mark(app, "2026-08-01");
+            let d = Event::Key(Key::Char('d'));
+            let screen = act(app, &tty, &screen, &[move_to(august.0, august.1), d]);
+            assert!(screen.contains("asking Omni"), "{screen}");
+            let mut parser = Parser::new();
+            let waited_on = |app: &App<'_>| app.awaited().map(|fd| fd.as_raw_fd());
+            let drill = |app: &App<'_>| app.drilling.as_ref().map(|d| d.wake.as_raw_fd());
+
+            // No card has this id, and this one's call cannot be read.
+            for (n, id) in [(1, "c0ffee"), (2, "bad0ad")] {
+                assert!(app.show(n, id, &mut parser).unwrap());
+                assert_eq!(app.card, "a1b2c3", "{id}");
+                assert!(app.drilling.is_some(), "{id} took the drill");
+            }
+            let line = lines_written(&tty).pop().unwrap();
+            assert!(line.contains("another card was not opened"), "{line}");
+
+            // A card asked for on a thread is waited on before the drill,
+            // and is read while the drill is still on its way.
+            app.load = &refused_on_a_thread;
+            assert!(app.show(3, "0419a1", &mut parser).unwrap());
+            assert!(app.loading.is_some() && app.drilling.is_some());
+            let card = app.loading.as_ref().map(|l| l.wake.as_raw_fd());
+            assert_eq!(waited_on(app), card);
+            assert!(ends(app, Duration::from_secs(30)), "the refusal wakes it");
+            assert!(app.loaded(&mut parser).unwrap());
+            assert!(app.loading.is_none(), "the refusal was not read");
+            assert_eq!(app.card, "a1b2c3");
+            assert!(app.drilling.is_some(), "the refused card took the drill");
+            assert_eq!(waited_on(app), drill(app));
+            assert!(!ends(app, Duration::ZERO), "Omni has not answered");
+
+            gate.open();
+            tty.written.borrow_mut().clear();
+            assert!(settle(app).unwrap());
+            let line = lines_written(&tty).pop().unwrap();
+            assert!(line.contains("the period by week"), "{line}");
+            let Content::Dashboard { state, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            assert_eq!(state.drills[&0].len(), 1);
+        },
+    );
+    assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+}
+
+// ADR-220: a card an agent opens that is shown takes the drill on its way
+// with the card it was of: what Omni answers afterwards is read by no one
+// and changes nothing on the new card.
+#[test]
+fn a_card_that_is_shown_drops_a_drill_on_its_way() {
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    let rows = rows_at(&client, &gate);
+    let rows: &Rows<'_> = &rows;
+    let size = (40, 120);
+    with_app_asking(
+        BY_MONTH,
+        size,
+        &no_server(),
+        &tty,
+        &omni(&client),
+        rows,
+        |app| {
+            let screen = first_line(app, &tty);
+            let august = mark(app, "2026-08-01");
+            let d = Event::Key(Key::Char('d'));
+            let screen = act(app, &tty, &screen, &[move_to(august.0, august.1), d]);
+            assert!(screen.contains("asking Omni"), "{screen}");
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            assert_eq!(app.card, "d4e5f6");
+            assert!(app.drilling.is_none(), "the drill outlived its card");
+            assert!(app.awaited().is_none());
+            let shown = lines_written(&tty).pop().unwrap();
+            assert!(!shown.contains("asking Omni"), "{shown}");
+            gate.open();
+            assert!(settle(app).unwrap());
+            let Content::Dashboard { state, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            assert!(state.is_empty());
+            assert_eq!(lines_written(&tty).pop().unwrap(), shown);
         },
     );
 }
