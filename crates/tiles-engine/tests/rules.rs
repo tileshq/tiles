@@ -15890,6 +15890,93 @@ fn m24_table_text_fits_its_columns_without_touching_at_every_width() {
     );
 }
 
+/// A column that holds a text cell among its numbers is still written as
+/// a number column writes them: each number whole, right-aligned on the
+/// column's edge, at every width that draws (ADR-168: a number is never
+/// cut).
+#[test]
+fn m24_a_number_in_a_column_with_text_is_never_cut() {
+    let e = engine();
+    let mut v = fixture("table");
+    v["data"]["rows"][0]["p95 s"] = serde_json::json!(12_345_678.9);
+    let numbers = |s: &Scene| -> Vec<String> {
+        s.part(Part::Value)
+            .filter_map(|i| i.text().map(String::from))
+            .collect()
+    };
+    // The column's numbers as a column of numbers alone writes them: the
+    // values right-aligned on the last number column's edge.
+    let mut plain = v.clone();
+    plain["data"]["rows"][5]["p95 s"] = serde_json::Value::Null;
+    let alone = scene_of(&plain).unwrap();
+    let ends: Vec<(f32, String)> = alone
+        .part(Part::Value)
+        .filter_map(|i| match &i.shape {
+            Shape::Text {
+                x,
+                anchor: Anchor::End,
+                ..
+            } => Some((*x, i.text()?.to_string())),
+            _ => None,
+        })
+        .collect();
+    let edge = ends.iter().map(|e| e.0).fold(f32::MIN, f32::max);
+    let want: Vec<String> = ends
+        .into_iter()
+        .filter(|e| (e.0 - edge).abs() < 0.01)
+        .map(|e| e.1)
+        .collect();
+    assert_eq!(want.len(), 5, "the p95 column's numbers: {want:?}");
+    let mut mixed = v;
+    mixed["data"]["rows"][5]["p95 s"] = serde_json::json!("n/a");
+    let intent = tiles_intent::parse(&mixed.to_string()).unwrap();
+    let mut width = tiles_engine::MIN_WIDTH;
+    let mut drew = 0;
+    while width <= 720.0 {
+        if let Ok(s) = e.scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        ) {
+            drew += 1;
+            assert_texts_apart(&e, &s, &format!("mixed column at {width}"));
+            let items: Vec<&Item> = want
+                .iter()
+                .map(|t| {
+                    s.part(Part::Value)
+                        .find(|i| i.text() == Some(t.as_str()))
+                        .unwrap_or_else(|| {
+                            panic!("M24 at {width}: {t} whole among {:?}", numbers(&s))
+                        })
+                })
+                .collect();
+            let mut rights = Vec::new();
+            for (t, item) in want.iter().zip(items) {
+                match &item.shape {
+                    Shape::Text {
+                        x,
+                        anchor: Anchor::End,
+                        ..
+                    } => rights.push(*x),
+                    other => panic!("M24 at {width}: {t} right-aligned, not {other:?}"),
+                }
+            }
+            assert!(
+                rights.iter().all(|x| (x - rights[0]).abs() < 0.01),
+                "M24 at {width}: the column's numbers end on one edge: {rights:?}"
+            );
+            assert!(
+                s.part(Part::Value).any(|i| i.text() == Some("n/a")),
+                "M24 at {width}: the text cell is drawn"
+            );
+        }
+        width += 1.0;
+    }
+    assert!(drew > 0, "M24: the mixed table draws at some width");
+}
+
 #[test]
 fn m24_a_table_too_wide_for_its_card_is_refused() {
     let intent = tiles_intent::parse(&fixture("table").to_string()).unwrap();
