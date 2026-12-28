@@ -3359,6 +3359,9 @@ fn the_first_frame_comes_before_the_rows() {
     pane.first_frame();
     let said = status_line(&pane.seen);
     assert!(said.contains("loading the rows…"), "{said:?}");
+    // The frame is on the screen before the pane has written that it sent
+    // it, and that it asks for the rows.
+    pane.wait_trace(" load ", 1);
     let trace = pane.trace();
     let first = updates(&trace, "first");
     assert_eq!(first.len(), 1, "{trace}");
