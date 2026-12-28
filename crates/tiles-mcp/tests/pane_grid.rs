@@ -73,6 +73,18 @@ fn lay_json(
     cols: u16,
     view: Option<u16>,
 ) -> (Result<Laid, String>, Look) {
+    lay_on(painter, json, cols, view, (8.0, 16.0, 1.0))
+}
+
+/// [`lay_json`] on cells of `cell.0` by `cell.1` device pixels, `cell.2`
+/// of them to a CSS pixel.
+fn lay_on(
+    painter: &EnginePainter,
+    json: &str,
+    cols: u16,
+    view: Option<u16>,
+    cell: (f32, f32, f32),
+) -> (Result<Laid, String>, Look) {
     let refuse = |_: Query<'_>, _: Instant| -> Result<_, String> {
         Err("the fixture holds its rows".into())
     };
@@ -80,8 +92,8 @@ fn lay_json(
     let look = Look {
         theme: tiles_engine::Theme::default(),
         term_cols: cols,
-        cell_px: (8.0, 16.0),
-        scale: 1.0,
+        cell_px: (cell.0, cell.1),
+        scale: cell.2,
         ..Look::default()
     };
     let laid = call
@@ -531,6 +543,47 @@ fn a_page_that_nearly_fits_its_pane_shortens_its_plots_until_it_does() {
     let most = *gave.last().expect("some shortfall fits");
     assert_eq!(gave, (1..=most).collect::<Vec<_>>());
     assert!(most >= 3, "the plots give at least three rows: {most}");
+}
+
+// The half-window split the dashboard is opened in: 83 columns by 45 rows,
+// 44 of them for the page over the status line. The demo's seven cards and
+// their heading are all on that first screen, on the cells of a display of
+// two device pixels to one and of one to one, so nothing is left to scroll
+// to.
+#[test]
+fn half_a_window_of_45_rows_opens_on_all_seven_cards() {
+    let painter = EnginePainter::new().unwrap();
+    let json = fixture("seven-cards.json");
+    for cell in [(16.0, 32.0, 2.0), (8.0, 17.0, 1.0), (8.0, 16.0, 1.0)] {
+        let (laid, _) = lay_on(&painter, &json, 83, Some(44), cell);
+        let laid = laid.expect("the fixture should lay out");
+        let kinds: Vec<&str> = laid.cards.iter().map(|c| c.scene.form.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "heading",
+                "big-number",
+                "big-number",
+                "big-number",
+                "line",
+                "bar",
+                "line",
+                "table"
+            ],
+            "on cells of {cell:?}"
+        );
+        let foot = laid
+            .cards
+            .iter()
+            .map(|c| c.at.1 + c.cells.1)
+            .max()
+            .unwrap_or(0);
+        assert!(
+            foot <= 44 && laid.cells.1 <= 44,
+            "on cells of {cell:?} the page is {} rows, its last card ending on row {foot}, in a view of 44",
+            laid.cells.1
+        );
+    }
 }
 
 fn info(width: i32, height: i32) -> ImageInfo {
