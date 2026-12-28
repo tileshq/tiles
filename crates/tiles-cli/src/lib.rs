@@ -444,12 +444,16 @@ fn render(r: &Render, sources: &[&dyn Source]) -> Result<String, String> {
     for note in &fetched_notes {
         eprintln!("tiles: {}", one_line(note));
     }
-    for note in intent.notes.iter().chain(&engine.read_notes(&intent)) {
-        eprintln!("tiles: {}", one_line(note));
-    }
     let mut opts = r.opts;
     if !r.themed {
         opts.theme = tiles_mcp::settings::theme(&serve::env).0;
+    }
+    for note in intent
+        .notes
+        .iter()
+        .chain(&engine.read_notes(&intent, opts.theme))
+    {
+        eprintln!("tiles: {}", one_line(note));
     }
     let t1 = Instant::now();
     let scene = engine.scene(&intent, &opts).map_err(|e| e.to_string())?;
