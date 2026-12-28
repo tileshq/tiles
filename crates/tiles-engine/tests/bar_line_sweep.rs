@@ -7,7 +7,7 @@
 //! knockout patch, is nearer its own point than any other unless named, never
 //! touches another word, dot or the line, and stays 8 px clear of both value
 //! axes; no column value overlaps another column, another column value or the
-//! line; a left axis appears if and only if any column value is left out (M1);
+//! line, or stands within 4 px of another on one line of type; a left axis appears if and only if any column value is left out (M1);
 //! paired columns keep a pair gap of at most 2 px and group padding of at most
 //! 0.1 of the band step; no gridline strikes any written value; and a named
 //! value is left out only beside another named or the last point. ADR-159's
@@ -195,7 +195,8 @@ struct Tally {
     /// A horizontal gridline striking a written value, or gridline count not
     /// matching right-axis ticks.
     grid_strikes: usize,
-    /// Two column values overlap, or a column value touches another column.
+    /// Two column values overlap or stand within 4 px of each other on one
+    /// line of type, or a column value touches another column.
     column_faults: usize,
     /// Left axis missing when column values were dropped, or drawn needlessly
     /// when every column carries its value (M1).
@@ -354,6 +355,11 @@ fn judge(
             if hit(*a, *b, 0.25) {
                 t.column_faults += 1;
                 println!("COLUMN VALUES OVERLAP {tag}: {a:?} vs {b:?}");
+            } else if hit(*a, *b, -4.0 + 0.01) && a.1 < b.3 && b.1 < a.3 {
+                // Side by side on one line, nearer than the 4 px kept
+                // between two line values: "2" beside "2" reads as "22".
+                t.column_faults += 1;
+                println!("COLUMN VALUES SIDE BY SIDE {tag}: {a:?} vs {b:?}");
             }
         }
         let cx = f32::midpoint(a.0, a.2);

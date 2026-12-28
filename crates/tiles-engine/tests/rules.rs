@@ -14119,6 +14119,67 @@ fn m22_the_right_axis_never_costs_the_columns_their_values() {
 }
 
 #[test]
+fn m22_two_column_values_side_by_side_never_read_as_one_number() {
+    // Oracle: ADR-146's 4 px between two values set side by side, which the
+    // line's values keep, held for the columns' values too (ADR-159's
+    // amendment of 28 December). Two single-digit values on one line of
+    // type 2 px apart read as one two-digit number: "2" beside "2" as "22".
+    // 24 months of two single-digit counts, whose equal months M10 to M14
+    // stand their values on one baseline, from 400 to 640 px under a flat,
+    // a zigzag and a rising line.
+    let e = engine();
+    let mut near = Vec::new();
+    let mut all_written = 0;
+    for (name, line) in [
+        ("flat", single_digit_months(24, &|_| 7.0)),
+        (
+            "zigzag",
+            single_digit_months(24, &|i| if i % 2 == 0 { 6.6 } else { 7.7 }),
+        ),
+        ("rising", single_digit_months(24, &rising_rate)),
+    ] {
+        for width in (0..=30u16).map(|k| 400.0 + 8.0 * f32::from(k)) {
+            let s = e
+                .scene(
+                    &line,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let values: Vec<(&str, skia_safe::Rect)> = s
+                .part(Part::Value)
+                .filter(|t| !t.text().unwrap().ends_with('%'))
+                .map(|t| (t.text().unwrap(), text_box(&e, t)))
+                .collect();
+            if values.len() == 48 {
+                all_written += 1;
+            }
+            for (n, (a, ab)) in values.iter().enumerate() {
+                for (b, bb) in &values[n + 1..] {
+                    let one_line = ab.top < bb.bottom && bb.top < ab.bottom;
+                    let apart = (bb.left - ab.right).max(ab.left - bb.right);
+                    if one_line && apart < 4.0 - 0.01 {
+                        near.push(format!(
+                            "{name} at {width}: {a} and {b} {apart:.2} px apart"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        all_written > 0,
+        "M22: some width writes all 48 column values side by side"
+    );
+    assert!(
+        near.is_empty(),
+        "M22: two column values on one line stand 4 px apart: {near:#?}"
+    );
+}
+
+#[test]
 #[allow(clippy::too_many_lines)] // Checks 896 px and 960 px layout invariants on the combo fixture.
 fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
     let e = engine();
