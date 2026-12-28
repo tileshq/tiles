@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use super::{Document, KIND, MAX_DEPTH, MAX_DOCUMENT_BYTES, PlacedView, VERSION};
+use super::{Document, KIND, MAX_DEPTH, MAX_DOCUMENT_BYTES, PlacedView, VERSION, day_of, is_day};
 use crate::parse_request;
 
 const ID: &str = "0123456789abcdef0123456789abcdef";
@@ -406,7 +406,7 @@ fn the_fuzz_seeds_read_as_their_names_say() {
         ))
         .unwrap()
     };
-    for name in ["saved-dashboard", "omni-and-typed"] {
+    for name in ["saved-dashboard", "omni-and-typed", "saved-day"] {
         let doc = Document::read(&seed(name)).unwrap();
         assert_eq!(Document::read(&doc.to_json()).unwrap(), doc, "{name}");
     }
@@ -415,6 +415,10 @@ fn the_fuzz_seeds_read_as_their_names_say() {
         ("claim-unknown-key", "is not written as Tiles writes a card"),
         ("view-on-fetched-card", "whose rows are fetched"),
         ("web-address-in-note", "a web address"),
+        (
+            "saved-not-a-day",
+            "saved: is not a day written as YYYY-MM-DD",
+        ),
     ] {
         let e = Document::read(&seed(name)).unwrap_err().to_string();
         assert!(e.contains(why), "{name}: {e}");
@@ -576,4 +580,83 @@ fn a_refusal_never_repeats_a_key_or_value_that_may_be_a_secret() {
     }
     let e = Document::read(&format!("{{\"kind\": \"{KIND}\", \"{TOKEN}\"")).unwrap_err();
     assert!(!e.to_string().contains("ghp_"), "{e}");
+}
+
+// ADR-198: a title says what its rows showed, and fetched rows are asked
+// for again at every open, so the file keeps the day it was first saved
+// and counts the titles that day dates: those over fetched rows, never
+// those over rows the file itself holds.
+#[test]
+fn the_day_saved_dates_the_titles_over_fetched_rows() {
+    let mut doc = doc_of(&mixed());
+    assert_eq!(doc.saved, None);
+    assert!(
+        !doc.to_json().contains("\"saved\""),
+        "no day until a save gives one"
+    );
+    let fetched = doc.cards.iter().filter(|c| c.query.is_some()).count();
+    assert!(fetched > 0 && fetched < doc.cards.len(), "{fetched}");
+    assert_eq!(doc.dated_titles(), fetched);
+    assert_eq!(doc_of(&typed()).dated_titles(), 0);
+
+    doc.saved = Some("2026-12-28".into());
+    let back = Document::read(&doc.to_json()).unwrap();
+    assert_eq!(back, doc);
+    assert_eq!(back.saved.as_deref(), Some("2026-12-28"));
+
+    for day in [
+        "2026-12-28",
+        "2024-02-29",
+        "2000-02-29",
+        "1970-01-01",
+        "9999-12-31",
+    ] {
+        assert!(is_day(day), "{day}");
+    }
+    for day in [
+        "",
+        "2026-12-32",
+        "2026-13-01",
+        "2026-00-10",
+        "2026-02-29",
+        "1900-02-29",
+        "2026-1-01",
+        "2026/12/28",
+        "28-12-2026",
+        "2026-12-28T10:00",
+        " 2026-12-28",
+        "2026-12-2\u{662}",
+        "\u{1b}[2J6-12-28",
+    ] {
+        assert!(!is_day(day), "{day:?}");
+        let mut v: Value = serde_json::from_str(&doc.to_json()).unwrap();
+        v["saved"] = json!(day);
+        let e = refusal(&v);
+        assert!(
+            e.contains("saved: is not a day written as YYYY-MM-DD"),
+            "{day:?}: {e}"
+        );
+        assert!(day.is_empty() || !e.contains(day), "{day:?}: {e}");
+    }
+    let mut v: Value = serde_json::from_str(&doc.to_json()).unwrap();
+    v["saved"] = json!(20_261_228);
+    assert!(
+        refusal(&v).contains("is not a dashboard file"),
+        "{}",
+        refusal(&v)
+    );
+
+    for (seconds, day) in [
+        (0, "1970-01-01"),
+        (86_399, "1970-01-01"),
+        (86_400, "1970-01-02"),
+        (951_782_400, "2000-02-29"),
+        (951_868_800, "2000-03-01"),
+        (1_798_416_000, "2026-12-28"),
+        (1_798_502_399, "2026-12-28"),
+        (4_102_444_800, "2100-01-01"),
+    ] {
+        assert_eq!(day_of(seconds), day, "{seconds}");
+        assert!(is_day(&day_of(seconds)));
+    }
 }

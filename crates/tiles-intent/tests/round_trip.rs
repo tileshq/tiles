@@ -429,10 +429,12 @@ proptest! {
     fn a_saved_dashboard_reads_back_the_same(
         call in saved_call(),
         id in "[0-9a-f]{32}",
+        saved in proptest::option::of(0u64..8_000_000_000),
         focus in proptest::option::of((0usize..8, 0usize..6)),
         hide in proptest::collection::btree_map(0usize..8, 0usize..6, 0..4),
     ) {
         let mut doc = Document::from_call(&call.to_string(), &id).unwrap();
+        doc.saved = saved.map(tiles_intent::document::day_of);
         let placed: Vec<_> = doc
             .layout
             .iter()
@@ -453,6 +455,9 @@ proptest! {
         let back = Document::read(&doc.to_json()).unwrap();
         prop_assert_eq!(&back, &doc);
         let mut again = Document::from_call(&doc.to_call(), &id).unwrap();
+        // The call holds no day: a save gives the document one.
+        prop_assert_eq!(&again.saved, &None);
+        again.saved.clone_from(&back.saved);
         again.set_view(&back.placed_view());
         prop_assert_eq!(again, doc);
     }

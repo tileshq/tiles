@@ -468,6 +468,12 @@ fn open_input(input: &str, by_agent: bool, folder: &std::path::Path) -> Result<O
     Ok(Opened::call(text))
 }
 
+/// What the first frame says of the titles the day `doc` was saved dates
+/// (ADR-198), where it has any: the rows under them are asked for now.
+fn first_dated(doc: &Document) -> Option<String> {
+    saved::dated(doc).map(|dated| format!("{dated}; the rows are asked for again now."))
+}
+
 /// Picks on `content` what `doc` saved as focused and hidden, unless the
 /// cards cannot be drawn so; then a note says the pane shows them as the
 /// call has them.
@@ -2225,7 +2231,9 @@ impl App<'_> {
     fn typed(&mut self, event: &Event) -> Option<Update> {
         self.keeps.typing()?;
         let said = match event {
-            Event::Key(Key::Char(c)) => (!self.keeps.push(*c)).then(|| saved::NAME_RULE.into()),
+            Event::Key(Key::Char(c)) => {
+                (!self.keeps.push(*c)).then(|| Note::from(saved::NAME_RULE))
+            }
             Event::Paste(paste) => {
                 self.paste_seen(paste);
                 let text = String::from_utf8_lossy(&paste.bytes);
@@ -2234,7 +2242,7 @@ impl App<'_> {
                 for c in text.chars() {
                     all &= self.keeps.push(c);
                 }
-                (!all).then(|| saved::NAME_RULE.into())
+                (!all).then(|| Note::from(saved::NAME_RULE))
             }
             Event::Key(Key::Backspace) => {
                 self.keeps.pop();
@@ -2248,12 +2256,15 @@ impl App<'_> {
                 let Content::Dashboard { state, .. } = &self.content else {
                     return None;
                 };
-                Some(self.keeps.save(state).unwrap_or_else(|why| why))
+                Some(match self.keeps.save(state) {
+                    Ok((said, short)) => Note::new(said, short),
+                    Err(why) => why.into(),
+                })
             }
             _ => return None,
         };
         self.begin("save");
-        self.note = said.map(Note::from);
+        self.note = said;
         Some(self.status_update())
     }
 
@@ -3305,12 +3316,16 @@ fn show(
     let restored = opened
         .as_ref()
         .and_then(|doc| restore(&mut content, doc, &painter));
-    // Why the line could not be opened, then what the file's picks or the
-    // cards say.
-    let note = match (note, restored.or_else(|| read_note(&content, &painter))) {
-        (Some(why), Some(said)) => Some(format!("{why} {said}")),
-        (why, said) => why.or(said),
-    };
+    // Why the line could not be opened, then which titles the file's day
+    // dates, then what the file's picks or the cards say.
+    let dated = opened.as_ref().and_then(first_dated);
+    let said = [
+        note,
+        dated,
+        restored.or_else(|| read_note(&content, &painter)),
+    ];
+    let said: Vec<String> = said.into_iter().flatten().collect();
+    let note = (!said.is_empty()).then(|| said.join(" "));
     // Saved before the screen is taken, so a card that cannot be saved or a
     // file that cannot be written is said in plain words.
     let mut saving = match (&args.save, &content) {
@@ -3439,6 +3454,9 @@ fn show(
             "tiles pane: saved the dashboard to {}",
             one_line(&saving.path().display().to_string())
         );
+        if let Some(dated) = saved::dated(saving.doc()) {
+            println!("tiles pane: {dated}; the rows are asked for again when it opens");
+        }
     }
     Ok(())
 }
@@ -6128,6 +6146,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
         assert!(text.contains("\"topic\": \"orders\""), "{text}");
+        // Its one title is over rows asked for again, so the day dates it,
+        // and the pane says so when the file opens.
+        let doc = tiles_intent::document::Document::read(&text).unwrap();
+        let day = doc.saved.clone().expect("the day it was saved");
+        assert_eq!(
+            super::first_dated(&doc),
+            Some(format!(
+                "1 title says what its rows showed on {day}; the rows are asked for again now."
+            ))
+        );
         // Every label Omni sent but the one the call itself names.
         for label in labels.iter().filter(|l| !BY_MONTH.contains(l.as_str())) {
             assert!(!text.contains(label.as_str()), "{label} in {text}");

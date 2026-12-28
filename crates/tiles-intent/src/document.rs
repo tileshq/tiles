@@ -10,7 +10,11 @@
 //! (ADR-170) names a path, so it cannot be saved. The cards stand in rows,
 //! as a chart call lays them out, and the view keeps what was focused or
 //! hidden only on cards whose rows were typed, since a label picked from
-//! fetched rows is a fetched value.
+//! fetched rows is a fetched value. A title is a finding about the rows it
+//! was written over (ADR-003), and the rows of a card with a query are
+//! asked for again at every open, so the document keeps the day it was
+//! first saved ([`Document::saved`]) and counts the titles that day dates
+//! ([`Document::dated_titles`]).
 //!
 //! [`Document::read`] is strict, unlike the intent reader that loosens what
 //! a model sent: it refuses an unknown kind, version or key at any level,
@@ -49,8 +53,8 @@ const MAX_CARD_ID_CHARS: usize = 32;
 /// The document id's length: 128 random bits in lowercase hex.
 const ID_CHARS: usize = 32;
 /// The document's own keys.
-const DOCUMENT_KEYS: [&str; 8] = [
-    "kind", "version", "id", "title", "note", "cards", "layout", "view",
+const DOCUMENT_KEYS: [&str; 9] = [
+    "kind", "version", "id", "saved", "title", "note", "cards", "layout", "view",
 ];
 /// A card's keys.
 const CARD_KEYS: [&str; 4] = ["id", "intent", "query", "rows"];
@@ -72,6 +76,11 @@ pub struct Document {
     /// 32 lowercase hex digits, random, made when the dashboard was first
     /// saved and kept on every save after.
     pub id: String,
+    /// The day the dashboard was first saved, as `YYYY-MM-DD` in UTC, kept
+    /// on every save after: the day its titles were written. `None` in a
+    /// document no save has dated yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<String>,
     /// The heading's title, when the dashboard has a heading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -374,6 +383,49 @@ fn heading_text(key: &str, s: &str, max: usize) -> Result<(), IntentError> {
 
 /// Whether `id` is a card id: 1 to 32 lowercase letters, digits or `-`,
 /// starting with a letter or digit.
+/// Whether `day` is a day of the calendar written as `YYYY-MM-DD`.
+#[must_use]
+pub fn is_day(day: &str) -> bool {
+    let b = day.as_bytes();
+    let digits = |r: std::ops::Range<usize>| -> Option<u32> {
+        b[r].iter().try_fold(0u32, |n, c| {
+            c.is_ascii_digit().then(|| n * 10 + u32::from(c - b'0'))
+        })
+    };
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let (Some(year), Some(month), Some(d)) = (digits(0..4), digits(5..7), digits(8..10)) else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&d)
+}
+
+/// The day `seconds` after the start of 1970 in UTC falls on, written as
+/// `YYYY-MM-DD`: what [`Document::saved`] holds.
+#[must_use]
+pub fn day_of(seconds: u64) -> String {
+    // Days to a civil date, after Howard Hinnant's `civil_from_days`.
+    let z = seconds / 86_400 + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 fn is_card_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_CARD_ID_CHARS
@@ -684,6 +736,13 @@ impl Document {
                 SHAPE_FIX,
             ));
         }
+        if self.saved.as_deref().is_some_and(|day| !is_day(day)) {
+            return Err(refused(
+                "saved",
+                "is not a day written as YYYY-MM-DD",
+                SHAPE_FIX,
+            ));
+        }
         if let Some(t) = &self.title {
             heading_text("title", t, MAX_TITLE_CHARS)?;
             scan(&Value::String(t.clone()), "title")?;
@@ -901,6 +960,7 @@ impl Document {
             kind: KIND.into(),
             version: VERSION,
             id: id.into(),
+            saved: None,
             title,
             note,
             cards,
@@ -909,6 +969,16 @@ impl Document {
         };
         doc.check()?;
         Ok(doc)
+    }
+
+    /// How many cards' titles the day in [`Document::saved`] dates: those
+    /// of the cards with a query. A title says what its rows showed
+    /// (ADR-003); typed rows are in the file and stay as they were, and
+    /// fetched rows are asked for again at every open, so only the title
+    /// over those can stop being true.
+    #[must_use]
+    pub fn dated_titles(&self) -> usize {
+        self.cards.iter().filter(|c| c.query.is_some()).count()
     }
 
     /// The cards in layout order: top row first, each left to right.

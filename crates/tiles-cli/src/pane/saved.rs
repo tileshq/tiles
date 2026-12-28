@@ -98,6 +98,38 @@ pub fn view_of(state: &State) -> PlacedView {
     }
 }
 
+/// Today, as a saved dashboard holds it: the day in UTC.
+fn today() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    document::day_of(now)
+}
+
+/// The dashboard of call `json`, first saved today (ADR-198).
+fn new_doc(json: &str) -> Result<Document, String> {
+    let mut doc = Document::from_call(json, &new_id()?)
+        .map_err(|e| format!("cannot save the dashboard: {e}"))?;
+    doc.saved = Some(today());
+    Ok(doc)
+}
+
+/// What the day `doc` was saved dates (ADR-198): a title says what its
+/// rows showed, and the rows of a card with a query are asked for again at
+/// every open, so those titles are from that day. `None` where every
+/// card's rows are in the file.
+pub fn dated(doc: &Document) -> Option<String> {
+    let when = doc.saved.as_deref().map_or_else(
+        || "when it was saved".to_string(),
+        |day| format!("on {day}"),
+    );
+    match doc.dated_titles() {
+        0 => None,
+        1 => Some(format!("1 title says what its rows showed {when}")),
+        n => Some(format!("{n} titles say what their rows showed {when}")),
+    }
+}
+
 /// A dashboard the pane saves to a file.
 pub struct Saving {
     path: PathBuf,
@@ -106,9 +138,10 @@ pub struct Saving {
 
 impl Saving {
     /// Makes the document for `json`, the call the pane draws, or keeps
-    /// `opened` when the pane opened a saved dashboard, so its id and its
-    /// cards' ids stay; refuses to write over a file that is not a saved
-    /// dashboard; and writes it with the view `state` holds.
+    /// `opened` when the pane opened a saved dashboard, so its id, the day
+    /// it was first saved and its cards' ids stay; refuses to write over a
+    /// file that is not a saved dashboard; and writes it with the view
+    /// `state` holds.
     pub fn start(
         path: &Path,
         json: &str,
@@ -117,8 +150,7 @@ impl Saving {
     ) -> Result<Self, String> {
         let doc = match opened {
             Some(doc) => doc.clone(),
-            None => Document::from_call(json, &new_id()?)
-                .map_err(|e| format!("cannot save the dashboard: {e}"))?,
+            None => new_doc(json)?,
         };
         refuse_other(path)?;
         let mut saving = Self {
@@ -214,8 +246,7 @@ impl Keep {
     pub fn ask(&mut self) -> Result<(), String> {
         let doc = match &self.doc {
             Some(doc) => doc.clone(),
-            None => Document::from_call(&self.json, &new_id()?)
-                .map_err(|e| format!("cannot save the dashboard: {e}"))?,
+            None => new_doc(&self.json)?,
         };
         self.prompt = Some(Prompt {
             name: self.name.clone().unwrap_or_default(),
@@ -255,7 +286,9 @@ impl Keep {
     }
 
     /// Saves the dashboard under the name typed, with the view `state`
-    /// holds, and stops asking; returns what the status line says of it.
+    /// holds, and stops asking; returns what the status line says of it,
+    /// and its short form: the name, how to open it again, and the titles
+    /// the day it was saved dates ([`dated`]).
     ///
     /// # Errors
     ///
@@ -263,7 +296,7 @@ impl Keep {
     /// name, another dashboard is saved under it and Enter was not pressed
     /// again, a file that is no saved dashboard is there, or the file
     /// cannot be written.
-    pub fn save(&mut self, state: &State) -> Result<String, String> {
+    pub fn save(&mut self, state: &State) -> Result<(String, String), String> {
         let Some(prompt) = &mut self.prompt else {
             return Err("no name is being typed".into());
         };
@@ -285,10 +318,14 @@ impl Keep {
         saving.write(state)?;
         let name = std::mem::take(&mut prompt.name);
         self.prompt = None;
+        let short = format!("saved as {name}");
+        let mut said = format!("{short}; open it again with tiles pane {name}");
+        if let Some(dated) = dated(&saving.doc) {
+            said = format!("{said}. {dated}");
+        }
         self.doc = Some(saving.doc);
-        let said = format!("saved as {name}; open it again with tiles pane {name}");
         self.name = Some(name);
-        Ok(said)
+        Ok((said, short))
     }
 }
 
@@ -355,7 +392,8 @@ mod tests {
     use tiles_intent::document::Document;
 
     use super::{
-        Keep, NAME_RULE, Saving, file_of, is_document, is_name, name_of, new_id, state_of, view_of,
+        Keep, NAME_RULE, Saving, dated, file_of, is_document, is_name, name_of, new_id, state_of,
+        view_of,
     };
     use crate::pane::board::Selection;
     use crate::pane::state::State;
@@ -452,7 +490,7 @@ mod tests {
     }
 
     /// What Enter does with `name` typed after `w`.
-    fn save_as(keep: &mut Keep, name: &str) -> Result<String, String> {
+    fn save_as(keep: &mut Keep, name: &str) -> Result<(String, String), String> {
         keep.ask().unwrap();
         while keep.typing().is_some_and(|n| !n.is_empty()) {
             keep.pop();
@@ -495,7 +533,8 @@ mod tests {
     fn a_dashboard_is_saved_under_a_name_and_another_is_not_replaced_unasked() {
         let dir = dir("named");
         let mut keep = Keep::new(fixture(), None, None, dir.clone());
-        let said = save_as(&mut keep, "monday").unwrap();
+        let (said, short) = save_as(&mut keep, "monday").unwrap();
+        assert_eq!(short, "saved as monday");
         assert_eq!(
             said,
             "saved as monday; open it again with tiles pane monday"
@@ -572,5 +611,70 @@ mod tests {
         let refused = keep.ask().unwrap_err();
         assert!(refused.contains("cannot be saved"), "{refused}");
         assert_eq!(keep.typing(), None);
+    }
+
+    /// A card whose rows Omni is asked for, beside one with typed rows.
+    const FETCHED: &str = r#"{"v":1,"form":"column","title":"July was the busiest month",
+        "claim":{"kind":"rank","tone":"good"},
+        "fields":{"x":"orders.created_at[month]","y":"orders.count"},
+        "data":{"omni":{"topic":"orders",
+            "fields":["orders.created_at[month]","orders.count"],"limit":6}},
+        "row":[{"form":"column","title":"Germany places the most orders",
+            "claim":{"kind":"rank","tone":"good"},"fields":{"x":"region","y":"orders"},
+            "data":{"rows":[{"region":"Germany","orders":5},{"region":"France","orders":3}]}}]}"#;
+
+    // ADR-198: a save dates the dashboard, and says which titles the day
+    // dates: those over rows asked for again at every open. The day is the
+    // first save's and stays on every save after.
+    #[test]
+    fn a_save_dates_the_titles_over_rows_asked_for_again() {
+        let dir = dir("dated");
+        let mut keep = Keep::new(FETCHED.into(), None, None, dir.clone());
+        let (said, short) = save_as(&mut keep, "orders").unwrap();
+        let file = file_of(&dir, "orders");
+        let doc = Document::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let day = doc.saved.clone().expect("a day");
+        assert!(tiles_intent::document::is_day(&day), "{day}");
+        assert_eq!(
+            said,
+            format!(
+                "saved as orders; open it again with tiles pane orders. 1 title says what its \
+                 rows showed on {day}"
+            )
+        );
+        assert_eq!(short, "saved as orders");
+        assert_eq!(
+            dated(&doc),
+            Some(format!("1 title says what its rows showed on {day}"))
+        );
+
+        // A dashboard saved on another day keeps that day, by name and by
+        // `--save`.
+        let mut old = doc;
+        old.saved = Some("2026-01-05".into());
+        let mut keep = Keep::new(old.to_call(), Some(old.clone()), None, dir.clone());
+        let (said, _) = save_as(&mut keep, "january").unwrap();
+        assert!(said.ends_with("showed on 2026-01-05"), "{said}");
+        let path = dir.join("copy.json");
+        let saving = Saving::start(&path, &old.to_call(), Some(&old), &State::default()).unwrap();
+        assert_eq!(saving.doc().saved.as_deref(), Some("2026-01-05"));
+        for path in [file_of(&dir, "january"), path] {
+            let back = Document::read(&std::fs::read_to_string(path).unwrap()).unwrap();
+            assert_eq!(back.saved.as_deref(), Some("2026-01-05"));
+        }
+
+        // One no save dated says so; rows the file holds date no title.
+        old.saved = None;
+        assert_eq!(
+            dated(&old).as_deref(),
+            Some("1 title says what its rows showed when it was saved")
+        );
+        let typed =
+            Saving::start(&dir.join("typed.json"), &fixture(), None, &State::default()).unwrap();
+        assert!(tiles_intent::document::is_day(
+            typed.doc().saved.as_deref().unwrap()
+        ));
+        assert_eq!(dated(typed.doc()), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
