@@ -9326,12 +9326,20 @@ fn a_waterfall_with_one_row_before_its_named_total_opens_with_it() {
 
 /// A waterfall's named step takes the accent, or red on a bad claim,
 /// whichever way it moves; the other steps are grey, and the first row is
-/// muted as the closing total is. The title names the step as written, so the
-/// highlight holds on the model's route (K1, K2, ADR-175).
+/// muted as the closing total is, unless it is the row named: a highlighted
+/// opening row takes the named colour, its figure still in ink. The title
+/// names the step as written, so the highlight holds on the model's route
+/// (K1, K2, ADR-175).
 #[test]
 fn a_waterfalls_named_step_alone_takes_the_accent() {
     let e = engine();
     for (tone, hl, row, title) in [
+        (
+            "good",
+            "v2.3",
+            0,
+            "From v2.3 at 1,840 KB the bundle grew 83 KB to v2.4",
+        ),
         (
             "good",
             "lodash removed",
@@ -9374,6 +9382,14 @@ fn a_waterfalls_named_step_alone_takes_the_accent() {
                 );
             }
             assert_eq!(s.marks().filter(|m| m.highlighted).count(), 1, "{hl}");
+            if row == 0 {
+                let first = s.part(Part::Value).next().unwrap();
+                assert_eq!(
+                    (first.text(), first.emphasis, first.color),
+                    (Some("1,840"), Emphasis::Ink, pal.ink),
+                    "total named {named_total}: the named opening figure unsigned in ink"
+                );
+            }
             let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
             e.mend(&mut intent);
             assert_eq!(intent.highlight, [hl], "the title names {hl}");
@@ -16028,6 +16044,54 @@ fn m24_a_tables_trend_lines_share_one_scale() {
     }
 }
 
+/// The trend lines' one scale leaves the total out (M24, ADR-168): a total
+/// row sent trend values, its weekly sums or values far outside the rows',
+/// draws no line of its own and leaves every row's line where it stands
+/// without them, so the named row keeps the height of its own climb.
+#[test]
+fn m24_a_tables_trend_scale_leaves_the_totals_values_out() {
+    let lines = |v: &serde_json::Value| -> Vec<Vec<(f32, f32)>> {
+        scene_of(v)
+            .unwrap()
+            .marks()
+            .filter_map(|m| match &m.shape {
+                Shape::Line { points, .. } => Some(points.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let plain = fixture("table");
+    let want = lines(&plain);
+    assert_eq!(want.len(), 6, "one trend line a row, none for the total");
+    let weeks = ["w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"];
+    for (how, trend) in [
+        ("the weekly sums", [3, 5, 5, 3, 5, 6, 8, 9]),
+        (
+            "far outside the rows'",
+            [-50, 120, 40, 200, -10, 90, 150, 300],
+        ),
+    ] {
+        let mut v = plain.clone();
+        let total = v["data"]["rows"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap();
+        assert_eq!(
+            total["test"], "All 6 flaky tests",
+            "the fixture's total row"
+        );
+        for (w, t) in weeks.iter().zip(trend) {
+            total[*w] = t.into();
+        }
+        assert_eq!(
+            lines(&v),
+            want,
+            "M24: a total sent {how} as its trend moves no row's line"
+        );
+    }
+}
+
 /// On the MCP route, mend draws what render refuses, with a note (ADR-020):
 /// a table's `total: false`, and a list role a form does not have.
 #[test]
@@ -16972,6 +17036,90 @@ fn m27_a_timeline_places_each_time_at_its_instant_whatever_its_offset() {
         ["2h 00m", "2h 00m", "1h 00m"],
         "M27: each length is its real length"
     );
+}
+
+/// M27: a timeline whose times share one offset writes its ticks and its
+/// hover at that offset, so a card sent at `+05:30` reads its clock times
+/// as written, not at UTC (ADR-167).
+#[test]
+fn m27_a_timeline_writes_its_times_at_the_offset_they_share() {
+    let rows: Vec<serde_json::Value> = [
+        (
+            "Build",
+            "2026-12-22T09:00:00+05:30",
+            "2026-12-22T09:40:00+05:30",
+        ),
+        (
+            "Tests",
+            "2026-12-22T09:40:00+05:30",
+            "2026-12-22T10:30:00+05:30",
+        ),
+    ]
+    .iter()
+    .map(|(n, a, b)| serde_json::json!({"task": n, "from": a, "to": b}))
+    .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "timeline", "title": "Tests took longer than the build",
+        "claim": {"kind": "compare", "tone": "neutral"},
+        "fields": {"x": "task", "start": "from", "end": "to"},
+        "data": {"rows": rows}
+    });
+    let s = scene_of(&v).unwrap();
+    let labels = texts(&s, Part::AxisLabel);
+    let minutes: Vec<u32> = labels
+        .iter()
+        .filter_map(|t| {
+            let (h, m) = t.split_once(':')?;
+            Some(h.parse::<u32>().ok()? * 60 + m.parse::<u32>().ok()?)
+        })
+        .collect();
+    assert!(minutes.len() >= 2, "M27: the axis is ticked: {labels:?}");
+    assert!(
+        minutes.iter().all(|m| (9 * 60..=10 * 60 + 30).contains(m)),
+        "M27: every tick between 09:00 and 10:30, as the times are written: {labels:?}"
+    );
+    let tip = s
+        .items
+        .iter()
+        .find(|i| i.datum == Some(0) && i.tip.is_some())
+        .and_then(|i| i.tip.clone())
+        .expect("M27: the first row answers hover");
+    assert!(
+        tip.contains("from: 22 Dec 09:00") && tip.contains("to: 22 Dec 09:40"),
+        "M27: the hover reads the times as written: {tip:?}"
+    );
+}
+
+/// M27: a timeline of numbers reads from zero where its rows start at or
+/// near it, no further from zero than half its last end, as a run's seconds
+/// do, and from the rows otherwise, so rows far from zero are not pressed
+/// against the axis's far end.
+#[test]
+fn m27_a_number_timeline_reads_from_zero_only_when_its_rows_start_near_it() {
+    for (rows, from_zero) in [
+        (
+            [("Queue", 300.0, 600.0, None), ("Run", 450.0, 900.0, None)],
+            true,
+        ),
+        (
+            [("Queue", 800.0, 850.0, None), ("Run", 820.0, 900.0, None)],
+            false,
+        ),
+    ] {
+        let s = scene_of(&timeline_of(&rows, &serde_json::json!({}))).unwrap();
+        let labels = texts(&s, Part::AxisLabel);
+        let ticks: Vec<f64> = labels
+            .iter()
+            .filter_map(|t| t.replace(',', "").parse().ok())
+            .collect();
+        assert!(ticks.len() >= 2, "M27: the axis is ticked: {labels:?}");
+        assert_eq!(
+            ticks.contains(&0.0),
+            from_zero,
+            "M27: rows from {} read from zero only when they start near it: {labels:?}",
+            rows[0].1
+        );
+    }
 }
 
 /// M27: a timeline of ISO dates runs on a time axis from its first start to
