@@ -1509,6 +1509,100 @@ fn a_card_id_opens_the_call_its_card_was_drawn_from() {
     assert!(trace.contains("kind=first bytes="), "{trace}");
     assert!(trace.contains("cards=1"), "{trace}");
 }
+
+/// A bar card of revenue by region whose rows are `data`, as a call.
+fn revenue_call(data: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "v": 1, "form": "bar", "title": "Revenue by region",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "region", "y": "revenue" }, "data": data,
+    })
+}
+
+// ADR-170: the call a file card saves holds the path and not the rows, so
+// `tiles pane <id>` reads the file again from its own working folder. It
+// draws the rows the file there holds, which are not the rows the card was
+// drawn from, and where no such file is there it refuses in one line that
+// names no folder.
+#[test]
+fn a_saved_file_card_is_read_again_from_the_panes_own_working_folder() {
+    let dir = std::env::temp_dir().join(format!("tiles-file-card-pane-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (drew, here, bare) = (dir.join("drew"), dir.join("here"), dir.join("bare"));
+    for folder in [&drew, &here, &bare] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(
+        drew.join("rows.csv"),
+        "region,revenue\nGermany,5\nFrance,3\n",
+    )
+    .unwrap();
+    std::fs::write(
+        here.join("rows.csv"),
+        "region,revenue\nPorto,9\nBraga,7\nFaro,4\nEvora,2\n",
+    )
+    .unwrap();
+    let file = serde_json::json!({ "file": { "path": "rows.csv" } });
+    std::fs::write(drew.join("call.json"), revenue_call(&file).to_string()).unwrap();
+    let cache = dir.join("cache");
+    let drawn = std::process::Command::new(TILES)
+        .current_dir(&drew)
+        .args(["card", "call.json"])
+        .env("TILES_CACHE_DIR", &cache)
+        .env_remove("TILES_SESSION")
+        .output()
+        .unwrap();
+    let reply: serde_json::Value = serde_json::from_slice(&drawn.stdout).unwrap();
+    assert_eq!(reply["ok"], true, "{reply}");
+    let id = reply["card"].as_str().unwrap().to_string();
+    let cache = cache.to_str().unwrap().to_string();
+    // The card of the rows in the pane's folder, as a call that holds them.
+    let rows = serde_json::json!({ "rows": [
+        { "region": "Porto", "revenue": 9 }, { "region": "Braga", "revenue": 7 },
+        { "region": "Faro", "revenue": 4 }, { "region": "Evora", "revenue": 2 },
+    ] });
+    let inline = dir.join("inline.json");
+    std::fs::write(&inline, revenue_call(&rows).to_string()).unwrap();
+    let picture = |name: &str, shows: &Path, folder: &Path| {
+        let env = [("TILES_CACHE_DIR", cache.as_str())];
+        let mut pane = Pane::start_in(name, shows, &env, (ROWS, COLS), Some(folder));
+        pane.first_frame();
+        pane.send(b"q");
+        let (status, out, _) = pane.finish();
+        assert!(status.success(), "{status:?}");
+        sent_rgba(&out, 7_000_000).expect("the card")
+    };
+    let its_rows = picture("file-inline", &inline, &dir);
+    assert!(
+        picture("file-here", Path::new(&id), &here) == its_rows,
+        "the card holds the rows of the file in the pane's folder"
+    );
+    assert!(
+        picture("file-drew", Path::new(&id), &drew) != its_rows,
+        "the file in another folder holds other rows"
+    );
+    let refused = std::process::Command::new(TILES)
+        .current_dir(&bare)
+        .args(["pane", &id])
+        .env("TILES_CACHE_DIR", &cache)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(refused.stdout, b"");
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(said.lines().count(), 1, "{said}");
+    assert!(
+        said.starts_with("tiles pane: data.file.path: names no file in the working folder"),
+        "{said}"
+    );
+    let folder = dir.to_string_lossy();
+    assert!(
+        !said.contains(&*folder) && !said.contains("rows.csv"),
+        "{said}"
+    );
+}
+
 // ADR-135: the status line says when the pane read a waterfall's last row
 // as its closing total, for a file and for a card the chart tool saved; a
 // closing row the call names, or `false`, is read from nothing and says
@@ -3490,6 +3584,102 @@ fn a_fetched_cards_refusal_reaches_the_server_without_its_words() {
         assert!(has(&out, why), "{}", String::from_utf8_lossy(&out));
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-170: a card shown in place of another reads its file from the pane's
+// working folder too, on both of the pane's ways to rows: its own, for a
+// card of files alone, and the thread that waits for Omni, for a dashboard
+// that asks Omni as well. A file that is there is read, and Omni asked
+// after it; with none there the card is not opened, and Omni is not asked.
+#[cfg(debug_assertions)]
+#[test]
+fn a_file_card_shown_in_an_open_pane_is_read_from_the_panes_working_folder() {
+    let dir = std::env::temp_dir().join(format!("tiles-file-card-shown-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let here = dir.join("here");
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::write(here.join("rows.csv"), "region,revenue\nPorto,9\nBraga,7\n").unwrap();
+    let cards = dir.join("cache");
+    let cache = tiles_mcp::cache::Cache::open(&cards).unwrap();
+    let of_file = |path: &str| revenue_call(&serde_json::json!({ "file": { "path": path } }));
+    // A dashboard whose first card reads the file at `path`, and whose
+    // second asks Omni.
+    let with_omni = |path: &str| {
+        let mut call = of_file(path);
+        call["dashboard"] = serde_json::json!({ "title": "Revenue" });
+        call["rows"] = serde_json::json!([[{
+            "v": 1, "form": "bar", "title": "Revenue by region, from Omni",
+            "claim": { "kind": "rank", "tone": "neutral" },
+            "fields": { "x": "o.region", "y": "o.revenue" },
+            "data": { "omni": { "topic": "orders", "fields": ["o.region", "o.revenue"] } },
+        }]]);
+        call
+    };
+    let own = revenue_call(&serde_json::json!({
+        "rows": [{ "region": "Germany", "revenue": 5 }, { "region": "France", "revenue": 3 }]
+    }));
+    for (id, call) in [
+        ("a1b2c3", own),
+        ("f11e00", of_file("gone.csv")),
+        ("f11e01", of_file("rows.csv")),
+        ("0a1100", with_omni("gone.csv")),
+        ("0a1101", with_omni("rows.csv")),
+    ] {
+        cache
+            .write_call(id, &serde_json::json!({ "call": call }))
+            .unwrap();
+    }
+    // Connections wait in its backlog, and none is answered.
+    let omni = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    omni.set_nonblocking(true).unwrap();
+    let url = format!("https://127.0.0.1:{}", omni.local_addr().unwrap().port());
+    let mut line = Line::new();
+    let address = line.address.clone();
+    let mut pane = Pane::start(
+        "file-shown",
+        Path::new("a1b2c3"),
+        &[
+            ("TILES_CACHE_DIR", cards.to_str().unwrap()),
+            ("TILES_TEST_AGENT", &address),
+            ("TILES_TEST_CWD", here.to_str().unwrap()),
+            ("TILES_OMNI_URL", &url),
+            ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+            ("TILES_OMNI_MODEL_ID", ""),
+        ],
+    );
+    pane.first_frame();
+    assert_eq!(line.hear()["say"], "hello");
+    assert_eq!(line.hear()["say"], "ready");
+    line.ask(&serde_json::json!({ "ask": "omni", "url": format!("{url}/api"), "model": null }));
+    let show = |line: &mut Line, n: u64, card: &str| {
+        line.ask(&serde_json::json!({ "ask": "show", "n": n, "card": card }));
+        assert_eq!(line.hear(), serde_json::json!({ "say": "taken", "n": n }));
+    };
+    show(&mut line, 1, "f11e00");
+    let said = line.hear();
+    assert_eq!((&said["say"], &said["n"]), (&"kept".into(), &1.into()));
+    show(&mut line, 2, "f11e01");
+    assert_eq!(line.hear(), serde_json::json!({ "say": "shown", "n": 2 }));
+    show(&mut line, 3, "0a1100");
+    let said = line.hear();
+    assert_eq!((&said["say"], &said["n"]), (&"kept".into(), &3.into()));
+    assert!(omni.accept().is_err(), "Omni was asked before the file");
+    show(&mut line, 4, "0a1101");
+    // The pane says nothing while the card loads, so a word from it is the
+    // card not opened.
+    let ends = Instant::now() + SAYS_WITHIN;
+    while omni.accept().is_err() {
+        let said = line.hears(Duration::from_millis(20), |_| true);
+        assert!(
+            !said && Instant::now() < ends,
+            "Omni was not asked after the file was read:\n{}",
+            pane.trace()
+        );
+    }
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
 }
 
 // ADR-073: a pane an agent opened reaches Omni only as its session does, and
