@@ -744,8 +744,11 @@ pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
             ExitCode::FAILURE,
         ),
     };
-    println!("{value}");
-    code
+    if crate::print(&format!("{value}\n")) == ExitCode::SUCCESS {
+        code
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// `tiles theme [name]`: lists the themes, or saves one; inside a `tiles

@@ -124,6 +124,62 @@ fn shell_into_a_reader_that_has_gone_ends_without_a_word() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What the settings file, `config.json`, says of the shell wiring
+/// (ADR-192): `"off"` after `tiles shell off`, nothing after `tiles shell
+/// on`.
+fn shell_setting(root: &Path) -> Option<String> {
+    let saved = std::fs::read(root.join("config/config.json")).ok()?;
+    let saved: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    saved["shell"].as_str().map(str::to_string)
+}
+
+/// `tiles shell off` and `tiles shell on` into a reader that has gone end
+/// without a word and exit 1, and the settings file still says what was
+/// asked: the next install or update leaves the shell files as they were
+/// left.
+#[test]
+fn shell_into_a_reader_that_has_gone_still_saves_the_setting() {
+    let root = machine("shell-saved");
+    let zshrc = root.join("home/.zshrc");
+    let on = tiles(&root, &["shell", "on"])
+        .stdout(Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(
+        on.status.success(),
+        "{}",
+        String::from_utf8_lossy(&on.stderr)
+    );
+    let wired = std::fs::read_to_string(&zshrc).unwrap();
+    assert!(wired.contains("tiles shell off removes it"), "{wired}");
+    for (asked, saved) in [("off", Some("off")), ("on", None)] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let gone = tiles(&root, &["shell", asked])
+            .stdout(writer)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&gone.stderr);
+        assert!(said.is_empty(), "tiles shell {asked}: {said}");
+        assert_eq!(gone.status.code(), Some(1), "tiles shell {asked}");
+        assert_eq!(
+            shell_setting(&root).as_deref(),
+            saved,
+            "tiles shell {asked}"
+        );
+        let rc = std::fs::read_to_string(&zshrc).unwrap_or_default();
+        assert_eq!(rc == wired, asked == "on", "tiles shell {asked}: {rc}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn run_dry_run_into_a_reader_that_has_gone_ends_without_a_word() {
+    let root = machine("run");
+    ends_without_a_word(&root, &["run", "--dry-run", "claude"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn replay_into_a_reader_that_has_gone_ends_without_a_word() {
     let root = machine("replay");

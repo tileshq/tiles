@@ -1471,40 +1471,33 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     let places = Places::new(&dirs, &env);
     let clean = |s: &str| tiles_term::sanitize::line(s, 600);
     // Whether the settings file now says what was asked; a failure leaves
-    // the next install or update to wire the shell as it says. `last`, a
-    // line that says installs and updates leave the shell off, is printed
-    // only once that is so.
-    let record =
-        |off: bool, last: Option<&str>| match tiles_mcp::settings::save_shell_off(&env, off) {
-            Ok(_) => {
-                if let Some(line) = last {
-                    crate::say(&clean(line));
-                }
-                ExitCode::SUCCESS
-            }
-            Err(e) => {
-                let then = if off {
-                    "the next install or update adds the shell lines back"
-                } else {
-                    "installs and updates still leave the shell off"
-                };
-                eprintln!("tiles: {}; {then}", clean(&e.to_person()));
-                ExitCode::FAILURE
-            }
-        };
+    // the next install or update to wire the shell as it says.
+    let record = |off: bool| match tiles_mcp::settings::save_shell_off(&env, off) {
+        Ok(_) => true,
+        Err(e) => {
+            let then = if off {
+                "the next install or update adds the shell lines back"
+            } else {
+                "installs and updates still leave the shell off"
+            };
+            eprintln!("tiles: {}; {then}", clean(&e.to_person()));
+            false
+        }
+    };
     if on {
         let plan = plan(&places, &env, &this_tiles(), &found());
         if !dry_run && let Err(e) = apply(plan.as_ref().map_or(&[], |p| p.edits.as_slice())) {
             eprintln!("tiles: {}; then tiles shell on again", clean(&e));
             return ExitCode::FAILURE;
         }
+        let saved = dry_run || record(false);
         for line in on_lines(plan.as_ref(), dry_run) {
             crate::say(&clean(&line));
         }
-        return if dry_run {
+        return if saved {
             ExitCode::SUCCESS
         } else {
-            record(false, None)
+            ExitCode::FAILURE
         };
     }
     let wired = wired_tiles(&places);
@@ -1514,19 +1507,24 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
                 crate::say("Nothing to remove: no shell is wired.");
                 return ExitCode::SUCCESS;
             }
-            record(
-                true,
-                Some(
-                    "Nothing to remove: no shell is wired. Installs and updates leave it so; tiles shell on wires it.",
-                ),
-            )
+            if !record(true) {
+                return ExitCode::FAILURE;
+            }
+            crate::say(
+                "Nothing to remove: no shell is wired. Installs and updates leave it so; tiles shell on wires it.",
+            );
+            ExitCode::SUCCESS
         }
         Ok(done) => {
+            let saved = dry_run || record(true);
             for d in &done {
                 crate::say(&clean(&d.describe(dry_run)));
             }
             if dry_run {
                 return ExitCode::SUCCESS;
+            }
+            if !saved {
+                return ExitCode::FAILURE;
             }
             let tiles = wired.and_then(|w| {
                 lost_tiles(
@@ -1536,7 +1534,8 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
                     &std::env::var_os("PATH").unwrap_or_default(),
                 )
             });
-            record(true, Some(&off_line(tiles.as_deref(), &dirs.home)))
+            crate::say(&clean(&off_line(tiles.as_deref(), &dirs.home)));
+            ExitCode::SUCCESS
         }
         Err(e) => {
             eprintln!("tiles: {}", clean(&e));

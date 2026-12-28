@@ -776,11 +776,16 @@ fn install_main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
         forms,
         dry_run,
     };
-    let said = &mut |line: &str| say(line);
+    let mut printed = ExitCode::SUCCESS;
+    let said = &mut |line: &str| {
+        if printed == ExitCode::SUCCESS {
+            printed = print(&format!("{line}\n"));
+        }
+    };
     match install.run(&login::here, &install::run_program, said, &mut |note| {
         eprintln!("tiles: {note}");
     }) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => printed,
         // Whole: its end may say what to do by hand.
         Err(e) => {
             eprintln!("tiles: {}", clean(&e));
