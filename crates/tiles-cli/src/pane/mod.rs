@@ -3333,8 +3333,7 @@ fn serve(
 #[cfg(test)]
 mod tests {
     use super::{
-        Args, TAKES_ONE, USAGE, cell_rows, displays_of, look_of, parse_args, read_call,
-        start_cell,
+        Args, TAKES_ONE, USAGE, cell_rows, displays_of, look_of, parse_args, read_call, start_cell,
     };
 
     mod hidden_colours;
@@ -3371,7 +3370,10 @@ mod tests {
         // A saved scale comes before the displays'.
         std::fs::write(dir.join("config.json"), r#"{"scale": 2}"#).unwrap();
         let over = scale(&saved, || Displays::Scale(1.0));
-        assert!(is(over, 2.0), "tiles setup --scale 2 on 1x displays: {over}");
+        assert!(
+            is(over, 2.0),
+            "tiles setup --scale 2 on 1x displays: {over}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
         // The terminal's own word comes before the displays': a cell
         // answered in points, a third of the window's in device pixels.
@@ -3434,15 +3436,32 @@ mod tests {
             KEPT.start(Some(file.clone()));
             || KEPT.answer()
         });
-        let scale = look_of(&env, Terminal::Ghostty, GHOSTTY_CELL, GHOSTTY_CELL, displays).scale;
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
         let took = t.elapsed();
         assert!((scale - 2.0).abs() < f32::EPSILON, "the kept 2x: {scale}");
-        assert!(took < std::time::Duration::from_millis(200), "waited {took:?}");
+        assert!(
+            took < std::time::Duration::from_millis(200),
+            "waited {took:?}"
+        );
         // The displays are now at 1x: kept for the next pane, while this one
         // keeps the scale it started with.
         let one = serde_json::json!({"scale": 1});
         assert!(waits_to_keep(&file, &one), "{:?}", kept_in(&file));
-        let still = look_of(&env, Terminal::Ghostty, GHOSTTY_CELL, GHOSTTY_CELL, displays).scale;
+        let still = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
         assert!((still - 2.0).abs() < f32::EPSILON, "redrawn at {still}");
         assert_eq!(displays(), Displays::Scale(2.0));
         let _ = std::fs::remove_dir_all(&dir);
@@ -3462,10 +3481,20 @@ mod tests {
             KEPT.start(Some(file.clone()));
             || KEPT.answer()
         });
-        let scale = look_of(&env, Terminal::Ghostty, GHOSTTY_CELL, GHOSTTY_CELL, displays).scale;
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
         let took = t.elapsed();
         assert!((scale - 1.0).abs() < f32::EPSILON, "the fresh 1x: {scale}");
-        assert!(took >= std::time::Duration::from_millis(300), "waited {took:?}");
+        assert!(
+            took >= std::time::Duration::from_millis(300),
+            "waited {took:?}"
+        );
         assert_eq!(kept_in(&file), Some(serde_json::json!({"scale": 1})));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3484,10 +3513,20 @@ mod tests {
             KEPT.start(Some(file.clone()));
             || KEPT.answer()
         });
-        let scale = look_of(&env, Terminal::Ghostty, GHOSTTY_CELL, GHOSTTY_CELL, displays).scale;
+        let scale = look_of(
+            &env,
+            Terminal::Ghostty,
+            GHOSTTY_CELL,
+            GHOSTTY_CELL,
+            displays,
+        )
+        .scale;
         let took = t.elapsed();
         assert!((scale - 2.0).abs() < f32::EPSILON, "no one scale: {scale}");
-        assert!(took < std::time::Duration::from_millis(200), "waited {took:?}");
+        assert!(
+            took < std::time::Duration::from_millis(200),
+            "waited {took:?}"
+        );
         let one = serde_json::json!({"scale": 1});
         assert!(waits_to_keep(&file, &one), "{:?}", kept_in(&file));
         let _ = std::fs::remove_dir_all(&dir);
@@ -3514,7 +3553,11 @@ mod tests {
         };
         let saved = |k: &str| (k == "TILES_CONFIG_DIR").then(|| at.clone());
         for (name, env, want) in [
-            ("TILES_SCALE=3", &set as &dyn Fn(&str) -> Option<String>, 3.0),
+            (
+                "TILES_SCALE=3",
+                &set as &dyn Fn(&str) -> Option<String>,
+                3.0,
+            ),
             ("tiles setup --scale 2", &saved, 2.0),
         ] {
             if name.starts_with("tiles setup") {
@@ -3524,8 +3567,7 @@ mod tests {
                 KEPT.start(Some(file.clone()));
                 || KEPT.answer()
             });
-            let scale =
-                look_of(env, Terminal::Ghostty, GHOSTTY_CELL, GHOSTTY_CELL, displays).scale;
+            let scale = look_of(env, Terminal::Ghostty, GHOSTTY_CELL, GHOSTTY_CELL, displays).scale;
             assert!((scale - want).abs() < f32::EPSILON, "{name}: {scale}");
             assert_eq!(displays(), Displays::Unasked, "{name}");
         }
@@ -3544,7 +3586,10 @@ mod tests {
         assert_eq!(start_cell(Terminal::Unknown, None, None, 1.0), (8, 16));
         assert_eq!(start_cell(Terminal::Ghostty, None, None, 2.0), (16, 32));
         assert_eq!(start_cell(Terminal::Kitty, None, None, 3.0), (24, 48));
-        assert_eq!(start_cell(Terminal::Ghostty, Some((14, 30)), None, 1.0), (14, 30));
+        assert_eq!(
+            start_cell(Terminal::Ghostty, Some((14, 30)), None, 1.0),
+            (14, 30)
+        );
     }
 
     fn usage() -> String {
