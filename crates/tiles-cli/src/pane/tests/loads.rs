@@ -14,8 +14,8 @@ use tiles_omni::replay::{ReplayServer, recorded};
 use tiles_term::input::{Event, Key, Parser, Paste};
 
 use super::super::{
-    App, Content, Fail, Job, Lost, Not, Rows, RowsJob, Saved, Watch, closes, no_rows, noted, stamp,
-    unwatched,
+    App, Content, Fail, Job, Lost, Not, Rows, RowsJob, Saved, SlowWarehouse, Watch, closes,
+    no_rows, noted, stamp, unwatched,
 };
 use super::{
     BARS, BY_MONTH, Screen, act, first_line, lines_written, middle, move_to, no_server, press,
@@ -402,6 +402,35 @@ fn a_warehouse_is_asked_on_the_pane_thread() {
             Some("BigQuery · asked at 09:14")
         );
     });
+}
+
+// ADR-220: the warehouse a test build stands in for none
+// (`TILES_TEST_WAREHOUSE_WAIT`) answers three rows under its own name, so
+// the card a person times the wait with says `Test warehouse · asked at`
+// under its title and never names Omni.
+#[test]
+fn the_test_warehouse_names_itself_under_its_card() {
+    use tiles_mcp::source::Source as _;
+    let slow = SlowWarehouse(std::time::Duration::ZERO);
+    let fetch = |query: Query<'_>, at: Instant| match query {
+        Query::Warehouse(source) => slow.fetch(source, at).unwrap(),
+        Query::Omni(_) | Query::File(_) => Err("no such source here".to_string()),
+    };
+    let json = bars_from(r#""warehouse":{"sql":"SELECT day, orders FROM orders_by_day"}"#);
+    let tty = Screen::default();
+    with_waiting(&json, &tty, &fetch, |app| {
+        let mut parser = Parser::new();
+        assert!(app.ask_first(&json, None, &mut parser).unwrap());
+        let Content::Dashboard { call, .. } = &app.content else {
+            panic!("the card is drawn");
+        };
+        assert_eq!(call.intents[0].table.rows.len(), 3);
+        assert_eq!(
+            call.intents[0].subtitle.as_deref(),
+            Some("Test warehouse · asked at 09:14")
+        );
+    });
+    assert_eq!(slow.offer().unwrap().origin, "Test warehouse");
 }
 
 // ADR-220: what ends a pane while a warehouse is asked is what closes it at
