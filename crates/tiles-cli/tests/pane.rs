@@ -1586,6 +1586,33 @@ fn the_status_line_says_when_the_pane_read_a_closing_total() {
     assert!(has(&out, READ), "a saved card says it too");
 }
 
+// `tiles pane` reads a call through the pass that corrects it, as the chart
+// tool does. What that pass changed is on the first frame's status line, in
+// the words `tiles render` prints. The gallery's column card highlights `Nov`
+// and puts a note on it under a title that spells the month out
+// ("November"), which does not name `Nov` as written, so the pass leaves the
+// highlight out and the note with it. The two sentences are the ones the
+// decision record quotes; before the pane said them, its line held neither.
+#[test]
+fn the_status_line_says_what_was_corrected_as_the_call_was_read() {
+    const NO_HIGHLIGHT: &str = "The title names no highlighted value (\"Nov\"), so Tiles drew \
+        the card without a highlight; highlight only the items a title's claim names.";
+    const NO_NOTE: &str = "Tiles left the note out, since no highlighted mark carries it.";
+    let gallery = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tiles-engine/tests/intents/gallery/column-highlight.json");
+    // A line with room for both sentences whole; a note that leaves the
+    // keys no room drops them (ADR-070), so wait for the line itself.
+    let mut pane = Pane::start_in("corrected-gallery", &gallery, &[], (ROWS, 260), None);
+    let status = pane.wait_from(0, b"\x1b[2K");
+    pane.wait_from(status, b"\x1b[?2026l");
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    for note in [NO_HIGHLIGHT, NO_NOTE] {
+        assert!(has(&out, note.as_bytes()), "the gallery's card: {note}");
+    }
+}
+
 #[test]
 fn a_missing_card_id_is_refused_in_one_line() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-no-card-{}", std::process::id()));
