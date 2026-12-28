@@ -180,7 +180,13 @@ fn piece() -> impl Strategy<Value = Vec<u8>> {
             b"\x1b[?",
             b"\x1bO",
             b"\x1b]0;title",
+            b"\x1b]",
             b"\x1bP",
+            b"\x1bP1$r",
+            b"\x1b_",
+            b"\x1b_G",
+            b"\x1b^",
+            b"\x1bX",
             b"\x1b\\",
             b"\x07",
             b";",
@@ -323,7 +329,10 @@ proptest! {
     /// A lone ESC is the Escape key once the terminal is quiet, and only
     /// then of what follows it with no silence: with a key sequence, a
     /// character or a paste after it, it is no key, and a silence anywhere
-    /// else in the stream says nothing.
+    /// else in the stream says nothing. What comes after the silence is
+    /// read as it was sent, but for a typed `[` first, which is taken for
+    /// the rest of a sequence
+    /// ([`a_sequence_whose_esc_came_a_silence_before_it_is_escape_and_the_sequence`]).
     #[test]
     fn a_lone_esc_is_escape_only_after_a_silence(
         before in prop::collection::vec((event(), any::<bool>()), 0..4),
@@ -336,12 +345,13 @@ proptest! {
         let events = |events: &[(Event, bool)]| -> Vec<Event> {
             events.iter().map(|(e, _)| e.clone()).collect()
         };
+        prop_assume!(all(&after).first() != Some(&b'['));
         // ESC, a silence, and what follows: Escape between the two.
         let mut parser = Parser::new();
         let mut read = parser.parse(&[&all(&before)[..], b"\x1b"].concat());
-        prop_assert!(parser.escape_waits());
+        prop_assert!(parser.escape_waits() && parser.waits());
         parser.quiet(&mut read);
-        prop_assert!(!parser.escape_waits());
+        prop_assert!(!parser.escape_waits() && !parser.waits());
         parser.feed(&all(&after), &mut read);
         let mut want = events(&before);
         want.push(Event::Key(Key::Escape));
@@ -353,7 +363,7 @@ proptest! {
         let at = quiet_at.index(bytes.len() + 1);
         let mut parser = Parser::new();
         let mut read = parser.parse(&bytes[..at]);
-        if !parser.escape_waits() {
+        if !parser.waits() {
             parser.quiet(&mut read);
             parser.feed(&bytes[at..], &mut read);
             let mut want = events(&before);
@@ -393,6 +403,77 @@ proptest! {
         prop_assert!(parser.escape_waits());
         parser.feed(&[&led[..], &all(&after)].concat(), &mut read);
         prop_assert_eq!(&read, &want);
+    }
+
+    /// A sequence whose ESC came a silence before the rest of it, held
+    /// back by a slow link for longer than the reader waits: the ESC is
+    /// the Escape key by then, and the rest is still the key, the report,
+    /// the reply or the paste it was sent as, and no typed text.
+    #[test]
+    fn a_sequence_whose_esc_came_a_silence_before_it_is_escape_and_the_sequence(
+        before in prop::collection::vec((event(), any::<bool>()), 0..4),
+        next in (event(), any::<bool>()),
+        after in prop::collection::vec((event(), any::<bool>()), 0..4),
+        cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..6),
+    ) {
+        let all = |events: &[(Event, bool)]| -> Vec<u8> {
+            events.iter().flat_map(|(e, alt)| sent(e, *alt)).collect()
+        };
+        let led = sent(&next.0, next.1);
+        prop_assume!(led.starts_with(b"\x1b["));
+        let mut parser = Parser::new();
+        let mut read = parser.parse(&[&all(&before)[..], b"\x1b"].concat());
+        parser.quiet(&mut read);
+        // The rest comes in reads cut anywhere.
+        let rest = [&led[1..], &all(&after)].concat();
+        let mut at: Vec<usize> = cuts.iter().map(|c| c.index(rest.len() + 1)).collect();
+        at.push(0);
+        at.push(rest.len());
+        at.sort_unstable();
+        for w in at.windows(2) {
+            parser.feed(&rest[w[0]..w[1]], &mut read);
+        }
+        let mut want: Vec<Event> = before.iter().map(|(e, _)| e.clone()).collect();
+        want.push(Event::Key(Key::Escape));
+        want.push(next.0);
+        want.extend(after.iter().map(|(e, _)| e.clone()));
+        prop_assert_eq!(&read, &want);
+    }
+
+    /// ESC and `]`, `P`, `_`, `^` or `X` is that character typed with Alt
+    /// held, and no string that swallows what follows: every key, report
+    /// and paste after it is read, unless the very next byte is how a
+    /// string the terminal sends goes on, and after a silence even then.
+    #[test]
+    fn alt_and_a_byte_that_could_begin_a_string_loses_nothing_after_it(
+        before in prop::collection::vec((event(), any::<bool>()), 0..4),
+        alt in prop::sample::select(b"]P_^X".to_vec()),
+        after in prop::collection::vec((event(), any::<bool>()), 0..6),
+        cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..6),
+    ) {
+        let all = |events: &[(Event, bool)]| -> Vec<u8> {
+            events.iter().flat_map(|(e, alt)| sent(e, *alt)).collect()
+        };
+        let mut want: Vec<Event> = before.iter().map(|(e, _)| e.clone()).collect();
+        want.extend(after.iter().map(|(e, _)| e.clone()));
+        // With a silence after it, whatever follows is read.
+        let mut parser = Parser::new();
+        let mut read = parser.parse(&[&all(&before)[..], &[0x1b, alt]].concat());
+        prop_assert_eq!(parser.waits(), b"]P_".contains(&alt));
+        parser.quiet(&mut read);
+        prop_assert!(!parser.waits());
+        parser.feed(&all(&after), &mut read);
+        prop_assert_eq!(&read, &want);
+        // With none, the same, unless a string's first byte follows.
+        let string = match (alt, all(&after).first()) {
+            (b']', Some(b)) => b.is_ascii_digit(),
+            (b'P', Some(b)) => (0x20..=0x3f).contains(b),
+            (b'_', Some(b)) => *b == b'G',
+            _ => false,
+        };
+        prop_assume!(!string);
+        let bytes = [&all(&before)[..], &[0x1b, alt], &all(&after)].concat();
+        prop_assert_eq!(&read_cut(&bytes, &cuts), &want);
     }
 
     /// Escape and then a mouse report with no silence between them read as
