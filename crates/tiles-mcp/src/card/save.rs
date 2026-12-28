@@ -179,11 +179,15 @@ fn shown_whole(rows: &[String]) -> bool {
         .all(|r| r.chars().all(tiles_term::compose::sink::text::kept))
 }
 
-/// `saved` with that its charts stand beside each other, where they do: it is
-/// drawn the same way by whoever reads it.
+/// `saved` with that its charts stand beside each other, where they do, and
+/// with the rows a single chart was held to, where it was
+/// ([`Look::chart_rows`]): it is drawn the same way by whoever reads it.
 fn beside(mut saved: serde_json::Value, look: &Look) -> serde_json::Value {
     if look.beside {
         saved["look"]["beside"] = true.into();
+    }
+    if let Some(rows) = look.chart_rows {
+        saved["look"]["chart_rows"] = rows.into();
     }
     saved
 }

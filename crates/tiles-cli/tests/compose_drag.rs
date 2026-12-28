@@ -296,7 +296,10 @@ fn a_dragged_windows_card_follows_and_is_drawn_again_when_it_stands() {
     s.settle(Duration::from_millis(600));
     let first = s.bytes();
     let (before, wide) = (pictures(&first), widest(&first));
-    assert!(wide >= 50, "{wide} columns");
+    // A column card held to 16 rows, as a single chart is in this agent's
+    // conversation, is 47 columns: more than the 46 a window of 48 leaves
+    // its block, which starts at the third.
+    assert!(wide > 46, "{wide} columns");
     // A drag from 120 to 48 columns, a step every 20 ms: 1.4 s where the
     // machine keeps time, longer where it does not. It is judged by when its
     // steps came.
