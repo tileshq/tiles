@@ -14,7 +14,7 @@ use tiles_term::detect::{self, CellSource, Detected, Replies, Route, Terminal};
 
 use crate::harness::{self, Harness};
 use crate::install::OpencodeInstall;
-use crate::wrap::TRACE_SESSION;
+use crate::wrap::{TRACE_SEEN, TRACE_SESSION};
 
 /// What the checks read.
 pub struct Inputs<'a> {
@@ -704,17 +704,34 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
             &format!("trace: the last session in {shown} made no card"),
         ));
     }
-    Some(session_line(&shown.to_string(), &made, &as_text, after))
+    // A session from a build before `seen:` lines keeps the rule it had:
+    // every card it made and never saw whole stayed blank.
+    let header = after.lines().next().unwrap_or_default();
+    let said_seen = header.contains(TRACE_SEEN);
+    Some(session_line(
+        &shown.to_string(),
+        &made,
+        &as_text,
+        after,
+        said_seen,
+    ))
 }
 
 /// The trace line of a session that made `made` and sent `as_text` as text,
-/// in `file`, from what its trace `after` says of each card's block.
-fn session_line(file: &str, made: &[String], as_text: &[String], after: &str) -> String {
+/// in `file`, from what its trace `after` says of each card's block; with
+/// no `said_seen`, every card it made counts as in the reply.
+fn session_line(
+    file: &str,
+    made: &[String],
+    as_text: &[String],
+    after: &str,
+    said_seen: bool,
+) -> String {
     let said = |id: &str, what: &str| after.lines().any(|l| l.contains(&format!("{id} {what}:")));
     let (in_reply, unshown): (Vec<&str>, Vec<&str>) = made
         .iter()
         .map(String::as_str)
-        .partition(|id| said(id, "seen") || said(id, "whole"));
+        .partition(|id| !said_seen || said(id, "seen") || said(id, "whole"));
     let blank: Vec<&str> = in_reply
         .iter()
         .copied()
@@ -1575,6 +1592,16 @@ mod tests {
             let lines = run(&vars, &dir, None);
             assert!(has(&lines, &want), "{want}\n{lines:#?}");
         }
+        // A trace from a build before `seen:` lines has no word of them in
+        // its session's line: a card never said whole stayed blank there.
+        let old = header.replace(crate::wrap::TRACE_SEEN, "");
+        assert_ne!(old, header);
+        std::fs::write(&trace, format!("{old}\n{}", whole("abcabc"))).unwrap();
+        let lines = run(&vars, &dir, None);
+        let want = format!(
+            "fail trace: the last session in {path} made 2 cards and never saw defdef whole, so it stayed blank"
+        );
+        assert!(has(&lines, &want), "{want}\n{lines:#?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

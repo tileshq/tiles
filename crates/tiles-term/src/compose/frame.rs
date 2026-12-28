@@ -115,6 +115,10 @@ pub struct Look {
     pub rows: Vec<Row>,
     /// Top to bottom.
     pub blocks: Vec<Block>,
+    /// The id of every block token written on the grid, top to bottom,
+    /// whether or not its rows make one of [`Look::blocks`]: what the agent
+    /// put in its output, read before any of it is taken as a block.
+    pub marks: Vec<String>,
 }
 
 /// How a block is shown.
@@ -152,9 +156,16 @@ impl Read {
                 set(&mut rows, y, Row::Block(n));
             }
         }
+        let mut marks: Vec<String> = Vec::new();
+        for (_, t) in &read.tokens {
+            if !marks.contains(&t.id) {
+                marks.push(t.id.clone());
+            }
+        }
         Look {
             rows,
             blocks: read.blocks.clone(),
+            marks,
         }
     }
 }

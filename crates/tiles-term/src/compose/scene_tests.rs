@@ -9914,6 +9914,26 @@ fn a_block_is_told_seen_once_from_its_first_row() {
     assert_eq!(lab.scene.shown(), Vec::<String>::new());
 }
 
+/// A block's token written where it is taken as no block, as after a
+/// command prompt's `$`, is still told seen, and never whole: the trace
+/// says what was in the output apart from what took it, so `tiles check`
+/// names its card blank.
+#[test]
+fn a_token_taken_as_no_block_is_still_told_seen() {
+    let mut lab = Lab::new(12, 60);
+    lab.card_rows = N;
+    let said: Vec<String> = vec![
+        String::new(),
+        "  The chart:".into(),
+        format!("  $ [tile:a1b2c3 01/{N:02}]"),
+        "  done".into(),
+    ];
+    lab.step(&said);
+    lab.step(&said);
+    assert_eq!(lab.scene.shown(), ["a1b2c3"]);
+    assert_eq!(lab.scene.wholes(), Vec::<String>::new());
+}
+
 /// `OpenCode`'s screen is 16 rows by 58, one line said. The agent begins a
 /// block, so the conversation is held. The window grows to 17 rows, and the
 /// agent draws its screen for 17 rows, its box at row 13. Every held frame

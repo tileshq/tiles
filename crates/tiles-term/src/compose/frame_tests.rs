@@ -337,6 +337,37 @@ fn nothing_after_a_token_or_before_it_ever_goes() {
     }
 }
 
+/// A token written in the agent's output is a mark of the look, whether or
+/// not its rows are taken as a block: what says the card's block was in the
+/// output, read apart from what may fail to take it.
+#[test]
+fn every_token_written_is_a_mark_block_or_not() {
+    for row in [
+        "[tile:a1b2c3 01/03] Weekly signups",
+        "$ [tile:a1b2c3 01/03]",
+        "● [tile:a1b2c3 02/03]",
+        "[tile:a1b2c3 01/03]",
+    ] {
+        let seen = look(&grid(8, 60, &["", row]));
+        assert_eq!(seen.marks, ["a1b2c3"], "{row}");
+    }
+    let two = look(&grid(
+        8,
+        60,
+        &[
+            "[tile:d4e5f6 01/01] x",
+            "",
+            "[tile:a1b2c3 01/01]",
+            "[tile:d4e5f6 01/01]",
+        ],
+    ));
+    assert_eq!(two.marks, ["d4e5f6", "a1b2c3"]);
+    assert_eq!(
+        look(&grid(8, 60, &["", "no token here"])).marks,
+        Vec::<String>::new()
+    );
+}
+
 #[test]
 fn one_bullet_of_a_harness_before_a_first_token_is_a_border_and_stays() {
     for bullet in ['•', '●', '⏺'] {
