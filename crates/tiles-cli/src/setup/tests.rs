@@ -1444,7 +1444,7 @@ fn each_row_says_why_a_reply_other_than_yes_changed_nothing() {
     let (root, _places, shell) = zsh_machine("shell-reply");
     for (reply, why) in [
         (None, "skipped: no answer"),
-        (Some("maybe\n"), "skipped: you answered no"),
+        (Some("maybe\n"), "skipped: you did not answer yes"),
         (Some("\n"), "skipped: you answered no"),
         (Some("n\n"), "skipped: you answered no"),
         (Some("No\n"), "skipped: you answered no"),
@@ -2553,7 +2553,7 @@ fn the_shell_step_names_none_one_or_several_harnesses_in_the_readme_order() {
     use super::shell_gives;
     assert_eq!(
         shell_gives(&[]),
-        "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
+        "no coding tool Tiles supports is on PATH; one you install later starts with Tiles once you run tiles setup again"
     );
     assert_eq!(
         shell_gives(&[Harness::Codex]),
@@ -2866,6 +2866,47 @@ fn declined_the_path_hint_names_the_bash_login_file_that_exists() {
         text.contains(&format!(
             "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab; for example, run: echo 'export PATH=\"{dir}:$PATH\"' >> ~/.profile)\n"
         )),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn with_no_harness_a_no_still_says_what_to_install() {
+    let dirs = dirs("shell-no-harness-no");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: true,
+        ..Copies::default()
+    };
+    let mut r = report(Vec::new(), warp(), &copies, &[]);
+    r.shell = crate::shell::plan(
+        &places,
+        &|k| match k {
+            "SHELL" => Some("/bin/zsh".into()),
+            "PATH" => Some(format!("{}:/usr/bin:/bin", bin.display())),
+            _ => None,
+        },
+        &bin.join("tiles"),
+        &crate::shell::Found::default(),
+    );
+    let (text, _, ok) = drive(Args::default(), &r, Some("n\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains("(will add Tiles to zsh: no coding tool Tiles supports is on PATH; one you install later starts with Tiles once you run tiles setup again)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  Shell          (skipped: you answered no)\n"),
+        "{text}"
+    );
+    // Not "Nothing changed. ... or tiles install <tool>": there is no tool.
+    assert!(
+        text.ends_with("No coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again.\n"),
         "{text}"
     );
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
