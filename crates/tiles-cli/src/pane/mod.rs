@@ -2260,19 +2260,25 @@ impl App<'_> {
         self.redraw_drill(next, card, Some(note))
     }
 
-    /// `u`: takes the card under the pointer one drill level back up.
+    /// `u`: takes the card under the pointer one drill level back up, and
+    /// drops a drill that is on its way, wherever the pointer is.
     fn undrill(&mut self) -> Result<Option<Update>, String> {
+        // A drill on its way was planned from the levels as they were.
+        let asked = self.drilling.take().is_some();
         let Content::Dashboard { state, .. } = &self.content else {
             return Ok(None);
         };
         let card = self.pointer.and_then(|(x, y)| self.card_at(x, y));
         let Some(card) = card.filter(|c| state.drills.contains_key(c)) else {
+            if asked {
+                // No level to leave: only its wait goes from the status line.
+                self.note = None;
+                return Ok(Some(self.restatus("drill")));
+            }
             return Ok(Some(
                 self.say("drill", "point at a drilled card, then press u"),
             ));
         };
-        // A drill on its way was planned from the levels as they were.
-        self.drilling = None;
         let mut next = state.clone();
         if let Some(levels) = next.drills.get_mut(&card) {
             levels.pop();
@@ -2788,7 +2794,8 @@ impl App<'_> {
     }
 
     /// Shows card `id` in place of the one on screen, as the server asked in
-    /// question `n`, or says why not and changes nothing. Rows of Omni's are
+    /// question `n`, or says why not and changes nothing: a drill on its
+    /// way goes only with the card it is of ([`App::put`]). Rows of Omni's are
     /// fetched on a thread and the card follows in [`App::loaded`]; a source
     /// that cannot be asked from one is asked here ([`App::asking`]), and
     /// until it answered the pane can be closed and does nothing else.
@@ -2803,8 +2810,6 @@ impl App<'_> {
             });
             return Ok(true);
         }
-        // A drill on its way is of a card about to go.
-        self.drilling = None;
         let mut saved = match (self.load)(id) {
             Ok(saved) => saved,
             Err(not) => return self.keep(n, not),
@@ -3018,12 +3023,14 @@ impl App<'_> {
     }
 
     /// What ends once the rows asked for on a thread are here, for the loop
-    /// to wake on beside the terminal: a drill's or a card's, one thing
-    /// being asked for at a time.
+    /// to wake on beside the terminal: a card's, or a drill's. Where a card
+    /// is asked for while a drill is on its way the card comes first, as
+    /// [`App::loaded`] reads it first: shown, it takes the drill with the
+    /// card before it, and not shown, it leaves the drill to be waited on.
     fn awaited(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         use std::os::fd::AsFd as _;
-        let drill = self.drilling.as_ref().map(|d| d.wake.as_fd());
-        drill.or_else(|| self.loading.as_ref().map(|l| l.wake.as_fd()))
+        let card = self.loading.as_ref().map(|l| l.wake.as_fd());
+        card.or_else(|| self.drilling.as_ref().map(|d| d.wake.as_fd()))
     }
 
     /// What was being fetched is here, or is not to be had: a card's call
@@ -3031,7 +3038,8 @@ impl App<'_> {
     fn loaded(&mut self, parser: &mut Parser) -> Result<bool, String> {
         use std::sync::mpsc::TryRecvError;
         const ENDED: &str = "fetching the card's rows ended without them";
-        if let Some(drilling) = &self.drilling {
+        // A card on its way is read before a drill ([`App::awaited`]).
+        if let (None, Some(drilling)) = (&self.loading, &self.drilling) {
             let got = match drilling.got.try_recv() {
                 Ok(got) => got,
                 Err(TryRecvError::Empty) => return Ok(true),
@@ -3113,6 +3121,8 @@ impl App<'_> {
         }
         match self.swap(id, fetches, content, resized.is_some()) {
             Ok(u) => {
+                // A drill on its way was of the card that went.
+                self.drilling = None;
                 self.send("show", &u)?;
                 self.tell(&match n {
                     Some(n) => wire::Say::Shown { n },
