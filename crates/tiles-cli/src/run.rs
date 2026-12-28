@@ -970,6 +970,61 @@ mod tests {
         assert_eq!(cell.map(|(c, _)| c).as_deref(), Some("9x18"));
     }
 
+    /// A `TILES_CELL_PX` cards take passes as it is; one they ignore (not
+    /// `WxH` device px within 2-200 by 2-400) is not passed on, and the cell
+    /// comes from the terminal as if it were unset.
+    #[test]
+    fn a_tiles_cell_px_cards_ignore_is_not_passed_on() {
+        use tiles_term::detect::Replies;
+        let replies = Replies::parse(b"\x1b[6;18;9t\x1b[?62;c");
+        let cell = |v: &str| {
+            let env = |k: &str| (k == "TILES_CELL_PX").then(|| v.to_string());
+            super::cell(
+                Some(&replies),
+                &env,
+                Terminal::Kitty,
+                Some((9, 18)),
+                crate::displays::none,
+            )
+        };
+        assert_eq!(cell("20x40"), Some(("20x40".into(), "TILES_CELL_PX")));
+        for bad in ["abc", "0x0", "500x900", "20x", ""] {
+            assert_eq!(
+                cell(bad).map(|(c, _)| c).as_deref(),
+                Some("9x18"),
+                "{bad:?}"
+            );
+        }
+        // With no cell from the terminal either, nothing is passed, so the
+        // server keeps its own default cell.
+        let env = |k: &str| match k {
+            "TILES_CELL_PX" => Some("abc".to_string()),
+            "TILES_SCALE" => Some("2".to_string()),
+            _ => None,
+        };
+        let detected = Detected {
+            terminal: Terminal::Kitty,
+            multiplexer: None,
+            route: Route::KittyPlaceholders,
+            reason: String::new(),
+            ignored: None,
+        };
+        let screen = Screen {
+            size: (40, 100),
+            window: None,
+            displays: crate::displays::none,
+        };
+        let vars = look_env(
+            None,
+            &env,
+            Path::new("/c"),
+            Harness::Claude,
+            &detected,
+            screen,
+        );
+        assert!(vars.iter().all(|(k, _)| k != "TILES_CELL_PX"), "{vars:?}");
+    }
+
     /// A first round of answers recorded from a real terminal at 11 pt
     /// (the probe of ADR-108: each asked alone under Xvfb at 96 dpi,
     /// foot and kitty on Wayland in weston at `--scale` 1 or 2), in the order
