@@ -1044,6 +1044,33 @@ mod tests {
         assert!(drill(&full, "2026-08").unwrap_err().contains("most fields"));
     }
 
+    /// A query that already fetches the finer timeframe drills with the
+    /// fields it has, even when it holds the most fields Omni takes.
+    #[test]
+    fn a_drill_whose_finer_field_is_already_fetched_adds_no_field() {
+        let mut fields = vec![
+            "\"orders.created_at[month]\"".to_owned(),
+            "\"orders.created_at[week]\"".to_owned(),
+            "\"orders.count\"".to_owned(),
+        ];
+        for most in [fields.len(), tiles_intent::source::MAX_COLUMNS] {
+            fields.extend((fields.len()..most).map(|i| format!("\"orders.m{i}\"")));
+            let both = tiles_intent::parse_request(&format!(
+                r#"{{"v":1,"form":"column","title":"t","claim":{{"kind":"rank","tone":"good"}},
+                "fields":{{"x":"orders.created_at[month]","y":"orders.count"}},
+                "data":{{"omni":{{"topic":"orders","fields":[{}]}}}}}}"#,
+                fields.join(",")
+            ))
+            .unwrap();
+            let fetched = &both.omni().unwrap().fields;
+            assert_eq!(fetched.len(), most);
+            assert!(drills(&both));
+            let r = drill(&both, "2026-08").unwrap();
+            assert_eq!(r.omni().unwrap().fields, *fetched);
+            assert_eq!(r.fields["x"], "orders.created_at[week]");
+        }
+    }
+
     #[test]
     fn a_drilled_card_keeps_only_the_rows_inside_its_period() {
         let weeks = intent(
