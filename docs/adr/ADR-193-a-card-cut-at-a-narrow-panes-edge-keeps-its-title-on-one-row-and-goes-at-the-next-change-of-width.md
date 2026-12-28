@@ -1,6 +1,6 @@
 # ADR-193: A card cut at a narrow pane's edge keeps its title on one row and goes at the next change of width
 
-- Status: Accepted; amends [ADR-189](ADR-189-a-narrowing-that-rewraps-a-placeholder-card-deletes-its-picture.md)'s "Nothing is sent at a widening"
+- Status: Accepted; amends [ADR-189](ADR-189-a-narrowing-that-rewraps-a-placeholder-card-deletes-its-picture.md)'s "Nothing is sent at a widening"; the painter it changed went with [ADR-201](ADR-201-every-session-in-a-terminal-is-composed.md), whose composed screen shows a card wider than the conversation whole in the columns the conversation has, down to 30, and draws it again for them, so a split opened beside a card leaves it neither cut at the edge nor blank (`crates/tiles-cli/tests/compose_drag.rs`)
 - Date: 2026-12-24
 - Decision: On the placeholder route's main screen, a block whose first row the terminal wrapped draws its card's first row on the last row the title goes on to, and a card drawn cut at the screen's right edge has its picture deleted at the next change of width
 

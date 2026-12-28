@@ -1,6 +1,8 @@
 //! A window dragged with a card on screen: the card follows at once, a
 //! fresh picture replaces it once the size stands, and the window as it was
-//! restores it.
+//! restores it. A split opened beside the chat is the same in one step: a
+//! card wider than the chat is left shows whole in it, never cut at its
+//! edge, and is drawn again for it.
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;
@@ -16,7 +18,10 @@ const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 /// A full-screen agent that makes one card, types its block at once and
 /// draws its screen again at every size, until it is told to quit: `H`
 /// shows no more than its first rows, `R` the rest, `S` scrolls it out of
-/// view and `B` back.
+/// view and `B` back. With `STILL` it draws nothing at a new size. With
+/// `INLINE` it writes its lines once on the main screen, as an inline
+/// harness does, and `M` writes sixty more under them. `WORK` is the folder
+/// its server runs in.
 const AGENT: &str = r#"#!/usr/bin/env python3
 import sys
 if sys.argv[1:2] in (["--version"], ["--help"]):
@@ -25,6 +30,8 @@ if sys.argv[1:2] in (["--version"], ["--help"]):
 import fcntl, json, os, select, signal, struct, subprocess, termios, tty
 old = termios.tcgetattr(0)
 tty.setraw(0)
+if os.environ.get("WORK"):
+    os.chdir(os.environ["WORK"])
 tiles = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["mcp"]["tiles"]
 server = subprocess.Popen(tiles["command"], env={**os.environ, **tiles.get("environment", {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 def ask(n, method, params):
@@ -39,6 +46,7 @@ text = "".join(c.get("text", "") for c in ask(2, "tools/call", dict(name="chart"
 block = [l.strip()[:19] for l in text.splitlines() if l.strip().startswith("[tile:")]
 shown = 0 if os.environ.get("HALF") else 99
 away = False
+inline = os.environ.get("INLINE")
 def draw():
     rows, cols = struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))[:2]
     s = "\x1b[?2026h\x1b[2J\x1b[1;1HHere is the chart."
@@ -50,17 +58,25 @@ woken, wake = os.pipe()
 os.set_blocking(wake, False)
 signal.set_wakeup_fd(wake, warn_on_full_buffer=False)
 signal.signal(signal.SIGWINCH, lambda *a: None)
-os.write(1, b"\x1b[?1049h")
-draw()
+if inline:
+    os.write(1, ("Here is the chart.\r\n\r\n" + "".join("  %s\r\n" % l for l in block) + "\r\n> box").encode())
+else:
+    os.write(1, b"\x1b[?1049h")
+    draw()
 while True:
     ready = select.select([0, woken], [], [])[0]
     if woken in ready:
         os.read(woken, 64)
-        draw()
+        if not inline and not os.environ.get("STILL"):
+            draw()
     if 0 in ready:
         typed = os.read(0, 4096)
         if b"Q" in typed:
             break
+        if inline:
+            if b"M" in typed:
+                os.write(1, ("".join("\r\nline %d" % i for i in range(60)) + "\r\n> box").encode())
+            continue
         if b"H" in typed:
             shown = 5
         if b"R" in typed:
@@ -71,7 +87,8 @@ while True:
             away = False
         draw()
 termios.tcsetattr(0, termios.TCSADRAIN, old)
-os.write(1, b"\x1b[?1049l")
+if not inline:
+    os.write(1, b"\x1b[?1049l")
 server.terminate()
 "#;
 
@@ -98,13 +115,18 @@ fn size(rows: u16, cols: u16) -> pty_process::Size {
     pty_process::Size::new_with_pixel(rows, cols, cols * 9, rows * 18)
 }
 
+/// Session `name`'s folder: its home, removed when it ends.
+fn folder(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("tiles-drag-{name}-{}", std::process::id()))
+}
+
 impl Session {
     fn start(name: &str, rows: u16, cols: u16) -> Self {
         Self::start_with(name, rows, cols, &[])
     }
 
     fn start_with(name: &str, rows: u16, cols: u16, env: &[(&str, &str)]) -> Self {
-        let dir = std::env::temp_dir().join(format!("tiles-drag-{name}-{}", std::process::id()));
+        let dir = folder(name);
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let agent = dir.join("bin/opencode");
         std::fs::write(&agent, AGENT).unwrap();
@@ -185,6 +207,16 @@ impl Session {
         }
     }
 
+    /// Waits until `done` holds of the bytes, and fails after a minute
+    /// without it.
+    fn wait(&self, what: &str, done: impl Fn(&[u8]) -> bool) {
+        let end = Instant::now() + Duration::from_secs(60);
+        while !done(&self.bytes()) {
+            assert!(Instant::now() < end, "{what} never came");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn key(&mut self, key: &[u8]) {
         self.pty.write_all(key).unwrap();
     }
@@ -240,6 +272,19 @@ fn widest(bytes: &[u8]) -> usize {
         most = most.max(part);
     }
     most
+}
+
+/// The columns the last placement of a card's picture names: those the
+/// terminal fits the whole picture to. A card cut at an edge has fewer
+/// cells in a row than these.
+fn placed(bytes: &[u8]) -> Option<usize> {
+    let text = String::from_utf8_lossy(bytes);
+    let keys = text
+        .rsplit("\x1b_G")
+        .map(|sent| sent.split(['\x1b', ';']).next().unwrap_or_default())
+        .find(|keys| keys.split(',').any(|key| key == "U=1"))?;
+    let cols = keys.split(',').find_map(|key| key.strip_prefix("c="))?;
+    cols.parse().ok()
 }
 
 /// Pictures sent whole in `bytes`.
@@ -471,4 +516,153 @@ fn a_still_window_draws_a_card_once() {
     let after = pictures(&s.bytes());
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(pictures(&s.bytes()), after, "nothing more is drawn");
+}
+
+/// The window's columns before a split, and the chat's beside one.
+const WINDOW: u16 = 116;
+const CHAT: u16 = 77;
+
+/// A chart wider than the chat a split leaves: a column pair for each of six
+/// months under a line.
+fn wide_chart() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tiles-engine/tests/intents/bar-line.json")
+        .display()
+        .to_string()
+}
+
+/// A session whose card is on screen in the whole window, with the columns
+/// it shows at: more than the chat will have.
+fn before_a_split(name: &str, env: &[(&str, &str)]) -> (Session, usize) {
+    let chart = wide_chart();
+    let mut all = vec![("INTENT", chart.as_str())];
+    all.extend_from_slice(env);
+    let s = Session::start_with(name, 42, WINDOW, &all);
+    s.wait("the card", |b| widest(b) > 0);
+    s.settle(Duration::from_millis(600));
+    let bytes = s.bytes();
+    let own = widest(&bytes);
+    assert!(own > usize::from(CHAT), "{own} columns fit the chat");
+    assert_eq!(placed(&bytes), Some(own));
+    (s, own)
+}
+
+/// What stands once the next picture after `before` of them has come: the
+/// columns the card shows at. They are no more than `room`, the picture is
+/// placed over all of them and no further, so the card is whole in its
+/// cells, and the picture is drawn for them; no token shows.
+fn drawn_again(s: &Session, before: usize, room: usize) -> usize {
+    s.wait("a picture for the columns the card shows at", |b| {
+        pictures(b) > before
+    });
+    s.settle(Duration::from_millis(400));
+    let bytes = s.bytes();
+    let cols = widest(&bytes);
+    assert!(
+        (room.saturating_sub(15)..=room).contains(&cols),
+        "{cols} columns in {room}"
+    );
+    assert_eq!(placed(&bytes), Some(cols), "whole in its cells");
+    let px = u32::try_from(cols).unwrap() * 18;
+    assert_eq!(s.last_picture().0, px, "drawn for its {cols} columns");
+    assert!(!String::from_utf8_lossy(&bytes).contains("[tile:"));
+    cols
+}
+
+/// The split opens: the window is the chat's columns in one step. The card
+/// is drawn again for them, whole.
+fn open_a_split(s: &Session) -> usize {
+    let before = pictures(&s.bytes());
+    s.resize(42, CHAT);
+    // The block stands two columns in.
+    drawn_again(s, before, usize::from(CHAT) - 2)
+}
+
+#[test]
+fn a_split_beside_a_card_wider_than_the_chat_draws_it_again_whole_for_the_chat() {
+    let (s, own) = before_a_split("split", &[]);
+    let cols = open_a_split(&s);
+    assert!(cols < own, "{cols} of {own} columns");
+    // The split closes: the card has its own columns back, drawn for them.
+    let before = pictures(&s.bytes());
+    s.resize(42, WINDOW);
+    assert_eq!(drawn_again(&s, before, own), own);
+}
+
+#[test]
+fn a_card_its_harness_never_writes_again_is_drawn_again_for_the_chat_too() {
+    // A full-screen harness that draws nothing at the new size, and an
+    // inline one whose lines stand where it wrote them.
+    for (name, how) in [("split-still", "STILL"), ("split-inline", "INLINE")] {
+        let (s, own) = before_a_split(name, &[(how, "1")]);
+        let cols = open_a_split(&s);
+        assert!(cols < own, "{how}: {cols} of {own} columns");
+    }
+}
+
+#[test]
+fn a_card_scrolled_out_of_view_before_a_split_is_drawn_for_the_chat_when_scrolled_back() {
+    let (mut s, _) = before_a_split("split-kept", &[("INLINE", "1")]);
+    s.key(b"M");
+    s.wait("the lines under the card", |b| {
+        String::from_utf8_lossy(b).contains("line 59")
+    });
+    s.settle(Duration::from_millis(300));
+    s.resize(42, CHAT);
+    s.settle(Duration::from_millis(600));
+    let before = pictures(&s.bytes());
+    // The wheel, up to the conversation's first line.
+    for _ in 0..30 {
+        s.key(b"\x1b[<64;10;10M");
+    }
+    drawn_again(&s, before, usize::from(CHAT) - 2);
+}
+
+/// The wide chart's rows as a CSV in `work`, and the chart naming that file
+/// in place of them (ADR-170).
+fn chart_of_a_files_rows(work: &Path) -> String {
+    let chart = std::fs::read_to_string(wide_chart()).unwrap();
+    let mut chart: serde_json::Value = serde_json::from_str(&chart).unwrap();
+    let rows = chart["data"]["rows"].take();
+    let names = ["month", "measure", "people", "trial rate"];
+    let mut csv = names.join(",") + "\n";
+    for row in rows.as_array().unwrap() {
+        let cells = names.map(|name| match &row[name] {
+            serde_json::Value::Null => String::new(),
+            serde_json::Value::String(text) => text.clone(),
+            number => number.to_string(),
+        });
+        csv += &(cells.join(",") + "\n");
+    }
+    std::fs::create_dir_all(work).unwrap();
+    std::fs::write(work.join("trials.csv"), csv).unwrap();
+    chart["data"] = serde_json::json!({ "file": { "path": "trials.csv" } });
+    let intent = work.join("chart.json");
+    std::fs::write(&intent, chart.to_string()).unwrap();
+    intent.display().to_string()
+}
+
+#[test]
+fn a_card_drawn_from_a_files_rows_keeps_its_picture_whole_in_the_chat() {
+    let name = "split-rows";
+    let work = folder(name).join("work");
+    let chart = chart_of_a_files_rows(&work);
+    let work = work.display().to_string();
+    let (s, own) = before_a_split(name, &[("INTENT", chart.as_str()), ("WORK", work.as_str())]);
+    let before = pictures(&s.bytes());
+    s.resize(42, CHAT);
+    s.wait("the card in the chat's columns", |b| {
+        placed(b).is_some_and(|cols| cols < own)
+    });
+    s.settle(Duration::from_millis(900));
+    let bytes = s.bytes();
+    let cols = widest(&bytes);
+    assert_eq!(cols, usize::from(CHAT) - 2);
+    // The terminal fits the picture it has to those columns: none is cut
+    // off at the chat's edge.
+    assert_eq!(placed(&bytes), Some(cols), "whole in its cells");
+    // The rows stay with the server that read them (ADR-027), so `tiles
+    // run` has none to draw the card from.
+    assert_eq!(pictures(&bytes), before, "no picture is drawn");
+    assert!(!String::from_utf8_lossy(&bytes).contains("[tile:"));
 }
