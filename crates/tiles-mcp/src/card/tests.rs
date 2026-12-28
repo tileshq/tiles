@@ -1966,7 +1966,7 @@ fn a_card_drawn_for_want_of_a_pane_asks_the_reply_for_the_reason_and_the_command
 fn only_words_that_hold_a_command_ask_the_reply_for_one() {
     const ASKED: &str = "give them the command to run in a split";
     const OWED: &str = "On card d4e5f6, \"Orders\" (1 card), the user picked:\n- card 1 \
-                        \"Orders\": focused a mark by region, row 2 of its data.rows, from 1";
+                        \"Orders\": highlighted a value by region, row 2 of its data.rows, from 1";
     let asks = |why: &str| {
         super::inline_instead(&card(), Draw::Block, false, &[], Reader::ById, why).contains(ASKED)
     };

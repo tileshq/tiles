@@ -108,11 +108,13 @@ const PLACEMENT: u32 = 1;
 /// A line of the status line that says what a click does, in plain words
 /// (ADR-205): its long form, and its short one for a narrow pane.
 type Guide = (&'static str, &'static str);
-/// Before anything is picked.
+/// Before anything is picked, on a pane of several cards.
 const HINT: Guide = (
     "   click a value to highlight it on every chart",
     "   click a value",
 );
+/// The same on a pane of one card, which has no other chart (ADR-222).
+const HINT_ONE: Guide = ("   click a value to highlight it", "   click a value");
 /// The same where a press on a pane without the keyboard is not sent on, and
 /// the terminal has not said whether the pane has it.
 const HINT_MAYBE: Guide = (
@@ -595,6 +597,11 @@ struct App<'a> {
     overlay: Option<Overlay>,
     /// The pointer's last place in device pixels, which the keys act at.
     pointer: Option<(u32, u32)>,
+    /// The pointer may be elsewhere than its last place (ADR-222): the pane
+    /// lost the keyboard, or the terminal said the pointer left the window,
+    /// and it has not reported since. No tooltip is drawn at that place
+    /// until it does.
+    astray: bool,
     /// The keys the status line on screen offers for the card under the
     /// pointer, which a pointer that moves to another card may change.
     offered: Cell<Offers>,
@@ -1426,8 +1433,10 @@ impl App<'_> {
             None
         } else if self.keeps_presses && self.focus.is_none() {
             Some(HINT_MAYBE)
-        } else {
+        } else if self.slots.iter().filter(|s| s.intent.is_some()).count() > 1 {
             Some(HINT)
+        } else {
+            Some(HINT_ONE)
         }
     }
 
@@ -1451,20 +1460,53 @@ impl App<'_> {
             };
         self.focus = Some(on);
         self.pressed = false;
-        if (self.guide(), self.away()) == before {
+        // A pane that lost the keyboard may have lost the pointer with it,
+        // which most terminals do not say: its tooltip goes (ADR-222).
+        self.astray |= !on;
+        let stale = !on && self.overlay.is_some();
+        let said = (self.guide(), self.away()) != before;
+        if !said && !stale {
             return Ok(None);
         }
         self.begin("focus");
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
-        if self.away() != before.1
+        if stale {
+            self.set_overlay(None, "focus", false, &mut bytes)?;
+        } else if self.away() != before.1
             && let Some(overlay) = self.overlay
         {
             // The tooltip says what a click does.
             self.set_overlay(Some(overlay.target), "focus", false, &mut bytes)?;
         }
-        bytes.extend(self.status_bytes());
+        if said {
+            bytes.extend(self.status_bytes());
+        }
         self.end_update(&mut bytes);
         Ok(Some(Update { bytes, cards: 0 }))
+    }
+
+    /// The terminal said the pointer left the window: the tooltip goes, and
+    /// none is drawn until the pointer reports again (ADR-222). `None` when
+    /// no tooltip is on screen.
+    fn left(&mut self) -> Result<Option<Update>, String> {
+        self.astray = true;
+        if self.overlay.is_none() {
+            return Ok(None);
+        }
+        self.begin("leave");
+        let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
+        self.set_overlay(None, "leave", false, &mut bytes)?;
+        self.end_update(&mut bytes);
+        Ok(Some(Update { bytes, cards: 0 }))
+    }
+
+    /// The hover target under the pointer, where the pointer is known to
+    /// be: none once it may have left ([`App::astray`]).
+    fn pointed(&self) -> Option<(usize, usize)> {
+        if self.astray {
+            return None;
+        }
+        self.pointer.and_then(|(x, y)| self.target(x, y))
     }
 
     fn begin(&mut self, kind: &str) -> u64 {
@@ -1790,9 +1832,10 @@ impl App<'_> {
         Some(out)
     }
 
-    /// What a click on `hit` in `slot` would do, for the tooltip's foot:
-    /// focus its value, or clear the focus when that value is focused; and
-    /// whether it is, which rings the mark in the full accent.
+    /// What a click on `hit` in `slot` would do, for the tooltip's foot, in
+    /// the status line's words (ADR-222): highlight its value, or clear the
+    /// highlight when that value has it; and whether it has, which rings
+    /// the mark in the full accent.
     fn hint(&self, slot: &Slot, hit: &tiles_engine::hit::Hit) -> (Option<String>, bool) {
         let Content::Dashboard { shown, state, .. } = &self.content else {
             return (None, false);
@@ -1804,7 +1847,7 @@ impl App<'_> {
         match picked {
             Some(p) if self.away() => (Some("click the pane first".into()), state.focuses(&p)),
             Some(p) if state.focuses(&p) => (Some("click again to clear".to_string()), true),
-            Some(p) => (Some(format!("click to focus {}", p.value)), false),
+            Some(p) => (Some(format!("click to highlight {}", p.value)), false),
             None => (None, false),
         }
     }
@@ -2047,7 +2090,7 @@ impl App<'_> {
             self.slots[0].scene = scene;
             cards += usize::from(self.replace(0, kind, &mut bytes)?);
         }
-        let target = self.pointer.and_then(|(x, y)| self.target(x, y));
+        let target = self.pointed();
         self.set_overlay(target, kind, false, &mut bytes)?;
         bytes.extend(self.status_bytes());
         self.end_update(&mut bytes);
@@ -2212,7 +2255,7 @@ impl App<'_> {
                 (Moves::Recut, None) => bytes.extend(kitty::delete(self.ids[i])),
             }
         }
-        let target = self.pointer.and_then(|(x, y)| self.target(x, y));
+        let target = self.pointed();
         self.set_overlay(target, "scroll", true, &mut bytes)?;
         // The cards below the pane, and the card under the pointer, changed.
         bytes.extend(self.status_bytes());
@@ -2291,6 +2334,7 @@ impl App<'_> {
                     MouseKind::Move { .. } | MouseKind::ScrollUp | MouseKind::ScrollDown
                 ) {
                     self.pointer = Some(self.pixel(m.x, m.y));
+                    self.astray = false;
                 }
                 // With a button held or with none: the pointer's place is
                 // all the pane acts on yet.
@@ -2333,8 +2377,10 @@ impl App<'_> {
                 Event::Mouse(m) if m.kind == MouseKind::Press(0) => {
                     let (x, y) = self.pixel(m.x, m.y);
                     self.pointer = Some((x, y));
+                    self.astray = false;
                     self.click(x, y)?.map(|u| ("click", u))
                 }
+                Event::Mouse(m) if m.kind == MouseKind::Leave => self.left()?.map(|u| ("leave", u)),
                 Event::Focus(on) => {
                     let next = events[i + 1..].iter().any(press);
                     self.focused(on, next)?.map(|u| ("focus", u))
@@ -2639,7 +2685,7 @@ impl App<'_> {
             }
             // The pointer may rest on a mark of the new card: its tooltip
             // is there at once, under the id the old one does not have.
-            let target = self.pointer.and_then(|(x, y)| self.target(x, y));
+            let target = self.pointed();
             if let Some((s, h)) = target {
                 let id = if old.3.map(|o| o.id) == Some(OVERLAY_IDS[0]) {
                     OVERLAY_IDS[1]
@@ -3090,6 +3136,7 @@ fn show(
         lost: Vec::new(),
         overlay: None,
         pointer: None,
+        astray: false,
         offered: Cell::default(),
         note: note.map(Note::from),
         focus: probed.focus,
@@ -3473,6 +3520,7 @@ mod tests {
             lost: Vec::new(),
             overlay: None,
             pointer: None,
+            astray: false,
             offered: Cell::default(),
             note: None,
             focus: None,
@@ -3610,7 +3658,7 @@ mod tests {
     #[test]
     fn the_hint_is_whole_at_every_width() {
         // On a pane of one card, and of several.
-        said_whole(super::HINT, |_| {});
+        said_whole(super::HINT_ONE, |_| {});
         said_whole_on(&pane_fixture("dashboard.json"), super::HINT, |_| {});
     }
 
@@ -4356,8 +4404,8 @@ mod tests {
                 panic!("{heard:?}");
             };
             let read = report.by_card("a1b2c3");
-            assert_eq!(read["a1b2c3"]["focus"]["column"], "orders.region");
-            assert_eq!(read["a1b2c3"]["focus"]["rows"], serde_json::json!([]));
+            assert_eq!(read["a1b2c3"]["highlight"]["column"], "orders.region");
+            assert_eq!(read["a1b2c3"]["highlight"]["rows"], serde_json::json!([]));
             let said = format!("{heard:?}{}{read}", report.words("a1b2c3"));
             let named = LABELS.iter().filter(|l| said.contains(*l)).count();
             assert_eq!(named, usize::from(opted_in), "{said}");
@@ -4528,6 +4576,148 @@ mod tests {
         for held in 0..3 {
             assert!(hover(Some(held)) == plain, "button {held}");
         }
+    }
+
+    // ADR-222: a pane of one card has no other chart to name, so its hint
+    // ends at what a click does; a pane of several keeps `on every chart`.
+    #[test]
+    fn a_pane_of_one_card_names_no_other_chart() {
+        let said = |json: &str| {
+            with_app(json, (24, 160), &no_server(), &Screen::default(), |app| {
+                line(app)
+            })
+        };
+        let one = said(BARS);
+        assert!(one.contains("click a value to highlight it"), "{one}");
+        assert!(!one.contains("chart"), "{one}");
+        let several = said(&pane_fixture("dashboard.json"));
+        assert!(
+            several.contains("click a value to highlight it on every chart"),
+            "{several}"
+        );
+    }
+
+    /// What the tooltip of the first mark on the pane says a click does.
+    fn tooltip_hint(app: &App<'_>) -> Option<String> {
+        let slot = app.slots.iter().find(|s| s.intent.is_some()).unwrap();
+        let hit = slot.hits.iter().find(|h| h.row.is_some()).unwrap();
+        app.hint(slot, hit).0
+    }
+
+    // ADR-222: the tooltip says what a click does in the status line's
+    // words, with no `focus` left in it.
+    #[test]
+    fn the_tooltip_says_what_a_click_does_in_the_status_lines_words() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            assert_eq!(tooltip_hint(app).as_deref(), Some("click to highlight Mon"));
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            assert_eq!(tooltip_hint(app).as_deref(), Some("click again to clear"));
+        });
+    }
+
+    /// Whether `out` frees both pictures of the overlay whose ring is `id`.
+    fn frees_overlay(out: &[u8], id: u32) -> bool {
+        let out = String::from_utf8_lossy(out);
+        [id, id + super::TIP_OFFSET]
+            .iter()
+            .all(|id| out.contains(&format!("a=d,d=I,q=2,i={id}\x1b")))
+    }
+
+    // ADR-222: most terminals say nothing when the pointer leaves the
+    // window, so a pane that loses the keyboard takes its tooltip away, and
+    // nothing draws one where the pointer was until the pointer reports
+    // again. The keys still act at that place.
+    #[test]
+    fn a_pane_that_loses_the_keyboard_takes_its_tooltip_away() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[Event::Focus(true), move_to(x, y)]).unwrap();
+            let shown = app.overlay.expect("a tooltip on the mark").id;
+            tty.written.borrow_mut().clear();
+            app.handle(&[Event::Focus(false)]).unwrap();
+            assert_eq!(app.overlay, None, "the tooltip goes with the keyboard");
+            assert!(frees_overlay(&tty.written.borrow(), shown));
+            // The keyboard coming back, and a key that draws the card again,
+            // put none where the pointer was.
+            app.handle(&[Event::Focus(true), Event::Key(Key::Char('s'))])
+                .unwrap();
+            assert_eq!(app.overlay, None, "none after a sort");
+            assert_eq!(app.pointer, Some((x, y)), "the keys act where it was");
+            // The pointer's next report has its tooltip again, also when it
+            // comes with the report that the keyboard went.
+            app.handle(&[move_to(x, y)]).unwrap();
+            assert!(app.overlay.is_some(), "a tooltip once the pointer moves");
+            app.handle(&[Event::Focus(false), move_to(x, y)]).unwrap();
+            assert!(app.overlay.is_some(), "a report after the loss counts");
+        });
+    }
+
+    // ADR-222: in a terminal that keeps a press from a pane without the
+    // keyboard, the tooltip that comes back says so.
+    #[test]
+    fn a_tooltip_back_on_a_pane_without_the_keyboard_says_to_click_the_pane() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            app.keeps_presses = true;
+            let (x, y) = mark(app);
+            app.handle(&[Event::Focus(true), move_to(x, y)]).unwrap();
+            assert!(app.overlay.is_some());
+            app.handle(&[Event::Focus(false)]).unwrap();
+            assert_eq!(app.overlay, None);
+            app.handle(&[move_to(x, y)]).unwrap();
+            assert!(app.overlay.is_some());
+            assert_eq!(tooltip_hint(app).as_deref(), Some("click the pane first"));
+        });
+    }
+
+    // ADR-222: another card shown in a pane that lost the keyboard has no
+    // tooltip where the pointer was, until the pointer reports again.
+    #[test]
+    fn a_card_shown_after_the_keyboard_went_has_no_tooltip_where_the_pointer_was() {
+        // A mark of the card to come.
+        let (x, y) = with_app(OTHER, (40, 120), &no_server(), &Screen::default(), |app| {
+            mark(app)
+        });
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            app.handle(&[move_to(x, y), Event::Focus(false)]).unwrap();
+            assert!(app.show(1, "d4e5f6", &mut Parser::new()).unwrap());
+            assert_eq!(app.overlay, None, "none where the pointer was");
+            app.handle(&[Event::DeviceAttributes, move_to(x, y)])
+                .unwrap();
+            assert!(app.overlay.is_some(), "one once the pointer reports");
+        });
+    }
+
+    // ADR-222: kitty says when the pointer leaves the window, in a mouse
+    // report with bit 8 set; the tooltip goes then, and comes back with the
+    // pointer.
+    #[test]
+    fn a_pointer_the_terminal_says_left_the_window_takes_its_tooltip_away() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[move_to(x, y)]).unwrap();
+            let shown = app.overlay.expect("a tooltip on the mark").id;
+            tty.written.borrow_mut().clear();
+            let left = Parser::new().parse(b"\x1b[<288;1;1M");
+            assert_eq!(left.len(), 1, "the report is read");
+            app.handle(&left).unwrap();
+            assert_eq!(app.overlay, None, "the tooltip goes with the pointer");
+            assert!(frees_overlay(&tty.written.borrow(), shown));
+            // Said twice, it writes nothing more.
+            tty.written.borrow_mut().clear();
+            app.handle(&left).unwrap();
+            assert_eq!(*tty.written.borrow(), b"");
+            app.handle(&[Event::Key(Key::Char('s'))]).unwrap();
+            assert_eq!(app.overlay, None, "none after a sort");
+            app.handle(&[move_to(x, y)]).unwrap();
+            assert!(app.overlay.is_some(), "a tooltip once the pointer is back");
+        });
     }
 
     // Nor is the answer to one card's fence the answer to the next one's.
@@ -5490,6 +5680,7 @@ mod tests {
             lost: Vec::new(),
             overlay: None,
             pointer: None,
+            astray: false,
             offered: Cell::default(),
             note: None,
             focus: None,
