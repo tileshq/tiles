@@ -508,6 +508,13 @@ fn stamp(call: &mut Call, asked: &str) {
     }
 }
 
+/// Whether a drill of a card of `call` says under the card's title when it
+/// asked: a lone card's does; a dashboard says when once, in its heading,
+/// and cards side by side under no heading say it nowhere ([`stamp`]).
+fn says_when(call: &Call) -> bool {
+    call.heading.is_none() && call.intents.len() == 1
+}
+
 /// Reads a call, fetching the rows it names through `fetch`; in a build
 /// with debug assertions, the stress grid when it holds
 /// `"stress": "table"`.
@@ -680,8 +687,9 @@ struct Drilling {
     within: Vec<(String, String)>,
     /// What the status line says once it is drawn.
     note: String,
-    /// The time of day its rows were asked for.
-    asked: String,
+    /// The time of day its rows were asked for, where the drilled card
+    /// says it: a lone card's ([`says_when`]).
+    asked: Option<String>,
     /// When, for the trace.
     since: Instant,
     /// Where its rows arrive.
@@ -2200,7 +2208,7 @@ impl App<'_> {
         let Some((card, row)) = self.pointer.and_then(|(x, y)| self.mark_at(x, y)) else {
             return Some(self.say("drill", "point at a period, then press d"));
         };
-        let planned = plan_drill(call, shown, state, card, row);
+        let (planned, timed) = (plan_drill(call, shown, state, card, row), says_when(call));
         let (request, within, title) = match planned {
             Ok(p) => p,
             Err(e) => return Some(self.say("drill", e)),
@@ -2210,7 +2218,9 @@ impl App<'_> {
         };
         let (wait, note) = drill_words(&title, &request);
         let wait = self.say("drill", wait);
-        let (asked, since) = ((self.clock)(), Instant::now());
+        // The clock is a process of its own (`clock`), started on this
+        // thread: read only for the drill that writes its time.
+        let (asked, since) = (timed.then(|| (self.clock)()), Instant::now());
         self.trace.line("load", format_args!("what=drill"));
         let Ok((got, wake)) = fetch_on_thread((self.rows)(&source)) else {
             return Some(self.say("drill", "this pane could start no thread"));
@@ -2238,7 +2248,7 @@ impl App<'_> {
         request: tiles_intent::Request,
         within: &[(String, String)],
         note: String,
-        asked: &str,
+        asked: Option<&str>,
         since: Instant,
         got: Result<Fetched, String>,
     ) -> Result<Option<Update>, String> {
@@ -2259,9 +2269,10 @@ impl App<'_> {
             Err(e) => return Ok(Some(self.say("drill", e))),
         };
         // A lone card says when it asked under its title, and so does its
-        // drill; a dashboard's heading keeps the time its first rows were
-        // asked for, the oldest on the page.
-        if call.heading.is_none() && call.intents.len() == 1 {
+        // drill, which read the clock for it ([`App::drill`]); a
+        // dashboard's heading keeps the time its first rows were asked
+        // for, the oldest on the page.
+        if let Some(asked) = asked {
             let from = sources(call);
             if let Some(line) = noted(request.subtitle.as_deref(), from.as_deref(), asked) {
                 intent.subtitle = Some(line);
@@ -3064,8 +3075,8 @@ impl App<'_> {
             let Some(d) = self.drilling.take() else {
                 return Ok(true);
             };
-            let drawn =
-                self.drilled(d.card, d.request, &d.within, d.note, &d.asked, d.since, got)?;
+            let asked = d.asked.as_deref();
+            let drawn = self.drilled(d.card, d.request, &d.within, d.note, asked, d.since, got)?;
             if let Some(u) = drawn {
                 self.send("drill", &u)?;
             }
