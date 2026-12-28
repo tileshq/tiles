@@ -1873,6 +1873,71 @@ fn a_tooltip_wider_than_its_card_stays_inside_the_tile() {
     }
 }
 
+/// A tooltip that goes above its mark stops where its one-pixel hairline
+/// would cross the card's border, not where its box would: the hairline is
+/// part of what stays inside (ADR-070). On a narrow flow card, where no
+/// place leaves the title clear, a link's tooltip sits above the link, the
+/// first link's against the card's top. With each such mark grown a device
+/// pixel taller at a time, its tooltip follows its top up to the border,
+/// comes within a device pixel of it, then goes elsewhere, never over it.
+#[test]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)] // Pixel sizes.
+fn a_tooltip_above_its_mark_keeps_its_hairline_inside_the_border() {
+    let e = engine();
+    let border = e.tokens().card.border;
+    let intent = tiles_intent::parse(&fixture("flow").to_string()).unwrap();
+    let scale = 2.0;
+    let opts = Options {
+        width: 280.0,
+        theme: dark(),
+        cell_height: Some(12.5),
+    };
+    let s = e.scene(&intent, &opts).unwrap();
+    let inner = s.card.with_inset((border, border));
+    // The tooltip's footprint for a mark, and whether it sits above it.
+    let hover = |hit: &tiles_engine::hit::Hit| {
+        let cue = tiles_engine::pane::Cue {
+            pointer_x: Some(f32::midpoint(hit.left as f32, hit.right as f32) / scale),
+            hint: None,
+            focused: false,
+        };
+        let foot = tip_footprint(&e.hover(&s, hit, scale, cue).tip, scale);
+        (foot, foot.bottom <= hit.top as f32 / scale)
+    };
+    // How near the border a tooltip above its mark came, and whether one
+    // then left the place above its mark.
+    let (mut nearest, mut turned) = (f32::INFINITY, false);
+    for hit in hit_map(&s, scale).iter().filter(|h| h.row.is_some()) {
+        let (foot, above) = hover(hit);
+        if !above {
+            continue;
+        }
+        // Up to the border and two pixels on.
+        let steps = ((foot.top - inner.top + 2.0) * scale).ceil() as i32;
+        for up in 0..=steps {
+            let taller = tiles_engine::hit::Hit {
+                top: hit.top - up,
+                ..hit.clone()
+            };
+            let (foot, above) = hover(&taller);
+            assert!(
+                foot.top >= inner.top - 0.01,
+                "{:?} grown {up} device pixels: the tooltip {foot:?} crosses the top of {inner:?}",
+                hit.tip.lines().next()
+            );
+            if above {
+                nearest = nearest.min(foot.top - inner.top);
+            } else {
+                turned = true;
+            }
+        }
+    }
+    assert!(
+        nearest < 1.0 / scale + 0.01 && turned,
+        "a tooltip above its mark comes within a device pixel of the card's top, {nearest} px, and then leaves the place above ({turned})"
+    );
+}
+
 /// A big number's tooltip for its sparkline's last point never covers the
 /// point's hover ring (ADR-070): the point sits in the card's bottom right
 /// corner, where the tooltip once landed on the point and its ring when
