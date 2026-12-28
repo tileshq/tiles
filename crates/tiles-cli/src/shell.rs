@@ -346,7 +346,7 @@ fn recorded(text: &str) -> Option<PathBuf> {
 }
 
 /// Whether `p` is a file the shell can run.
-fn runnable(p: &Path) -> bool {
+pub(crate) fn runnable(p: &Path) -> bool {
     fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
@@ -1325,7 +1325,7 @@ const CLAUDE_COMMANDS: &[&str] = &[
 ];
 
 /// Codex's subcommands but `resume` and `fork`, which open a conversation
-/// (codex-cli 0.179.0's `--help`).
+/// (codex-cli 0.180.0's `--help`).
 const CODEX_COMMANDS: &[&str] = &[
     "a",
     "agents",
@@ -1385,7 +1385,7 @@ const OPENCODE_COMMANDS: &[&str] = &[
     "web",
 ];
 
-/// Pi's subcommands.
+/// Pi's subcommands (Pi 1.12.0's `--help`).
 const PI_COMMANDS: &[&str] = &[
     "auth",
     "config",

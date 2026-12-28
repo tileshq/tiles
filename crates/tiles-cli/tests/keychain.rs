@@ -582,16 +582,25 @@ impl Drop for Lab {
 }
 
 fn asks() -> serde_json::Value {
-    serde_json::json!({
+    with_pane(serde_json::json!({
         "tiles_chart": "ask",
         "tiles_theme": "ask",
         "tiles_omni_topics": "ask",
         "tiles_omni_fields": "ask",
-    })
+    }))
 }
 
 fn allows() -> serde_json::Value {
-    serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
+    with_pane(serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" }))
+}
+
+/// `permission` with the pane's tools, which an install sets to `ask` in
+/// every case where the build has them (ADR-073).
+fn with_pane(mut permission: serde_json::Value) -> serde_json::Value {
+    for tool in tiles_mcp::PANE_TOOLS {
+        permission[format!("tiles_{tool}")] = "ask".into();
+    }
+    permission
 }
 
 #[test]

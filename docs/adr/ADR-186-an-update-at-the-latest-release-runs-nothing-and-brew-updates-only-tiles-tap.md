@@ -6,7 +6,7 @@
 
 ## Context
 
-On 2026-12-23 the owner ran the documented update line, `curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh`, on a work Mac where Homebrew already had Tiles 0.3.3, the latest release. `install.sh` ran `brew upgrade tileshq/tap/tiles` without checking the version. Homebrew first auto-updated, fetching every tap and itself, and only then said `tileshq/tap/tiles 0.3.3 already installed`. The owner said it "was quite slow to do this, it should be done in ms". `tiles update` ran `brew` the same way.
+On 2026-12-23 the documented update line, `curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh` ran on a work Mac where Homebrew already had Tiles 0.3.3, the latest release. `install.sh` ran `brew upgrade tileshq/tap/tiles` without checking the version. Homebrew first auto-updated, fetching every tap and itself, and only then said `tileshq/tap/tiles 0.3.3 already installed`. The feedback was that it "was quite slow to do this, it should be done in ms". `tiles update` ran `brew` the same way.
 
 ## Decision
 

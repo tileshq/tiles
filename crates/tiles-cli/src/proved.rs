@@ -34,7 +34,7 @@ pub const PROVED: [Row; 5] = [
         harness: Harness::Pi,
         cli: None,
         versions: &[
-            "1.0.0", "1.2.0", "1.3.0", "1.4.0", "1.7.0", "1.8.0", "1.10.0",
+            "1.0.0", "1.2.0", "1.3.0", "1.4.0", "1.7.0", "1.8.0", "1.10.0", "1.11.0", "1.12.0",
         ],
         record: "ADR-032",
     },
@@ -48,7 +48,7 @@ pub const PROVED: [Row; 5] = [
         harness: Harness::Codex,
         cli: None,
         versions: &[
-            "0.163.0", "0.164.0", "0.166.0", "0.172.0", "0.174.0", "0.178.0", "0.179.0",
+            "0.163.0", "0.164.0", "0.166.0", "0.172.0", "0.174.0", "0.178.0", "0.179.0", "0.180.0",
         ],
         record: "ADR-032",
     },
@@ -211,18 +211,19 @@ mod tests {
         assert_eq!(
             row(Harness::Pi, None).unwrap().versions,
             [
-                "1.0.0", "1.2.0", "1.3.0", "1.4.0", "1.7.0", "1.8.0", "1.10.0"
+                "1.0.0", "1.2.0", "1.3.0", "1.4.0", "1.7.0", "1.8.0", "1.10.0", "1.11.0", "1.12.0"
             ]
         );
-        assert_eq!(row(Harness::Pi, None).unwrap().newest(), "1.10.0");
+        assert_eq!(row(Harness::Pi, None).unwrap().newest(), "1.12.0");
         assert_eq!(row(Harness::Claude, None).unwrap().versions, ["2.1.354"]);
         assert_eq!(
             row(Harness::Codex, None).unwrap().versions,
             [
-                "0.163.0", "0.164.0", "0.166.0", "0.172.0", "0.174.0", "0.178.0", "0.179.0"
+                "0.163.0", "0.164.0", "0.166.0", "0.172.0", "0.174.0", "0.178.0", "0.179.0",
+                "0.180.0"
             ]
         );
-        assert_eq!(row(Harness::Codex, None).unwrap().newest(), "0.179.0");
+        assert_eq!(row(Harness::Codex, None).unwrap().newest(), "0.180.0");
         assert_eq!(
             row(Harness::OpenCode, Some(Cli::Public)).unwrap().versions,
             [crate::opencode::PROVED_PUBLIC]
@@ -282,7 +283,9 @@ mod tests {
         assert!(matches(codex, "0.178.0"));
         assert!(matches(codex, "0.179.0"));
         assert!(matches(codex, "0.179.2"));
-        assert!(!matches(codex, "0.180.0"));
+        assert!(matches(codex, "0.180.0"));
+        assert!(matches(codex, "0.180.2"));
+        assert!(!matches(codex, "0.181.0"));
         assert!(!matches(codex, "0.16.3"));
         let pi = row(Harness::Pi, None).unwrap();
         assert!(matches(pi, "1.4.0"));
@@ -302,7 +305,11 @@ mod tests {
         assert!(!matches(pi, "1.9.1"));
         assert!(matches(pi, "1.10.0"));
         assert!(matches(pi, "1.10.3"));
-        assert!(!matches(pi, "1.11.0"));
+        assert!(matches(pi, "1.11.0"));
+        assert!(matches(pi, "1.11.2"));
+        assert!(matches(pi, "1.12.0"));
+        assert!(matches(pi, "1.12.3"));
+        assert!(!matches(pi, "1.13.0"));
         assert!(!matches(pi, "2.0.0"));
         assert!(matches(pi, "1.3.0-beta.2"));
     }
@@ -326,6 +333,7 @@ mod tests {
                 "Tiles was proved on Claude Code 2.1.354, and this is 2.2.0; if a card misdraws, run tiles check"
             )
         );
+        assert_eq!(run_line(Harness::Codex, None, Some("0.180.0")), None);
         assert_eq!(run_line(Harness::Codex, None, Some("0.179.0")), None);
         assert_eq!(run_line(Harness::Codex, None, Some("0.178.0")), None);
         assert_eq!(run_line(Harness::Codex, None, Some("0.174.0")), None);
@@ -334,19 +342,19 @@ mod tests {
         assert_eq!(
             run_line(Harness::Codex, None, Some("0.170.1")).as_deref(),
             Some(
-                "Tiles was proved on Codex 0.179.0, and this is 0.170.1; if a card misdraws, run tiles check"
+                "Tiles was proved on Codex 0.180.0, and this is 0.170.1; if a card misdraws, run tiles check"
             )
         );
         assert_eq!(
             run_line(Harness::Codex, None, Some("0.173.0")).as_deref(),
             Some(
-                "Tiles was proved on Codex 0.179.0, and this is 0.173.0; if a card misdraws, run tiles check"
+                "Tiles was proved on Codex 0.180.0, and this is 0.173.0; if a card misdraws, run tiles check"
             )
         );
         assert!(
             run_line(Harness::Pi, None, Some("2.0.0"))
                 .unwrap()
-                .starts_with("Tiles was proved on Pi 1.10.0, and this is 2.0.0")
+                .starts_with("Tiles was proved on Pi 1.12.0, and this is 2.0.0")
         );
         assert_eq!(run_line(Harness::Pi, None, Some("1.3.2")), None);
         assert_eq!(run_line(Harness::Pi, None, Some("1.2.0")), None);
@@ -354,16 +362,18 @@ mod tests {
         assert_eq!(run_line(Harness::Pi, None, Some("1.7.0")), None);
         assert_eq!(run_line(Harness::Pi, None, Some("1.8.0")), None);
         assert_eq!(run_line(Harness::Pi, None, Some("1.10.0")), None);
+        assert_eq!(run_line(Harness::Pi, None, Some("1.11.0")), None);
+        assert_eq!(run_line(Harness::Pi, None, Some("1.12.0")), None);
         assert_eq!(
             run_line(Harness::Pi, None, Some("1.9.0")).as_deref(),
             Some(
-                "Tiles was proved on Pi 1.10.0, and this is 1.9.0; if a card misdraws, run tiles check"
+                "Tiles was proved on Pi 1.12.0, and this is 1.9.0; if a card misdraws, run tiles check"
             )
         );
         assert_eq!(
             run_line(Harness::Pi, None, Some("1.6.1")).as_deref(),
             Some(
-                "Tiles was proved on Pi 1.10.0, and this is 1.6.1; if a card misdraws, run tiles check"
+                "Tiles was proved on Pi 1.12.0, and this is 1.6.1; if a card misdraws, run tiles check"
             )
         );
         assert_eq!(run_line(Harness::Pi, None, None), None, "unread: silent");
@@ -426,7 +436,40 @@ mod tests {
     }
 
     #[test]
+    fn check_passes_pi_1_11_and_1_12_and_fails_the_next_minor() {
+        assert_eq!(
+            check_line(Harness::Pi, Some("1.11.0")),
+            Some((
+                true,
+                "pi version: Pi 1.11.0, the version Tiles is tested with".into()
+            ))
+        );
+        assert_eq!(
+            check_line(Harness::Pi, Some("1.12.0")),
+            Some((
+                true,
+                "pi version: Pi 1.12.0, the version Tiles is tested with".into()
+            ))
+        );
+        assert_eq!(
+            check_line(Harness::Pi, Some("1.13.0")),
+            Some((
+                false,
+                "pi version: Pi 1.13.0; Tiles is tested with 1.12.0, so a card may draw wrong"
+                    .into()
+            ))
+        );
+    }
+
+    #[test]
     fn check_fails_another_minor_and_only_says_an_unread_version() {
+        assert_eq!(
+            check_line(Harness::Codex, Some("0.180.0")),
+            Some((
+                true,
+                "codex version: Codex 0.180.0, the version Tiles is tested with".into()
+            ))
+        );
         assert_eq!(
             check_line(Harness::Codex, Some("0.179.0")),
             Some((
@@ -471,15 +514,15 @@ mod tests {
         );
         assert_eq!(
             check_line(Harness::Codex, Some("0.165.0")),
-            Some((false, "codex version: Codex 0.165.0; Tiles is tested with 0.179.0, so a card may draw wrong".into()))
+            Some((false, "codex version: Codex 0.165.0; Tiles is tested with 0.180.0, so a card may draw wrong".into()))
         );
         assert_eq!(
             check_line(Harness::Codex, Some("0.173.0")),
-            Some((false, "codex version: Codex 0.173.0; Tiles is tested with 0.179.0, so a card may draw wrong".into()))
+            Some((false, "codex version: Codex 0.173.0; Tiles is tested with 0.180.0, so a card may draw wrong".into()))
         );
         assert_eq!(
-            check_line(Harness::Codex, Some("0.180.0")),
-            Some((false, "codex version: Codex 0.180.0; Tiles is tested with 0.179.0, so a card may draw wrong".into()))
+            check_line(Harness::Codex, Some("0.181.0")),
+            Some((false, "codex version: Codex 0.181.0; Tiles is tested with 0.180.0, so a card may draw wrong".into()))
         );
         assert_eq!(
             check_line(Harness::Pi, Some("1.2.0")),
@@ -506,7 +549,7 @@ mod tests {
             check_line(Harness::Pi, Some("1.5.0")),
             Some((
                 false,
-                "pi version: Pi 1.5.0; Tiles is tested with 1.10.0, so a card may draw wrong"
+                "pi version: Pi 1.5.0; Tiles is tested with 1.12.0, so a card may draw wrong"
                     .into()
             ))
         );
@@ -514,7 +557,7 @@ mod tests {
             check_line(Harness::Pi, None),
             Some((
                 true,
-                "pi version: pi --version could not be read; Tiles is tested with 1.10.0".into()
+                "pi version: pi --version could not be read; Tiles is tested with 1.12.0".into()
             ))
         );
         assert_eq!(check_line(Harness::OpenCode, Some("1.19.3")), None);
@@ -557,11 +600,11 @@ mod tests {
         );
         assert_eq!(
             doctor_note(Harness::Pi, None, Some("1.2.0")),
-            "1.2.0 (tested with 1.10.0)"
+            "1.2.0 (tested with 1.12.0)"
         );
         assert_eq!(
             doctor_note(Harness::Codex, None, None),
-            "version unknown (tested with 0.179.0)"
+            "version unknown (tested with 0.180.0)"
         );
         assert_eq!(
             doctor_note(Harness::OpenCode, Some(Cli::Launcher), Some("2.0.32")),

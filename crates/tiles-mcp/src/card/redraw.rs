@@ -46,6 +46,13 @@ pub fn needs_its_session(cache: &Cache, id: &str) -> bool {
         && cache.read_call(id).is_some_and(|c| from_fetched(&c))
 }
 
+/// Whether `card` was drawn from fetched rows: what [`needs_its_session`]
+/// reads from its saved call, whose origins are its faces' `fetched`, so
+/// once the drawing process lets go of it, it needs its session.
+pub(super) fn drawn_from_fetched(card: &Card) -> bool {
+    card.faces.iter().any(|f| f.fetched.is_some())
+}
+
 /// The tool arguments card `id` was drawn from, as JSON text, for `tiles
 /// pane <id>`. The call file holds no fetched row (ADR-027), so a card drawn
 /// from Omni or a warehouse is fetched again by whoever reads it.
@@ -140,16 +147,17 @@ fn draw_saved(
             term_rows: num(geometry, "term_rows")
                 .filter(|r| (2.0..=1000.0).contains(r))
                 .map(|r| r as u16),
+            screen_rows: None,
             cell_px: (w as f32, h as f32),
             scale: scale as f32,
             frames: 0,
             entrance: tiles_engine::Entrance::Full,
             session: None,
-            #[cfg(feature = "compose")]
             beside: geometry["beside"] == true,
             // Drawn anew without an entrance.
-            #[cfg(feature = "compose")]
             split: 1,
+            // The picture is drawn again, whatever block its text has.
+            text: false,
         })
     };
     let look = match look {
@@ -322,7 +330,6 @@ pub fn redraw(id: &str, painter: &dyn Painter, cache: &Cache, theme: Theme) -> R
 /// When the card was saved without its call or geometry, was drawn from
 /// fetched rows this process does not hold (ADR-027), no longer draws, or
 /// does not fit `cols` and `rows`.
-#[cfg(feature = "compose")]
 pub fn refit(
     id: &str,
     painter: &dyn Painter,

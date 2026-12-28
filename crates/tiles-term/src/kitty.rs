@@ -202,11 +202,9 @@ pub fn virtual_place(id: u32, cols: u16, rows: u16) -> Vec<u8> {
 
 /// The one virtual placement a composed card has of its picture, so placing
 /// it again moves it and never adds a second one.
-#[cfg(feature = "compose")]
 const FITTED: u32 = 1;
 
 /// [`virtual_png`] with that placement.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn virtual_png_fitted(id: u32, png: &[u8], cols: u16, rows: u16) -> Vec<u8> {
     command(
@@ -217,7 +215,6 @@ pub fn virtual_png_fitted(id: u32, png: &[u8], cols: u16, rows: u16) -> Vec<u8> 
 
 /// Fits image `id` to `cols` by `rows` cells: its virtual placement of
 /// [`virtual_png_fitted`], made or placed again.
-#[cfg(feature = "compose")]
 #[must_use]
 pub fn virtual_fit(id: u32, cols: u16, rows: u16) -> Vec<u8> {
     format!("\x1b_Ga=p,U=1,q=2,i={id},p={FITTED},c={cols},r={rows}\x1b\\").into_bytes()
@@ -250,9 +247,17 @@ pub fn show_frame(id: u32, frame: u32) -> Vec<u8> {
 }
 
 /// Deletes image `id` and frees its data, removing every placement of it.
+/// kitty 0.32.2 then frees every other image that has no placement too.
 #[must_use]
 pub fn delete(id: u32) -> Vec<u8> {
     format!("\x1b_Ga=d,d=I,q=2,i={id}\x1b\\").into_bytes()
+}
+
+/// Removes every placement of image `id`, keeping its data, and the data
+/// of every other image.
+#[must_use]
+pub fn unplace(id: u32) -> Vec<u8> {
+    format!("\x1b_Ga=d,d=i,q=2,i={id}\x1b\\").into_bytes()
 }
 
 /// The query that asks whether the terminal speaks the protocol: a one-pixel
@@ -374,7 +379,7 @@ mod tests {
     use super::{
         CARD_IMAGES, CHUNK, CardImages, Crop, MAX_CELLS, PLACEHOLDER, card_image, delete,
         delete_placement, frame_png, image_id, place, placeholder_cell, placeholder_rows,
-        show_frame, show_png, show_png_over, transmit_png, virtual_place, virtual_png,
+        show_frame, show_png, show_png_over, transmit_png, unplace, virtual_place, virtual_png,
     };
     use crate::diacritics::DIACRITICS;
 
@@ -508,6 +513,11 @@ mod tests {
     #[test]
     fn delete_frees_the_data() {
         assert_eq!(delete(5), b"\x1b_Ga=d,d=I,q=2,i=5\x1b\\");
+    }
+
+    #[test]
+    fn unplace_keeps_the_data() {
+        assert_eq!(unplace(5), b"\x1b_Ga=d,d=i,q=2,i=5\x1b\\");
     }
 
     #[test]

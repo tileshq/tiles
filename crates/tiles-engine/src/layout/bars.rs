@@ -53,7 +53,6 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     let dot = c.t.marks.head_radius;
     let extra = if style == BarStyle::Bar { 0.0 } else { dot };
     let left = c.left + PAD + widest + c.t.marks.label_padding + extra;
-    #[cfg(feature = "compose")]
     let left = c.bars.map_or(left, |(at, _)| left.max(at));
     let lollipop = style == BarStyle::Lollipop;
     // A lollipop marks the average with a dashed rule, named above the plot,
@@ -68,19 +67,14 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     } else {
         None
     };
-    let (lo, hi) = if style == BarStyle::Dot {
-        let min = values.iter().copied().fold(f64::INFINITY, f64::min);
-        let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        nice(min, max, 10.0)
-    } else {
-        let scaled = values.iter().copied().chain(average);
-        nice(
-            scaled.clone().fold(0.0, f64::min),
-            scaled.fold(0.0, f64::max),
-            if lollipop { LOLLIPOP_TICKS } else { 10.0 },
-        )
-    };
-    #[cfg(feature = "compose")]
+    // Bars, stems and dots all start their scale at zero, so a dot's
+    // distance along its row reads as its value, as a bar's length does.
+    let scaled = values.iter().copied().chain(average);
+    let (lo, hi) = nice(
+        scaled.clone().fold(0.0, f64::min),
+        scaled.fold(0.0, f64::max),
+        if lollipop { LOLLIPOP_TICKS } else { 10.0 },
+    );
     let (lo, hi) = match c.reach {
         Some((low, high)) if style == BarStyle::Bar => nice(lo.min(low), hi.max(high), 10.0),
         _ => (lo, hi),
@@ -118,7 +112,6 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
             right = right.min(left + (limit - left - RULE_GAP - widest_value) / t);
         }
     }
-    #[cfg(feature = "compose")]
     if let Some((_, length)) = c.bars {
         right = right.min(left + length).max(left + 1.0);
     }
@@ -138,7 +131,8 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     } else {
         c.t.marks.plot_height
     };
-    let step = c.t.marks.row_step.max(height / span_of(1.0));
+    let closest = c.t.marks.row_step;
+    let step = c.row_step(closest.max(height / span_of(1.0)), span_of(1.0), closest);
     // Room above the rows for the average's name: the gallery's top padding
     // and the name's line over it.
     let named_room = if lollipop {
@@ -201,6 +195,17 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
             muted,
         );
         let tip = c.tip(&p.rows, &nf);
+        let end = if style == BarStyle::Bar { xv } else { xv + dot };
+        let text = nf.format(p.value);
+        let w = c.width_of(&text, vs);
+        let mut lx = end.max(base) + off;
+        // A value that would cross the average's rule is written past it.
+        if let Some(ax) = average.map(|a| x.map(a))
+            && ax + RULE_GAP > lx
+            && ax - RULE_GAP < lx + w
+        {
+            lx = ax + RULE_GAP;
+        }
         match style {
             BarStyle::Bar => {
                 let thick = band.width * c.t.marks.bar_band;
@@ -248,12 +253,18 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
                 );
             }
             BarStyle::Dot => {
-                let track = Shape::Line {
-                    points: vec![(left, cy), (right, cy)],
-                    width: 1.0,
-                };
-                c.items
-                    .push(Item::new(Part::Guide, track, Emphasis::Grid, c.pal.grid));
+                // The row's rule breaks round its value, a value's offset
+                // clear on each side, so it never strikes through the text.
+                for (from, to) in [(left, lx - off), (lx + w + off, right)] {
+                    if to > from {
+                        let track = Shape::Line {
+                            points: vec![(from, cy), (to, cy)],
+                            width: 1.0,
+                        };
+                        c.items
+                            .push(Item::new(Part::Guide, track, Emphasis::Grid, c.pal.grid));
+                    }
+                }
                 let head = Shape::Circle { cx: xv, cy, r: dot };
                 c.items.push(
                     Item::new(Part::Mark, head, e, col)
@@ -263,19 +274,8 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
                 );
             }
         }
-        let end = if style == BarStyle::Bar { xv } else { xv + dot };
         let vc = c.row_value_color(hl);
         let at = c.items.len();
-        let text = nf.format(p.value);
-        let w = c.width_of(&text, vs);
-        let mut lx = end.max(base) + off;
-        // A value that would cross the average's rule is written past it.
-        if let Some(ax) = average.map(|a| x.map(a))
-            && ax + RULE_GAP > lx
-            && ax - RULE_GAP < lx + w
-        {
-            lx = ax + RULE_GAP;
-        }
         let after = lx + w + c.t.marks.label_padding;
         c.text(
             Part::Value,

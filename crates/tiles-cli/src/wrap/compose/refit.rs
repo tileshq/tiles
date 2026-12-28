@@ -342,6 +342,7 @@ mod tests {
         let mut board: serde_json::Value = serde_json::from_str(&column).unwrap();
         board["row"] =
             serde_json::json!([serde_json::from_str::<serde_json::Value>(&column).unwrap()]);
+        board["dashboard"] = serde_json::json!({ "title": "Signups, twice" });
         let cards = [column, board.to_string()]
             .map(|call| {
                 let card = make(&call, &painter, &no, &cache, &look).unwrap();

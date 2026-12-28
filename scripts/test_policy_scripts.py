@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -48,6 +49,7 @@ harness_watch = load("harness-watch")
 differential = load("differential")
 bench_gate = load("bench-gate")
 steering_files = load("steering-files")
+mutants_summary = load("mutants-summary")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -940,6 +942,9 @@ class ReleaseBinary(unittest.TestCase):
         usage = b"       tiles pane <chart.json|card id> [--trace <file>]"
         problems = self.scan(usage)
         self.assertTrue(any(p.startswith("unreleased command") for p in problems), problems)
+        for name in [b"pane_open", b"pane_state", b"// Copyright 2026 Zenbu Labs, Inc."]:
+            problems = self.scan(name)
+            self.assertTrue(any(p.startswith("unreleased command") for p in problems), name)
         self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
 
     def test_finds_plain_tokens_and_forms(self):
@@ -1069,6 +1074,8 @@ class ReleaseBinary(unittest.TestCase):
             b"fill(&mut buf, 18, 52, 86)",
             b"[(0, 1), 18, 52, 86, 255]",
             b"fill(buf.at(idx(1)), 18, 52, 86, f(g(1)))",
+            b"f(a(b(c(1))), 18, 52, 86)",
+            b"(18, 52, 86, f(g(h(1))))",
         ]:
             with self.subTest(text=text):
                 self.assertTrue(self.colour_hits(text))
@@ -1089,6 +1096,8 @@ class ReleaseBinary(unittest.TestCase):
             b"(1, (18, 52), 86)",
             b"(1, 18, 52, 86",
             b"(18, 52, 86u7)",
+            b"(a(b(c(d(1)))), 18, 52, 86)",
+            b"(18, 52, 86, f(g(h(i(1)))))",
         ]:
             with self.subTest(text=text):
                 self.assertFalse(self.colour_hits(text))
@@ -1421,7 +1430,7 @@ class ReleaseArm64Switch(unittest.TestCase):
     """release.yml builds and signs on Apple silicon unless RELEASE_ARM64_CROSS is "true" (ADR-183)."""
 
     SWITCH = "RELEASE_ARM64_CROSS"
-    ARM64_JOBS = ("bottle-tag", "sign")
+    ARM64_JOBS = ("bottle-tag", "sign", "package")
 
     def runners(self, variables: dict[str, str]) -> dict[str, str]:
         """Each macOS job's runner label, and each build leg's by its target, under these repository variables."""
@@ -1478,9 +1487,13 @@ class ReleaseArm64Switch(unittest.TestCase):
 class ReleaseDryRun(unittest.TestCase):
     """release-dry-run.yml runs release.yml's macOS jobs step for step, with no secret and no publish (ADR-183)."""
 
-    MACOS_JOBS = ("build", "bottle-tag", "sign")
-    # Steps that need the release environment's secrets, and the one the dry run adds.
-    RELEASE_ONLY = {"Fetch design pack 3 and check it against its pinned hash (ADR-036)"}
+    MACOS_JOBS = ("build", "bottle-tag", "sign", "package")
+    # Steps that take the design pack, which needs the release environment's
+    # deploy key, and the one the dry run adds.
+    RELEASE_ONLY = {
+        "Take design pack 3 from the design-pack job",
+        "Check design pack 3 against its pinned hash (ADR-036)",
+    }
     DRY_ONLY = {"The architecture check refuses each binary as the other target"}
     LEAK_CHECK = "The binary carries no source path and no readable form, token or colour"
 
@@ -1557,7 +1570,8 @@ class ReleaseDryRun(unittest.TestCase):
             condition = dry["jobs"][name]["if"]
             for variables, context, runs in cases:
                 self.assertEqual(github_job_runs(condition, variables, context), runs, (name, variables, context))
-        self.assertEqual(sorted(dry["jobs"]["sign"]["needs"]), ["bottle-tag", "build"])
+        self.assertEqual(dry["jobs"]["sign"]["needs"], "build")
+        self.assertEqual(sorted(dry["jobs"]["package"]["needs"]), ["bottle-tag", "sign"])
 
     def test_runs_on_a_pull_request_that_changes_any_file_the_release_jobs_run(self):
         release, dry = self.workflows()
@@ -1666,7 +1680,8 @@ class ReleaseDryRun(unittest.TestCase):
         names = [self.label(s) for s in steps]
         swap = names.index(next(iter(self.DRY_ONLY)))
         self.assertLess(names.index("Check each build's hash, then sign and notarise"), swap)
-        self.assertLess(swap, names.index("Build the installer package for every Mac"))
+        self.assertEqual(swap, len(names) - 2)  # before only the upload the package job takes
+        self.assertTrue(steps[-1]["uses"].startswith("actions/upload-artifact@"))
         tag = dry["env"]["TAG"]
         targets = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
 
@@ -1690,6 +1705,291 @@ class ReleaseDryRun(unittest.TestCase):
         result = swap_with("x86_64:x86_64")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
+
+
+class ReleaseSecretsStayOffDependencyCode(unittest.TestCase):
+    """No release job that runs dependency code or a built binary deploys to an environment or names a secret (ADR-216).
+
+    A job's secrets reach its runner when the job starts, whatever step names
+    them, and a step that runs code it did not write can read the runner's
+    memory and files. So the rule is per job: a job that runs cargo or
+    rustup, Homebrew, a script that runs the built binary or Homebrew, or a
+    built `tiles` has no `environment` and names no secret anywhere, as
+    secrets.X, secrets['X'] or the whole context. An `env:` at
+    the top of the workflow reaches every job, and a job's own `env:` every
+    step of it, so the workflow's names no secret and only the jobs in
+    SECRET_HOLDERS may name one in theirs.
+    """
+
+    # The jobs that deploy to `release` or name a secret, and no others.
+    SECRET_HOLDERS = ("preflight", "design-pack", "sign", "publish", "bump-formula")
+
+    # Commands that run code a dependency or Homebrew supplies.
+    DEPENDENCY_CODE = re.compile(r"(?<![\w.-])(cargo|rustup|brew)(?![\w.-])")
+    # A `tiles` run as a command: at the start of a line, after a shell
+    # operator or inside $( ), bare or by any path, quoted or not.
+    BUILT_BINARY = re.compile(r"""(?:^|[;&|]|\$\(|\()\s*["']?(?:[^\s"';&|()]*/)?tiles["']?(?=\s|$|[;&|)])""", re.M)
+    # A step that runs one of these runs the built binary or Homebrew.
+    RUNS_BINARY_OR_HOMEBREW = (
+        "scripts/package-macos.sh",
+        "scripts/check-release-version.sh",
+        "scripts/homebrew-bottle-tag.sh",
+        "/release/tiles",
+    )
+    WORKFLOW = HERE.parent / ".github/workflows/release.yml"
+
+    @staticmethod
+    def holds_secrets(job: dict) -> bool:
+        return "environment" in job or ReleaseSecretsStayOffDependencyCode.names_a_secret(job)
+
+    @staticmethod
+    def names_a_secret(value) -> bool:
+        """Whether any expression in a job, an `env:` mapping or other value reads the secrets context, as secrets.X, secrets['X'] or whole."""
+        expressions = re.findall(r"\$\{\{(.*?)\}\}", str(value or {}), re.S)
+        return any(re.search(r"\bsecrets\b", expression, re.I) for expression in expressions)
+
+    def runs_untrusted_code(self, job: dict) -> list[str]:
+        """What in the job runs cargo, rustup, Homebrew or the built binary."""
+        found = []
+        for step in job.get("steps", []):
+            run = str(step.get("run", ""))
+            found += [m[1] for m in self.DEPENDENCY_CODE.finditer(run)]
+            found += [m[0].strip() for m in self.BUILT_BINARY.finditer(run)]
+            found += [name for name in self.RUNS_BINARY_OR_HOMEBREW if name in run]
+        return found
+
+    def assert_kept_apart(self, text: str):
+        workflow = yaml_subset(text)
+        self.assertFalse(self.names_a_secret(workflow.get("env")), "the workflow's env names a secret, which every job gets")
+        jobs = workflow["jobs"]
+        for name, job in jobs.items():
+            if name not in self.SECRET_HOLDERS:
+                self.assertFalse(self.names_a_secret(job.get("env")), f"{name}'s env names a secret, which every step of it gets")
+            if self.holds_secrets(job):
+                self.assertEqual(self.runs_untrusted_code(job), [], f"{name} holds secrets")
+        return jobs
+
+    def test_no_job_that_holds_a_secret_runs_dependency_code_or_a_built_binary(self):
+        jobs = self.assert_kept_apart(self.WORKFLOW.read_text())
+        # Not vacuous: the rule sees the jobs that run dependency code, and
+        # the jobs that hold the secrets.
+        for name in ("build", "bottle-tag", "package"):
+            self.assertNotEqual(self.runs_untrusted_code(jobs[name]), [], name)
+            self.assertFalse(self.holds_secrets(jobs[name]), name)
+        self.assertEqual({name for name, job in jobs.items() if self.holds_secrets(job)}, set(self.SECRET_HOLDERS))
+        self.assertEqual(jobs["design-pack"]["runs-on"], "ubuntu-24.04")
+
+    def test_the_rule_refuses_each_way_back(self):
+        workflow = self.WORKFLOW.read_text()
+        mutants = {
+            # The package job deploys to the release environment.
+            "package in release": ("  package:\n    needs: [sign, bottle-tag]\n", "  package:\n    needs: [sign, bottle-tag]\n    environment: release\n"),
+            # The build job names a secret.
+            "build names a secret": (
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n        run: TILES_VERSION=",
+            ),
+            # The installer package is built back in sign, beside the Apple secrets.
+            "sign packages": (
+                "        run: sh scripts/sign-macos.sh dist\n",
+                '        run: sh scripts/sign-macos.sh dist && sh scripts/package-macos.sh dist "$GITHUB_REF_NAME"\n',
+            ),
+            # sign runs the binary itself.
+            "sign runs tiles": ("        run: sh scripts/sign-macos.sh dist\n", "        run: |\n          sh scripts/sign-macos.sh dist\n          ./dist/tiles --version\n"),
+            # The design-pack job builds.
+            "design-pack builds": ("          mkdir -p \"$RUNNER_TEMP/pack\"\n", "          cargo build\n          mkdir -p \"$RUNNER_TEMP/pack\"\n"),
+            # The workflow's env names a secret, so every job gets it.
+            "workflow env names a secret": (
+                "  TAP_REPO: tileshq/homebrew-tap\n",
+                "  TAP_REPO: tileshq/homebrew-tap\n  DESIGN_DEPLOY_KEY: ${{ secrets.TILES_DESIGN_DEPLOY_KEY }}\n",
+            ),
+            # A build step's env names a secret by the bracket spelling.
+            "build step names a secret by brackets": (
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n        run: TILES_VERSION=",
+                "          TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-3.pack\n          KEY: ${{ secrets['APPLE_ID'] }}\n        run: TILES_VERSION=",
+            ),
+            # The build job's env names a secret, so every step of it gets it.
+            "build env names a secret": (
+                "  build:\n    needs: design-pack\n",
+                "  build:\n    needs: design-pack\n    env:\n      DESIGN_DEPLOY_KEY: ${{ secrets['TILES_DESIGN_DEPLOY_KEY'] }}\n",
+            ),
+            # A new job outside SECRET_HOLDERS names a secret in its env, though it runs no dependency code.
+            "new job env names a secret": (
+                "  bottle-tag:\n",
+                "  notes:\n    runs-on: ubuntu-24.04\n    env:\n      ALL: ${{ toJSON(secrets) }}\n    steps:\n      - run: echo notes\n  bottle-tag:\n",
+            ),
+        }
+        for name, (old, new) in mutants.items():
+            with self.subTest(name):
+                self.assertEqual(workflow.count(old), 1, name)
+                with self.assertRaises(AssertionError):
+                    self.assert_kept_apart(workflow.replace(old, new))
+
+    def test_the_patterns_find_what_they_name_and_no_more(self):
+        job = lambda run: {"steps": [{"run": run}]}  # noqa: E731
+        for run in ("cargo build", "x && cargo test", '"$bin" --version; brew ruby -e 1', "./tiles --version", 'got="$("$bin/tiles" --version)"', "target/x/release/tiles"):
+            self.assertNotEqual(self.runs_untrusted_code(job(run)), [], run)
+        for run in (
+            'gh release create "$TAG" --notes "Terminal then runs tiles setup" tiles-*.tar.gz',
+            'cp ../scripts/install.sh install.sh',
+            'echo "tiles-$TAG-macos.pkg"',
+            "sh scripts/sign-macos.sh dist",
+            "git -C \"$tap\" commit -m \"tiles ${TAG#v}\" Formula/tiles.rb",
+        ):
+            self.assertEqual(self.runs_untrusted_code(job(run)), [], run)
+
+    def test_an_env_names_a_secret_by_any_spelling(self):
+        for value in ("${{ secrets.TILES_DESIGN_DEPLOY_KEY }}", "${{ secrets['APPLE_ID'] }}", "${{ toJSON(secrets) }}", "${{ secrets.X != '' }}", "${{ Secrets.X }}", "${{ SECRETS['X'] }}"):
+            self.assertTrue(self.names_a_secret({"KEY": value}), value)
+        for value in ("${{ github.token }}", "${{ inputs.no_secrets }}", "secrets.X", "${{ github.repository }}"):
+            self.assertFalse(self.names_a_secret({"KEY": value}), value)
+        self.assertFalse(self.names_a_secret(None))
+
+    def test_the_build_takes_the_pack_from_a_one_day_artifact_and_checks_its_pin(self):
+        jobs = yaml_subset(self.WORKFLOW.read_text())["jobs"]
+        pack_job, build = jobs["design-pack"], jobs["build"]
+        self.assertEqual(pack_job["needs"], "preflight")
+        self.assertEqual(build["needs"], "design-pack")
+        self.assertEqual(pack_job["permissions"], {"contents": "read"})
+        checkout = pack_job["steps"][0]
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/design-pack.sha256")
+        upload = pack_job["steps"][-1]
+        self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
+        self.assertEqual(upload["with"]["name"], "design-pack-3")
+        self.assertEqual(str(upload["with"]["retention-days"]), "1")
+        steps = {ReleaseDryRun.label(s): s for s in build["steps"]}
+        names = list(steps)
+        take = steps["Take design pack 3 from the design-pack job"]
+        self.assertEqual(take["with"], {"name": "design-pack-3", "path": "${{ runner.temp }}/pack"})
+        check = steps["Check design pack 3 against its pinned hash (ADR-036)"]
+        at = names.index("Check design pack 3 against its pinned hash (ADR-036)")
+        self.assertEqual(names[at - 1], "Take design pack 3 from the design-pack job")
+        self.assertLess(at, names.index("Test before shipping"))
+        # The check finds the pack where the download puts it; a swapped pack
+        # fails the check.
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/pack/tiles-design-3.pack")
+        for pack, ok in ((b"pinned pack", True), (b"another pack", False)):
+            root = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, root)
+            (root / "work/scripts").mkdir(parents=True)
+            (root / "temp/pack").mkdir(parents=True)
+            (root / "temp/pack/tiles-design-3.pack").write_bytes(pack)
+            pin = hashlib.sha256(b"pinned pack").hexdigest()
+            (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+            result = subprocess.run(
+                ["sh", "-e", "-c", check["run"]],
+                cwd=root / "work",
+                env={"PATH": "/usr/bin:/bin", "RUNNER_TEMP": str(root / "temp"), "GITHUB_WORKSPACE": str(root / "work")},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+            if not ok:
+                self.assertIn("does not have the hash scripts/design-pack.sha256 pins", result.stdout)
+
+    def test_the_fetch_leaves_the_pinned_pack_where_the_upload_reads_it(self):
+        """The design-pack job's fetch step, run with a stub git whose `show` prints the pack, leaves
+        the pinned pack at the upload step's path and fails on any other pack. The stub key is not a key."""
+        pack_job = yaml_subset(self.WORKFLOW.read_text())["jobs"]["design-pack"]
+        steps = {ReleaseDryRun.label(s): s for s in pack_job["steps"]}
+        fetch = steps["Fetch design pack 3 and check it against its pinned hash (ADR-036)"]
+        upload = pack_job["steps"][-1]
+        self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
+        for served, ok in ((b"pinned pack", True), (b"another pack", False)):
+            with self.subTest(served=served):
+                root = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, root)
+                (root / "bin").mkdir()
+                (root / "work/scripts").mkdir(parents=True)
+                (root / "temp").mkdir()
+                (root / "served").write_bytes(served)
+                pin = hashlib.sha256(b"pinned pack").hexdigest()
+                (root / "work/scripts/design-pack.sha256").write_text(f"{pin}  tiles-design-3.pack\n")
+                git = root / "bin/git"
+                git.write_text(
+                    "#!/bin/sh\n"
+                    'if [ "$1" = init ]; then mkdir -p "$3"; exit 0; fi\n'
+                    '[ "$1" = -C ] || exit 2\n'
+                    "case $3 in\n"
+                    "  fetch) exit 0 ;;\n"
+                    f'  show) [ "$4" = FETCH_HEAD:packs/tiles-design-3.pack ] && exec cat "{root / "served"}" ;;\n'
+                    "esac\n"
+                    "exit 2\n"
+                )
+                ssh = root / "bin/ssh"
+                ssh.write_text("#!/bin/sh\nexit 255\n")
+                git.chmod(0o755)
+                ssh.chmod(0o755)
+                env = {
+                    "PATH": f"{root / 'bin'}:/usr/bin:/bin",
+                    "RUNNER_TEMP": str(root / "temp"),
+                    "GITHUB_WORKSPACE": str(root / "work"),
+                    "DESIGN_REPO": "tileshq/tiles-design",
+                    "DESIGN_COMMIT": "c919b0f35674db96a93476372da6b6dd410c072b",
+                    "DESIGN_DEPLOY_KEY": "not a key",
+                }
+                result = subprocess.run(["bash", "-e", "-c", fetch["run"]], cwd=root / "work", env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+                if ok:
+                    uploaded = Path(upload["with"]["path"].replace("${{ runner.temp }}", str(root / "temp")))
+                    self.assertEqual(uploaded.read_bytes(), b"pinned pack")
+                else:
+                    self.assertIn("does not have the hash scripts/design-pack.sha256 pins", result.stdout)
+
+
+class ReleaseNotes(unittest.TestCase):
+    """release.yml's notes render on the release page as written: GitHub's Markdown strikes text
+    between two ~ and drops <name> as an HTML tag, so both may appear only inside a code span."""
+
+    COMMAND = "TILES_ARCHIVE=~/Downloads/<tarball> TILES_SUMS=~/Downloads/SHA256SUMS sh ~/Downloads/install.sh"
+
+    def notes(self, workflow: str) -> str:
+        """The --notes text release.yml's publish step passes for v0.4.0, from its own script and a stand-in gh."""
+        steps = yaml_subset(workflow)["jobs"]["publish"]["steps"]
+        script = next(s for s in steps if s.get("name") == "Create the release and upload")["run"]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        gh = root / "bin" / "gh"
+        gh.write_text(
+            "#!/bin/sh\n"
+            "while [ $# -gt 0 ]; do\n"
+            f'  [ "$1" = --notes ] && printf "%s" "$2" > "{root / "notes"}"\n'
+            "  shift\n"
+            "done\n"
+        )
+        gh.chmod(0o755)
+        env = {"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root), "TAG": "v0.4.0", "RELEASES_REPO": "tileshq/tiles"}
+        run = subprocess.run(["bash", "-ec", script], cwd=root, env=env, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return (root / "notes").read_text()
+
+    @staticmethod
+    def hazards(notes: str) -> list[str]:
+        """Characters GitHub's Markdown would not show as typed: an unpaired backtick, or ~ or < outside a code span."""
+        parts = notes.split("`")
+        found = [] if len(parts) % 2 else ["unpaired `"]
+        outside = "".join(parts[::2])
+        return found + [c for c in "~<" if c in outside]
+
+    def test_the_by_hand_command_is_one_code_span(self):
+        notes = self.notes((HERE.parent / ".github/workflows/release.yml").read_text())
+        self.assertTrue(notes.startswith("Tiles v0.4.0 for macOS. "), notes)
+        self.assertIn(f"then run `{self.COMMAND}`. ", notes)
+        self.assertEqual(notes.count("`"), 2, notes)
+        self.assertEqual(self.hazards(notes), [], notes)
+
+    def test_refuses_a_bare_or_unescaped_command(self):
+        workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
+        span = f"\\`{self.COMMAND}\\`"
+        self.assertIn(span, workflow)
+        # Bare, the two ~ strike the text between them and <tarball> is dropped.
+        bare = self.notes(workflow.replace(span, self.COMMAND, 1))
+        self.assertEqual(self.hazards(bare), ["~", "<"])
+        # Unescaped, the shell runs the command in place of quoting it.
+        unescaped = self.notes(workflow.replace(span, f"`{self.COMMAND}`", 1))
+        self.assertNotIn(self.COMMAND, unescaped)
+        self.assertNotIn("`", unescaped)
 
 
 class HomebrewBottleTag(unittest.TestCase):
@@ -2469,8 +2769,8 @@ class BumpFormula(unittest.TestCase):
             self._assert_signing_key_isolated(with_if_false)
 
         job_level_env = workflow.replace(
-            "  publish:\n    needs: sign\n",
-            "  publish:\n    needs: sign\n    env:\n      TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
+            "  publish:\n    needs: package\n",
+            "  publish:\n    needs: package\n    env:\n      TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
             1,
         ).replace(
             "        env:\n          TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
@@ -2480,13 +2780,13 @@ class BumpFormula(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self._assert_signing_key_isolated(job_level_env)
 
-        leaked_to_sign = workflow.replace(
+        leaked_to_package = workflow.replace(
             "      - name: Build the Homebrew bottles for every Mac\n        env:\n          TAG: ${{ github.ref_name }}\n",
             "      - name: Build the Homebrew bottles for every Mac\n        env:\n          TAG: ${{ github.ref_name }}\n          TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
             1,
         )
         with self.assertRaises(AssertionError):
-            self._assert_signing_key_isolated(leaked_to_sign)
+            self._assert_signing_key_isolated(leaked_to_package)
 
     def _assert_tap_key_isolated(self, workflow_text: str):
         """Parse release workflow YAML and assert secrets.TAP_DEPLOY_KEY is read only by preflight's presence check and one bump-formula step."""
@@ -2565,11 +2865,11 @@ class BumpFormula(unittest.TestCase):
 
         bottle_step = "          BOTTLE_CODENAME: ${{ needs.bottle-tag.outputs.codename }}\n"
         self.assertIn(bottle_step, workflow)
-        leaked_to_sign = workflow.replace(
+        leaked_to_package = workflow.replace(
             bottle_step, bottle_step + "          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}\n", 1
         )
         with self.assertRaises(AssertionError):
-            self._assert_tap_key_isolated(leaked_to_sign)
+            self._assert_tap_key_isolated(leaked_to_package)
 
     def test_release_workflow_builds_checks_and_signs_bottles_with_tap_key_isolated(self):
         workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
@@ -2610,20 +2910,29 @@ class BumpFormula(unittest.TestCase):
         tag_checkouts = [s for s in tag_job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
         self.assertEqual(len(tag_checkouts), 1)
 
+        # sign holds the Apple secrets, so it takes nothing from bottle-tag and
+        # leaves the bottles to package, which holds no secret (ADR-216).
         sign_job = jobs["sign"]
         self.assertEqual(sign_job.get("permissions"), {"contents": "read"}, "sign holds the Apple secrets and must only read")
-        self.assertEqual(sorted(sign_job.get("needs")), ["bottle-tag", "build"])
-        sign_steps = sign_job["steps"]
-        runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in sign_steps]
-        for run in runs:
-            self.assertNotIn("brew", run, "sign must not run Homebrew")
-            self.assertNotIn("scripts/homebrew-bottle-tag.sh", run, "sign must not run Homebrew")
-        signs = [i for i, run in enumerate(runs) if "scripts/sign-macos.sh" in run]
+        self.assertEqual(sign_job.get("needs"), "build")
+        package_job = jobs["package"]
+        self.assertEqual(package_job.get("permissions"), {"contents": "read"})
+        self.assertEqual(sorted(package_job.get("needs")), ["bottle-tag", "sign"])
+        self.assertNotIn("environment", package_job)
+        self.assertNotIn("secrets.", str(package_job))
+        for job_name in ("sign", "package"):
+            runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in jobs[job_name]["steps"]]
+            for run in runs:
+                self.assertNotIn("brew", run, f"{job_name} must not run Homebrew")
+                self.assertNotIn("scripts/homebrew-bottle-tag.sh", run, f"{job_name} must not run Homebrew")
+        runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in sign_job["steps"]]
+        self.assertEqual(len([run for run in runs if "scripts/sign-macos.sh" in run]), 1)
+        self.assertEqual([run for run in runs if "scripts/bottle-macos.sh" in run], [])
+        package_steps = package_job["steps"]
+        runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in package_steps]
         bottles = [i for i, run in enumerate(runs) if "scripts/bottle-macos.sh" in run]
-        self.assertEqual(len(signs), 1)
         self.assertEqual(len(bottles), 1)
-        self.assertLess(signs[0], bottles[0])
-        bottle_step = sign_steps[bottles[0]]
+        bottle_step = package_steps[bottles[0]]
         self.assertNotIn("if", bottle_step)
         self.assertEqual(
             bottle_step.get("env"),
@@ -2632,7 +2941,7 @@ class BumpFormula(unittest.TestCase):
         self.assertEqual(bottle_step.get("run"), 'sh scripts/bottle-macos.sh dist "$TAG" "$BOTTLE_CODENAME"')
 
     def test_release_bottle_pipeline_dry_run_end_to_end(self):
-        """Dry-run of release.yml's sign -> bottle -> publish sums/sig/upload -> bump-formula path with a throwaway key."""
+        """Dry-run of release.yml's sign -> package's bottles -> publish sums/sig/upload -> bump-formula path with a throwaway key."""
         import tarfile
 
         root = Path(tempfile.mkdtemp())
@@ -2672,7 +2981,7 @@ class BumpFormula(unittest.TestCase):
         pkg.write_bytes(b"stub-pkg")
         (dist / f"{pkg.name}.sha256").write_text(f"{hashlib.sha256(pkg.read_bytes()).hexdigest()}  {pkg.name}\n")
 
-        # Run release.yml's bottle-tag step against the stub `brew`, then sign's bottle step with its output.
+        # Run release.yml's bottle-tag step against the stub `brew`, then package's bottle step with its output.
         workflow = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
         (root / "scripts").mkdir()
         for name in ("install.sh", "bottle-macos.sh", "homebrew-bottle-tag.sh"):
@@ -2707,7 +3016,7 @@ class BumpFormula(unittest.TestCase):
         self.assertEqual(failed_output.read_text(), "")
 
         bottle_step = next(
-            s for s in workflow["jobs"]["sign"]["steps"] if s.get("name") == "Build the Homebrew bottles for every Mac"
+            s for s in workflow["jobs"]["package"]["steps"] if s.get("name") == "Build the Homebrew bottles for every Mac"
         )
         bottle = subprocess.run(
             ["bash", "-e", "-c", bottle_step["run"]],
@@ -3319,6 +3628,51 @@ class CiChecksPassed(unittest.TestCase):
         self.assertIn("::error::The jobs of this run attempt could not be read (HTTPError", result.stdout)
 
 
+class MutantsSummary(unittest.TestCase):
+    """scripts/mutants-summary.py counts a cargo-mutants run by file, names each missed mutant and never fails (ADR-154)."""
+
+    CAUGHT = "a/x.rs:1:1: replace f -> bool with true\na/x.rs:2:5: replace == with != in f\nb/y.rs:9:9: delete ! in g\n"
+    MISSED = "b/y.rs:3:7: replace < with <= in g\n"
+
+    def out(self, **files: str) -> Path:
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out)
+        for kind, text in files.items():
+            (out / f"{kind}.txt").write_text(text)
+        return out
+
+    def test_counts_each_outcome_by_file_and_lists_the_missed(self):
+        found = mutants_summary.read(self.out(caught=self.CAUGHT, missed=self.MISSED, unviable="a/x.rs:4:1: replace f -> u8 with 0\n"))
+        self.assertEqual(
+            mutants_summary.markdown(found).split("\n"),
+            [
+                "| file | caught | missed | unviable | timeout |",
+                "|---|---:|---:|---:|---:|",
+                "| `a/x.rs` | 2 | 0 | 1 | 0 |",
+                "| `b/y.rs` | 1 | 1 | 0 | 0 |",
+                "| **all** | **3** | **1** | **1** | **0** |",
+                "",
+                "Missed (1):",
+                "",
+                "```",
+                "b/y.rs:3:7: replace < with <= in g",
+                "```",
+                "",
+            ],
+        )
+
+    def test_warns_on_the_line_of_each_missed_mutant(self):
+        found = mutants_summary.read(self.out(missed=self.MISSED))
+        self.assertEqual(mutants_summary.warnings(found), ["::warning file=b/y.rs,line=3,title=missed mutant::replace < with <= in g"])
+
+    def test_a_run_with_no_outcome_files_prints_an_empty_table_and_exits_0(self):
+        out = self.out()
+        summary = out / "summary.md"
+        result = subprocess.run([sys.executable, str(HERE / "mutants-summary.py"), str(out / "none"), "--summary", str(summary)], capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        self.assertIn("| **all** | **0** | **0** | **0** | **0** |", summary.read_text())
+
+
 KEY = re.compile(r"^([\w.-]+):(?:\s+(.*))?$")
 
 
@@ -3621,6 +3975,24 @@ class CiWorkflow(unittest.TestCase):
                 run = self.run_step(step["run"], {"TEXT": text, "URL": url, "DENY": deny})
                 self.assertEqual(run.returncode, code, run.stdout + run.stderr)
                 self.assertEqual(run.stdout.splitlines()[0], url)
+
+    def test_the_mutation_runs_never_block_a_merge_and_watch_the_configured_files(self):
+        doc = yaml_subset(self.workflow("mutants.yml"))
+        self.assertEqual(set(doc["on"]), {"pull_request", "schedule", "workflow_dispatch"})
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertEqual(set(doc["jobs"]), {"in-diff", "weekly"})
+        for name, job in doc["jobs"].items():
+            self.assertIs(job["continue-on-error"], True, name)
+            self.assertNotIn(name, self.jobs())
+        self.assertEqual(doc["jobs"]["in-diff"]["if"], "github.event_name == 'pull_request'")
+        self.assertEqual(
+            doc["jobs"]["weekly"]["if"],
+            "github.event_name != 'pull_request' && (github.event_name != 'schedule' || vars.PUBLIC == 'true')",
+        )
+        self.assertEqual(doc["jobs"]["weekly"]["strategy"]["matrix"]["shard"], [str(k) for k in range(32)])
+        self.assertEqual(doc["jobs"]["weekly"]["strategy"]["max-parallel"], "6")
+        globs = tomllib.loads((HERE.parent / ".cargo/mutants.toml").read_text())["examine_globs"]
+        self.assertEqual(doc["on"]["pull_request"]["paths"], globs + [".cargo/mutants.toml", ".github/workflows/mutants.yml"])
 
     def test_every_action_is_pinned_to_a_commit(self):
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
@@ -4148,8 +4520,8 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(rows[0], "| paint/b/kitty | 0.000 ms | 0.000 ms | 1.300 | 1/1 over | 7 | 7 | slower |")
 
     def test_builds_both_sides_and_runs_them_in_turns_the_order_swapped_each_round(self):
-        # A cargo on PATH that "builds" each side's two bench binaries: each
-        # writes its side to a log and prints one bench, the head 30% slower.
+        # A cargo on PATH that "builds" each side's bench binary: it writes
+        # its side to a log and prints one bench, the head 30% slower.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = self.fake_cargo(root, {side: {b: (ns, 1) for b in bench_gate.BINARIES} for side, ns in (("base", 100), ("head", 130))})
@@ -4162,20 +4534,19 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             order = (root / "order.log").read_text().split()
             sides = order[0::2]
-            self.assertEqual(sides, ["base", "base", "head", "head", "head", "head", "base", "base"])
+            self.assertEqual(sides, ["base", "head", "head", "base"])
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
-                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+                             [("bench-stream/x", 1.3, "slower")])
 
     def test_a_faster_head_that_writes_fewer_bytes_passes_and_is_flagged(self):
-        # The paint bench's head is 40% faster but writes half the base's
-        # bytes, as a head that skipped half its work would; the stream
-        # bench's head writes what its base does. Time alone is judged.
+        # The head is 40% faster but writes half the base's bytes, as a head
+        # that skipped half its work would. Time alone is judged.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = self.fake_cargo(root, {
-                "base": {"bench-paint": (100, 4096), "bench-stream": (100, 512)},
-                "head": {"bench-paint": (60, 2048), "bench-stream": (100, 512)},
+                "base": {"bench-stream": (100, 4096)},
+                "head": {"bench-stream": (60, 2048)},
             })
             saved = root / "run.json"
             done = subprocess.run(
@@ -4185,11 +4556,10 @@ class BenchGate(unittest.TestCase):
             )
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             lines = done.stdout.splitlines()
-            self.assertIn("| bench-paint/x | 0.000 ms | 0.000 ms | 0.600 | 0/2 over | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
-            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 1.000 | 0/2 over | 512 | 512 | ok |", lines)
+            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 0.600 | 0/2 over | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], r["base_out"], r["head_out"], r["verdict"]) for r in rows],
-                             [("bench-paint/x", [4096, 4096], [2048, 2048], "ok"), ("bench-stream/x", [512, 512], [512, 512], "ok")])
+                             [("bench-stream/x", [4096, 4096], [2048, 2048], "ok")])
 
     def test_bytes_that_vary_across_rounds_show_a_range_and_are_never_flagged(self):
         # The pre-cut route's cutter thread takes jobs by scheduling, so its
@@ -4248,7 +4618,7 @@ class BenchGate(unittest.TestCase):
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             rows = json.loads(saved.read_text())["rows"]
             self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
-                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+                             [("bench-stream/x", 1.3, "slower")])
 
     def test_a_base_without_benches_passes_without_building(self):
         with tempfile.TemporaryDirectory() as tmp:

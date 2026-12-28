@@ -307,16 +307,22 @@ pub struct Plain {
 /// The terminals that are not sent the kitty graphics question. Each draws
 /// text whatever it would answer ([`detect`] reads that answer only where
 /// nothing names the terminal and no multiplexer drops graphics), so the
-/// question can only show. [`plain`] says which one this is; a terminal not
+/// question can only show. The one exception is a stale `TMUX` (a terminal
+/// opened from a tmux shell): the terminal's own XTVERSION answer refutes it
+/// ([`STRAY_TMUX`]) and the terminal takes its own route, which needs no
+/// answer to that question. [`plain`] says which one this is; a terminal not
 /// here is sent all of [`QUERIES`].
 mod plain_terminals {
     use super::{Plain, QUERIES_NO_DCS, QUERIES_NO_GRAPHICS};
 
     /// tmux, which takes the question as the pane's title and shows it in
-    /// the status line.
+    /// the status line. It answers none of the XTGETTCAP questions (tmux
+    /// 3.4 sends nothing back), and GNU screen started from its shell keeps
+    /// TMUX and is named tmux too, so it is asked no DCS string, which
+    /// screen would print.
     pub const TMUX: Plain = Plain {
         name: "tmux",
-        asked: QUERIES_NO_GRAPHICS,
+        asked: QUERIES_NO_DCS,
     };
     /// GNU screen, which passes no graphics, writes a DCS string's body to
     /// the terminal it runs in as text, and answers DA1 alone.
@@ -457,52 +463,6 @@ impl Replies {
         }
         out
     }
-}
-
-/// The question `tiles run` asks just before the wrapper starts the
-/// harness: where the cursor is (`CSI 6 n`), with device attributes after
-/// it, whose reply ends the answer whether or not the terminal reported its
-/// cursor. It is not one of [`QUERIES`]: the cursor stands where it is only
-/// once Tiles' own lines are on the screen.
-pub const CURSOR_QUESTION: &str = "\x1b[6n\x1b[c";
-
-/// The last cursor position report (`CSI row ; col R`) in `bytes`: where it
-/// is, and the row and column from 0, each at most `u16::MAX - 1`. A report
-/// of row or column 0, or of no number, is none.
-#[must_use]
-pub fn cursor_report(bytes: &[u8]) -> Option<(std::ops::Range<usize>, (u16, u16))> {
-    let number = |digits: &[u8]| -> Option<u16> {
-        if digits.is_empty() || digits.len() > 5 || !digits.iter().all(u8::is_ascii_digit) {
-            return None;
-        }
-        let n = std::str::from_utf8(digits).ok()?.parse::<u32>().ok()?;
-        u16::try_from(n).ok().filter(|n| *n > 0).map(|n| n - 1)
-    };
-    let mut found = None;
-    let mut at = 0;
-    while let Some(start) = bytes[at..]
-        .windows(2)
-        .position(|w| w == b"\x1b[")
-        .map(|n| at + n)
-    {
-        let params = start + 2;
-        let end = bytes[params..]
-            .iter()
-            .position(|b| !(b.is_ascii_digit() || *b == b';'))
-            .map(|n| params + n);
-        if let Some(end) = end
-            && bytes[end] == b'R'
-            && let Some((row, col)) = bytes[params..end]
-                .iter()
-                .position(|b| *b == b';')
-                .map(|n| bytes[params..end].split_at(n))
-            && let (Some(row), Some(col)) = (number(row), number(&col[1..]))
-        {
-            found = Some((start..end + 1, (row, col)));
-        }
-        at = start + 2;
-    }
-    found
 }
 
 /// One of the terminal's answers to Tiles' questions, at the start of what
@@ -918,32 +878,9 @@ pub struct Detected {
     /// Why, in one line.
     pub reason: String,
     /// Variables that named a multiplexer and were not counted, and why
-    /// ([`STRAY_HERDR`], [`STRAY_HERDR_UNKNOWN`]); the trace's session line
-    /// says so too.
+    /// ([`STRAY_HERDR`], [`STRAY_HERDR_UNKNOWN`], [`STRAY_TMUX`]); the
+    /// trace's session line says so too.
     pub ignored: Option<&'static str>,
-}
-
-impl Detected {
-    /// The route main's path takes, where the painter writes the harness's
-    /// bytes to the terminal and draws over its blocks: a terminal Tiles
-    /// does not know, with no multiplexer between and no route forced,
-    /// takes the text route whatever it answered, so its model is never
-    /// given a block whose marker text it could show (ADR-196). The
-    /// invisible screen keeps what [`detect`] chose from its answers
-    /// (ADR-103).
-    #[must_use]
-    pub fn on_main_path(mut self) -> Detected {
-        if self.terminal == Terminal::Unknown
-            && self.multiplexer.is_none()
-            && self.route.draws_images()
-            && !self.reason.starts_with(ENV_ROUTE)
-        {
-            self.route = Route::Text;
-            self.reason
-                .push_str("; main's path draws no picture in a terminal Tiles does not know");
-        }
-        self
-    }
 }
 
 impl fmt::Display for Detected {
@@ -965,6 +902,11 @@ pub const STRAY_HERDR: &str =
 /// libghostty XTVERSION answer, which herdr always gives, so no herdr pane
 /// is between.
 pub const STRAY_HERDR_UNKNOWN: &str = "HERDR_* ignored: a terminal Tiles does not know gave no libghostty XTVERSION answer, which herdr always gives";
+
+/// Why `TMUX` was not counted: the terminal answered XTVERSION with its own
+/// name, and tmux answers it as tmux, so no tmux pane is between.
+pub const STRAY_TMUX: &str =
+    "TMUX ignored: the terminal answered XTVERSION itself, where tmux answers tmux";
 
 /// The environment override for the terminal.
 pub const ENV_TERMINAL: &str = "TILES_TERMINAL";
@@ -1023,13 +965,20 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     Some(found)
 }
 
+/// Whether tmux's own `TERM_PROGRAM` or `TERM` names it, as tmux sets them in
+/// its panes.
+fn tmux_names_itself(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env("TERM_PROGRAM").is_some_and(|p| p.eq_ignore_ascii_case("tmux"))
+        || env("TERM").is_some_and(|t| t.to_ascii_lowercase().starts_with("tmux"))
+}
+
 fn multiplexer_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<Multiplexer> {
     let has = |k: &str| env(k).is_some_and(|v| !v.is_empty());
     let term = env("TERM").unwrap_or_default().to_ascii_lowercase();
     let program = env("TERM_PROGRAM").unwrap_or_default().to_ascii_lowercase();
     // Innermost first: a multiplexer inherits the variables of the one it
     // runs in, but sets TERM_PROGRAM or TERM itself.
-    if program == "tmux" || term.starts_with("tmux") {
+    if tmux_names_itself(env) {
         Some(Multiplexer::Tmux)
     } else if program == "herdr" {
         Some(Multiplexer::Herdr)
@@ -1044,6 +993,18 @@ fn multiplexer_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<Multiple
     }
 }
 
+/// Each terminal that names itself in its XTVERSION answer, by how the
+/// answer starts.
+const NAMES: [(&str, Terminal); 7] = [
+    ("kitty", Terminal::Kitty),
+    ("ghostty", Terminal::Ghostty),
+    ("iterm2", Terminal::Iterm2),
+    ("wezterm", Terminal::Wezterm),
+    ("foot", Terminal::Foot),
+    ("xterm(", Terminal::Xterm),
+    ("rex ", Terminal::Rex),
+];
+
 fn terminal_from_replies(r: &Replies) -> Option<Terminal> {
     let name = r.xtversion.as_deref()?.to_ascii_lowercase();
     if name.contains("libghostty") {
@@ -1051,18 +1012,49 @@ fn terminal_from_replies(r: &Replies) -> Option<Terminal> {
         // the terminal.
         return None;
     }
-    [
-        ("kitty", Terminal::Kitty),
-        ("ghostty", Terminal::Ghostty),
-        ("iterm2", Terminal::Iterm2),
-        ("wezterm", Terminal::Wezterm),
-        ("foot", Terminal::Foot),
-        ("xterm", Terminal::Xterm),
-        ("rex ", Terminal::Rex),
-    ]
-    .into_iter()
-    .find(|(n, _)| name.starts_with(n))
-    .map(|(_, t)| t)
+    NAMES
+        .into_iter()
+        .find(|(n, _)| name.starts_with(n))
+        .map(|(_, t)| t)
+}
+
+/// Whether the first round `r`, answered to its end, says the terminal is
+/// not `named`, one its variables name: `named` gives its own name to
+/// XTVERSION, and this answer gives another, as a terminal opened from
+/// `named`'s shell does with the variables it inherited.
+fn refutes(r: &Replies, named: Terminal) -> bool {
+    r.complete
+        && NAMES.iter().any(|(_, t)| *t == named)
+        && r.xtversion
+            .as_deref()
+            .is_some_and(|v| !v.to_ascii_lowercase().contains("libghostty"))
+        && terminal_from_replies(r) != Some(named)
+}
+
+/// The terminal no override names, and why: the one its variables name,
+/// unless its own XTVERSION answer in `replies` says otherwise with no
+/// multiplexer `between` ([`refutes`]), when it is known by its answers
+/// alone, as a terminal that inherited another's variables is.
+fn found_terminal(
+    env: &dyn Fn(&str) -> Option<String>,
+    replies: Option<&Replies>,
+    between: bool,
+) -> (Terminal, String) {
+    let from_env = terminal_from_env(env);
+    let refuted = !between && from_env.is_some_and(|(t, _)| replies.is_some_and(|r| refutes(r, t)));
+    let (terminal, mut reason) = if let Some((t, why)) = from_env.filter(|_| !refuted) {
+        (t, why.to_string())
+    } else if let Some(t) = replies.and_then(terminal_from_replies) {
+        (t, "XTVERSION reply".to_string())
+    } else {
+        (Terminal::Unknown, "nothing identified it".to_string())
+    };
+    if let Some((t, _)) = from_env.filter(|_| refuted) {
+        reason.push_str("; its XTVERSION answer is not ");
+        reason.push_str(t.name());
+        reason.push_str("'s, whose variables it has");
+    }
+    (terminal, reason)
 }
 
 /// Detects the terminal and route from the environment (`env` looks up one
@@ -1092,6 +1084,17 @@ pub fn detect(
         multiplexer = None;
         ignored = Some(STRAY_HERDR);
     }
+    // The same for a terminal opened from a shell in a tmux pane: it keeps
+    // TMUX but sets its own TERM_PROGRAM and TERM. tmux answers XTVERSION
+    // itself, as tmux (read above), so a terminal's own answer proves no
+    // tmux pane is between.
+    if multiplexer == Some(Multiplexer::Tmux)
+        && !tmux_names_itself(env)
+        && replies.and_then(terminal_from_replies).is_some()
+    {
+        multiplexer = None;
+        ignored = Some(STRAY_TMUX);
+    }
     let forced_terminal = match env(ENV_TERMINAL).filter(|v| !v.is_empty()) {
         Some(name) => Some(Terminal::from_name(&name).ok_or_else(|| {
             BadOverride(format!(
@@ -1112,14 +1115,9 @@ pub fn detect(
         })?),
         None => None,
     };
-    let (terminal, mut reason) = if let Some(t) = forced_terminal {
-        (t, format!("{ENV_TERMINAL} override"))
-    } else if let Some((t, why)) = terminal_from_env(env) {
-        (t, why.to_string())
-    } else if let Some(t) = replies.and_then(terminal_from_replies) {
-        (t, "XTVERSION reply".to_string())
-    } else {
-        (Terminal::Unknown, "nothing identified it".to_string())
+    let (terminal, mut reason) = match forced_terminal {
+        Some(t) => (t, format!("{ENV_TERMINAL} override")),
+        None => found_terminal(env, replies, multiplexer.is_some()),
     };
     // herdr always answers XTVERSION as libghostty, so a terminal Tiles does
     // not know that answered otherwise, or not at all, has no herdr pane
@@ -1168,7 +1166,11 @@ pub fn detect(
     }
     if let Some(r) = forced_route {
         route = r;
-        reason = format!("{ENV_ROUTE} override");
+        reason = if forced_terminal.is_some() {
+            format!("{ENV_ROUTE} override; {ENV_TERMINAL} override")
+        } else {
+            format!("{ENV_ROUTE} override")
+        };
     }
     Ok(Detected {
         terminal,
@@ -1355,7 +1357,6 @@ mod tests {
             "{}",
             d.reason
         );
-        assert_eq!(d.on_main_path().route, Route::Text);
         let only_pane = [("TERM", "xterm-256color"), ("HERDR_PANE_ID", "w1-t1-p2")];
         // Konsole sets no TERM_PROGRAM, so it keeps the pane's herdr one; an
         // answer with no XTVERSION is no herdr answer either.
@@ -1374,7 +1375,6 @@ mod tests {
                 (Terminal::Unknown, None, Some(super::STRAY_HERDR_UNKNOWN)),
                 "{pairs:?} {r:?}"
             );
-            assert_eq!(d.on_main_path().route, Route::Text, "{pairs:?} {r:?}");
         }
         // herdr's own libghostty answer, or no answer read, keeps herdr and
         // its pre-cut route.
@@ -1386,7 +1386,7 @@ mod tests {
             (&pairs[..], None),
             (&named[..], None),
         ] {
-            let d = detect(&env(pairs), r).unwrap().on_main_path();
+            let d = detect(&env(pairs), r).unwrap();
             assert_eq!(
                 (d.terminal, d.multiplexer, d.route, d.ignored),
                 (
@@ -1446,6 +1446,45 @@ mod tests {
     }
 
     #[test]
+    fn a_ghostty_opened_from_a_tmux_shell_is_ghostty_alone() {
+        // Ghostty started from a shell in a tmux pane sets its own TERM and
+        // TERM_PROGRAM and keeps the pane's TMUX.
+        let pairs = [
+            ("TERM", "xterm-ghostty"),
+            ("TERM_PROGRAM", "ghostty"),
+            ("TMUX", "/stale,1,0"),
+        ];
+        let r = Replies::parse(b"\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22;52c");
+        let d = detect(&env(&pairs), Some(&r)).unwrap();
+        assert_eq!(
+            (d.terminal, d.multiplexer, d.route, d.ignored),
+            (
+                Terminal::Ghostty,
+                None,
+                Route::KittyPlaceholders,
+                Some(super::STRAY_TMUX)
+            )
+        );
+        assert!(d.reason.contains(super::STRAY_TMUX), "{}", d.reason);
+        // In a real tmux pane tmux answers XTVERSION itself.
+        let r = Replies::parse(b"\x1bP>|tmux 3.4\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&pairs), Some(&r)).unwrap();
+        assert_eq!(
+            (d.multiplexer, d.route, d.ignored),
+            (Some(Multiplexer::Tmux), Route::Text, None)
+        );
+        // With no answer nothing proves the pane is not there.
+        let r = Replies::parse(b"\x1b[?62;22c");
+        for r in [Some(&r), None] {
+            let d = detect(&env(&pairs), r).unwrap();
+            assert_eq!(
+                (d.multiplexer, d.route, d.ignored),
+                (Some(Multiplexer::Tmux), Route::Text, None)
+            );
+        }
+    }
+
+    #[test]
     fn overrides_win_and_are_reported() {
         let d = detect(
             &env(&[
@@ -1498,62 +1537,82 @@ mod tests {
     }
 
     #[test]
-    fn main_s_path_draws_a_terminal_tiles_does_not_know_as_text_whatever_it_answered() {
-        let konsole = Replies::parse(
-            b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c",
-        );
-        let sixel = Replies::parse(b"\x1b[?62;4c");
-        let main = |pairs: &[(&str, &str)], r: Option<&Replies>| {
-            detect(&env(pairs), r).unwrap().on_main_path()
-        };
-        for (r, answered) in [(&konsole, Route::KittyPrecut), (&sixel, Route::Sixel)] {
-            let unknown = [("TERM", "xterm-256color"), ("KONSOLE_VERSION", "230805")];
-            assert_eq!(detect(&env(&unknown), Some(r)).unwrap().route, answered);
-            let d = main(&unknown, Some(r));
-            assert_eq!((d.terminal, d.route), (Terminal::Unknown, Route::Text));
-            assert!(
-                d.reason
-                    .ends_with("; main's path draws no picture in a terminal Tiles does not know"),
-                "{}",
-                d.reason
-            );
-            // Named as unknown, it is still one Tiles does not know.
-            let named = main(&[("TILES_TERMINAL", "unknown")], Some(r));
-            assert_eq!(named.route, Route::Text);
-            // A route the person forced is theirs to try.
-            let forced = main(&[("TILES_ROUTE", answered.name())], Some(r));
-            assert_eq!(forced.route, answered);
-        }
-        // herdr passes kitty graphics through, whatever terminal it runs in;
-        // Konsole's own answer says no herdr is between.
-        let libghostty =
-            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62c");
-        let herdr = main(&[("TERM_PROGRAM", "herdr")], Some(&libghostty));
-        assert_eq!(
-            (herdr.multiplexer, herdr.route),
-            (Some(Multiplexer::Herdr), Route::KittyPrecut)
-        );
-        let stray = main(&[("TERM_PROGRAM", "herdr")], Some(&konsole));
-        assert_eq!((stray.multiplexer, stray.route), (None, Route::Text));
-        // A terminal Tiles knows keeps its route, by its variable or its name.
-        for (pairs, bytes, route) in [
+    fn a_terminal_opened_from_another_s_shell_is_known_by_its_own_answers() {
+        // Konsole 23.08.5 started from a shell in kitty keeps KITTY_WINDOW_ID
+        // and answers XTVERSION with its own name: its answers pick the route.
+        let kitty_shell = [
+            ("TERM", "xterm-256color"),
+            ("KITTY_WINDOW_ID", "1"),
+            ("KONSOLE_VERSION", "230805"),
+        ];
+        for (bytes, route) in [
             (
-                &[("TERM_PROGRAM", "WarpTerminal")][..],
-                &b"\x1b_Gi=31;OK\x1b\\\x1b[?62c"[..],
+                &b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c"[..],
                 Route::KittyPrecut,
             ),
+            (b"\x1bP>|mlterm 3.9.3\x1b\\\x1b[?63;1;4c", Route::Sixel),
+            (b"\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1c", Route::Text),
+            // VS Code's xterm.js, opened from kitty, is not xterm.
             (
-                &[],
-                b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62;4c",
-                Route::KittyPlaceholders,
+                b"\x1b_Gi=31;OK\x1b\\\x1bP>|xterm.js(5.5.0)\x1b\\\x1b[?62;22c",
+                Route::KittyPrecut,
             ),
-            (&[("TERM", "foot")], b"\x1b[?62;4c", Route::Sixel),
         ] {
             let r = Replies::parse(bytes);
-            let before = detect(&env(pairs), Some(&r)).unwrap();
-            assert_eq!(before.route, route, "{pairs:?}");
-            assert_eq!(before.clone().on_main_path(), before, "{pairs:?}");
+            let d = detect(&env(&kitty_shell), Some(&r)).unwrap();
+            assert_eq!((d.terminal, d.route), (Terminal::Unknown, route), "{r:?}");
+            assert!(d.reason.contains("is not kitty's"), "{}", d.reason);
         }
+        // One Tiles knows by its answer is that one: xterm by its own form.
+        let xterm = Replies::parse(b"\x1bP>|XTerm(390)\x1b\\\x1b[?64;1;2;4c");
+        let d = detect(&env(&kitty_shell), Some(&xterm)).unwrap();
+        assert_eq!((d.terminal, d.route), (Terminal::Xterm, Route::Text));
+        let ghostty = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22c");
+        let d = detect(&env(&kitty_shell), Some(&ghostty)).unwrap();
+        assert_eq!(
+            (d.terminal, d.route),
+            (Terminal::Ghostty, Route::KittyPlaceholders)
+        );
+        // kitty's own answer, no XTVERSION, answers the time-out cut, a
+        // terminal or route the person named, or a multiplexer between, leave
+        // the terminal its variables name.
+        let own = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.39.1)\x1b\\\x1b[?62;4c");
+        let unnamed = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c");
+        let cut = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\");
+        for r in [&own, &unnamed, &cut] {
+            let d = detect(&env(&kitty_shell), Some(r)).unwrap();
+            assert_eq!(
+                (d.terminal, d.route),
+                (Terminal::Kitty, Route::KittyPlaceholders),
+                "{r:?}"
+            );
+        }
+        let konsole =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[?62;1;4c");
+        let named = [("KITTY_WINDOW_ID", "1"), ("TILES_TERMINAL", "kitty")];
+        assert_eq!(
+            detect(&env(&named), Some(&konsole)).unwrap().terminal,
+            Terminal::Kitty
+        );
+        let routed = [
+            ("KITTY_WINDOW_ID", "1"),
+            ("TILES_ROUTE", "kitty-placeholders"),
+        ];
+        assert_eq!(
+            detect(&env(&routed), Some(&konsole)).unwrap().route,
+            Route::KittyPlaceholders
+        );
+        let tmux = [("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")];
+        assert_eq!(
+            detect(&env(&tmux), Some(&konsole)).unwrap().terminal,
+            Terminal::Kitty
+        );
+        // A terminal that gives no name of its own is not refuted by one.
+        let warp = [("TERM_PROGRAM", "WarpTerminal")];
+        assert_eq!(
+            detect(&env(&warp), Some(&konsole)).unwrap().terminal,
+            Terminal::Warp
+        );
     }
 
     fn terminal(pairs: &[(&str, &str)]) -> Terminal {
@@ -1746,7 +1805,17 @@ mod tests {
         );
         assert_eq!(
             super::questions(&env(&[("TMUX", "/t,1,0")])),
-            super::QUERIES_NO_GRAPHICS
+            super::QUERIES_NO_DCS
+        );
+        // GNU screen started from a tmux shell keeps its TMUX and is named
+        // tmux, so tmux's list is what screen writes out.
+        assert_eq!(
+            super::questions(&env(&[
+                ("TERM", "screen.xterm-256color"),
+                ("STY", "1.a"),
+                ("TMUX", "/t,1,0"),
+            ])),
+            super::QUERIES_NO_DCS
         );
     }
 
@@ -2381,42 +2450,5 @@ mod tests {
         let replies = Replies::parse(b"\x1bP>|WezTerm 20240203\x1b\\");
         assert!(super::names(&env(&[]), Some(&replies)));
         assert!(!super::names(&env(&[]), Some(&Replies::default())));
-    }
-
-    #[test]
-    fn the_cursor_report_is_read_from_0_and_the_last_one_counts() {
-        let at = |bytes: &[u8]| super::cursor_report(bytes).map(|(_, p)| p);
-        assert_eq!(at(b"\x1b[13;1R"), Some((12, 0)));
-        assert_eq!(at(b"\x1b[1;1R\x1b[?62;c"), Some((0, 0)));
-        // Keys typed before it, and an earlier report: the last one counts.
-        assert_eq!(
-            super::cursor_report(b"ab\x1b[2;5R\x1b[40;120R\x1b[?62;c"),
-            Some((8..17, (39, 119)))
-        );
-        // Largest that fits.
-        assert_eq!(at(b"\x1b[65535;65535R"), Some((65534, 65534)));
-        // No report: none, a zero, too large, a part, or another sequence.
-        for none in [
-            &b""[..],
-            b"\x1b[?62;c",
-            b"\x1b[0;1R",
-            b"\x1b[1;0R",
-            b"\x1b[65536;1R",
-            b"\x1b[999999999999;1R",
-            b"\x1b[;1R",
-            b"\x1b[1;R",
-            b"\x1b[12R",
-            b"\x1b[1;2;3R",
-            b"\x1b[12;4",
-            b"\x1b[12;4H",
-            b"\x1b[6;36;18t",
-            b"\x1b",
-            b"\x1b[",
-            b"12;4R",
-        ] {
-            assert_eq!(at(none), None, "{:?}", String::from_utf8_lossy(none));
-        }
-        // A report after a broken one still reads.
-        assert_eq!(at(b"\x1b[12;\x1b[3;4R"), Some((2, 3)));
     }
 }

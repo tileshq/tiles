@@ -156,18 +156,42 @@ pub fn release_key() -> &'static str {
         .unwrap_or_default()
 }
 
+/// Why `TILES_ARCHIVE` is refused where Tiles ships no release build: only
+/// cargo's `tiles` gets that far there ([`target_for`]).
+const NO_ARCHIVE: &str = "Tiles ships no release archive for this machine, so TILES_ARCHIVE has nothing to install; unset TILES_ARCHIVE and TILES_SUMS, and tiles update builds the release with cargo";
+
 /// The release build for this Mac.
 ///
 /// # Errors
 ///
 /// On a platform Tiles ships no release for.
 pub fn target() -> Result<&'static str, String> {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
+    target_of(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// The release build for `os` on `arch`, as [`target`].
+fn target_of(os: &str, arch: &str) -> Result<&'static str, String> {
+    match (os, arch) {
         ("macos", "aarch64") => Ok("aarch64-apple-darwin"),
         ("macos", "x86_64") => Ok("x86_64-apple-darwin"),
         (os, arch) => Err(format!(
             "no release build for {os} {arch}; Tiles ships for macOS on Apple Silicon and Intel"
         )),
+    }
+}
+
+/// The release build `tiles update` downloads for a `tiles` installed as
+/// `installed`, from [`target`]'s answer. Cargo builds the release itself
+/// on any machine cargo builds for (ADR-178), so cargo's `tiles` needs no
+/// release build: where there is none it gets `""`, and every other
+/// install keeps the refusal.
+fn target_for(
+    installed: Installed,
+    target: Result<&'static str, String>,
+) -> Result<&'static str, String> {
+    match target {
+        Err(_) if installed == Installed::Cargo => Ok(""),
+        found => found,
     }
 }
 
@@ -261,7 +285,8 @@ pub struct Context<'a> {
     pub cargo: Option<PathBuf>,
     /// This binary's version.
     pub current: &'a str,
-    /// The release build for this Mac.
+    /// The release build for this Mac; empty for cargo's `tiles` on a
+    /// machine Tiles ships no release for ([`target_for`]).
     pub target: &'a str,
     /// The `tiles` to replace: `$TILES_BIN_DIR/tiles`, else
     /// `~/.local/bin/tiles`, where `scripts/install.sh` puts it.
@@ -374,7 +399,12 @@ fn latest_by_gh(gh: &Path, repo: &str) -> Result<Version, String> {
 }
 
 /// How to download a release by hand, for a machine without `gh` signed in.
+/// With no release build for this machine, an empty `target`, there is
+/// nothing to download, so it is only `why`.
 fn steps(repo: &str, target: &str, tag: Option<Version>, why: &str) -> String {
+    if target.is_empty() {
+        return format!("{why}; nothing was changed");
+    }
     let (page, file) = match tag {
         Some(t) => (
             format!("https://github.com/{repo}/releases/tag/v{t}"),
@@ -977,7 +1007,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         .filter(|_| installed == Installed::Cargo)
         .and_then(|r| Some((r, cargo_root_in(r, cx.env)?)));
     if let Some((running, root)) = cargos {
-        return with_cargo(cx.cargo.as_deref(), running, &root, new);
+        return with_cargo(cx.cargo.as_deref(), running, &root, new, cx.target);
     }
     let work = WorkDir::new(&cx.work)?;
     let name = archive_name(new, cx.target);
@@ -1106,7 +1136,12 @@ fn updated(cx: &Context<'_>, current: Option<Version>, new: Version, hint: bool)
     out
 }
 
+/// With no release build for this machine, an empty `target`, there is no
+/// archive to install from, and cargo builds the release instead.
 fn version_of_archive(archive: &Path, target: &str) -> Result<Version, String> {
+    if target.is_empty() {
+        return Err(NO_ARCHIVE.into());
+    }
     let file = archive
         .file_name()
         .and_then(|f| f.to_str())
@@ -1380,19 +1415,25 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
 ///
 /// When there is no `cargo`, it cannot start or it fails, so nothing else
 /// was changed, or `running` does not then report `new`; the line names
-/// cargo's command and how to switch to the release build.
+/// cargo's command and, where there is a release build for this machine
+/// (`target` is not empty), how to switch to it.
 fn with_cargo(
     cargo: Option<&Path>,
     running: &Path,
     root: &Path,
     new: Version,
+    target: &str,
 ) -> Result<Vec<String>, String> {
     let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
     let install = cargo_install(new, root);
-    let next = format!(
-        "Run {install} to update it, or {}, then tiles update, to switch to the release build",
-        cargo_uninstall(root)
-    );
+    let next = if target.is_empty() {
+        format!("Run {install} to update it")
+    } else {
+        format!(
+            "Run {install} to update it, or {}, then tiles update, to switch to the release build",
+            cargo_uninstall(root)
+        )
+    };
     let fails = |why: String| format!("{why}; nothing was changed. {next}");
     let Some(cargo) = cargo else {
         return Err(fails(format!(
@@ -1591,7 +1632,7 @@ pub fn main(args: &[String], sources: &[&dyn tiles_mcp::source::Source]) -> Exit
             ));
         }
     }
-    let target = match target() {
+    let target = match target_for(installed, target()) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("tiles: {e}");

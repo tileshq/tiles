@@ -837,7 +837,7 @@ const OTHER: &str = "Other tiles";
 pub struct Report {
     /// The terminal's step.
     pub terminal: Row,
-    /// The step saying cards will not draw inline here, on the text route.
+    /// The step saying `tiles run` draws cards as text here, on the text route.
     pub pictures: Option<Row>,
     /// Each harness with its plan.
     pub plans: Vec<(Harness, Plan)>,
@@ -1027,8 +1027,10 @@ pub(crate) fn in_said_order(harnesses: impl IntoIterator<Item = Harness>) -> Vec
 /// Why a `[y/N]` question changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Refusal {
-    /// Any reply other than yes, Enter alone included.
+    /// A no: `n`, `no` or Enter alone, the question's default.
     No,
+    /// A reply that is neither yes nor no.
+    Other,
     /// Input ended before a reply.
     Unanswered,
 }
@@ -1038,6 +1040,7 @@ impl Refusal {
     fn why(self) -> &'static str {
         match self {
             Refusal::No => "you answered no",
+            Refusal::Other => "you did not answer yes",
             Refusal::Unanswered => "no answer",
         }
     }
@@ -1189,14 +1192,15 @@ fn changing(label: &str, replacing: Option<&String>, change: Change<'_>) -> Row 
 const SHELL: &str = "Shell";
 
 /// What adding Tiles to the shell gives: each of `harnesses` typed in a new
-/// terminal tab starts with Tiles.
+/// terminal tab starts with Tiles. With none, what a coding tool installed
+/// later needs: the script defines a function only for the harnesses found.
 fn shell_gives(harnesses: &[Harness]) -> String {
     let names: Vec<&str> = in_said_order(harnesses.iter().copied())
         .into_iter()
         .map(Harness::name)
         .collect();
     match names.as_slice() {
-        [] => "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
+        [] => "no coding tool Tiles supports is on PATH; one you install later starts with Tiles once you run tiles setup again"
             .to_string(),
         [one] => format!("{one}, typed in a new terminal tab, starts with Tiles"),
         _ => format!(
@@ -1514,7 +1518,8 @@ fn ask(
     };
     Ok(match reply.trim().to_ascii_lowercase().as_str() {
         "y" | "yes" => Ok(()),
-        _ => Err(Refusal::No),
+        "" | "n" | "no" => Err(Refusal::No),
+        _ => Err(Refusal::Other),
     })
 }
 
@@ -1726,6 +1731,17 @@ fn closing(
         "Some steps failed; each failed line says what to run.".into()
     } else if args.dry_run {
         "Dry run: nothing changed.".into()
+    } else if !report.on_path {
+        // Before a declined question's line: with no coding tool on PATH,
+        // neither tiles setup again nor tiles install <tool> sets one up.
+        let tab = if tab_first {
+            " in a new terminal tab"
+        } else {
+            ""
+        };
+        format!(
+            "No coding tool Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again{tab}."
+        )
     } else if report.changes() && !go {
         let what = if move_asked {
             "No coding tool"
@@ -1738,15 +1754,6 @@ fn closing(
         );
         format!(
             "{what} changed. {run} tiles setup again to set Tiles up, or tiles install <tool> for one coding tool."
-        )
-    } else if !report.on_path {
-        let tab = if tab_first {
-            " in a new terminal tab"
-        } else {
-            ""
-        };
-        format!(
-            "No coding tool Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again{tab}."
         )
     } else if report.left && !report.changes() {
         let what = if move_asked {
@@ -2087,7 +2094,7 @@ fn add_cards(report: &mut Report, env: &dyn Fn(&str) -> Option<String>) {
         Row::new(
             Mark::Attention,
             "Pictures",
-            "cards will not draw inline here; tiles doctor says how they open",
+            "no pictures here, so tiles run draws cards as text; tiles doctor says more",
         )
         .with([line])
     });

@@ -21,6 +21,7 @@ pub mod document;
 mod marks;
 mod rows;
 pub mod schema;
+mod shape;
 pub mod source;
 pub mod text;
 
@@ -29,6 +30,8 @@ use std::fmt;
 
 use serde::Deserialize;
 use serde_json::Value;
+
+pub use rows::what;
 
 /// The intent schema version this crate speaks.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -1294,16 +1297,15 @@ fn read_request(json: &str, as_sent: bool) -> Result<Request, IntentError> {
             "send fewer rows or aggregate them first",
         ));
     }
-    let invalid = |e: serde_json::Error| {
+    // Text that is no JSON is refused in the JSON reader's words, which name
+    // a line and a column and no type of this crate.
+    let mut value: Value = serde_json::from_str(json).map_err(|e| {
         IntentError::new(
             ARGUMENTS,
             format!("not a valid chart: {e}"),
-            "send v, form, title, claim, fields and data as keys of this object itself, \
-             not nested under another key, and optionally subtitle, highlight, unit, line_unit, \
-             scale, note, axis, total, today, target, step and quadrants",
+            shape::SEND_KEYS,
         )
-    };
-    let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
+    })?;
     rows::card(&value, as_sent)?;
     let mut notes = Vec::new();
     let mut listed = None;
@@ -1321,7 +1323,12 @@ fn read_request(json: &str, as_sent: bool) -> Result<Request, IntentError> {
         e
     };
     rows::check(&value).map_err(naming)?;
-    let raw: RawIntent = serde_json::from_value(value).map_err(|e| naming(invalid(e)))?;
+    shape::check(&value).map_err(naming)?;
+    // The checks above refuse every shape serde would, each by its key
+    // (ADR-207); serde's own words name a type of this crate and repeat a
+    // value, so none of them is passed on.
+    let raw: RawIntent = serde_json::from_value(value)
+        .map_err(|_| naming(IntentError::new(ARGUMENTS, NOT_A_CHART, shape::SEND_KEYS)))?;
     let mut request = validate(raw, notes, listed).map_err(naming)?;
     if let Some(listed) = &mut request.listed {
         listed.refused = listed.refused.take().map(naming);
@@ -1332,6 +1339,15 @@ fn read_request(json: &str, as_sent: bool) -> Result<Request, IntentError> {
 /// The key a refusal names when it is about the whole call rather than
 /// one key in it.
 pub const ARGUMENTS: &str = "arguments";
+
+/// What is wrong with a card that passes every check of its shape and that
+/// serde still cannot read. No call is known to reach it.
+const NOT_A_CHART: &str = "not a valid chart";
+
+/// The note a card carries when its `data.file` was text and Tiles read
+/// that text as the file's path (ADR-207).
+pub const BARE_PATH: &str =
+    "Tiles read the text under data.file as data.file.path; send the path under data.file.path.";
 
 /// The note a call carries when its keys came nested under one `intent`
 /// key and Tiles read them as the call's own (ADR-045).
@@ -1383,10 +1399,11 @@ pub(crate) const KEYS: [&str; 18] = [
 /// is read as 1, a claim kind or tone is read in lower case and a missing
 /// or unknown one takes the default, claim keys Tiles does not know are
 /// left out, a unit spelled as a symbol or a word is read as that unit and
-/// an unknown one is left out, highlight text holding a JSON list of names
-/// and numbers is that list (the trimmed text is put in `read`, since the
-/// rows may show it is a category's own label), and any other lone
-/// highlight value is a list of one.
+/// an unknown one is left out, text under `data.file` is the file's path
+/// (ADR-207), highlight text holding a JSON list of names and numbers is
+/// that list (the trimmed text is put in `read`, since the rows may show it
+/// is a category's own label), and any other lone highlight value is a list
+/// of one.
 /// Returns the keys it left out, as the note names them.
 pub(crate) fn loosen(
     value: &mut Value,
@@ -1455,6 +1472,13 @@ pub(crate) fn loosen(
         ));
     }
     o.insert("claim".into(), Value::Object(claim));
+    // Text under data.file can only be the file's path (ADR-207).
+    if let Some(file) = o.get_mut("data").and_then(|data| data.get_mut("file"))
+        && file.is_string()
+    {
+        *file = serde_json::json!({ "path": file.take() });
+        notes.push(BARE_PATH.into());
+    }
     loosen_unit(o, "unit", notes);
     loosen_unit(o, "line_unit", notes);
     loosen_scale(o, notes);

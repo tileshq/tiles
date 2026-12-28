@@ -21,7 +21,13 @@ fn heading_text(
     let s = match v {
         None | Some(serde_json::Value::Null) => return Ok(None),
         Some(serde_json::Value::String(s)) => s.trim(),
-        Some(_) => return Err(IntentError::new(key, "must be text", "send a short string")),
+        Some(v) => {
+            return Err(IntentError::new(
+                key,
+                format!("is {}, but {key} is text", tiles_intent::what(v)),
+                "send a short string",
+            ));
+        }
     };
     if let Some(c) = tiles_intent::text::first_refused(s) {
         return Err(IntentError::new(
@@ -89,11 +95,37 @@ fn read(
     Ok(request)
 }
 
-/// The `dashboard` key: its heading, or none when absent, null or empty.
-/// With it, what was changed in it, one sentence each.
-fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<String>), IntentError> {
+/// The note a call carries when its `dashboard` was text and Tiles read
+/// that text as the dashboard's title (ADR-207).
+pub const BARE_TITLE: &str =
+    "Tiles read the text under dashboard as dashboard.title; send the title under dashboard.title.";
+
+/// The fix for a dashboard of several cards sent with no title (ADR-202).
+const TITLE_IT: &str = "give the dashboard a short title";
+
+/// What a call's `dashboard` key gave.
+struct Board {
+    /// Its heading, or none when the key is absent, null or empty.
+    heading: Option<Heading>,
+    /// What was changed in it, one sentence each.
+    notes: Vec<String>,
+    /// A title was sent and none of it can be seen (ADR-085).
+    blank: bool,
+}
+
+/// The `dashboard` key ([`Board`]). Text under it can only be the title, so
+/// it is read as one (ADR-207). A note with no title is refused, and where
+/// the call holds `several` cards its fix no longer offers to leave the key
+/// out, since such a call always has a title (ADR-202).
+fn dashboard(v: Option<serde_json::Value>, several: bool) -> Result<Board, IntentError> {
     use serde_json::Value;
     let mut notes = Vec::new();
+    let bare = matches!(v, Some(Value::String(_)));
+    let v = match v {
+        Some(title @ Value::String(_)) => Some(serde_json::json!({ "title": title })),
+        v => v,
+    };
+    let mut blank = false;
     let heading = match v {
         None | Some(Value::Null) => None,
         Some(Value::Object(d)) => {
@@ -123,6 +155,7 @@ fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<Strin
                     give: 0,
                 }),
                 (None, note) if d.get("title").is_some_and(was_sent) => {
+                    blank = true;
                     notes.clear();
                     notes.push(format!(
                         "The dashboard's title had nothing to see, so Tiles drew no heading{}.",
@@ -139,28 +172,56 @@ fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<Strin
                     return Err(IntentError::new(
                         "dashboard.title",
                         "a dashboard note needs a title",
-                        "give the dashboard a short title, or leave dashboard out",
+                        if several {
+                            TITLE_IT.to_string()
+                        } else {
+                            format!("{TITLE_IT}, or leave dashboard out")
+                        },
                     ));
                 }
             }
         }
-        Some(_) => {
+        Some(v) => {
             return Err(IntentError::new(
                 "dashboard",
-                "dashboard must be an object",
-                "send dashboard as {\"title\": ..., \"note\": ...}",
+                format!("is {}, but dashboard is an object", tiles_intent::what(&v)),
+                "send dashboard as {\"title\": \"...\"}, with a note beside the title if \
+                 it needs one",
             ));
         }
     };
-    Ok((heading, notes))
+    if bare {
+        notes.insert(0, BARE_TITLE.into());
+    }
+    Ok(Board {
+        heading,
+        notes,
+        blank,
+    })
 }
 
-/// The cards one call asks for: its own intent first, up to three more
-/// beside it under `row`, further rows under `rows`, and an optional
-/// `dashboard` heading. An empty or null `row` or `rows` is none. A call
-/// nested under one `intent` key is lifted before any other check.
-#[allow(clippy::too_many_lines)] // One call read top to bottom, each limit with its own refusal.
+/// The cards a call Tiles drew and saved asks for, read to draw it again
+/// (`tiles open`, a change of theme, the pane): its own intent first, up to
+/// three more beside it under `row`, further rows under `rows`, and an
+/// optional `dashboard` heading. An empty or null `row` or `rows` is none.
+/// A call nested under one `intent` key is lifted before any other check.
+/// No title is asked of several cards here, so a dashboard drawn before
+/// ADR-202 still opens.
 pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
+    read_call(json, false)
+}
+
+/// The cards a new call asks for, as [`requests`] reads them, and with
+/// several cards a `dashboard` title that can be seen (ADR-202): a call with
+/// cards under `row` or `rows` and none is refused under `dashboard.title`,
+/// after every card was read, so a card's own fault is named first.
+pub(super) fn new_requests(json: &str) -> Result<Asked, IntentError> {
+    read_call(json, true)
+}
+
+/// [`requests`], or with `titled` [`new_requests`].
+#[allow(clippy::too_many_lines)] // One call read top to bottom, each limit with its own refusal.
+fn read_call(json: &str, titled: bool) -> Result<Asked, IntentError> {
     use serde_json::Value;
     let one = |request| Asked {
         rows: vec![vec![(String::new(), request)]],
@@ -184,15 +245,27 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
     let list = |key: &str, v: Option<Value>, what: &str| match v {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(a)) => Ok(a),
-        Some(_) => Err(IntentError::new(
+        Some(v) => Err(IntentError::new(
             key,
-            format!("{key} must be an array of {what}"),
+            format!(
+                "is {}, but {key} is a list of {what}",
+                tiles_intent::what(&v)
+            ),
             format!("put {what} in a list under {key}"),
         )),
     };
+    let held: Vec<&str> = ["row", "rows", "dashboard"]
+        .into_iter()
+        .filter(|k| object.contains_key(*k))
+        .collect();
     let row = list("row", object.remove("row"), "cards")?;
     let rows = list("rows", object.remove("rows"), "rows of cards")?;
-    let (heading, notes) = dashboard(object.remove("dashboard"))?;
+    let several = titled && !(row.is_empty() && rows.is_empty());
+    let Board {
+        heading,
+        notes,
+        blank,
+    } = dashboard(object.remove("dashboard"), several)?;
     if row.len() + 1 > MAX_CARDS {
         return Err(IntentError::new(
             "row",
@@ -211,6 +284,20 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
                 rows.len() + 1
             ),
             "send at most 3 rows under rows",
+        ));
+    }
+    // The call's own keys are the first card. A call that holds only the
+    // dashboard's keys has none, and is told where its first card goes.
+    if object.is_empty() {
+        let held = match held.as_slice() {
+            [rest @ .., end] if !rest.is_empty() => format!("{} and {end}", rest.join(", ")),
+            held => held.concat(),
+        };
+        return Err(IntentError::new(
+            tiles_intent::ARGUMENTS,
+            format!("holds only {held}, and no card of its own"),
+            "send the first card's form, title, claim, fields and data as keys of the call \
+             itself, beside row, rows and dashboard, and only the other cards under row or rows",
         ));
     }
     let mut first = vec![(
@@ -235,10 +322,13 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
                     "send each row as a list of 1 to 4 cards",
                 ));
             }
-            _ => {
+            line => {
                 return Err(IntentError::new(
                     key,
-                    "each row must be an array of cards",
+                    format!(
+                        "is {}, but each row is a list of cards",
+                        tiles_intent::what(line)
+                    ),
                     "send rows as a list of lists of cards",
                 ));
             }
@@ -257,6 +347,17 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
             "rows",
             format!("a dashboard holds at most {MAX_TILES} cards and this one has {total}"),
             "send the metrics that matter most, at most 8 cards",
+        ));
+    }
+    if several && heading.is_none() {
+        return Err(IntentError::new(
+            "dashboard.title",
+            if blank {
+                "the title has nothing to see, and a dashboard of several cards needs one"
+            } else {
+                "a dashboard of several cards needs a title"
+            },
+            TITLE_IT,
         ));
     }
     Ok(Asked {
@@ -343,16 +444,14 @@ pub(super) fn asks(
     keys: &[String],
     shape: &[usize],
     painter: &dyn Painter,
-    #[cfg(feature = "compose")] look: &super::Look,
+    look: &super::Look,
 ) -> Result<Vec<Vec<board::Ask>>, Refusal> {
     let among = intents.len() > 1;
-    #[cfg(feature = "compose")]
     let unlike = if look.beside {
         super::compare::unlike(intents)
     } else {
         Vec::new()
     };
-    #[cfg(feature = "compose")]
     let mut at = 0..;
     let mut cards = intents.iter().zip(keys).map(|(i, k)| {
         Ok(board::Ask {
@@ -360,7 +459,9 @@ pub(super) fn asks(
                 .fit(i, among)
                 .map_err(|e| Refusal::Intent(within(k, e)))?,
             scorecard: painter.scorecard(i),
-            #[cfg(feature = "compose")]
+            table: painter.table(i),
+            trend: painter.trend(i),
+            tile: 0,
             alone: at.next().is_some_and(|n| unlike.contains(&n)) && !painter.scorecard(i),
         })
     });

@@ -428,6 +428,24 @@ impl Item {
     }
 }
 
+/// How a card met the height it was asked for ([`crate::Align::height`],
+/// ADR-211).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// The card is the height asked for, rounded as any card's height is.
+    Met,
+    /// The card is taller than asked: its plot is at the form's least, or
+    /// the shortest the search found over a plot the form refuses (a note
+    /// that no longer fits beside its mark). In that case a plot shorter
+    /// than the refused one may still draw.
+    Least,
+    /// The card is shorter than asked: its plot is at the form's most, or
+    /// the tallest the search found under a plot the form refuses. In that
+    /// case a plot taller than the refused one may still draw, the card's
+    /// own among them where it was asked to be shorter.
+    Most,
+}
+
 /// A laid-out card.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
@@ -448,6 +466,9 @@ pub struct Scene {
     pub plot: Rect,
     /// Whether the chart draws a y axis with tick labels.
     pub y_axis: bool,
+    /// How the card met the height it was asked for; `None` when none was
+    /// asked, and the card is the height its form draws.
+    pub fit: Option<Fit>,
     /// Everything on the card. Of two items a hover or click finds equally,
     /// the list's order decides which it takes. The items that are not
     /// lifted are painted first and the lifted ones over them, each in the

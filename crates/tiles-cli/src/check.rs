@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 
 use tiles_engine::Theme;
 use tiles_intent::{TILES_VERSION, Tone};
-use tiles_mcp::instructions::Draw;
 use tiles_mcp::settings::Source;
 use tiles_term::detect::{self, CellSource, Detected, Replies, Route, Terminal};
 
@@ -71,7 +70,8 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     let mut out = vec![version(i.tag)];
     // Another tiles on PATH: which one a terminal runs (ADR-178).
     out.extend(i.copies.as_deref().map(|fact| line(false, fact)));
-    let detected = match detect::detect(i.env, i.replies).map(detect::Detected::on_main_path) {
+    let drawn = |d| crate::run::drawn(Harness::Claude, d, i.replies);
+    let detected = match detect::detect(i.env, i.replies).map(drawn) {
         Ok(d) => {
             let window = crate::companion::kept(i.macos, d.route, i.env);
             out.push(terminal(&d, window, i.macos));
@@ -117,9 +117,9 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
 }
 
 /// The terminal and its route. On the text route the terminal draws no
-/// card: on macOS `tiles run` shows them in a window beside it, which
-/// passes (ADR-046); with that window off, or off macOS, replies give each
-/// card's file path, which fails.
+/// picture: on macOS `tiles run` shows the cards in a window beside it,
+/// which passes (ADR-046); with that window off, or off macOS, each card is
+/// drawn as text alone, which fails.
 fn terminal(d: &Detected, window: bool, macos: bool) -> String {
     let fact = format!("terminal: {d}");
     match d.route {
@@ -129,12 +129,12 @@ fn terminal(d: &Detected, window: bool, macos: bool) -> String {
         ),
         Route::Text if macos => line(
             false,
-            &format!("{fact}; TILES_WINDOW is off, so replies give each card's file path"),
+            &format!("{fact}; TILES_WINDOW is off, so tiles run draws each card as text"),
         ),
         Route::Text => line(
             false,
             &format!(
-                "{fact}; the text route draws no pictures, so replies give each card's file path"
+                "{fact}; the text route draws no pictures, so tiles run draws each card as text"
             ),
         ),
         _ => line(true, &fact),
@@ -226,8 +226,9 @@ fn graphics(i: &Inputs<'_>, route: Route, window: bool) -> String {
 }
 
 /// The cell size `tiles run` would pass, and the two candidates it chose
-/// from. None found fails, except where cards show in the window beside
-/// the terminal (`window`), which shows them at the default size.
+/// from. None found, or a `TILES_CELL_PX` cards ignore, fails, except where
+/// cards show in the window beside the terminal (`window`), which shows
+/// them at the default size.
 fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
     let scale = crate::run::scale(
         i.replies,
@@ -273,9 +274,25 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
                  scale {candidates}"
             ),
         ),
+        Some((c, "TILES_CELL_PX")) if tiles_mcp::cell_px_from(&c).is_none() => {
+            let (w, h) = tiles_mcp::card::Look::default().cell_px;
+            let (ws, hs) = (tiles_mcp::CELL_PX_WIDTHS, tiles_mcp::CELL_PX_HEIGHTS);
+            line(
+                window,
+                &format!(
+                    "cell size: TILES_CELL_PX={c} is not a cell size cards take (WxH device px, \
+                     {}-{} by {}-{}), so cards use {w}x{h} device px, the default cell \
+                     {candidates}",
+                    ws.start(),
+                    ws.end(),
+                    hs.start(),
+                    hs.end()
+                ),
+            )
+        }
         Some((c, from)) => line(
             true,
-            &format!("cell size: TILES_CELL_PX={c}, from {from} {candidates}"),
+            &format!("cell size: {c} device px, from {from} {candidates}"),
         ),
         None if i.replies.is_none() => line(
             window,
@@ -336,9 +353,7 @@ fn rows(i: &Inputs<'_>, detected: &Detected) -> String {
         Route::KittyPlaceholders => {
             return line(
                 true,
-                &format!(
-                    "rows: the {route} route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS"
-                ),
+                &format!("rows: the {route} route scrolls a whole card, so it needs no TILES_ROWS"),
             );
         }
         Route::Text => {
@@ -382,14 +397,14 @@ fn harnesses(
     .into_iter()
     .filter_map(|h| {
         let path = which(h.name())?;
-        let (draw, wrap) = harness::draw_for(h, detected, false);
-        let who = match (draw, wrap, h) {
-            (_, true, _) => "drawn by tiles run",
-            (Draw::Text, ..) if window => "shown in the window beside the terminal",
-            (Draw::Text, ..) => "text only, no card",
-            (_, _, Harness::Pi) => "drawn by Pi's Tiles extension",
-            (_, _, Harness::Claude) => "drawn by the Tiles plugin for Claude Code",
-            _ => "drawn by the coding tool",
+        // Every session in a terminal is composed: the card is a picture
+        // where the terminal shows one, else a text card in its place.
+        let who = match (detected.route, window) {
+            (Route::Text, true) => {
+                "drawn as text by tiles run, and shown in the window beside the terminal"
+            }
+            (Route::Text, false) => "drawn as text by tiles run",
+            _ => "drawn by tiles run",
         };
         let version = versions
             .iter()
@@ -397,7 +412,7 @@ fn harnesses(
             .and_then(|(_, v)| crate::proved::check_line(h, v.as_deref()))
             .map(|(ok, said)| line(ok, &said));
         let mut lines = vec![line(
-            draw != Draw::Text || window,
+            true,
             &format!("{}: {}, {who}", h.name(), path.display()),
         )];
         lines.extend(version);
@@ -628,10 +643,32 @@ fn newest(cards: &Path, theme: Theme) -> Vec<String> {
     out
 }
 
+/// The cards saved for `session`: those the screen draws, then those that
+/// took the text route, which no screen draws.
+fn session_cards(cards: &Path, session: &str) -> (Vec<String>, Vec<String>) {
+    let mut made = Vec::new();
+    let mut as_text = Vec::new();
+    for id in saved(cards).into_iter().rev() {
+        let Some(meta) = read_json(&cards.join(format!("{id}.json"))) else {
+            continue;
+        };
+        if meta.get("session").and_then(serde_json::Value::as_str) != Some(session) {
+            continue;
+        }
+        if meta.get("text_route") == Some(&serde_json::Value::Bool(true)) {
+            as_text.push(id);
+        } else {
+            made.push(id);
+        }
+    }
+    (made, as_text)
+}
+
 /// When `TILES_TRACE` names a file: whether the last session in it saw every
-/// card it made whole on screen, which the wrapper needs before it draws one,
-/// and whether any card's last placement, loss or scroll was its copy lost
-/// on screen and its pictures deleted.
+/// card it made whole on screen, its block's last row in and its card
+/// known, which the composed screen needs before it draws one and says in
+/// the trace when it does (`<id> whole:`). A card that took the text route
+/// is drawn by no screen, so it is named but never looked for.
 fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
     let path = PathBuf::from(env("TILES_TRACE")?);
     if !path.is_file() {
@@ -658,34 +695,27 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
         .take_while(char::is_ascii_hexdigit)
         .collect();
     let after = &text[start..];
-    let made: Vec<String> = saved(cards)
-        .into_iter()
-        .rev()
-        .filter(|id| {
-            read_json(&cards.join(format!("{id}.json")))
-                .and_then(|m| m.get("session")?.as_str().map(|s| s == session))
-                .unwrap_or(false)
-        })
-        .collect();
-    if made.is_empty() {
-        // Cards the session saw whole that another session's server made:
-        // the harness called a tiles server that was not this session's.
-        let others: Vec<String> = saved(cards)
-            .into_iter()
-            .rev()
-            .filter(|id| after.lines().any(|l| l.contains(&format!("{id} whole:"))))
-            .collect();
-        let why = if others.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "; it saw {} whole, made by another session's tiles server, so the coding tool did not call this session's",
-                others.join(", ")
-            )
-        };
+    let (made, as_text) = session_cards(cards, &session);
+    // A session that gave up drew no card from then on, whatever it saw
+    // whole before.
+    if let Some(why) = after
+        .lines()
+        .find_map(|l| l.strip_prefix("compose: gave up, "))
+    {
         return Some(line(
             false,
-            &format!("trace: the last session in {shown} made no card{why}"),
+            &format!(
+                "trace: the last session in {shown} gave up the invisible screen ({}), so it showed no card from then on",
+                tiles_term::sanitize::line(why, 80)
+            ),
+        ));
+    }
+    if made.is_empty() && as_text.is_empty() {
+        // A card another session's tiles server made is none of this
+        // session's: its block is never said whole.
+        return Some(line(
+            false,
+            &format!("trace: the last session in {shown} made no card"),
         ));
     }
     let blank: Vec<&str> = made
@@ -693,7 +723,6 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
         .filter(|id| !after.lines().any(|l| l.contains(&format!("{id} whole:"))))
         .map(String::as_str)
         .collect();
-    let lost = lost_on_screen(&made, after);
     let cards = |n: usize| {
         if n == 1 {
             "1 card".to_string()
@@ -701,24 +730,26 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
             format!("{n} cards")
         }
     };
-    let saw = if made.len() == 1 { "its" } else { "all" };
-    Some(if blank.is_empty() && lost.is_empty() {
+    let its = |n: usize| if n == 1 { "its" } else { "all" };
+    if made.is_empty() {
+        return Some(line(
+            true,
+            &format!(
+                "trace: the last session in {shown} sent {} {} as text, not drawn: {}",
+                its(as_text.len()),
+                cards(as_text.len()),
+                as_text.join(", ")
+            ),
+        ));
+    }
+    let saw = its(made.len());
+    Some(if blank.is_empty() {
         line(
             true,
             &format!(
                 "trace: the last session in {shown} saw {saw} {} whole: {}",
                 cards(made.len()),
                 made.join(", ")
-            ),
-        )
-    } else if blank.is_empty() {
-        let their = if lost.len() == 1 { "its" } else { "their" };
-        line(
-            false,
-            &format!(
-                "trace: the last session in {shown} saw {saw} {} whole, then lost {} on screen and deleted {their} pictures",
-                cards(made.len()),
-                lost.join(", ")
             ),
         )
     } else {
@@ -732,27 +763,6 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
             ),
         )
     })
-}
-
-/// The cards of `made` whose last placement, loss or scroll in the trace
-/// text `after` deleted their pictures with their block still on screen:
-/// its tokens went, as when `OpenCode` drew them again as links.
-fn lost_on_screen<'a>(made: &'a [String], after: &str) -> Vec<&'a str> {
-    made.iter()
-        .filter(|id| {
-            let lost = format!(" {id} copy lost");
-            after
-                .lines()
-                .rev()
-                .find(|l| {
-                    l.contains(&lost)
-                        || l.contains(&format!(" {id} scrolled away"))
-                        || (l.contains(&format!(" {id} ")) && l.contains(" placed "))
-                })
-                .is_some_and(|l| l.contains(&lost))
-        })
-        .map(String::as_str)
-        .collect()
 }
 
 #[cfg(test)]
@@ -807,7 +817,7 @@ mod tests {
             .collect();
         let env = move |k: &str| map.get(k).cloned();
         let which = |p: &str| (p != "codex").then(|| PathBuf::from(format!("/opt/bin/{p}")));
-        let replies = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Warp\x1b\\\x1b[?62c");
+        let replies = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62c");
         report(&Inputs {
             env: &env,
             replies: Some(&replies),
@@ -975,7 +985,7 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .any(|l| l.starts_with("pass cell size: TILES_CELL_PX=8x16, from")),
+                .any(|l| l.starts_with("pass cell size: 8x16 device px, from")),
             "{lines:#?}"
         );
         // With no window either, the server's default cell at that scale.
@@ -991,6 +1001,52 @@ mod tests {
             )),
             "{lines:#?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The cell size line names `TILES_CELL_PX` only when the size came from
+    /// that variable; a size the terminal gave is named by its source alone,
+    /// and a value the card server ignores names the cell cards use, failing
+    /// unless cards show in the window beside the terminal.
+    #[test]
+    fn cell_size_names_tiles_cell_px_only_when_it_is_set() {
+        let dir = cache("cell-px");
+        let window = Some((8, 16));
+        let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, window);
+        let line = lines
+            .iter()
+            .find(|l| l.contains("cell size:"))
+            .expect("a cell size line");
+        assert_eq!(
+            line,
+            "pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+        );
+        assert!(!line.contains("TILES_CELL_PX"), "{line}");
+        let lines = run(
+            &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CELL_PX", "20x40")],
+            &dir,
+            window,
+        );
+        assert!(
+            has(
+                &lines,
+                "pass cell size: 20x40 device px, from TILES_CELL_PX (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+            ),
+            "{lines:#?}"
+        );
+        // A value the card server does not take keeps its default cell, so
+        // the line fails and names that cell, not the value.
+        for bad in ["abc", "0x0", "500x900", ""] {
+            let lines = run(
+                &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CELL_PX", bad)],
+                &dir,
+                window,
+            );
+            let want = format!(
+                "fail cell size: TILES_CELL_PX={bad} is not a cell size cards take (WxH device px, 2-200 by 2-400), so cards use 16x32 device px, the default cell (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+            );
+            assert!(has(&lines, &want), "{bad:?}: {lines:#?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1015,7 +1071,7 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+                "pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
             ),
             "{lines:#?}"
         );
@@ -1077,7 +1133,7 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass cell size: TILES_CELL_PX=16x32, from the window size in pixels (cell-size reply: none; window size: 16x32 per cell, as device px 16x32)"
+                "pass cell size: 16x32 device px, from the window size in pixels (cell-size reply: none; window size: 16x32 per cell, as device px 16x32)"
             ),
             "{lines:#?}"
         );
@@ -1095,20 +1151,17 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS"
+                "pass rows: the kitty-placeholders route scrolls a whole card, so it needs no TILES_ROWS"
             ),
             "{lines:#?}"
         );
         assert!(
-            has(
-                &lines,
-                "pass pi: /opt/bin/pi, drawn by Pi's Tiles extension"
-            ),
+            has(&lines, "pass pi: /opt/bin/pi, drawn by tiles run"),
             "{lines:#?}"
         );
         assert!(has(
             &lines,
-            "pass claude: /opt/bin/claude, drawn by the Tiles plugin for Claude Code"
+            "pass claude: /opt/bin/claude, drawn by tiles run"
         ));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1316,6 +1369,28 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_call_with_an_empty_form_or_none_is_named_several_cards() {
+        let dir = cache("empty-form");
+        for (id, call) in [
+            (
+                "cc0001",
+                serde_json::json!({ "v": 1, "form": "", "title": ROW_VALUE }),
+            ),
+            ("cc0002", serde_json::json!({ "v": 1, "title": ROW_VALUE })),
+        ] {
+            card_with(&dir, id, "dark", &call, 25, "00000000000000aa");
+        }
+        let lines = run(&[("TILES_THEME", "dark")], &dir, None);
+        for id in ["cc0001", "cc0002"] {
+            let want = format!(
+                "pass card {id}: several cards, dark theme, no claim given, 25 rows of 50, at most 40"
+            );
+            assert!(has(&lines, &want), "{want}\n{lines:#?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     #[allow(clippy::too_many_lines)] // One trace file, rewritten case by case.
     fn the_trace_check_reads_the_last_session_only() {
         let dir = cache("trace");
@@ -1355,7 +1430,7 @@ mod tests {
             )
         };
         let first = format!(
-            "{}\n   10.0 aaaaaa whole: rows 1 to 20 from screen row 3\n",
+            "{}\n   10.0 aaaaaa whole: its block is on screen with its card\n",
             header(0xaa)
         );
         let path = trace.display().to_string();
@@ -1375,7 +1450,7 @@ mod tests {
         std::fs::write(
             &trace,
             format!(
-                "{first}{}\n   12.0 bbbbbb whole: rows 1 to 20 from screen row 3\n",
+                "{first}{}\n   12.0 bbbbbb whole: its block is on screen with its card\n",
                 header(0xbb)
             ),
         )
@@ -1393,64 +1468,9 @@ mod tests {
         std::fs::write(
             &trace,
             format!(
-                "{first}{}\n   12.0 bbbbbb whole: rows 1 to 20 from screen row 3\n   13.0 cccccc whole: rows 1 to 20 from screen row 30\n",
+                "{first}{}\n   12.0 bbbbbb whole: its block is on screen with its card\n   13.0 cccccc whole: its block is on screen with its card\n",
                 header(0xbb)
             ),
-        )
-        .unwrap();
-        let lines = run(&vars, &dir, None);
-        assert!(
-            has(
-                &lines,
-                &format!(
-                    "pass trace: the last session in {path} saw all 2 cards whole: bbbbbb, cccccc"
-                )
-            ),
-            "{lines:#?}"
-        );
-        // OpenCode drew cccccc's rows again as links: its last event deleted
-        // it while its block was on screen. A card that scrolled away, or one
-        // placed again after its copy was lost, passes.
-        let lost = |last: &str| {
-            format!(
-                "{first}{}\n   12.0 bbbbbb whole: rows 1 to 20 from screen row 3\n   13.0 cccccc whole: rows 1 to 20 from screen row 30\n   14.0 bbbbbb scrolled away; pictures deleted\n   15.0 cccccc copy lost at screen row 30; pictures deleted\n{last}",
-                header(0xbb)
-            )
-        };
-        std::fs::write(
-            &trace,
-            lost("   16.0 row 30 written back from column 0 over 20 columns\n"),
-        )
-        .unwrap();
-        let lines = run(&vars, &dir, None);
-        assert!(
-            has(
-                &lines,
-                &format!(
-                    "fail trace: the last session in {path} saw all 2 cards whole, then lost cccccc on screen and deleted its pictures"
-                )
-            ),
-            "{lines:#?}"
-        );
-        // The entrance's own later lines about cccccc do not hide the loss.
-        std::fs::write(
-            &trace,
-            lost("   16.0 cccccc entrance in the terminal\n   17.0 cccccc entrance over\n"),
-        )
-        .unwrap();
-        let lines = run(&vars, &dir, None);
-        assert!(
-            has(
-                &lines,
-                &format!(
-                    "fail trace: the last session in {path} saw all 2 cards whole, then lost cccccc on screen and deleted its pictures"
-                )
-            ),
-            "{lines:#?}"
-        );
-        std::fs::write(
-            &trace,
-            lost("   16.0 cccccc rows 1 to 20 placed settled at screen row 30\n"),
         )
         .unwrap();
         let lines = run(&vars, &dir, None);
@@ -1474,13 +1494,12 @@ mod tests {
             ),
             "{lines:#?}"
         );
-        // A launcher build of OpenCode, 2026-10-19: the session saw cards a
-        // background service's tiles server made for another session.
+        // A session that gave up, after its card was seen whole or before.
         std::fs::write(
             &trace,
             format!(
-                "{first}{}\n   14.0 bbbbbb whole: rows 1 to 20 from screen row 3\n",
-                header(0xcc)
+                "{first}{}\n   12.0 bbbbbb whole: its block is on screen with its card\ncompose: gave up, the screen model kept failing\n",
+                header(0xbb)
             ),
         )
         .unwrap();
@@ -1489,7 +1508,7 @@ mod tests {
             has(
                 &lines,
                 &format!(
-                    "fail trace: the last session in {path} made no card; it saw bbbbbb whole, made by another session's tiles server, so the coding tool did not call this session's"
+                    "fail trace: the last session in {path} gave up the invisible screen (the screen model kept failing), so it showed no card from then on"
                 )
             ),
             "{lines:#?}"
@@ -1512,6 +1531,116 @@ mod tests {
         );
         let lines = run(&[("TILES_TRACE", "/nonexistent/trace")], &dir, None);
         assert!(!lines.iter().any(|l| l.contains("trace:")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A card that takes the text route is drawn by no screen, so no trace
+    /// says it whole: the session's other cards alone are counted.
+    #[test]
+    fn the_trace_check_counts_no_card_that_takes_the_text_route() {
+        let dir = cache("trace-text-route");
+        for id in ["dddddd", "eeeeee"] {
+            card(
+                &dir,
+                id,
+                Theme::default().name(),
+                "neutral",
+                20,
+                "00000000000000dd",
+            );
+        }
+        let geometry = dir.join("cards").join("dddddd.json");
+        let mut meta: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&geometry).unwrap()).unwrap();
+        meta["text_route"] = true.into();
+        std::fs::write(&geometry, meta.to_string()).unwrap();
+        let trace = dir.join("trace.txt");
+        let header =
+            crate::wrap::trace_header(0xdd, tiles_term::detect::Route::Text, (50, 154), None);
+        let path = trace.display().to_string();
+        let vars = [
+            ("TERM_PROGRAM", "Apple_Terminal"),
+            ("TILES_TRACE", path.as_str()),
+        ];
+        std::fs::write(
+            &trace,
+            format!("{header}\n   12.0 eeeeee whole: its block is on screen with its card\n"),
+        )
+        .unwrap();
+        let lines = run(&vars, &dir, None);
+        assert!(
+            has(
+                &lines,
+                &format!("pass trace: the last session in {path} saw its 1 card whole: eeeeee")
+            ),
+            "{lines:#?}"
+        );
+        std::fs::write(&trace, format!("{header}\n")).unwrap();
+        let lines = run(&vars, &dir, None);
+        assert!(
+            has(
+                &lines,
+                &format!(
+                    "fail trace: the last session in {path} made 1 card and never saw eeeeee whole, so it stayed blank"
+                )
+            ),
+            "{lines:#?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A session whose cards all took the text route sent each to the
+    /// person as text: the trace line passes and names them; one that
+    /// saved no card still made none.
+    #[test]
+    fn the_trace_check_passes_a_session_whose_cards_all_went_out_as_text() {
+        let dir = cache("trace-all-text");
+        let session = |s: u64| format!("{s:016x}");
+        for (id, s) in [("a1a1a1", 0xd1), ("b2b2b2", 0xd2), ("c3c3c3", 0xd2)] {
+            card(
+                &dir,
+                id,
+                Theme::default().name(),
+                "neutral",
+                20,
+                &session(s),
+            );
+            let geometry = dir.join("cards").join(format!("{id}.json"));
+            let mut meta: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&geometry).unwrap()).unwrap();
+            meta["text_route"] = true.into();
+            std::fs::write(&geometry, meta.to_string()).unwrap();
+        }
+        let trace = dir.join("trace.txt");
+        let path = trace.display().to_string();
+        let vars = [
+            ("TERM_PROGRAM", "Apple_Terminal"),
+            ("TILES_TRACE", path.as_str()),
+        ];
+        let header =
+            |s| crate::wrap::trace_header(s, tiles_term::detect::Route::Text, (50, 154), None);
+        for (s, want) in [
+            (
+                0xd1,
+                format!(
+                    "pass trace: the last session in {path} sent its 1 card as text, not drawn: a1a1a1"
+                ),
+            ),
+            (
+                0xd2,
+                format!(
+                    "pass trace: the last session in {path} sent all 2 cards as text, not drawn: b2b2b2, c3c3c3"
+                ),
+            ),
+            (
+                0xd3,
+                format!("fail trace: the last session in {path} made no card"),
+            ),
+        ] {
+            std::fs::write(&trace, format!("{}\n", header(s))).unwrap();
+            let lines = run(&vars, &dir, None);
+            assert!(has(&lines, &want), "{want}\n{lines:#?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2078,6 +2207,61 @@ mod snapshot_tests {
         )
     }
 
+    /// Konsole 23.08.5's first round: kitty graphics, its name, its cell
+    /// and device attributes. No variable of its own names a terminal.
+    const KONSOLE: &[u8] =
+        b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c";
+
+    /// What `tiles run` draws with is what check reports: Konsole, which
+    /// Tiles does not know, by the kitty graphics it answered, and a herdr
+    /// pane as text, though herdr passes kitty graphics on.
+    #[test]
+    fn check_reports_the_route_tiles_run_draws_with() {
+        let dir = cache("drawn");
+        let konsole = whole(
+            &[("TERM", "xterm-256color"), ("KONSOLE_VERSION", "230805")],
+            KONSOLE,
+            Some((9, 18)),
+            &ALL[..1],
+            false,
+            &dir,
+        );
+        let of = |lines: &[String], key: &str| {
+            lines
+                .iter()
+                .find(|l| l.contains(key))
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert!(
+            of(&konsole, "terminal: ").starts_with("pass terminal: unknown, route kitty-precut ("),
+            "{konsole:#?}"
+        );
+        assert!(
+            of(&konsole, "claude: ").ends_with(", drawn by tiles run"),
+            "{konsole:#?}"
+        );
+        let herdr = whole(
+            &[("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1-t1-p2")],
+            b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c",
+            Some((9, 18)),
+            &ALL[..1],
+            false,
+            &dir,
+        );
+        let terminal = of(&herdr, "terminal: ");
+        assert!(
+            terminal.starts_with("fail terminal: unknown inside herdr, route text (")
+                && terminal.contains("drawn as text: herdr is between Tiles and the terminal"),
+            "{herdr:#?}"
+        );
+        assert!(
+            of(&herdr, "claude: ").ends_with(", drawn as text by tiles run"),
+            "{herdr:#?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn an_inline_terminal_passes_with_tiles_run_drawing_for_every_coding_tool() {
         let dir = cache("warp");
@@ -2096,7 +2280,7 @@ mod snapshot_tests {
 pass version: tiles 0.0.0 is release v0.0.0
 pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
 pass graphics: kitty yes, sixel no, for the kitty-precut route
-pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
+pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
 pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
@@ -2139,12 +2323,12 @@ pass cell size: the terminal reported none, so cards use 16x32 device px (cell-s
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: the text route needs no TILES_ROWS
 pass motion: no entrance on the text route
-pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
+pass claude: /opt/homebrew/bin/claude, drawn as text by tiles run, and shown in the window beside the terminal
 pass claude version: Claude Code 2.1.354, the version Tiles is tested with
-pass codex: /opt/homebrew/bin/codex, shown in the window beside the terminal
+pass codex: /opt/homebrew/bin/codex, drawn as text by tiles run, and shown in the window beside the terminal
 pass codex version: Codex 0.174.0, the version Tiles is tested with
-pass opencode: /opt/homebrew/bin/opencode, shown in the window beside the terminal
-pass pi: /opt/homebrew/bin/pi, shown in the window beside the terminal
+pass opencode: /opt/homebrew/bin/opencode, drawn as text by tiles run, and shown in the window beside the terminal
+pass pi: /opt/homebrew/bin/pi, drawn as text by tiles run, and shown in the window beside the terminal
 pass pi version: Pi 1.10.0, the version Tiles is tested with
 {}",
                 tail(&dir)
@@ -2153,8 +2337,30 @@ pass pi version: Pi 1.10.0, the version Tiles is tested with
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// With the window turned off, or off macOS, Terminal.app shows no card:
-    /// those lines fail and say where the card goes instead.
+    /// A `TILES_CELL_PX` cards ignore leaves them at the default cell, which
+    /// the window beside Terminal.app shows, so the cell size line passes
+    /// there and still names the value.
+    #[test]
+    fn terminal_app_on_macos_passes_a_tiles_cell_px_cards_ignore() {
+        let dir = cache("apple-cell-px");
+        let lines = whole(
+            &[("TERM_PROGRAM", "Apple_Terminal"), ("TILES_CELL_PX", "abc")],
+            APPLE_TERMINAL,
+            None,
+            &ALL[..1],
+            true,
+            &dir,
+        );
+        assert!(
+            lines.iter().any(|l| l
+                == "pass cell size: TILES_CELL_PX=abc is not a cell size cards take (WxH device px, 2-200 by 2-400), so cards use 16x32 device px, the default cell (cell-size reply: none; window size: none)"),
+            "{lines:#?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With the window turned off, or off macOS, Terminal.app shows no
+    /// picture: those lines fail and say each card is drawn as text.
     #[test]
     fn terminal_app_with_no_window_fails_and_says_why() {
         let dir = cache("apple-off");
@@ -2168,18 +2374,16 @@ pass pi version: Pi 1.10.0, the version Tiles is tested with
         assert_eq!(
             fails(&[apple, ("TILES_WINDOW", "off")], true).join("\n"),
             "\
-fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); TILES_WINDOW is off, so replies give each card's file path
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); TILES_WINDOW is off, so tiles run draws each card as text
 fail graphics: kitty not asked, sixel no, for the text route
-fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
-fail claude: /opt/homebrew/bin/claude, text only, no card"
+fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)"
         );
         assert_eq!(
             fails(&[apple], false).join("\n"),
             "\
-fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so replies give each card's file path
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so tiles run draws each card as text
 fail graphics: kitty not asked, sixel no, for the text route
-fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
-fail claude: /opt/homebrew/bin/claude, text only, no card"
+fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2204,7 +2408,7 @@ pass cell size: the terminal was not asked, so cards use 16x32 device px (window
 pass scale: 2 device px per CSS px, the default; the terminal was not asked; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: the text route needs no TILES_ROWS
 pass motion: no entrance on the text route
-pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
+pass claude: /opt/homebrew/bin/claude, drawn as text by tiles run, and shown in the window beside the terminal
 pass claude version: Claude Code 2.1.354, the version Tiles is tested with
 {}",
                 tail(&dir)
@@ -2217,10 +2421,9 @@ pass claude version: Claude Code 2.1.354, the version Tiles is tested with
         assert_eq!(
             linux.join("\n"),
             "\
-fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so replies give each card's file path
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so tiles run draws each card as text
 fail graphics: not asked; stdin and stdout are not terminals
-fail cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
-fail claude: /opt/homebrew/bin/claude, text only, no card"
+fail cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2256,11 +2459,11 @@ fail claude: /opt/homebrew/bin/claude, text only, no card"
         };
         assert_eq!(
             of(&kitty, "pass cell size:"),
-            "pass cell size: TILES_CELL_PX=18x36, from the terminal's cell-size reply (cell-size reply: 18x36; window size: 18x36 per cell, as device px 18x36)"
+            "pass cell size: 18x36 device px, from the terminal's cell-size reply (cell-size reply: 18x36; window size: 18x36 per cell, as device px 18x36)"
         );
         assert_eq!(
             of(&iterm, "pass cell size:"),
-            "pass cell size: TILES_CELL_PX=14x26, from the window size in pixels, as the terminal reports its cell size in points (cell-size reply: 7x13; window size: 14x26 per cell, as device px 14x26)"
+            "pass cell size: 14x26 device px, from the window size in pixels, as the terminal reports its cell size in points (cell-size reply: 7x13; window size: 14x26 per cell, as device px 14x26)"
         );
         assert_eq!(
             of(&iterm, "pass scale:"),
@@ -2287,7 +2490,7 @@ fail claude: /opt/homebrew/bin/claude, text only, no card"
 pass version: tiles 0.0.0 is release v0.0.0
 pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
 pass graphics: kitty yes, sixel no, for the kitty-precut route
-pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
+pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
 pass motion: entrance on the kitty-precut route, 10 frames at 50 ms

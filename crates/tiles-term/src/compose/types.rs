@@ -381,6 +381,12 @@ pub trait Art {
     fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>>;
     /// Columns and rows.
     fn size(&mut self, card: CardId) -> Option<(u16, u16)>;
+    /// Card `card` as lines of text, for a terminal that shows no picture:
+    /// its title, its values and where its picture was saved. Empty where
+    /// none can be had.
+    fn text(&mut self, _card: CardId) -> Vec<String> {
+        Vec::new()
+    }
     /// Engine frames of card `card`'s own entrance, the settled one
     /// included, where it has a count of its own: a dashboard's is longer
     /// than one card's, its cards staggered. `None` for the session's.
@@ -405,6 +411,14 @@ pub trait Art {
     fn source(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Source> {
         let img = self.rgba(card, step, first, count)?;
         Some(Box::new(move || Some(img)))
+    }
+    /// [`Art::png`]'s bytes for another thread to make, the same bytes:
+    /// what is cheap had now (which file, which rows), the reading,
+    /// decoding, cutting and encoding left to whoever calls the work
+    /// (ADR-199). Here they are had at once.
+    fn png_work(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Work> {
+        let png = self.png(card, step, first, count)?;
+        Some(Box::new(move || Some(png)))
     }
 }
 
