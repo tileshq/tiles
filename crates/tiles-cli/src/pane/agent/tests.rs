@@ -263,7 +263,18 @@ fn pane_that(
     })
 }
 
-/// What the pane says once it has started, or after 5 s.
+/// Whether a read says the pane is not there to be read yet: it has not
+/// started, it is loading, or it did not answer in time.
+fn waits(said: &str) -> bool {
+    ["has not started", "loading", "is busy, perhaps"]
+        .iter()
+        .any(|w| said.contains(w))
+}
+
+/// What the pane says once it has started, has loaded and is free, or after
+/// 10 s. A read waits for nothing: one made between a pane's hello and its
+/// first frame says the pane is still loading, and one the pane is slow to
+/// answer says it is busy, so a test asks again past all three.
 fn settled(
     agent: &Agent<'_>,
     card: Option<&str>,
@@ -272,7 +283,7 @@ fn settled(
     let start = Instant::now();
     loop {
         let read = agent.state(card, shared).unwrap();
-        if !read.0.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
+        if !waits(&read.0) || start.elapsed() > Duration::from_secs(10) {
             return read;
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -411,7 +422,7 @@ fn a_report_too_long_for_the_line_says_how_many_picks_it_left_out() {
     };
     let agent = Agent::new(&herdr, &start, tiles(), None);
     agent.open(ID, ROWS, &[]).unwrap();
-    let (said, json) = agent.state(Some(ID), &["Omni".to_string()]).unwrap();
+    let (said, json) = settled(&agent, Some(ID), &["Omni".to_string()]);
     let card = &json.unwrap()[ID];
     let shown = card["hidden"].as_array().unwrap();
     let left_out = usize::try_from(card["left_out"].as_u64().unwrap()).unwrap();
@@ -448,7 +459,7 @@ fn read_once(report: &Report) -> (String, serde_json::Value) {
     };
     let agent = Agent::new(&herdr, &start, tiles(), None);
     agent.open(ID, ROWS, &[]).unwrap();
-    let (said, json) = agent.state(Some(ID), &["Omni".to_string()]).unwrap();
+    let (said, json) = settled(&agent, Some(ID), &["Omni".to_string()]);
     drop(agent);
     panes.borrow_mut().remove(0).join().unwrap();
     (said, json.unwrap()[ID].clone())
@@ -874,14 +885,18 @@ fn a_card_that_takes_long_is_said_to_load_while_the_old_one_stays() {
         let start = Instant::now();
         let said = loop {
             let said = agent.state(None, &[]).unwrap().0;
-            if !said.contains("loading") || start.elapsed() > Duration::from_secs(5) {
+            if !waits(&said) || start.elapsed() > Duration::from_secs(10) {
                 break said;
             }
-            assert_eq!(
-                said,
-                "The pane is loading card d4e5f6, and shows card a1b2c3 until it is drawn; ask \
-                 again in a moment."
-            );
+            // A pane late with an answer is busy; one that loads says so
+            // in these words.
+            if said.contains("loading") {
+                assert_eq!(
+                    said,
+                    "The pane is loading card d4e5f6, and shows card a1b2c3 until it is drawn; \
+                     ask again in a moment."
+                );
+            }
         };
         assert!(
             said.starts_with(OLD_PICKS)
@@ -904,13 +919,7 @@ fn picks_told_once_come_before_the_words_of_a_long_shown_card() {
     in_herdr(&[Takes::Fills], std::process::id(), |agent, _| {
         agent.open(ID, ROWS, &[]).unwrap();
         agent.open("d4e5f6", ROWS, &[]).unwrap();
-        let start = Instant::now();
-        let said = loop {
-            let said = agent.state(None, &[]).unwrap().0;
-            if !said.contains("loading") || start.elapsed() > Duration::from_secs(5) {
-                break said;
-            }
-        };
+        let said = settled(agent, None, &[]).0;
         let shown = said
             .find("The pane is open on card d4e5f6")
             .unwrap_or_else(|| panic!("{said}"));
@@ -937,15 +946,7 @@ const MORE: &str = "\n(The rest comes with the next pane_state.)";
 // shows follow each time.
 #[test]
 fn picks_told_once_longer_than_a_result_are_told_whole_over_reads_under_their_card() {
-    let read = |agent: &Agent<'_>| {
-        let start = Instant::now();
-        loop {
-            let said = agent.state(None, &[]).unwrap().0;
-            if !said.contains("loading") || start.elapsed() > Duration::from_secs(5) {
-                break said;
-            }
-        }
-    };
+    let read = |agent: &Agent<'_>| settled(agent, None, &[]).0;
     in_herdr(&[Takes::Fills], std::process::id(), |agent, _| {
         agent.open(ID, ROWS, &[]).unwrap();
         agent.open("d4e5f6", ROWS, &[]).unwrap();
