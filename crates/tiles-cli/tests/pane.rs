@@ -44,6 +44,15 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
 /// How long a pane may take to end once a test has asked it to.
 const ENDS_WITHIN: Duration = Duration::from_secs(120);
 
+/// What the shell of a pane started with `TILES_TEST_SHELL` runs. Its child
+/// writes its process id to the file `$0` and becomes the pane. Once the
+/// pane has ended the shell stops, the terminal still its session's, and
+/// when it goes on it ends as the pane did.
+const UNDER_SHELL: &str = r#"/bin/sh -c 'echo "$$" >"$0"; exec "$@"' "$0" "$@"
+ended=$?
+kill -STOP "$$"
+exit "$ended""#;
+
 /// How long a pane may take to say the next thing on its line.
 #[cfg(debug_assertions)]
 const SAYS_WITHIN: Duration = Duration::from_secs(120);
@@ -109,7 +118,17 @@ impl Pane {
             .find(|(k, _)| *k == "TILES_TEST_AGENT")
             .map(|(_, v)| *v);
         let linked = env.iter().any(|(k, _)| *k == "TILES_PANE_LINE");
-        let mut cmd = pty_process::blocking::Command::new(TILES)
+        // `TILES_TEST_SHELL`: a shell leads the session and runs the pane,
+        // as in a split or at a prompt.
+        let program = if env.iter().any(|(k, _)| *k == "TILES_TEST_SHELL") {
+            pty_process::blocking::Command::new("/bin/sh")
+                .args(["-c", UNDER_SHELL])
+                .arg(dir.join("pid"))
+                .arg(TILES)
+        } else {
+            pty_process::blocking::Command::new(TILES)
+        };
+        let mut cmd = program
             .args(["pane", fixture.to_str().unwrap(), "--trace"])
             .arg(&trace)
             .args(agent.iter().flat_map(|a| ["--agent", *a]))
@@ -371,6 +390,12 @@ impl Pane {
 impl Drop for Pane {
     fn drop(&mut self) {
         if matches!(self.child.try_wait(), Ok(None)) {
+            // A shell and its pane are one process group, and a pane left
+            // stopped would stay so once its shell is gone.
+            if self.pid() != self.child.id() {
+                let group = rustix::process::Pid::from_child(&self.child);
+                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+            }
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
