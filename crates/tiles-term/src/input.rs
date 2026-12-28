@@ -948,6 +948,63 @@ mod tests {
         );
     }
 
+    // The finding's test: `ESC P` is Alt-P, and the key after it is read.
+    #[test]
+    fn a_key_after_alt_p_is_read() {
+        assert_eq!(parse(b"\x1bPq"), [Event::Key(Key::Char('q'))]);
+    }
+
+    #[test]
+    fn alt_and_a_byte_that_could_begin_a_string_is_dropped_and_what_follows_is_read() {
+        let press = mouse(MouseKind::Press(0), 0, 0);
+        for alt in *b"]P_^X" {
+            // A key, an arrow, a click and a paste after it are read.
+            let bytes = [&[0x1b, alt][..], b"q\x1b[B\x1b[<0;1;1M\x1b[200~r\x1b[201~"].concat();
+            let want = [
+                Event::Key(Key::Char('q')),
+                Event::Key(Key::Down),
+                press.clone(),
+                paste(b"r"),
+            ];
+            reads(&bytes, &want);
+            // Typed again and again it is dropped each time.
+            let bytes = [0x1b, alt, 0x1b, alt, 0x1b, alt, b'q'];
+            reads(&bytes, &typed("q"));
+            // With nothing after it until the terminal is quiet, what a
+            // string would begin with is typed text too.
+            let mut p = Parser::new();
+            let mut out = p.parse(&[0x1b, alt]);
+            p.quiet(&mut out);
+            p.feed(b"1;G $q", &mut out);
+            assert_eq!(out, typed("1;G $q"), "{:?}", char::from(alt));
+        }
+    }
+
+    #[test]
+    fn a_sequence_whose_esc_came_a_silence_before_the_rest_is_read_whole() {
+        // A slow link can hold the rest back for longer than the reader
+        // waits: the ESC is the Escape key by then, and the rest is still
+        // the arrow, the report or the paste it was sent as, not typed text.
+        for (rest, want) in [
+            (&b"[B"[..], Event::Key(Key::Down)),
+            (b"[5~", Event::Key(Key::PageUp)),
+            (b"[<0;1;1M", mouse(MouseKind::Press(0), 0, 0)),
+            (b"[I", Event::Focus(true)),
+            (
+                b"[200~r resets, q quits\x1b[201~",
+                paste(b"r resets, q quits"),
+            ),
+        ] {
+            let mut p = Parser::new();
+            let mut out = p.parse(b"\x1b");
+            p.quiet(&mut out);
+            p.feed(rest, &mut out);
+            assert_eq!(out, [Event::Key(Key::Escape), want], "{rest:?}");
+            // And the key after it is itself.
+            assert_eq!(p.parse(b"q"), typed("q"), "{rest:?}");
+        }
+    }
+
     #[test]
     fn typed_text_outside_ascii_is_read_whole() {
         // Two, three and four bytes a character, and the first and last
