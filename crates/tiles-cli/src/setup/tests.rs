@@ -2951,3 +2951,72 @@ fn with_no_harness_yet_the_next_setup_is_in_a_new_terminal_tab() {
     );
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
+
+/// Run again with the shell already wired and the folder of `tiles` still
+/// off this tab's `PATH`, setup changes nothing, so the `Tiles on PATH` line
+/// says the wiring already puts the folder there, not that setup added it.
+#[test]
+fn a_shell_wired_already_does_not_say_it_added_the_folder_to_path() {
+    let dirs = dirs("shell-path-again");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let plan = || {
+        let mut r = report(
+            vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+            warp(),
+            &copies,
+            &[],
+        );
+        r.shell = crate::shell::plan(
+            &places,
+            &|k| match k {
+                "SHELL" => Some("/bin/zsh".into()),
+                "PATH" => Some("/usr/bin:/bin".into()),
+                _ => None,
+            },
+            &bin.join("tiles"),
+            &crate::shell::Found {
+                harnesses: vec![Harness::Pi],
+                ..crate::shell::Found::default()
+            },
+        );
+        r
+    };
+    let dir = bin.display();
+    let added = format!("  Tiles on PATH  (added {dir} to PATH; open a new terminal tab)\n");
+    let (text, _, ok) = drive(Args::default(), &plan(), Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(text.contains(&added), "{text}");
+    let zshrc = std::fs::read_to_string(&places.zshrc).unwrap();
+
+    let kept = format!(
+        "  Tiles on PATH  (already set up: the shell wiring puts {dir} on PATH; open a new terminal tab)\n"
+    );
+    let again = plan();
+    assert!(again.shell.as_ref().is_some_and(|p| p.edits.is_empty()));
+    for args in [
+        Args::default(),
+        answered(true, false),
+        answered(false, true),
+    ] {
+        let (text, _, ok) = drive(args, &again, None);
+        assert!(ok, "{args:?}: {text}");
+        assert!(!text.contains("[y/N]"), "{args:?}: {text}");
+        assert!(
+            text.contains("  Shell          (already set up in zsh)\n"),
+            "{args:?}: {text}"
+        );
+        assert!(!text.contains(&added), "{args:?}: {text}");
+        assert!(text.contains(&kept), "{args:?}: {text}");
+        assert!(!text.contains("not on PATH"), "{args:?}: {text}");
+    }
+    assert_eq!(std::fs::read_to_string(&places.zshrc).unwrap(), zshrc);
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
