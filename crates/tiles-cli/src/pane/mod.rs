@@ -295,7 +295,7 @@ const FENCE_WAIT: Duration = Duration::from_millis(500);
 /// How long an ESC with nothing after it waits before it is the Escape key:
 /// an arrow, a mouse report and a character typed with Alt held begin with
 /// the same byte, and a terminal sends the rest of those at once. Waited
-/// only while [`escape_acts`].
+/// only while something acts on Escape ([`escape_wait`]).
 const ESCAPE_WAIT: Duration = Duration::from_millis(50);
 /// Most reads of input already there before another card is drawn.
 const DRAIN_READS: usize = 64;
@@ -2280,11 +2280,20 @@ impl App<'_> {
 
     /// Acts on one batch of events read together. Motion reports coalesce
     /// to the last, and scroll steps to their sum, until a click, a key or
-    /// a new cell size needs the screen as it is. `false` to quit.
+    /// a new cell size needs the screen as it is. Text that came with no
+    /// paste markers and is a paste all the same ([`burst`]) is dropped
+    /// whole. `false` to quit.
     fn handle(&mut self, events: &[Event]) -> Result<bool, String> {
         let mut moved = None;
         let mut scrolled = 0isize;
+        let burst = burst(events);
+        if let Some(bytes) = burst {
+            self.trace.line("burst", format_args!("bytes={bytes}"));
+        }
         for (i, event) in events.iter().enumerate() {
+            if burst.is_some() && text_len(event).is_some() {
+                continue;
+            }
             if let Event::Mouse(m) = *event {
                 // A wheel step reports where the pointer is, too.
                 if matches!(
@@ -3140,15 +3149,47 @@ fn modes(probed: screen::Probed) -> String {
     modes
 }
 
-/// Whether anything acts on the Escape key now. Only then is an ESC given
-/// [`ESCAPE_WAIT`] to be that key (ADR-210): the wait cuts in two a sequence
-/// whose ESC came that long before the rest, as over a link that stalls
-/// there, and the rest of a paste's start marker is then typed keys. Nothing
-/// acts on Escape yet, so no ESC is given the wait. In a build with debug
-/// assertions `TILES_PANE_TEST_ESCAPE` stands in for what will, so the wait
-/// stays tested.
-fn escape_acts() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("TILES_PANE_TEST_ESCAPE").is_some()
+/// The bytes `event` is as typed text: a character, or a line break or a
+/// tab; `None` for anything else.
+fn text_len(event: &Event) -> Option<usize> {
+    match *event {
+        Event::Key(Key::Char(c)) => Some(c.len_utf8()),
+        Event::Key(Key::Enter | Key::Tab) => Some(1),
+        _ => None,
+    }
+}
+
+/// How many bytes of typed text one read's `events` hold, when that text is
+/// a paste though no paste markers came with it (ADR-210): a terminal
+/// without bracketed paste sends pasted text as it is, all of it at once,
+/// while typed keys come one to a read. Two or more characters in one read
+/// are a paste when one of them is no key the pane acts on. The pane's own
+/// keys alone are keys still, so two of them typed while the pane was busy
+/// both act; and one character alone is a key, pasted or typed.
+fn burst(events: &[Event]) -> Option<usize> {
+    let own = |e: &Event| matches!(e, Event::Key(Key::Char('s' | 'd' | 'u' | 'r' | 'q')));
+    let text = || events.iter().filter(|e| text_len(e).is_some());
+    (text().count() >= 2 && !text().all(own)).then(|| text().filter_map(text_len).sum())
+}
+
+/// How long an ESC is given to be the Escape key, or `None` while nothing
+/// acts on that key. Only then is an ESC given the wait (ADR-210): the wait
+/// cuts in two a sequence whose ESC came that long before the rest, as over
+/// a link that stalls there, and the rest of a paste's start marker is then
+/// typed keys. Nothing acts on Escape yet, so no ESC is given the wait. In a
+/// build with debug assertions `TILES_PANE_TEST_ESCAPE` stands in for what
+/// will, so the wait stays tested: [`ESCAPE_WAIT`], or as long as a value
+/// such as `3000ms` says, which lets a test tell what ends a wait early from
+/// the wait running out.
+fn escape_wait() -> Option<Duration> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let set = std::env::var_os("TILES_PANE_TEST_ESCAPE")?;
+    let ms = set
+        .to_str()
+        .and_then(|set| set.strip_suffix("ms")?.parse().ok());
+    Some(ms.map_or(ESCAPE_WAIT, Duration::from_millis))
 }
 
 /// Reads input and signals until the pane ends, with `parser`, which read
@@ -3161,18 +3202,21 @@ fn serve(
 ) -> Result<(), String> {
     let mut events = Vec::new();
     let modes = modes(probed);
-    let escape = escape_acts();
+    let escape = escape_wait();
     // When the ESC that began nothing yet was read, while it may be the
     // Escape key.
     let mut lone: Option<Instant> = None;
     loop {
-        lone = (escape && parser.escape_waits()).then(|| lone.unwrap_or_else(Instant::now));
+        lone =
+            (escape.is_some() && parser.escape_waits()).then(|| lone.unwrap_or_else(Instant::now));
         let ready = {
             use std::os::fd::AsFd as _;
             let agent = app.agent.borrow();
             let loading = app.loading.as_ref().map(|l| l.wake.as_fd());
             // The only timer: while an ESC waits to be the Escape key.
-            let within = lone.map(|at| ESCAPE_WAIT.saturating_sub(at.elapsed()));
+            let within = lone
+                .zip(escape)
+                .map(|(at, wait)| wait.saturating_sub(at.elapsed()));
             signals.wait(agent.as_ref().map(|a| a.as_fd()), loading, within)
         };
         if ready.quit {
@@ -3231,6 +3275,21 @@ fn serve(
                 Waiting::Input(bytes) => bytes,
             };
             events.clear();
+            // An ESC that waited and is followed by another ESC in a later
+            // read is the Escape key now: a terminal sends a key's bytes
+            // together, so the second ESC begins something of its own.
+            // Whatever ESC waits after this read came with it, and is given
+            // the whole wait from here.
+            if let Some(at) = lone.take_if(|_| !bytes.is_empty())
+                && bytes[0] == 0x1b
+                && parser.escape_waits()
+            {
+                parser.quiet(&mut events);
+                app.trace.line(
+                    "escape",
+                    format_args!("waited_ms={:.1}", at.elapsed().as_secs_f64() * 1000.0),
+                );
+            }
             parser.feed(&bytes, &mut events);
             let reports = events
                 .iter()
@@ -4514,6 +4573,69 @@ mod tests {
             assert_eq!(focus(app).as_deref(), Some("Mon"));
             let written = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
             assert_eq!(written, "", "nothing is drawn");
+        });
+    }
+
+    /// `text` as the events a read of it gives with no paste markers.
+    fn typed(text: &str) -> Vec<Event> {
+        let key = |c| match c {
+            '\n' => Key::Enter,
+            '\t' => Key::Tab,
+            c => Key::Char(c),
+        };
+        text.chars().map(key).map(Event::Key).collect()
+    }
+
+    // ADR-210: a terminal without bracketed paste sends pasted text with no
+    // markers. Two or more characters in one read, one of them no key of the
+    // pane's, are a paste all the same and dropped whole; what else the read
+    // holds still acts, Control-C included.
+    #[test]
+    fn text_read_together_with_no_markers_is_a_paste() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            app.handle(&[press(x, y)]).unwrap();
+            assert_eq!(focus(app).as_deref(), Some("Mon"));
+            tty.written.borrow_mut().clear();
+            for pasted in ["r resets, q quits", "q\n", "\tr", "xq", "r\u{e9}", "qq "] {
+                assert!(app.handle(&typed(pasted)).unwrap(), "{pasted:?} closes");
+                assert_eq!(focus(app).as_deref(), Some("Mon"), "{pasted:?} resets");
+            }
+            let written = String::from_utf8_lossy(&tty.written.borrow()).into_owned();
+            assert_eq!(written, "", "nothing is drawn");
+            // The bytes of the text, whatever else was read with it.
+            let mut read = typed("r\u{e9}\n");
+            read.insert(1, press(x, y));
+            assert_eq!(super::burst(&read), Some(4));
+            assert_eq!(super::burst(&[press(x, y)]), None);
+            // Control-C read with pasted text still ends the pane.
+            let mut read = typed("no key");
+            read.push(Event::Key(Key::Interrupt));
+            assert!(!app.handle(&read).unwrap());
+        });
+    }
+
+    // ADR-210: one character alone is a key, and so are the pane's own keys
+    // read together, as when two are typed while the pane is busy.
+    #[test]
+    fn the_panes_own_keys_read_together_are_keys() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            for own in ["r", "rr", "rs", "sr"] {
+                // A sort moves the marks.
+                let (x, y) = mark(app);
+                app.handle(&[press(x, y)]).unwrap();
+                assert!(focus(app).is_some(), "{own:?}");
+                assert_eq!(super::burst(&typed(own)), None, "{own:?}");
+                assert!(app.handle(&typed(own)).unwrap());
+                assert_eq!(focus(app), None, "{own:?} resets");
+            }
+            for own in ["q", "rq", "sq", "uq", "dq"] {
+                assert_eq!(super::burst(&typed(own)), None, "{own:?}");
+            }
+            assert!(!app.handle(&typed("rq")).unwrap(), "q closes");
+            assert!(!app.handle(&typed("q")).unwrap(), "q closes");
         });
     }
 
