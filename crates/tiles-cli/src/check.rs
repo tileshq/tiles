@@ -351,10 +351,7 @@ fn rows(i: &Inputs<'_>, detected: &Detected) -> String {
             );
         }
         Route::KittyPlaceholders => {
-            return line(
-                true,
-                &format!("rows: the {route} route scrolls a whole card, so it needs no TILES_ROWS"),
-            );
+            return line(true, "rows: nothing to set, as a card here scrolls whole");
         }
         Route::Text => {
             return line(true, "rows: the text route needs no TILES_ROWS");
@@ -1151,7 +1148,7 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass rows: the kitty-placeholders route scrolls a whole card, so it needs no TILES_ROWS"
+                "pass rows: nothing to set, as a card here scrolls whole"
             ),
             "{lines:#?}"
         );

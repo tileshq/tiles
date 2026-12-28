@@ -503,7 +503,7 @@ mod tests {
         let said = text(Some("2.0.32"));
         assert!(
             said.contains(
-                "  opencode /u/.local/bin/opencode  Tiles not installed; tiles run opencode loads it per session\n           OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone"
+                "  opencode /u/.local/bin/opencode  Tiles not installed; tiles run opencode loads it per session\n           OpenCode 2.0.32 runs as a background service, so tiles run starts it with --standalone"
             ),
             "{said}"
         );
@@ -514,7 +514,8 @@ mod tests {
         }
         .describe()
         .1;
-        assert!(sentence.len() > 200, "{sentence}");
+        // Longer than two 80-column lines, so a cut would show.
+        assert!(sentence.len() > 160, "{sentence}");
         assert!(
             said.contains(&format!("\n           {sentence}\n")),
             "the whole sentence, uncut:\n{said}"
@@ -668,8 +669,8 @@ mod tests {
         );
         assert!(
             text.contains(
-                "\n  scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, \
-                 set it to 1 with tiles setup --scale 1\n"
+                "\n  scale: 2 device px a CSS px, the default; the terminal reported no scale; \
+                 on a 1x display, set it to 1 with tiles setup --scale 1\n"
             ),
             "{text}"
         );
@@ -699,8 +700,8 @@ mod tests {
         );
         assert!(
             text.contains(
-                "\n  scale: 2 device px a CSS px, as the terminal proves none and the displays \
-                 gave none (mixed scales, or no answer); on a 1x display, set it to 1 with tiles \
+                "\n  scale: 2 device px a CSS px, the default; the terminal reported no scale and \
+                 the displays gave none (mixed scales, or no answer); on a 1x display, set it to 1 with tiles \
                  setup --scale 1\n"
             ),
             "{text}"
@@ -1442,7 +1443,7 @@ mod tests {
 terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
   answers: XTVERSION WarpTerminal, kitty graphics yes, sixel no
   cell size: 16x32 device px, from the window size, read as points
-  scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, set it to 1 with tiles setup --scale 1
+  scale: 2 device px a CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
   overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
 motion: on, from default (TILES_MOTION=on|reduce|off)
 ",
@@ -1461,7 +1462,7 @@ motion: on, from default (TILES_MOTION=on|reduce|off)
                 "{}coding tools:
   pi       /usr/local/bin/pi  1.10.0 (tested with 1.12.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
-           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
+           OpenCode 1.19.6 loads Tiles in each session; tested with 1.19.6
   claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles installed
   codex    /usr/local/bin/codex  0.180.0 (tested with 0.180.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
@@ -1474,6 +1475,24 @@ network: only Omni queries to acme.omniapp.co",
                 root = root.display(),
             )
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The report is for the user: no developer note, no name only the
+    /// code uses, on any line of a healthy setup.
+    #[test]
+    fn the_report_names_no_internal_term() {
+        use crate::harness::Harness;
+        let (root, text) = snapshot("plain", &Harness::ALL, &Harness::ALL, true);
+        for term in [
+            "proves none",
+            "sst/opencode",
+            "each TUI",
+            "OPENCODE_CONFIG_CONTENT",
+            "the session's tiles server",
+        ] {
+            assert!(!text.contains(term), "{term:?} in:\n{text}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1492,7 +1511,7 @@ network: only Omni queries to acme.omniapp.co",
                 "{}coding tools:
   pi       /usr/local/bin/pi  1.10.0 (tested with 1.12.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
-           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
+           OpenCode 1.19.6 loads Tiles in each session; tested with 1.19.6
   claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles not installed; tiles run claude loads it per session
   codex    not found on PATH
   setup: Tiles is not set up, or is out of date, for Claude Code; run tiles setup
@@ -1519,7 +1538,7 @@ network: only Omni queries to acme.omniapp.co",
                 "{}coding tools:
   pi       /usr/local/bin/pi  1.10.0 (tested with 1.12.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
-           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
+           OpenCode 1.19.6 loads Tiles in each session; tested with 1.19.6
   claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles installed
   codex    /usr/local/bin/codex  0.180.0 (tested with 0.180.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles

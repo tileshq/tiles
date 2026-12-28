@@ -44,6 +44,19 @@ pub enum Cli {
     Launcher,
 }
 
+/// How a `tiles run opencode` session loads Tiles on `cli`, in the words
+/// `tiles doctor` and `tiles check` print, and the version Tiles is tested
+/// with there.
+fn loads(cli: Cli) -> (&'static str, &'static str) {
+    match cli {
+        Cli::Public => ("loads Tiles in each session", PROVED_PUBLIC),
+        Cli::Launcher => (
+            "runs as a background service, so tiles run starts it with --standalone to load Tiles in each session",
+            PROVED_LAUNCHER,
+        ),
+    }
+}
+
 /// The command line a `--help` answer describes: the launcher lists
 /// `--standalone` ("Run with a private server instead of the background
 /// service"); sst/opencode 1.19.3 has no such flag.
@@ -101,12 +114,12 @@ impl Found {
         }
     }
 
-    /// One line on the version and on which server a `tiles run opencode`
-    /// session's model calls, and whether Tiles is tested with that version.
+    /// `tiles doctor`'s line: the version, how a `tiles run opencode`
+    /// session loads Tiles, and whether Tiles is tested with that version.
     #[must_use]
     pub fn describe(&self) -> (bool, String) {
         let version = self.version.as_deref().unwrap_or("of unknown version");
-        let (cli, proved, server) = match self.cli {
+        let (loads, proved) = match self.cli {
             None => {
                 return (
                     false,
@@ -115,16 +128,7 @@ impl Found {
                     ),
                 );
             }
-            Some(Cli::Public) => (
-                "sst/opencode's CLI",
-                PROVED_PUBLIC,
-                "each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT",
-            ),
-            Some(Cli::Launcher) => (
-                "a launcher with a background service",
-                PROVED_LAUNCHER,
-                "tiles run passes --standalone for a private server, which loads the session's tiles server",
-            ),
+            Some(cli) => loads(cli),
         };
         let ok = self.same_major(proved);
         let verdict = if ok {
@@ -132,10 +136,7 @@ impl Found {
         } else {
             format!("not the major version Tiles is tested with, {proved}")
         };
-        (
-            ok,
-            format!("OpenCode {version}, {cli}: {server}; {verdict}"),
-        )
+        (ok, format!("OpenCode {version} {loads}; {verdict}"))
     }
 
     /// `tiles check`'s shorter line: the version, how a `tiles run opencode`
@@ -153,11 +154,7 @@ impl Found {
                     ),
                 );
             }
-            Some(Cli::Public) => ("loads Tiles in each session", PROVED_PUBLIC),
-            Some(Cli::Launcher) => (
-                "runs as a background service, so tiles run starts it with --standalone to load Tiles in each session",
-                PROVED_LAUNCHER,
-            ),
+            Some(cli) => loads(cli),
         };
         let ok = self.same_major(tested);
         let verdict = if ok {
@@ -329,7 +326,7 @@ Options:
     }
 
     #[test]
-    fn the_line_names_the_server_and_the_proved_version() {
+    fn the_doctor_line_says_how_a_session_loads_tiles_and_the_tested_version() {
         let found = |cli, version: Option<&str>| Found {
             cli,
             version: version.map(str::to_string),
@@ -338,14 +335,14 @@ Options:
             found(Some(Cli::Launcher), Some("2.0.32")).describe(),
             (
                 true,
-                "OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; tested with 2.0.32".into()
+                "OpenCode 2.0.32 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32".into()
             )
         );
         assert_eq!(
             found(Some(Cli::Public), Some("1.20.0")).describe(),
             (
                 true,
-                "OpenCode 1.20.0, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6".into()
+                "OpenCode 1.20.0 loads Tiles in each session; tested with 1.19.6".into()
             )
         );
         let (ok, said) = found(Some(Cli::Public), Some("2.1.0")).describe();
@@ -355,7 +352,9 @@ Options:
             "{said}"
         );
         let (ok, said) = found(Some(Cli::Launcher), None).describe();
-        assert!(!ok && said.starts_with("OpenCode of unknown version, a launcher"));
+        assert!(
+            !ok && said.starts_with("OpenCode of unknown version runs as a background service")
+        );
         let (ok, said) = found(None, Some("2.0.32")).describe();
         assert!(!ok && said.contains("cannot tell whether it needs --standalone"));
     }
