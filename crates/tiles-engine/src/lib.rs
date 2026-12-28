@@ -245,7 +245,8 @@ pub struct Align {
     /// CSS pixels its plot is shorter than the theme's plot height, for a
     /// page that fits its pane with shorter plots (ADR-204): only the
     /// forms drawn on a plot of that height take it ([`Form::has_plot`]),
-    /// and none draws a plot under [`MIN_PLOT`]. Text keeps its size.
+    /// and none draws a plot under [`MIN_PLOT`], or under [`DENSE_PLOT`]
+    /// where it is [`Align::dense`] (ADR-221). Text keeps its size.
     pub shorter: f32,
     /// The lowest and highest value its scale reaches at least, shared with
     /// a card beside it that shows the same measure (`columns`, `bars` and

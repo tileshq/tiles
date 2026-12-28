@@ -392,8 +392,9 @@ impl EnginePainter {
     /// stands at its whole rows, its plots taking what the rows leave
     /// (ADR-211, ADR-221). A card that stands alone is only shortened,
     /// where it is over by a quarter of the view at the most, its plot
-    /// never under [`PLOT_ROWS`] rows (ADR-204). A page its plots cannot bring to fit is left whole and
-    /// scrolls. `above` is the rows over the first line.
+    /// never under [`PLOT_ROWS`] rows (ADR-204). A page its plots cannot
+    /// bring to fit is left whole and scrolls. `above` is the rows over the
+    /// first line.
     fn fit_page(
         &self,
         rows: &[Vec<Tile<'_>>],
