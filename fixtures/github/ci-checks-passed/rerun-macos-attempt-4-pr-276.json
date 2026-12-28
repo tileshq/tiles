@@ -1,0 +1,166 @@
+{
+  "run": {
+    "repo": "example/tiles",
+    "run_id": "51832112711",
+    "attempt": "4"
+  },
+  "passes": true,
+  "says": "All 28 jobs of this run attempt",
+  "responses": {
+    "/repos/example/tiles/actions/runs/51832112711/attempts/4/jobs?per_page=100&page=1": {
+      "total_count": 30,
+      "jobs": [
+        {
+          "name": "lint and test (macOS)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "title and description",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "licences and advisories",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "add-ons",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "proofs",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "frame model",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "test (Linux)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (terminal_stream)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (pane_line)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "bench",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (intent)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (update_release)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (pane_input)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (warehouse_rows)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (warehouse_source)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (wrap_input)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "no network",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "main gate",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "secrets",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (block)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "recorded sessions",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "plan",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "release build",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (file_rows)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "model tests",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (compose_stream)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "fuzz (terminal_replies)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "lint (Linux)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "checks passed",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "time budget",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  }
+}

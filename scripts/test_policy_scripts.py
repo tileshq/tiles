@@ -3522,7 +3522,7 @@ class CiChecksPassed(unittest.TestCase):
 
     def test_each_recorded_case(self):
         names = sorted(p.name for p in self.FIXTURES.glob("*.json"))
-        self.assertEqual(names, ["all-passed-pr-114.json", "cancelled-macos-lint-pr-125.json"])
+        self.assertEqual(names, ["all-passed-pr-114.json", "cancelled-macos-lint-pr-125.json", "rerun-macos-attempt-4-pr-276.json"])
         for name in names:
             with self.subTest(name):
                 case = self.fixture(name)
@@ -3621,6 +3621,14 @@ class CiChecksPassed(unittest.TestCase):
         passed = self.run_step(self.fixture("all-passed-pr-114.json"))
         self.assertEqual(passed.returncode, 0, passed.stderr)
         self.assertEqual(passed.stdout, "All 24 jobs of this run attempt but this one and the advisory ones passed or were skipped.\n")
+
+    def test_the_step_reads_the_rerun_attempt_it_runs_in(self):
+        # Attempts 1-3 of #276's run lost `lint and test (macOS)` to runner capacity;
+        # attempt 4 got a runner and passed. Only attempt 4's list is recorded, so a
+        # step that asks for any other attempt's jobs is refused and fails.
+        passed = self.run_step(self.fixture("rerun-macos-attempt-4-pr-276.json"))
+        self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+        self.assertEqual(passed.stdout, "All 28 jobs of this run attempt but this one and the advisory ones passed or were skipped.\n")
 
     def test_fails_when_the_jobs_cannot_be_read(self):
         result = self.run_step(None)
