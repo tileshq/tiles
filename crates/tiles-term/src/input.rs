@@ -1105,6 +1105,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn punctuation_straight_after_alt_and_a_bracket_is_typed() {
+        // A string that begins `ESC ]` goes on with a digit, so a space, a
+        // mark or a sign typed after Alt-] is that key.
+        assert_eq!(parse(b"\x1b];q"), typed(";q"));
+        for mark in (0x20..=0x3f).filter(|b: &u8| !b.is_ascii_digit()) {
+            let want = [Key::Char(char::from(mark)), Key::Char('q')];
+            reads(&[0x1b, b']', mark, b'q'], &keys(&want));
+        }
+    }
+
     // What bytes alone cannot tell, and so reads as it did (ADR-210).
     #[test]
     fn what_bytes_alone_cannot_tell_reads_as_before() {
