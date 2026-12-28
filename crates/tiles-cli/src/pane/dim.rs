@@ -9,7 +9,7 @@
 //! again once it has the keyboard. It does so only where it knows all of
 //! this: Tiles opened it as a split of Ghostty, which it says with
 //! `--linked`, and the terminal said that the pane lost the keyboard (mode
-//! 1004). Anywhere else, and where the card cannot be shown as designed
+//! 1004). Anywhere else, and where the card cannot be shown near its design
 //! whatever is sent, the pane sends the design's colours as before.
 //!
 //! Only the bytes to the terminal change. The painter, the look and the
@@ -53,7 +53,7 @@ impl Split {
     }
 
     /// What to draw against for cards in `palette`'s colours, or `None`
-    /// where its card cannot be shown as designed: a light card under
+    /// where its card cannot be shown near its design: a light card under
     /// a dark background.
     pub(super) fn dim(self, background: Option<[u8; 3]>, palette: &Palette) -> Option<Dim> {
         Dim::of(
