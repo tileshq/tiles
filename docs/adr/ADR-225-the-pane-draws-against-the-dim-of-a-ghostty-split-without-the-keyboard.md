@@ -28,12 +28,12 @@ When the report changes, the pane sends everything again in one synchronised upd
 
 `tiles_term::dim` holds the arithmetic and writes nothing. For a colour `c` it sends `(c − 0.3 × fill) / 0.7`, which the dim shows as `c`. Where a channel of that is outside a byte, it is cut to the byte's range and the colour is then moved towards white, or black, until it is shown as light as the design's is, by contrast's own measure of lightness. It gives up some hue and keeps its contrast with the card and with everything else on it. Cutting alone would not: on the plain dark theme the red designed at 4.69:1 would be shown at 3.10:1. A colour whose lightness even white or black cannot reach is sent as white or black: ink designed at 12.95:1 is shown at 8.20:1, and nothing designed under 7.5:1 loses more than 0.1.
 
-Where the card itself is cut, as a white card under a slightly darker page, every colour is sent for the lightness that keeps its contrast with the card as it is shown.
+Where the card itself is cut, every colour is sent for the lightness that keeps its contrast with the card as the card is shown, not as designed. This near path is there for a light theme: a white card under its own, slightly darker page needs a channel above 255 to come back, so the card cannot be shown exactly, and without the path such a theme would be left dimmed in a Ghostty with a light background. It holds only where the card is shown within 1.1:1 of its design; past that the pane sends the design's colours.
 
 The same function serves the pictures, pixel by pixel on the engine's unpremultiplied frame with the alpha left alone, the page's fill, and the status line's text and key-cap colours.
 
 - **The fill** is the background colour Ghostty answers to `OSC 11 ; ?`, which the pane asks with its start-up probe only where it may draw against a dim. Where Ghostty gives none, it is the theme's page colour. A config that sets `unfocused-split-fill` to another colour is not seen.
-- **The opacity** is 0.7. `TILES_SPLIT_OPACITY` names another, as Ghostty's config has it, and `off` or 1 says that the terminal dims no split, so the pane draws against none. A user who turns the dim off in Ghostty's config sets it to `off`; without it the pane without the keyboard is drawn lighter than the design, at more contrast, never less.
+- **The opacity** is 0.7. `TILES_SPLIT_OPACITY` names another, as Ghostty's config has it, and `off` or 1 says that the terminal dims no split, so the pane draws against none. A user who turns the dim off in Ghostty's config sets it to `off`, as `tiles check` says, and a split Tiles opens is passed the value the session has, as it is the theme; without it the pane without the keyboard is drawn lighter than the design, at more contrast, never less.
 
 ### What stays the design's
 
@@ -41,7 +41,7 @@ The engine, the painter, the look and the cache are untouched: the colours chang
 
 ### The line in `tiles check`
 
-In Ghostty and `WezTerm`, `tiles check` prints one passing line: that the terminal dims a split while another one has the keyboard, the cards in it too, and the line of its config that keeps them at full contrast (`unfocused-split-opacity = 1`; `inactive_pane_hsb = { saturation = 1.0, brightness = 1.0 }`). It is the only help for cards a harness shows inline in such a split, and for `WezTerm`.
+In Ghostty and `WezTerm`, `tiles check` prints one passing line: that the terminal dims a split while another one has the keyboard, the cards in it too, and the line of its config that keeps them at full contrast (`unfocused-split-opacity = 1`; `inactive_pane_hsb = { saturation = 1.0, brightness = 1.0 }`). In Ghostty the line goes on to say to set `TILES_SPLIT_OPACITY=off` after it, so that the pane stops drawing against a dim that is no longer there. It is the only help for cards a harness shows inline in such a split, and for `WezTerm`.
 
 ### Alternatives
 

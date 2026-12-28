@@ -55,8 +55,8 @@ const RUN_OUTPUT: u64 = 1 << 20;
 /// The pane that shows card `id` on the line at `address`, as a split is
 /// given it; [`by_hand`] is what the user is given to run. Its variables
 /// make the pane read the cards and settings this process does, wherever the
-/// split's own environment would put them, and use Omni or not as it does
-/// (ADR-071). None holds a secret or tells one Omni from another, since the
+/// split's own environment would put them, use Omni or not as it does
+/// (ADR-071), and draw against the dim this process was told of (ADR-225). None holds a secret or tells one Omni from another, since the
 /// model reads the command where the user runs it.
 fn start(tiles: &str, id: &str, address: &str, env: &dyn Fn(&str) -> Option<String>) -> Start {
     let dir = |dir: Option<PathBuf>| {
@@ -68,6 +68,7 @@ fn start(tiles: &str, id: &str, address: &str, env: &dyn Fn(&str) -> Option<Stri
         (cache::ENV_CACHE_DIR, dir(cache::default_dir(env))),
         (settings::ENV_CONFIG_DIR, dir(config)),
         ("TILES_THEME", env("TILES_THEME")),
+        (super::dim::OPACITY, env(super::dim::OPACITY)),
         (SCALE_ENV, env(SCALE_ENV)),
         (RUN_OMNI_ENV, env(RUN_OMNI_ENV)),
     ];
@@ -106,7 +107,9 @@ fn runs_as_tiles(path: &str, this: &Path) -> bool {
 /// variable is left out only where a pane started without it does the same
 /// from any shell: a scale that is the one drawn at with none, and
 /// [`RUN_OMNI_ENV`] at `0`, since a session started without Omni draws no
-/// card whose rows come from Omni and tells its pane none to ask (ADR-071).
+/// card whose rows come from Omni and tells its pane none to ask (ADR-071),
+/// and the split's opacity, which only a pane Tiles opened as a split reads
+/// (ADR-225).
 /// The cache and settings directories always stay, whatever their value:
 /// Codex starts its MCP servers with a trimmed environment, so this process
 /// cannot vouch that the user's shell would find the same `XDG_*`
@@ -121,6 +124,7 @@ fn by_hand(start: &Start, tiles: &Path, env: &dyn Fn(&str) -> Option<String>) ->
     let says_something = |var: &String| match var.split_once('=') {
         Some((SCALE_ENV, value)) => (scale(value) - scale("")).abs() > f32::EPSILON,
         Some((RUN_OMNI_ENV, value)) => value != "0",
+        Some((super::dim::OPACITY, _)) => false,
         _ => true,
     };
     let mut program = start.program.clone();

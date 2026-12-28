@@ -2126,6 +2126,7 @@ fn the_command_carries_the_cards_home_and_no_secret() {
             "TILES_CACHE_DIR=/v-TILES_CACHE_DIR",
             "TILES_CONFIG_DIR=/v-TILES_CONFIG_DIR",
             "TILES_THEME=/v-TILES_THEME",
+            "TILES_SPLIT_OPACITY=/v-TILES_SPLIT_OPACITY",
             "TILES_SCALE=/v-TILES_SCALE",
             "TILES_RUN_OMNI=/v-TILES_RUN_OMNI",
             "/opt/tiles",
@@ -2285,7 +2286,12 @@ fn given_by_hand(tiles: &str, path: &str, set: &[(&str, &str)]) -> String {
             "{dir} in {words:?}"
         );
     }
-    for key in ["TILES_THEME", "TILES_SCALE", "TILES_RUN_OMNI"] {
+    for key in [
+        "TILES_THEME",
+        "TILES_SPLIT_OPACITY",
+        "TILES_SCALE",
+        "TILES_RUN_OMNI",
+    ] {
         if let Some(value) = env(key) {
             let var = format!("{key}={value}");
             assert!(words.contains(&var), "{var} in {words:?}");
@@ -2338,11 +2344,14 @@ fn the_command_given_by_hand_leaves_out_only_what_any_shell_does_anyway() {
         );
     }
     // The usual scale spelled another way, or no scale and no Omni word at
-    // all, says nothing new.
+    // all, says nothing new; nor does the split's opacity, which a pane
+    // started by hand is never drawn against (ADR-225).
     for set in [
         &[("TILES_SCALE", "2.0")][..],
         &[("TILES_SCALE", "")],
         &[("TILES_RUN_OMNI", "")],
+        &[("TILES_SPLIT_OPACITY", "off")],
+        &[("TILES_SPLIT_OPACITY", "0.5")],
     ] {
         assert_eq!(given(set), shortest, "{set:?}");
     }
