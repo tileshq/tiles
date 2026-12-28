@@ -1441,3 +1441,127 @@ fn extrema(path: &[(f32, f32)], lo: f32, hi: f32) -> Option<(f32, f32)> {
     }
     best
 }
+
+#[cfg(test)]
+mod tests {
+    use skia_safe::Rect;
+
+    use super::{belongs_to_point, best_choices, extrema, gaps};
+
+    /// A gridline at y 50 from 0 to 100 is cut 2 px clear of each value box
+    /// it passes through, in order across, and runs on past a box it
+    /// misses.
+    #[test]
+    fn a_gridline_is_cut_two_pixels_clear_of_each_value_it_strikes() {
+        let on = |l: f32, r: f32| Rect::from_ltrb(l, 45.0, r, 55.0);
+        assert_eq!(gaps(50.0, (0.0, 100.0), &[]), vec![(0.0, 100.0)]);
+        assert_eq!(
+            gaps(50.0, (0.0, 100.0), &[on(60.0, 70.0), on(10.0, 20.0)]),
+            vec![(0.0, 8.0), (22.0, 58.0), (72.0, 100.0)]
+        );
+        // Over and under the line by 2 px a box still cuts it; a hair more
+        // and it does not.
+        assert_eq!(
+            gaps(43.0, (0.0, 100.0), &[on(10.0, 20.0)]),
+            vec![(0.0, 8.0), (22.0, 100.0)]
+        );
+        assert_eq!(
+            gaps(57.0, (0.0, 100.0), &[on(10.0, 20.0)]),
+            vec![(0.0, 8.0), (22.0, 100.0)]
+        );
+        assert_eq!(
+            gaps(42.9, (0.0, 100.0), &[on(10.0, 20.0)]),
+            vec![(0.0, 100.0)]
+        );
+        assert_eq!(
+            gaps(57.1, (0.0, 100.0), &[on(10.0, 20.0)]),
+            vec![(0.0, 100.0)]
+        );
+    }
+
+    /// A box over the line's start or end leaves only the run inside, two
+    /// boxes 4 px apart leave no run between them, and a cut past the
+    /// line's end leaves no run back to front.
+    #[test]
+    fn a_gridline_cut_at_its_ends_keeps_only_runs_inside_it() {
+        let on = |l: f32, r: f32| Rect::from_ltrb(l, 45.0, r, 55.0);
+        assert_eq!(
+            gaps(50.0, (0.0, 100.0), &[on(-5.0, 5.0)]),
+            vec![(7.0, 100.0)]
+        );
+        assert_eq!(
+            gaps(50.0, (0.0, 100.0), &[on(95.0, 110.0)]),
+            vec![(0.0, 93.0)]
+        );
+        assert_eq!(
+            gaps(50.0, (0.0, 100.0), &[on(10.0, 30.0), on(34.0, 40.0)]),
+            vec![(0.0, 8.0), (42.0, 100.0)]
+        );
+        assert_eq!(
+            gaps(50.0, (0.0, 100.0), &[on(90.0, 110.0), on(120.0, 130.0)]),
+            vec![(0.0, 88.0)]
+        );
+        assert_eq!(gaps(50.0, (0.0, 100.0), &[on(-10.0, 110.0)]), vec![]);
+    }
+
+    /// The highest and lowest the line runs between two places across: its
+    /// points there and where it crosses each end, a step straight up taken
+    /// whole, and nothing where the line does not reach.
+    #[test]
+    fn the_line_s_extremes_between_two_places_count_its_points_and_its_ends() {
+        let path = [(0.0, 10.0), (10.0, 20.0), (20.0, 0.0)];
+        assert_eq!(extrema(&path, 5.0, 15.0), Some((10.0, 20.0)));
+        assert_eq!(extrema(&path, 12.0, 18.0), Some((4.0, 16.0)));
+        assert_eq!(extrema(&path, 0.0, 0.0), Some((10.0, 10.0)));
+        assert_eq!(extrema(&path, 20.0, 30.0), Some((0.0, 0.0)));
+        assert_eq!(extrema(&path, 21.0, 30.0), None);
+        assert_eq!(extrema(&path, -9.0, -1.0), None);
+        let step = [(0.0, 40.0), (10.0, 40.0), (10.0, 5.0), (20.0, 5.0)];
+        assert_eq!(extrema(&step, 10.0, 10.0), Some((5.0, 40.0)));
+        assert_eq!(extrema(&step, 2.0, 8.0), Some((40.0, 40.0)));
+    }
+
+    /// A value belongs to its point while its middle is no farther from it
+    /// than from any other point of the line.
+    #[test]
+    fn a_value_belongs_to_the_point_its_middle_is_nearest() {
+        // Size 10: the middle stands 3.5 px over the baseline. At (5, 30)
+        // the value is 20 px from its point and 20 px from the other: a tie
+        // still belongs.
+        let path = [(5.0, 50.0), (5.0, 10.0)];
+        assert!(belongs_to_point(&path, 5.0, 50.0, 43.5, 10.0));
+        assert!(belongs_to_point(&path, 5.0, 50.0, 33.5, 10.0));
+        assert!(!belongs_to_point(&path, 5.0, 50.0, 33.4, 10.0));
+        assert!(!belongs_to_point(&path, 5.0, 50.0, 23.5, 10.0));
+    }
+
+    /// Of three labels with two places each, where the first's first place
+    /// meets the second's first and the third's first meets the second's
+    /// second, the choices that write all three come first, in preference
+    /// order, up to the limit asked.
+    #[test]
+    fn the_best_choices_write_the_most_labels_in_preference_order() {
+        let boxes = vec![vec![0, 1], vec![10, 11], vec![20, 21]];
+        let clash = |a: &i32, b: &i32| matches!((a.min(b), a.max(b)), (0, 10) | (11, 20));
+        let apart = |a: &i32, b: &i32| !clash(a, b);
+        let all = best_choices(&boxes, &apart, 8);
+        assert_eq!(
+            all,
+            vec![
+                vec![Some(0), Some(1), Some(1)],
+                vec![Some(1), Some(0), Some(0)],
+                vec![Some(1), Some(0), Some(1)],
+                vec![Some(1), Some(1), Some(1)],
+            ]
+        );
+        assert_eq!(best_choices(&boxes, &apart, 2), all[..2].to_vec());
+        assert_eq!(best_choices(&boxes, &apart, 1), all[..1].to_vec());
+        // Where no two can stand together, one is written, the first that
+        // can be, and a label with no place is left out.
+        let never = |_: &i32, _: &i32| false;
+        assert_eq!(
+            best_choices(&[vec![], vec![5], vec![6]], &never, 8),
+            vec![vec![None, Some(0), None], vec![None, None, Some(0)]]
+        );
+    }
+}
