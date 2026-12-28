@@ -1588,9 +1588,12 @@ fn the_status_line_says_when_the_pane_read_a_closing_total() {
 
 // `tiles pane` reads a call through the pass that corrects it, as the chart
 // tool does. What that pass changed is on the first frame's status line, in
-// the words `tiles render` prints: for the gallery's column card as it
-// stands, and for the same card under a title that names no month, whose
-// highlight the pass leaves out and its note with it.
+// the words `tiles render` prints. The sentences themselves are checked on
+// the gallery's column card under a title that names no month at all, whose
+// highlight the pass leaves out, and its note with it, whatever its rule
+// makes of a title that spells a month out ("November") and a highlight
+// written short ("Nov"); that rule is the pass's, not the pane's, and today
+// it leaves the highlight out of the card as it stands too.
 #[test]
 fn the_status_line_says_what_was_corrected_as_the_call_was_read() {
     const NO_HIGHLIGHT: &str = "The title names no highlighted value (\"Nov\"), so Tiles drew \
@@ -1617,6 +1620,9 @@ fn the_status_line_says_what_was_corrected_as_the_call_was_read() {
         assert!(status.success(), "{name}: {status:?}");
         out
     };
+    // The card as it stands: the line holds whatever the read left on it.
+    // This would pass on a card the pass left alone; the copy below is
+    // where the sentences are checked.
     let out = first_frame("corrected-gallery", &gallery);
     let read = Dashboard::of(&as_it_stands);
     for note in &read.call.intents[0].notes {

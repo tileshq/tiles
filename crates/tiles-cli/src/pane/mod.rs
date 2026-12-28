@@ -3445,6 +3445,7 @@ mod tests {
                 fetches: false,
                 job: None,
             }),
+            // The gallery's column card under a title that names no month.
             "c0221c" => Ok(Saved {
                 json: corrected(),
                 fetches: false,
@@ -3585,9 +3586,13 @@ mod tests {
         .unwrap()
     }
 
-    /// That card under a title that names no month, so that the pass which
-    /// corrects a call leaves its highlight out, and its note with it
-    /// (ADR-003).
+    /// That card under a title that names no month at all. Whether a title
+    /// that spells a month out ("November") names a highlight written short
+    /// ("Nov") is the correction pass's rule, not the pane's, and that rule
+    /// may change; today the pass leaves the highlight out of the card as it
+    /// stands too. A title that names no month leaves the highlight out, and
+    /// its note with it, under any such rule (ADR-003), so the sentences the
+    /// pane must say are checked on this copy.
     fn corrected() -> String {
         let mut call: serde_json::Value = serde_json::from_str(&gallery_column()).unwrap();
         call["title"] = "Refunds nearly doubled after the checkout bug".into();
@@ -3601,8 +3606,10 @@ mod tests {
 
     // The pane reads a call through the pass that corrects it, as the chart
     // tool does, and says what that pass changed, in the words and the order
-    // `tiles render` prints: for the gallery's card as it stands, and for
-    // the same card once its title names no month.
+    // `tiles render` prints. The sentences themselves are checked on the
+    // copy under a title that names no month. The check on the gallery's
+    // card as it stands holds the pane to whatever the read left on that
+    // card; it would pass on a card the pass left alone.
     #[test]
     fn the_pane_says_what_was_corrected_as_it_read_the_call() {
         let painter = EnginePainter::new().unwrap();
