@@ -3456,33 +3456,6 @@ fn the_pane_reads_on_after_alt_and_a_byte_that_could_begin_a_string() {
     assert!(out.ends_with(LEAVE));
 }
 
-// ADR-210: a paste whose start marker lost its ESC to a slow link, the rest
-// coming after the ESC was read as the Escape key, is still one paste and no
-// key: its `r` resets nothing and its `q` closes nothing.
-#[test]
-fn a_paste_whose_esc_came_long_before_the_rest_of_its_marker_is_no_key() {
-    let board = Dashboard::new();
-    let (bar_x, bar_y) = first_mark(&board, "bar");
-    let mut pane = Pane::start("split-paste", &fixture("dashboard.json"), &[]);
-    pane.first_frame();
-    pane.send(b"\x1b");
-    pane.wait_trace_alive(" escape waited_ms=", 1);
-    let pasted = b"r resets, q quits";
-    pane.send(&[b"[200~", &pasted[..], b"\x1b[201~"].concat());
-    // The pointer on a bar: only a pane still there draws its hover.
-    pane.send(&report(35, bar_x, bar_y, 'M'));
-    pane.wait_trace_alive("kind=hover bytes", 1);
-    pane.send(b"q");
-    let (status, out, trace) = pane.finish();
-    assert!(status.success(), "{status:?}");
-    assert_eq!(kinds(&trace), ["first", "hover"]);
-    assert!(
-        trace.contains(&format!(" paste bytes={} cut=no", pasted.len())),
-        "one paste, dropped whole: {trace}"
-    );
-    assert!(out.ends_with(LEAVE));
-}
-
 // ADR-013: a refusal of a fetched card may quote a row, so the server is told
 // only that there was one; the user reads the rest on the pane's terminal.
 #[cfg(debug_assertions)]

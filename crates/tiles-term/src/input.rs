@@ -23,10 +23,6 @@
 //! has sent nothing more for a moment. An ESC followed by a report the
 //! terminal sends (a mouse or focus report, a reply), which never carries
 //! Alt as an ESC before it, is the Escape key too, read before the report.
-//! A `[` that comes after that silence still begins a sequence: a slow
-//! link can hold the rest of an arrow, a report or a paste's start marker
-//! back for longer than the reader waits, and read as typed text it would
-//! act as keys.
 //!
 //! An ESC and `]`, `P` or `_` begin a string (OSC, DCS, APC) only when the
 //! byte after them is how a string the terminal sends goes on
@@ -162,10 +158,6 @@ pub enum Key {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Ground,
-    /// After an ESC that [`Parser::quiet`] read as the Escape key: a `[`
-    /// is still the rest of a sequence whose ESC came long before it, and
-    /// any other byte is read as it is from [`State::Ground`].
-    Late,
     /// After an ESC that began nothing yet; `owed` when an ESC came before
     /// it, which is the Escape key if a report follows.
     Escape {
@@ -265,15 +257,14 @@ impl Parser {
     }
 
     /// The terminal sent nothing more for a moment. An ESC that
-    /// [`Parser::escape_waits`] is the Escape key, and a `[` after it still
-    /// begins a sequence. An ESC and `]`, `P` or `_` with nothing after
-    /// them were that character typed with Alt held, and say nothing: a
-    /// string the terminal sends comes with its body. Anything else cut
-    /// short goes on waiting for its end.
+    /// [`Parser::escape_waits`] is the Escape key. An ESC and `]`, `P` or
+    /// `_` with nothing after them were that character typed with Alt
+    /// held, and say nothing: a string the terminal sends comes with its
+    /// body. Anything else cut short goes on waiting for its end.
     pub fn quiet(&mut self, out: &mut Vec<Event>) {
         match self.state {
             State::Escape { .. } => {
-                self.state = State::Late;
+                self.state = State::Ground;
                 out.push(Event::Key(Key::Escape));
             }
             State::Opening { .. } => self.state = State::Ground,
@@ -344,8 +335,6 @@ impl Parser {
             return;
         }
         match self.state {
-            // The rest of a sequence whose ESC came a silence before it.
-            State::Late if b == b'[' => self.start_sequence(State::Csi { owed: false }),
             State::Escape { owed } => self.escaped(b, owed, out),
             State::Csi { owed } => self.csi(b, owed, out),
             State::Ss3 => self.ss3(b, out),
@@ -356,10 +345,9 @@ impl Parser {
                 };
             }
             // With no sequence open the byte is read as it is. So it is
-            // after an ESC long past, and after an ESC and a `]`, `P` or
-            // `_` that no string followed: that was a character typed with
-            // Alt held, and is dropped.
-            State::Ground | State::Late | State::Opening { .. } => self.ground(b, out),
+            // after an ESC and a `]`, `P` or `_` that no string followed:
+            // that was a character typed with Alt held, and is dropped.
+            State::Ground | State::Opening { .. } => self.ground(b, out),
             State::Text { escape, seen } => {
                 self.state = match b {
                     b'\\' if escape => State::Ground,
@@ -873,6 +861,13 @@ mod tests {
         assert_eq!(out, keys(&[Key::Escape]));
         // The key after it is itself again.
         assert_eq!(p.parse(b"q"), keys(&[Key::Char('q')]));
+        // A known limit: a sequence whose ESC came a silence before the
+        // rest is Escape and then typed text.
+        let mut p = Parser::new();
+        let mut out = p.parse(b"\x1b");
+        p.quiet(&mut out);
+        p.feed(b"[B", &mut out);
+        assert_eq!(out, [&keys(&[Key::Escape])[..], &typed("[B")].concat());
         // Quiet with no ESC waiting says nothing, and ends nothing cut
         // short: a report, a string, a character and a paste go on.
         for (cut, rest, want) in [
@@ -1107,58 +1102,6 @@ mod tests {
                 Event::Key(Key::Enter),
                 Event::Key(Key::Up),
             ],
-        );
-    }
-
-    #[test]
-    fn a_sequence_whose_esc_came_a_silence_before_the_rest_is_read_whole() {
-        // A slow link can hold the rest back for longer than the reader
-        // waits: the ESC is the Escape key by then, and the rest is still
-        // the arrow, the report or the paste it was sent as, not typed text.
-        for (rest, want) in [
-            (&b"[B"[..], Event::Key(Key::Down)),
-            (b"[5~", Event::Key(Key::PageUp)),
-            (b"[<0;1;1M", mouse(MouseKind::Press(0), 0, 0)),
-            (b"[I", Event::Focus(true)),
-            (
-                b"[200~r resets, q quits\x1b[201~",
-                paste(b"r resets, q quits"),
-            ),
-        ] {
-            let mut p = Parser::new();
-            let mut out = p.parse(b"\x1b");
-            p.quiet(&mut out);
-            p.feed(rest, &mut out);
-            assert_eq!(out, [Event::Key(Key::Escape), want], "{rest:?}");
-            // And the key after it is itself.
-            assert_eq!(p.parse(b"q"), typed("q"), "{rest:?}");
-        }
-        // Only a `[` goes on from that ESC. Any other byte is read as it
-        // is, the `O` of an application mode arrow and what begins a
-        // string among them, and a `[` after one is text again.
-        let mut p = Parser::new();
-        let mut out = p.parse(b"\x1b");
-        p.quiet(&mut out);
-        p.feed(b"OA]0;[B", &mut out);
-        assert_eq!(out, [&keys(&[Key::Escape])[..], &typed("OA]0;[B")].concat());
-        // The price: a `[` typed right after Escape begins a sequence too,
-        // and is dropped with what ends it. The next ESC ends it at once.
-        let mut p = Parser::new();
-        let mut out = p.parse(b"\x1b");
-        p.quiet(&mut out);
-        p.feed(b"[xq", &mut out);
-        assert_eq!(out, keys(&[Key::Escape, Key::Char('q')]));
-        let mut p = Parser::new();
-        let mut out = p.parse(b"\x1b");
-        p.quiet(&mut out);
-        p.feed(b"[\x1b[<35;1;1Mq", &mut out);
-        assert_eq!(
-            out,
-            [
-                Event::Key(Key::Escape),
-                mouse(HOVER, 0, 0),
-                Event::Key(Key::Char('q')),
-            ]
         );
     }
 

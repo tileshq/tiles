@@ -329,10 +329,7 @@ proptest! {
     /// A lone ESC is the Escape key once the terminal is quiet, and only
     /// then of what follows it with no silence: with a key sequence, a
     /// character or a paste after it, it is no key, and a silence anywhere
-    /// else in the stream says nothing. What comes after the silence is
-    /// read as it was sent, but for a typed `[` first, which is taken for
-    /// the rest of a sequence
-    /// ([`a_sequence_whose_esc_came_a_silence_before_it_is_escape_and_the_sequence`]).
+    /// else in the stream says nothing.
     #[test]
     fn a_lone_esc_is_escape_only_after_a_silence(
         before in prop::collection::vec((event(), any::<bool>()), 0..4),
@@ -345,7 +342,6 @@ proptest! {
         let events = |events: &[(Event, bool)]| -> Vec<Event> {
             events.iter().map(|(e, _)| e.clone()).collect()
         };
-        prop_assume!(all(&after).first() != Some(&b'['));
         // ESC, a silence, and what follows: Escape between the two.
         let mut parser = Parser::new();
         let mut read = parser.parse(&[&all(&before)[..], b"\x1b"].concat());
@@ -402,41 +398,6 @@ proptest! {
         let mut read = parser.parse(&[&all(&before)[..], b"\x1b"].concat());
         prop_assert!(parser.escape_waits());
         parser.feed(&[&led[..], &all(&after)].concat(), &mut read);
-        prop_assert_eq!(&read, &want);
-    }
-
-    /// A sequence whose ESC came a silence before the rest of it, held
-    /// back by a slow link for longer than the reader waits: the ESC is
-    /// the Escape key by then, and the rest is still the key, the report,
-    /// the reply or the paste it was sent as, and no typed text.
-    #[test]
-    fn a_sequence_whose_esc_came_a_silence_before_it_is_escape_and_the_sequence(
-        before in prop::collection::vec((event(), any::<bool>()), 0..4),
-        next in (event(), any::<bool>()),
-        after in prop::collection::vec((event(), any::<bool>()), 0..4),
-        cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..6),
-    ) {
-        let all = |events: &[(Event, bool)]| -> Vec<u8> {
-            events.iter().flat_map(|(e, alt)| sent(e, *alt)).collect()
-        };
-        let led = sent(&next.0, next.1);
-        prop_assume!(led.starts_with(b"\x1b["));
-        let mut parser = Parser::new();
-        let mut read = parser.parse(&[&all(&before)[..], b"\x1b"].concat());
-        parser.quiet(&mut read);
-        // The rest comes in reads cut anywhere.
-        let rest = [&led[1..], &all(&after)].concat();
-        let mut at: Vec<usize> = cuts.iter().map(|c| c.index(rest.len() + 1)).collect();
-        at.push(0);
-        at.push(rest.len());
-        at.sort_unstable();
-        for w in at.windows(2) {
-            parser.feed(&rest[w[0]..w[1]], &mut read);
-        }
-        let mut want: Vec<Event> = before.iter().map(|(e, _)| e.clone()).collect();
-        want.push(Event::Key(Key::Escape));
-        want.push(next.0);
-        want.extend(after.iter().map(|(e, _)| e.clone()));
         prop_assert_eq!(&read, &want);
     }
 
