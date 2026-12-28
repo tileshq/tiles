@@ -124,7 +124,13 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         })
         .collect();
     let mut named: Option<(Rect, Rect)> = None;
-    let mut written: Vec<Rect> = Vec::new();
+    // The axis's tick labels count as written: a value may not meet them.
+    let mut written: Vec<Rect> = c
+        .items
+        .iter()
+        .filter(|t| t.part == Part::AxisLabel)
+        .filter_map(|t| c.text_box(t))
+        .collect();
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
         let (e, col) = c.mark_color(hl);
@@ -168,9 +174,9 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         );
         c.items[fade].grow = Grow::Fade;
         let value = c.text_box(&c.items[fade]);
-        // Named values on narrow columns: one that would meet a value
-        // already written, or another column, is left out, and read from the
-        // axis.
+        // Named values on narrow columns: one that would meet a value or
+        // tick label already written, or another column, is left out, and
+        // read from the axis.
         if let Some(b) = value {
             let meets = |w: &Rect| {
                 b.left < w.right && w.left < b.right && b.top < w.bottom && w.top < b.bottom

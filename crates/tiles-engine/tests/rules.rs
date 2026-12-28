@@ -5779,15 +5779,23 @@ fn currency_columns(n: usize, base: i64, named: &[usize], target: bool) -> serde
     v
 }
 
-/// No value box meets another value's box or another column's bar; where
-/// every column carries its value, none reaches over another column; and a
-/// card that leaves a value out has an axis to read it from (M1, M7).
+/// No value box meets another value's box, an axis tick label or another
+/// column's bar; where every column carries its value, none reaches over
+/// another column; and a card that leaves a value out has an axis to read it
+/// from (M1, M7).
 fn assert_values_clear(e: &Engine, s: &Scene, n: usize, what: &str) {
     let values: Vec<skia_safe::Rect> = s.part(Part::Value).map(|t| text_box(e, t)).collect();
+    let ticks: Vec<skia_safe::Rect> = s.part(Part::AxisLabel).map(|t| text_box(e, t)).collect();
     let bars: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
     for (i, a) in values.iter().enumerate() {
         for b in &values[i + 1..] {
             assert!(!overlaps(a, b), "{what}: values {a:?} and {b:?} meet");
+        }
+        for t in &ticks {
+            assert!(
+                !overlaps(a, t),
+                "{what}: value {a:?} meets the tick label {t:?}"
+            );
         }
         // A value is centred on its own column; any other it meets covers it.
         let mid = f32::midpoint(a.left, a.right);
@@ -5878,17 +5886,27 @@ fn m7_column_values_wider_than_their_columns_never_run_into_the_next() {
         }
         width += 8.0;
     }
-    // Three named columns low, high, low: the middle value clears both, and
-    // the third, clear of the middle one, still meets the first.
-    for n in 3..=8 {
-        for target in [false, true] {
-            let mut v = currency_columns(n, 412_345, &[0, 1, 2], target);
-            for (i, revenue) in [420_000, 560_000, 430_000].into_iter().enumerate() {
-                v["data"]["rows"][i]["revenue"] = revenue.into();
+    // Three columns low, high, low, all or only the high one named: the
+    // middle value clears both, the third, clear of the middle one, still
+    // meets the first, and the high one beside the axis meets its top tick
+    // label.
+    for n in 3..=10 {
+        for named in [&[1][..], &[0, 1, 2]] {
+            for target in [false, true] {
+                let mut v = currency_columns(n, 412_345, named, target);
+                for (i, revenue) in [420_000, 560_000, 430_000].into_iter().enumerate() {
+                    v["data"]["rows"][i]["revenue"] = revenue.into();
+                }
+                let mut width = tiles_engine::MIN_WIDTH;
+                while width <= 320.0 {
+                    let s = at(&v, width);
+                    let what = format!(
+                        "{n} columns low, high, low at {width} px, named {named:?}, target {target}"
+                    );
+                    assert_values_clear(&e, &s, n, &what);
+                    width += 8.0;
+                }
             }
-            let s = at(&v, tiles_engine::MIN_WIDTH);
-            let what = format!("{n} columns low, high, low at 280 px, target {target}");
-            assert_values_clear(&e, &s, n, &what);
         }
     }
 }
