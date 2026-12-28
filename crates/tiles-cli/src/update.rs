@@ -1441,7 +1441,7 @@ fn with_cargo(
             ""
         };
         format!(
-            "Run {install} to update it, or {TO_RELEASE} tiles update --tag v{new}{older}, then {}, to switch to the release build",
+            "Run {install} to update it, or {TO_RELEASE} tiles update v{new}{older}, then {}, to switch to the release build",
             cargo_uninstall(root)
         )
     };

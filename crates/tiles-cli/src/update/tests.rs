@@ -2106,7 +2106,7 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
         root.display()
     );
     let switch = format!(
-        "nothing was changed. Run {install} to update it, or TILES_BIN_DIR=~/.local/bin tiles update --tag v9.9.9, then cargo uninstall --root {} tiles-cli, to switch to the release build",
+        "nothing was changed. Run {install} to update it, or TILES_BIN_DIR=~/.local/bin tiles update v9.9.9, then cargo uninstall --root {} tiles-cli, to switch to the release build",
         root.display()
     );
 
@@ -2187,6 +2187,19 @@ fn cargos_running(m: &mut Machine) -> (PathBuf, PathBuf) {
     (cargos, root)
 }
 
+/// The arguments of the `tiles update` that `advice`'s switch to the
+/// release build runs first, read as `tiles update` reads its own.
+fn first_step(advice: &str) -> Args {
+    let Some((_, rest)) = advice.split_once("TILES_BIN_DIR=~/.local/bin tiles update") else {
+        panic!("no switch to the release build in {advice}");
+    };
+    let Some((words, _)) = rest.split_once(", then cargo uninstall ") else {
+        panic!("no cargo uninstall after the switch in {advice}");
+    };
+    let words: Vec<String> = words.split_whitespace().map(String::from).collect();
+    parse(&words).unwrap_or_else(|why| panic!("tiles update {words:?}: {why}"))
+}
+
 #[test]
 fn a_switch_from_cargos_tiles_to_the_release_build_never_leaves_no_tiles() {
     // No cargo on PATH. The way to the release build must not start with
@@ -2198,7 +2211,7 @@ fn a_switch_from_cargos_tiles_to_the_release_build_never_leaves_no_tiles() {
     let e = m.run(&Args::default()).unwrap_err();
     assert!(
         e.ends_with(&format!(
-            " to update it, or TILES_BIN_DIR=~/.local/bin tiles update --tag v9.9.9, then {uninstall}, to switch to the release build"
+            " to update it, or TILES_BIN_DIR=~/.local/bin tiles update v9.9.9, then {uninstall}, to switch to the release build"
         )),
         "{e}"
     );
@@ -2210,15 +2223,11 @@ fn a_switch_from_cargos_tiles_to_the_release_build_never_leaves_no_tiles() {
     // Its first step, run from cargo's tiles as it reads, installs the
     // release build where TILES_BIN_DIR names, with no cargo, and leaves
     // cargo's copy for the cargo uninstall after it.
-    let tagged = Args {
-        tag: Some(Version(9, 9, 9)),
-        ..Args::default()
-    };
     m.vars.insert(
         "TILES_BIN_DIR".into(),
         m.root.join("bin").display().to_string(),
     );
-    let lines = m.run(&tagged).unwrap();
+    let lines = m.run(&first_step(&e)).unwrap();
     assert_eq!(
         lines[0],
         format!(
@@ -2250,7 +2259,7 @@ fn a_switch_from_cargos_tiles_on_a_downgrade_names_the_older_release() {
     let e = m.run(&older).unwrap_err();
     assert!(
         e.ends_with(&format!(
-            " to update it, or TILES_BIN_DIR=~/.local/bin tiles update --tag v9.9.9 --allow-older, then cargo uninstall --root {} tiles-cli, to switch to the release build",
+            " to update it, or TILES_BIN_DIR=~/.local/bin tiles update v9.9.9 --allow-older, then cargo uninstall --root {} tiles-cli, to switch to the release build",
             root.display()
         )),
         "{e}"
@@ -2261,7 +2270,7 @@ fn a_switch_from_cargos_tiles_on_a_downgrade_names_the_older_release() {
         "TILES_BIN_DIR".into(),
         m.root.join("bin").display().to_string(),
     );
-    let lines = m.run(&older).unwrap();
+    let lines = m.run(&first_step(&e)).unwrap();
     assert_eq!(
         lines[0],
         format!(
@@ -2562,7 +2571,7 @@ fn tiles_update_builds_a_cargo_install_root_copy_in_its_own_root() {
     assert_eq!(
         m.run(&Args::default()).unwrap_err(),
         format!(
-            "cargo install finished, but {} still says version 0.3.1, not 9.9.9. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or TILES_BIN_DIR=~/.local/bin tiles update --tag v9.9.9, then cargo uninstall --root {r} tiles-cli, to switch to the release build",
+            "cargo install finished, but {} still says version 0.3.1, not 9.9.9. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or TILES_BIN_DIR=~/.local/bin tiles update v9.9.9, then cargo uninstall --root {r} tiles-cli, to switch to the release build",
             rooted.display(),
             r = root.display()
         )
