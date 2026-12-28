@@ -2615,6 +2615,47 @@ fn a_title_of_fillers_draws_the_measures_name() {
     }
 }
 
+/// Empty text under `dashboard` is no title, as an empty `dashboard.title`
+/// is: no heading is drawn, and no note says that a title was read. Text
+/// that can be seen is read as the title and the note says so; text with
+/// nothing to see is read too, and a second note says no heading was drawn
+/// (ADR-207).
+#[test]
+fn empty_text_under_dashboard_is_no_title_and_adds_no_note() {
+    let painter = EnginePainter::new().unwrap();
+    let card = |dashboard: serde_json::Value| {
+        let mut v = big_number("Revenue", 1.0);
+        v["dashboard"] = dashboard;
+        make(
+            &v.to_string(),
+            &painter,
+            &no_omni,
+            &cache(),
+            &Look::default(),
+        )
+        .unwrap()
+    };
+    let empty = card("".into());
+    assert_eq!(empty.heading, None);
+    assert!(empty.notes.is_empty(), "{:?}", empty.notes);
+    let object = card(serde_json::json!({ "title": "" }));
+    assert_eq!(object.heading, None);
+    assert!(object.notes.is_empty(), "{:?}", object.notes);
+    assert!(empty.png == object.png, "empty text draws another picture");
+    let named = card("Sales in 2026".into());
+    assert_eq!(named.heading.as_deref(), Some("Sales in 2026"));
+    assert_eq!(named.notes, [super::BARE_TITLE]);
+    let blank = card(" ".into());
+    assert_eq!(blank.heading, None);
+    assert_eq!(
+        blank.notes,
+        [
+            super::BARE_TITLE,
+            "The dashboard's title had nothing to see, so Tiles drew no heading."
+        ]
+    );
+}
+
 /// One card under a `dashboard` key, which may go without its heading;
 /// several cards may not (ADR-202,
 /// `several_cards_are_refused_without_a_dashboard_title`).
