@@ -1319,24 +1319,19 @@ fn shell_step(
     Ok(failed.is_none())
 }
 
-/// The step for the running `tiles`: `already` when this machine has nothing
-/// left to do, `added` the folder the shell wiring puts on `PATH`, `would`
-/// the folder it would put there in a dry run, and `shell` the wiring,
-/// whose hint says how to put the folder there by hand when the wiring does
-/// not.
+/// The step for the running `tiles`: `added` the folder the shell wiring
+/// puts on `PATH`, `would` the folder it would put there in a dry run, and
+/// `shell` the wiring, whose hint says how to put the folder there by hand
+/// when the wiring does not. Setup puts no `tiles` on `PATH` itself, so one
+/// already there, as `install.sh` or a package leaves it, is `already set
+/// up`.
 fn binary_row(
     copies: &Copies,
-    already: bool,
     (added, would): (Option<&Path>, Option<&Path>),
     shell: Option<&crate::shell::Plan>,
 ) -> Row {
     let row = if copies.on_path {
-        let state = if already {
-            "already set up"
-        } else {
-            "installed"
-        };
-        Row::new(Mark::Done, ON_PATH, state)
+        Row::new(Mark::Done, ON_PATH, "already set up")
     } else if let Some(dir) = added {
         Row::new(
             Mark::Done,
@@ -1662,14 +1657,8 @@ pub fn run(
 
     let (failed, path) = shell_edits(report.shell.as_ref(), args.dry_run, go);
     let added = path.0;
-    let already = !report.changes()
-        && moves.is_empty()
-        && report
-            .plans
-            .iter()
-            .any(|(_, p)| matches!(p, Plan::Current(_) | Plan::ByRun(..)));
     printer.print(
-        &binary_row(&report.copies, already, path, report.shell.as_ref()),
+        &binary_row(&report.copies, path, report.shell.as_ref()),
         out,
     )?;
     let (mut ok, stale_left) = copy_rows(&report.copies, &to_move, printer, out)?;
@@ -1967,7 +1956,6 @@ pub fn run_auto(
         printer.print(
             &binary_row(
                 &report.copies,
-                false,
                 (added.filter(|_| off), None),
                 report.shell.as_ref(),
             ),

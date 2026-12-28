@@ -1114,7 +1114,10 @@ fn an_older_tiles_ahead_on_path_is_named_and_without_a_terminal_left_with_its_mv
         )),
         "{setup}"
     );
-    assert!(setup.contains("  Tiles on PATH  (installed)\n"), "{setup}");
+    assert!(
+        setup.contains("  Tiles on PATH  (already set up)\n"),
+        "{setup}"
+    );
     assert!(!setup.contains("Tiles will move"), "{setup}");
     assert!(!setup.contains("? [y/N] y"), "{setup}");
     assert!(old.exists() && !aside.exists(), "moved without a terminal");
