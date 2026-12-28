@@ -3017,6 +3017,15 @@ impl App<'_> {
         Ok(true)
     }
 
+    /// What ends once the rows asked for on a thread are here, for the loop
+    /// to wake on beside the terminal: a drill's or a card's, one thing
+    /// being asked for at a time.
+    fn awaited(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        use std::os::fd::AsFd as _;
+        let drill = self.drilling.as_ref().map(|d| d.wake.as_fd());
+        drill.or_else(|| self.loading.as_ref().map(|l| l.wake.as_fd()))
+    }
+
     /// What was being fetched is here, or is not to be had: a card's call
     /// or a drill's rows. `false` to quit.
     fn loaded(&mut self, parser: &mut Parser) -> Result<bool, String> {
@@ -3897,12 +3906,9 @@ fn serve(
         let ready = {
             use std::os::fd::AsFd as _;
             let agent = app.agent.borrow();
-            // One thing is asked for at a time: a drill's rows or a card's.
-            let drilling = app.drilling.as_ref().map(|d| d.wake.as_fd());
-            let loading = drilling.or_else(|| app.loading.as_ref().map(|l| l.wake.as_fd()));
             // The only timer: while an ESC waits to be the Escape key.
             let within = lone.map(|at| ESCAPE_WAIT.saturating_sub(at.elapsed()));
-            signals.wait(agent.as_ref().map(|a| a.as_fd()), loading, within)
+            signals.wait(agent.as_ref().map(|a| a.as_fd()), app.awaited(), within)
         };
         if ready.quit {
             break;

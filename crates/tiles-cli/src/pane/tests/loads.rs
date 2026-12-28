@@ -4,7 +4,7 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tiles_engine::Scene;
 use tiles_intent::source::OmniSource;
@@ -569,6 +569,64 @@ fn hover_answers_while_a_drill_loads() {
                 state.drills[&0][0].intent.subtitle.as_deref(),
                 Some("2026-08-01 by week · Omni topic orders · asked at 09:14")
             );
+        },
+    );
+    assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+}
+
+/// Whether what `app` waits on beside the terminal ([`App::awaited`]) ends
+/// within `within`, as the pane's loop would see it.
+fn ends(app: &App<'_>, within: Duration) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let Some(awaited) = app.awaited() else {
+        return false;
+    };
+    let mut fds = [PollFd::from_borrowed_fd(awaited, PollFlags::IN)];
+    let within = Timespec::try_from(within).unwrap();
+    poll(&mut fds, Some(&within)).unwrap();
+    !fds[0].revents().is_empty()
+}
+
+// ADR-220: beside the terminal the pane's loop waits on what it asked for
+// on a thread, a drill's rows as much as a card's: it wakes when Omni
+// answered the drill, and reading once then draws the drilled card, with
+// no key and no pointer report in between.
+#[test]
+fn the_pane_wakes_when_a_drill_is_answered() {
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    let rows = rows_at(&client, &gate);
+    let rows: &Rows<'_> = &rows;
+    let size = (40, 120);
+    with_app_asking(
+        BY_MONTH,
+        size,
+        &no_server(),
+        &tty,
+        &omni(&client),
+        rows,
+        |app| {
+            let screen = first_line(app, &tty);
+            assert!(app.awaited().is_none(), "nothing is asked for yet");
+            let august = mark(app, "2026-08-01");
+            let d = Event::Key(Key::Char('d'));
+            let screen = act(app, &tty, &screen, &[move_to(august.0, august.1), d]);
+            assert!(screen.contains("asking Omni"), "{screen}");
+            assert!(app.awaited().is_some(), "the drill is waited on");
+            assert!(!ends(app, Duration::ZERO), "Omni has not answered");
+
+            gate.open();
+            assert!(ends(app, Duration::from_secs(30)), "the answer wakes it");
+            tty.written.borrow_mut().clear();
+            assert!(app.loaded(&mut Parser::new()).unwrap());
+            let screen = lines_written(&tty).pop().unwrap();
+            assert!(screen.contains("the period by week"), "{screen}");
+            let Content::Dashboard { state, .. } = &app.content else {
+                panic!("a dashboard");
+            };
+            assert_eq!(state.drills[&0].len(), 1);
+            assert!(app.drilling.is_none() && app.awaited().is_none());
         },
     );
     assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
