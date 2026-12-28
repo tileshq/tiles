@@ -10,7 +10,7 @@
 
 ## Decision
 
-- **The skip is shown.** When `worst_cases_beyond_inter_match_their_macos_baselines` (`crates/tiles-engine/tests/golden.rs`) checks nothing because the Mac's fonts differ from the record, it writes one `SKIPPED` line, listing each font line only the record or only the machine has, straight to the process's stderr and appended to `GITHUB_STEP_SUMMARY`. A machine with none of the system fonts, Linux among them, only prints its note, as before.
+- **The skip is shown.** When `worst_cases_beyond_inter_match_their_macos_baselines` (`crates/tiles-engine/tests/golden.rs`) checks nothing because the Mac's fonts differ from the record, it writes one `SKIPPED` line, listing each font line only the record or only the machine has, straight to the process's stderr and appended to `GITHUB_STEP_SUMMARY`. A machine other than a Mac with none of the system fonts, Linux among them, only prints its note, as before; a Mac that loads none of them writes the `SKIPPED` line (amendment of 2026-12-28).
 - **The daily run fails.** When the workflow event (`GITHUB_EVENT_NAME`) is `schedule`, the same skip fails the test with that note. A red daily run sends a failure notice and blocks no merge.
 - **Everything else passes.** Pull requests, pushes and runs outside CI pass with the line, so no merge and no local run is blocked by fonts no one pinned.
 
