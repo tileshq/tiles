@@ -3434,6 +3434,11 @@ mod tests {
                 fetches: false,
                 job: None,
             }),
+            "c0221c" => Ok(Saved {
+                json: corrected(),
+                fetches: false,
+                job: None,
+            }),
             "0419a1" => Ok(Saved {
                 json: BY_MONTH.into(),
                 fetches: true,
@@ -3557,6 +3562,113 @@ mod tests {
                 Some(format!("{} {READ_TOTAL}", super::CHANGED))
             );
         });
+    }
+
+    /// The gallery's column card, which highlights `Nov` and puts a note on
+    /// it under a title that says `November`.
+    fn gallery_column() -> String {
+        std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tiles-engine/tests/intents/gallery/column-highlight.json"
+        ))
+        .unwrap()
+    }
+
+    /// That card under a title that names no month, so that the pass which
+    /// corrects a call leaves its highlight out, and its note with it
+    /// (ADR-003).
+    fn corrected() -> String {
+        let mut call: serde_json::Value = serde_json::from_str(&gallery_column()).unwrap();
+        call["title"] = "Refunds nearly doubled after the checkout bug".into();
+        call.to_string()
+    }
+
+    /// What that pass says it left out of [`corrected`].
+    const NO_HIGHLIGHT: &str = "The title names no highlighted value (\"Nov\"), so Tiles drew \
+        the card without a highlight; highlight only the items a title's claim names.";
+    const NO_NOTE: &str = "Tiles left the note out, since no highlighted mark carries it.";
+
+    // The pane reads a call through the pass that corrects it, as the chart
+    // tool does, and says what that pass changed, in the words and the order
+    // `tiles render` prints: for the gallery's card as it stands, and for
+    // the same card once its title names no month.
+    #[test]
+    fn the_pane_says_what_was_corrected_as_it_read_the_call() {
+        let painter = EnginePainter::new().unwrap();
+        let refuse = |_: Query<'_>, _: Instant| -> Result<_, String> {
+            panic!("an inline card reaches no source")
+        };
+        let content = super::content(&gallery_column(), &painter, &refuse).unwrap();
+        let Content::Dashboard { call, .. } = &content else {
+            panic!("a chart call is a dashboard of one card")
+        };
+        let said = super::read_note(&content, &painter).unwrap_or_default();
+        for note in &call.intents[0].notes {
+            assert!(said.contains(note.as_str()), "{note:?} is not in {said:?}");
+        }
+        let content = super::content(&corrected(), &painter, &refuse).unwrap();
+        assert_eq!(
+            super::read_note(&content, &painter),
+            Some(format!("{NO_HIGHLIGHT} {NO_NOTE}"))
+        );
+    }
+
+    // A card shown in an open pane says it too, whole on a line with room
+    // for it; the next card, with nothing corrected, says nothing.
+    #[test]
+    fn a_card_shown_in_an_open_pane_says_what_was_corrected_on_it() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 260), &no_server(), &tty, |app| {
+            assert!(app.show(1, "c0221c", &mut Parser::new()).unwrap());
+            assert_eq!(
+                app.note.as_ref().map(|n| n.long.clone()),
+                Some(format!("{NO_HIGHLIGHT} {NO_NOTE}"))
+            );
+            let text = said(app);
+            assert!(text.contains(NO_HIGHLIGHT), "{text}");
+            assert!(text.contains(NO_NOTE), "{text}");
+            assert!(app.show(2, "d4e5f6", &mut Parser::new()).unwrap());
+            assert_eq!(app.note, None);
+        });
+    }
+
+    // What was corrected may quote a label: `The title names "Tapzq", so
+    // Tiles highlighted it.` No label from fetched rows is terminal text
+    // (ADR-070), so a card whose rows Tiles fetched says none of it.
+    #[test]
+    fn a_card_of_fetched_rows_keeps_what_was_corrected_off_the_line() {
+        let painter = EnginePainter::new().unwrap();
+        let json = r#"{"v":1,"form":"grouped-bar","title":"Tapzq leads in both regions",
+            "claim":{"kind":"rank","tone":"neutral"},
+            "fields":{"x":"region","y":"revenue","series":"method"},
+            "data":{"file":{"path":"methods.json"}}}"#;
+        let rows = br#"[{"region":"Zqorvane","method":"Tapzq","revenue":300},
+            {"region":"Zqorvane","method":"Cash","revenue":200},
+            {"region":"Lisbonzq","method":"Tapzq","revenue":200},
+            {"region":"Lisbonzq","method":"Cash","revenue":100}]"#;
+        let read = |query: Query<'_>, _: Instant| match query {
+            Query::File(_) => {
+                let table =
+                    tiles_intent::source::read_rows(rows, tiles_intent::source::FileFormat::Json)
+                        .map_err(|e| e.to_string())?;
+                Ok(tiles_mcp::card::Fetched {
+                    table,
+                    origin: "file".into(),
+                    notes: Vec::new(),
+                    label: None,
+                })
+            }
+            _ => Err("files only".to_string()),
+        };
+        let content = super::content(json, &painter, &read).unwrap();
+        let Content::Dashboard { call, .. } = &content else {
+            panic!("a chart call is a dashboard of one card")
+        };
+        // The pass did change the card, and its sentence names a label the
+        // rows hold.
+        let notes = &call.intents[0].notes;
+        assert!(notes.iter().any(|n| n.contains("Tapzq")), "{notes:?}");
+        assert_eq!(super::read_note(&content, &painter), None);
     }
 
     // What a click does is said whole or not at all, at every width: cut, or
