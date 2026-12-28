@@ -226,9 +226,9 @@ fn graphics(i: &Inputs<'_>, route: Route, window: bool) -> String {
 }
 
 /// The cell size `tiles run` would pass, and the two candidates it chose
-/// from. None found, or a `TILES_CELL_PX` cards ignore, fails, except where
-/// cards show in the window beside the terminal (`window`), which shows
-/// them at the default size.
+/// from. None found, or a `TILES_CELL_PX` cards ignore (which `tiles run`
+/// does not pass on), fails, except where cards show in the window beside
+/// the terminal (`window`), which shows them at the default size.
 fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
     let scale = crate::run::scale(
         i.replies,
@@ -260,13 +260,38 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
     } else {
         "the terminal reported none"
     };
-    match crate::run::cell(
+    let found = crate::run::cell(
         i.replies,
         i.env,
         terminal,
         i.screen.window,
         i.screen.displays,
-    ) {
+    );
+    if let Some(v) = (i.env)("TILES_CELL_PX").filter(|v| tiles_mcp::cell_px_from(v).is_none()) {
+        let uses = match found {
+            Some((c, from)) if from == crate::run::FROM_DEFAULT_CELL => {
+                format!("{c} device px, the default 8x16 CSS px at the scale")
+            }
+            Some((c, from)) => format!("{c} device px, from {from}"),
+            None => {
+                let (w, h) = tiles_mcp::card::Look::default().cell_px;
+                format!("{w}x{h} device px, the default cell")
+            }
+        };
+        let (ws, hs) = (tiles_mcp::CELL_PX_WIDTHS, tiles_mcp::CELL_PX_HEIGHTS);
+        return line(
+            window,
+            &format!(
+                "cell size: TILES_CELL_PX={v} is not a cell size cards take (WxH device px, \
+                 {}-{} by {}-{}), so cards use {uses} {candidates}",
+                ws.start(),
+                ws.end(),
+                hs.start(),
+                hs.end()
+            ),
+        );
+    }
+    match found {
         Some((c, from)) if from == crate::run::FROM_DEFAULT_CELL => line(
             window,
             &format!(
@@ -274,22 +299,6 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
                  scale {candidates}"
             ),
         ),
-        Some((c, "TILES_CELL_PX")) if tiles_mcp::cell_px_from(&c).is_none() => {
-            let (w, h) = tiles_mcp::card::Look::default().cell_px;
-            let (ws, hs) = (tiles_mcp::CELL_PX_WIDTHS, tiles_mcp::CELL_PX_HEIGHTS);
-            line(
-                window,
-                &format!(
-                    "cell size: TILES_CELL_PX={c} is not a cell size cards take (WxH device px, \
-                     {}-{} by {}-{}), so cards use {w}x{h} device px, the default cell \
-                     {candidates}",
-                    ws.start(),
-                    ws.end(),
-                    hs.start(),
-                    hs.end()
-                ),
-            )
-        }
         Some((c, from)) => line(
             true,
             &format!("cell size: {c} device px, from {from} {candidates}"),
@@ -1034,8 +1043,8 @@ mod tests {
             ),
             "{lines:#?}"
         );
-        // A value the card server does not take keeps its default cell, so
-        // the line fails and names that cell, not the value.
+        // A value the card server does not take is not passed on, so cards
+        // use the cell found without it; the line fails and names that cell.
         for bad in ["abc", "0x0", "500x900", ""] {
             let lines = run(
                 &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CELL_PX", bad)],
@@ -1043,7 +1052,7 @@ mod tests {
                 window,
             );
             let want = format!(
-                "fail cell size: TILES_CELL_PX={bad} is not a cell size cards take (WxH device px, 2-200 by 2-400), so cards use 16x32 device px, the default cell (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+                "fail cell size: TILES_CELL_PX={bad} is not a cell size cards take (WxH device px, 2-200 by 2-400), so cards use 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
             );
             assert!(has(&lines, &want), "{bad:?}: {lines:#?}");
         }
