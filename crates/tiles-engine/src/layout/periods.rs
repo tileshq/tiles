@@ -459,7 +459,7 @@ fn times(
     let first = stamps[0].seconds();
     let gap = stamps
         .windows(2)
-        .map(|w| w[1].seconds() - w[0].seconds())
+        .map(|w| (w[1].seconds() - w[0].seconds()).abs())
         .min()
         .unwrap_or(0);
     let from_first = TIME_STEPS
@@ -945,6 +945,32 @@ mod tests {
                 texts(&out),
                 want,
                 "{months} months from {year}, room {room}"
+            );
+        }
+        // Newest first, as many exports give them, the same steps hold.
+        let newest: [(i64, i64, usize, &[&str]); 2] = [
+            (
+                2016,
+                120,
+                9,
+                &["Dec 25", "Jan 24", "Jan 22", "Jan 20", "Jan 18", "Jan 16"],
+            ),
+            (
+                2023,
+                36,
+                6,
+                &["Jul 25", "Jan 25", "Jul 24", "Jan 24", "Jul 23", "Jan 23"],
+            ),
+        ];
+        for (year, months, room, want) in newest {
+            let mut run = monthly(year, months);
+            run.reverse();
+            let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+            let out = readable(&at(&refs), true, |_| room, usize::MAX).unwrap();
+            assert_eq!(
+                texts(&out),
+                want,
+                "{months} months newest first from {year}, room {room}"
             );
         }
         // Days and weeks, a step no shorter than their gap, keep their
