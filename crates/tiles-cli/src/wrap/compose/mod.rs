@@ -131,10 +131,10 @@ pub fn choose(
     replies: Option<&Replies>,
 ) -> Composed {
     let mut facts = known(replies);
-    // The person's own size, or the first round's, is in the server's
-    // environment already.
-    let given =
-        std::env::var_os("TILES_CELL_PX").is_some() || replies.is_some_and(|r| r.cell_px.is_some());
+    // The person's own size cards take, or the first round's, is in the
+    // server's environment already.
+    let given = crate::run::own_cell(&|k| std::env::var(k).ok()).is_some()
+        || replies.is_some_and(|r| r.cell_px.is_some());
     let cell = if given {
         CellSize::Given
     } else {
@@ -578,8 +578,8 @@ pub fn run(
     let maker = maker(tx.clone());
     drop(tx);
     let mut cell = composed.cell;
-    // The person's own size stands, whatever the window does.
-    let own_cell = std::env::var_os("TILES_CELL_PX").is_some();
+    // The person's own size cards take stands, whatever the window does.
+    let own_cell = crate::run::own_cell(&|k| std::env::var(k).ok()).is_some();
     let mut cell_window = winsize_cell_px();
     note(run, at, cell);
     let mut trace = open_trace(&motion, route, at);

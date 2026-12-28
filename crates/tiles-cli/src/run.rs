@@ -173,8 +173,15 @@ pub const SCALE_HOW: &str = "on a 1x display, set it to 1 with tiles setup --sca
 /// passed: the server's own default cell, 8 by 16 CSS px, at that scale.
 pub const FROM_DEFAULT_CELL: &str = "no cell reported: the default 8x16 CSS px at the scale";
 
+/// The person's own `TILES_CELL_PX`, when cards take it
+/// ([`tiles_mcp::cell_px_from`]): one they ignore counts as unset.
+#[must_use]
+pub fn own_cell(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    env("TILES_CELL_PX").filter(|v| tiles_mcp::cell_px_from(v).is_some())
+}
+
 /// The cell size `tiles run` passes as `TILES_CELL_PX`, and where it came
-/// from: the variable when cards take it ([`tiles_mcp::cell_px_from`]), else
+/// from: the person's [`own_cell`], else
 /// [`detect::cell_px`] over the terminal's reply and window size at the
 /// session's [`scale`], so a value cards ignore is not passed on. With
 /// neither, a scale the terminal, the displays or the setting gave makes it
@@ -188,7 +195,7 @@ pub fn cell(
     window: Option<(u16, u16)>,
     displays: fn() -> crate::displays::Displays,
 ) -> Option<(String, &'static str)> {
-    if let Some(v) = env("TILES_CELL_PX").filter(|v| tiles_mcp::cell_px_from(v).is_some()) {
+    if let Some(v) = own_cell(env) {
         return Some((v, "TILES_CELL_PX"));
     }
     let found = scale(replies, env, terminal, window, displays);
