@@ -4960,12 +4960,8 @@ mod tests {
         });
     }
 
-    // kitty 0.32.2 holds a synchronized update back and replays it at its
-    // end. When a read ends inside the update's first escape sequence, it
-    // replays from inside that sequence and drops it: a card's picture
-    // sent first never loads, and the card stays blank until it is sent
-    // again. One plain byte between the update's start and its first
-    // sequence leaves no such place to cut.
+    // Every update's first byte is a plain one, not an escape sequence a
+    // kitty read could cut: why is on `tiles_term::pane::BEGIN_UPDATE`.
     #[test]
     fn no_update_starts_with_an_escape_sequence() {
         let tty = Screen::default();
