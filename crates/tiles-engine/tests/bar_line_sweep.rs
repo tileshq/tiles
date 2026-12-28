@@ -7,9 +7,10 @@
 //! knockout patch, is nearer its own point than any other unless named, never
 //! touches another word, dot or the line, and stays 8 px clear of both value
 //! axes; no column value overlaps another column, another column value or the
-//! line, or stands within 4 px of another on one line of type; a left axis appears if and only if any column value is left out (M1);
-//! paired columns keep a pair gap of at most 2 px and group padding of at most
-//! 0.1 of the band step; no gridline strikes any written value; and a named
+//! line, or stands within 4 px of another on one line of type; a left axis
+//! appears if and only if any column value is left out (M1); paired columns
+//! keep a pair gap of at most 2 px and group padding of at most 0.1 of the
+//! band step; no gridline strikes any written value; and a named
 //! value is left out only beside another named or the last point. ADR-159's
 //! floors hold its terminal cards (`tests/rules.rs`); a sweep card is held to
 //! its fallback, so it may write fewer line values, column values or
