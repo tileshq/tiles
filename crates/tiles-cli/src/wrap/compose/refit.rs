@@ -1,19 +1,29 @@
 //! Cards drawn again for a window that changed: when, and by whom. While a
 //! drag goes on the terminal scales the last picture; a fresh one is drawn
-//! from the card's saved call beside the loop, which never waits for it.
+//! from the card's saved call beside the loop, which never waits for it. A
+//! card drawn from fetched rows is drawn by the process that holds them,
+//! which is asked through the cache (ADR-227).
 
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tiles_mcp::cache::Cache;
-use tiles_mcp::card::{EnginePainter, refit};
+use tiles_mcp::card::again::{self, Ask};
+use tiles_mcp::card::{EnginePainter, needs_its_session, refit};
 use tiles_term::compose::contained;
+
+use crate::wrap::pictures::{MAX_CARD_BYTES, read_file};
 
 /// How long a size stands still before it is drawn for.
 pub const STILL: Duration = Duration::from_millis(100);
 /// Longest a drag goes on without a fresh drawing.
 pub const EVERY: Duration = Duration::from_millis(250);
+/// Longest the process that holds a card's rows is waited for: one that
+/// ended, or never stayed, leaves the card the picture it has.
+const ANSWER: Duration = Duration::from_secs(10);
+/// How often its answer is looked for.
+const LOOK: Duration = Duration::from_millis(20);
 
 /// What the window is: a change of either is a resize.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,6 +132,104 @@ pub struct Drawn {
     pub picture: Option<(Vec<u8>, u16)>,
 }
 
+/// A card's picture and the columns it covers, or that it cannot be drawn
+/// again.
+type Picture = Option<(Vec<u8>, u16)>;
+
+/// What a drawer made of a card.
+enum Step {
+    /// Its picture, or that it has none.
+    Done(Picture),
+    /// The process that holds its rows was asked for it.
+    Asked,
+}
+
+/// Draws cards for [`Refit`], on its thread.
+trait Draws {
+    /// Draws `card`, or asks for it.
+    fn draw(&mut self, card: &Wanted) -> Step;
+
+    /// The picture asked for `card`, once it is answered.
+    fn answered(&mut self, _card: &Wanted) -> Option<Picture> {
+        Some(None)
+    }
+
+    /// Takes back what was asked for `card`, answered or not.
+    fn forget(&mut self, _card: &Wanted) {}
+}
+
+impl<F: FnMut(&Wanted) -> Picture> Draws for F {
+    fn draw(&mut self, card: &Wanted) -> Step {
+        Step::Done(self(card))
+    }
+}
+
+/// Draws from the cache at `dir`.
+struct FromCache {
+    dir: PathBuf,
+    /// Made on the thread that uses them, with the first card asked for.
+    tools: Option<(EnginePainter, Cache)>,
+}
+
+impl FromCache {
+    fn tools(&mut self) -> Option<&(EnginePainter, Cache)> {
+        if self.tools.is_none() {
+            self.tools = EnginePainter::new().ok().zip(Cache::open(&self.dir).ok());
+        }
+        self.tools.as_ref()
+    }
+}
+
+fn ask_of((_, cols, rows, zoom): &Wanted) -> Ask {
+    Ask {
+        cols: *cols,
+        rows: *rows,
+        zoom: *zoom,
+    }
+}
+
+impl Draws for FromCache {
+    fn draw(&mut self, card: &Wanted) -> Step {
+        let Some((painter, cache)) = self.tools() else {
+            return Step::Done(None);
+        };
+        let (id, cols, rows, zoom) = card;
+        match refit(id, painter, cache, *cols, *zoom, *rows) {
+            Ok((png, cells)) => Step::Done(fitted(png, cells, *rows)),
+            // Its rows are in the process that fetched them (ADR-027).
+            Err(_) if needs_its_session(cache, id) && again::ask(cache, id, ask_of(card)) => {
+                Step::Asked
+            }
+            Err(_) => Step::Done(None),
+        }
+    }
+
+    fn answered(&mut self, card: &Wanted) -> Option<Picture> {
+        let Some((_, cache)) = self.tools() else {
+            return Some(None);
+        };
+        let ask = ask_of(card);
+        let said = read_file(&cache.fit_ask_path(&card.0), again::MAX_ASK_BYTES).ok()??;
+        let Some(cells) = again::answer(&said, ask) else {
+            // An answer to what was asked before, written over this.
+            if !again::stands(&said, ask) {
+                let _ = again::ask(cache, &card.0, ask);
+            }
+            return None;
+        };
+        Some(cells.and_then(|cells| {
+            let png = read_file(&cache.fit_path(&card.0), MAX_CARD_BYTES).ok()??;
+            fitted(png, cells, card.2)
+        }))
+    }
+
+    fn forget(&mut self, card: &Wanted) {
+        if let Some((_, cache)) = self.tools() {
+            cache.remove_fit(&card.0);
+        }
+    }
+}
+
 /// Draws cards beside the loop, the newest request first.
 pub struct Refit {
     ask: mpsc::Sender<(u64, Vec<Wanted>)>,
@@ -132,34 +240,30 @@ pub struct Refit {
 impl Refit {
     /// A drawer over the cache at `dir`. `woke` is called after each card.
     pub fn start(dir: PathBuf, woke: impl Fn() + Send + 'static) -> Self {
-        let drawer = move || {
-            // Made on the thread that uses it, with the first card asked for.
-            let mut tools: Option<(EnginePainter, Cache)> = None;
-            move |(id, cols, rows, zoom): &Wanted| {
-                if tools.is_none() {
-                    tools = EnginePainter::new().ok().zip(Cache::open(&dir).ok());
-                }
-                let (painter, cache) = tools.as_ref()?;
-                draw(id, painter, cache, *zoom, (*cols, *rows))
-            }
-        };
-        Self::start_with(drawer, woke)
+        Self::start_with(move || FromCache { dir, tools: None }, woke, ANSWER)
     }
 
-    /// [`Refit::start`] with what makes a drawer of cards.
-    fn start_with<D>(
+    /// [`Refit::start`] with what makes a drawer of cards, and how long a
+    /// card it asked for is waited for.
+    fn start_with<D: Draws>(
         drawer: impl FnOnce() -> D + Send + 'static,
         woke: impl Fn() + Send + 'static,
-    ) -> Self
-    where
-        D: FnMut(&Wanted) -> Option<(Vec<u8>, u16)>,
-    {
+        wait: Duration,
+    ) -> Self {
         let (ask, asked) = mpsc::channel::<(u64, Vec<Wanted>)>();
         let (tell, done) = mpsc::channel();
         std::thread::spawn(move || {
             let mut draw = drawer();
             let mut next = asked.recv().ok();
             while let Some((turn, cards)) = next.take() {
+                let told = |id: &str, picture| {
+                    let id = id.to_string();
+                    let sent = tell.send(Drawn { id, turn, picture }).is_ok();
+                    woke();
+                    sent
+                };
+                // Those asked of the process that holds their rows.
+                let mut waiting = Vec::new();
                 for card in cards {
                     // A size already left is not drawn to its end.
                     if let Some(newer) = asked.try_iter().last() {
@@ -167,12 +271,47 @@ impl Refit {
                         break;
                     }
                     // A card that panics is one that cannot be drawn again.
-                    let picture = contained(|| draw(&card)).flatten();
-                    let id = card.0;
-                    if tell.send(Drawn { id, turn, picture }).is_err() {
+                    let picture = match contained(|| draw.draw(&card)) {
+                        Some(Step::Asked) => {
+                            waiting.push(card);
+                            continue;
+                        }
+                        Some(Step::Done(picture)) => picture,
+                        None => None,
+                    };
+                    if !told(&card.0, picture) {
                         return;
                     }
-                    woke();
+                }
+                // Their pictures come when they come, and no other card
+                // waits for them: a newer request ends the wait, and so
+                // does a process that does not answer.
+                let until = Instant::now() + wait;
+                while next.is_none() && !waiting.is_empty() {
+                    let late = Instant::now() >= until;
+                    let mut left = Vec::new();
+                    for card in waiting {
+                        let answer = contained(|| draw.answered(&card)).unwrap_or(Some(None));
+                        let Some(picture) = answer.or(late.then_some(None)) else {
+                            left.push(card);
+                            continue;
+                        };
+                        draw.forget(&card);
+                        if !told(&card.0, picture) {
+                            return;
+                        }
+                    }
+                    waiting = left;
+                    if !waiting.is_empty() {
+                        match asked.recv_timeout(LOOK) {
+                            Ok(newer) => next = Some(asked.try_iter().last().unwrap_or(newer)),
+                            Err(mpsc::RecvTimeoutError::Timeout) => {}
+                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        }
+                    }
+                }
+                for card in &waiting {
+                    draw.forget(card);
                 }
                 if next.is_none() {
                     next = asked.recv().ok();
@@ -201,15 +340,9 @@ impl Refit {
     }
 }
 
-/// Card `id` at `cols` by `rows` cells.
-fn draw(
-    id: &str,
-    painter: &EnginePainter,
-    cache: &Cache,
-    zoom: (f32, f32),
-    (cols, rows): (u16, u16),
-) -> Option<(Vec<u8>, u16)> {
-    let (png, cells) = refit(id, painter, cache, cols, zoom, rows).ok()?;
+/// `png`, drawn over `cells`, for a block of `rows` rows, with the columns
+/// it covers.
+fn fitted(png: Vec<u8>, cells: (u16, u16), rows: u16) -> Picture {
     let png = if cells.1 == rows {
         png
     } else {
@@ -256,6 +389,24 @@ mod tests {
     use std::time::{Duration, Instant};
     use tiles_mcp::cache::Cache;
     use tiles_mcp::card::{EnginePainter, Look, Query, make};
+
+    type Rows = Vec<serde_json::Map<String, serde_json::Value>>;
+
+    /// The rows of `rows`, handed out once, as rows read from a file.
+    fn read_once(
+        rows: &std::cell::RefCell<Option<Rows>>,
+        _: Query<'_>,
+        _: Instant,
+    ) -> Result<tiles_mcp::card::Fetched, String> {
+        let rows = rows.borrow_mut().take().ok_or("read twice")?;
+        Ok(tiles_mcp::card::Fetched {
+            table: tiles_intent::source::Table::from_json_rows(rows, None, "data.file")
+                .map_err(|e| e.to_string())?,
+            origin: "a local file".into(),
+            notes: Vec::new(),
+            label: None,
+        })
+    }
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -418,7 +569,7 @@ mod tests {
             assert_ne!(card.0, "aaaaaa", "the engine panics");
             Some((b"png".to_vec(), card.1))
         };
-        let mut refit = Refit::start_with(move || draw, || ());
+        let mut refit = Refit::start_with(move || draw, || (), ms(0));
         for turn in 0..2 {
             let wanted = ["aaaaaa", "bbbbbb"].map(|id| (id.to_string(), 40, 9, CELL));
             refit.ask(wanted.to_vec());
@@ -427,6 +578,141 @@ mod tests {
             assert!(got[0].picture.is_none());
             assert_eq!(got[1].picture, Some((b"png".to_vec(), 40)));
         }
+    }
+
+    /// A column card in a cache of its own, drawn from rows that only the
+    /// cache handed back holds, as the server that fetched them does.
+    fn fetched(name: &str) -> (std::path::PathBuf, Cache, (String, u16, u16)) {
+        let dir = std::env::temp_dir().join(format!("tiles-refit-{name}-{}", std::process::id()));
+        let holder = Cache::open(&dir).unwrap();
+        let painter = EnginePainter::new().unwrap();
+        let look = Look {
+            term_cols: 120,
+            cell_px: (18.0, 36.0),
+            ..Look::default()
+        };
+        let column = include_str!("../../../../tiles-engine/tests/intents/column.json");
+        let mut call: serde_json::Value = serde_json::from_str(column).unwrap();
+        let rows: Rows = serde_json::from_value(call["data"]["rows"].take()).unwrap();
+        call["data"] = serde_json::json!({ "file": { "path": "signups.csv" } });
+        let rows = std::cell::RefCell::new(Some(rows));
+        let read = |query: Query<'_>, at: Instant| read_once(&rows, query, at);
+        let card = make(&call.to_string(), &painter, &read, &holder, &look).unwrap();
+        (dir, holder, (card.id, card.cells.0, card.cells.1))
+    }
+
+    #[test]
+    fn a_card_drawn_from_fetched_rows_is_drawn_by_the_process_that_holds_them() {
+        let (dir, holder, (id, wide, rows)) = fetched("held");
+        let watching = tiles_mcp::card::again::watch(holder);
+        let mut refit = Refit::start(dir.clone(), || ());
+        for cols in [40, wide] {
+            refit.ask(vec![(id.clone(), cols, rows, CELL)]);
+            let got = until(&refit, 1);
+            let (png, w) = got[0].picture.clone().unwrap_or_else(|| panic!("{cols}"));
+            assert_eq!(w, cols);
+            let (pw, _) = tiles_term::image::png_size(&png).unwrap();
+            assert_eq!(pw, u32::from(cols) * 18, "drawn for its {cols} columns");
+            // Nothing asked stays beside the card.
+            let left: Vec<_> = std::fs::read_dir(dir.join("cards"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .filter(|name| name.contains(".fit."))
+                .collect();
+            assert_eq!(left, [""; 0], "{cols}");
+        }
+        drop(watching);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_answer_to_what_was_asked_before_is_not_taken_and_the_card_is_asked_for_again() {
+        use super::{Draws as _, FromCache, Step};
+        use tiles_mcp::card::again;
+        let (dir, holder, (id, _, rows)) = fetched("older");
+        let said = || std::fs::read(holder.fit_ask_path(&id)).unwrap();
+        let tools = None;
+        let (dir, mut from) = (dir.clone(), FromCache { dir, tools });
+        let card = (id.clone(), 40, rows, CELL);
+        assert!(matches!(from.draw(&card), Step::Asked));
+        let asked = said();
+        // The holder has the picture down and not yet its cells: asking
+        // again now would take that picture away.
+        holder.write_fit(&id, b"half an answer").unwrap();
+        assert!(from.answered(&card).is_none(), "not answered yet");
+        assert_eq!(said(), asked, "and left as asked");
+        assert!(holder.fit_path(&id).is_file(), "with what stands beside it");
+        // The holder was answering for 50 columns when this was asked.
+        let older = serde_json::json!({ "cols": 50, "rows": rows, "zoom": [1.0, 1.0], "drawn": [50, rows] });
+        holder.write_fit_ask(&id, &older).unwrap();
+        holder.write_fit(&id, b"for 50 columns").unwrap();
+        assert!(from.answered(&card).is_none());
+        assert_eq!(said(), asked, "asked again");
+        assert!(again::serve(&holder, &EnginePainter::new().unwrap()));
+        let (png, cols) = from.answered(&card).unwrap().unwrap();
+        assert_eq!(cols, 40);
+        assert_eq!(tiles_term::image::png_size(&png).unwrap().0, 40 * 18);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_card_whose_rows_no_process_holds_keeps_its_picture_and_holds_no_other_card_up() {
+        let (dir, holder, (id, _, rows)) = fetched("ended");
+        // Its server ended, or it was drawn by a command that did, as Pi's.
+        drop(holder);
+        let (plain, cards) = made("beside-ended");
+        let (other, wide, tall) = cards[0].clone();
+        for file in ["png", "json", "call.json"] {
+            let name = format!("{other}.{file}");
+            std::fs::copy(
+                plain.join("cards").join(&name),
+                dir.join("cards").join(&name),
+            )
+            .unwrap();
+        }
+        std::fs::remove_dir_all(&plain).unwrap();
+        let asked = dir.join("cards").join(format!("{id}.fit.json"));
+        let wait = Duration::from_secs(120);
+        let mut refit = Refit::start_with(
+            {
+                let dir = dir.clone();
+                move || super::FromCache { dir, tools: None }
+            },
+            || (),
+            wait,
+        );
+        // The card that can be drawn is, while the other is waited for.
+        let began = Instant::now();
+        refit.ask(vec![
+            (id.clone(), 40, rows, CELL),
+            (other.clone(), 40.min(wide), tall, CELL),
+        ]);
+        let got = until(&refit, 1);
+        assert!(began.elapsed() < wait);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].id == other && got[0].picture.is_some());
+        assert!(asked.is_file(), "asked for");
+        // A newer request ends the wait and takes back what was asked.
+        refit.ask(vec![(other.clone(), 35.min(wide), tall, CELL)]);
+        let got = until(&refit, 1);
+        assert!(got[0].id == other && got[0].picture.is_some());
+        assert!(began.elapsed() < wait);
+        assert!(!asked.exists(), "taken back");
+        drop(refit);
+        // Unanswered to the end of its wait, it says so and is taken back.
+        let mut refit = Refit::start_with(
+            {
+                let dir = dir.clone();
+                move || super::FromCache { dir, tools: None }
+            },
+            || (),
+            ms(300),
+        );
+        refit.ask(vec![(id.clone(), 40, rows, CELL)]);
+        let got = until(&refit, 1);
+        assert!(got.len() == 1 && got[0].id == id && got[0].picture.is_none());
+        assert!(!asked.exists(), "taken back");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

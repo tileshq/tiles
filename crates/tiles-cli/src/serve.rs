@@ -627,6 +627,15 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         drawn: RefCell::default(),
         env: &env,
     };
+    // Under `tiles run` its cards drawn from fetched rows are drawn again
+    // here for a window that changed, since the rows are (ADR-227). It ends
+    // with this function, before the process does.
+    let _again = server
+        .cache
+        .as_ref()
+        .ok()
+        .filter(|_| tiles_mcp::session_from_env(&env).is_some())
+        .map(|cache| card::again::watch(cache.clone()));
     let stdin = io::stdin();
     let outcome = server.serve(&mut stdin.lock(), &mut io::stdout().lock(), &mut log);
     match outcome {
