@@ -1,6 +1,6 @@
 # ADR-206: A big number under 10,000 is written in full
 
-- Status: Accepted; amends [ADR-016](ADR-016-card-width-and-rows.md)'s three significant figures for a headline and its change, for a big number under 10,000
+- Status: Accepted; amends [ADR-016](ADR-016-card-width-and-rows.md)'s three significant figures for a headline and its change, for a big number under 10,000; the sign before a scorecard's change is amended by [ADR-228](ADR-228-a-scorecards-change-stands-behind-an-arrow-for-the-way-it-went.md), which writes an arrow in its place
 - Date: 2026-12-25
 - Decision: A big number whose headline rounds to under 10,000 is written in full with a thousands separator, and so are its change, its target and its tooltips; from 10,000 it keeps its compact step
 

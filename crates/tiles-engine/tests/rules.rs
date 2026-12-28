@@ -9643,9 +9643,9 @@ fn t6_a_big_number_under_ten_thousand_is_written_in_full() {
         })
     };
     let cases = [
-        ([1_176, 1_231, 1_284], "1,284", "+53 (+4.3%)"),
-        ([9_400, 10_200, 9_999], "9,999", "\u{2212}201 (\u{2212}2%)"),
-        ([11_760, 12_310, 12_840], "12.8K", "+0.53K (+4.3%)"),
+        ([1_176, 1_231, 1_284], "1,284", "\u{25b2} 53 (+4.3%)"),
+        ([9_400, 10_200, 9_999], "9,999", "\u{25bc} 201 (\u{2212}2%)"),
+        ([11_760, 12_310, 12_840], "12.8K", "\u{25b2} 0.53K (+4.3%)"),
     ];
     for (rows, number, change) in cases {
         let intent = tiles_intent::parse(&card(rows).to_string()).unwrap();
@@ -9671,6 +9671,114 @@ fn t6_a_big_number_under_ten_thousand_is_written_in_full() {
         let values = texts(&compact, Part::Value);
         assert_eq!(values[1], change, "T6: its change: {values:?}");
     }
+}
+
+/// A scorecard among others writes its change behind an arrow for the way
+/// it went, in place of its sign: `▲` for a rise and `▼` for a fall, in
+/// the colour of its claim. So churn that fell, good news, and
+/// refunds that rose, bad news, read apart at a glance. The share in
+/// brackets keeps its sign, and a change that rounds to nothing points
+/// nowhere and takes no arrow.
+#[test]
+fn a_scorecards_change_starts_with_an_arrow_for_the_way_it_went() {
+    let e = engine();
+    let among = tiles_engine::Align {
+        compact: true,
+        among: true,
+        ..tiles_engine::Align::default()
+    };
+    let card = |tone: &str, unit: Option<&str>, rows: [f64; 3]| {
+        let mut v = serde_json::json!({
+            "v": 1, "form": "big-number", "title": "This month",
+            "claim": { "kind": "change", "tone": tone },
+            "fields": { "x": "month", "y": "value" },
+            "data": { "rows": [
+                { "month": "Oct", "value": rows[0] },
+                { "month": "Nov", "value": rows[1] },
+                { "month": "Dec", "value": rows[2] }
+            ] }
+        });
+        if let Some(unit) = unit {
+            v["unit"] = unit.into();
+        }
+        tiles_intent::parse(&v.to_string()).unwrap()
+    };
+    let (up, down) = ('\u{25b2}', '\u{25bc}');
+    let cases = [
+        (
+            ("good", Some("usd"), [384_400.0, 398_200.0, 412_000.0]),
+            format!("{up} $13.8K (+3.5%)"),
+            Emphasis::Accent,
+        ),
+        (
+            ("good", Some("percent"), [3.1, 3.0, 2.8]),
+            format!("{down} 0.2 pts"),
+            Emphasis::Accent,
+        ),
+        (
+            ("bad", Some("usd"), [18_200.0, 19_400.0, 23_900.0]),
+            format!("{up} $4.5K (+23.2%)"),
+            Emphasis::Bad,
+        ),
+        (
+            ("bad", None, [9_400.0, 10_200.0, 9_999.0]),
+            format!("{down} 201 (\u{2212}2%)"),
+            Emphasis::Bad,
+        ),
+        (
+            ("bad", Some("percent"), [3.1, 3.0, 4.0]),
+            format!("{up} 1 pt"),
+            Emphasis::Bad,
+        ),
+        (
+            ("neutral", None, [1_176.0, 1_231.0, 1_284.0]),
+            format!("{up} 53 (+4.3%)"),
+            Emphasis::Muted,
+        ),
+        // No change points nowhere: no arrow.
+        (
+            ("good", None, [40.0, 52.0, 52.0]),
+            "0 (0%)".to_string(),
+            Emphasis::Accent,
+        ),
+        (
+            ("good", Some("percent"), [3.1, 3.0, 3.0]),
+            "0 pts".to_string(),
+            Emphasis::Accent,
+        ),
+    ];
+    for ((tone, unit, rows), change, emphasis) in cases {
+        let scene = e
+            .scene_aligned(&card(tone, unit, rows), &Options::default(), among)
+            .unwrap();
+        let values: Vec<&Item> = scene.part(Part::Value).collect();
+        let written: Vec<&str> = values.iter().filter_map(|i| i.text()).collect();
+        // The number, its change, and what the change is against.
+        assert_eq!(written.len(), 3, "{written:?}");
+        assert_eq!(written[1], change, "the change: {written:?}");
+        assert_eq!(
+            values[1].emphasis, emphasis,
+            "a {tone} claim's change, arrow and figure: {written:?}"
+        );
+        for other in [written[0], written[2]] {
+            assert!(
+                !other.contains([up, down]),
+                "only the change takes an arrow: {written:?}"
+            );
+        }
+        assert_eq!(written[2], " vs Nov", "{written:?}");
+    }
+    // A big number alone writes no change, and so no arrow.
+    let alone = e
+        .scene(&card("good", None, [40.0, 52.0, 64.0]), &Options::default())
+        .unwrap();
+    assert!(
+        texts(&alone, Part::Value)
+            .iter()
+            .all(|t| !t.contains([up, down])),
+        "{:?}",
+        texts(&alone, Part::Value)
+    );
 }
 
 /// A scorecard among others may be a tile narrower than a card (ADR-204):

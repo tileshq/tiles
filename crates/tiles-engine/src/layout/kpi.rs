@@ -306,9 +306,9 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
             let plain = nf.with_unit(None);
             let one = plain.format(delta.abs()).parse::<f64>() == Ok(1.0);
             let unit = if one { "pt" } else { "pts" };
-            format!("{} {unit}", plain.signed(delta))
+            format!("{} {unit}", plain.arrowed(delta))
         } else {
-            nf.signed(delta)
+            nf.arrowed(delta)
         };
         if prev != 0.0 && !points {
             let pct = delta / prev.abs() * 100.0;

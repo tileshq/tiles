@@ -477,10 +477,11 @@ fn scatter_bubble_matches_its_baselines_in_every_theme() {
     }
 }
 
-/// A scorecard among others, with its change under its number in its
-/// claim's colour: churn that fell from 3.0% to 2.8%, good news, and
-/// refunds that rose from $19.4K to $23.9K, bad news. At a card's least
-/// width, in every theme, at scale 1.
+/// A scorecard among others, with its change under its number behind an
+/// arrow for the way it went, in its claim's colour (ADR-228): churn that
+/// fell from 3.0% to 2.8%, good news, reads `▼ 0.2 pts`, and refunds that
+/// rose from $19.4K to $23.9K, bad news, `▲ $4.5K (+23.2%)`. At a card's
+/// least width, in every theme, at scale 1.
 #[test]
 fn a_scorecards_change_matches_its_baselines_in_every_theme() {
     let engine = Engine::new().expect("the embedded assets should load");
