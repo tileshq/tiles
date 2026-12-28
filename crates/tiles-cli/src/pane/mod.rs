@@ -6661,6 +6661,22 @@ mod tests {
         });
     }
 
+    // ADR-198 and ADR-070: `enter` and `esc` of the name prompt stand on
+    // the ground every key of the status line stands on, so each reads as
+    // a key beside the word after it.
+    #[test]
+    fn the_name_prompt_draws_its_keys_on_the_key_ground() {
+        with_app(BARS, (40, 120), &no_server(), &Screen::default(), |app| {
+            app.handle(&keys("w")).unwrap();
+            let ground = app.engine().tokens().palette(app.look.theme).grid;
+            let bytes = String::from_utf8(app.status_bytes()).unwrap();
+            for key in [" enter ", " esc "] {
+                let drawn = format!("48;2;{};{};{}m{key}\x1b[0m", ground.r, ground.g, ground.b);
+                assert!(bytes.contains(&drawn), "{key}: {bytes:?}");
+            }
+        });
+    }
+
     #[test]
     fn a_card_with_rows_of_its_own_does_not_drill() {
         use super::state::State;
