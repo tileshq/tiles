@@ -285,6 +285,77 @@ impl Pane {
         }
     }
 
+    /// The pane's process: where a shell started it, the shell's child,
+    /// which wrote its process id to a file before it became the pane.
+    fn pid(&self) -> u32 {
+        std::fs::read_to_string(self.dir.join("pid"))
+            .ok()
+            .and_then(|pid| pid.trim().parse().ok())
+            .unwrap_or_else(|| self.child.id())
+    }
+
+    /// Stops the pane, writes `sent` to its terminal, does `also`, and lets
+    /// the pane go on to its end. Fails if anything is left for the
+    /// terminal's next reader, and returns how many bytes the pane read on
+    /// its way out.
+    ///
+    /// A write reaches the terminal in parts, and one that came after the
+    /// pane threw its input away would be left: so all of it is written
+    /// while the pane is stopped, and only then does it go on.
+    ///
+    /// The pane must have been started with `TILES_TEST_SHELL`. macOS
+    /// revokes a session leader's terminal as the leader exits, so what a
+    /// pane that led its session left could not be read there; the shell
+    /// leads it instead, and holds the terminal until this has read it.
+    fn ends_leaving_nothing(&mut self, sent: &[u8], also: impl FnOnce()) -> usize {
+        use rustix::fs::{Mode, OFlags};
+        use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
+        let (shell, pane) = (self.child.id(), self.pid());
+        assert_ne!(pane, shell, "the pane leads its session");
+        let path = rustix::pty::ptsname(&self.pty, Vec::new())
+            .unwrap()
+            .into_string()
+            .unwrap();
+        let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::NONBLOCK;
+        let next = rustix::fs::open(path.as_str(), flags, Mode::empty()).unwrap();
+        signal("STOP", pane);
+        let ends = Instant::now() + Duration::from_secs(10);
+        while !stopped(pane) {
+            assert!(Instant::now() < ends, "the pane did not stop");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let before = self.trace().len();
+        self.send_unread(sent);
+        also();
+        signal("CONT", pane);
+        // Its shell stops once the pane has ended.
+        let ends = Instant::now() + ENDS_WITHIN;
+        while !stopped(shell) {
+            let gone = self.child.try_wait().unwrap();
+            assert!(
+                gone.is_none() && Instant::now() < ends,
+                "the pane's shell did not stop after the pane ({gone:?}):\n{}",
+                self.trace()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut raw = tcgetattr(&next).unwrap();
+        raw.make_raw();
+        tcsetattr(&next, OptionalActions::Now, &raw).unwrap();
+        let mut left = [0u8; 256];
+        assert_eq!(
+            rustix::io::read(&next, &mut left),
+            Err(rustix::io::Errno::AGAIN),
+            "left for the next reader"
+        );
+        signal("CONT", shell);
+        self.trace()[before..]
+            .lines()
+            .filter_map(|l| l.split(" read bytes=").nth(1)?.split(' ').next())
+            .map(|bytes| bytes.parse::<usize>().unwrap())
+            .sum()
+    }
+
     fn finish(mut self) -> (std::process::ExitStatus, Vec<u8>, String) {
         let status = self.exit();
         while let Ok(chunk) = self.chunks.recv_timeout(Duration::from_millis(300)) {
@@ -305,6 +376,23 @@ impl Drop for Pane {
         }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+/// Sends process `pid` the signal `name`.
+fn signal(name: &str, pid: u32) {
+    let sent = std::process::Command::new("kill")
+        .args([format!("-{name}"), pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success(), "{name} to {pid}");
+}
+
+/// Whether process `pid` is stopped.
+fn stopped(pid: u32) -> bool {
+    std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .is_ok_and(|ps| String::from_utf8_lossy(&ps.stdout).trim().starts_with('T'))
 }
 
 /// The dashboard fixture laid out as the pane lays it out for this
@@ -3257,66 +3345,45 @@ fn while_another_card_loads_the_one_on_screen_answers() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// What the terminal sent before the pane left is not the shell's to read.
+// What the terminal sent before the pane left is not the shell's to read,
+// on any system: after `q`, and after its server's close.
 #[test]
 fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
-    use rustix::fs::{Mode, OFlags};
-    use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
-    let mut pane = Pane::start("in-flight", &fixture("dashboard.json"), &[]);
+    let shell = ("TILES_TEST_SHELL", "");
+    let mut pane = Pane::start("in-flight", &fixture("dashboard.json"), &[shell]);
     pane.first_frame();
-    let path = rustix::pty::ptsname(&pane.pty, Vec::new())
-        .unwrap()
-        .into_string()
-        .unwrap();
-    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::NONBLOCK;
-    let next = rustix::fs::open(path.as_str(), flags, Mode::empty()).unwrap();
     // More than one read takes, so some of it is there as `q` is acted on.
-    // A write that large reaches the terminal in parts, and one that came
-    // after the pane threw its input away would be left: so all of it is
-    // written while the pane is stopped, and only then does it go on.
-    let mut sent = b"q".to_vec();
     // macOS keeps at most 1024 bytes (TTYHOG) of input not read yet, and
-    // the pane is stopped, so the whole write must fit in that.
+    // the pane is stopped, so the whole write must fit in that: one read
+    // takes it all there, and `q` leaves nothing to throw away.
     let reports = if cfg!(target_os = "macos") { 300 } else { 1800 };
+    let mut sent = b"q".to_vec();
     sent.extend(b"\x1b[I".repeat(reports));
-    let pid = pane.child.id().to_string();
-    let signal = |name: &str| {
-        let sent = std::process::Command::new("kill")
-            .args([format!("-{name}"), pid.clone()])
-            .status()
-            .unwrap();
-        assert!(sent.success());
-    };
-    signal("STOP");
-    let stopped = Instant::now() + Duration::from_secs(10);
-    while !std::process::Command::new("ps")
-        .args(["-o", "stat=", "-p", &pid])
-        .output()
-        .is_ok_and(|ps| String::from_utf8_lossy(&ps.stdout).trim().starts_with('T'))
-    {
-        assert!(Instant::now() < stopped, "the pane did not stop");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    pane.send_unread(&sent);
-    signal("CONT");
-    let status = pane.exit();
+    let read = pane.ends_leaving_nothing(&sent, || {});
+    assert!(
+        cfg!(target_os = "macos") || read < sent.len(),
+        "the pane read all {read} bytes, so none was thrown away"
+    );
+    let (status, out, _) = pane.finish();
     assert!(status.success(), "{status:?}");
-    // macOS revokes a session leader's terminal when it exits, so `next`
-    // is no terminal any more there and what is left cannot be read: the
-    // discard is checked off macOS only. The pane's trace does not record it.
-    if !cfg!(target_os = "macos") {
-        let mut raw = tcgetattr(&next).unwrap();
-        raw.make_raw();
-        tcsetattr(&next, OptionalActions::Now, &raw).unwrap();
-        let mut left = [0u8; 256];
-        assert_eq!(
-            rustix::io::read(&next, &mut left),
-            Err(rustix::io::Errno::AGAIN),
-            "left for the next reader"
-        );
-    }
-    let (_, out, _) = pane.finish();
     assert!(out.ends_with(LEAVE));
+    // Its server's close is acted on before any input is read: all of it is
+    // still to be read as the pane leaves, on macOS too.
+    #[cfg(debug_assertions)]
+    {
+        let mut line = Line::new();
+        let agent = ("TILES_TEST_AGENT", line.address.as_str());
+        let mut pane = Pane::start("unread", &fixture("dashboard.json"), &[agent, shell]);
+        pane.first_frame();
+        let sent = b"\x1b[I".repeat(300);
+        let read = pane.ends_leaving_nothing(&sent, || {
+            writeln!(line.master, r#"{{"ask":"close"}}"#).unwrap();
+        });
+        assert_eq!(read, 0, "the pane read what it was to throw away");
+        let (status, out, _) = pane.finish();
+        assert!(status.success(), "{status:?}");
+        assert!(out.ends_with(LEAVE));
+    }
 }
 
 // A stopped pane's terminal is the shell's: no report reaches it as typed
