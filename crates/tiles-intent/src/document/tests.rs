@@ -406,7 +406,12 @@ fn the_fuzz_seeds_read_as_their_names_say() {
         ))
         .unwrap()
     };
-    for name in ["saved-dashboard", "omni-and-typed", "saved-day"] {
+    for name in [
+        "saved-dashboard",
+        "omni-and-typed",
+        "saved-day",
+        "asked-first",
+    ] {
         let doc = Document::read(&seed(name)).unwrap();
         assert_eq!(Document::read(&doc.to_json()).unwrap(), doc, "{name}");
     }

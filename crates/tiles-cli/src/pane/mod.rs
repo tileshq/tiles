@@ -38,6 +38,7 @@ pub mod agent;
 mod board;
 mod link;
 pub mod open;
+mod own;
 mod report;
 mod saved;
 mod screen;
@@ -398,36 +399,92 @@ struct Opened {
     json: String,
     doc: Option<Document>,
     name: Option<String>,
+    /// The file named, as shown, and its text, by which a saved dashboard
+    /// is known as saved here, and its queries or a chart call's are asked
+    /// about first ([`own`]); `None` for a card read by its id.
+    file: Option<(String, String)>,
 }
 
 impl Opened {
-    /// A chart call, as a file or a card holds it.
-    fn call(json: String) -> Self {
+    /// The chart call a card was drawn from, read by its id.
+    fn card(json: String) -> Self {
         Self {
             json,
             doc: None,
             name: None,
+            file: None,
         }
     }
+
+    /// The chart call in the file shown as `shown`.
+    fn call_file(json: String, shown: String) -> Self {
+        Self {
+            file: Some((shown, json.clone())),
+            ..Self::card(json)
+        }
+    }
+
+    /// Whether the dashboard may be opened: a saved dashboard as
+    /// [`own::admit`] says, a chart call file as [`own::admit_call`] says,
+    /// and at once a card read by its id, which the person's own session
+    /// drew.
+    fn admitted(&self, own: &own::Own, ask: Option<own::Ask<'_>>) -> Result<bool, String> {
+        match (&self.doc, &self.file) {
+            (Some(doc), Some((shown, text))) => own::admit(doc, shown, text, own, ask),
+            (None, Some((shown, _))) => own::admit_call(&self.json, shown, ask),
+            (_, None) => Ok(true),
+        }
+    }
+}
+
+/// Asks `question` on the terminal and reads the line typed after it, a
+/// byte at a time, so nothing typed after the line is taken from the pane.
+fn ask_terminal(question: &str) -> Option<String> {
+    use std::io::Write as _;
+
+    let mut out = std::io::stdout();
+    out.write_all(question.as_bytes()).ok()?;
+    out.flush().ok()?;
+    let stdin = std::io::stdin();
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match rustix::io::read(&stdin, &mut byte) {
+            Ok(1) if byte[0] == b'\n' => break,
+            Ok(1) if line.len() < 64 => line.push(byte[0]),
+            // The rest of a long line, and a read a signal cut short.
+            Ok(1) | Err(rustix::io::Errno::INTR) => {}
+            Ok(_) | Err(_) => break,
+        }
+    }
+    Some(String::from_utf8_lossy(&line).into_owned())
 }
 
 /// Reads what `input` names: for a person a saved dashboard, read strictly
 /// (ADR-198), by its file or by the name it is saved under in `folder`,
 /// the working folder, else what [`read_call`] reads. A file `input` names
 /// comes first, then a dashboard saved under that name, then a card. A
-/// pane the agent opened (`by_agent`) shows only what its session drew,
-/// never a saved dashboard.
+/// pane the agent opened (`by_agent`) shows a card by its id, never a
+/// saved dashboard. Whatever was read from a file is asked about before
+/// its queries run ([`Opened::admitted`]); a card read by its id is not.
 fn open_input(input: &str, by_agent: bool, folder: &std::path::Path) -> Result<Opened, String> {
     let path = std::path::Path::new(input);
+    let shown = |file: &std::path::Path| {
+        file.file_name()
+            .map_or_else(|| input.to_string(), |n| n.to_string_lossy().into_owned())
+    };
     if by_agent {
-        return read_call(input, true).map(Opened::call);
+        if tiles_term::block::is_card_id(input) {
+            return read_call(input, true).map(Opened::card);
+        }
+        return crate::read_input(input).map(|json| Opened::call_file(json, shown(path)));
     }
     let named = (!path.exists() && saved::is_name(input))
         .then(|| saved::file_of(folder, input))
         .filter(|file| file.is_file());
     if named.is_none() && !path.exists() {
         if tiles_term::block::is_card_id(input) {
-            return read_call(input, false).map(Opened::call);
+            return read_call(input, false).map(Opened::card);
         }
         if saved::is_name(input) {
             return Err(format!(
@@ -437,9 +494,7 @@ fn open_input(input: &str, by_agent: bool, folder: &std::path::Path) -> Result<O
         }
     }
     let file = named.as_deref().unwrap_or(path);
-    let shown = file
-        .file_name()
-        .map_or_else(|| input.to_string(), |n| n.to_string_lossy().into_owned());
+    let shown = shown(file);
     let text = crate::read_input_within(&file.to_string_lossy(), document::MAX_DOCUMENT_BYTES)?;
     if saved::is_document(&text) {
         let doc = Document::read(&text).map_err(|e| format!("{shown}: {e}"))?;
@@ -447,6 +502,7 @@ fn open_input(input: &str, by_agent: bool, folder: &std::path::Path) -> Result<O
             json: doc.to_call(),
             doc: Some(doc),
             name: saved::name_of(folder, file),
+            file: Some((shown, text)),
         });
     }
     if named.is_some() {
@@ -465,7 +521,7 @@ fn open_input(input: &str, by_agent: bool, folder: &std::path::Path) -> Result<O
             tiles_intent::MAX_PAYLOAD_BYTES
         ));
     }
-    Ok(Opened::call(text))
+    Ok(Opened::call_file(text, shown))
 }
 
 /// What the first frame says of the titles the day `doc` was saved dates
@@ -3239,11 +3295,28 @@ fn show(
     // Read before anything slow, to tell whether it changes meanwhile.
     let first_size = screen::size();
     let folder = PathBuf::from(".");
+    let input = open_input(&args.fixture, args.agent.is_some(), &folder)?;
+    // A chart call file, or a dashboard file Tiles did not save here as it
+    // is, may run someone else's queries with this login: shown and asked
+    // about before the screen is taken and before anything is asked for
+    // (ADR-198).
+    let own = own::Own::at(own::path(&crate::serve::env));
+    let mut ask = ask_terminal;
+    let terminal = {
+        use std::io::IsTerminal as _;
+        std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+    };
+    let ask: Option<own::Ask<'_>> = if terminal { Some(&mut ask) } else { None };
+    if !input.admitted(&own, ask)? {
+        println!("{}", own::NOT_OPENED);
+        return Ok(());
+    }
     let Opened {
         json,
         doc: opened,
         name,
-    } = open_input(&args.fixture, args.agent.is_some(), &folder)?;
+        ..
+    } = input;
     let painter = EnginePainter::new()?;
     // A pane an agent opened reaches what its session does and no more
     // (ADR-071): the Omni CLI's login is a person's own unless `tiles run`
@@ -3330,16 +3403,20 @@ fn show(
     // file that cannot be written is said in plain words.
     let mut saving = match (&args.save, &content) {
         (None, _) => None,
-        (Some(path), Content::Dashboard { state, .. }) => {
-            Some(saved::Saving::start(path, &json, opened.as_ref(), state)?)
-        }
+        (Some(path), Content::Dashboard { state, .. }) => Some(saved::Saving::start(
+            path,
+            &json,
+            opened.as_ref(),
+            state,
+            &own,
+        )?),
         (Some(_), Content::Stress { .. }) => {
             return Err("the stress grid is no dashboard, so it cannot be saved".into());
         }
     };
     // What `w` saves: the dashboard `--save` wrote, else the one opened.
     let kept = saving.as_ref().map(|s| s.doc().clone()).or(opened);
-    let keeps = saved::Keep::new(json, kept, name, folder);
+    let keeps = saved::Keep::new(json, kept, name, folder).noting(own);
     let raw = std::env::var_os("TILES_TRACE_RAW")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);
@@ -3456,6 +3533,23 @@ fn show(
         );
         if let Some(dated) = saved::dated(saving.doc()) {
             println!("tiles pane: {dated}; the rows are asked for again when it opens");
+        }
+        for line in own::holds(saving.doc()) {
+            println!("{line}");
+        }
+    }
+    // What each file saved under a name holds, which the status line had
+    // no room to say.
+    for path in app.keeps.written() {
+        let shown = one_line(&path.display().to_string());
+        let doc = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| Document::read(&text).ok());
+        if let Some(doc) = doc {
+            println!("tiles pane: saved the dashboard to {shown}");
+            for line in own::holds(&doc) {
+                println!("{line}");
+            }
         }
     }
     Ok(())
@@ -6070,7 +6164,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("board.json");
-        let mut saving = saved::Saving::start(&file, &json, None, &State::default()).unwrap();
+        let none = super::own::Own::default();
+        let mut saving =
+            saved::Saving::start(&file, &json, None, &State::default(), &none).unwrap();
         saving.write(&picked).unwrap();
 
         // The agent's pane shows a card its session drew, never a file.
@@ -6107,6 +6203,208 @@ mod tests {
     // ADR-027 and ADR-198: a dashboard of an Omni card saved with a month
     // focused keeps the card's query and none of the rows Omni sent, not
     // even the label clicked.
+    // ADR-198: a dashboard file Tiles did not save on this machine sends
+    // no query before a yes: not while the question stands, not after a
+    // no, and not where there is no terminal to ask on. A file saved here
+    // opens without the question, until a byte of it changes.
+    #[test]
+    fn an_unknown_file_sends_no_query_before_yes() {
+        use super::own::Own;
+        use super::saved::Saving;
+        use super::state::State;
+        use tiles_mcp::card::{Call, EnginePainter, Fetched, Query};
+        use tiles_omni::replay::{ReplayServer, recorded};
+
+        let server = ReplayServer::start("replay-key", recorded());
+        let client = tiles_omni::OmniClient::new(server.config());
+        let fetch = |q: Query<'_>, _: std::time::Instant| match q {
+            Query::Omni(s) => client
+                .query(s)
+                .map(Fetched::omni)
+                .map_err(|e| e.to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
+        };
+        let painter = EnginePainter::new().unwrap();
+        let dir = scratch("ask-first");
+        let own = Own::at(Some(dir.join("state").join("saved-dashboards")));
+        let open = |input: &std::path::Path| {
+            super::open_input(input.to_str().unwrap(), false, &dir).unwrap()
+        };
+
+        // Saved elsewhere: nothing on this machine notes it.
+        let theirs = dir.join("theirs.tiles");
+        drop(Saving::start(&theirs, BY_MONTH, None, &State::default(), &Own::default()).unwrap());
+        let opened = open(&theirs);
+        let mut asked = 0;
+        let mut no = |question: &str| {
+            asked += 1;
+            assert!(
+                server.seen().is_empty(),
+                "asked Omni while asking the person"
+            );
+            assert!(
+                question.contains("theirs.tiles was not saved by Tiles on this machine"),
+                "{question}"
+            );
+            assert!(
+                question.contains(
+                    "card 1, July was the busiest month: Omni topic orders; fields \
+                     orders.created_at[month], orders.count; sorted by \
+                     orders.created_at[month]; at most 6 rows"
+                ),
+                "{question}"
+            );
+            Some("n".to_string())
+        };
+        assert_eq!(opened.admitted(&own, Some(&mut no)), Ok(false));
+        assert_eq!(asked, 1);
+        // By its name it is the same file, and with no terminal it is refused.
+        let by_name = super::open_input("theirs", false, &dir).unwrap();
+        assert!(by_name.admitted(&own, None).is_err());
+        assert!(server.seen().is_empty(), "{:?}", server.seen());
+
+        // Yes: only then are its rows asked for.
+        let mut yes = |_: &str| Some("y".to_string());
+        assert_eq!(opened.admitted(&own, Some(&mut yes)), Ok(true));
+        assert!(
+            server.seen().is_empty(),
+            "the answer itself asks Omni nothing"
+        );
+        Call::read(&opened.json, &painter, &fetch).unwrap();
+        assert_ne!(server.seen().len(), 0, "then Omni is asked");
+
+        // Saved here: opens without the question, by path and by name.
+        let mine = dir.join("mine.tiles");
+        drop(Saving::start(&mine, BY_MONTH, None, &State::default(), &own).unwrap());
+        let mut never = |_: &str| -> Option<String> { panic!("asked about a file saved here") };
+        assert_eq!(open(&mine).admitted(&own, Some(&mut never)), Ok(true));
+        assert_eq!(open(&mine).admitted(&own, None), Ok(true));
+        let by_name = super::open_input("mine", false, &dir).unwrap();
+        assert_eq!(by_name.admitted(&own, None), Ok(true));
+        // One byte of it changed: asked about again, as a file that changed.
+        let text = std::fs::read_to_string(&mine).unwrap();
+        let edited = text.replacen("\"limit\": 6", "\"limit\": 5", 1);
+        assert_ne!(edited, text);
+        std::fs::write(&mine, edited).unwrap();
+        let mut changed = |question: &str| {
+            assert!(
+                question.starts_with("tiles pane: mine.tiles was changed after Tiles saved it"),
+                "{question}"
+            );
+            assert!(question.contains("at most 5 rows"), "{question}");
+            None
+        };
+        assert_eq!(open(&mine).admitted(&own, Some(&mut changed)), Ok(false));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198: a chart call file sends no query before a yes either, at
+    // every open, with the agent's flag or without; a card read by its id,
+    // and a file that asks no source for anything, open without the
+    // question.
+    #[test]
+    fn a_chart_call_file_sends_no_query_before_yes() {
+        use super::own::Own;
+        use tiles_mcp::card::{Call, EnginePainter, Fetched, Query};
+        use tiles_omni::replay::{ReplayServer, recorded};
+
+        let server = ReplayServer::start("replay-key", recorded());
+        let client = tiles_omni::OmniClient::new(server.config());
+        let fetch = |q: Query<'_>, _: std::time::Instant| match q {
+            Query::Omni(s) => client
+                .query(s)
+                .map(Fetched::omni)
+                .map_err(|e| e.to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
+        };
+        let painter = EnginePainter::new().unwrap();
+        let dir = scratch("ask-call");
+        let own = Own::at(Some(dir.join("state").join("saved-dashboards")));
+        let open = |input: &std::path::Path| {
+            super::open_input(input.to_str().unwrap(), false, &dir).unwrap()
+        };
+        let mut yes = |_: &str| Some("y".to_string());
+
+        let call = dir.join("call.json");
+        std::fs::write(&call, BY_MONTH).unwrap();
+        let before = server.seen().len();
+        for opened in [
+            open(&call),
+            super::open_input(call.to_str().unwrap(), true, &dir).unwrap(),
+        ] {
+            let mut asked = 0;
+            let mut no = |question: &str| {
+                asked += 1;
+                assert_eq!(server.seen().len(), before, "asked Omni while asking");
+                assert!(
+                    question.starts_with(
+                        "tiles pane: call.json is a chart call, and Tiles cannot tell who \
+                         wrote it.\nOpening it asks for these rows with your own Omni or \
+                         warehouse login, not with the login of whoever wrote it:\n"
+                    ),
+                    "{question}"
+                );
+                assert!(!question.contains("saved"), "{question}");
+                assert!(
+                    question.contains(
+                        "card 1, July was the busiest month: Omni topic orders; fields \
+                         orders.created_at[month], orders.count; sorted by \
+                         orders.created_at[month]; at most 6 rows"
+                    ),
+                    "{question}"
+                );
+                Some("no".to_string())
+            };
+            assert_eq!(opened.admitted(&own, Some(&mut no)), Ok(false));
+            assert_eq!(asked, 1);
+            let refused = opened.admitted(&own, None).unwrap_err();
+            assert!(
+                refused.starts_with(
+                    "call.json is a chart call, and opening it runs 1 query with your login"
+                ),
+                "{refused}"
+            );
+            assert_eq!(server.seen().len(), before, "{:?}", server.seen());
+            // A yes is not kept: the next open asks again.
+            assert_eq!(opened.admitted(&own, Some(&mut yes)), Ok(true));
+            assert_eq!(server.seen().len(), before);
+        }
+        Call::read(&open(&call).json, &painter, &fetch).unwrap();
+        assert!(server.seen().len() > before, "then Omni is asked");
+
+        // A card read by its id is what the person's own session drew.
+        let mut never = |_: &str| -> Option<String> { panic!("asked about a card") };
+        let card = super::Opened::card(BY_MONTH.into());
+        assert_eq!(card.admitted(&own, Some(&mut never)), Ok(true));
+        assert_eq!(card.admitted(&own, None), Ok(true));
+
+        // A chart call file whose rows are all in it, or in a data file
+        // on this machine, asks no source for anything.
+        let typed = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/pane/dashboard.json"
+        );
+        let typed = super::open_input(typed, false, &dir).unwrap();
+        assert_eq!(typed.admitted(&own, Some(&mut never)), Ok(true));
+        assert_eq!(typed.admitted(&own, None), Ok(true));
+        let local = dir.join("local.json");
+        let by_file = BY_MONTH.replacen(
+            r#"{"omni":{"topic":"orders","fields":["orders.created_at[month]","orders.count"],
+        "sorts":[{"field":"orders.created_at[month]","desc":false}],"limit":6}}"#,
+            r#"{"file":{"path":"orders.csv"}}"#,
+            1,
+        );
+        assert_ne!(by_file, BY_MONTH);
+        assert!(
+            tiles_mcp::card::call_asks(&by_file).is_ok(),
+            "the chart tool reads it"
+        );
+        std::fs::write(&local, by_file).unwrap();
+        assert_eq!(open(&local).admitted(&own, None), Ok(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_saved_file_holds_no_fetched_row() {
         use super::board;
@@ -6140,7 +6438,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("board.json");
-        let mut saving = saved::Saving::start(&file, BY_MONTH, None, &picked).unwrap();
+        let none = super::own::Own::default();
+        let mut saving = saved::Saving::start(&file, BY_MONTH, None, &picked, &none).unwrap();
         saving.write(&picked).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         let _ = std::fs::remove_dir_all(&dir);

@@ -140,6 +140,8 @@ impl Pane {
             .args(agent.iter().flat_map(|a| ["--agent", *a]))
             .args(linked.then_some("--linked"))
             .env("TILES_CACHE_DIR", cache)
+            // What a save notes stays in the test's own folder.
+            .env("TILES_STATE_DIR", dir.join("state"))
             .env("TILES_THEME", tiles_engine::Theme::default().name())
             .env("TERM", "xterm-256color")
             .env_remove("TERM_PROGRAM")
@@ -3465,25 +3467,32 @@ fn a_fetched_cards_refusal_reaches_the_server_without_its_words() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-refusals-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, data, why) in [
+    // The agent opens a card its session drew, by its id.
+    let cards = dir.join("cache");
+    let cache = tiles_mcp::cache::Cache::open(&cards).unwrap();
+    for (name, id, data, why) in [
         (
             "refused-omni",
+            "a1b2c3",
             r#"{"omni":{"topic":"orders","fields":["o.region","o.revenue"]}}"#,
             &b"could not connect to Omni"[..],
         ),
         (
             "refused-warehouse",
+            "d4e5f6",
             r#"{"warehouse":{"sql":"SELECT 1 FROM {{ ref('fct') }}","target":"dev"}}"#,
             b"no warehouse is configured",
         ),
     ] {
-        let card = dir.join(format!("{name}.json"));
         let call = format!(
             r#"{{"v":1,"form":"column","title":"Revenue by region",
               "claim":{{"kind":"rank","tone":"good"}},
               "fields":{{"x":"o.region","y":"o.revenue"}},"data":{data}}}"#
         );
-        std::fs::write(&card, call).unwrap();
+        let call: serde_json::Value = serde_json::from_str(&call).unwrap();
+        cache
+            .write_call(id, &serde_json::json!({ "call": call }))
+            .unwrap();
         let mut line = Line::new();
         writeln!(
             line.master,
@@ -3493,8 +3502,9 @@ fn a_fetched_cards_refusal_reaches_the_server_without_its_words() {
         let address = line.address.clone();
         let pane = Pane::start(
             name,
-            &card,
+            Path::new(id),
             &[
+                ("TILES_CACHE_DIR", cards.to_str().unwrap()),
                 ("TILES_TEST_AGENT", &address),
                 ("TILES_OMNI_URL", "https://127.0.0.1:9"),
                 ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
@@ -3530,15 +3540,16 @@ fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
     let dir = std::env::temp_dir().join(format!("tiles-pane-logins-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let card = dir.join("omni.json");
-    std::fs::write(
-        &card,
-        r#"{"v":1,"form":"column","title":"Revenue by region",
-          "claim":{"kind":"rank","tone":"good"},
-          "fields":{"x":"orders.region","y":"orders.revenue"},
-          "data":{"omni":{"topic":"orders","fields":["orders.region","orders.revenue"]}}}"#,
-    )
-    .unwrap();
+    // The agent opens a card its session drew, by its id.
+    let cards = dir.join("cache");
+    let call = serde_json::json!({"v":1,"form":"column","title":"Revenue by region",
+        "claim":{"kind":"rank","tone":"good"},
+        "fields":{"x":"orders.region","y":"orders.revenue"},
+        "data":{"omni":{"topic":"orders","fields":["orders.region","orders.revenue"]}}});
+    tiles_mcp::cache::Cache::open(&cards)
+        .unwrap()
+        .write_call("a1b2c3", &serde_json::json!({ "call": call }))
+        .unwrap();
     let said = r#"{"ask":"omni","url":"https://acme.omniapp.co/api","model":null}"#;
     let limited = &said.replace("null", &format!("\"{MODEL}\""));
     let mut cases = vec![
@@ -3595,8 +3606,9 @@ fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
         let address = line.address.clone();
         let pane = Pane::start(
             name,
-            &card,
+            Path::new("a1b2c3"),
             &[
+                ("TILES_CACHE_DIR", cards.to_str().unwrap()),
                 ("TILES_TEST_AGENT", &address),
                 ("TILES_RUN_OMNI", run),
                 ("TILES_OMNI_URL", url),
@@ -5097,6 +5109,108 @@ fn a_dashboard_saved_with_w_opens_again_by_its_name() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
         err.contains("no dashboard is saved as monday in this folder"),
+        "{err}"
+    );
+}
+
+/// A saved dashboard with one card whose rows Omni is asked for, as
+/// another machine wrote it.
+fn fetched_dashboard() -> String {
+    let call = r#"{"v":1,"form":"column","title":"July was the busiest month",
+        "claim":{"kind":"rank","tone":"good"},
+        "fields":{"x":"orders.created_at[month]","y":"orders.count"},
+        "data":{"omni":{"topic":"orders",
+            "fields":["orders.created_at[month]","orders.count"],"limit":6}}}"#;
+    tiles_intent::document::Document::from_call(call, "0123456789abcdef0123456789abcdef")
+        .unwrap()
+        .to_json()
+}
+
+// ADR-198: a saved dashboard Tiles did not save on this machine is shown
+// and asked about before the screen is taken; a no opens nothing, asks no
+// source for anything and ends well. With no terminal it is refused, and
+// so is a chart call file that holds the same query.
+#[test]
+fn no_means_nothing_fetched_and_exit_0() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-theirs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("theirs.tiles"), fetched_dashboard()).unwrap();
+    // No Omni is set up for this pane: a query would fail, and none is made.
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let env = [
+        ("HOME", home.to_str().unwrap()),
+        ("XDG_CONFIG_HOME", home.to_str().unwrap()),
+    ];
+    for answer in [&b"n\r"[..], b"\r", b"maybe\r"] {
+        let mut pane = Pane::start_with(
+            "ask-first",
+            &["theirs".as_ref()],
+            &env,
+            (ROWS, COLS),
+            Some(&dir),
+        );
+        let asked = pane.wait_from(0, b"Open it and ask for these rows? [y/N] ");
+        let question = String::from_utf8_lossy(&pane.seen).replace("\r\n", "\n");
+        assert!(
+            question.contains("tiles pane: theirs.tiles was not saved by Tiles on this machine."),
+            "{question}"
+        );
+        assert!(
+            question.contains(
+                "  card 1, July was the busiest month: Omni topic orders; fields \
+                 orders.created_at[month], orders.count; at most 6 rows"
+            ),
+            "{question}"
+        );
+        pane.send(answer);
+        pane.wait_from(asked, b"tiles pane: not opened, and nothing was asked for");
+        let (status, out, trace) = pane.finish();
+        assert!(status.success(), "{status:?}");
+        assert!(!has(&out, b"\x1b[?1049h"), "the screen was never taken");
+        assert!(!has(&out, b"\x1b_G"), "no picture was drawn");
+        assert_eq!(trace, "", "no trace was begun");
+    }
+    // With no terminal to ask on it is refused, and the queries are not shown.
+    let out = std::process::Command::new(TILES)
+        .args(["pane", "theirs.tiles"])
+        .current_dir(&dir)
+        .env("TILES_STATE_DIR", dir.join("state"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert_eq!(out.stdout, b"");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(
+            "theirs.tiles was not saved by Tiles on this machine as it is, and opening it \
+             runs 1 query with your login"
+        ),
+        "{err}"
+    );
+    // The same queries as a chart call file are refused the same way.
+    let call = tiles_intent::document::Document::read(&fetched_dashboard())
+        .unwrap()
+        .to_call();
+    std::fs::write(dir.join("theirs.json"), call).unwrap();
+    let out = std::process::Command::new(TILES)
+        .args(["pane", "theirs.json"])
+        .current_dir(&dir)
+        .env("TILES_STATE_DIR", dir.join("state"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!out.status.success());
+    assert_eq!(out.stdout, b"");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(
+            "theirs.json is a chart call, and opening it runs 1 query with your login; open \
+             it from a terminal, which shows them and asks first"
+        ),
         "{err}"
     );
 }

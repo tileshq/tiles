@@ -14,6 +14,7 @@ use tiles_intent::document::{self, Document, PlacedView};
 use tiles_intent::one_line;
 
 use super::board::Selection;
+use super::own::Own;
 use super::state::State;
 
 /// The mode a saved dashboard is written with: its owner alone reads it.
@@ -134,6 +135,8 @@ pub fn dated(doc: &Document) -> Option<String> {
 pub struct Saving {
     path: PathBuf,
     doc: Document,
+    /// Where each save is noted as this machine's own.
+    own: Own,
 }
 
 impl Saving {
@@ -147,6 +150,7 @@ impl Saving {
         json: &str,
         opened: Option<&Document>,
         state: &State,
+        own: &Own,
     ) -> Result<Self, String> {
         let doc = match opened {
             Some(doc) => doc.clone(),
@@ -156,6 +160,7 @@ impl Saving {
         let mut saving = Self {
             path: path.to_path_buf(),
             doc,
+            own: own.clone(),
         };
         saving.write(state)?;
         Ok(saving)
@@ -172,7 +177,12 @@ impl Saving {
                 document::MAX_DOCUMENT_BYTES
             ));
         }
-        crate::write_atomic_mode(&self.path, text.as_bytes(), MODE)
+        crate::write_atomic_mode(&self.path, text.as_bytes(), MODE)?;
+        // Noted as saved here, so opening it does not ask first. Where
+        // the note cannot be kept the dashboard is saved all the same, and
+        // opening it asks.
+        let _ = self.own.saved(&text, &self.doc.id);
+        Ok(())
     }
 
     /// The file it saves to.
@@ -208,6 +218,10 @@ pub struct Keep {
     /// Where named dashboards are: the working folder.
     folder: PathBuf,
     prompt: Option<Prompt>,
+    /// Where each save is noted as this machine's own.
+    own: Own,
+    /// The files saved under a name, in the order first saved.
+    written: Vec<PathBuf>,
 }
 
 impl Keep {
@@ -220,7 +234,21 @@ impl Keep {
             name,
             folder,
             prompt: None,
+            own: Own::default(),
+            written: Vec::new(),
         }
+    }
+
+    /// Notes each save in `own` as this machine's.
+    #[must_use]
+    pub fn noting(mut self, own: Own) -> Self {
+        self.own = own;
+        self
+    }
+
+    /// The files saved under a name so far, in the order first saved.
+    pub fn written(&self) -> &[PathBuf] {
+        &self.written
     }
 
     /// The cards of another call, `json`, took the pane: they are no saved
@@ -314,8 +342,12 @@ impl Keep {
         let mut saving = Saving {
             path,
             doc: prompt.doc.clone(),
+            own: self.own.clone(),
         };
         saving.write(state)?;
+        if !self.written.contains(&saving.path) {
+            self.written.push(saving.path.clone());
+        }
         let name = std::mem::take(&mut prompt.name);
         self.prompt = None;
         let short = format!("saved as {name}");
@@ -391,6 +423,7 @@ mod tests {
 
     use tiles_intent::document::Document;
 
+    use super::super::own::{Known, Own};
     use super::{
         Keep, NAME_RULE, Saving, dated, file_of, is_document, is_name, name_of, new_id, state_of,
         view_of,
@@ -421,7 +454,7 @@ mod tests {
             hidden: BTreeMap::from([(6, BTreeSet::from(["Card".to_string()]))]),
             ..State::default()
         };
-        let saving = Saving::start(&path, &fixture(), None, &state).unwrap();
+        let saving = Saving::start(&path, &fixture(), None, &state, &Own::default()).unwrap();
         assert_eq!(saving.path(), path);
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "{mode:o}");
@@ -437,19 +470,19 @@ mod tests {
         let dir = dir("over");
         let call = dir.join("call.json");
         std::fs::write(&call, fixture()).unwrap();
-        let e = Saving::start(&call, &fixture(), None, &State::default())
+        let e = Saving::start(&call, &fixture(), None, &State::default(), &Own::default())
             .err()
             .unwrap();
         assert!(e.contains("is not a dashboard Tiles saved"), "{e}");
         assert_eq!(std::fs::read_to_string(&call).unwrap(), fixture());
-        let e = Saving::start(&dir, &fixture(), None, &State::default())
+        let e = Saving::start(&dir, &fixture(), None, &State::default(), &Own::default())
             .err()
             .unwrap();
         assert!(e.contains("it is a folder"), "{e}");
 
         // A saved dashboard is saved again in place.
         let board = dir.join("board.json");
-        drop(Saving::start(&board, &fixture(), None, &State::default()).unwrap());
+        drop(Saving::start(&board, &fixture(), None, &State::default(), &Own::default()).unwrap());
         let first = Document::read(&std::fs::read_to_string(&board).unwrap()).unwrap();
         let state = State {
             focus: Some(Selection {
@@ -459,7 +492,8 @@ mod tests {
             }),
             ..State::default()
         };
-        let mut again = Saving::start(&board, "", Some(&first), &State::default()).unwrap();
+        let mut again =
+            Saving::start(&board, "", Some(&first), &State::default(), &Own::default()).unwrap();
         again.write(&state).unwrap();
         let second = Document::read(&std::fs::read_to_string(&board).unwrap()).unwrap();
         assert_eq!(second.id, first.id, "the id is kept");
@@ -656,7 +690,9 @@ mod tests {
         let (said, _) = save_as(&mut keep, "january").unwrap();
         assert!(said.ends_with("showed on 2026-01-05"), "{said}");
         let path = dir.join("copy.json");
-        let saving = Saving::start(&path, &old.to_call(), Some(&old), &State::default()).unwrap();
+        let none = Own::default();
+        let saving =
+            Saving::start(&path, &old.to_call(), Some(&old), &State::default(), &none).unwrap();
         assert_eq!(saving.doc().saved.as_deref(), Some("2026-01-05"));
         for path in [file_of(&dir, "january"), path] {
             let back = Document::read(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -669,12 +705,60 @@ mod tests {
             dated(&old).as_deref(),
             Some("1 title says what its rows showed when it was saved")
         );
-        let typed =
-            Saving::start(&dir.join("typed.json"), &fixture(), None, &State::default()).unwrap();
+        let typed = Saving::start(
+            &dir.join("typed.json"),
+            &fixture(),
+            None,
+            &State::default(),
+            &none,
+        )
+        .unwrap();
         assert!(tiles_intent::document::is_day(
             typed.doc().saved.as_deref().unwrap()
         ));
         assert_eq!(dated(typed.doc()), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198: every save is noted as this machine's own, with the bytes
+    // it wrote, so opening the file does not ask first; and a save under a
+    // name is listed for the lines printed when the pane ends.
+    #[test]
+    fn every_save_is_noted_as_saved_on_this_machine() {
+        let dir = dir("noted");
+        let own = Own::at(Some(dir.join("state").join("saved-dashboards")));
+        let noted = |path: &std::path::Path| {
+            let text = std::fs::read_to_string(path).unwrap();
+            let doc = Document::read(&text).unwrap();
+            own.knows(&text, &doc.id)
+        };
+        let board = dir.join("board.json");
+        let mut saving = Saving::start(&board, FETCHED, None, &State::default(), &own).unwrap();
+        assert_eq!(noted(&board), Known::Saved);
+        // Written again with what was hidden: those bytes are noted too.
+        let before = std::fs::read_to_string(&board).unwrap();
+        let hidden = State {
+            hidden: BTreeMap::from([(1, BTreeSet::from(["France".to_string()]))]),
+            ..State::default()
+        };
+        saving.write(&hidden).unwrap();
+        assert_ne!(std::fs::read_to_string(&board).unwrap(), before);
+        assert_eq!(noted(&board), Known::Saved);
+
+        let mut keep = Keep::new(FETCHED.into(), None, None, dir.clone()).noting(own.clone());
+        assert_eq!(keep.written().len(), 0);
+        save_as(&mut keep, "orders").unwrap();
+        save_as(&mut keep, "orders").unwrap();
+        save_as(&mut keep, "weekly").unwrap();
+        assert_eq!(noted(&file_of(&dir, "orders")), Known::Saved);
+        assert_eq!(
+            keep.written(),
+            [file_of(&dir, "orders"), file_of(&dir, "weekly")]
+        );
+        // With nowhere to note it, the dashboard is saved all the same.
+        let other = dir.join("other.json");
+        drop(Saving::start(&other, FETCHED, None, &State::default(), &Own::default()).unwrap());
+        assert_eq!(noted(&other), Known::Elsewhere);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
