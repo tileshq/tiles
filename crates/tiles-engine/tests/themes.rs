@@ -358,7 +358,7 @@ fn a_near_context_slot_past_the_categories_fails() {
     );
 }
 
-/// The theme's last category is a slot near_context may list: moved onto a
+/// The theme's last category is a slot `near_context` may list: moved onto a
 /// context grey and listed, it passes the check.
 #[test]
 fn the_last_category_may_be_listed_near_a_context_grey() {
