@@ -11,14 +11,15 @@ use tiles_intent::source::OmniSource;
 use tiles_mcp::card::{Call, EnginePainter, Fetch, Fetched, Pending, Query};
 use tiles_omni::OmniClient;
 use tiles_omni::replay::{ReplayServer, recorded};
-use tiles_term::input::{Event, Key, Parser};
+use tiles_term::input::{Event, Key, Parser, Paste};
 
 use super::super::{
-    App, Content, Fail, Job, Lost, Not, Rows, RowsJob, Saved, no_rows, noted, stamp,
+    App, Content, Fail, Job, Lost, Not, Rows, RowsJob, Saved, Watch, closes, no_rows, noted, stamp,
+    unwatched,
 };
 use super::{
     BARS, BY_MONTH, Screen, act, first_line, lines_written, middle, move_to, no_server, press,
-    settle, with_app_asking,
+    settle, with_app_asking, with_app_watched,
 };
 
 /// A dashboard of `first` and `second` side by side under a heading, its
@@ -116,8 +117,20 @@ fn with_waiting<T>(
     fetch: &Fetch<'_>,
     f: impl FnOnce(&mut App<'_>) -> T,
 ) -> T {
-    let size = (40, 120);
-    with_app_asking(BARS, size, &no_server(), tty, fetch, &no_rows, |app| {
+    with_waiting_watched(json, tty, fetch, &unwatched, f)
+}
+
+/// [`with_waiting`], the terminal read by `watch` while a source that
+/// holds the pane's thread is asked.
+fn with_waiting_watched<T>(
+    json: &str,
+    tty: &Screen,
+    fetch: &Fetch<'_>,
+    watch: &Watch<'_>,
+    f: impl FnOnce(&mut App<'_>) -> T,
+) -> T {
+    let (size, link) = ((40, 120), no_server());
+    with_app_watched(BARS, size, &link, tty, fetch, &no_rows, watch, |app| {
         app.content = Content::Waiting {
             cards: Pending::read(json).unwrap(),
             lost: None,
@@ -344,10 +357,21 @@ fn a_failed_fetch_says_why_on_its_card() {
 }
 
 // ADR-220: a warehouse is asked on the pane's own thread, after the
-// waiting cards are on screen: the cards are there when the call returns.
+// waiting cards are on screen and while the terminal is watched: what it
+// sent meanwhile is acted on, here a focus report, and the cards are there
+// when the call returns.
 #[test]
 fn a_warehouse_is_asked_on_the_pane_thread() {
     let asked = std::cell::Cell::new(0);
+    let watched = std::cell::Cell::new(0);
+    let watch = |_: &mut Parser, ask: &mut dyn FnMut()| {
+        // The warehouse is asked inside the watch, and once.
+        assert_eq!(asked.get(), 0);
+        ask();
+        assert_eq!(asked.get(), 1);
+        watched.set(watched.get() + 1);
+        vec![Event::Focus(false)]
+    };
     let fetch = |query: Query<'_>, _: Instant| match query {
         Query::Warehouse(_) => {
             asked.set(asked.get() + 1);
@@ -360,14 +384,15 @@ fn a_warehouse_is_asked_on_the_pane_thread() {
     };
     let json = bars_from(r#""warehouse":{"sql":"SELECT day, orders FROM orders_by_day"}"#);
     let tty = Screen::default();
-    with_waiting(&json, &tty, &fetch, |app| {
+    with_waiting_watched(&json, &tty, &fetch, &watch, |app| {
         let screen = first_line(app, &tty);
         assert!(screen.contains("loading the rows…"), "{screen}");
         assert!(words(&app.slots[0].scene).contains("Asking the warehouse for its rows…"));
-        assert_eq!(asked.get(), 0);
+        assert_eq!((asked.get(), watched.get(), app.focus), (0, 0, None));
         let mut parser = Parser::new();
         assert!(app.ask_first(&json, None, &mut parser).unwrap());
-        assert_eq!(asked.get(), 1);
+        assert_eq!((asked.get(), watched.get()), (1, 1));
+        assert_eq!(app.focus, Some(false));
         assert!(app.loading.is_none() && !app.opening);
         let Content::Dashboard { call, .. } = &app.content else {
             panic!("the card is drawn");
@@ -377,6 +402,71 @@ fn a_warehouse_is_asked_on_the_pane_thread() {
             Some("BigQuery · asked at 09:14")
         );
     });
+}
+
+// ADR-220: what ends a pane while a warehouse is asked is what closes it at
+// any other time, `q`, Control-C and Control-D, and nothing else the
+// terminal sends: no other key, no report, and no `q` in pasted text.
+#[test]
+fn the_watch_ends_at_the_keys_that_close_a_pane() {
+    let tty = Screen::default();
+    with_waiting(BARS, &tty, &no_source, |app| {
+        for key in [Key::Char('q'), Key::Interrupt, Key::EndOfInput] {
+            assert!(closes(&Event::Key(key)), "{key:?}");
+            assert!(!app.handle(&[Event::Key(key)]).unwrap(), "{key:?}");
+        }
+        let pasted = Paste {
+            bytes: b"q".to_vec(),
+            cut: false,
+        };
+        let stays = [
+            Event::Key(Key::Char('d')),
+            Event::Key(Key::Char('Q')),
+            Event::Key(Key::Escape),
+            Event::Key(Key::Down),
+            Event::Focus(false),
+            Event::DeviceAttributes,
+            Event::Paste(pasted),
+        ];
+        for event in &stays {
+            assert!(!closes(event), "{event:?}");
+        }
+        assert!(app.handle(&stays).unwrap());
+    });
+}
+
+// ADR-220: a card shown in an open pane whose source holds the pane's
+// thread is asked for while the terminal is watched, as the pane's first
+// is, and what the terminal sent meanwhile is acted on before the card is
+// drawn; a card that holds its rows is drawn with no watch.
+#[test]
+fn a_second_card_is_asked_for_while_the_terminal_is_watched() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static WATCHED: AtomicUsize = AtomicUsize::new(0);
+    fn watch(_: &mut Parser, ask: &mut dyn FnMut()) -> Vec<Event> {
+        ask();
+        WATCHED.fetch_add(1, Ordering::SeqCst);
+        vec![Event::Focus(false), Event::Key(Key::Char('d'))]
+    }
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = OmniClient::new(server.config());
+    let tty = Screen::default();
+    let size = (40, 120);
+    let fetch = omni(&client);
+    with_app_asking(BARS, size, &no_server(), &tty, &fetch, &no_rows, |app| {
+        app.watch = &watch;
+        let mut parser = Parser::new();
+        assert!(app.show(1, "d4e5f6", &mut parser).unwrap());
+        assert_eq!(WATCHED.load(Ordering::SeqCst), 0, "the call holds its rows");
+        assert_eq!(app.focus, None);
+        assert!(app.show(2, "0419a1", &mut parser).unwrap());
+        assert_eq!(WATCHED.load(Ordering::SeqCst), 1);
+        assert_eq!(app.focus, Some(false));
+        assert_eq!(app.card, "0419a1");
+        // The `d` was made on the card before: no source is asked for it.
+        assert!(app.drilling.is_none() && !app.leaving);
+    });
+    assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
 }
 
 // ADR-220: while a drill's rows are asked for, the card stays as it was

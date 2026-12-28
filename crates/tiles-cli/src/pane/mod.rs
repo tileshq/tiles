@@ -5,9 +5,10 @@
 //! same source seam as an inline card, held in this process's memory only
 //! (ADR-027). Where a card names a source, the pane takes the screen and
 //! draws each card waiting under its title before it asks for any row,
-//! asks Omni and a file on a thread and a warehouse on its own, goes on
-//! reading meanwhile, and says under the heading where the rows came from
-//! and when it asked for them (ADR-220).
+//! asks Omni and a file on a thread and goes on reading meanwhile, asks a
+//! warehouse on its own thread while another reads what closes the pane,
+//! and says under the heading where the rows came from and when it asked
+//! for them (ADR-220).
 //!
 //! It takes the whole terminal in the alternate screen and raw mode, lays
 //! the cards out with the dashboard planner over the pane's whole width,
@@ -710,6 +711,28 @@ impl Not {
 /// Reads the call of the card with an id.
 type Load<'a> = dyn Fn(&str) -> Result<Saved, Not> + 'a;
 
+/// Runs an ask that holds the pane's own thread until a source answered
+/// and returns what the terminal sent meanwhile, read with the pane's
+/// parser ([`screen::Signals::watched`]): what closes the pane ends it
+/// there.
+type Watch<'a> = dyn Fn(&mut Parser, &mut dyn FnMut()) -> Vec<Event> + 'a;
+
+/// A watch that reads no terminal: the ask alone.
+#[cfg(test)]
+fn unwatched(_: &mut Parser, ask: &mut dyn FnMut()) -> Vec<Event> {
+    ask();
+    Vec::new()
+}
+
+/// Whether `event` is a key that closes the pane: `q`, Control-C or
+/// Control-D.
+fn closes(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput)
+    )
+}
+
 /// The Omni the session uses, once the line said which.
 type SessionOmni = RefCell<Option<agent::Omni>>;
 
@@ -825,6 +848,8 @@ struct App<'a> {
     load: &'a Load<'a>,
     /// Makes the job that asks Omni for a drill's rows on a thread.
     rows: &'a Rows<'a>,
+    /// Reads the terminal while this thread asks a warehouse.
+    watch: &'a Watch<'a>,
     /// The time of day now, for a card that says when it asked.
     clock: &'a dyn Fn() -> String,
     /// An agent opened the pane: a first card left without rows ends it,
@@ -2651,7 +2676,7 @@ impl App<'_> {
                 Event::Key(Key::Char('r')) => self.reset()?.map(|u| ("reset", u)),
                 Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
                 Event::Key(Key::End) => self.scroll_page(isize::MAX)?.map(|u| ("scroll", u)),
-                Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput) => return Ok(false),
+                ref key if closes(key) => return Ok(false),
                 // Pasted text is dropped whole: none of it is a key.
                 Event::Paste(ref paste) => {
                     self.trace.line(
@@ -2765,9 +2790,10 @@ impl App<'_> {
     /// Shows card `id` in place of the one on screen, as the server asked in
     /// question `n`, or says why not and changes nothing. Rows of Omni's are
     /// fetched on a thread and the card follows in [`App::loaded`]; a source
-    /// that cannot be asked from one is asked here, and the pane answers
-    /// nothing until it did. `parser` reads the input that came meanwhile,
-    /// which was made on the card before. `false` to quit.
+    /// that cannot be asked from one is asked here ([`App::asking`]), and
+    /// until it answered the pane can be closed and does nothing else.
+    /// `parser` reads the input that came meanwhile, which was made on the
+    /// card before. `false` to quit.
     fn show(&mut self, n: u64, id: &str, parser: &mut Parser) -> Result<bool, String> {
         if self.loading.is_some() {
             self.tell(&wire::Say::Kept {
@@ -2814,7 +2840,21 @@ impl App<'_> {
         let asked = Pending::read(&saved.json)
             .is_ok_and(|p| p.fetches())
             .then(|| (self.clock)());
-        match content(&saved.json, &self.painter, self.fetch) {
+        let got = if saved.fetches {
+            let (got, sent) =
+                self.asking(parser, |app| content(&saved.json, &app.painter, app.fetch))?;
+            // Made on the card before, which is about to go.
+            self.leaving = true;
+            let open = self.held(&sent);
+            self.leaving = false;
+            if !open? {
+                return Ok(false);
+            }
+            got
+        } else {
+            content(&saved.json, &self.painter, self.fetch)
+        };
+        match got {
             Ok(mut content) => {
                 if let (Content::Dashboard { call, shown, .. }, Some(asked)) =
                     (&mut content, &asked)
@@ -2833,8 +2873,9 @@ impl App<'_> {
 
     /// Asks for the rows of the pane's first cards, whose waiting cards are
     /// on screen (ADR-220): on a thread with `job`, the cards following in
-    /// [`App::loaded`], or, with none, here, the pane answering nothing
-    /// until its source did. `false` to quit.
+    /// [`App::loaded`], or, with none, here ([`App::asking`]): until its
+    /// source answered the pane can be closed and does nothing else.
+    /// `false` to quit.
     fn ask_first(
         &mut self,
         json: &str,
@@ -2845,12 +2886,17 @@ impl App<'_> {
         self.trace.line("load", format_args!("what=first"));
         let id = self.card.clone();
         let Some(job) = job else {
-            let got =
-                Call::read_naming(json, &self.painter, self.fetch).map_err(|(card, e)| Fail {
+            let (got, sent) = self.asking(parser, |app| {
+                Call::read_naming(json, &app.painter, app.fetch).map_err(|(card, e)| Fail {
                     why: e.to_string(),
                     elsewhere: false,
                     card,
-                });
+                })
+            })?;
+            // Made on the waiting cards.
+            if !self.held(&sent)? {
+                return Ok(false);
+            }
             return self.first(&id, &asked, since, got, parser);
         };
         let (got, wake) =
@@ -2869,6 +2915,39 @@ impl App<'_> {
             wake,
         });
         Ok(true)
+    }
+
+    /// What `ask` gets on this thread of a source that cannot be asked from
+    /// another, a warehouse (ADR-220), and what the terminal sent meanwhile,
+    /// for [`App::held`]. Another thread reads the terminal until `ask`
+    /// returns ([`Watch`]): a key or a signal that closes the pane ends the
+    /// process there, the source not waited for, and a resize, a stop and
+    /// the agent's questions wait for it.
+    fn asking<T>(
+        &self,
+        parser: &mut Parser,
+        ask: impl FnOnce(&Self) -> T,
+    ) -> Result<(T, Vec<Event>), String> {
+        let mut ask = Some(ask);
+        let mut got = None;
+        let sent = (self.watch)(parser, &mut || {
+            if let Some(ask) = ask.take() {
+                got = Some(ask(self));
+            }
+        });
+        got.map(|got| (got, sent))
+            .ok_or_else(|| "the pane's source was not asked".to_string())
+    }
+
+    /// Acts on `sent`, what the terminal sent while a source held this
+    /// thread ([`App::asking`]), in the order it came. `false` to quit.
+    fn held(&mut self, sent: &[Event]) -> Result<bool, String> {
+        if sent.is_empty() {
+            return Ok(true);
+        }
+        self.trace
+            .line("held", format_args!("events={}", sent.len()));
+        self.handle(sent)
     }
 
     /// The pane's first cards are here, in place of their waiting cards, or
@@ -3662,6 +3741,7 @@ fn show(
         .map(PathBuf::from);
     let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?.raw_to(raw)?);
     let signals = screen::Signals::register()?;
+    let watch = |parser: &mut Parser, ask: &mut dyn FnMut()| signals.watched(parser, ask);
     let screen = screen::Screen::take()?;
     let mut parser = Parser::new();
     let probed = screen.probe(PROBE_WAIT, &mut parser);
@@ -3743,6 +3823,7 @@ fn show(
         tty: &screen::Held,
         load: &load,
         rows: &rows,
+        watch: &watch,
         clock: &clock::now,
         by_agent: args.agent.is_some(),
         quotes_rows,
@@ -4136,6 +4217,23 @@ mod tests {
         rows: &super::Rows<'_>,
         f: impl FnOnce(&mut App<'_>) -> T,
     ) -> T {
+        let watch = &super::unwatched;
+        with_app_watched(json, size, link, tty, fetch, rows, watch, f)
+    }
+
+    /// The same, the terminal read by `watch` while a source that holds
+    /// the pane's thread is asked.
+    #[allow(clippy::too_many_arguments)] // Every seam of the pane, one each.
+    fn with_app_watched<T>(
+        json: &str,
+        size: (u16, u16),
+        link: &super::Link,
+        tty: &Screen,
+        fetch: &tiles_mcp::card::Fetch<'_>,
+        rows: &super::Rows<'_>,
+        watch: &super::Watch<'_>,
+        f: impl FnOnce(&mut App<'_>) -> T,
+    ) -> T {
         let painter = EnginePainter::new().unwrap();
         let call = Call::read(json, &painter, fetch).unwrap();
         let load = |id: &str| match id {
@@ -4210,6 +4308,7 @@ mod tests {
             tty,
             load: &load,
             rows,
+            watch,
             clock: &super::at_914,
             by_agent: false,
             quotes_rows: &quotes_rows,
@@ -6176,8 +6275,7 @@ mod tests {
                 .query(s)
                 .map(Fetched::omni)
                 .map_err(|e| e.to_string()),
-            Query::Warehouse(_) => Err("no warehouse".to_string()),
-            Query::File(_) => Err("no file".to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
         };
         let painter = EnginePainter::new().unwrap();
         let call = Call::read(BY_MONTH, &painter, &fetch).unwrap();
@@ -6236,6 +6334,7 @@ mod tests {
             tty: &Screen::default(),
             load: &no_load,
             rows: &super::no_rows,
+            watch: &super::unwatched,
             clock: &super::at_914,
             by_agent: false,
             quotes_rows: &Cell::new(false),

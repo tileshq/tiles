@@ -3427,12 +3427,24 @@ fn warehouse_load(name: &str, wait: &str) -> (Pane, PathBuf) {
 // ADR-220: a warehouse is asked on the pane's own thread, and the pane is
 // closed all the same while it is: `q`, Control-C, Control-D and each signal
 // that ends a pane end this one at once, with the screen given back, and not
-// only once the warehouse answered, here six seconds later.
+// only once the warehouse answered, here six seconds later. A `q` typed
+// after the Escape key is a `q` there too.
 #[cfg(debug_assertions)]
 #[test]
 fn q_during_a_warehouse_load_ends_at_once() {
-    for way in ["q", "control-c", "control-d", "INT", "TERM", "HUP"] {
-        let (mut pane, dir) = warehouse_load(&format!("warehouse-{way}"), "6000");
+    let ways = [
+        "q",
+        "control-c",
+        "control-d",
+        "escape, q",
+        "INT",
+        "TERM",
+        "HUP",
+        "QUIT",
+    ];
+    for way in ways {
+        let name = format!("warehouse-{}", way.replace(", ", "-"));
+        let (mut pane, dir) = warehouse_load(&name, "6000");
         assert!(
             pane.sees_within(b" close", FRAME_WITHIN),
             "{way}: no frame while the warehouse had not answered:\n{}",
@@ -3445,6 +3457,11 @@ fn q_during_a_warehouse_load_ends_at_once() {
             "q" => pane.send(b"q"),
             "control-c" => pane.send(b"\x03"),
             "control-d" => pane.send(b"\x04"),
+            "escape, q" => {
+                pane.send(b"\x1b");
+                std::thread::sleep(Duration::from_millis(300));
+                pane.send(b"q");
+            }
             signal => {
                 let killed = std::process::Command::new("kill")
                     .args([format!("-{signal}"), pane.child.id().to_string()])
@@ -3459,7 +3476,10 @@ fn q_during_a_warehouse_load_ends_at_once() {
         assert!(waited < Duration::from_millis(1300), "{way}: {waited:?}");
         let (_, out, trace) = pane.finish();
         assert!(out.ends_with(LEAVE), "{way}");
-        assert!(!trace.contains(" loaded "), "{way}: no row was here: {trace}");
+        assert!(
+            !trace.contains(" loaded "),
+            "{way}: no row was here: {trace}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -3487,9 +3507,12 @@ fn a_slow_warehouse_card_takes_the_place_of_its_waiting_card() {
             .find(what)
             .unwrap_or_else(|| panic!("no {what:?} in:\n{trace}"))
     };
+    // The key and the report were read while the warehouse was asked, and
+    // acted on before its card was drawn.
     let order = [
         at("kind=first bytes="),
         at(" load what=first"),
+        at(" held events=2"),
         at(" loaded what=first ok=yes"),
         at("kind=show bytes="),
     ];
