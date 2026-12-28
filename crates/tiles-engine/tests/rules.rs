@@ -10285,6 +10285,12 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     let months = ["2026-04", "2026-05", "2026-06"];
     let kept = periods_kept(&months, "Signups may recover", &["2026-05"]);
     assert!(kept.is_empty(), "K1: {kept:?}");
+    // An ordinal after a lower-case "may" is not its day: "may 1st dip" is
+    // the verb, "may first dip".
+    for title in ["Signups may 1st dip", "Signups may 4th dip"] {
+        let kept = periods_kept(&months, title, &["2026-05"]);
+        assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
+    }
     assert_eq!(
         periods_kept(&months, "May 2026 set a record", &["2026-05"]),
         ["2026-05"],
