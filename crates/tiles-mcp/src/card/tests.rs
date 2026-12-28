@@ -5554,6 +5554,73 @@ fn a_bar_line_on_a_cell_under_4_px_is_drawn_at_the_least_scale() {
     written(&combo, &look);
 }
 
+/// [`FakePainter`]'s column card, its form setting its floors in columns
+/// (`wide`, as a bar-line's) or not, keeping the scale of every look it
+/// was painted or measured at.
+struct Scales {
+    wide: bool,
+    seen: std::cell::RefCell<Vec<f32>>,
+}
+
+impl Painter for Scales {
+    fn forms(&self) -> Vec<FormEntry> {
+        FakePainter.forms()
+    }
+    fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
+        FakePainter.fit(intent, among).map(|fit| Fit {
+            wide: self.wide,
+            ..fit
+        })
+    }
+    fn paint(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<Painted, Refusal> {
+        self.seen.borrow_mut().push(look.scale);
+        FakePainter.paint(rows, heading, look)
+    }
+}
+
+/// Only a lone card whose form sets its floors in columns, on a cell
+/// narrower than `COLUMN_CSS`, is laid out `COLUMN_CSS` a column: on
+/// iTerm2's 7x17 px cell at scale 1 such a card is painted at scale 7/8,
+/// and a card of any other form at the terminal's own scale; on a cell
+/// wider than `COLUMN_CSS` (20x40 px at scale 2, 10 CSS px a column) the
+/// card set in columns keeps the terminal's scale too.
+///
+/// `Look::in_columns`'s `cell_px.0 > 0.0` and `width_css(1) < COLUMN_CSS`
+/// have no test that tells them from `>= 0.0` and `<=`, and none can: the
+/// pairs are equivalent. No look the server draws with has a cell 0 px
+/// wide (`cell_px_from` and a redraw's saved geometry take 2 px at least,
+/// the default is 16), and on a cell exactly `COLUMN_CSS` CSS px wide
+/// `cell_px.0 / COLUMN_CSS` is the scale the look already has.
+#[test]
+fn only_a_lone_card_set_in_columns_on_a_narrow_cell_is_laid_out_in_columns() {
+    let column = column_card().to_string();
+    for (wide, cell_px, scale, painted) in [
+        (true, (7.0, 17.0), 1.0, 0.875),
+        (false, (7.0, 17.0), 1.0, 1.0),
+        (true, (20.0, 40.0), 2.0, 2.0),
+    ] {
+        let painter = Scales {
+            wide,
+            seen: std::cell::RefCell::new(Vec::new()),
+        };
+        let look = Look {
+            cell_px,
+            scale,
+            ..Look::default()
+        };
+        super::draw(&column, &painter, &no_omni, &look).unwrap_or_else(|e| panic!("refused: {e}"));
+        let seen = painter.seen.borrow();
+        let at = format!("set in columns {wide}, {cell_px:?} at {scale}");
+        assert!(!seen.is_empty(), "{at}: never painted");
+        assert_eq!(*seen, vec![painted; seen.len()], "{at}");
+    }
+}
+
 /// A saved call and the look it was drawn for.
 fn saved_card(json: &str) -> (serde_json::Value, Look) {
     let saved: serde_json::Value = serde_json::from_str(json).unwrap();

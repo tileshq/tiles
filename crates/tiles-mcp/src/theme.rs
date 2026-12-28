@@ -191,3 +191,32 @@ fn follows(
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use tiles_engine::Theme;
+
+    use super::{OFFICIAL_DEFAULT, parse};
+
+    /// Asked for the official build's default in a build without it (the
+    /// plain build), the refusal lists the themes this build has, the last
+    /// after "and".
+    #[test]
+    fn the_official_default_in_a_build_without_it_lists_this_builds_themes() {
+        if Theme::from_name(OFFICIAL_DEFAULT).is_some() {
+            return;
+        }
+        let names: Vec<&str> = Theme::all().iter().map(|t| t.name()).collect();
+        let [first, .., last] = names.as_slice() else {
+            panic!("this build has fewer than two themes: {names:?}");
+        };
+        let refused = parse(OFFICIAL_DEFAULT).unwrap_err();
+        assert!(
+            refused.starts_with(&format!(
+                "\"{OFFICIAL_DEFAULT}\" is a theme of the official build; this build has {first}"
+            )),
+            "{refused}"
+        );
+        assert!(refused.ends_with(&format!(" and {last}")), "{refused}");
+    }
+}
