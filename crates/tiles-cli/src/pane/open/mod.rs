@@ -78,6 +78,12 @@ pub const ENV: [&str; 21] = [
     EMULATORS[2],
 ];
 
+/// The variable in which `tiles run` names its own process to the session it
+/// starts ([`wrapper_env`]). An opener knows the wrapper among its ancestors
+/// by it, whatever the file of `tiles` is called. It is none of [`ENV`]:
+/// `tiles run` passes on no naming another one left in its environment.
+pub const WRAPPER_ENV: &str = "TILES_RUN_PID";
+
 /// The variable that names a pane its line where its command has `--linked`
 /// and no address. The pane takes it out of its environment ([`super::main`]).
 pub const LINE_ENV: &str = "TILES_PANE_LINE";
@@ -115,6 +121,12 @@ pub fn server_env(env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)>
         .filter_map(|k| Some((k.to_string(), env(k)?)))
         .filter(|(_, v)| !v.is_empty() && tiles_intent::text::first_unsafe(v).is_none())
         .collect()
+}
+
+/// [`WRAPPER_ENV`] as `tiles run`, process `pid`, sets it for the server.
+#[must_use]
+pub fn wrapper_env(pid: u32) -> (String, String) {
+    (WRAPPER_ENV.to_string(), pid.to_string())
 }
 
 /// One command to run: a program and its arguments, never a shell line.
@@ -348,7 +360,8 @@ fn asked(said: Result<String, String>) -> Result<String, Unsplit> {
 
 /// Opens a split to the right of this session running `start`, or says why
 /// the user has to. `pid` is this process, whose ancestors' ttys tell the
-/// panes of `WezTerm`, Ghostty and iTerm2 apart.
+/// panes of `WezTerm`, Ghostty and iTerm2 apart; [`WRAPPER_ENV`] in `env`
+/// names the one of them that is `tiles run`.
 pub fn open(
     place: Place,
     start: &Start,
@@ -362,6 +375,10 @@ pub fn open(
     };
     let get = |k: &str| env(k).filter(|v| !v.is_empty());
     let need = |k: &str| get(k).ok_or_else(|| format!("{k} is not set"));
+    let own = Own {
+        pid,
+        wrapper: get(WRAPPER_ENV).and_then(|named| named.parse().ok()),
+    };
     let done = match place {
         Place::Herdr => herdr(&get, &need, &line, run),
         Place::Tmux => Err(
@@ -374,10 +391,10 @@ pub fn open(
             .map(drop),
         Place::Terminal(Terminal::Wezterm) => need("WEZTERM_PANE")
             .map_err(Unsplit::Why)
-            .and_then(|pane| wezterm(&pane, words, run, pid)),
+            .and_then(|pane| wezterm(&pane, words, run, own)),
         Place::Terminal(Terminal::Kitty) => kitty(&get, &need, words, run),
-        Place::Terminal(Terminal::Iterm2) => iterm2(&line, run, pid),
-        Place::Terminal(Terminal::Ghostty) => ghostty(&get, start, run, pid),
+        Place::Terminal(Terminal::Iterm2) => iterm2(&line, run, own),
+        Place::Terminal(Terminal::Ghostty) => ghostty(&get, start, run, own),
         Place::Terminal(Terminal::Vscode) => Err(
             "VS Code has no command that splits its terminal; the split button in the terminal \
              panel does"
@@ -420,7 +437,7 @@ fn wezterm_cli(args: &[&str]) -> Cmd {
     Cmd::new("wezterm", &[&["cli", "--no-auto-start"], args].concat())
 }
 
-fn wezterm(pane: &str, words: &[String], run: &Run<'_>, pid: u32) -> Result<(), Unsplit> {
+fn wezterm(pane: &str, words: &[String], run: &Run<'_>, own: Own) -> Result<(), Unsplit> {
     let said = run(&wezterm_cli(&["list", "--format", "json"]))?;
     let panes: Vec<serde_json::Value> = serde_json::from_str(&said).unwrap_or_default();
     let tty = panes
@@ -431,7 +448,7 @@ fn wezterm(pane: &str, words: &[String], run: &Run<'_>, pid: u32) -> Result<(), 
                 .is_some_and(|id| id.to_string() == pane)
         })
         .and_then(|p| p["tty_name"].as_str());
-    let above = Above::of(run, pid);
+    let above = Above::of(run, own);
     if !tty.is_some_and(|tty| above.ttys().contains(&tty)) {
         return Err(above
             .why("the WezTerm pane in WEZTERM_PANE is not the one this session is in")
@@ -531,6 +548,14 @@ fn herdr_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b":_-".contains(&b))
 }
 
+/// This process, and the one `tiles run` named as its wrapper
+/// ([`WRAPPER_ENV`]), where it named one.
+#[derive(Clone, Copy)]
+struct Own {
+    pid: u32,
+    wrapper: Option<u32>,
+}
+
 /// One process above this one: its tty, and its command.
 struct Ancestor {
     pid: u32,
@@ -538,11 +563,15 @@ struct Ancestor {
     command: String,
 }
 
-/// Whether `command` is `tiles run`, whose wrapper gives the harness a tty
-/// of its own inside the terminal's.
-fn is_wrapper(command: &str) -> bool {
-    let mut words = command.split_whitespace();
-    words.next().and_then(|w| w.rsplit('/').next()) == Some("tiles") && words.next() == Some("run")
+/// Whether `a` is `tiles run`, whose wrapper gives the harness a tty of its
+/// own inside the terminal's: the process `named` as that wrapper
+/// ([`WRAPPER_ENV`]), whatever its file is called and however `ps` lists its
+/// command, or one whose command reads `tiles run`.
+fn is_wrapper(a: &Ancestor, named: Option<u32>) -> bool {
+    let mut words = a.command.split_whitespace();
+    named == Some(a.pid)
+        || words.next().and_then(|w| w.rsplit('/').next()) == Some("tiles")
+            && words.next() == Some("run")
 }
 
 /// This process and its ancestors, as `ps` lists them.
@@ -551,13 +580,16 @@ struct Above {
     chain: Vec<Ancestor>,
     /// Why the list ends before the first process, when it does.
     failed: Option<String>,
+    /// The one of them `tiles run` named as its wrapper, where it named one.
+    wrapper: Option<u32>,
 }
 
 impl Above {
-    /// `pid` and its ancestors.
-    fn of(run: &Run<'_>, pid: u32) -> Self {
+    /// `own`'s process and its ancestors.
+    fn of(run: &Run<'_>, own: Own) -> Self {
+        let wrapper = own.wrapper;
         let mut chain = Vec::new();
-        let mut at = pid;
+        let mut at = own.pid;
         while chain.len() < MAX_ANCESTORS && at > 1 {
             match ancestor(run, at) {
                 Ok((found, parent)) => {
@@ -568,6 +600,7 @@ impl Above {
                     return Self {
                         chain,
                         failed: Some(e),
+                        wrapper,
                     };
                 }
             }
@@ -575,6 +608,7 @@ impl Above {
         Self {
             chain,
             failed: None,
+            wrapper,
         }
     }
 
@@ -591,7 +625,7 @@ impl Above {
             if out.last() == Some(&tty) {
                 continue;
             }
-            if !out.is_empty() && !is_wrapper(&a.command) {
+            if !out.is_empty() && !is_wrapper(a, self.wrapper) {
                 break;
             }
             out.push(tty);
@@ -630,8 +664,8 @@ fn ancestor(run: &Run<'_>, pid: u32) -> Result<(Ancestor, u32), String> {
     Ok((found, parent))
 }
 
-fn iterm2(line: &str, run: &Run<'_>, pid: u32) -> Result<(), Unsplit> {
-    let above = Above::of(run, pid);
+fn iterm2(line: &str, run: &Run<'_>, own: Own) -> Result<(), Unsplit> {
+    let above = Above::of(run, own);
     let mut words = vec![line.to_string()];
     words.extend(above.ttys().into_iter().map(String::from));
     match asked(run(&Cmd::new(OSASCRIPT, &["-e", ITERM2]).then(&words)))?.trim() {
@@ -650,7 +684,7 @@ fn ghostty(
     get: &dyn Fn(&str) -> Option<String>,
     start: &Start,
     run: &Run<'_>,
-    pid: u32,
+    own: Own,
 ) -> Result<(), Unsplit> {
     if !cfg!(target_os = "macos") && !cfg!(test) {
         return Err("Ghostty can be split by a command on macOS only".into());
@@ -687,7 +721,7 @@ fn ghostty(
     if typed.len() > GHOSTTY_TYPED_MAX {
         return Err("the path of tiles is too long to type into a split".into());
     }
-    let above = Above::of(run, pid);
+    let above = Above::of(run, own);
     let at = above
         .chain
         .iter()

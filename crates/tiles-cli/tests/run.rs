@@ -207,7 +207,8 @@ fn a_dry_run_names_an_unproved_harness_version_and_nothing_else() {
             .output()
             .unwrap();
         assert!(out.status.success(), "{}", text_of(&out));
-        // The add-ons directory and the session token change per run.
+        // The add-ons directory, the session token and the process id
+        // `tiles run` names itself by change per run.
         let blank = |text: &str, after: &str, keep: fn(char) -> bool| {
             text.split(after)
                 .enumerate()
@@ -226,6 +227,7 @@ fn a_dry_run_names_an_unproved_harness_version_and_nothing_else() {
             .map(|l| blank(l, "/run/", |c| c.is_ascii_digit()))
             .map(|l| blank(&l, "TILES_SESSION\":\"", |c| c.is_ascii_hexdigit()))
             .map(|l| blank(&l, "TILES_SESSION=", |c| c.is_ascii_hexdigit()))
+            .map(|l| blank(&l, "TILES_RUN_PID\":\"", |c| c.is_ascii_digit()))
             .collect();
         (plan, String::from_utf8_lossy(&out.stderr).into_owned())
     };
@@ -383,11 +385,15 @@ fn settings_env(names: &[&str]) -> String {
 /// The tools the launch `c` plans to pre-approve and the variables it gives
 /// the MCP server.
 fn claude_plan(c: &mut Command) -> (Option<String>, serde_json::Map<String, serde_json::Value>) {
-    let out = c.output().unwrap();
-    let said = text_of(&out);
+    claude_plan_of(&c.output().unwrap())
+}
+
+/// [`claude_plan`], of a dry run that ended with `out`.
+fn claude_plan_of(out: &Output) -> (Option<String>, serde_json::Map<String, serde_json::Value>) {
+    let said = text_of(out);
     assert!(out.status.success(), "{said}");
     assert!(!said.contains(PLANTED_TOKEN), "{said}");
-    let (args, _) = planned(&out);
+    let (args, _) = planned(out);
     let after = |flag: &str| {
         args.windows(2)
             .find_map(|w| (w[0] == flag).then(|| w[1].clone()))
@@ -414,6 +420,38 @@ fn the_mcp_server_gets_the_terminals_own_variables() {
     assert_eq!(env["WEZTERM_PANE"], "42");
     assert_eq!(env["TILES_TERMINAL"], "warp");
     assert!(!env.contains_key("HERDR_PANE_ID"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `c` run to its end as [`Command::output`] runs it, with the id its
+/// process had.
+fn output_and_pid(c: &mut Command) -> (Output, u32) {
+    let child = c
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    (child.wait_with_output().unwrap(), pid)
+}
+
+// ADR-073: the server is told which process `tiles run` is, so its openers
+// know the wrapper whatever the file of `tiles` is called; what another
+// `tiles run` left in the environment is not passed on, and the harness is
+// told nothing.
+#[cfg(debug_assertions)]
+#[test]
+fn the_mcp_server_is_told_which_process_tiles_run_is() {
+    let root = machine("wrapper-pid");
+    let (out, pid) = output_and_pid(tiles_in(&root).env("TILES_RUN_PID", "1").args(DRY_RUN));
+    let (_, env) = claude_plan_of(&out);
+    assert_eq!(env["TILES_RUN_PID"], pid.to_string());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !stdout.contains("  env: TILES_RUN_PID="),
+        "the harness is told: {stdout}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1166,13 +1204,13 @@ fn pis_extension_gets_the_panes_command_and_the_terminals_own_variables() {
     use std::io::{BufRead as _, Write as _};
     let root = machine("pi-pane");
     a_pi_that_keeps_its_tool_json(&root);
-    let out = tiles_in(&root)
-        .env("PATH", format!("{}:/usr/bin:/bin", root.display()))
-        .env("TERM_PROGRAM", "WezTerm")
-        .env("WEZTERM_PANE", "42")
-        .args(["run", "--terminal", "warp", "pi"])
-        .output()
-        .unwrap();
+    let (out, pid) = output_and_pid(
+        tiles_in(&root)
+            .env("PATH", format!("{}:/usr/bin:/bin", root.display()))
+            .env("TERM_PROGRAM", "WezTerm")
+            .env("WEZTERM_PANE", "42")
+            .args(["run", "--terminal", "warp", "pi"]),
+    );
     assert!(out.status.success(), "{}", text_of(&out));
     let tool: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join("tool.json")).unwrap()).unwrap();
@@ -1180,6 +1218,7 @@ fn pis_extension_gets_the_panes_command_and_the_terminals_own_variables() {
     assert_eq!(env["TERM_PROGRAM"], "WezTerm");
     assert_eq!(env["WEZTERM_PANE"], "42");
     assert_eq!(env["TILES_TERMINAL"], "warp");
+    assert_eq!(env["TILES_RUN_PID"], pid.to_string());
     assert!(!env.contains_key("HERDR_PANE_ID"));
     let instructions = tool["instructions"].as_str().unwrap();
     assert!(instructions.contains("pane_open"), "{instructions}");
