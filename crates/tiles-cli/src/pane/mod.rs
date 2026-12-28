@@ -752,8 +752,25 @@ type Load<'a> = dyn Fn(&str) -> Result<Saved, Not> + 'a;
 /// The Omni the session uses, once the line said which.
 type SessionOmni = RefCell<Option<agent::Omni>>;
 
+/// Held by the thread that fetches a card's rows whenever it is in the
+/// drawing library, and taken for good by a pane that ends ([`main`]). The
+/// library frees what it keeps for the whole process as the process ends
+/// (its font scanner, its shaping caches), and a thread still in it then
+/// reads what was freed: the pane died of SIGSEGV after it had given the
+/// screen back.
+static DRAWS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// [`DRAWS`], held until dropped.
+fn draws() -> std::sync::MutexGuard<'static, ()> {
+    DRAWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Runs `job` on a thread: where what it gets arrives, and what ends once it
-/// did. The thread ends with the process, so a pane that ends waits for none.
+/// did. The thread ends with the process, so a pane that ends waits for none
+/// that asks for rows, and only for one in the drawing library to leave it
+/// ([`DRAWS`]).
 fn fetch_on_thread(
     job: Job,
 ) -> std::io::Result<(
@@ -3465,7 +3482,11 @@ pub fn main(words: &[String], sources: &[&dyn Source]) -> ExitCode {
         Ok(args) => args,
         Err(why) => return crate::help::Misuse::of("pane", why).exit(),
     };
-    match run(words, &args, sources, started) {
+    let shown = run(words, &args, sources, started);
+    // Never given back: a thread that fetches a card's rows goes no further
+    // into the drawing library while the process ends.
+    let _ends = std::mem::ManuallyDrop::new(draws());
+    match shown {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("tiles pane: {}", one_line(&e));
@@ -3621,10 +3642,18 @@ fn show(
                     why: one_line(&e),
                     elsewhere: true,
                 })?;
-                let fetch = |query: Query<'_>, _| match query {
-                    Query::Omni(source) => crate::serve::omni_rows(omni, source),
-                    Query::Warehouse(_) => Err("no warehouse is asked here".into()),
-                    Query::File(source) => crate::file_rows::fetch(source),
+                // In the drawing library but while rows are asked for, which
+                // may take as long as the source does.
+                let held = RefCell::new(Some(draws()));
+                let fetch = |query: Query<'_>, _| {
+                    drop(held.take());
+                    let rows = match query {
+                        Query::Omni(source) => crate::serve::omni_rows(omni, source),
+                        Query::Warehouse(_) => Err("no warehouse is asked here".into()),
+                        Query::File(source) => crate::file_rows::fetch(source),
+                    };
+                    held.replace(Some(draws()));
+                    rows
                 };
                 EnginePainter::new()
                     .and_then(|painter| {
