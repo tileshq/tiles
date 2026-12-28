@@ -1009,7 +1009,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         )]);
     }
     if let Some((running, root)) = cargos {
-        return with_cargo(cx.cargo.as_deref(), running, &root, new, cx.target);
+        return with_cargo(cx.cargo.as_deref(), running, &root, new, current, cx.target);
     }
     let work = WorkDir::new(&cx.work)?;
     let name = archive_name(new, cx.target);
@@ -1418,12 +1418,14 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
 /// When there is no `cargo`, it cannot start or it fails, so nothing else
 /// was changed, or `running` does not then report `new`; the line names
 /// cargo's command and, where there is a release build for this machine
-/// (`target` is not empty), how to switch to it.
+/// (`target` is not empty), how to switch to it: release `new` installed
+/// in place, with `--allow-older` when it is older than `current`.
 fn with_cargo(
     cargo: Option<&Path>,
     running: &Path,
     root: &Path,
     new: Version,
+    current: Option<Version>,
     target: &str,
 ) -> Result<Vec<String>, String> {
     let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
@@ -1433,8 +1435,13 @@ fn with_cargo(
     let next = if target.is_empty() {
         format!("Run {install} to update it")
     } else {
+        let older = if current.is_some_and(|c| new < c) {
+            " --allow-older"
+        } else {
+            ""
+        };
         format!(
-            "Run {install} to update it, or {TO_RELEASE} tiles update, then {}, to switch to the release build",
+            "Run {install} to update it, or {TO_RELEASE} tiles update --tag v{new}{older}, then {}, to switch to the release build",
             cargo_uninstall(root)
         )
     };
