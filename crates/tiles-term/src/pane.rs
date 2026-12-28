@@ -42,8 +42,13 @@ pub const LEAVE: &str = "\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1004l
 
 /// Starts an update the terminal shows only when [`END_UPDATE`] arrives
 /// (synchronized output, mode 2026), so a picture replaced by another never
-/// shows a gap.
-pub const BEGIN_UPDATE: &str = "\x1b[?2026h";
+/// shows a gap. The carriage return is for kitty 0.32.2: it holds the
+/// update back and replays it at its end, and when one of its reads ends
+/// inside the update's first escape sequence it replays from inside that
+/// sequence and drops it, so a picture sent first never loads. One plain
+/// byte first leaves no such place to cut; every draw moves the cursor
+/// itself, so the column it resets is never read.
+pub const BEGIN_UPDATE: &str = "\x1b[?2026h\r";
 
 /// Ends an update started by [`BEGIN_UPDATE`].
 pub const END_UPDATE: &str = "\x1b[?2026l";
