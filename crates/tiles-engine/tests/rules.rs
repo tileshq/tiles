@@ -5790,7 +5790,7 @@ fn assert_values_clear(e: &Engine, s: &Scene, n: usize, what: &str) {
             assert!(!overlaps(a, b), "{what}: values {a:?} and {b:?} meet");
         }
         // A value is centred on its own column; any other it meets covers it.
-        let mid = (a.left + a.right) / 2.0;
+        let mid = f32::midpoint(a.left, a.right);
         for bar in bars.iter().filter(|b| !(b.left <= mid && mid <= b.right)) {
             assert!(
                 !overlaps(a, bar),

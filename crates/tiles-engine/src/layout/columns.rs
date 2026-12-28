@@ -172,8 +172,9 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         // already written, or another column, is left out, and read from the
         // axis.
         if let Some(b) = value {
-            let meets =
-                |w: &Rect| b.left < w.right && w.left < b.right && b.top < w.bottom && w.top < b.bottom;
+            let meets = |w: &Rect| {
+                b.left < w.right && w.left < b.right && b.top < w.bottom && w.top < b.bottom
+            };
             let others = tops.iter().enumerate().filter(|(j, _)| *j != i);
             if written.iter().any(meets) || others.map(|(_, r)| r).any(meets) {
                 c.items.truncate(fade);
