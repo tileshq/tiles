@@ -226,8 +226,9 @@ fn graphics(i: &Inputs<'_>, route: Route, window: bool) -> String {
 }
 
 /// The cell size `tiles run` would pass, and the two candidates it chose
-/// from. None found fails, except where cards show in the window beside
-/// the terminal (`window`), which shows them at the default size.
+/// from. None found, or a `TILES_CELL_PX` cards ignore, fails, except where
+/// cards show in the window beside the terminal (`window`), which shows
+/// them at the default size.
 fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
     let scale = crate::run::scale(
         i.replies,
@@ -273,9 +274,25 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
                  scale {candidates}"
             ),
         ),
+        Some((c, "TILES_CELL_PX")) if tiles_mcp::cell_px_from(&c).is_none() => {
+            let (w, h) = tiles_mcp::card::Look::default().cell_px;
+            let (ws, hs) = (tiles_mcp::CELL_PX_WIDTHS, tiles_mcp::CELL_PX_HEIGHTS);
+            line(
+                window,
+                &format!(
+                    "cell size: TILES_CELL_PX={c} is not a cell size cards take (WxH device px, \
+                     {}-{} by {}-{}), so cards use {w}x{h} device px, the default cell \
+                     {candidates}",
+                    ws.start(),
+                    ws.end(),
+                    hs.start(),
+                    hs.end()
+                ),
+            )
+        }
         Some((c, from)) => line(
             true,
-            &format!("cell size: TILES_CELL_PX={c}, from {from} {candidates}"),
+            &format!("cell size: {c} device px, from {from} {candidates}"),
         ),
         None if i.replies.is_none() => line(
             window,
@@ -968,7 +985,7 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .any(|l| l.starts_with("pass cell size: TILES_CELL_PX=8x16, from")),
+                .any(|l| l.starts_with("pass cell size: 8x16 device px, from")),
             "{lines:#?}"
         );
         // With no window either, the server's default cell at that scale.
@@ -984,6 +1001,52 @@ mod tests {
             )),
             "{lines:#?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The cell size line names `TILES_CELL_PX` only when the size came from
+    /// that variable; a size the terminal gave is named by its source alone,
+    /// and a value the card server ignores names the cell cards use, failing
+    /// unless cards show in the window beside the terminal.
+    #[test]
+    fn cell_size_names_tiles_cell_px_only_when_it_is_set() {
+        let dir = cache("cell-px");
+        let window = Some((8, 16));
+        let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, window);
+        let line = lines
+            .iter()
+            .find(|l| l.contains("cell size:"))
+            .expect("a cell size line");
+        assert_eq!(
+            line,
+            "pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+        );
+        assert!(!line.contains("TILES_CELL_PX"), "{line}");
+        let lines = run(
+            &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CELL_PX", "20x40")],
+            &dir,
+            window,
+        );
+        assert!(
+            has(
+                &lines,
+                "pass cell size: 20x40 device px, from TILES_CELL_PX (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+            ),
+            "{lines:#?}"
+        );
+        // A value the card server does not take keeps its default cell, so
+        // the line fails and names that cell, not the value.
+        for bad in ["abc", "0x0", "500x900", ""] {
+            let lines = run(
+                &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CELL_PX", bad)],
+                &dir,
+                window,
+            );
+            let want = format!(
+                "fail cell size: TILES_CELL_PX={bad} is not a cell size cards take (WxH device px, 2-200 by 2-400), so cards use 16x32 device px, the default cell (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+            );
+            assert!(has(&lines, &want), "{bad:?}: {lines:#?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1008,7 +1071,7 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+                "pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
             ),
             "{lines:#?}"
         );
@@ -1070,7 +1133,7 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass cell size: TILES_CELL_PX=16x32, from the window size in pixels (cell-size reply: none; window size: 16x32 per cell, as device px 16x32)"
+                "pass cell size: 16x32 device px, from the window size in pixels (cell-size reply: none; window size: 16x32 per cell, as device px 16x32)"
             ),
             "{lines:#?}"
         );
@@ -2217,7 +2280,7 @@ mod snapshot_tests {
 pass version: tiles 0.0.0 is release v0.0.0
 pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
 pass graphics: kitty yes, sixel no, for the kitty-precut route
-pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
+pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
 pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
@@ -2270,6 +2333,28 @@ pass pi version: Pi 1.10.0, the version Tiles is tested with
 {}",
                 tail(&dir)
             )
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A `TILES_CELL_PX` cards ignore leaves them at the default cell, which
+    /// the window beside Terminal.app shows, so the cell size line passes
+    /// there and still names the value.
+    #[test]
+    fn terminal_app_on_macos_passes_a_tiles_cell_px_cards_ignore() {
+        let dir = cache("apple-cell-px");
+        let lines = whole(
+            &[("TERM_PROGRAM", "Apple_Terminal"), ("TILES_CELL_PX", "abc")],
+            APPLE_TERMINAL,
+            None,
+            &ALL[..1],
+            true,
+            &dir,
+        );
+        assert!(
+            lines.iter().any(|l| l
+                == "pass cell size: TILES_CELL_PX=abc is not a cell size cards take (WxH device px, 2-200 by 2-400), so cards use 16x32 device px, the default cell (cell-size reply: none; window size: none)"),
+            "{lines:#?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2374,11 +2459,11 @@ fail cell size: the terminal was not asked, so cards use 16x32 device px (window
         };
         assert_eq!(
             of(&kitty, "pass cell size:"),
-            "pass cell size: TILES_CELL_PX=18x36, from the terminal's cell-size reply (cell-size reply: 18x36; window size: 18x36 per cell, as device px 18x36)"
+            "pass cell size: 18x36 device px, from the terminal's cell-size reply (cell-size reply: 18x36; window size: 18x36 per cell, as device px 18x36)"
         );
         assert_eq!(
             of(&iterm, "pass cell size:"),
-            "pass cell size: TILES_CELL_PX=14x26, from the window size in pixels, as the terminal reports its cell size in points (cell-size reply: 7x13; window size: 14x26 per cell, as device px 14x26)"
+            "pass cell size: 14x26 device px, from the window size in pixels, as the terminal reports its cell size in points (cell-size reply: 7x13; window size: 14x26 per cell, as device px 14x26)"
         );
         assert_eq!(
             of(&iterm, "pass scale:"),
@@ -2405,7 +2490,7 @@ fail cell size: the terminal was not asked, so cards use 16x32 device px (window
 pass version: tiles 0.0.0 is release v0.0.0
 pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
 pass graphics: kitty yes, sixel no, for the kitty-precut route
-pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
+pass cell size: 16x32 device px, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
 pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
 pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
