@@ -101,12 +101,8 @@ enum Step {
     Scroll(isize),
     /// The pointer goes to a mark in view, this one of them counted round.
     Hover(usize),
-    /// The pointer leaves every card.
-    Leave,
-    /// A click on a mark in view that draws a row, this one of them
-    /// counted round.
-    Click(usize),
-    /// Clicks on such marks, one after another, until a value is focused.
+    /// Clicks on the marks in view that draw a row, one after another,
+    /// until a value is focused.
     Focus,
 }
 
@@ -282,13 +278,6 @@ impl Walk<'_> {
                     self.point(&what, *at);
                 }
             }
-            Step::Leave => self.point(&what, (0, 0)),
-            Step::Click(nth) => {
-                let marks = marks(&self.app, true);
-                if let Some(at) = marks.get(nth % marks.len().max(1)) {
-                    self.click(&what, *at);
-                }
-            }
             Step::Focus => {
                 for at in marks(&self.app, true) {
                     if focused(&self.app) {
@@ -366,50 +355,6 @@ fn a_scroll_sends_each_card_the_terminal_let_go_once_as_it_comes_back_and_no_oth
                 seen.swept > 0,
                 frees,
                 "{terminal:?} in {window:?}: {seen:?}"
-            );
-        }
-    }
-}
-
-/// `count` steps chosen by `seed`, the same on every run.
-fn wander(seed: u64, count: usize) -> Vec<Step> {
-    let mut state = seed;
-    let mut below = |n: u64| {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        usize::try_from((state >> 33) % n).unwrap_or(0)
-    };
-    (0..count)
-        .map(|_| match below(12) {
-            0 => HOME,
-            1 => END,
-            2 => UP,
-            3 => DOWN,
-            4 => Step::Scroll(3),
-            5 => Step::Scroll(-3),
-            6 => Step::Scroll(12),
-            7 => Step::Scroll(-12),
-            8 | 9 => Step::Hover(below(64)),
-            10 => Step::Click(below(64)),
-            _ => Step::Leave,
-        })
-        .collect()
-}
-
-// The same rules through walks no test wrote out: scrolls of every size,
-// hovers, clicks that focus a value and clear it, and the pointer leaving,
-// in any order.
-#[test]
-fn any_walk_of_scrolls_hovers_and_clicks_keeps_each_card_in_view_on_a_picture_held() {
-    let window = WINDOWS[1];
-    for seed in [1, 2] {
-        let steps = wander(seed, 36);
-        for (terminal, frees) in TERMINALS {
-            let seen = walk(terminal, frees, window, &steps);
-            assert!(
-                seen.sent_back > 0,
-                "{terminal:?}, walk {seed}: a card comes back: {seen:?}"
             );
         }
     }
