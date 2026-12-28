@@ -1189,14 +1189,15 @@ fn changing(label: &str, replacing: Option<&String>, change: Change<'_>) -> Row 
 const SHELL: &str = "Shell";
 
 /// What adding Tiles to the shell gives: each of `harnesses` typed in a new
-/// terminal tab starts with Tiles.
+/// terminal tab starts with Tiles. With none, what a coding tool installed
+/// later needs: the script defines a function only for the harnesses found.
 fn shell_gives(harnesses: &[Harness]) -> String {
     let names: Vec<&str> = in_said_order(harnesses.iter().copied())
         .into_iter()
         .map(Harness::name)
         .collect();
     match names.as_slice() {
-        [] => "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
+        [] => "no coding tool Tiles supports is on PATH; one you install later starts with Tiles once you run tiles setup again"
             .to_string(),
         [one] => format!("{one}, typed in a new terminal tab, starts with Tiles"),
         _ => format!(
@@ -1726,6 +1727,17 @@ fn closing(
         "Some steps failed; each failed line says what to run.".into()
     } else if args.dry_run {
         "Dry run: nothing changed.".into()
+    } else if !report.on_path {
+        // Before a declined question's line: with no coding tool on PATH,
+        // neither tiles setup again nor tiles install <tool> sets one up.
+        let tab = if tab_first {
+            " in a new terminal tab"
+        } else {
+            ""
+        };
+        format!(
+            "No coding tool Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again{tab}."
+        )
     } else if report.changes() && !go {
         let what = if move_asked {
             "No coding tool"
@@ -1738,15 +1750,6 @@ fn closing(
         );
         format!(
             "{what} changed. {run} tiles setup again to set Tiles up, or tiles install <tool> for one coding tool."
-        )
-    } else if !report.on_path {
-        let tab = if tab_first {
-            " in a new terminal tab"
-        } else {
-            ""
-        };
-        format!(
-            "No coding tool Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again{tab}."
         )
     } else if report.left && !report.changes() {
         let what = if move_asked {
