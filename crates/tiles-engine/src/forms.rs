@@ -729,6 +729,66 @@ mod tests {
         }
     }
 
+    /// A scorecard among other cards writes its change from the row before
+    /// the last and names that row, and its summary, which the chart tool's
+    /// description prints, says so and how to show the change over a longer
+    /// span. Asked for the change over a quarter, a model sent twelve
+    /// months and wrote a dashboard note of September against December
+    /// over scorecards that each said "vs Nov".
+    #[test]
+    fn the_big_number_summary_says_what_a_scorecards_change_is_against() {
+        let forms = load(None).unwrap();
+        let summary = &forms
+            .iter()
+            .find(|f| f.name == "big-number")
+            .unwrap()
+            .summary;
+        assert!(
+            summary.contains("its change from the row before the last and names that row")
+                && summary.contains("for the change over a longer span send rows that far apart"),
+            "{summary}"
+        );
+        // And so the card does: months name the month before, quarters the
+        // quarter before.
+        let engine = crate::Engine::new().unwrap();
+        let against = |periods: &[&str]| {
+            let rows: Vec<String> = periods
+                .iter()
+                .zip(0_u32..)
+                .map(|(period, i)| {
+                    format!(
+                        r#"{{"period":"{period}","revenue":{}}}"#,
+                        368_000 + 4_000 * i
+                    )
+                })
+                .collect();
+            let json = format!(
+                r#"{{"v":1,"form":"big-number","title":"Revenue","unit":"usd",
+                "claim":{{"kind":"trend","tone":"good"}},
+                "fields":{{"x":"period","y":"revenue"}},
+                "data":{{"rows":[{}]}}}}"#,
+                rows.join(",")
+            );
+            let intent = tiles_intent::parse(&json).unwrap();
+            let among = crate::Align {
+                compact: true,
+                among: true,
+                ..crate::Align::default()
+            };
+            let scene = engine
+                .scene_aligned(&intent, &crate::Options::default(), among)
+                .unwrap();
+            scene
+                .items
+                .iter()
+                .filter_map(|i| i.text().map(|t| t.trim().to_string()))
+                .filter(|t| t.starts_with("vs "))
+                .collect::<Vec<String>>()
+        };
+        assert_eq!(against(&["Sep", "Oct", "Nov", "Dec"]), ["vs Nov"]);
+        assert_eq!(against(&["Mar", "Jun", "Sep", "Dec"]), ["vs Sep"]);
+    }
+
     /// Each nearest form is a form the build embeds and no listed kind is
     /// itself a form, so a mistyped or stale entry fails here (ADR-176).
     #[test]
