@@ -651,10 +651,11 @@ pub(crate) fn login_shell(env: &dyn Fn(&str) -> Option<String>) -> Option<Kind> 
 
 /// The startup files to wire for zsh and bash. `.zshrc` when zsh is the
 /// login shell or the file exists. bash when it is the login shell or
-/// `.bashrc`, `.bash_profile` or `.bash_login` exists: the `.bashrc` that
-/// exists, and the login file a login bash reads, as macOS terminals start
-/// bash: the first of `.bash_profile`, `.bash_login` and `.profile` that
-/// exists, else a new `.bash_profile`.
+/// `.bashrc`, `.bash_profile` or `.bash_login` exists: `.bashrc` when bash
+/// is the login shell or the file exists, for a bash that is not a login
+/// shell, as GNOME Terminal starts it, and the login file a login bash
+/// reads, as macOS terminals start bash: the first of `.bash_profile`,
+/// `.bash_login` and `.profile` that exists, else a new `.bash_profile`.
 fn startup_files(places: &Places, login: Option<Kind>) -> Vec<(Kind, PathBuf)> {
     let mut out = Vec::new();
     if login == Some(Kind::Zsh) || places.zshrc.exists() {
@@ -666,7 +667,7 @@ fn startup_files(places: &Places, login: Option<Kind>) -> Vec<(Kind, PathBuf)> {
             .iter()
             .any(|p| p.exists());
     if bash {
-        if places.bashrc.exists() {
+        if login == Some(Kind::Bash) || places.bashrc.exists() {
             out.push((Kind::Bash, places.bashrc.clone()));
         }
         let read = places
