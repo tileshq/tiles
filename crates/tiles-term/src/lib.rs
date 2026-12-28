@@ -7,14 +7,16 @@
 //! [`fallback`] is the text a terminal without images shows; [`style`] is the
 //! step list `tiles setup` prints; [`pane`] and [`input`] are what the
 //! `tiles pane` writes and reads (ADR-063); [`shell`] is the command line its
-//! openers type and print (ADR-073). Each terminal rule
-//! lives here once, never in adapter code.
+//! openers type and print (ADR-073); [`dim`] is the colour to send into a
+//! split the terminal dims (ADR-225). Each terminal rule lives here once,
+//! never in adapter code.
 
 pub mod b64;
 pub mod block;
 pub mod compose;
 pub mod detect;
 mod diacritics;
+pub mod dim;
 pub mod fallback;
 pub mod image;
 pub mod input;

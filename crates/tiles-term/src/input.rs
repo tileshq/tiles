@@ -2,7 +2,7 @@
 //! (ADR-063): SGR mouse reports (modes 1003 and 1006, in pixels under mode
 //! 1016), focus reports (mode 1004), keys, typed text as UTF-8, text pasted
 //! between the bracketed paste markers (mode 2004), and the replies to the
-//! pane's start-up probe.
+//! pane's start-up probe, the terminal's background colour among them.
 //!
 //! The parser is total: it reads any byte sequence one byte at a time,
 //! returns an [`Event`] for what it recognises and drops the rest, keeps at
@@ -63,6 +63,9 @@ pub enum Event {
     },
     /// The pane got the keyboard, or lost it (mode 1004).
     Focus(bool),
+    /// The terminal's background colour, from its reply to `OSC 11 ; ?`:
+    /// red, green and blue, the top eight bits of each.
+    Background([u8; 3]),
     /// The device attributes reply, which ends the start-up probe.
     DeviceAttributes,
 }
@@ -161,10 +164,13 @@ enum State {
     },
     Ss3,
     /// Inside an OSC, DCS, APC, PM or SOS string; `escape` when the last
-    /// byte was ESC, which a `\` makes the string's end.
+    /// byte was ESC, which a `\` makes the string's end; `owed` as for
+    /// [`State::Escape`]. The first bytes of an OSC string are kept, for
+    /// the one reply read from one ([`Event::Background`]).
     Text {
         escape: bool,
         seen: usize,
+        owed: bool,
     },
     /// Inside a character of more than one byte: `left` bytes of it still
     /// to come, the next one from `low` to `high`, and `code` what the
@@ -310,10 +316,13 @@ impl Parser {
                 b'[' => self.start_sequence(State::Csi { owed }),
                 b'O' => self.start_sequence(State::Ss3),
                 b']' | b'P' | b'_' | b'^' | b'X' => {
-                    self.state = State::Text {
+                    self.start_sequence(State::Text {
                         escape: false,
                         seen: 0,
-                    };
+                        owed,
+                    });
+                    // Only an OSC string holds a reply the pane reads.
+                    self.overflow = b != b']';
                 }
                 0x1b => self.state = State::Escape { owed: true },
                 // A character typed with Alt held, which the pane has no
@@ -341,17 +350,7 @@ impl Parser {
                 };
                 out.push(Event::Key(key));
             }
-            State::Text { escape, seen } => {
-                self.state = match b {
-                    b'\\' if escape => State::Ground,
-                    0x07 | 0x18 | 0x1a => State::Ground,
-                    _ if seen >= MAX_STRING => State::Ground,
-                    _ => State::Text {
-                        escape: b == 0x1b,
-                        seen: seen + 1,
-                    },
-                };
-            }
+            State::Text { escape, seen, owed } => self.text(b, escape, seen, owed, out),
             // Both were read above.
             State::Utf8 { .. } | State::Paste { .. } => {}
         }
@@ -438,6 +437,37 @@ impl Parser {
         self.cut |= kept < bytes.len();
     }
 
+    /// One byte of a string: its end, where an OSC string that is a reply
+    /// the pane reads is that reply, or one more byte of it.
+    fn text(&mut self, b: u8, escape: bool, seen: usize, owed: bool, out: &mut Vec<Event>) {
+        let ends = (b == b'\\' && escape) || b == 0x07;
+        if ends || matches!(b, 0x18 | 0x1a) || seen >= MAX_STRING {
+            self.state = State::Ground;
+            let reply = (ends && !self.overflow)
+                .then(|| background(&self.params[..self.len.min(MAX_PARAMS)]))
+                .flatten();
+            if let Some(rgb) = reply {
+                if owed {
+                    out.push(Event::Key(Key::Escape));
+                }
+                out.push(Event::Background(rgb));
+            }
+            return;
+        }
+        if escape || self.len >= MAX_PARAMS {
+            // An ESC that ended nothing, or more than any reply holds.
+            self.overflow = true;
+        } else if b != 0x1b {
+            self.params[self.len] = b;
+            self.len += 1;
+        }
+        self.state = State::Text {
+            escape: b == 0x1b,
+            seen: seen + 1,
+            owed,
+        };
+    }
+
     fn csi(&mut self, b: u8, owed: bool, out: &mut Vec<Event>) {
         match b {
             0x20..=0x3f => {
@@ -507,6 +537,27 @@ fn numbers<const N: usize>(bytes: &[u8]) -> Option<([u32; N], usize)> {
         count += 1;
     }
     Some((out, count))
+}
+
+/// The colour an OSC 11 reply names: `11;rgb:` and three channels of one to
+/// four hex digits with `/` between them, each a share of the most its
+/// digits hold, as X writes a colour.
+fn background(body: &[u8]) -> Option<[u8; 3]> {
+    let mut channels = body.strip_prefix(b"11;rgb:")?.split(|&b| b == b'/');
+    let mut rgb = [0u8; 3];
+    for v in &mut rgb {
+        let hex = channels.next()?;
+        if !(1..=4).contains(&hex.len()) {
+            return None;
+        }
+        let mut n = 0u32;
+        for &d in hex {
+            n = n * 16 + char::from(d).to_digit(16)?;
+        }
+        let most = (1u32 << (4 * hex.len())) - 1;
+        *v = u8::try_from((n * 255 + most / 2) / most).ok()?;
+    }
+    channels.next().is_none().then_some(rgb)
 }
 
 fn interpret(params: &[u8], last: u8) -> Option<Event> {
@@ -697,7 +748,7 @@ mod tests {
     fn a_report_cut_anywhere_reads_the_same() {
         let whole = b"x\x1b[<35;1200;700M\x1b[?1016;1$y\x1b]11;rgb:0/0/0\x1b\\q";
         let expected = parse(whole);
-        assert_eq!(expected.len(), 4);
+        assert_eq!(expected.len(), 5);
         reads(whole, &expected);
         let whole =
             "\x1b[<34;7;8M\r\t\x7f\x1b[D\x1bOCn\u{e9}\u{20ac}\u{1f600}\x1b[200~q\u{e9}\x1b[201~q";
@@ -722,6 +773,47 @@ mod tests {
         );
         // Another mode's reply, a zero cell and a window size say nothing.
         assert_eq!(parse(b"\x1b[?2026;2$y\x1b[6;0;16t\x1b[4;900;1600t"), []);
+    }
+
+    #[test]
+    fn the_background_reply_is_read_and_no_other_string() {
+        // As Ghostty and kitty answer, as xterm may, and ended by BEL.
+        for (reply, want) in [
+            (&b"\x1b]11;rgb:2828/2c2c/3434\x1b\\"[..], [0x28, 0x2c, 0x34]),
+            (b"\x1b]11;rgb:28/2c/34\x07", [0x28, 0x2c, 0x34]),
+            (b"\x1b]11;rgb:f/0/8\x1b\\", [0xff, 0x00, 0x88]),
+            (b"\x1b]11;rgb:fff/000/800\x1b\\", [0xff, 0x00, 0x80]),
+            (b"\x1b]11;rgb:FFFF/0000/7fff\x07", [0xff, 0x00, 0x7f]),
+        ] {
+            assert_eq!(parse(reply), [Event::Background(want)], "{reply:?}");
+        }
+        // Another colour's reply, a title, a colour with a part missing,
+        // one too long, a string cut short and the other strings say nothing.
+        for other in [
+            &b"\x1b]10;rgb:2828/2c2c/3434\x1b\\"[..],
+            b"\x1b]0;11;rgb:28/2c/34\x07",
+            b"\x1b]11;rgb:28/2c\x07",
+            b"\x1b]11;rgb:28/2c/34/ff\x07",
+            b"\x1b]11;rgb:28/2c/3g\x07",
+            b"\x1b]11;rgb:28222/2c/34\x07",
+            b"\x1b]11;rgba:28/2c/34/ff\x07",
+            b"\x1b]11;rgb:2828/2c2c/3434/and-more-than-any-reply-holds\x07",
+            b"\x1b]11;rgb:28/2c/34\x18",
+            b"\x1b]11;rgb:28/\x1bx2c/34\x07",
+            b"\x1bP11;rgb:28/2c/34\x1b\\",
+            b"\x1b_11;rgb:28/2c/34\x1b\\",
+        ] {
+            assert_eq!(parse(other), [], "{other:?}");
+        }
+        // An ESC before it is the Escape key, as before any report.
+        assert_eq!(
+            parse(b"\x1b\x1b]11;rgb:0/0/0\x07q"),
+            [
+                Event::Key(Key::Escape),
+                Event::Background([0; 3]),
+                Event::Key(Key::Char('q')),
+            ]
+        );
     }
 
     #[test]
