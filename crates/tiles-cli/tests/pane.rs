@@ -4688,6 +4688,140 @@ fn a_page_that_fitted_a_window_starts_at_its_top_in_the_next_shorter_one() {
     );
 }
 
+/// How far End takes the tall dashboard in a pane `size` rows and columns
+/// of cells `px` pixels: the rows of its page past the view.
+fn tall_most(size: (u16, u16), px: (u16, u16)) -> u16 {
+    let json = std::fs::read_to_string(fixture("tall-dashboard.json")).unwrap();
+    let refuse = |_: tiles_mcp::card::Query<'_>, _: Instant| -> Result<_, String> {
+        Err("the fixture holds its rows".into())
+    };
+    let painter = tiles_mcp::card::EnginePainter::new().unwrap();
+    let call = tiles_mcp::card::Call::read(&json, &painter, &refuse).unwrap();
+    let look = tiles_mcp::card::Look {
+        theme: tiles_engine::Theme::default(),
+        term_cols: size.1,
+        cell_px: (f32::from(px.0), f32::from(px.1)),
+        ..tiles_mcp::card::Look::default()
+    };
+    let view = size.0 - 1;
+    let (laid, _) = call
+        .lay_out_pane(&call.intents, &painter, &look, Some(view))
+        .unwrap();
+    let rows = laid.cards.iter().map(|c| c.at.1 + c.cells.1).max().unwrap();
+    rows.saturating_sub(view)
+}
+
+/// The cells one font size under [`CELL`].
+const SMALLER: (u16, u16) = (14, 28);
+
+/// One font size down in a window 3200 pixels wide that held `rows` rows
+/// of 16 by 32 cells: `smaller` rows and columns of 14 by 28. The pane asks
+/// for the cell size again and draws for the new rows before it reads the
+/// answer, then once more at the new cells.
+fn one_font_size_down(pane: &mut Pane, from: usize, rows: u16, smaller: (u16, u16)) {
+    pane.pty
+        .resize(pty_process::Size::new_with_pixel(
+            smaller.0,
+            smaller.1,
+            COLS * CELL.0,
+            rows * CELL.1,
+        ))
+        .unwrap();
+    pane.wait_from(from, b"\x1b[16t");
+    pane.send(format!("\x1b[6;{};{}t", SMALLER.1, SMALLER.0).as_bytes());
+    pane.wait_trace("kind=resize bytes", 2);
+}
+
+/// Sends one arrow key `n - from` times, each once the pane has read the
+/// one before, where `from` three-byte keys were read before them: none
+/// joins another's scroll, and one that moves nothing is waited for too.
+fn arrows(pane: &mut Pane, key: &[u8], from: usize, n: usize) {
+    for read in from + 1..=n {
+        pane.send(key);
+        pane.wait_trace("read bytes=3 reports=0", read);
+    }
+}
+
+// A smaller font with the page part-way down keeps the rows above the view.
+// The page laid out between the zoom's new rows and its new cell size fits
+// the view whole, and so stands at its top; at the new cells the page is as
+// far down as it was: five Ups then take it to its top, and a sixth has
+// nothing left to scroll.
+#[test]
+fn a_smaller_font_part_way_down_keeps_the_page_there() {
+    let (rows, smaller) = (50, (57, 228));
+    assert_eq!(
+        tall_most(smaller, CELL),
+        0,
+        "the page at the old cells fits the new rows"
+    );
+    assert!(tall_most((rows, COLS), CELL) >= 5 && tall_most(smaller, SMALLER) >= 5);
+    let mut pane = Pane::start_in(
+        "tall-zoom-part-way",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (rows, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    for n in 1..=5 {
+        scrolled(&mut pane, &mut from, DOWN, n);
+    }
+    one_font_size_down(&mut pane, from, rows, smaller);
+    arrows(&mut pane, UP, 5, 11);
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(
+        updates(&trace, "scroll").len(),
+        10,
+        "five Downs before the zoom, five of six Ups after it: {trace}"
+    );
+}
+
+// A smaller font with the page near its foot does not send it to its foot.
+// The page laid out between the zoom's new rows and its new cell size is
+// too tall for the view by fewer rows than the page stood down, so it
+// shows that page's foot; at the new cells the page is as far down as it
+// was, three rows above where End took it, and Down scrolls the rest.
+#[test]
+fn a_smaller_font_near_the_foot_keeps_the_page_there() {
+    let (rows, smaller) = (40, (45, 228));
+    let (most, between, after) = (
+        tall_most((rows, COLS), CELL),
+        tall_most(smaller, CELL),
+        tall_most(smaller, SMALLER),
+    );
+    let stood = most - 3;
+    assert!(
+        0 < between && between < stood && stood < after,
+        "the page at the old cells is cut to its foot in the new rows: {between} {stood} {after}"
+    );
+    let left = usize::from(after - stood);
+    let mut pane = Pane::start_in(
+        "tall-zoom-near-foot",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (rows, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    for n in 2..=4 {
+        scrolled(&mut pane, &mut from, UP, n);
+    }
+    one_font_size_down(&mut pane, from, rows, smaller);
+    arrows(&mut pane, DOWN, 4, 4 + left + 1);
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(
+        updates(&trace, "scroll").len(),
+        4 + left,
+        "End and three Ups before the zoom, every Down but the last after it: {trace}"
+    );
+}
+
 // Every update leaves the cursor at the start of the pane's last row, so a
 // window that shrinks next finds it there: Ghostty 1.4.0 showed nothing
 // after a shrink that came with the cursor higher up, where the last

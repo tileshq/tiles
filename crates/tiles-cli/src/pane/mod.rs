@@ -597,6 +597,10 @@ struct App<'a> {
     lost: Vec<bool>,
     /// The hover overlay on screen.
     overlay: Option<Overlay>,
+    /// Where the page stood when a resize asked the terminal its cell
+    /// size, until every such ask is answered or the page is scrolled: a
+    /// new cell size is laid out from there ([`App::cell_size`]).
+    stood: Option<Page>,
     /// The pointer's last place in device pixels, which the keys act at.
     pointer: Option<(u32, u32)>,
     /// The keys the status line on screen offers for the card under the
@@ -2186,6 +2190,9 @@ impl App<'_> {
         let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
         let was: Vec<_> = (0..self.slots.len()).map(|i| self.shown(i)).collect();
         let kept = self.kept_rows(self.page().offset) > 0;
+        // A scroll is from the page as it shows, also one that comes
+        // before a new cell size.
+        self.stood = None;
         let Content::Dashboard { page, .. } = &mut self.content else {
             return Ok(None);
         };
@@ -2370,13 +2377,7 @@ impl App<'_> {
                 Event::CellSize { width, height } => {
                     let cell = cell_of(self.terminal, Some((width, height)), self.look.scale)
                         .unwrap_or(self.cell);
-                    self.cell_due = self.cell_due.saturating_sub(1);
-                    if cell == self.cell {
-                        self.clamp_page();
-                    } else {
-                        self.cell = cell;
-                        self.resize()?;
-                    }
+                    self.cell_size(cell)?;
                     None
                 }
                 _ => None,
@@ -2700,6 +2701,8 @@ impl App<'_> {
             bytes.extend(self.delete(overlay.id));
             bytes.extend(self.delete(overlay.id + TIP_OFFSET));
         }
+        // The new card's page stands at its top, whatever cell size comes.
+        self.stood = None;
         let last = std::mem::replace(&mut self.card, id.to_string());
         self.before = match was {
             Content::Dashboard { call, state, .. } if !state.is_empty() => {
@@ -2731,6 +2734,7 @@ impl App<'_> {
         self.fence = None;
         self.answers_due = 0;
         self.cell_due = 0;
+        self.stood = None;
         self.resize()
     }
 
@@ -2739,6 +2743,40 @@ impl App<'_> {
         self.lay_out()?;
         let u = self.draw_all("resize")?;
         self.send("resize", &u)
+    }
+
+    /// A resize asked the terminal its cell size, one more answer due:
+    /// the page as it stands, before that resize is laid out, is where a
+    /// new cell size starts from, the first such page while several
+    /// resizes wait for answers.
+    fn asked_cell(&mut self) {
+        self.cell_due = self.cell_due.saturating_add(1);
+        self.stood.get_or_insert(self.page());
+    }
+
+    /// The terminal answered its cell size, `cell` device pixels: a new
+    /// one draws everything again. A zoom's new rows come before its new
+    /// cell size, and the page laid out between the two, for those rows at
+    /// the old cells, can hold fewer rows past the view than the page
+    /// stood down, or none. That layout does not move the page: the new
+    /// one starts from where the page stood before it, as one resize. An
+    /// answer may still give the old cells while a later one is due, so
+    /// the page is kept until the last of them is read.
+    fn cell_size(&mut self, cell: (u16, u16)) -> Result<(), String> {
+        self.cell_due = self.cell_due.saturating_sub(1);
+        let stood = self.stood;
+        if self.cell_due == 0 {
+            self.stood = None;
+        }
+        if cell == self.cell {
+            self.clamp_page();
+            return Ok(());
+        }
+        self.cell = cell;
+        if let (Some(stood), Content::Dashboard { page, .. }) = (stood, &mut self.content) {
+            *page = stood;
+        }
+        self.resize()
     }
 }
 
@@ -3103,6 +3141,7 @@ fn show(
         ids: Vec::new(),
         lost: Vec::new(),
         overlay: None,
+        stood: None,
         pointer: None,
         offered: Cell::default(),
         note: note.map(Note::from),
@@ -3207,7 +3246,7 @@ fn serve(
             // window in pixels.
             if probed.cell.is_some() {
                 screen::write(pane::CELL_SIZE.as_bytes())?;
-                app.cell_due = app.cell_due.saturating_add(1);
+                app.asked_cell();
             } else {
                 app.cell = cell_of(app.terminal, None, app.look.scale).unwrap_or(app.cell);
             }
@@ -3488,6 +3527,7 @@ mod tests {
             ids: Vec::new(),
             lost: Vec::new(),
             overlay: None,
+            stood: None,
             pointer: None,
             offered: Cell::default(),
             note: None,
@@ -5157,6 +5197,112 @@ mod tests {
         });
     }
 
+    // A zoom's new rows come before its new cell size, and the page laid
+    // out between the two, for those rows at the old cells, holds fewer
+    // rows past the view than the page stood down, or none: it shows the
+    // page from its top, or at its foot. The new cell size is laid out
+    // from the page as it stood before, as one resize: as far down, and
+    // not at a foot it was only cut to, however often the rows change
+    // before the answer. A scroll or another card between the two is laid
+    // out from what the pane showed, and so is a cell size that comes
+    // after an answer that changed none.
+    #[test]
+    fn a_new_cell_size_is_laid_out_from_the_page_before_its_resize() {
+        /// A pane `rows` rows of 16 by 32 cells, its page scrolled `down`
+        /// rows, then asked its cell size and laid out for `smaller`.
+        fn zoomed((rows, smaller, down): (u16, (u16, u16), u16), then: impl FnOnce(&mut App<'_>)) {
+            let tty = Screen::default();
+            let tall = pane_fixture("tall-dashboard.json");
+            with_app(&tall, (rows, 200), &no_server(), &tty, |app| {
+                let by = isize::try_from(down).unwrap();
+                assert!(app.scroll_page(by).unwrap().is_some());
+                assert_eq!(app.page().offset, down);
+                assert!(!app.page().foot, "part-way down");
+                app.size = smaller;
+                app.asked_cell();
+                app.lay_out().unwrap();
+                assert!(app.page().offset < down, "cut: {:?}", app.page());
+                then(app);
+            });
+        }
+        // One font size down in a window 3200 pixels wide, to cells of 14
+        // by 28: the first page fits the new rows at the old cells, and
+        // the second, three rows above its foot, is cut to its foot there.
+        let (fits, cut) = ((50, (57, 228), 5), (40, (45, 228), 21));
+        for (case, between) in [(fits, (0, false)), (cut, (19, true))] {
+            zoomed(case, |app| {
+                assert_eq!((app.page().offset, app.page().foot), between);
+                app.cell_size((14, 28)).unwrap();
+                let page = app.page();
+                assert_eq!((page.offset, page.foot), (case.2, false));
+                let rows = super::scroll::page_rows(&app.slots);
+                assert!(page.offset < super::Page::most(rows, app.card_rows()));
+            });
+        }
+        // Rows that change again before the answer start from there too.
+        zoomed(fits, |app| {
+            app.size = (56, 228);
+            app.asked_cell();
+            app.lay_out().unwrap();
+            app.cell_size((14, 28)).unwrap();
+            assert_eq!((app.page().offset, app.page().foot), (fits.2, false));
+        });
+        // A scroll between the two is from the page as it showed.
+        zoomed(cut, |app| {
+            assert!(app.scroll_page(-1).unwrap().is_some());
+            app.cell_size((14, 28)).unwrap();
+            assert_eq!((app.page().offset, app.page().foot), (18, false));
+        });
+        zoomed(fits, |app| {
+            assert!(app.scroll_page(-1).unwrap().is_none(), "at its top");
+            app.cell_size((14, 28)).unwrap();
+            assert_eq!(app.page().offset, 0);
+        });
+        // Another card shown between the two stands at its own top.
+        zoomed(fits, |app| {
+            let tall = pane_fixture("tall-dashboard.json");
+            let content = super::content(&tall, &app.painter, app.fetch).unwrap();
+            app.swap("d4e5f6", false, content, false).unwrap();
+            app.cell_size((14, 28)).unwrap();
+            assert_eq!(app.page(), super::Page::default());
+        });
+        // An answer still due keeps it. The first of two here gives the old
+        // cells, and the second, the new ones, is laid out from the page
+        // as it stood before both resizes.
+        for (case, between) in [(fits, (0, false)), (cut, (19, true))] {
+            zoomed(case, |app| {
+                app.asked_cell();
+                app.lay_out().unwrap();
+                app.cell_size((16, 32)).unwrap();
+                assert_eq!((app.page().offset, app.page().foot), between);
+                app.cell_size((14, 28)).unwrap();
+                assert_eq!((app.page().offset, app.page().foot), (case.2, false));
+            });
+        }
+        // A stop throws the answer away with the rest of the input: the
+        // pane taken again starts from what it shows.
+        zoomed(cut, |app| {
+            app.again(app.size).unwrap();
+            app.asked_cell();
+            app.lay_out().unwrap();
+            app.cell_size((14, 28)).unwrap();
+            let rows = super::scroll::page_rows(&app.slots);
+            let foot = super::Page::most(rows, app.card_rows());
+            assert_eq!((app.page().offset, app.page().foot), (foot, true));
+        });
+        // The last answer that changes no cell size ends the wait: the
+        // window was resized, and its page is where the next cell size
+        // starts.
+        zoomed(cut, |app| {
+            app.cell_size((16, 32)).unwrap();
+            assert_eq!((app.page().offset, app.page().foot), (19, true));
+            app.cell_size((14, 28)).unwrap();
+            let rows = super::scroll::page_rows(&app.slots);
+            let foot = super::Page::most(rows, app.card_rows());
+            assert_eq!((app.page().offset, app.page().foot), (foot, true));
+        });
+    }
+
     // Another card shown while the page is off its top stands at its own
     // top, so the title kept over the page before is taken off with that
     // page's cards: left placed, it showed across the new heading.
@@ -5506,6 +5652,7 @@ mod tests {
             ids: Vec::new(),
             lost: Vec::new(),
             overlay: None,
+            stood: None,
             pointer: None,
             offered: Cell::default(),
             note: None,
