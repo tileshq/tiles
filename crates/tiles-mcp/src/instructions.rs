@@ -192,7 +192,10 @@ pub fn session(
          recent periods (12 months for a year), not one value, so it shows its change and \
          trend. Title each card with a short metric label of a few words, such as Monthly \
          revenue, and give it no subtitle; the dashboard title \
-         and note are written once, so do not repeat them on every card. Do not build an \
+         and note are written once, so do not repeat them on every card. A scorecard's \
+         change is against the row before its last; asked for the change over a span, such \
+         as a quarter, send that span's rows and against: \"first\", which sets the change \
+         against the first row. Do not build an \
          Artifact, web dashboard, web page, HTML or image file, or an ASCII chart for it, \
          unless the user asks for a link, a shareable page or a file. If the tool refuses the call, fix the key it names and call \
          it again."
@@ -657,6 +660,11 @@ mod tests {
         assert!(t.contains("several metrics at once"), "{t}");
         assert!(t.contains("further rows under rows"), "{t}");
         assert!(t.contains("12 months for a year"), "{t}");
+        // A scorecard's change can be asked against its first row (ADR-223).
+        assert!(
+            t.contains("send that span's rows and against: \"first\""),
+            "{t}"
+        );
         assert!(t.contains("short metric label"), "{t}");
         assert!(!t.contains("data.omni"));
     }

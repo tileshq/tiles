@@ -266,6 +266,30 @@ impl Scale {
     }
 }
 
+/// The row a scorecard's change is set against, when not the row before
+/// the last (ADR-223).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Against {
+    /// The first row that holds a number: the change over every row sent,
+    /// such as a quarter from September to December.
+    First,
+}
+
+impl Against {
+    /// Every row a change can be set against, in the order the schema
+    /// lists them.
+    pub const ALL: [Against; 1] = [Against::First];
+
+    /// The row as an intent spells it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Against::First => "first",
+        }
+    }
+}
+
 /// The finding the title states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -406,6 +430,9 @@ pub struct Intent {
     pub step: bool,
     /// Two rules that cut a scatter's plot into named quarters (ADR-177).
     pub quadrants: Option<Quadrants>,
+    /// The row a scorecard among others sets its change against: its first
+    /// row, or with `None` the row before the last (ADR-223).
+    pub against: Option<Against>,
     /// The rows.
     pub table: Table,
     /// What Tiles corrected or left out of the intent rather than refusing
@@ -590,6 +617,8 @@ struct RawIntent {
     step: Option<Value>,
     #[serde(default)]
     quadrants: Option<Value>,
+    #[serde(default)]
+    against: Option<Against>,
     data: source::DataSource,
 }
 
@@ -643,6 +672,8 @@ pub struct Request {
     pub step: bool,
     /// Two rules that cut a scatter's plot into named quarters (ADR-177).
     pub quadrants: Option<Quadrants>,
+    /// The row a scorecard's change is set against (ADR-223).
+    pub against: Option<Against>,
     /// Where the rows come from.
     pub data: source::DataSource,
     /// What Tiles corrected or left out so far, one sentence each.
@@ -995,6 +1026,7 @@ impl Request {
             target: self.target,
             step: self.step,
             quadrants: self.quadrants,
+            against: self.against,
             table,
             notes: self.notes,
             lead: None,
@@ -1372,7 +1404,7 @@ pub fn unnest(value: &mut Value) -> bool {
 }
 
 /// The keys an intent takes.
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 19] = [
     "v",
     "form",
     "title",
@@ -1390,6 +1422,7 @@ const KEYS: [&str; 18] = [
     "target",
     "step",
     "quadrants",
+    "against",
     "data",
 ];
 
@@ -1398,11 +1431,12 @@ const KEYS: [&str; 18] = [
 /// is read as 1, a claim kind or tone is read in lower case and a missing
 /// or unknown one takes the default, claim keys Tiles does not know are
 /// left out, a unit spelled as a symbol or a word is read as that unit and
-/// an unknown one is left out, text under `data.file` is the file's path
-/// (ADR-207), highlight text holding a JSON list of names and numbers is
-/// that list (the trimmed text is put in `read`, since the rows may show it
-/// is a category's own label), and any other lone highlight value is a list
-/// of one.
+/// an unknown one is left out, a scale or a row to set a change against
+/// spelled in other words is read as it and an unknown one is left out,
+/// text under `data.file` is the file's path (ADR-207), highlight text
+/// holding a JSON list of names and numbers is that list (the trimmed text
+/// is put in `read`, since the rows may show it is a category's own label),
+/// and any other lone highlight value is a list of one.
 /// Returns the keys it left out, as the note names them.
 fn loosen(value: &mut Value, notes: &mut Vec<String>, read: &mut Option<String>) -> Vec<String> {
     let Value::Object(o) = value else {
@@ -1477,6 +1511,7 @@ fn loosen(value: &mut Value, notes: &mut Vec<String>, read: &mut Option<String>)
     loosen_unit(o, "unit", notes);
     loosen_unit(o, "line_unit", notes);
     loosen_scale(o, notes);
+    loosen_against(o, notes);
     match o.get("highlight").cloned() {
         Some(Value::Null) => {
             o.remove("highlight");
@@ -1586,6 +1621,50 @@ fn loosen_scale(o: &mut serde_json::Map<String, Value>, notes: &mut Vec<String>)
         Some(_) => {
             o.remove("scale");
             notes.push("Tiles drew an even scale, since scale was not text.".into());
+        }
+    }
+}
+
+/// [`loosen`] for `against`: a word for the first row is that row, a word
+/// for the row before the last is none, and any other value is left out,
+/// each noted (ADR-223).
+fn loosen_against(o: &mut serde_json::Map<String, Value>, notes: &mut Vec<String>) {
+    match o.get("against").cloned() {
+        None | Some(Value::Null) => {}
+        Some(Value::String(sent)) => {
+            let shown = clip(&one_line(&sent));
+            let read = match sent.trim().to_lowercase().as_str() {
+                "first" => Some("first"),
+                "first row" | "the first row" | "start" => {
+                    notes.push(format!("Tiles read against \"{shown}\" as first."));
+                    Some("first")
+                }
+                "" | "previous" | "previous row" | "the previous row" | "prev" | "none" => {
+                    notes.push(format!(
+                        "Tiles read against \"{shown}\" as the row before the last."
+                    ));
+                    None
+                }
+                _ => {
+                    notes.push(format!(
+                        "Tiles set the change against the row before the last, since \
+                         \"{shown}\" is not a row it takes (first)."
+                    ));
+                    None
+                }
+            };
+            match read {
+                Some(name) => o.insert("against".into(), name.into()),
+                None => o.remove("against"),
+            };
+        }
+        Some(_) => {
+            o.remove("against");
+            notes.push(
+                "Tiles set the change against the row before the last, since against was not \
+                 text."
+                    .into(),
+            );
         }
     }
 }
@@ -2158,6 +2237,7 @@ fn validate(
         target,
         step,
         quadrants,
+        against: raw.against,
         data: raw.data,
         notes,
         listed,

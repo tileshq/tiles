@@ -1,7 +1,7 @@
 //! The big number, and the compact scorecard among others.
 
 use skia_safe::Rect;
-use tiles_intent::{Tone, Unit};
+use tiles_intent::{Against, Tone, Unit};
 
 use super::{COMPACT_SPARK, COMPACT_SPARK_GAP, Ctx, MIDDLE, PAD, f, symbol_radius, year_month};
 use crate::format::NumberFormat;
@@ -252,8 +252,9 @@ const KPI_END_DOT: f32 = 60.0;
 const KPI_SPARK_REACH: f32 = 1.05;
 
 /// A scorecard among others ([`crate::Align::compact`]): one big number,
-/// its change against the previous period, an optional target and a short
-/// sparkline under them.
+/// its change against the previous period, or against the first where the
+/// intent asks (ADR-223), an optional target and a short sparkline under
+/// them.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -299,7 +300,13 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
     };
     let xcol = c.col("x");
     if rows.len() >= 2 {
-        let (prev_row, prev) = rows[rows.len() - 2];
+        // What the change is against: the row before the last, or the
+        // first row that holds a number where the intent asks (ADR-223).
+        let (against, unnamed) = match c.intent.against {
+            Some(Against::First) => (0, " vs the first row"),
+            None => (rows.len() - 2, " vs the previous row"),
+        };
+        let (prev_row, prev) = rows[against];
         let delta = last - prev;
         let points = c.intent.unit == Some(Unit::Percent);
         let mut text = if points {
@@ -317,7 +324,7 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         }
         let vs = match xcol {
             Some(xc) => format!(" vs {}", c.intent.table.rows[prev_row][xc].label()),
-            None => " vs the previous row".to_string(),
+            None => unnamed.to_string(),
         };
         let ds = Style::new(c.t.text.delta_size, c.t.text.delta_weight).tabular();
         let base = y + 4.0 + c.fonts.baseline_in_line(ds.size, ds.size * 1.3);

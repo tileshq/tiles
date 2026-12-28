@@ -1546,6 +1546,13 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             format!("drop quadrants, or use {}", quadrants_forms()),
         ));
     }
+    if intent.against.is_some() && !takes_against(form.layout) {
+        return Err(IntentError::new(
+            "against",
+            format!("form {} draws no change against a row", form.name),
+            format!("drop against, or use {}", against_forms()),
+        ));
+    }
     // A big number has one value and no category to colour: a highlight
     // there (often the headline the title names) is ignored, not refused.
     if !intent.highlight.is_empty() && form.takes_highlight() {
@@ -1743,6 +1750,19 @@ fn takes_step(layout: Layout) -> bool {
 fn step_forms() -> &'static str {
     static NAMES: OnceLock<String> = OnceLock::new();
     forms_that(&NAMES, |f| takes_step(f.layout))
+}
+
+/// Whether a layout draws a change against a row, as a scorecard among
+/// others does under its number (ADR-223).
+fn takes_against(layout: Layout) -> bool {
+    layout == Layout::Kpi
+}
+
+/// The forms that draw a change against a row, by [`takes_against`]:
+/// "big-number".
+fn against_forms() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    forms_that(&NAMES, |f| takes_against(f.layout))
 }
 
 /// Whether a form draws a line on a scale of its own, whose values an
@@ -2050,6 +2070,7 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
+    mend_against(form, intent);
     if intent.total.is_some() && !takes_total(form.layout) {
         intent.total = None;
         intent.notes.push(format!(
@@ -2078,6 +2099,18 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         intent
             .notes
             .push("Tiles left the note out, since no highlighted mark carries it.".into());
+    }
+}
+
+/// [`mend`] for `against`: a form that draws no change against a row leaves
+/// it out and says so (ADR-223).
+fn mend_against(form: &Form, intent: &mut Intent) {
+    if intent.against.is_some() && !takes_against(form.layout) {
+        intent.against = None;
+        intent.notes.push(format!(
+            "Form {} draws no change against a row, so Tiles left against out.",
+            form.name
+        ));
     }
 }
 
@@ -5162,14 +5195,15 @@ fn spread(ys: &mut [(usize, f32)], gap: f32, (top, bottom): (f32, f32)) {
 
 #[cfg(test)]
 mod words {
-    use super::{Layout, takes_scale, takes_step, takes_target};
+    use super::{Layout, takes_against, takes_scale, takes_step, takes_target};
     use crate::forms::load;
 
     /// Each form's summary, which `tiles forms` and the chart tool's
     /// description print, names the options beside its roles that the form
     /// takes and no other: a target rule, a step line and a log scale
-    /// (ADR-164, ADR-165). The band line says what its target marks in its
-    /// own words.
+    /// (ADR-164, ADR-165), and a change against the first row, by the key
+    /// that asks for it (ADR-223). The band line says what its target marks
+    /// in its own words.
     #[test]
     fn each_summary_names_the_options_its_form_takes() {
         for form in load(None).unwrap() {
@@ -5192,6 +5226,13 @@ mod words {
             assert_eq!(
                 says("a log scale"),
                 takes_scale(&form),
+                "{}: {}",
+                form.name,
+                form.summary
+            );
+            assert_eq!(
+                says("against: \"first\""),
+                takes_against(form.layout),
                 "{}: {}",
                 form.name,
                 form.summary
