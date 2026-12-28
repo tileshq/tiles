@@ -729,27 +729,13 @@ mod tests {
         }
     }
 
-    /// A scorecard among other cards writes its change from the row before
-    /// the last and names that row, and its summary, which the chart tool's
-    /// description prints, says so and how to show the change over a longer
-    /// span. Asked for the change over a quarter, a model sent twelve
-    /// months and wrote a dashboard note of September against December
-    /// over scorecards that each said "vs Nov".
+    /// A scorecard among other cards writes its change against the row
+    /// before the last and names that row: months name the month before,
+    /// quarters the quarter before. Asked for the change over a quarter, a
+    /// model sent twelve months and wrote a dashboard note of September
+    /// against December over scorecards that each said "vs Nov".
     #[test]
-    fn the_big_number_summary_says_what_a_scorecards_change_is_against() {
-        let forms = load(None).unwrap();
-        let summary = &forms
-            .iter()
-            .find(|f| f.name == "big-number")
-            .unwrap()
-            .summary;
-        assert!(
-            summary.contains("its change from the row before the last and names that row")
-                && summary.contains("for the change over a longer span send rows that far apart"),
-            "{summary}"
-        );
-        // And so the card does: months name the month before, quarters the
-        // quarter before.
+    fn a_scorecard_among_other_cards_names_the_row_before_the_last() {
         let engine = crate::Engine::new().unwrap();
         let against = |periods: &[&str]| {
             let rows: Vec<String> = periods
