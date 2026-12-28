@@ -755,7 +755,7 @@ pub fn trace_header(
     ignored: Option<&str>,
 ) -> String {
     let mut line = format!(
-        "{TRACE_SESSION}{session:016x} on the {} route, {rows} rows by {cols} columns",
+        "{TRACE_SESSION}{session:016x} on the {} route, {rows} rows by {cols} columns{TRACE_SEEN}",
         route.name()
     );
     if let Some(why) = ignored {
@@ -767,6 +767,13 @@ pub fn trace_header(
 
 /// What [`trace_header`] starts with, before the session's token.
 pub const TRACE_SESSION: &str = "tiles session ";
+
+/// What [`trace_header`] says of a session whose trace has a `<id> seen:`
+/// line for each block whose token was written in the agent's output.
+/// `tiles check` reads a session without it, from a build before those
+/// lines, as it read every session before them: a card never said whole
+/// stayed blank.
+pub const TRACE_SEEN: &str = ", each block said seen once its token is written";
 
 /// The `TILES_TRACE` file opened for appending; `None` when unset or it
 /// cannot be opened ([`append_private`]).
@@ -885,7 +892,7 @@ mod tests {
         let plain = super::trace_header(0xab, Route::KittyPlaceholders, (40, 120), None);
         assert_eq!(
             plain,
-            "tiles session 00000000000000ab on the kitty-placeholders route, 40 rows by 120 columns"
+            "tiles session 00000000000000ab on the kitty-placeholders route, 40 rows by 120 columns, each block said seen once its token is written"
         );
         assert_eq!(
             super::trace_header(0xab, Route::KittyPlaceholders, (40, 120), Some(STRAY_HERDR)),

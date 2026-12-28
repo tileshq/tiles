@@ -14,7 +14,7 @@ use tiles_term::detect::{self, CellSource, Detected, Replies, Route, Terminal};
 
 use crate::harness::{self, Harness};
 use crate::install::OpencodeInstall;
-use crate::wrap::TRACE_SESSION;
+use crate::wrap::{TRACE_SEEN, TRACE_SESSION};
 
 /// What the checks read.
 pub struct Inputs<'a> {
@@ -650,8 +650,11 @@ fn session_cards(cards: &Path, session: &str) -> (Vec<String>, Vec<String>) {
 /// When `TILES_TRACE` names a file: whether the last session in it saw every
 /// card it made whole on screen, its block's last row in and its card
 /// known, which the composed screen needs before it draws one and says in
-/// the trace when it does (`<id> whole:`). A card that took the text route
-/// is drawn by no screen, so it is named but never looked for.
+/// the trace when it does (`<id> whole:`). Only a card whose block the
+/// screen saw (`<id> seen:`) can have stayed blank: one the agent never put
+/// in its reply, as when a model calls the tool again, is named as not in
+/// the reply. A card that took the text route is drawn by no screen, so it
+/// is named but never looked for.
 fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
     let path = PathBuf::from(env("TILES_TRACE")?);
     if !path.is_file() {
@@ -701,10 +704,38 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
             &format!("trace: the last session in {shown} made no card"),
         ));
     }
-    let blank: Vec<&str> = made
+    // A session from a build before `seen:` lines keeps the rule it had:
+    // every card it made and never saw whole stayed blank.
+    let header = after.lines().next().unwrap_or_default();
+    let said_seen = header.contains(TRACE_SEEN);
+    Some(session_line(
+        &shown.to_string(),
+        &made,
+        &as_text,
+        after,
+        said_seen,
+    ))
+}
+
+/// The trace line of a session that made `made` and sent `as_text` as text,
+/// in `file`, from what its trace `after` says of each card's block; with
+/// no `said_seen`, every card it made counts as in the reply.
+fn session_line(
+    file: &str,
+    made: &[String],
+    as_text: &[String],
+    after: &str,
+    said_seen: bool,
+) -> String {
+    let said = |id: &str, what: &str| after.lines().any(|l| l.contains(&format!("{id} {what}:")));
+    let (in_reply, unshown): (Vec<&str>, Vec<&str>) = made
         .iter()
-        .filter(|id| !after.lines().any(|l| l.contains(&format!("{id} whole:"))))
         .map(String::as_str)
+        .partition(|id| !said_seen || said(id, "seen") || said(id, "whole"));
+    let blank: Vec<&str> = in_reply
+        .iter()
+        .copied()
+        .filter(|id| !said(id, "whole"))
         .collect();
     let cards = |n: usize| {
         if n == 1 {
@@ -715,24 +746,50 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
     };
     let its = |n: usize| if n == 1 { "its" } else { "all" };
     if made.is_empty() {
-        return Some(line(
+        return line(
             true,
             &format!(
-                "trace: the last session in {shown} sent {} {} as text, not drawn: {}",
+                "trace: the last session in {file} sent {} {} as text, not drawn: {}",
                 its(as_text.len()),
                 cards(as_text.len()),
                 as_text.join(", ")
             ),
-        ));
+        );
     }
-    let saw = its(made.len());
-    Some(if blank.is_empty() {
+    if in_reply.is_empty() {
+        return line(
+            true,
+            &format!(
+                "trace: the last session in {file} made {} not in the reply: {}",
+                cards(made.len()),
+                made.join(", ")
+            ),
+        );
+    }
+    // The cards the agent made and never put in its reply, which no screen
+    // had to draw.
+    let besides = if unshown.is_empty() {
+        String::new()
+    } else {
+        let was = if unshown.len() == 1 { "was" } else { "were" };
+        format!(
+            "; {} it made {was} not in the reply: {}",
+            cards(unshown.len()),
+            unshown.join(", ")
+        )
+    };
+    if blank.is_empty() {
+        let saw = if unshown.is_empty() {
+            format!("{} ", its(in_reply.len()))
+        } else {
+            String::new()
+        };
         line(
             true,
             &format!(
-                "trace: the last session in {shown} saw {saw} {} whole: {}",
-                cards(made.len()),
-                made.join(", ")
+                "trace: the last session in {file} saw {saw}{} whole: {}{besides}",
+                cards(in_reply.len()),
+                in_reply.join(", ")
             ),
         )
     } else {
@@ -740,12 +797,12 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
         line(
             false,
             &format!(
-                "trace: the last session in {shown} made {} and never saw {} whole, so {they} stayed blank",
+                "trace: the last session in {file} made {} and never saw {} whole, so {they} stayed blank{besides}",
                 cards(made.len()),
                 blank.join(", ")
             ),
         )
-    })
+    }
 }
 
 #[cfg(test)]
@@ -1384,10 +1441,11 @@ mod tests {
             ),
             "{lines:#?}"
         );
+        // A block seen and never seen whole stayed blank.
         std::fs::write(
             &trace,
             format!(
-                "{first}{}\n   12.0 bbbbbb whole: its block is on screen with its card\n",
+                "{first}{}\n   12.0 bbbbbb whole: its block is on screen with its card\n   12.5 cccccc seen: its block is in the agent's output\n",
                 header(0xbb)
             ),
         )
@@ -1420,7 +1478,14 @@ mod tests {
             ),
             "{lines:#?}"
         );
-        std::fs::write(&trace, format!("{}\n", header(0xaa))).unwrap();
+        std::fs::write(
+            &trace,
+            format!(
+                "{}\n   10.0 aaaaaa seen: its block is in the agent's output\n",
+                header(0xaa)
+            ),
+        )
+        .unwrap();
         let lines = run(&vars, &dir, None);
         assert!(
             has(
@@ -1471,6 +1536,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A model can call the chart tool and never print the card's block in
+    /// its reply, as when it repeats a call: no screen had that card to
+    /// draw, so it is named as not in the reply and fails nothing. A block
+    /// the screen saw and never saw whole still stayed blank.
+    #[test]
+    fn the_trace_check_fails_no_card_whose_block_was_never_in_the_reply() {
+        let dir = cache("trace-not-in-reply");
+        for id in ["abcabc", "defdef"] {
+            card(
+                &dir,
+                id,
+                Theme::default().name(),
+                "neutral",
+                20,
+                "00000000000000ab",
+            );
+        }
+        let trace = dir.join("trace.txt");
+        let header = crate::wrap::trace_header(
+            0xab,
+            tiles_term::detect::Route::KittyPrecut,
+            (50, 154),
+            None,
+        );
+        let path = trace.display().to_string();
+        let vars = [
+            ("TERM_PROGRAM", "WarpTerminal"),
+            ("TILES_TRACE", path.as_str()),
+        ];
+        let seen = |id: &str| format!("   11.0 {id} seen: its block is in the agent's output\n");
+        let whole =
+            |id: &str| format!("   12.0 {id} whole: its block is on screen with its card\n");
+        for (said, want) in [
+            (
+                format!("{}{}", seen("abcabc"), whole("abcabc")),
+                format!(
+                    "pass trace: the last session in {path} saw 1 card whole: abcabc; 1 card it made was not in the reply: defdef"
+                ),
+            ),
+            (
+                format!("{}{}{}", seen("abcabc"), whole("abcabc"), seen("defdef")),
+                format!(
+                    "fail trace: the last session in {path} made 2 cards and never saw defdef whole, so it stayed blank"
+                ),
+            ),
+            (
+                String::new(),
+                format!(
+                    "pass trace: the last session in {path} made 2 cards not in the reply: abcabc, defdef"
+                ),
+            ),
+        ] {
+            std::fs::write(&trace, format!("{header}\n{said}")).unwrap();
+            let lines = run(&vars, &dir, None);
+            assert!(has(&lines, &want), "{want}\n{lines:#?}");
+        }
+        // A trace from a build before `seen:` lines has no word of them in
+        // its session's line: a card never said whole stayed blank there.
+        let old = header.replace(crate::wrap::TRACE_SEEN, "");
+        assert_ne!(old, header);
+        std::fs::write(&trace, format!("{old}\n{}", whole("abcabc"))).unwrap();
+        let lines = run(&vars, &dir, None);
+        let want = format!(
+            "fail trace: the last session in {path} made 2 cards and never saw defdef whole, so it stayed blank"
+        );
+        assert!(has(&lines, &want), "{want}\n{lines:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A card that takes the text route is drawn by no screen, so no trace
     /// says it whole: the session's other cards alone are counted.
     #[test]
@@ -1512,7 +1646,11 @@ mod tests {
             ),
             "{lines:#?}"
         );
-        std::fs::write(&trace, format!("{header}\n")).unwrap();
+        std::fs::write(
+            &trace,
+            format!("{header}\n   12.0 eeeeee seen: its block is in the agent's output\n"),
+        )
+        .unwrap();
         let lines = run(&vars, &dir, None);
         assert!(
             has(

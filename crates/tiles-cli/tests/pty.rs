@@ -551,13 +551,28 @@ fn tiles_check_reads_a_composed_sessions_trace_as_its_card_seen_whole() {
         std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&trace).unwrap().permissions());
     assert_eq!(mode & 0o777, 0o600, "the trace file's mode");
     let id = lab.card.file_stem().unwrap().to_str().unwrap().to_string();
-    assert_eq!(
-        said.lines()
-            .filter(|l| l.contains(&format!(" {id} whole: ")))
-            .count(),
-        1,
+    // Its session's line says it tells each block seen, which `tiles check`
+    // needs before it counts a card blank only where its block was seen.
+    let header = said
+        .lines()
+        .find(|l| l.starts_with("tiles session "))
+        .unwrap_or_default();
+    assert!(
+        header.contains(", each block said seen once its token is written"),
         "{said}"
     );
+    // Its block is told seen once, and then whole once.
+    let at = |what: &str| {
+        let mut at = said
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| l.contains(&format!(" {id} {what}: ")))
+            .map(|(i, _)| i);
+        let first = at.next();
+        assert!(first.is_some() && at.next().is_none(), "{what}:\n{said}");
+        first
+    };
+    assert!(at("seen") <= at("whole"), "{said}");
     let check = Command::new(TILES)
         .arg("check")
         .env("TILES_TRACE", &trace)

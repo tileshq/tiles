@@ -877,7 +877,15 @@ pub fn run(
                     for note in pipe.scene.notes() {
                         let _ = writeln!(file, "{:9.1} {note}", now.as_secs_f64() * 1000.0);
                     }
-                    // What `tiles check` reads to say a card was seen.
+                    // What `tiles check` reads to say a card's block was in
+                    // the agent's output, and then that it was seen whole.
+                    for id in pipe.scene.shown() {
+                        let _ = writeln!(
+                            file,
+                            "{:9.1} {id} seen: its block is in the agent's output",
+                            now.as_secs_f64() * 1000.0
+                        );
+                    }
                     for id in pipe.scene.wholes() {
                         let _ = writeln!(
                             file,
