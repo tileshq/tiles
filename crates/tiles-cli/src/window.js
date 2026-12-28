@@ -15,7 +15,14 @@
 // window closes (Cmd-W or its close button) or on Cmd-Q. Under the card sit
 // two buttons, Copy and Download, also on Cmd-C and Cmd-S, which run the
 // tiles program at TILES as `tiles copy ID` and `tiles save ID` (ADR-217);
-// there is no right-click menu.
+// there is no right-click menu. Once the window is up the script prints
+// READY on its own line, which tiles open waits for. With TILES_WINDOW_PRESS
+// set to copy or save in its environment, as only CI's window check sets it,
+// the window presses that button itself and closes once its command ran.
+//
+// A value read from an Objective-C object can come back as a string (an
+// array's count reads "1"), so a number read from one is compared through
+// Number().
 //
 // The second is the companion window: FILE holds three lines, the PNG, the
 // title and light or dark, which tiles run rewrites for each card of its
@@ -45,7 +52,7 @@ function cardSize(px, screen) {
 
 function readCard(png) {
   const image = $.NSImage.alloc.initWithContentsOfFile(png);
-  if (image.isNil() || image.representations.count === 0) {
+  if (image.isNil() || Number(image.representations.count) === 0) {
     return null;
   }
   const rep = image.representations.objectAtIndex(0);
@@ -69,9 +76,15 @@ function cardView(image, w, h) {
 // The card's two actions in tiles open's window (ADR-217): each runs a
 // tiles command on the card, from its button or its key with Cmd.
 const ACTIONS = [
-  { title: 'Copy', command: 'copy', key: 'c', selector: 'copyCard:' },
-  { title: 'Download', command: 'save', key: 's', selector: 'saveCard:' },
+  { title: 'Copy', command: 'copy', key: 'c' },
+  { title: 'Download', command: 'save', key: 's' },
 ];
+
+// What the script prints once tiles open's window is up.
+const READY = 'tiles window ready';
+
+// The Command key.
+const COMMAND = 1 << 20;
 
 // The points under the card that hold the buttons and what they did.
 const BAR = 40;
@@ -97,38 +110,61 @@ function runTiles(tiles, command, id) {
     pipe.fileHandleForReading.readDataToEndOfFile, $.NSUTF8StringEncoding).js;
   const printed = text(out), failed = text(err);
   task.waitUntilExit;
-  const said = task.terminationStatus === 0 ? printed : failed.replace(/^tiles: /, '');
+  const said = Number(task.terminationStatus) === 0 ? printed : failed.replace(/^tiles: /, '');
   const home = $.NSHomeDirectory().js;
   return said.split('\n')[0].split(home + '/').join('~/');
 }
 
-// The object the buttons and keys send their action to: each runs its
-// command on card `id` and hands what it printed to `said`.
-function cardActions(tiles, id, said) {
-  const methods = {};
-  for (const a of ACTIONS) {
-    methods[a.selector] = {
-      types: ['void', ['id']],
-      implementation: function () { said(runTiles(tiles, a.command, id)); },
-    };
+// Runs, once, the action of each button whose array in `presses` (one per
+// ACTIONS entry) gained a press since the last look, emptying it first,
+// hands what it printed to `said`, and returns how many ran. Each button
+// sends addObject: to its own NSMutableArray on every click or key: a class
+// of our own to send to would need ObjC.registerSubclass, which hangs on
+// some Macs (macOS 13 on Intel), so a timer looks at the arrays instead.
+// Their count reads as a string, so it is compared as a number.
+function pressed(presses, tiles, id, said) {
+  let ran = 0;
+  ACTIONS.forEach((a, i) => {
+    if (Number(presses[i].count) > 0) {
+      presses[i].removeAllObjects;
+      said(runTiles(tiles, a.command, id));
+      ran++;
+    }
+  });
+  return ran;
+}
+
+// The command TILES_WINDOW_PRESS names in this process's environment, for
+// CI's window check: null when unset or not one of ACTIONS'.
+function pressedByCheck() {
+  const value = $.NSProcessInfo.processInfo.environment.objectForKey('TILES_WINDOW_PRESS');
+  if (value.isNil()) {
+    return null;
   }
-  ObjC.registerSubclass({ name: 'TilesCardActions', methods: methods });
-  return $.TilesCardActions.alloc.init;
+  const command = value.js;
+  return ACTIONS.some(a => a.command === command) ? command : null;
 }
 
 // The window's content: the card `w` by `h` points over a bar with the
-// buttons at its right, sending to `actions`, and a line at its left for
-// what they did. Returns the view and that line.
-function cardWindowView(image, w, h, actions) {
+// buttons at its right, each on its key with Cmd, and a line at its left
+// for what they did. Returns the view, the buttons and the arrays they
+// send their presses to, both in ACTIONS' order, and that line.
+function cardWindowView(image, w, h) {
   const minX = 1, widthSizable = 2, maxY = 32;
   const content = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, w, h + BAR));
   const card = cardView(image, w, h);
   card.setFrameOrigin($.NSMakePoint(0, BAR));
   content.addSubview(card);
   let right = w - 12;
+  const buttons = [], presses = [];
   for (const a of ACTIONS.slice().reverse()) {
-    const button = $.NSButton.buttonWithTitleTargetAction(a.title, actions, a.selector);
+    const press = $.NSMutableArray.array;
+    const button = $.NSButton.buttonWithTitleTargetAction(a.title, press, 'addObject:');
+    button.keyEquivalent = a.key;
+    button.keyEquivalentModifierMask = COMMAND;
     button.sizeToFit;
+    buttons.unshift(button);
+    presses.unshift(press);
     const size = button.frame.size;
     right -= size.width;
     button.setFrameOrigin($.NSMakePoint(right, Math.round((BAR - size.height) / 2)));
@@ -141,21 +177,12 @@ function cardWindowView(image, w, h, actions) {
   line.autoresizingMask = widthSizable | maxY;
   line.lineBreakMode = $.NSLineBreakByTruncatingMiddle;
   content.addSubview(line);
-  return { view: content, line: line };
+  return { view: content, buttons: buttons, presses: presses, line: line };
 }
 
-// Close and Quit on Cmd-W and Cmd-Q, after `actions`' items on their keys
-// with Cmd when given.
-function closeMenu(app, actions) {
+// Close and Quit on Cmd-W and Cmd-Q.
+function closeMenu(app) {
   const menu = $.NSMenu.new, item = $.NSMenuItem.new, sub = $.NSMenu.new;
-  if (actions) {
-    for (const a of ACTIONS) {
-      const entry = $.NSMenuItem.alloc.initWithTitleActionKeyEquivalent(a.title, a.selector, a.key);
-      entry.target = actions;
-      sub.addItem(entry);
-    }
-    sub.addItem($.NSMenuItem.separatorItem);
-  }
   sub.addItem($.NSMenuItem.alloc.initWithTitleActionKeyEquivalent('Close', 'performClose:', 'w'));
   sub.addItem($.NSMenuItem.alloc.initWithTitleActionKeyEquivalent('Quit', 'terminate:', 'q'));
   item.submenu = sub;
@@ -191,8 +218,7 @@ function run(argv) {
       }
     });
   };
-  const actions = cardActions(tiles, id, said);
-  closeMenu(app, actions);
+  closeMenu(app);
 
   const titled = 1, closable = 2, miniaturizable = 4, resizable = 8;
   const win = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
@@ -202,17 +228,31 @@ function run(argv) {
   win.releasedWhenClosed = false;
   win.appearance = appearance(look);
   win.contentAspectRatio = $.NSMakeSize(w, h + BAR);
-  const content = cardWindowView(card.image, w, h, actions);
+  const content = cardWindowView(card.image, w, h);
   line = content.line;
   win.contentView = content.view;
   win.center;
   win.makeKeyAndOrderFront(null);
   app.activateIgnoringOtherApps(true);
+  const check = pressedByCheck();
   $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(0.25, true, function () {
     if (!win.isVisible && !win.isMiniaturized) {
       app.terminate(null);
+      return;
+    }
+    if (pressed(content.presses, tiles, id, said) > 0 && check !== null) {
+      app.terminate(null);
     }
   });
+  $.NSFileHandle.fileHandleWithStandardOutput.writeData(
+    $(READY + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
+  if (check !== null) {
+    // As a click would: the button sends its press, and the timer above runs it.
+    const button = content.buttons[ACTIONS.findIndex(a => a.command === check)];
+    $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(0.5, false, function () {
+      button.performClick(null);
+    });
+  }
   app.run;
 }
 
@@ -381,7 +421,7 @@ function follow(file, bundle) {
   }
   $.NSTimer.scheduledTimerWithTimeIntervalRepeatsBlock(0.25, true, function () {
     const text = read();
-    if (text === null || $.getppid() === 1 || (!win.isVisible && !win.isMiniaturized)) {
+    if (text === null || Number($.getppid()) === 1 || (!win.isVisible && !win.isMiniaturized)) {
       app.terminate(null);
       return;
     }

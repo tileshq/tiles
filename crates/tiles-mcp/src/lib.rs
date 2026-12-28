@@ -129,12 +129,7 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
             look.split = 3;
         }
     }
-    if let Some(s) = env("TILES_SESSION")
-        .filter(|v| (1..=16).contains(&v.len()))
-        .and_then(|v| u64::from_str_radix(&v, 16).ok())
-    {
-        look.session = Some(s);
-    }
+    look.session = session_from_env(env);
     if let Some(s) = env("TILES_SCALE")
         .and_then(|v| v.parse::<f32>().ok())
         .filter(|s| (0.5..=4.0).contains(s))
@@ -142,6 +137,15 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
         look.scale = s;
     }
     look
+}
+
+/// The `tiles run` session `TILES_SESSION` names in `env`: its hex token,
+/// 1 to 16 hex digits, else `None`.
+#[must_use]
+pub fn session_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<u64> {
+    env("TILES_SESSION")
+        .filter(|v| (1..=16).contains(&v.len()))
+        .and_then(|v| u64::from_str_radix(&v, 16).ok())
 }
 
 /// The variable with which `tiles run` asks for the entrance at 60 fps,

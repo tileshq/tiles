@@ -222,6 +222,22 @@ jobs:
           name: golden-diff-macOS
           path: target/tmp/golden-diff
           if-no-files-found: ignore
+      # tiles open's real window under osascript (ADR-217): the test opens a
+      # card, the window presses its own Download button, and it fails unless
+      # the window comes up and the card's PNG lands in a throwaway home's
+      # Downloads, so a script that hangs, as one did on macOS 13, or buttons
+      # that do nothing fail here. This step alone sets the variable the test
+      # requires.
+      - name: tiles open window
+        timeout-minutes: 5
+        shell: bash
+        env:
+          TILES_WINDOW_TEST: on-a-throwaway-runner
+          PROPTEST_CASES: "256"
+          PROPTEST_RNG_SEED: "20261214"
+        run: |
+          cargo test --workspace --locked --test open -- --ignored --exact the_real_window_saves_the_card_when_its_download_button_is_pressed --nocapture | tee "$RUNNER_TEMP/window.txt"
+          grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/window.txt"
       # A Keychain that is locked or refuses (ADR-074), with a throwaway
       # keychain. This step alone sets the variable the test requires, and
       # fails unless the test ran.

@@ -11,7 +11,7 @@ use super::{
     Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Version,
     archive_version, doctor_line, due, elsewhere, expected_sum, installed, kept_after,
     latest_from_metadata, left_in, metadata_url, notice, parse, read_state, refresh, release_key,
-    repo, sha256, state_path, update,
+    repo, sha256, state_path, target_for, target_of, update,
 };
 
 const TARGET: &str = "aarch64-apple-darwin";
@@ -236,6 +236,8 @@ struct Machine {
     running: Option<PathBuf>,
     /// `cargo` on `PATH`.
     cargo: Option<PathBuf>,
+    /// The release build for this machine: [`TARGET`] by default.
+    target: &'static str,
 }
 
 impl Machine {
@@ -264,6 +266,7 @@ impl Machine {
             host: CLOSED.to_string(),
             running: None,
             cargo: None,
+            target: TARGET,
         }
     }
 
@@ -280,7 +283,7 @@ impl Machine {
                 gh: self.gh.clone(),
                 cargo: self.cargo.clone(),
                 current: self.current,
-                target: TARGET,
+                target: self.target,
                 dest: self.dest(),
                 running: Some(self.running.clone().unwrap_or_else(|| self.dest())),
                 work: self.root.join("work"),
@@ -2166,6 +2169,112 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
         ["tiles is already 9.9.9, the latest release; nothing to do"]
     );
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn cargos_tiles_updates_with_cargo_where_tiles_ships_no_release() {
+    // Linux has no release build: only cargo's tiles goes on, with none.
+    let linux = || target_of("linux", "x86_64");
+    let refusal =
+        "no release build for linux x86_64; Tiles ships for macOS on Apple Silicon and Intel";
+    assert_eq!(linux(), Err(refusal.to_string()));
+    assert_eq!(target_for(Installed::Cargo, linux()), Ok(""));
+    for other in [Installed::InPlace, Installed::Package, Installed::Homebrew] {
+        assert_eq!(
+            target_for(other, linux()),
+            Err(refusal.to_string()),
+            "{other:?}"
+        );
+    }
+    for kind in [
+        Installed::InPlace,
+        Installed::Package,
+        Installed::Homebrew,
+        Installed::Cargo,
+    ] {
+        assert_eq!(target_for(kind, target_of("macos", "aarch64")), Ok(TARGET));
+    }
+
+    let mut m = Machine::new("cargo-no-release");
+    m.target = target_for(Installed::Cargo, linux()).unwrap();
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.3.3 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.3.3";
+    let local = std::fs::read(m.dest()).unwrap();
+    let log = m.root.join("cargo.log");
+    let cargo = fake_cargo(&m, &home, false);
+    let root = std::fs::canonicalize(&home).unwrap();
+    let install = format!(
+        "TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {} tiles-cli",
+        root.display()
+    );
+
+    // With no release build to switch to, a failure names only cargo's
+    // command, never cargo uninstall.
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        format!(
+            "cargo installed this tiles, {}, but cargo is not on PATH; nothing was changed. Run {install} to update it",
+            cargos.display()
+        )
+    );
+    // No release page read and no gh: no archive to download by hand.
+    let gh = m.gh.take();
+    let unread = m.run(&Args::default()).unwrap_err();
+    assert!(unread.ends_with("; nothing was changed"), "{unread}");
+    assert!(!unread.contains("by hand"), "{unread}");
+    m.gh = gh;
+
+    // A release archive by hand, even one named for no target, is refused
+    // before cargo runs: there is no release build for this machine.
+    m.cargo = Some(cargo);
+    let archive = m.root.join("tiles-v9.9.9-.tar.gz");
+    std::fs::write(&archive, b"not a release").unwrap();
+    std::fs::write(m.root.join("SHA256SUMS"), b"").unwrap();
+    m.vars
+        .insert("TILES_ARCHIVE".into(), archive.display().to_string());
+    m.vars.insert(
+        "TILES_SUMS".into(),
+        m.root.join("SHA256SUMS").display().to_string(),
+    );
+    let no_archive = "Tiles ships no release archive for this machine, so TILES_ARCHIVE has nothing to install; unset TILES_ARCHIVE and TILES_SUMS, and tiles update builds the release with cargo";
+    let check = Args {
+        check: true,
+        ..Args::default()
+    };
+    for args in [Args::default(), check] {
+        assert_eq!(m.run(&args).unwrap_err(), no_archive);
+    }
+    assert!(!log.exists(), "cargo ran for a release archive");
+    m.vars.remove("TILES_ARCHIVE");
+    m.vars.remove("TILES_SUMS");
+    std::fs::remove_file(&archive).unwrap();
+    std::fs::remove_file(m.root.join("SHA256SUMS")).unwrap();
+
+    // cargo builds the release over cargo's copy, as on a Mac.
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        [format!("tiles at {} is version 9.9.9", cargos.display())]
+    );
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        format!(
+            "TILES_VERSION=9.9.9 install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {} tiles-cli\n",
+            root.display()
+        )
+    );
+    assert_eq!(
+        std::fs::read(m.dest()).unwrap(),
+        local,
+        "a second copy was written"
+    );
+    m.assert_clean();
     let _ = std::fs::remove_dir_all(&m.root);
 }
 
