@@ -33,7 +33,7 @@ Where the card itself is cut, every colour is sent for the lightness that keeps 
 The same function serves the pictures, pixel by pixel on the engine's unpremultiplied frame with the alpha left alone, the page's fill, and the status line's text and key-cap colours.
 
 - **The fill** is the background colour Ghostty answers to `OSC 11 ; ?`, which the pane asks with its start-up probe only where it may draw against a dim. Where Ghostty gives none, it is the theme's page colour. A config that sets `unfocused-split-fill` to another colour is not seen.
-- **The opacity** is 0.7. `TILES_SPLIT_OPACITY` names another, as Ghostty's config has it, and `off` or 1 says that the terminal dims no split, so the pane draws against none. A user who turns the dim off in Ghostty's config sets it to `off`, as `tiles check` says, and a split Tiles opens is passed the value the session has, as it is the theme; without it the pane without the keyboard is drawn lighter than the design, at more contrast, never less.
+- **The opacity** is 0.7. `TILES_SPLIT_OPACITY` names another, as Ghostty's config has it, and `off` or 1 says that the terminal dims no split, so the pane draws against none. A user who turns the dim off in Ghostty's config sets it to `off`, as `tiles check` says, and `tiles run` hands the value the session has to the agent's server, as it does the theme, whatever the harness, and the server to a split Tiles opens; without it the pane without the keyboard is drawn lighter than the design, at more contrast, never less.
 
 ### What stays the design's
 

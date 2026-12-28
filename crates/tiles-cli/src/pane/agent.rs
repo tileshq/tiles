@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use tiles_mcp::card::Asks;
 use tiles_mcp::server::Panes;
 use tiles_mcp::{cache, settings};
+use tiles_term::dim::OPACITY_ENV;
 
 use super::link::Host;
 use super::open::{self, Cmd, Opened, Place, Start};
@@ -68,7 +69,7 @@ fn start(tiles: &str, id: &str, address: &str, env: &dyn Fn(&str) -> Option<Stri
         (cache::ENV_CACHE_DIR, dir(cache::default_dir(env))),
         (settings::ENV_CONFIG_DIR, dir(config)),
         ("TILES_THEME", env("TILES_THEME")),
-        (super::dim::OPACITY, env(super::dim::OPACITY)),
+        (OPACITY_ENV, env(OPACITY_ENV)),
         (SCALE_ENV, env(SCALE_ENV)),
         (RUN_OMNI_ENV, env(RUN_OMNI_ENV)),
     ];
@@ -124,7 +125,7 @@ fn by_hand(start: &Start, tiles: &Path, env: &dyn Fn(&str) -> Option<String>) ->
     let says_something = |var: &String| match var.split_once('=') {
         Some((SCALE_ENV, value)) => (scale(value) - scale("")).abs() > f32::EPSILON,
         Some((RUN_OMNI_ENV, value)) => value != "0",
-        Some((super::dim::OPACITY, _)) => false,
+        Some((OPACITY_ENV, _)) => false,
         _ => true,
     };
     let mut program = start.program.clone();

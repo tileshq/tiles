@@ -24,12 +24,6 @@ use tiles_term::dim::{self, Dim};
 
 use super::App;
 
-/// Names how much of a split without the keyboard the terminal still
-/// shows, for a terminal set to another share than Ghostty's own 0.7:
-/// Ghostty's `unfocused-split-opacity` as its config has it, or `off` (or
-/// 1) where it dims no split, so the pane draws against none.
-pub(super) const OPACITY: &str = "TILES_SPLIT_OPACITY";
-
 /// A split its terminal dims while another has the keyboard: what the
 /// pane knows of it before it asks the terminal anything.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,7 +34,7 @@ pub(super) struct Split {
 
 impl Split {
     /// The split this pane is: one Tiles opened (`linked`) in Ghostty,
-    /// dimmed to what `opacity` says ([`OPACITY`]'s value). `None` for a
+    /// dimmed to what `opacity` says ([`dim::OPACITY_ENV`]'s value). `None` for a
     /// pane the user started, one in any other terminal, and one whose
     /// terminal is set to dim no split.
     pub(super) fn of(linked: bool, terminal: Terminal, opacity: Option<&str>) -> Option<Self> {

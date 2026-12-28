@@ -22,6 +22,12 @@ use std::collections::HashMap;
 /// Ghostty's `unfocused-split-opacity` where its config sets none.
 pub const GHOSTTY_OPACITY: f32 = 0.7;
 
+/// Names how much of a split without the keyboard the terminal still
+/// shows, for a terminal set to another share than Ghostty's own 0.7:
+/// Ghostty's `unfocused-split-opacity` as its config has it, or `off` (or
+/// 1) where it dims no split, so the pane draws against none ([`opacity`]).
+pub const OPACITY_ENV: &str = "TILES_SPLIT_OPACITY";
+
 /// The least opacity Ghostty dims a split to: it reads a lower setting as
 /// this one.
 const LEAST_OPACITY: f32 = 0.15;
@@ -34,8 +40,8 @@ const NEAR: f32 = 1.1;
 /// moved: this share of that lightness, as contrast counts it.
 const CLOSE: f32 = 0.002;
 
-/// The opacity `value` names for a dimmed split, as `TILES_SPLIT_OPACITY`
-/// holds it: a number as the terminal's own setting takes it, held to the
+/// The opacity `value` names for a dimmed split, as [`OPACITY_ENV`] holds
+/// it: a number as the terminal's own setting takes it, held to the
 /// range Ghostty holds its to; `off`, or 1 and more, for a terminal that
 /// dims no split, which is `None`; and [`GHOSTTY_OPACITY`] where it is unset
 /// or no number.

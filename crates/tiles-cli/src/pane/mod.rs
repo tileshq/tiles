@@ -3054,7 +3054,11 @@ fn show(
     let found = tiles_term::detect::detect(&env, None).ok();
     let terminal = found.as_ref().map_or(Terminal::Unknown, |d| d.terminal);
     // Only a split that may be dimmed is asked what it is dimmed with.
-    let split = dim::Split::of(args.linked, terminal, env(dim::OPACITY).as_deref());
+    let split = dim::Split::of(
+        args.linked,
+        terminal,
+        env(tiles_term::dim::OPACITY_ENV).as_deref(),
+    );
     let probed = screen.probe(PROBE_WAIT, &mut parser, split.is_some());
     let dim = split.and_then(|split| {
         split.dim(
