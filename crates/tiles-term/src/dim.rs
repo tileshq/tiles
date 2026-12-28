@@ -12,10 +12,8 @@
 //! A channel no byte holds is cut to a byte's range, and the colour is then
 //! moved towards white or black until it is shown as light as the design's
 //! is: it gives up some of its hue and keeps its contrast with everything
-//! round it. Where the card itself cannot be shown as designed, every colour
-//! keeps its contrast with the card as it is shown; where the card would be
-//! shown too far from the design's, there is nothing to draw against
-//! ([`Dim::of`]). Nothing here writes to a terminal.
+//! round it. Where the card itself cannot be shown as designed, there is
+//! nothing to draw against ([`Dim::of`]). Nothing here writes to a terminal.
 
 use std::collections::HashMap;
 
@@ -31,10 +29,6 @@ pub const OPACITY_ENV: &str = "TILES_SPLIT_OPACITY";
 /// The least opacity Ghostty dims a split to: it reads a lower setting as
 /// this one.
 const LEAST_OPACITY: f32 = 0.15;
-
-/// The most the card may be shown lighter or darker than designed, as a
-/// contrast ratio between the two, for a picture to be drawn against the dim.
-const NEAR: f32 = 1.1;
 
 /// How near a colour is shown to the lightness asked of it before it is
 /// moved: this share of that lightness, as contrast counts it.
@@ -98,9 +92,6 @@ pub struct Dim {
     fill: [f32; 3],
     /// How much of a sent colour still shows.
     opacity: f32,
-    /// How much lighter the card is shown than designed, as contrast counts
-    /// lightness; `None` where it is shown as designed.
-    gain: Option<f32>,
     /// Each channel's byte to send for each designed byte, where a byte
     /// holds it.
     held: Box<[[Option<u8>; 256]; 3]>,
@@ -110,9 +101,8 @@ impl Dim {
     /// The dim that lays `fill` over a split at one minus `opacity`, for
     /// pictures on a card of colour `card`. `None` where nothing can be
     /// drawn against it: at an `opacity` of 1 or more, which dims nothing,
-    /// and where the card would be shown too far from its design whatever is
-    /// sent, as a light card under a dark fill is. There a colour sent to
-    /// make up for the dim reads worse than the design's own does.
+    /// and where no byte is shown as the card's own colour, as for a light
+    /// card under a dark fill. There the pane sends the design's colours.
     #[must_use]
     pub fn of(fill: [u8; 3], opacity: f32, card: [u8; 3]) -> Option<Self> {
         if opacity.is_nan() || opacity >= 1.0 {
@@ -121,7 +111,6 @@ impl Dim {
         let mut dim = Self {
             fill: fill.map(f32::from),
             opacity: opacity.max(LEAST_OPACITY),
-            gain: None,
             held: Box::new([[None; 256]; 3]),
         };
         let held: [[Option<u8>; 256]; 3] = std::array::from_fn(|ch| {
@@ -131,14 +120,7 @@ impl Dim {
             })
         });
         *dim.held = held;
-        if dim.straight(card).is_none() {
-            let shown = dim.shown(dim.cut(card).map(byte));
-            let gain = (luminance(shown) + 0.05) / (luminance(card.map(f32::from)) + 0.05);
-            if !(1.0 / NEAR..=NEAR).contains(&gain) {
-                return None;
-            }
-            dim.gain = Some(gain);
-        }
+        dim.straight(card)?;
         Some(dim)
     }
 
@@ -165,12 +147,9 @@ impl Dim {
         self.shows(sent.map(f32::from))
     }
 
-    /// The colour to send for `colour` where the card is shown as designed
-    /// and a byte holds every channel: the one shown as `colour` itself.
+    /// The colour to send for `colour` where a byte holds every channel: the
+    /// one shown as `colour` itself.
     fn straight(&self, colour: [u8; 3]) -> Option<[u8; 3]> {
-        if self.gain.is_some() {
-            return None;
-        }
         Some([
             self.held[0][usize::from(colour[0])]?,
             self.held[1][usize::from(colour[1])]?,
@@ -179,14 +158,12 @@ impl Dim {
     }
 
     /// The colour to send for `colour` where no byte holds one of its
-    /// channels or the card is not shown as designed: each channel cut to a
-    /// byte's range, then the colour moved towards white or black, the
-    /// least that shows it at the design's contrast with the card as shown,
-    /// or white or black where none does.
+    /// channels: each channel cut to a byte's range, then the colour moved
+    /// towards white or black, the least that shows it as light as the
+    /// design's is, or white or black where none does.
     fn fitted(&self, colour: [u8; 3]) -> [u8; 3] {
         let cut = self.cut(colour);
-        let designed = luminance(colour.map(f32::from));
-        let want = ((designed + 0.05) * self.gain.unwrap_or(1.0) - 0.05).max(0.0);
+        let want = luminance(colour.map(f32::from));
         let light = |sent: [f32; 3]| luminance(self.shows(sent));
         let dark = light(cut) < want;
         if (light(cut) - want).abs() <= CLOSE * (want + 0.05) {
@@ -249,12 +226,10 @@ mod tests {
     const ACCENT: [u8; 3] = [0x41, 0xca, 0xcf];
     const BAD: [u8; 3] = [0xfc, 0x49, 0x26];
     const BLUE: [u8; 3] = [0x34, 0x8e, 0xdc];
-    /// The plain light theme's card and page, and colours on it.
+    /// The plain light theme's card and page, and ink on it.
     const LIGHT_CARD: [u8; 3] = [0xf9, 0xf7, 0xf2];
     const LIGHT_PAGE: [u8; 3] = [0xf1, 0xee, 0xe7];
     const LIGHT_INK: [u8; 3] = [0x2a, 0x27, 0x23];
-    const LIGHT_MUTED: [u8; 3] = [0x6b, 0x66, 0x5e];
-    const LIGHT_ACCENT: [u8; 3] = [0x2c, 0x7a, 0x75];
 
     fn dim(fill: [u8; 3], card: [u8; 3]) -> Dim {
         Dim::of(fill, GHOSTTY_OPACITY, card).unwrap()
@@ -354,25 +329,17 @@ mod tests {
         assert!(seen(&light, LIGHT_INK, LIGHT_CARD) > 8.0);
     }
 
-    // A white card under a page a little darker is shown a little darker
-    // than white whatever is sent; every colour on it then keeps its
-    // contrast with the card as it is shown.
     #[test]
-    fn a_card_shown_near_its_design_keeps_every_contrast() {
-        let (card, page) = ([255; 3], [0xf2; 3]);
-        let d = dim(page, card);
-        assert_eq!(d.send(card), [255; 3]);
-        for colour in [LIGHT_MUTED, LIGHT_ACCENT, [0xac, 0x18, 0x25]] {
-            let (want, got) = (designed(colour, card), seen(&d, colour, card));
-            assert!((got - want).abs() < 0.1, "{colour:?}: {got} for {want}");
-        }
-    }
-
-    #[test]
-    fn a_card_that_cannot_be_shown_near_its_design_is_drawn_against_no_dim() {
+    fn a_card_that_cannot_be_shown_as_designed_is_drawn_against_no_dim() {
         // A light card under Ghostty's dark fill, a dark one under white.
         assert_eq!(Dim::of(GHOSTTY, GHOSTTY_OPACITY, LIGHT_CARD), None);
         assert_eq!(Dim::of([255; 3], GHOSTTY_OPACITY, CARD), None);
+        // The light card under a light grey: its red would have to be sent
+        // as (249 - 0.3 x 208) / 0.7 = 266.6, past what a byte holds, though
+        // the card is shown within a few per cent of its design.
+        assert_eq!(Dim::of([0xd0; 3], GHOSTTY_OPACITY, LIGHT_CARD), None);
+        // A white card under a page a little darker.
+        assert_eq!(Dim::of([0xf2; 3], GHOSTTY_OPACITY, [255; 3]), None);
         // And a split that is not dimmed.
         assert_eq!(Dim::of(PAGE, 1.0, CARD), None);
         assert_eq!(Dim::of(PAGE, f32::NAN, CARD), None);
