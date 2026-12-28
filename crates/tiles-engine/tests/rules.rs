@@ -17967,6 +17967,65 @@ fn m26_a_target_keeps_the_decimals_it_was_sent_with() {
     assert!(names.contains(&"SLO 300.5 ms".into()), "{names:?}");
 }
 
+/// A target with no label whose value is too long for the whole 35% share
+/// keeps a number at 280 px (ADR-165): the word `Target` gives way first,
+/// and the value is written in the headline's compact figures, so the text
+/// is never the word cut short with no number. On a line in ms, a
+/// multi-line and a band line whose values stay under a second, so the
+/// target keeps the ms step, and an area-labelled card in dollars, the
+/// text holds a figure and no ellipsis and keeps within 35% of the card.
+#[test]
+fn m26_a_long_unlabelled_target_keeps_its_number_on_the_narrowest_card() {
+    let e = engine();
+    let mut line = fixture("line");
+    line["unit"] = "ms".into();
+    let mut area = fixture("area-labelled");
+    area["unit"] = "usd".into();
+    let cards = [
+        ("line", line, 987_654_321.75),
+        ("multi-line", fixture("multi-line-target"), 987_654_321.75),
+        ("area-labelled", area, 98_765_432_109.75),
+        ("band-line", fixture("band-line"), 987_654_321.75),
+    ];
+    let width = tiles_engine::MIN_WIDTH;
+    let draw = |v: &serde_json::Value| {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        e.scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        )
+    };
+    for (name, mut v, value) in cards {
+        v.as_object_mut().unwrap().remove("target");
+        let plain = draw(&v).unwrap_or_else(|err| panic!("{name}: {err}"));
+        let names = texts(&plain, Part::Legend);
+        v["target"] = value.into();
+        let s = draw(&v).unwrap_or_else(|err| panic!("{name}: {err}"));
+        // The target's text is the one text the target adds.
+        let added: Vec<&Item> = s
+            .part(Part::Legend)
+            .filter(|i| i.text().is_some_and(|t| !names.iter().any(|n| n == t)))
+            .collect();
+        assert_eq!(added.len(), 1, "{name}: one target text");
+        let target = added[0];
+        let text = target.text().unwrap();
+        assert!(
+            text.chars().any(|c| c.is_ascii_digit()),
+            "{name}: the target's text {text:?} keeps no number"
+        );
+        assert!(!text.contains('…'), "{name}: {text:?} is cut");
+        let b = text_box(&e, target);
+        assert!(
+            b.width() <= width * 0.35 + 0.5,
+            "{name}: {text:?} is {} px wide",
+            b.width()
+        );
+    }
+}
+
 /// The scale reaches a target above every value (ADR-165): on a line, a
 /// multi-line, a band line sent its bounds and one that computes them from
 /// one row per request, a target ten times the largest value draws its
@@ -18235,6 +18294,92 @@ fn m4_a_band_lines_written_values_keep_clear_of_its_line() {
             }
         }
         assert!(written > 0, "{name}: writes values");
+    }
+}
+
+/// M4: the value a labelled area writes at a named period never sits on its
+/// line, which would strike through it; like a band line's, it goes over
+/// the point unless the line runs through that spot, then beside or under
+/// it (ADR-165). On the fixture, whose named June starts a climb, a named
+/// point that starts a steep climb, one at the foot of a steep valley and
+/// one at a peak, each as a line and as a step line, at every width from
+/// the narrowest a card is drawn, 280 px, to 1280 px; the value stays
+/// inside the plot.
+#[test]
+fn m4_a_labelled_areas_named_value_keeps_clear_of_its_line() {
+    let e = engine();
+    let shaped = |values: [i32; 6], named: &str| {
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
+        let rows: Vec<serde_json::Value> = months
+            .iter()
+            .zip(values)
+            .map(|(m, v)| serde_json::json!({"month": m, "load": v}))
+            .collect();
+        let mut v = intent(
+            "area-labelled",
+            &serde_json::json!({"x": "month", "y": "load"}),
+            &rows,
+        );
+        v["highlight"] = serde_json::json!([named]);
+        v
+    };
+    let mut cards = vec![
+        ("fixture", fixture("area-labelled")),
+        ("climb", shaped([20, 22, 25, 95, 100, 98], "Mar")),
+        ("valley", shaped([90, 95, 92, 12, 88, 93], "Apr")),
+        ("peak", shaped([20, 24, 22, 96, 25, 21], "Apr")),
+    ];
+    for i in 0..cards.len() {
+        let (name, mut v) = cards[i].clone();
+        v["step"] = true.into();
+        cards.push((name, v));
+    }
+    for (name, v) in &cards {
+        let step = v["step"] == true;
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let widths = std::iter::successors(Some(tiles_engine::MIN_WIDTH), |w| Some(w + 8.0))
+            .take_while(|w| *w <= 1280.0);
+        for width in widths {
+            let at = format!("{name}{} at {width} px", if step { " step" } else { "" });
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{at}: {err}"));
+            let line = s
+                .marks()
+                .find(|m| matches!(m.shape, Shape::Line { .. }))
+                .unwrap_or_else(|| panic!("{at}: the area is edged with its line"));
+            let half = match &line.shape {
+                Shape::Line { width, .. } => width / 2.0,
+                _ => unreachable!(),
+            };
+            let pts = polyline(line);
+            let values: Vec<&Item> = s.part(Part::Value).collect();
+            assert_eq!(values.len(), 1, "{at}: the named period's value is written");
+            let b = text_box(&e, values[0]);
+            assert!(
+                b.left >= s.plot.left - 0.5 && b.right <= s.plot.right + 0.5,
+                "{at}: {:?} at {b:?} leaves the plot {:?}",
+                values[0].text(),
+                s.plot
+            );
+            let b = skia_safe::Rect::from_ltrb(
+                b.left - half,
+                b.top - half,
+                b.right + half,
+                b.bottom + half,
+            );
+            assert!(
+                !pts.windows(2).any(|p| segment_crosses(p[0], p[1], &b)),
+                "{at}: the line strikes through {:?}",
+                values[0].text()
+            );
+        }
     }
 }
 
