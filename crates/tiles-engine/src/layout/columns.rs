@@ -11,6 +11,10 @@ use crate::scene::{Anchor, Corners, Grow, Item, Part, Shape};
 /// a light axis and writes only the named values.
 const MAX_LABELLED_COLUMNS: usize = 8;
 
+/// How far a value may reach past its column's width and still count as
+/// fitting it, as grouped columns measure their values.
+const VALUE_SLACK: f32 = 2.0;
+
 /// Ticks on that axis, as the gallery's column chart asks for.
 const AXIS_TICKS: f32 = 4.0;
 
@@ -46,9 +50,28 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
             10.0,
         )
     });
-    // A few columns each carry their value; a long run gets a light axis and
-    // only the named values, as the gallery's twelve-month column does.
-    let axis = pts.len() > MAX_LABELLED_COLUMNS;
+    let target_text = c.target_text(&nf);
+    let vs = c.value_style();
+    let axis_left = c.left + PAD + c.tick_label_width(lo, hi, AXIS_TICKS) + c.t.marks.label_padding;
+    let band_from = |left: f32| {
+        Band::new(
+            pts.len(),
+            left,
+            c.left + c.width - PAD - c.target_room(&nf),
+            c.t.marks.band_padding_inner,
+            c.t.marks.band_padding_outer,
+        )
+    };
+    // Every value fits its column, as grouped columns test theirs; one wider
+    // would run into the next column's.
+    let column_room = band_from(if c.own { axis_left } else { c.left + PAD }).width + VALUE_SLACK;
+    let fits = values
+        .iter()
+        .all(|v| c.width_of(&nf.format(*v), vs) <= column_room);
+    // A few columns each carry their value; a long run, or columns too narrow
+    // for their values, gets a light axis and only the named values, as the
+    // gallery's twelve-month column does.
+    let axis = pts.len() > MAX_LABELLED_COLUMNS || !fits;
     let labelled: Vec<bool> = pts
         .iter()
         .map(|p| !axis || c.is_highlight(&p.label))
@@ -56,20 +79,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let room: Vec<bool> = pts.iter().map(|p| !axis || c.leads(&p.label)).collect();
     // Beside charts that show something else, its own axis as well.
     let axis = axis || c.own;
-    let left = if axis {
-        c.left + PAD + c.tick_label_width(lo, hi, AXIS_TICKS) + c.t.marks.label_padding
-    } else {
-        c.left + PAD
-    };
-    let target_text = c.target_text(&nf);
-    let band = Band::new(
-        pts.len(),
-        left,
-        c.left + c.width - PAD - c.target_room(&nf),
-        c.t.marks.band_padding_inner,
-        c.t.marks.band_padding_outer,
-    );
-    let vs = c.value_style();
+    let band = band_from(if axis { axis_left } else { c.left + PAD });
     let h = c.plot_height(c.t.marks.plot_height);
     let off = c.t.marks.value_offset;
     let probe = Linear {
@@ -107,6 +117,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     }
     let mut named: Option<(Rect, Rect)> = None;
     let mut tops = Vec::new();
+    let mut last: Option<Rect> = None;
     for (i, p) in pts.iter().enumerate() {
         let hl = c.is_highlight(&p.label);
         let (e, col) = c.mark_color(hl);
@@ -151,6 +162,18 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         );
         c.items[fade].grow = Grow::Fade;
         let value = c.text_box(&c.items[fade]);
+        // Named values side by side on narrow columns: one that would meet
+        // the value before it is left out, and read from the axis.
+        if let (Some(b), Some(before)) = (value, last)
+            && b.left < before.right
+            && before.left < b.right
+            && b.top < before.bottom
+            && before.top < b.bottom
+        {
+            c.items.truncate(fade);
+            continue;
+        }
+        last = value.or(last);
         if let (true, Some((_, own)), Some(b)) = (first, named.as_mut(), value) {
             own.join(b);
         }
