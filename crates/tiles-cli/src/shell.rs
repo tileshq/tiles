@@ -1065,8 +1065,9 @@ impl Undone {
 }
 
 /// `text` without the block: the block and the newline before it, the block
-/// that starts a file setup created, or `None` for a whole file that is only
-/// the block, which setup created and undo deletes.
+/// that starts a file setup created and the newline setup put after it
+/// before lines it added later, or `None` for a whole file that is only the
+/// block, which setup created and undo deletes.
 fn without(text: &str, block: &str) -> Option<String> {
     if text == block {
         return None;
@@ -1074,6 +1075,8 @@ fn without(text: &str, block: &str) -> Option<String> {
     let appended = format!("\n{block}");
     Some(if text.contains(&appended) {
         text.replacen(&appended, "", 1)
+    } else if let Some(rest) = text.strip_prefix(block) {
+        rest.strip_prefix('\n').unwrap_or(rest).to_string()
     } else {
         text.replacen(block, "", 1)
     })
