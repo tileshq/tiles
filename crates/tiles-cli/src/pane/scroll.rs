@@ -19,8 +19,9 @@ pub const WHEEL_ROWS: u16 = 3;
 pub struct Page {
     /// Rows of the page above the view.
     pub offset: u16,
-    /// Whether its last row is on the view's last, where a resize keeps
-    /// it.
+    /// Whether it stands at its foot, its last row on the view's last,
+    /// where a resize keeps it. A page at its foot that a resize shows
+    /// whole is still at its foot once the view is shorter than it again.
     pub foot: bool,
 }
 
@@ -33,7 +34,10 @@ impl Page {
     }
 
     /// Keeps the offset on the page after a resize, a page at its foot
-    /// still at its foot.
+    /// still at its foot. One the view holds whole stands at its top and
+    /// stays at its foot, until a scroll says otherwise: a zoom out gives
+    /// the window its new rows before its new cell size, and the page may
+    /// fit between the two.
     pub fn clamp(&mut self, rows: u16, view: u16) {
         let most = Self::most(rows, view);
         self.offset = if self.foot {
@@ -41,7 +45,7 @@ impl Page {
         } else {
             self.offset.min(most)
         };
-        self.foot = most > 0 && self.offset == most;
+        self.foot |= most > 0 && self.offset == most;
     }
 
     /// Moves `by` rows, down when positive, stopping at both ends; whether
@@ -319,6 +323,23 @@ mod tests {
         page.clamp(100, 200);
         page.clamp(100, 20);
         assert_eq!(page.offset, 0);
+    }
+
+    // A page at its foot that a resize shows whole, as a zoom out's new
+    // rows may before its new cell size arrives, is at its foot again once
+    // the view is shorter than it; a scroll in between ends that.
+    #[test]
+    fn a_page_at_its_foot_shown_whole_for_a_moment_returns_to_its_foot() {
+        let mut page = Page::default();
+        page.by(isize::MAX, 100, 40);
+        page.clamp(100, 200);
+        assert_eq!(page.offset, 0, "the whole page from its top");
+        page.clamp(100, 40);
+        assert_eq!((page.offset, page.foot), (60, true));
+        page.clamp(100, 200);
+        assert!(!page.by(isize::MIN, 100, 200), "nothing to scroll");
+        page.clamp(100, 40);
+        assert_eq!((page.offset, page.foot), (0, false));
     }
 
     #[test]

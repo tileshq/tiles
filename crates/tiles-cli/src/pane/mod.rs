@@ -3269,6 +3269,7 @@ mod tests {
 
     mod hidden_colours;
     mod total_row;
+    mod zoom_at_end;
 
     fn usage() -> String {
         TAKES_ONE.to_string()
