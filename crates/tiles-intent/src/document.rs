@@ -381,8 +381,6 @@ fn heading_text(key: &str, s: &str, max: usize) -> Result<(), IntentError> {
     Ok(())
 }
 
-/// Whether `id` is a card id: 1 to 32 lowercase letters, digits or `-`,
-/// starting with a letter or digit.
 /// Whether `day` is a day of the calendar written as `YYYY-MM-DD`.
 #[must_use]
 pub fn is_day(day: &str) -> bool {
@@ -426,6 +424,8 @@ pub fn day_of(seconds: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// Whether `id` is a card id: 1 to 32 lowercase letters, digits or `-`,
+/// starting with a letter or digit.
 fn is_card_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_CARD_ID_CHARS
@@ -879,7 +879,9 @@ impl Document {
     }
 
     /// The document for a chart call as `tiles_chart` takes it: one card,
-    /// or a dashboard of `row`, `rows` and a `dashboard` heading. Its cards
+    /// or a dashboard of `row`, `rows` and a `dashboard` heading, read as
+    /// the chart tool reads it: text is its title, and a title with nothing
+    /// to see draws no heading, so its note is left out. Its cards
     /// get the ids `c1`, `c2`, … in layout order, its view is empty, and
     /// each card is written as the chart tool reads it: keys Tiles does not
     /// take are left out, and a claim, a unit or a lone highlight value is
@@ -918,6 +920,10 @@ impl Document {
         let rows = list("rows", first.remove("rows"))?;
         let (title, note) = match first.remove("dashboard") {
             None | Some(Value::Null) => (None, None),
+            Some(Value::String(t)) => {
+                let t = t.trim();
+                ((!t.is_empty()).then(|| t.to_string()), None)
+            }
             Some(Value::Object(d)) => {
                 let text = |k: &str| {
                     d.get(k)
@@ -926,7 +932,13 @@ impl Document {
                         .filter(|s| !s.is_empty())
                         .map(str::to_string)
                 };
-                (text("title"), text("note"))
+                let title = text("title");
+                let blank = title.is_none()
+                    && d.get("title")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.is_empty());
+                let note = text("note").filter(|_| !blank);
+                (title, note)
             }
             Some(_) => {
                 return Err(refused(

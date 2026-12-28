@@ -660,3 +660,32 @@ fn the_day_saved_dates_the_titles_over_fetched_rows() {
         assert!(is_day(&day_of(seconds)));
     }
 }
+
+// The chart tool reads text under `dashboard` as its title, and a title
+// with nothing to see as no heading, its note left out (ADR-207). What the
+// pane draws from such a call saves and reads back the same way; a note
+// with no title at all is still refused, as the chart tool refuses it.
+#[test]
+fn a_heading_saves_as_the_chart_tool_draws_it() {
+    let mut call = mixed();
+    call["dashboard"] = json!("Orders");
+    let doc = doc_of(&call);
+    assert_eq!(doc.title.as_deref(), Some("Orders"));
+    assert_eq!(doc.note, None);
+    assert_eq!(Document::read(&doc.to_json()).unwrap(), doc);
+    let again: Value = serde_json::from_str(&doc.to_call()).unwrap();
+    assert_eq!(again["dashboard"], json!({"title": "Orders"}));
+
+    call["dashboard"] = json!({"title": " ", "note": "Two cards"});
+    let doc = doc_of(&call);
+    assert_eq!((doc.title.as_deref(), doc.note.as_deref()), (None, None));
+    assert_eq!(Document::read(&doc.to_json()).unwrap(), doc);
+    let again: Value = serde_json::from_str(&doc.to_call()).unwrap();
+    assert!(again.get("dashboard").is_none(), "{again}");
+
+    call["dashboard"] = json!({"note": "Two cards"});
+    let e = Document::from_call(&call.to_string(), ID)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("a dashboard note needs a title"), "{e}");
+}
