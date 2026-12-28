@@ -19,7 +19,7 @@ pub(crate) const SCRIPT: &str = include_str!("window.js");
 pub(crate) const OSASCRIPT: &str = "/usr/bin/osascript";
 
 /// How `window.js` starts, so `tiles copy` and `tiles save` know the window
-/// that runs them for a button (ADR-217).
+/// that runs them for a button (ADR-218).
 pub(crate) const MARK: &str = "// tiles open";
 
 /// The environment variable that, set to `off`, `0`, `false` or `no`, keeps
