@@ -64,6 +64,9 @@ pub const SEAL_SOURCE: &str = env!("TILES_SEAL_SOURCE");
 
 /// The environment variable a debug build reads assets from.
 pub const DEV_ASSETS_VAR: &str = "TILES_DEV_ASSETS";
+/// The shortest plot of a card on a pane's page of several
+/// ([`Align::dense`]), in CSS pixels: four rows of 16 px cells.
+pub const DENSE_PLOT: f32 = 64.0;
 /// Widest tile drawn, in CSS pixels.
 pub const MAX_WIDTH: f32 = 2400.0;
 /// Narrowest tile drawn, in CSS pixels.
@@ -220,6 +223,13 @@ pub struct Align {
     /// One of several cards on a board: no default subtitle, since the
     /// board's title and note are written once, above every card.
     pub among: bool,
+    /// One of several cards on a pane's page (ADR-221): the same card on
+    /// closer measures, so a dashboard opens whole on a pane's first
+    /// screen. Its padding, its margins, the gap under its header, its
+    /// rows and its ticks stand closer, a scorecard among them is set
+    /// tighter with a shorter sparkline, and [`Align::shorter`] takes a
+    /// plot down to [`DENSE_PLOT`]. No text is smaller.
+    pub dense: bool,
     /// Lines the title takes at least.
     pub title_lines: usize,
     /// Lines the subtitle takes at least.
@@ -527,6 +537,37 @@ impl Engine {
             among: true,
             ..Align::default()
         };
+        self.tile_need(intent, opts, align, false)
+    }
+
+    /// The narrowest tile of a pane's page ([`Align::dense`]) that writes
+    /// what a scorecard's change is against beside the change, in CSS
+    /// pixels (ADR-221): in a narrower one it stands under it, as in
+    /// every tile of its row.
+    ///
+    /// # Errors
+    ///
+    /// As [`Engine::tile_width`].
+    pub fn tile_width_beside(&self, intent: &Intent, opts: &Options) -> Result<f32, RenderError> {
+        let align = Align {
+            compact: true,
+            among: true,
+            dense: true,
+            ..Align::default()
+        };
+        self.tile_need(intent, opts, align, true)
+    }
+
+    /// The width a scorecard laid out with `align` needs for its lines of
+    /// values: each line from the tile's left edge, or with `beside` what
+    /// follows on a line too.
+    fn tile_need(
+        &self,
+        intent: &Intent,
+        opts: &Options,
+        align: Align,
+        beside: bool,
+    ) -> Result<f32, RenderError> {
         if !self.form(&intent.form)?.is_scorecard() {
             return Err(RenderError::Engine(format!(
                 "form {} is no scorecard",
@@ -554,11 +595,11 @@ impl Engine {
             )));
         };
         // Each line that begins at the tile's left edge; the words after
-        // the change go under it.
+        // the change go under it, or count with their line.
         let need = lines
             .iter()
-            .filter(|(x, _)| (x - left).abs() < 0.5)
-            .map(|(_, w)| *w)
+            .filter(|(x, _)| beside || (x - left).abs() < 0.5)
+            .map(|(x, w)| x - left + w)
             .fold(0.0, f32::max);
         Ok((need + 2.0 * left).ceil().max(MIN_TILE))
     }

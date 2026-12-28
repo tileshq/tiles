@@ -5159,7 +5159,8 @@ mod tests {
             assert_eq!(lines(app), half);
             // A pane with rows to spare shows the page whole; one four
             // rows short of it shortens the plots to fit, and scrolls
-            // nowhere; one far shorter leaves the page as it was.
+            // nowhere; one too short for its plots to make up leaves the
+            // page as it was (ADR-221).
             resize(app, (200, 124));
             let whole = super::scroll::page_rows(&app.slots);
             resize(app, (whole - 4 + 1, 124));

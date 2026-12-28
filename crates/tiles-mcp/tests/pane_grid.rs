@@ -76,14 +76,14 @@ fn lay_json(
     lay_on(painter, json, cols, view, (8.0, 16.0, 1.0))
 }
 
-/// [`lay_json`] on cells of `cell.0` by `cell.1` device pixels, `cell.2`
-/// of them to a CSS pixel.
+/// [`lay_json`] on cells of `px.0` by `px.1` device pixels, `px.2` of them
+/// to a CSS pixel.
 fn lay_on(
     painter: &EnginePainter,
     json: &str,
     cols: u16,
     view: Option<u16>,
-    cell: (f32, f32, f32),
+    px: (f32, f32, f32),
 ) -> (Result<Laid, String>, Look) {
     let refuse = |_: Query<'_>, _: Instant| -> Result<_, String> {
         Err("the fixture holds its rows".into())
@@ -92,8 +92,8 @@ fn lay_on(
     let look = Look {
         theme: tiles_engine::Theme::default(),
         term_cols: cols,
-        cell_px: (cell.0, cell.1),
-        scale: cell.2,
+        cell_px: (px.0, px.1),
+        scale: px.2,
         ..Look::default()
     };
     let laid = call
@@ -219,11 +219,10 @@ fn scorecards_share_a_line_from_the_width_that_writes_them_in_full() {
     assert_eq!(tiles(&four, 83), [2, 2]);
 }
 
-// ADR-204: a tile narrower than a card (280 px, 35 columns of 8 px) writes
-// what its change is against under the change, and every tile of its line
-// does alike. Equal spans round to tiles a column apart: three on 106
-// usable columns are 35, 34 and 35 wide, and four two and two on 70 are
-// halves of 35 and 34.
+// ADR-204, ADR-221: a tile on a pane's page writes what its change is
+// against beside the change where the two have the room on one line, and
+// under it where they have not; every tile of its line does alike, each
+// under the change where one tile has no room.
 #[test]
 fn a_line_of_scorecards_writes_what_each_change_is_against_alike() {
     let painter = EnginePainter::new().unwrap();
@@ -257,23 +256,39 @@ fn a_line_of_scorecards_writes_what_each_change_is_against_alike() {
         }
         out
     };
-    let three = against(&fixture("seven-cards.json"), 110);
-    let widths: Vec<u16> = three[0].iter().map(|t| t.0).collect();
-    assert_eq!(widths, [35, 34, 35]);
-    let four = against(&four_scorecards(), 74);
-    assert_eq!(four.len(), 2, "{four:?}");
-    for line in three.iter().chain(&four) {
-        assert!(
-            line.iter().any(|t| t.0 < 35),
-            "a tile under 35 columns: {line:?}"
-        );
-        for t in line {
-            assert!(
-                t.1.starts_with("vs ") && (t.2 - line[0].2).abs() < 0.01,
-                "under the change, on one line in every tile: {line:?}"
-            );
+    // What is under the change begins with "vs"; what is beside it follows
+    // a space.
+    let under = |line: &[(u16, String, f32)]| line[0].1.starts_with("vs ");
+    let (mut unders, mut besides) = (0, 0);
+    for cols in 76..=124 {
+        for json in [fixture("seven-cards.json"), four_scorecards()] {
+            for line in against(&json, cols) {
+                for t in &line {
+                    assert!(
+                        t.1.starts_with("vs ") == under(&line) && (t.2 - line[0].2).abs() < 0.01,
+                        "{cols} columns: one way and on one line in every tile: {line:?}"
+                    );
+                }
+                if under(&line) {
+                    unders += 1;
+                } else {
+                    besides += 1;
+                }
+            }
         }
     }
+    assert!(
+        unders > 0 && besides > 0,
+        "{unders} lines under and {besides} beside"
+    );
+    // The tiles of half a window have the room beside the change (ADR-221);
+    // a fourth scorecard on the line leaves them none.
+    let half = against(&fixture("seven-cards.json"), 83);
+    assert_eq!(half[0].len(), 3, "{half:?}");
+    assert!(!under(&half[0]), "{half:?}");
+    let four = against(&four_scorecards(), 108);
+    assert_eq!(four[0].len(), 4, "{four:?}");
+    assert!(under(&four[0]), "{four:?}");
 }
 
 #[test]
@@ -453,11 +468,12 @@ fn text_sizes(scene: &tiles_engine::Scene) -> Vec<u32> {
     sizes
 }
 
-// ADR-204: a page within a quarter of fitting its pane's rows has its
-// plots shortened until it fits, a row at a time off the tallest line, no
-// plot under 6 rows and no text smaller; any other page is left whole.
+// ADR-221: a page of several cards too tall for its pane's rows has its
+// plots shortened until it fits, however far it is over: a row at a time
+// off the tallest line, no plot under 4 rows and no text smaller. A page
+// its plots cannot bring to fit is left whole.
 #[test]
-fn a_page_that_nearly_fits_its_pane_shortens_its_plots_until_it_does() {
+fn a_page_too_tall_for_its_pane_shortens_its_plots_until_it_fits() {
     let painter = EnginePainter::new().unwrap();
     let at = |view: Option<u16>| {
         lay_in(&painter, "seven-cards.json", 83, view)
@@ -487,10 +503,6 @@ fn a_page_that_nearly_fits_its_pane_shortens_its_plots_until_it_does() {
             continue;
         }
         gave.push(short);
-        assert!(
-            short <= view / 4,
-            "{short} rows short of {view} is over a quarter"
-        );
         assert_eq!(
             page.cells.1, view,
             "{short} rows short: the page fits its rows"
@@ -510,7 +522,7 @@ fn a_page_that_nearly_fits_its_pane_shortens_its_plots_until_it_does() {
             if a.scene.plot.height() + 0.5 < b.scene.plot.height() {
                 shortened += 1;
                 assert!(
-                    a.scene.plot.height() >= 6.0 * 16.0 - 0.5,
+                    a.scene.plot.height() >= 4.0 * 16.0 - 0.5,
                     "{short} rows short: a {} plot is {} px",
                     a.scene.form,
                     a.scene.plot.height()
@@ -542,7 +554,54 @@ fn a_page_that_nearly_fits_its_pane_shortens_its_plots_until_it_does() {
     // Every shortfall from one row up to the most the plots can give fits.
     let most = *gave.last().expect("some shortfall fits");
     assert_eq!(gave, (1..=most).collect::<Vec<_>>());
-    assert!(most >= 3, "the plots give at least three rows: {most}");
+    assert!(
+        most > rows / 4 && rows - most <= 44,
+        "the plots give the page of {rows} rows {most}"
+    );
+}
+
+// ADR-204: a card that stands alone on its page is on a card's own
+// measures, and is fitted only where it is within a quarter of fitting,
+// its plot never under 6 rows.
+#[test]
+fn a_card_alone_on_its_page_is_fitted_only_within_a_quarter() {
+    let painter = EnginePainter::new().unwrap();
+    let call: serde_json::Value = serde_json::from_str(&fixture("seven-cards.json")).unwrap();
+    let alone = call["rows"][0][0].to_string();
+    let at = |view: Option<u16>| {
+        lay_json(&painter, &alone, 83, view)
+            .0
+            .expect("the card should lay out")
+    };
+    let whole = at(None);
+    assert_eq!(whole.cards.len(), 1);
+    let rows = whole.cells.1;
+    let mut gave = Vec::new();
+    for short in 1..rows {
+        let view = rows - short;
+        let page = at(Some(view));
+        if page == whole {
+            continue;
+        }
+        gave.push(short);
+        assert!(
+            short <= view / 4,
+            "{short} rows short of {view} is over a quarter"
+        );
+        assert_eq!(page.cells.1, view, "{short} rows short");
+        let plot = page.cards[0].scene.plot.height();
+        assert!(plot >= 6.0 * 16.0 - 0.5, "{short} rows short: {plot} px");
+    }
+    let most = *gave.last().expect("some shortfall fits");
+    assert_eq!(gave, (1..=most).collect::<Vec<_>>());
+    // The same card on a page of several stands on closer measures.
+    let among = lay_in(&painter, "seven-cards.json", 83, None).0.unwrap();
+    let line = among.cards.iter().find(|c| c.scene.form == "line").unwrap();
+    assert!(
+        line.cells.1 < rows,
+        "{} rows among others, {rows} alone",
+        line.cells.1
+    );
 }
 
 // The half-window split the dashboard is opened in: 83 columns by 45 rows,
@@ -634,7 +693,9 @@ fn on_the_page(png: &[u8], page: tiles_engine::color::Rgba) -> Vec<u8> {
 /// The whole page as one picture at the widths of half a window, of the
 /// first wide pane and of a wide one: the heading with its row of air and
 /// its note under the title, the three scorecards in a line, the trend, the
-/// other charts and the table.
+/// other charts and the table. Then the first screen of half a window and
+/// of a wide one, 45 rows with 44 for the page: every card on it, its
+/// plots shortened to fit (ADR-221).
 #[test]
 fn the_page_matches_its_baselines_at_83_108_and_124_columns() {
     if tiles_engine::SEAL_SOURCE != "assets" {
@@ -643,8 +704,21 @@ fn the_page_matches_its_baselines_at_83_108_and_124_columns() {
     }
     let painter = EnginePainter::new().unwrap();
     let mut differ = Vec::new();
-    for cols in [83u16, 108, 124] {
-        let (laid, look) = lay(&painter, cols);
+    let pages = [
+        (83u16, None, "83"),
+        (108, None, "108"),
+        (124, None, "124"),
+        (83, Some(44), "83x45"),
+        (124, Some(44), "124x45"),
+    ];
+    for (cols, view, size) in pages {
+        let (laid, look) = lay_in(&painter, "seven-cards.json", cols, view);
+        let laid = laid.expect("the fixture should lay out");
+        assert!(
+            view.is_none_or(|v| laid.cells.1 <= v),
+            "{size}: {} rows",
+            laid.cells.1
+        );
         let tiles: Vec<tiles_engine::Placed> = laid
             .cards
             .into_iter()
@@ -668,7 +742,7 @@ fn the_page_matches_its_baselines_at_83_108_and_124_columns() {
             .expect("the page should draw");
         let page = painter.engine().tokens().palette(look.theme).page();
         let actual = on_the_page(&cards, page);
-        let name = format!("pane-seven-cards-{cols}");
+        let name = format!("pane-seven-cards-{size}");
         let baseline = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/golden-plain")
             .join(format!("{name}.png"));

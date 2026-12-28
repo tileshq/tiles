@@ -84,6 +84,11 @@ const PAD: f32 = 5.0;
 const COMPACT_SPARK: f32 = 26.0;
 const COMPACT_SPARK_GAP: f32 = 8.0;
 const COMPACT_CHART_GAP: f32 = 6.0;
+/// A dense compact scorecard's ([`crate::Align::dense`], ADR-221): its
+/// sparkline's height, the gap above it and the gap over its change.
+const DENSE_SPARK: f32 = 13.0;
+const DENSE_SPARK_GAP: f32 = 4.0;
+const DENSE_CHANGE_GAP: f32 = 2.0;
 /// Vega's text baseline offsets, as a fraction of the font size; Vega
 /// rounds each to whole pixels.
 const TOP: f32 = 0.79;
@@ -348,13 +353,57 @@ fn symbol_radius(size: f32) -> f32 {
     size.sqrt() / 2.0
 }
 
+/// What a card on a pane's page of several keeps of a measure
+/// ([`crate::Align::dense`], ADR-221): its padding, its top and bottom
+/// margins, the gap under its header and the step of its rows, each a
+/// part of the token and a whole pixel. The margins still hold the
+/// shadow's fade (C5).
+const DENSE_PADDING: f32 = 0.55;
+const DENSE_MARGIN: f32 = 0.6;
+const DENSE_CHART_GAP: f32 = 0.5;
+const DENSE_ROW_STEP: f32 = 2.0 / 3.0;
+/// The ticks a dense card's shortened plot keeps room for, so a plot of
+/// four rows still has a scale to read.
+const DENSE_TICKS: f32 = 2.5;
+/// The gap under a dense compact scorecard's header, in CSS pixels.
+const DENSE_COMPACT_CHART_GAP: f32 = 2.0;
+
+/// `tokens` on the closer measures of a pane's page.
+fn dense(tokens: &Tokens) -> Tokens {
+    let part = |whole: f32, of: f32| (whole * of).round().max(1.0);
+    let mut t = tokens.clone();
+    t.card.padding = part(t.card.padding, DENSE_PADDING);
+    t.card.margin_top = part(t.card.margin_top, DENSE_MARGIN);
+    t.card.margin_bottom = part(t.card.margin_bottom, DENSE_MARGIN);
+    t.text.chart_gap = part(t.text.chart_gap, DENSE_CHART_GAP);
+    t.marks.row_step = part(t.marks.row_step, DENSE_ROW_STEP);
+    t
+}
+
 /// Lays out a validated intent as a scene.
+pub(crate) fn scene(
+    tokens: &Tokens,
+    fonts: &Fonts,
+    form: &Form,
+    intent: &Intent,
+    opts: &Options,
+    align: crate::Align,
+    all: Option<&Intent>,
+) -> Result<Scene, IntentError> {
+    if align.dense {
+        scene_on(&dense(tokens), fonts, form, intent, opts, align, all)
+    } else {
+        scene_on(tokens, fonts, form, intent, opts, align, all)
+    }
+}
+
+/// [`scene`] on the tokens its card is set with.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
     clippy::similar_names
 )] // A layout reads top to bottom as geometry: x, y, h are scales and sizes.
-pub(crate) fn scene(
+fn scene_on(
     tokens: &Tokens,
     fonts: &Fonts,
     form: &Form,
@@ -372,13 +421,24 @@ pub(crate) fn scene(
             ..align
         };
         if !form.has_plot() {
-            return scene(tokens, fonts, form, intent, opts, align, all);
+            return scene_on(tokens, fonts, form, intent, opts, align, all);
         }
         let mut shortened = tokens.clone();
         let whole = tokens.marks.plot_height;
-        shortened.marks.plot_height = (whole - shorter).max(crate::MIN_PLOT.min(whole));
-        return scene(&shortened, fonts, form, intent, opts, align, all);
+        let least = if align.dense {
+            crate::DENSE_PLOT
+        } else {
+            crate::MIN_PLOT
+        };
+        shortened.marks.plot_height = (whole - shorter).max(least.min(whole));
+        if align.dense {
+            let room = shortened.marks.plot_height / DENSE_TICKS;
+            shortened.marks.tick_spacing = shortened.marks.tick_spacing.min(room);
+        }
+        return scene_on(&shortened, fonts, form, intent, opts, align, all);
     }
+    // A dense card keeps no line's descent under its chart.
+    let inline_gap = if align.dense { 0.0 } else { INLINE_GAP };
     let pal = tokens.palette(opts.theme);
     validate(form, intent, pal)?;
     // With no highlight sent, a grouped-bar or bar-line card's line or one
@@ -511,7 +571,9 @@ pub(crate) fn scene(
         ));
         y += t.text.subtitle_line;
     }
-    let top = y + if align.compact {
+    let top = y + if align.compact && align.dense {
+        DENSE_COMPACT_CHART_GAP
+    } else if align.compact {
         COMPACT_CHART_GAP
     } else {
         t.text.chart_gap
@@ -535,6 +597,7 @@ pub(crate) fn scene(
         note_unplaced: false,
         unfit: None,
         compact: align.compact,
+        dense: align.dense,
         ask: None,
         flex: None,
         under: align.under,
@@ -551,7 +614,7 @@ pub(crate) fn scene(
     let mut landed = None;
     let (ctx, chart_height, fit) = if let Some(foot) = foot {
         let natural = lay(base.clone(), None, opts.width)?;
-        let room = foot - inset - INLINE_GAP - top;
+        let room = foot - inset - inline_gap - top;
         let flex = natural.0.flex;
         let (ctx, chart_height, fit) = meet(flex, natural, room, |ask| {
             lay(base.clone(), ask, opts.width)
@@ -572,7 +635,7 @@ pub(crate) fn scene(
     let card_top = t.card.margin_top;
     // Whole CSS pixels, so the card's edge lands on a pixel at any scale.
     let mut card_bottom =
-        landed.unwrap_or_else(|| (top + chart_height + INLINE_GAP + inset).ceil());
+        landed.unwrap_or_else(|| (top + chart_height + inline_gap + inset).ceil());
     let mut height = card_bottom + t.card.margin_bottom;
     if align.min_height > height {
         // Whole pixels at or under the height asked for, so snapping to
@@ -3241,6 +3304,8 @@ struct Ctx<'a> {
     unfit: Option<IntentError>,
     /// A scorecard among others ([`crate::Align::compact`]).
     compact: bool,
+    /// A card on a pane's page of several ([`crate::Align::dense`]).
+    dense: bool,
     /// The plot height asked of the layout, in the measure its [`Flex`]
     /// names; `None` when it draws its own.
     ask: Option<f32>,
