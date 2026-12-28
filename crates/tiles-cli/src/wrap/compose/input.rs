@@ -300,7 +300,7 @@ impl Input {
             }
             let (n, what) = match sequence(rest, full == Some(true), view.mouse) {
                 Seq::Whole(n, what) => (n, what),
-                Seq::Cut if full.is_some() && rest.len() <= MAX_HELD => {
+                Seq::Cut if full.is_some() && rest.len() <= most(rest) => {
                     self.held = rest.to_vec();
                     break;
                 }
@@ -491,16 +491,45 @@ fn sequence(data: &[u8], full: bool, mouse: Mouse) -> Seq {
             legacy(rest, mouse)
         }
         [0x1b, b'[', rest @ ..] => csi(rest),
-        // An answer that came late, whole; else Alt with that letter.
-        [0x1b, b']' | b'P' | b'_' | b'^', ..] => match tiles_term::detect::string_len(data) {
-            Some(n) => Seq::Whole(n, What::Quiet),
-            None => Seq::Whole(2, What::Key),
-        },
+        // An answer that came late, whole; the start of one whose end the
+        // next read brings; else Alt with that letter.
+        [0x1b, b']' | b'P' | b'_' | b'^', body @ ..] => {
+            match tiles_term::detect::string_len(data) {
+                Some(n) => Seq::Whole(n, What::Quiet),
+                None if owed(body, full) => Seq::Cut,
+                None => Seq::Whole(2, What::Key),
+            }
+        }
         [0x1b, _, ..] => Seq::Whole(2, What::Key),
         _ => {
             let n = data.iter().position(|b| matches!(b, 0x03 | 0x1b));
             Seq::Whole(n.unwrap_or(data.len()), What::Key)
         }
+    }
+}
+
+/// The longest cut sequence at the start of `rest` that is waited for.
+fn most(rest: &[u8]) -> usize {
+    match rest {
+        [0x1b, b']' | b'P' | b'_' | b'^', ..] => MAX_STRING,
+        _ => MAX_HELD,
+    }
+}
+
+/// Whether `body`, what follows `ESC ]`, `P`, `_` or `^` with no BEL or ST
+/// yet, may be an answer whose rest the next read brings: text, with the
+/// ST's Esc perhaps last. The terminal answers in one write, but the pty
+/// can hand it over in two reads, and its rest would be typed into the
+/// agent. Alt with that letter is still a key: alone, it goes at once, as
+/// Esc and `[` do, unless a read that filled its buffer ends with it; with
+/// a byte after it that no answer has, an arrow, Enter or Ctrl-C, at once;
+/// with text after it in the same read, once [`CUT`] passes or the text
+/// runs past [`MAX_STRING`].
+fn owed(body: &[u8], full: bool) -> bool {
+    let text = |b: &u8| matches!(b, 0x20..=0x7e | 0x80..=0xff);
+    match body.split_last() {
+        None => full,
+        Some((last, before)) => before.iter().all(text) && (text(last) || *last == 0x1b),
     }
 }
 
@@ -1208,6 +1237,8 @@ mod tests {
             b"\x1bP>|kitty(0.32.2)\x1b\\",
             b"\x1bP1+r6b697474792d71756572792d6f735f6e616d65=6c696e7578\x1b\\",
             b"\x1b_Gi=31;OK\x1b\\",
+            // Longer than a cut key or report is held.
+            b"\x1b_Gi=31;EINVAL:Zero width/height not allowed for an image of direct transmission\x1b\\",
             b"\x1b^note\x1b\\",
         ] {
             let once = Input::default().feed(whole, false, &own);
@@ -1243,7 +1274,7 @@ mod tests {
     #[test]
     fn alt_with_a_strings_letter_still_reaches_the_agent() {
         let none = view(Mouse::Off);
-        for letter in [b']', b'P', b'_', b'^'] {
+        for letter in *b"]P_^" {
             let alt = [0x1b, letter];
             assert_eq!(feed(&alt, &none), [Act::Agent(alt.to_vec())], "{alt:?}");
             for after in [&b"\x1b[A"[..], b"\x1bx", b"\r", b"\t", b"\x7f"] {
@@ -1284,7 +1315,7 @@ mod tests {
         let now = Duration::from_secs(1);
         assert_eq!(input.take(b"\x1b[1;5", &mut pipe, now), b"");
         assert_eq!(input.due(), Some(now + CUT));
-        let just_before = now + CUT - Duration::from_millis(1);
+        let just_before = now + CUT.saturating_sub(Duration::from_millis(1));
         assert_eq!(input.take(&[], &mut pipe, now), b"", "at once");
         assert_eq!(input.take(&[], &mut pipe, just_before), b"", "1 ms before");
         assert_eq!(input.due(), Some(now + CUT), "still waited for");
