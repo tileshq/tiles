@@ -2838,6 +2838,32 @@ fn cell_of(terminal: Terminal, reply: Option<(u16, u16)>, scale: f32) -> Option<
     tiles_term::detect::cell_px(terminal, reply, screen::window_cell(), scale).map(|(c, _)| c)
 }
 
+/// The look this pane draws with: the environment's
+/// ([`tiles_mcp::look_from_env`]), at the scale `tiles run` finds
+/// ([`crate::run::scale`], ADR-179): `TILES_SCALE` when set, as the session
+/// that opened the pane gives it; else what `terminal` proves by `reply`,
+/// its `CSI 16 t` cell, beside the `window`'s; else the scale every one of
+/// the Mac's `displays` has; else the saved one; else the 2 of before.
+fn look_of(
+    env: &dyn Fn(&str) -> Option<String>,
+    terminal: Terminal,
+    reply: Option<(u16, u16)>,
+    window: Option<(u16, u16)>,
+    displays: fn() -> crate::displays::Displays,
+) -> Look {
+    // The pane's own probe asks the cell alone, of all that proves a scale.
+    let replies = tiles_term::detect::Replies {
+        cell_px: reply,
+        ..Default::default()
+    };
+    let found = crate::run::scale(Some(&replies), env, terminal, window, displays)
+        .map(|(scale, _)| scale.to_string());
+    tiles_mcp::look_from_env(&|k| match &found {
+        Some(scale) if k == "TILES_SCALE" => Some(scale.clone()),
+        _ => env(k),
+    })
+}
+
 /// The cells a height in CSS pixels covers, for cells `cell` CSS pixels
 /// tall.
 fn cell_rows(height: f32, cell: f32) -> u16 {
@@ -2948,6 +2974,12 @@ fn show(
     // Read before anything slow, to tell whether it changes meanwhile.
     let first_size = screen::size();
     let json = read_call(&args.fixture, args.agent.is_some())?;
+    // With no scale set, the Mac's displays are asked for theirs while the
+    // card is drawn and the terminal is asked, and waited for at `look_of`
+    // only where the terminal proves none (ADR-179).
+    if crate::serve::env("TILES_SCALE").is_none() {
+        crate::displays::start();
+    }
     let painter = EnginePainter::new()?;
     // A pane an agent opened reaches what its session does and no more
     // (ADR-071): the Omni CLI's login is a person's own unless `tiles run`
@@ -3030,10 +3062,16 @@ fn show(
     let screen = screen::Screen::take()?;
     let mut parser = Parser::new();
     let probed = screen.probe(PROBE_WAIT, &mut parser);
-    let look = tiles_mcp::look_from_env(&crate::serve::env);
     let env = |k: &str| std::env::var(k).ok();
     let found = tiles_term::detect::detect(&env, None).ok();
     let terminal = found.as_ref().map_or(Terminal::Unknown, |d| d.terminal);
+    let look = look_of(
+        &crate::serve::env,
+        terminal,
+        probed.cell,
+        screen::window_cell(),
+        crate::displays::scale,
+    );
     let keeps_presses = terminal == Terminal::Rex && found.is_some_and(|d| d.multiplexer.is_none());
     let settled = size::settle(
         args.agent.is_some(),
@@ -3250,9 +3288,52 @@ fn serve(
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
+    use super::{Args, TAKES_ONE, USAGE, cell_rows, look_of, parse_args, read_call};
 
     mod hidden_colours;
+
+    /// A pane started with no `TILES_SCALE` draws at the scale `tiles run`
+    /// finds, in its order (ADR-179): what the terminal's cell proves, then
+    /// the scale every display of the Mac shares, then the saved one, then
+    /// 2. A scale that is set wins over all of them.
+    #[test]
+    fn a_pane_given_no_scale_draws_at_the_one_tiles_run_finds() {
+        use crate::displays::Displays;
+        // As Ghostty answers on a 1x display: its cell in device pixels,
+        // the window's own, which proves no scale.
+        let cell = Some((7, 15));
+        let scale = |env: &dyn Fn(&str) -> Option<String>, displays: fn() -> Displays| {
+            look_of(env, Terminal::Ghostty, cell, cell, displays).scale
+        };
+        let is = |got: f32, want: f32| (got - want).abs() < f32::EPSILON;
+        let unset = |_: &str| None;
+        let on_1x = scale(&unset, || Displays::Scale(1.0));
+        assert!(is(on_1x, 1.0), "displays that are all 1x: {on_1x}");
+        let set = |k: &str| (k == "TILES_SCALE").then(|| "2".to_string());
+        let asked = scale(&set, || Displays::Scale(1.0));
+        assert!(is(asked, 2.0), "TILES_SCALE=2 on 1x displays: {asked}");
+        let unproved = scale(&unset, crate::displays::none);
+        assert!(is(unproved, 2.0), "nothing proves a scale: {unproved}");
+        // The saved setting, where the displays are not asked.
+        let dir = std::env::temp_dir().join(format!("tiles-pane-scale-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"scale": 1}"#).unwrap();
+        let saved = |k: &str| (k == "TILES_CONFIG_DIR").then(|| dir.display().to_string());
+        let kept = scale(&saved, crate::displays::none);
+        assert!(is(kept, 1.0), "tiles setup --scale 1: {kept}");
+        std::fs::remove_dir_all(&dir).unwrap();
+        // The terminal's own word comes before the displays': a cell
+        // answered in points, a third of the window's in device pixels.
+        let proved = look_of(
+            &unset,
+            Terminal::Iterm2,
+            Some((7, 13)),
+            Some((21, 39)),
+            || Displays::Scale(1.0),
+        )
+        .scale;
+        assert!(is(proved, 3.0), "a cell reply in points: {proved}");
+    }
 
     fn usage() -> String {
         TAKES_ONE.to_string()

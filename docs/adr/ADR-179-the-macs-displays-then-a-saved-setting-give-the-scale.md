@@ -1,6 +1,6 @@
 # ADR-179: Where the terminal proves no scale, the Mac's displays prove it when they all share one, else a saved setting gives it
 
-- Status: Accepted; amends [ADR-108](ADR-108-the-scale-is-what-the-terminal-proves.md)
+- Status: Accepted; amends [ADR-108](ADR-108-the-scale-is-what-the-terminal-proves.md); amended 2026-12-28 (below): `tiles pane` takes its scale in the same order, and the command given to run it by hand keeps the session's scale
 - Date: 2026-12-07
 - Decision: `run::scale` takes, after `TILES_SCALE` and what the terminal proves, the backing scale every display of the Mac has when they all have the same one, read from `NSScreen` through `osascript` on macOS outside SSH, then the scale saved with `tiles setup --scale <1-4|auto>`; `tiles doctor` and `tiles check` name where it came from, and where nothing proves one they say how to set it
 
@@ -17,6 +17,20 @@ The options weighed were a default per terminal (silently wrong at a changed fon
 - **The saved setting.** `tiles setup --scale <n>` saves `"scale": n`, 1 to 4, in the settings file of [ADR-021](ADR-021-obsidian-default-and-theme-switch.md), keeping its other keys, and sets up nothing else; `--scale auto` removes it; `--dry-run` says what it would save and changes nothing. Any other value, or `--yes` or `--verbose` beside it, is refused with the usage line. A value in the file that is not a whole number from 1 to 4 is ignored.
 - **What is passed.** A scale from the displays or the setting goes to the server as `TILES_SCALE`, as a proven one does, and Warp's window is read as points at it. Where the terminal reports no cell at all, a scale other than 2 from the terminal, the displays or the setting also passes the server's default cell at that scale, 8 by 16 CSS px (the server's own 16 by 32 device px is that cell at 2), so such a card keeps its rows; `tiles check` still fails its cell line there.
 - **What is said.** `tiles doctor`'s and `tiles check`'s `scale:` line names `the Mac's displays, all of one scale` or `the saved setting (tiles setup --scale)`. Where nothing gives one, each says it in its own words: `tiles doctor` prints `scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, set it to 1 with tiles setup --scale 1`, and `tiles check` prints `pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1` (`the terminal was not asked` where it was not). Where the displays were asked and gave no scale, both add ` and the displays gave none (mixed scales, or no answer)` before the `;`.
+
+## Amendment, 2026-12-28: `tiles pane` takes its scale in the same order
+
+`tiles pane` drew at `TILES_SCALE`, and at 2 without it, whatever the display. A session `tiles run` started gives its pane that variable ([ADR-073](ADR-073-agent-opens-the-pane-and-reads-picks.md)), so such a pane drew at the session's scale. A pane a person starts in a shell of their own has none, nor has one opened by a session `tiles run` did not start. On a 1x display each drew every card at twice its size, where `tiles doctor` in the same window said 1.
+
+- **The pane's scale** (`pane::look_of`). The pane takes its scale from `run::scale`, in the order above: `TILES_SCALE` when set; else what the terminal proves; else the scale every display of the Mac shares; else the saved one; else 2. Of the questions that prove a scale, the pane's own start-up probe asks the cell alone (`CSI 16 t`). So what a terminal proves to a pane is a cell answered in points beside the window's cell in device pixels, as iTerm2 answers on a Retina display, and not kitty's dots per inch or `ReportCellSize`, which only `tiles run` asks.
+- **The displays** are asked as `tiles run` asks them: the question starts on a thread of its own as the pane starts, and is waited for only where the terminal's cell proved no scale. A pane given a scale asks nothing.
+- **A pane an agent opened** is given the session's `TILES_SCALE`, as before, and finds its own where the session has none.
+- **The command given by hand** keeps the session's scale, at 2 as well. [ADR-203](ADR-203-the-chart-tools-pane-key-draws-straight-into-the-pane.md) left a scale of 2 out, as the scale a pane drew at with none. A pane started without one now finds its own, and the server cannot vouch that it finds the session's: a person may have set `TILES_SCALE=2` on a 1x display, or saved another scale. In a session drawn at 2 the command is 14 characters longer for it.
+- **The pane's pseudo-terminal tests** start it with `TILES_DISPLAYS=off` and with a settings directory of their own, as the tests that start `tiles run` do, so their cards follow neither the machine's displays nor a scale saved on it.
+
+What this leaves: a terminal that proves its scale only by an answer the pane does not ask for, such as kitty on a 1x Linux display, still has its pane drawn at 2 until a scale is saved or set. The scale is found once, as the pane starts; a window moved to a display of another scale keeps it. On macOS a pane given no scale starts `osascript` once and waits at most two seconds for it. Not shown on a Mac: a pane with no scale set on a 1x display, and on a Retina display alone.
+
+Tests: `pane::tests::a_pane_given_no_scale_draws_at_the_one_tiles_run_finds` in `crates/tiles-cli/src/pane/mod.rs`, `a_pane_given_no_scale_draws_at_the_saved_one_and_a_scale_that_is_set_wins` in `crates/tiles-cli/tests/pane.rs`, and `the_command_given_by_hand_leaves_out_only_what_any_shell_does_anyway` in `crates/tiles-cli/src/pane/agent/tests.rs`.
 
 ## Consequences
 

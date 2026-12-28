@@ -109,6 +109,12 @@ impl Pane {
             .find(|(k, _)| *k == "TILES_TEST_AGENT")
             .map(|(_, v)| *v);
         let linked = env.iter().any(|(k, _)| *k == "TILES_PANE_LINE");
+        // With no scale set a pane finds its own (ADR-179), so each draws at
+        // 2 on any machine only with the displays left unasked and, where
+        // the test names no settings of its own, with none saved to read.
+        let settings = env
+            .iter()
+            .any(|(k, _)| ["TILES_CONFIG_DIR", "XDG_CONFIG_HOME", "HOME"].contains(k));
         let mut cmd = pty_process::blocking::Command::new(TILES)
             .args(["pane", fixture.to_str().unwrap(), "--trace"])
             .arg(&trace)
@@ -116,6 +122,7 @@ impl Pane {
             .args(linked.then_some("--linked"))
             .env("TILES_CACHE_DIR", cache)
             .env("TILES_THEME", tiles_engine::Theme::default().name())
+            .env("TILES_DISPLAYS", "off")
             .env("TERM", "xterm-256color")
             .env_remove("TERM_PROGRAM")
             .env_remove("TILES_SCALE")
@@ -123,6 +130,9 @@ impl Pane {
             .env_remove("STY")
             .env_remove("HERDR_PANE_ID")
             .env_remove("HERDR_SESSION");
+        if !settings {
+            cmd = cmd.env("TILES_CONFIG_DIR", dir.join("config"));
+        }
         if let Some((_, cwd)) = env.iter().find(|(k, _)| *k == "TILES_TEST_CWD") {
             cmd = cmd.current_dir(cwd);
         }
@@ -696,6 +706,36 @@ fn a_second_click_without_moving_clears_the_focus_on_a_dumbbell_and_a_100_bar() 
             "its card and the heading: {click}"
         );
     }
+}
+
+/// A pane started with no `TILES_SCALE` draws at the scale `tiles run`
+/// finds (ADR-179): here the one saved with `tiles setup --scale`, since
+/// these tests leave the displays unasked. A scale that is set wins over
+/// it, and with neither the pane draws at 2.
+#[test]
+fn a_pane_given_no_scale_draws_at_the_saved_one_and_a_scale_that_is_set_wins() {
+    let dir = std::env::temp_dir().join(format!("tiles-scale-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("config.json"), r#"{"scale": 1}"#).unwrap();
+    let saved = ("TILES_CONFIG_DIR", dir.to_str().unwrap());
+    for (name, env, scale) in [
+        ("scale-saved", &[saved][..], "1"),
+        ("scale-set", &[saved, ("TILES_SCALE", "2")], "2"),
+        ("scale-none", &[], "2"),
+    ] {
+        let mut pane = Pane::start(name, &fixture("dashboard.json"), env);
+        pane.first_frame();
+        pane.send(b"q");
+        let (status, _, trace) = pane.finish();
+        assert!(status.success(), "{name}: {status:?}");
+        let start = trace.lines().find(|l| l.contains(" start ")).unwrap();
+        assert!(
+            start.ends_with(&format!(" scale={scale}")),
+            "{name}: {start}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
