@@ -1624,7 +1624,10 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
             );
             // The series the title names beside the highlight, which the
-            // model's route keeps however small (ADR-171).
+            // model's route keeps however small, and whether the highlight
+            // names a series called Other, which the rest cannot join
+            // (ADR-171).
+            let other = seen.iter().zip(&named).any(|(s, &n)| n && is_other(s));
             let titled = if intent.y_measures.is_empty() {
                 kept_title_series(form, intent, &seen)
                     .into_iter()
@@ -1636,7 +1639,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             distinct_series_colours(
                 form,
                 &named,
-                (beside, titled),
+                (beside, titled, other),
                 filled,
                 pal,
                 intent.claim.tone,
@@ -1959,8 +1962,8 @@ fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String
         }
     };
     let named: Vec<bool> = series.iter().map(|s| s == name).collect();
-    let beside = !named.contains(&true);
-    distinct_series_colours(form, &named, (beside, 0), true, pal, intent.claim.tone)
+    let crowd = (!named.contains(&true), 0, false);
+    distinct_series_colours(form, &named, crowd, true, pal, intent.claim.tone)
         .is_ok()
         .then(|| name.clone())
 }
@@ -2288,12 +2291,11 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String
             form.layout,
             Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
         );
-        let beside = names_line(form, intent);
+        let crowd = (names_line(form, intent), 0, false);
         let named = series.iter().filter(|s| intent.highlight.contains(s));
         let only = vec![true; named.count()];
-        let crowded =
-            distinct_series_colours(form, &only, (beside, 0), filled, pal, intent.claim.tone)
-                .is_err_and(|e| e.key == "highlight");
+        let crowded = distinct_series_colours(form, &only, crowd, filled, pal, intent.claim.tone)
+            .is_err_and(|e| e.key == "highlight");
         if crowded && let Some(first) = series.iter().find(|s| intent.highlight.contains(s)) {
             let first = first.clone();
             intent
@@ -2412,7 +2414,7 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
         .iter()
         .map(|s| intent.highlight.contains(s))
         .collect();
-    if !distinct_series_colours(form, &named, (false, 0), filled, pal, tone)
+    if !distinct_series_colours(form, &named, (false, 0, false), filled, pal, tone)
         .is_err_and(|e| e.key == "fields.series")
     {
         return;
@@ -2443,7 +2445,7 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
         if sums {
             marks.push(false);
         }
-        distinct_series_colours(form, &marks, (false, 0), filled, pal, tone).is_ok()
+        distinct_series_colours(form, &marks, (false, 0, false), filled, pal, tone).is_ok()
     }) else {
         return;
     };
@@ -4968,13 +4970,15 @@ fn series_scheme(named: &[bool], beside: bool, filled: bool) -> Vec<SeriesColor>
 
 /// Refuses a series colouring in which two series draw alike, unless both
 /// are lines beside a named line, which share the last context grey past
-/// the list (ADR-003: never a silently wrong chart). `(beside, titled)`:
-/// whether the highlight names bar-line's line, and how many series the
-/// title names beside the highlight, which the fix counts ([`crowded_fix`]).
+/// the list (ADR-003: never a silently wrong chart). `(beside, titled,
+/// other)`: whether the highlight names bar-line's line, how many series
+/// the title names beside the highlight, which the fix counts, and whether
+/// the highlight names a series called Other, which the fix leaves alone
+/// ([`crowded_fix`]).
 fn distinct_series_colours(
     form: &Form,
     named: &[bool],
-    (beside, titled): (bool, usize),
+    (beside, titled, other): (bool, usize, bool),
     filled: bool,
     pal: &Palette,
     tone: Tone,
@@ -5019,7 +5023,7 @@ fn distinct_series_colours(
                     count(|s| matches!(s, SeriesColor::Neutral(_))) - grey_line,
                     pal.neutrals.len() - grey_line
                 ),
-                crowded_fix(form, pal.neutrals.len() - grey_line, true, titled),
+                crowded_fix(form, pal.neutrals.len() - grey_line, true, (titled, other)),
             ),
             SeriesColor::Series(_) | SeriesColor::Rest(_) => IntentError::new(
                 "fields.series",
@@ -5028,7 +5032,7 @@ fn distinct_series_colours(
                     named.len(),
                     pal.series - line
                 ),
-                crowded_fix(form, pal.series - line, false, titled),
+                crowded_fix(form, pal.series - line, false, (titled, other)),
             ),
         });
     }
@@ -5037,17 +5041,29 @@ fn distinct_series_colours(
 
 /// The fix of a refusal of more series than form `form` tells apart,
 /// `told`, beside the highlight where `beside`: keep the top ones and group
-/// the rest as Other, one colour going to it, except on grouped bars and
-/// lines, which may be rates or averages that are not summed, so they leave
-/// the rest out (ADR-171). Where the title names more series than that,
-/// `titled`, the model's route keeps every one, so the fix says to name
-/// fewer there.
-fn crowded_fix(form: &Form, told: usize, beside: bool, titled: usize) -> String {
-    let (keep, rest) = match form.layout {
-        Layout::Grouped | Layout::Line | Layout::Slope | Layout::Bump => {
-            (told, "leave the rest out")
-        }
-        _ => (told - 1, "group the rest as Other"),
+/// the rest as Other, one colour going to it, except on grouped bars,
+/// bar-line's columns and lines, which may be rates or averages that are
+/// not summed, and where the highlight names a series called Other, which
+/// the rest would join, `other`: those leave the rest out (ADR-171). A 100%
+/// stack whose highlight names its own Other cannot do either, as leaving
+/// rows out re-bases every share (ADR-003), so it is told to rename that
+/// series to what it holds or highlight a named one. Where the title names
+/// more series than that, `titled`, the model's route keeps every one, so
+/// the fix says to name fewer there.
+fn crowded_fix(form: &Form, told: usize, beside: bool, (titled, other): (usize, bool)) -> String {
+    if other && form.layout == Layout::Shares {
+        return "rename the highlighted Other to what it holds so the rest can be grouped as \
+                Other, or highlight a named series, or pick another form"
+            .to_string();
+    }
+    let summed = !matches!(
+        form.layout,
+        Layout::Grouped | Layout::BarLine | Layout::Line | Layout::Slope | Layout::Bump
+    );
+    let (keep, rest) = if summed && !other {
+        (told - 1, "group the rest as Other")
+    } else {
+        (told, "leave the rest out")
     };
     let by = if beside { " beside the highlight" } else { "" };
     if titled > keep {
