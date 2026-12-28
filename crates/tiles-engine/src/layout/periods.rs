@@ -408,7 +408,9 @@ fn keep(labels: &[(String, f32)], on: &[usize], room: usize) -> Vec<usize> {
 /// them and no more than fit, nor than `ticks`: a round clock step, a day,
 /// a week from a Monday, or months or years from January; else a clock
 /// step of whole minutes counted from the first; else every stamp, for the
-/// check under the plot to thin.
+/// check under the plot to thin. A step of seconds shorter than the run's
+/// smallest gap between two stamps is not tried: it lands on them unevenly,
+/// as a fortnight from a Monday does on the first of each month.
 fn times(
     labels: &[(String, f32)],
     stamps: &[Stamp],
@@ -455,6 +457,11 @@ fn times(
     // so the times drawn are still evenly apart. Dates, whole days apart,
     // land on every such step, so it never thins them.
     let first = stamps[0].seconds();
+    let gap = stamps
+        .windows(2)
+        .map(|w| w[1].seconds() - w[0].seconds())
+        .min()
+        .unwrap_or(0);
     let from_first = TIME_STEPS
         .into_iter()
         .filter(|n| n % 60 == 0 && *n < DAY)
@@ -464,7 +471,8 @@ fn times(
         .map(Step::Seconds)
         .chain(MONTH_STEPS.into_iter().chain(YEAR_STEPS).map(Step::Months))
         .map(|step| (step, None))
-        .chain(from_first);
+        .chain(from_first)
+        .filter(|(step, _)| !matches!(step, Step::Seconds(n) if *n < gap));
     for (step, from) in steps {
         let on = on(stamps.len(), |i| match (step, from) {
             (Step::Seconds(n), Some(first)) => (stamps[i].seconds() - first).rem_euclid(n) == 0,
@@ -883,6 +891,76 @@ mod tests {
         assert_eq!(
             texts(&out),
             ["Jan 00", "Jan 05", "Jan 10", "Jan 15", "Jan 20", "Jan 25"]
+        );
+    }
+
+    #[test]
+    fn months_never_keep_a_step_of_days_or_weeks() {
+        // A fortnight from a Monday lands on nine scattered firsts of a
+        // month in ten years, Feb 21 and Mar 21 among them, and a fortnight
+        // or two days on six in three or five: the steps of months and
+        // years are kept instead.
+        let cases: [(i64, i64, usize, &[&str]); 5] = [
+            (
+                2016,
+                120,
+                9,
+                &["Jan 16", "Jan 18", "Jan 20", "Jan 22", "Jan 24", "Dec 25"],
+            ),
+            (
+                2016,
+                120,
+                18,
+                &[
+                    "Jan 16", "Jan 17", "Jan 18", "Jan 19", "Jan 20", "Jan 21", "Jan 22", "Jan 23",
+                    "Jan 24", "Jan 25", "Dec 25",
+                ],
+            ),
+            (
+                2023,
+                36,
+                6,
+                &["Jan 23", "Jul 23", "Jan 24", "Jul 24", "Jan 25", "Jul 25"],
+            ),
+            (
+                2021,
+                60,
+                6,
+                &["Jan 21", "Jan 22", "Jan 23", "Jan 24", "Jan 25", "Dec 25"],
+            ),
+            (
+                2020,
+                72,
+                10,
+                &[
+                    "Jan 20", "Jan 21", "Jan 22", "Jan 23", "Jan 24", "Jan 25", "Dec 25",
+                ],
+            ),
+        ];
+        for (year, months, room, want) in cases {
+            let run = monthly(year, months);
+            let refs: Vec<&str> = run.iter().map(String::as_str).collect();
+            let out = readable(&at(&refs), true, |_| room, usize::MAX).unwrap();
+            assert_eq!(
+                texts(&out),
+                want,
+                "{months} months from {year}, room {room}"
+            );
+        }
+        // Days and weeks, a step no shorter than their gap, keep their
+        // Mondays and fortnights.
+        let start = stamp("2026-11-30").unwrap().days();
+        let days: Vec<String> = (0..28).map(|d| civil(start + d)).collect();
+        let refs: Vec<&str> = days.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["30 Nov", "7 Dec", "14 Dec", "21 Dec"]);
+        let start = stamp("2026-10-05").unwrap().days();
+        let weeks: Vec<String> = (0..12).map(|w| civil(start + 7 * w)).collect();
+        let refs: Vec<&str> = weeks.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["5 Oct", "19 Oct", "2 Nov", "16 Nov", "30 Nov", "14 Dec"]
         );
     }
 

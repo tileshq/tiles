@@ -766,38 +766,46 @@ fn a_day_of_times_draws_them_evenly_apart_on_or_off_the_round_steps() {
 }
 
 #[test]
-fn a_decade_of_months_draws_even_years() {
+fn months_draw_even_months_or_years_at_every_width() {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
-    // The first of each month from January 2016 to December 2025.
-    let xs: Vec<String> = (0..120)
-        .map(|m| format!("{}-{:02}-01", 2016 + m / 12, m % 12 + 1))
-        .collect();
-    for width in (400..=640).step_by(16) {
-        #[allow(clippy::cast_precision_loss)]
-        // A card's width in px.
-        let drawn = under_at("line", &xs, width as f32);
-        // Months since January 2000.
-        let at: Vec<i64> = drawn
-            .iter()
-            .map(|l| {
-                let (m, y) = l
-                    .split_once(' ')
-                    .unwrap_or_else(|| panic!("{l}: {drawn:?}"));
-                let m = MONTHS.iter().position(|n| *n == m);
-                let m = m.unwrap_or_else(|| panic!("{l}: {drawn:?}"));
-                y.parse::<i64>().unwrap() * 12 + i64::try_from(m).unwrap()
-            })
+    // The first of each month for a decade from January 2016, and for
+    // three, five and six years, on cards from 400 px to the widest.
+    for (year, months) in [(2016, 120), (2023, 36), (2021, 60), (2020, 72)] {
+        let xs: Vec<String> = (0..months)
+            .map(|m| format!("{}-{:02}-01", year + m / 12, m % 12 + 1))
             .collect();
-        assert!(at.len() >= 3, "{width} px: {drawn:?}");
-        // Two, five or ten years, every label between the ends a January
-        // of a year the step divides.
-        assert_even(&at, &[24, 60, 120], &drawn, &format!("{width} px"));
-        let step = at.windows(2).map(|w| w[1] - w[0]).max().unwrap();
-        assert!(
-            at[1..at.len() - 1].iter().all(|m| m % step == 0),
-            "{width} px: {drawn:?}"
-        );
+        for width in (400..=2400).step_by(16) {
+            #[allow(clippy::cast_precision_loss)]
+            // A card's width in px.
+            let drawn = under_at("line", &xs, width as f32);
+            let what = format!("{months} months from {year} at {width} px");
+            // Where every month fits, every one is drawn as a date.
+            if drawn.len() == xs.len() {
+                continue;
+            }
+            // Months since January 2000.
+            let at: Vec<i64> = drawn
+                .iter()
+                .map(|l| {
+                    let (m, y) = l
+                        .split_once(' ')
+                        .unwrap_or_else(|| panic!("{what}: {drawn:?}"));
+                    let m = MONTHS.iter().position(|n| *n == m);
+                    let m = m.unwrap_or_else(|| panic!("{what}: {drawn:?}"));
+                    y.parse::<i64>().unwrap() * 12 + i64::try_from(m).unwrap()
+                })
+                .collect();
+            assert!(at.len() >= 3, "{what}: {drawn:?}");
+            // Months or years, every label between the ends the first of a
+            // month the step divides, counted from January.
+            assert_even(&at, &[1, 2, 3, 6, 12, 24, 60, 120], &drawn, &what);
+            let step = at.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+            assert!(
+                at[1..at.len() - 1].iter().all(|m| m % step == 0),
+                "{what}: {drawn:?}"
+            );
+        }
     }
 }
