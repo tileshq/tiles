@@ -10291,6 +10291,15 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
         let kept = periods_kept(&months, title, &["2026-05"]);
         assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
     }
+    // ADR-003: the lower-case guard covers month periods only, so on a card
+    // of days a month word next to an ordinal still names the day. Changing
+    // this answer is a deliberate change to that sentence.
+    let days = ["2026-04-01", "2026-05-01", "2026-06-01"];
+    assert_eq!(
+        periods_kept(&days, "Signups may 1st dip", &["2026-05-01"]),
+        ["2026-05-01"],
+        "K1"
+    );
     assert_eq!(
         periods_kept(&months, "May 2026 set a record", &["2026-05"]),
         ["2026-05"],
