@@ -1905,10 +1905,11 @@ fn modelled_rows(bytes: &[u8], step: usize) -> Vec<String> {
 
 /// The rows a terminal shows: it decodes UTF-8 before it reads sequences,
 /// so a broken character is a U+FFFD wherever it stands. A character after
-/// an ESC and its intermediates ends the escape, and any string it was in,
-/// and is dropped with it, as xterm 390 and kitty show; a control inside
-/// the escape is done in place. `vt100` reads past such a character, so the
-/// oracle puts a CAN, which ends all and draws nothing, there.
+/// an ESC and its intermediates, or inside a CSI, ends the escape, and any
+/// string it was in, and is dropped with it, as xterm 390 and kitty show; a
+/// control inside the escape is done in place. `vt100` reads past such a
+/// character, so the oracle puts a CAN, which ends all and draws nothing,
+/// there.
 /// `vt100` draws no U+FFFD, so `¿` stands for it on both sides; a
 /// character not yet whole is not drawn.
 fn shown(bytes: &[u8]) -> Vec<String> {
@@ -1922,6 +1923,26 @@ fn shown(bytes: &[u8]) -> Vec<String> {
     let mut text = String::new();
     let mut at = 0;
     while at < chars.len() {
+        if chars[at] == '\x1b' && chars.get(at + 1) == Some(&'[') {
+            // So it is inside a CSI, after its parameters and intermediates.
+            let inside = |c: &char| {
+                (' '..='?').contains(c) || (c.is_ascii_control() && !"\x18\x1a\x1b".contains(*c))
+            };
+            let after = chars[at + 2..]
+                .iter()
+                .position(|c| !inside(c))
+                .map(|n| at + 2 + n);
+            if let Some(char_at) = after.filter(|&n| !chars[n].is_ascii()) {
+                text.extend(
+                    chars[at + 2..char_at]
+                        .iter()
+                        .filter(|c| c.is_ascii_control() && **c != '\x7f'),
+                );
+                text.push('\x18');
+                at = char_at + 1;
+                continue;
+            }
+        }
         if chars[at] == '\x1b' {
             // A control inside the escape is done there, and the escape
             // stays open; CAN, SUB and ESC end it.
@@ -1997,6 +2018,18 @@ fn malformed_bytes_leave_the_screen_a_terminal_shows() {
         // A character cut short there ends where its bytes stop.
         (b"ab\x1b\xe4\xb87cd", "ab7cd"),
         (b"ab\x1b\xe4\x1b7cd", "abcd"),
+        // A C1 control spelt in UTF-8 is such a character: Tiles never acts
+        // on one, as kitty 0.32.2, foot 1.16.2 and xterm #413 show.
+        ("ab\x1b\u{9b}7cd".as_bytes(), "ab7cd"),
+        ("ab\x1b\u{9b}[5Ccd".as_bytes(), "ab[5Ccd"),
+        // So does a character inside a CSI, and the final after it is text.
+        (b"ab\x1b[\xb8cd", "abcd"),
+        ("ab\x1b[1\u{d6}Zcd".as_bytes(), "abZcd"),
+        ("ab\x1b[1\u{4e16}Zcd".as_bytes(), "abZcd"),
+        ("ab\x1b[5\u{c3}cd".as_bytes(), "abcd"),
+        ("ab\x1b[1 \u{e9}Zcd".as_bytes(), "abZcd"),
+        (b"ab\x1b[1\xe4\xb8Zcd", "abZcd"),
+        (b"ab\x1b[1\xe4\x1b[5Ccd", "ab     cd"),
         // A character cut by a sequence is one U+FFFD there, and the bytes
         // after it are no part of it.
         (
@@ -2032,6 +2065,30 @@ fn malformed_bytes_leave_the_screen_a_terminal_shows() {
             );
         }
     }
+}
+
+#[test]
+fn a_character_inside_a_csi_sets_no_mode() {
+    // xterm 390 and kitty 0.32.2 refuse a mode change that holds one: the
+    // cursor stays shown, and no mouse mode reaches the terminal.
+    for bytes in [
+        "ab\x1b[?\u{d6}25lcd",
+        "ab\x1b[?\u{e9}25lcd",
+        "ab\x1b[?25\u{d6}lcd",
+    ] {
+        let m = modelled(bytes);
+        assert!(!m.screen().hide_cursor(), "{bytes:?}");
+        assert!(m.screen().contents().starts_with("ab"), "{bytes:?}");
+    }
+    assert_eq!(
+        modelled("ab\x1b[?\u{d6}25lcd").screen().contents(),
+        "ab25lcd"
+    );
+    let mut lab = Lab::new();
+    lab.feed(b"\x1b[?1000\xc3\xa9h\x1b[?1006\xe4\xb8\x96h\x1b[?1004\xffh");
+    assert_eq!(lab.terminal(), "");
+    assert_eq!(lab.drawn(), "hhh");
+    assert_eq!(lab.counted(), 0);
 }
 
 #[test]

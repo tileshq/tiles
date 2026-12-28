@@ -27,6 +27,8 @@ With `TILES_TRACE=<file>` the file says why a session draws its cards as text, a
 
 Tiles draws for every harness: `tiles run` loads neither Pi's own image nor the Claude Code mod.
 
+A character outside ASCII inside an escape or a CSI ends it and is dropped with it, as xterm 390 and kitty 0.32.2 do, so `ESC [ ? Ö 25 l` hides no cursor. Tiles never acts on a C1 control spelt in UTF-8 and never writes one: ESC and then U+009B ends the escape and drops the U+009B, as kitty 0.32.2, foot 1.16.2 and xterm patch #413 do (xterm 390 keeps the ESC open).
+
 ## Tiles' own scroll
 
 A harness on its main screen that asks for no mouse, as Claude Code does there, gets Tiles' scroll: the wheel moves the view over the newest 10,000 lines, the last row says how far up it is, and any key takes it back. While a block is typed the wheel moves over the held screen, the lines above it first, so no row of it is blank. When the block is whole its card comes as it does with no wheel, with its entrance, and the view stays as many lines up from the end.
