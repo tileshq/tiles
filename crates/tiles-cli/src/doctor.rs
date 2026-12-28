@@ -287,7 +287,7 @@ fn omni_line(i: &Inputs<'_>) -> (String, bool, Option<String>) {
 }
 
 /// The Omni line with no Omni URL anywhere Tiles reads one.
-const NOT_CONNECTED: &str = "omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (https://github.com/tileshq/tiles/blob/main/docs/omni.md)";
+const NOT_CONNECTED: &str = "omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)";
 
 /// What Tiles reaches over the network on its own: the daily update check
 /// while it runs (ADR-032), Omni queries to its host while there is a login
@@ -1524,7 +1524,7 @@ network: only Omni queries to acme.omniapp.co",
   codex    /usr/local/bin/codex  0.180.0 (tested with 0.180.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
 cards: {root}/cache/cards, 0 saved
-omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (https://github.com/tileshq/tiles/blob/main/docs/omni.md)
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
 update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
 network: none",
                 snapshot_head(),

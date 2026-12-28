@@ -511,7 +511,7 @@ fn setups_row_for_an_unreadable_login_says_what_finishes_it() {
 #[test]
 fn the_note_says_what_each_harness_does() {
     let half = login(&[("TILES_OMNI_URL", "https://acme.omniapp.co")], &empty());
-    let why = "there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (https://github.com/tileshq/tiles/blob/main/docs/omni.md)";
+    let why = "there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md)";
     for (h, dry_run, then) in [
         (Harness::Claude, false, ""),
         (Harness::Claude, true, ""),
@@ -927,7 +927,7 @@ fn a_session_says_why_its_tools_ask() {
         Source::Environment,
         ConfigError::MixedSources("TILES_OMNI_URL"),
     );
-    let why = "there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (https://github.com/tileshq/tiles/blob/main/docs/omni.md)";
+    let why = "there is an Omni login, but it cannot be used: TILES_OMNI_URL is set but not TILES_OMNI_API_KEY; set both, or unset it to use the Keychain (docs/omni.md)";
     for (h, then) in [
         (Harness::Pi, ". Pi asks before it fetches from Omni"),
         (
