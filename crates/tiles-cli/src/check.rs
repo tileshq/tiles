@@ -273,6 +273,22 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
                  scale {candidates}"
             ),
         ),
+        Some((c, "TILES_CELL_PX")) if tiles_mcp::cell_px_from(&c).is_none() => {
+            let (w, h) = tiles_mcp::card::Look::default().cell_px;
+            let (ws, hs) = (tiles_mcp::CELL_PX_WIDTHS, tiles_mcp::CELL_PX_HEIGHTS);
+            line(
+                false,
+                &format!(
+                    "cell size: TILES_CELL_PX={c} is not a cell size cards take (WxH device px, \
+                     {}-{} by {}-{}), so cards use {w}x{h} device px, the default cell \
+                     {candidates}",
+                    ws.start(),
+                    ws.end(),
+                    hs.start(),
+                    hs.end()
+                ),
+            )
+        }
         Some((c, from)) => line(
             true,
             &format!("cell size: {c} device px, from {from} {candidates}"),
@@ -988,7 +1004,8 @@ mod tests {
     }
 
     /// The cell size line names `TILES_CELL_PX` only when the size came from
-    /// that variable; a size the terminal gave is named by its source alone.
+    /// that variable; a size the terminal gave is named by its source alone,
+    /// and a value the card server ignores fails with the cell cards use.
     #[test]
     fn cell_size_names_tiles_cell_px_only_when_it_is_set() {
         let dir = cache("cell-px");
@@ -1015,6 +1032,19 @@ mod tests {
             ),
             "{lines:#?}"
         );
+        // A value the card server does not take keeps its default cell, so
+        // the line fails and names that cell, not the value.
+        for bad in ["abc", "0x0", "500x900", ""] {
+            let lines = run(
+                &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CELL_PX", bad)],
+                &dir,
+                window,
+            );
+            let want = format!(
+                "fail cell size: TILES_CELL_PX={bad} is not a cell size cards take (WxH device px, 2-200 by 2-400), so cards use 16x32 device px, the default cell (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
+            );
+            assert!(has(&lines, &want), "{bad:?}: {lines:#?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
