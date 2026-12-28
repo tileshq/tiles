@@ -1419,6 +1419,46 @@ fn mode_1047_switches_screens_and_leaves_the_cursor_where_it_is() {
 }
 
 #[test]
+fn mode_1047_with_origin_mode_lands_where_the_memory_terminal_has_it() {
+    // xterm 390 shares one origin mode and one scroll region between its
+    // screens, and keeps the cursor's place on the screen across 1047. The
+    // memory terminal keeps both per screen (see `switched`). Each row is
+    // the bytes, the model's cursor, and xterm's.
+    for (bytes, model, xterm) in [
+        // Set on the alternate screen and used on the main one: the model's
+        // main screen has origin mode off, so `2;3 H` goes elsewhere there,
+        // and the switch back ends in xterm's place all the same.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[2;3H\x1b[?1047h",
+            (3, 2),
+            (3, 2),
+        ),
+        // The documented limit: origin mode turned off again on the main
+        // screen stays on for the model's alternate one, which reads the
+        // switch's move inside its scroll region.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[?6l\x1b[2;3H\x1b[?1047h",
+            (3, 2),
+            (1, 2),
+        ),
+        // Set on the screen left, so the screen switched to has it off.
+        ("\x1b[3;6r\x1b[?6h\x1b[2;3H\x1b[?1047h", (3, 2), (3, 2)),
+        // Set on the alternate screen, which keeps it across a visit.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[?1047h\x1b[1;1H",
+            (2, 0),
+            (2, 0),
+        ),
+    ] {
+        let m = modelled(bytes);
+        assert!(m.screen().alternate_screen(), "{bytes:?}");
+        assert_eq!(m.screen().cursor_position(), model, "{bytes:?}");
+        // Only the documented limit parts from xterm.
+        assert_eq!(model != xterm, bytes.contains("\x1b[?6l"), "{bytes:?}");
+    }
+}
+
+#[test]
 fn with_autowrap_off_a_row_ends_at_the_last_column() {
     // Pi runs its whole session so. A terminal keeps the cursor on the last
     // column and writes each further character over it.
