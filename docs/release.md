@@ -1,6 +1,6 @@
 # Releases and nightlies
 
-The release workflow, `.github/workflows/release.yml`, has two channels. Neither runs until the repository variable `PUBLIC` is `true`.
+The release workflow, `.github/workflows/release.yml`, has two channels ([ADR-229](adr/ADR-229-nightly-builds-are-opt-in-prereleases-and-a-release-promotes-one-that-ran.md)). Neither runs until the repository variable `PUBLIC` is `true`.
 
 ## Nightly
 
