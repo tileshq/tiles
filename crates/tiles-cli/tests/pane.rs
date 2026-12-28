@@ -1588,12 +1588,11 @@ fn the_status_line_says_when_the_pane_read_a_closing_total() {
 
 // `tiles pane` reads a call through the pass that corrects it, as the chart
 // tool does. What that pass changed is on the first frame's status line, in
-// the words `tiles render` prints. The sentences themselves are checked on
-// the gallery's column card under a title that names no month at all, whose
-// highlight the pass leaves out, and its note with it, whatever its rule
-// makes of a title that spells a month out ("November") and a highlight
-// written short ("Nov"); that rule is the pass's, not the pane's, and today
-// it leaves the highlight out of the card as it stands too.
+// the words `tiles render` prints. The gallery's column card highlights `Nov`
+// and puts a note on it under a title that spells the month out
+// ("November"), which does not name `Nov` as written, so the pass leaves the
+// highlight out and the note with it. The two sentences are the ones the
+// decision record quotes; before the pane said them, its line held neither.
 #[test]
 fn the_status_line_says_what_was_corrected_as_the_call_was_read() {
     const NO_HIGHLIGHT: &str = "The title names no highlighted value (\"Nov\"), so Tiles drew \
@@ -1601,37 +1600,16 @@ fn the_status_line_says_what_was_corrected_as_the_call_was_read() {
     const NO_NOTE: &str = "Tiles left the note out, since no highlighted mark carries it.";
     let gallery = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../tiles-engine/tests/intents/gallery/column-highlight.json");
-    let as_it_stands = std::fs::read_to_string(&gallery).unwrap();
-    let mut call: serde_json::Value = serde_json::from_str(&as_it_stands).unwrap();
-    call["title"] = "Refunds nearly doubled after the checkout bug".into();
-    let dir = std::env::temp_dir().join(format!("tiles-chart-corrected-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let no_month = dir.join("no-month.json");
-    std::fs::write(&no_month, call.to_string()).unwrap();
     // A line with room for both sentences whole; a note that leaves the
     // keys no room drops them (ADR-070), so wait for the line itself.
-    let first_frame = |name: &str, input: &Path| {
-        let mut pane = Pane::start_in(name, input, &[], (ROWS, 260), None);
-        let status = pane.wait_from(0, b"\x1b[2K");
-        pane.wait_from(status, b"\x1b[?2026l");
-        pane.send(b"q");
-        let (status, out, _) = pane.finish();
-        assert!(status.success(), "{name}: {status:?}");
-        out
-    };
-    // The card as it stands: the line holds whatever the read left on it.
-    // This would pass on a card the pass left alone; the copy below is
-    // where the sentences are checked.
-    let out = first_frame("corrected-gallery", &gallery);
-    let read = Dashboard::of(&as_it_stands);
-    for note in &read.call.intents[0].notes {
-        assert!(has(&out, note.as_bytes()), "the gallery's card: {note}");
-    }
-    let out = first_frame("corrected-no-month", &no_month);
-    let _ = std::fs::remove_dir_all(&dir);
+    let mut pane = Pane::start_in("corrected-gallery", &gallery, &[], (ROWS, 260), None);
+    let status = pane.wait_from(0, b"\x1b[2K");
+    pane.wait_from(status, b"\x1b[?2026l");
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
     for note in [NO_HIGHLIGHT, NO_NOTE] {
-        assert!(has(&out, note.as_bytes()), "under no month: {note}");
+        assert!(has(&out, note.as_bytes()), "the gallery's card: {note}");
     }
 }
 

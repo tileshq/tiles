@@ -3445,9 +3445,9 @@ mod tests {
                 fetches: false,
                 job: None,
             }),
-            // The gallery's column card under a title that names no month.
+            // The gallery's column card, whose highlight the pass leaves out.
             "c0221c" => Ok(Saved {
-                json: corrected(),
+                json: gallery_column(),
                 fetches: false,
                 job: None,
             }),
@@ -3586,30 +3586,16 @@ mod tests {
         .unwrap()
     }
 
-    /// That card under a title that names no month at all. Whether a title
-    /// that spells a month out ("November") names a highlight written short
-    /// ("Nov") is the correction pass's rule, not the pane's, and that rule
-    /// may change; today the pass leaves the highlight out of the card as it
-    /// stands too. A title that names no month leaves the highlight out, and
-    /// its note with it, under any such rule (ADR-003), so the sentences the
-    /// pane must say are checked on this copy.
-    fn corrected() -> String {
-        let mut call: serde_json::Value = serde_json::from_str(&gallery_column()).unwrap();
-        call["title"] = "Refunds nearly doubled after the checkout bug".into();
-        call.to_string()
-    }
-
-    /// What that pass says it left out of [`corrected`].
+    /// What that pass says it left out of [`gallery_column`]: its title
+    /// spells the month out ("November"), which does not name `Nov` as
+    /// written, so the pass leaves the highlight out, and the note with it.
     const NO_HIGHLIGHT: &str = "The title names no highlighted value (\"Nov\"), so Tiles drew \
         the card without a highlight; highlight only the items a title's claim names.";
     const NO_NOTE: &str = "Tiles left the note out, since no highlighted mark carries it.";
 
     // The pane reads a call through the pass that corrects it, as the chart
     // tool does, and says what that pass changed, in the words and the order
-    // `tiles render` prints. The sentences themselves are checked on the
-    // copy under a title that names no month. The check on the gallery's
-    // card as it stands holds the pane to whatever the read left on that
-    // card; it would pass on a card the pass left alone.
+    // `tiles render` prints.
     #[test]
     fn the_pane_says_what_was_corrected_as_it_read_the_call() {
         let painter = EnginePainter::new().unwrap();
@@ -3617,14 +3603,6 @@ mod tests {
             panic!("an inline card reaches no source")
         };
         let content = super::content(&gallery_column(), &painter, &refuse).unwrap();
-        let Content::Dashboard { call, .. } = &content else {
-            panic!("a chart call is a dashboard of one card")
-        };
-        let said = super::read_note(&content, &painter).unwrap_or_default();
-        for note in &call.intents[0].notes {
-            assert!(said.contains(note.as_str()), "{note:?} is not in {said:?}");
-        }
-        let content = super::content(&corrected(), &painter, &refuse).unwrap();
         assert_eq!(
             super::read_note(&content, &painter),
             Some(format!("{NO_HIGHLIGHT} {NO_NOTE}"))
