@@ -743,4 +743,90 @@ mod tests {
             ]
         );
     }
+
+    // Definition of done 20: the hostile-text corpus runs through the
+    // question asked before a file opens, for a saved dashboard and for a
+    // chart call, and through the list a save prints, wherever a file's own
+    // text reaches them.
+    #[test]
+    fn the_hostile_corpus_prints_plain_in_the_question_and_the_save_list() {
+        let corpus: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../fixtures/hostile/text.json"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let plain = |e: &str, lines: &[String]| {
+            assert!(!lines.is_empty(), "{e:?}");
+            for line in lines {
+                assert!(
+                    !line.chars().any(tiles_intent::text::is_unsafe_char),
+                    "{e:?}: {line:?}"
+                );
+            }
+        };
+        for e in corpus["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e.as_str().unwrap())
+        {
+            let mut doc = doc();
+            doc.title = Some(e.into());
+            doc.note = Some(e.into());
+            for card in &mut doc.cards {
+                for key in ["title", "subtitle", "note"] {
+                    card.intent.insert(key.into(), e.into());
+                }
+                if let Some(serde_json::Value::Object(omni)) =
+                    card.query.as_mut().and_then(|q| q.get_mut("omni"))
+                {
+                    omni.insert("topic".into(), e.into());
+                    omni.insert("fields".into(), serde_json::json!([e, "orders.count"]));
+                    omni.insert("sorts".into(), serde_json::json!([{"field": e}]));
+                }
+                if let Some(serde_json::Value::Object(sql)) =
+                    card.query.as_mut().and_then(|q| q.get_mut("warehouse"))
+                {
+                    sql.insert("sql".into(), format!("SELECT 1 -- {e}\nFROM t").into());
+                    sql.insert("target".into(), e.into());
+                }
+            }
+            plain(e, &question(&doc, e, Known::Elsewhere));
+            plain(e, &question(&doc, e, Known::Changed));
+            plain(e, &holds(&doc));
+
+            // A chart call: its file's name, and each string of it the
+            // chart tool reads rather than refuses (a refused call asks
+            // nothing, so nothing is shown).
+            let mut calls = vec![call()];
+            for (at, key, value) in [
+                ("/data/omni", "topic", e.into()),
+                (
+                    "/data/omni",
+                    "fields",
+                    serde_json::json!([e, "orders.count"]),
+                ),
+                ("/data/omni", "sorts", serde_json::json!([{"field": e}])),
+                (
+                    "/row/0/data/warehouse",
+                    "sql",
+                    format!("SELECT 1 -- {e}\nFROM t").into(),
+                ),
+                ("/row/0/data/warehouse", "target", e.into()),
+            ] {
+                let mut call = call();
+                call.pointer_mut(at).unwrap()[key] = value;
+                calls.push(call);
+            }
+            for (i, call) in calls.iter().enumerate() {
+                match Asked::of_call(&call.to_string()) {
+                    Some(asked) => plain(e, &asked.question(e, Kind::Call)),
+                    None => assert_ne!(i, 0, "the plain call is read"),
+                }
+            }
+        }
+    }
 }
