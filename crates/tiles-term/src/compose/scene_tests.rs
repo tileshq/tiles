@@ -9892,6 +9892,28 @@ fn a_block_is_told_whole_once_when_its_last_row_is_in() {
     assert_eq!(lab.scene.wholes(), Vec::<String>::new());
 }
 
+/// The trace's other line for a card: a block is told seen once, at its
+/// first row in, long before it is whole, so that `tiles check` tells a
+/// block left blank from a card the agent never put in its reply.
+#[test]
+fn a_block_is_told_seen_once_from_its_first_row() {
+    let mut lab = Lab::new(FULL.rows, 60);
+    lab.card_rows = N;
+    let states = typed(FULL, N);
+    let mut told = Vec::new();
+    for (i, s) in states.iter().enumerate() {
+        lab.step(s);
+        told.extend(lab.scene.shown().into_iter().map(|id| (i, id)));
+    }
+    let [(at, id)] = &told[..] else {
+        panic!("{told:?}");
+    };
+    assert!(*at + 1 < states.len(), "told at {at} of {}", states.len());
+    assert_eq!(lab.scene.wholes(), std::slice::from_ref(id));
+    lab.step(states.last().expect("states"));
+    assert_eq!(lab.scene.shown(), Vec::<String>::new());
+}
+
 /// `OpenCode`'s screen is 16 rows by 58, one line said. The agent begins a
 /// block, so the conversation is held. The window grows to 17 rows, and the
 /// agent draws its screen for 17 rows, its box at row 13. Every held frame

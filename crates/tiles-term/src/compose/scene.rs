@@ -891,6 +891,10 @@ pub struct Scene {
     /// The blocks first seen whole with their card since
     /// [`Scene::wholes`] was last asked.
     wholes: Vec<String>,
+    /// The blocks first seen at all since [`Scene::shown`] was last asked,
+    /// and those seen before.
+    shown: Vec<String>,
+    met: VecDeque<String>,
 }
 
 impl Default for Scene {
@@ -946,6 +950,8 @@ impl Default for Scene {
             left: Vec::new(),
             notes: Vec::new(),
             wholes: Vec::new(),
+            shown: Vec::new(),
+            met: VecDeque::new(),
         }
     }
 }
@@ -1216,6 +1222,7 @@ impl Scene {
     /// What to show of `grid`, whose rows are `look`; right of `edge` stays
     /// live.
     pub fn arrange(&mut self, grid: &Grid, look: &Look, edge: u16, now: Duration) -> Arranged {
+        self.met(look);
         if let Some(held) = self.torn(grid, now) {
             return held;
         }
@@ -1576,6 +1583,22 @@ impl Scene {
     /// trace says of a card, and `tiles check` reads.
     pub fn wholes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.wholes)
+    }
+
+    /// The ids of the blocks first seen, a row of them or more, since the
+    /// last call: a card whose block is never among them was not in the
+    /// agent's output, and so was never to be drawn.
+    pub fn shown(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.shown)
+    }
+
+    fn met(&mut self, look: &Look) {
+        for b in &look.blocks {
+            if !self.met.contains(&b.id) && self.shown.len() < 64 {
+                self.shown.push(b.id.clone());
+                remember(&mut self.met, b.id.clone());
+            }
+        }
     }
 
     fn note(&mut self, line: &'static str) {
