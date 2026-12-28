@@ -595,14 +595,14 @@ type Job = Box<dyn FnOnce() -> Result<Call, Fail> + Send>;
 /// Asks Omni for the rows of one query, on a thread.
 type RowsJob = Box<dyn FnOnce() -> Result<Fetched, String> + Send>;
 
-/// Makes the job that asks Omni for a drill's rows; none where this pane
-/// asks on its own thread.
-type Rows<'a> = dyn Fn(&OmniSource) -> Option<RowsJob> + 'a;
+/// Makes the job that asks Omni for a drill's rows.
+type Rows<'a> = dyn Fn(&OmniSource) -> RowsJob + 'a;
 
-/// A pane that asks for a drill's rows on its own thread.
+/// The job for a drill's rows where no source gives them: it answers at
+/// once that there is none.
 #[cfg(test)]
-fn asks_here(_: &OmniSource) -> Option<RowsJob> {
-    None
+fn no_rows(_: &OmniSource) -> RowsJob {
+    Box::new(|| Err("omni: no source".into()))
 }
 
 /// A clock that stands at fourteen minutes past nine.
@@ -2137,41 +2137,34 @@ impl App<'_> {
     /// what is asked, and the drilled card follows in [`App::loaded`]. One
     /// thing is asked for at a time. Only the drilled card changes; the
     /// rows outside the period are dropped as they arrive.
-    fn drill(&mut self) -> Result<Option<Update>, String> {
+    fn drill(&mut self) -> Option<Update> {
         let Content::Dashboard {
             call, shown, state, ..
         } = &self.content
         else {
-            return Ok(None);
+            return None;
         };
         if self.loading.is_some() || self.drilling.is_some() {
             let busy = "still asking for rows; press d again once they are drawn";
-            return Ok(Some(self.say("drill", busy)));
+            return Some(self.say("drill", busy));
         }
         let Some((card, row)) = self.pointer.and_then(|(x, y)| self.mark_at(x, y)) else {
-            return Ok(Some(self.say("drill", "point at a period, then press d")));
+            return Some(self.say("drill", "point at a period, then press d"));
         };
         let planned = plan_drill(call, shown, state, card, row);
         let (request, within, title) = match planned {
             Ok(p) => p,
-            Err(e) => return Ok(Some(self.say("drill", e))),
+            Err(e) => return Some(self.say("drill", e)),
         };
         let Some(source) = request.omni().cloned() else {
-            return Ok(Some(self.say("drill", NO_DRILL)));
+            return Some(self.say("drill", NO_DRILL));
         };
         let (wait, note) = drill_words(&title, &request);
         let wait = self.say("drill", wait);
         let (asked, since) = ((self.clock)(), Instant::now());
         self.trace.line("load", format_args!("what=drill"));
-        let Some(job) = (self.rows)(&source) else {
-            // A source that is asked on this thread: nothing is read until
-            // it answered.
-            self.send("drill", &wait)?;
-            let got = (self.fetch)(Query::Omni(&source), since).map_err(|e| format!("omni: {e}"));
-            return self.drilled(card, request, &within, note, &asked, since, got);
-        };
-        let Ok((got, wake)) = fetch_on_thread(job) else {
-            return Ok(Some(self.say("drill", "this pane could start no thread")));
+        let Ok((got, wake)) = fetch_on_thread((self.rows)(&source)) else {
+            return Some(self.say("drill", "this pane could start no thread"));
         };
         self.drilling = Some(Drilling {
             card,
@@ -2183,7 +2176,7 @@ impl App<'_> {
             got,
             wake,
         });
-        Ok(Some(wait))
+        Some(wait)
     }
 
     /// Draws the drill of card `card` that asked for `got`: the card one
@@ -2645,7 +2638,7 @@ impl App<'_> {
                     self.focused(on, next)?.map(|u| ("focus", u))
                 }
                 Event::Key(Key::Char('s')) => self.sort()?.map(|u| ("sort", u)),
-                Event::Key(Key::Char('d')) => self.drill()?.map(|u| ("drill", u)),
+                Event::Key(Key::Char('d')) => self.drill().map(|u| ("drill", u)),
                 Event::Key(Key::Char('u')) => self.undrill()?.map(|u| ("drill", u)),
                 Event::Key(Key::Char('r')) => self.reset()?.map(|u| ("reset", u)),
                 Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
@@ -2782,13 +2775,13 @@ impl App<'_> {
             Ok(saved) => saved,
             Err(not) => return self.keep(n, not),
         };
-        let asked = (self.clock)();
         if saved.fetches {
             self.opening = true;
             let wait = self.restatus("show");
             self.send("show", &wait)?;
         }
         if let Some(job) = saved.job.take() {
+            let asked = (self.clock)();
             let Ok((got, wake)) = fetch_on_thread(job) else {
                 let why = "this pane could start no thread".into();
                 return self.keep(
@@ -2810,10 +2803,13 @@ impl App<'_> {
             });
             return Ok(true);
         }
+        let asked = saved.fetches.then(|| (self.clock)());
         match content(&saved.json, &self.painter, self.fetch) {
             Ok(mut content) => {
-                if let Content::Dashboard { call, shown, .. } = &mut content {
-                    stamp(call, &asked);
+                if let (Content::Dashboard { call, shown, .. }, Some(asked)) =
+                    (&mut content, &asked)
+                {
+                    stamp(call, asked);
                     shown.clone_from(&call.intents);
                 }
                 self.put(Some(n), id, saved.fetches, content, parser)
@@ -3536,14 +3532,13 @@ fn show(
             By::Person
         }
     };
-    let rows = |source: &OmniSource| {
+    let rows = |source: &OmniSource| -> RowsJob {
         let (omni, by, source) = (fetcher.shared_omni(), by(), source.clone());
-        let job: RowsJob = Box::new(move || {
+        Box::new(move || {
             crate::serve::omni_of(&omni, || by.login())
                 .and_then(|omni| crate::serve::omni_rows(omni, &source))
                 .map_err(|e| format!("omni: {e}"))
-        });
-        Some(job)
+        })
     };
     // A call whose rows come from a source is drawn first as its waiting
     // cards, and its rows are asked for once the screen shows them
@@ -3994,8 +3989,8 @@ mod tests {
         super::drill_intent(painter, request, within, fetched)
     }
 
-    /// The same, with the rows a call names fetched by `fetch`, a drill's
-    /// too: on the pane's own thread.
+    /// The same, with the rows a call names fetched by `fetch`, and no
+    /// source for a drill's.
     fn with_app_fetching<T>(
         json: &str,
         size: (u16, u16),
@@ -4004,7 +3999,37 @@ mod tests {
         fetch: &tiles_mcp::card::Fetch<'_>,
         f: impl FnOnce(&mut App<'_>) -> T,
     ) -> T {
-        with_app_asking(json, size, link, tty, fetch, &super::asks_here, f)
+        with_app_asking(json, size, link, tty, fetch, &super::no_rows, f)
+    }
+
+    /// The job for a drill's rows that `client` asks Omni for.
+    fn rows_of(
+        client: &std::sync::Arc<tiles_omni::OmniClient>,
+    ) -> impl Fn(&tiles_intent::source::OmniSource) -> super::RowsJob + '_ {
+        move |source| {
+            let (client, source) = (std::sync::Arc::clone(client), source.clone());
+            Box::new(move || {
+                client
+                    .query(&source)
+                    .map(tiles_mcp::card::Fetched::omni)
+                    .map_err(|e| format!("omni: {e}"))
+            })
+        }
+    }
+
+    /// Reads what the pane asked for once it is here: whether the pane stays
+    /// open, or why it ends.
+    fn settle(app: &mut App<'_>) -> Result<bool, String> {
+        let mut parser = Parser::new();
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let open = app.loaded(&mut parser)?;
+            if !open || (app.loading.is_none() && app.drilling.is_none()) {
+                return Ok(open);
+            }
+            assert!(Instant::now() < end, "what the pane asked for never came");
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 
     /// The same, a drill's rows asked for by the job `rows` makes, on a
@@ -5496,7 +5521,7 @@ mod tests {
         use tiles_mcp::card::Fetched;
         use tiles_omni::replay::{ReplayServer, recorded};
         let server = ReplayServer::start("replay-key", recorded());
-        let client = tiles_omni::OmniClient::new(server.config());
+        let client = std::sync::Arc::new(tiles_omni::OmniClient::new(server.config()));
         let fetch = |q: Query<'_>, _: Instant| match q {
             Query::Omni(s) => client
                 .query(s)
@@ -5505,7 +5530,9 @@ mod tests {
             Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
         };
         let tty = Screen::default();
-        with_app_fetching(BY_MONTH, (40, 120), &no_server(), &tty, &fetch, |app| {
+        let rows = rows_of(&client);
+        let size = (40, 120);
+        with_app_asking(BY_MONTH, size, &no_server(), &tty, &fetch, &rows, |app| {
             let keys =
                 |text: &str| [" s  sort", " d  drill", " u  up"].map(|key| text.contains(key));
             let mut screen = first_line(app, &tty);
@@ -5537,6 +5564,9 @@ mod tests {
             ];
             for (events, offered) in steps {
                 screen = act(app, &tty, &screen, events);
+                // A drill's rows come on a thread, the drilled card after.
+                settle(app).unwrap();
+                screen = lines_written(&tty).pop().unwrap_or(screen);
                 assert_eq!(screen, said(app), "{events:?}");
                 assert_eq!(keys(&screen), offered, "{events:?}: {screen}");
             }
@@ -6112,7 +6142,7 @@ mod tests {
             answers_due: 0,
             tty: &Screen::default(),
             load: &no_load,
-            rows: &super::asks_here,
+            rows: &super::no_rows,
             clock: &super::at_914,
             by_agent: false,
             quotes_rows: &Cell::new(false),

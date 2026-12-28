@@ -5,7 +5,7 @@
 use tiles_engine::pane::Wait;
 use tiles_intent::{IntentError, Request};
 
-use super::{EnginePainter, Heading, Laid, LaidCard, Look, PANE_MARGIN, request};
+use super::{EnginePainter, Heading, Laid, LaidCard, Look, PANE_MARGIN, request, within};
 use crate::board;
 
 /// Where a card's rows come from, as the call names it. None of it is a
@@ -51,13 +51,18 @@ const PLOT_ROWS: u16 = 8;
 
 impl Pending {
     /// Reads call `json` as the chart tool reads a call it saved, asking no
-    /// source.
+    /// source: the cards whose rows the call holds are read with them.
     ///
     /// # Errors
     ///
-    /// The call breaks a rule.
+    /// The call breaks a rule, the rows it holds too.
     pub fn read(json: &str) -> Result<Self, IntentError> {
         let asked = request::requests(json)?;
+        for (key, r) in asked.rows.iter().flatten() {
+            if from(r) == RowsFrom::Call {
+                r.clone().into_intent().map_err(|e| within(key, e))?;
+            }
+        }
         let shape = asked.rows.iter().map(Vec::len).collect();
         let cards = asked
             .rows

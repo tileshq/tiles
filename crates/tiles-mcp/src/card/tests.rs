@@ -5707,6 +5707,34 @@ fn asking(form: &str, title: &str, data: &serde_json::Value) -> serde_json::Valu
     })
 }
 
+// ADR-220: a card whose rows the call holds is read with them, as the chart
+// tool reads it before it asks a source for the next card's: one whose
+// field names a column its rows lack is refused, and no source asked.
+#[test]
+fn a_call_is_read_with_the_rows_it_holds() {
+    use super::Pending;
+
+    let rows = serde_json::json!({ "rows": [
+        { "region": "North", "revenue": 4 }, { "region": "South", "revenue": 3 }
+    ] });
+    let omni = serde_json::json!({ "omni": {
+        "topic": "orders", "fields": ["orders.region", "orders.revenue"]
+    } });
+    let mut lacking = asking("bar", "The north leads in the call", &rows);
+    lacking["fields"]["x"] = "city".into();
+    lacking["dashboard"] = serde_json::json!({ "title": "Revenue by region" });
+    lacking["row"] = serde_json::json!([asking("bar", "The north leads in Omni", &omni)]);
+    let lacking = lacking.to_string();
+    let refused = super::Call::read(&lacking, &EnginePainter::new().unwrap(), &no_omni)
+        .map(|_| ())
+        .unwrap_err();
+    assert!(refused.to_string().contains("fields.x"), "{refused}");
+    assert_eq!(
+        Refusal::Intent(Pending::read(&lacking).unwrap_err()),
+        refused
+    );
+}
+
 // ADR-220: the pane reads a call's cards, in the order asked, their titles
 // and where each one's rows come from without asking any source, and lays
 // one waiting card out for each under the call's heading.

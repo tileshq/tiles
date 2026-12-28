@@ -3469,6 +3469,54 @@ fn a_slowed_file_card_takes_the_place_of_its_waiting_card() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// ADR-220: a call that breaks a rule is one line in the shell and takes no
+// screen, though one of its cards reads its rows from a source: here the
+// card that holds its rows names a column they do not have.
+#[test]
+fn a_call_whose_own_rows_break_a_rule_takes_no_screen() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-own-rows-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let rows = serde_json::json!([
+        { "region": "North", "revenue": 4 },
+        { "region": "South", "revenue": 3 },
+    ]);
+    std::fs::write(dir.join("rows.json"), rows.to_string()).unwrap();
+    let card = |title: &str, x: &str, data: serde_json::Value| {
+        serde_json::json!({
+            "v": 1, "form": "bar", "title": title,
+            "claim": { "kind": "rank", "tone": "neutral" },
+            "fields": { "x": x, "y": "revenue" },
+            "data": data,
+        })
+    };
+    let mut call = card(
+        "The north leads in the file",
+        "region",
+        serde_json::json!({ "file": { "path": "rows.json" } }),
+    );
+    call["dashboard"] = serde_json::json!({ "title": "Revenue by region" });
+    call["row"] = serde_json::json!([card(
+        "The north leads in the call",
+        "city",
+        serde_json::json!({ "rows": rows }),
+    )]);
+    let file = dir.join("call.json");
+    std::fs::write(&file, call.to_string()).unwrap();
+    let pane = Pane::start_in("own-rows-rule", &file, &[], (ROWS, COLS), Some(&dir));
+    let (status, out, _) = pane.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!status.success(), "{status:?}");
+    assert!(!has(&out, b"\x1b[?1049h"), "no screen is taken");
+    let text = String::from_utf8_lossy(&out);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert_eq!(lines.len(), 1, "{text:?}");
+    assert!(
+        lines[0].contains("fields.x") && lines[0].contains("city"),
+        "{text:?}"
+    );
+}
+
 // What the terminal sent before the pane left is not the shell's to read.
 #[test]
 fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {

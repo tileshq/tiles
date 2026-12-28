@@ -4,7 +4,7 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use tiles_engine::Scene;
 use tiles_intent::source::OmniSource;
@@ -13,10 +13,10 @@ use tiles_omni::OmniClient;
 use tiles_omni::replay::{ReplayServer, recorded};
 use tiles_term::input::{Event, Key, Parser};
 
-use super::super::{App, Content, Fail, Job, Lost, Rows, RowsJob, asks_here, noted, stamp};
+use super::super::{App, Content, Fail, Job, Lost, Rows, RowsJob, no_rows, noted, stamp};
 use super::{
     BARS, BY_MONTH, Screen, act, first_line, lines_written, middle, move_to, no_server, press,
-    with_app_asking,
+    settle, with_app_asking,
 };
 
 /// A dashboard of `first` and `second` side by side under a heading, its
@@ -115,7 +115,7 @@ fn with_waiting<T>(
     f: impl FnOnce(&mut App<'_>) -> T,
 ) -> T {
     let size = (40, 120);
-    with_app_asking(BARS, size, &no_server(), tty, fetch, &asks_here, |app| {
+    with_app_asking(BARS, size, &no_server(), tty, fetch, &no_rows, |app| {
         app.content = Content::Waiting {
             cards: Pending::read(json).unwrap(),
             lost: None,
@@ -124,21 +124,6 @@ fn with_waiting<T>(
         app.lay_out().unwrap();
         f(app)
     })
-}
-
-/// Reads what the pane asked for once it is here: whether the pane stays
-/// open, or why it ends.
-fn settle(app: &mut App<'_>) -> Result<bool, String> {
-    let mut parser = Parser::new();
-    let end = Instant::now() + Duration::from_secs(30);
-    loop {
-        let open = app.loaded(&mut parser)?;
-        if !open || (app.loading.is_none() && app.drilling.is_none()) {
-            return Ok(open);
-        }
-        assert!(Instant::now() < end, "what the pane asked for never came");
-        std::thread::sleep(Duration::from_millis(2));
-    }
 }
 
 /// The pixel in the middle of the mark of the row whose x is `label`, on
@@ -169,17 +154,16 @@ fn mark(app: &App<'_>, label: &str) -> (u32, u32) {
 fn rows_at<'a>(
     client: &'a Arc<OmniClient>,
     gate: &'a Gate,
-) -> impl Fn(&OmniSource) -> Option<RowsJob> + 'a {
+) -> impl Fn(&OmniSource) -> RowsJob + 'a {
     move |source| {
         let (client, wait, source) = (Arc::clone(client), gate.wait(), source.clone());
-        let job: RowsJob = Box::new(move || {
+        Box::new(move || {
             wait();
             client
                 .query(&source)
                 .map(Fetched::omni)
                 .map_err(|e| format!("omni: {e}"))
-        });
-        Some(job)
+        })
     }
 }
 
@@ -584,4 +568,36 @@ fn the_heading_says_when_it_asked() {
     );
     let full = "n".repeat(tiles_intent::MAX_SUBTITLE_CHARS);
     assert_eq!(noted(Some(&full), Some("Omni topic orders"), "09:14"), None);
+}
+
+// The time a card's rows were asked for is read only when they are asked
+// for: a card an agent opens whose rows are all in its call reads no clock,
+// and one whose rows come from a source reads it once.
+#[test]
+fn a_card_that_holds_its_rows_reads_no_clock() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static READ: AtomicUsize = AtomicUsize::new(0);
+    fn clock() -> String {
+        READ.fetch_add(1, Ordering::SeqCst);
+        "09:14".to_string()
+    }
+    let read = || READ.load(Ordering::SeqCst);
+    let tty = Screen::default();
+    let size = (40, 120);
+    with_app_asking(
+        BARS,
+        size,
+        &no_server(),
+        &tty,
+        &no_source,
+        &no_rows,
+        |app| {
+            app.clock = &clock;
+            assert!(app.show(1, "b111ed", &mut Parser::new()).unwrap());
+            assert!(matches!(app.content, Content::Dashboard { .. }));
+            assert_eq!(read(), 0, "the call holds its rows");
+            assert!(app.show(2, "0419a1", &mut Parser::new()).unwrap());
+            assert_eq!(read(), 1, "the rows are asked of a source");
+        },
+    );
 }
