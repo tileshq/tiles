@@ -962,7 +962,7 @@ fn terminal_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<(Terminal, 
     Some(found)
 }
 
-/// Whether tmux's own TERM_PROGRAM or TERM names it, as tmux sets them in
+/// Whether tmux's own `TERM_PROGRAM` or `TERM` names it, as tmux sets them in
 /// its panes.
 fn tmux_names_itself(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env("TERM_PROGRAM").is_some_and(|p| p.eq_ignore_ascii_case("tmux"))
