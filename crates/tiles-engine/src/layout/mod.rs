@@ -2722,13 +2722,13 @@ fn period(label: &str) -> Option<Period> {
 /// "July 4", "4 July", "Jul 4" or "July 4th", kept to its year the same
 /// way. A month word that is also a common word, "may", "march" or "mar",
 /// names a month only where it is capitalized, or beside a card year or a
-/// day number, so "Signups peaked in May" names `2026-05` and "Signups may
-/// recover" none. As the title's first word, which is capitalized anyway,
-/// it names its month unless the word after it, with no punctuation
-/// between, shows the common word ([`first_word_common`]), so "May was the
-/// busiest month", "May: the busiest month" and "March set a record" name
-/// `2026-05` and `2026-03`, while "May we suggest a look" and "March
-/// forward" name none.
+/// day number written bare, so "Signups peaked in May" names `2026-05` and
+/// "Signups may recover" and "Signups may 1st dip" none. As the title's
+/// first word, which is capitalized anyway, it names its month unless the
+/// word after it, with no punctuation between, shows the common word
+/// ([`first_word_common`]), so "May was the busiest month", "May: the
+/// busiest month" and "March set a record" name `2026-05` and `2026-03`,
+/// while "May we suggest a look" and "March forward" name none.
 fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
@@ -2795,7 +2795,9 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
                 && of_year(from, to)
                 && (!COMMON_MONTH_WORDS.contains(&word)
                     || capitalized(i)
-                    || beside(i, i).iter().any(|w| card_year(w) || day_number(w)))
+                    || beside(i, i)
+                        .iter()
+                        .any(|w| card_year(w) || w.parse::<u32>().is_ok() && day_number(w)))
         })
     };
     let day_named = |word: &str| {
