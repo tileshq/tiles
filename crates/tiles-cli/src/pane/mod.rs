@@ -479,10 +479,11 @@ fn open_input(input: &str, by_agent: bool, folder: &std::path::Path) -> Result<O
         }
         return crate::read_input(input).map(|json| Opened::call_file(json, shown(path)));
     }
-    let named = (!path.exists() && saved::is_name(input))
+    let names_file = path.exists() && !path.is_dir();
+    let named = (!names_file && saved::is_name(input))
         .then(|| saved::file_of(folder, input))
         .filter(|file| file.is_file());
-    if named.is_none() && !path.exists() {
+    if named.is_none() && !names_file {
         if tiles_term::block::is_card_id(input) {
             return read_call(input, false).map(Opened::card);
         }
@@ -6556,6 +6557,19 @@ mod tests {
                 .unwrap()
                 .doc
                 .is_some()
+        );
+        // A folder of the same name does not hide the dashboard saved
+        // under it: `src` is a folder where the tests run.
+        assert!(std::path::Path::new("src").is_dir());
+        std::fs::copy(&file, dir.join("src.tiles")).unwrap();
+        let opened = super::open_input("src", false, &dir).unwrap();
+        assert!(opened.doc.is_some());
+        assert_eq!(opened.name.as_deref(), Some("src"));
+        // A name that is only a folder is refused in one line.
+        let refused = super::open_input("tests", false, &dir).unwrap_err();
+        assert!(
+            refused.starts_with("cannot open tests: it is no file, and no dashboard is saved as"),
+            "{refused}"
         );
         // A file under a name that is no saved dashboard is refused.
         std::fs::write(dir.join("notes.tiles"), BARS).unwrap();
