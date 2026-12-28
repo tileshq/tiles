@@ -3024,7 +3024,8 @@ fn a_shell_wired_already_does_not_say_it_added_the_folder_to_path() {
 /// Run again with the shell already wired and the folder of `tiles` still
 /// off this tab's `PATH` after one more harness turns up, setup's only edit
 /// rewrites Tiles' script and leaves the `PATH` lines as they are, so the
-/// `Tiles on PATH` line does not say setup added the folder there.
+/// Shell line before the question and the `Tiles on PATH` line after it do
+/// not say setup adds the folder there.
 #[test]
 fn a_script_rewrite_alone_does_not_say_it_added_the_folder_to_path() {
     let dirs = dirs("shell-path-rewrite");
@@ -3041,7 +3042,12 @@ fn a_script_rewrite_alone_does_not_say_it_added_the_folder_to_path() {
         let mut r = report(
             found
                 .iter()
-                .map(|&h| (h, Plan::Current(PathBuf::from(format!("/bin/{}", h.name())))))
+                .map(|&h| {
+                    (
+                        h,
+                        Plan::Current(PathBuf::from(format!("/bin/{}", h.name()))),
+                    )
+                })
                 .collect(),
             warp(),
             &copies,
@@ -3064,9 +3070,11 @@ fn a_script_rewrite_alone_does_not_say_it_added_the_folder_to_path() {
     };
     let dir = bin.display();
     let added = format!("  Tiles on PATH  (added {dir} to PATH; open a new terminal tab)\n");
+    let also = format!("; it also adds {dir} to PATH");
     let (text, _, ok) = drive(Args::default(), &plan(&[Harness::Pi]), Some("y\n"));
     assert!(ok, "{text}");
     assert!(text.contains(&added), "{text}");
+    assert!(text.contains(&also), "{text}");
     let zshrc = std::fs::read_to_string(&places.zshrc).unwrap();
     let path_sh = std::fs::read_to_string(&places.path_sh).unwrap();
     let script = std::fs::read_to_string(&places.script).unwrap();
@@ -3074,11 +3082,20 @@ fn a_script_rewrite_alone_does_not_say_it_added_the_folder_to_path() {
     let again = plan(&[Harness::Pi, Harness::Codex]);
     let shell = again.shell.as_ref().unwrap();
     assert_eq!(
-        shell.edits.iter().map(crate::shell::Edit::describe).collect::<Vec<_>>(),
+        shell
+            .edits
+            .iter()
+            .map(crate::shell::Edit::describe)
+            .collect::<Vec<_>>(),
         vec![format!("write {}", places.script.display())],
     );
     let (text, _, ok) = drive(Args::default(), &again, Some("y\n"));
     assert!(ok, "{text}");
+    assert!(
+        text.contains("  Shell          (will add Tiles to zsh: "),
+        "{text}"
+    );
+    assert!(!text.contains(&also), "{text}");
     assert!(!text.contains(&added), "{text}");
     assert!(
         text.contains(&format!(

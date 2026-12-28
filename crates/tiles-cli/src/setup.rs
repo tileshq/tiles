@@ -1229,9 +1229,13 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
                 .map(|p| format!("read from {}", p.display())),
         )
     } else {
-        let adds = plan.path.as_ref().map_or_else(String::new, |dir| {
-            format!("; it also adds {} to PATH", dir.display())
-        });
+        let adds = plan
+            .path
+            .as_ref()
+            .filter(|_| plan.adds_path())
+            .map_or_else(String::new, |dir| {
+                format!("; it also adds {} to PATH", dir.display())
+            });
         let row = match change {
             Change::Will => Row::new(
                 Mark::Pending,
