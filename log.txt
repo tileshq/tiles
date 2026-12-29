@@ -1,0 +1,38 @@
+10:40:20Z screen 1280x800, visible frame 1280x699 at 0,30
+10:40:20Z whole-screen still I218-start
+10:40:37Z screen 1280x800, visible frame 1280x699 at 0,30
+10:40:37Z asked size 1000x690 pt of pid 14315
+10:40:37Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:40:37Z fits I218-1: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:40:39Z I218-1 card up after 1 s
+10:40:39Z still I218-1-1-card (window 225)
+10:40:50Z still I218-1-2-held-0 (window 225)
+10:40:52Z still I218-1-3-held-2s (window 225)
+10:40:52Z still I218-1-4-modes (window 225)
+10:40:55Z still I218-1-5-live (window 225)
+10:40:56Z stopped pid 14315
+10:41:18Z screen 1280x800, visible frame 1280x699 at 0,30
+10:41:18Z asked size 1000x690 pt of pid 14705
+10:41:18Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:41:18Z fits I218-2: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:41:19Z I218-2 card up after 1 s
+10:41:20Z still I218-2-1-card (window 245)
+10:41:20Z still I218-2-2-held-0 (window 245)
+10:41:22Z still I218-2-3-held-2s (window 245)
+10:41:22Z still I218-2-4-modes (window 245)
+10:41:25Z still I218-2-5-live (window 245)
+10:41:26Z stopped pid 14705
+10:41:43Z screen 1280x800, visible frame 1280x699 at 0,30
+10:41:44Z asked size 1000x690 pt of pid 15041
+10:41:44Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:41:44Z fits I218-3: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:41:45Z I218-3 card up after 1 s
+10:41:45Z still I218-3-1-card (window 264)
+10:41:46Z still I218-3-2-held-0 (window 264)
+10:41:48Z still I218-3-3-held-2s (window 264)
+10:41:48Z still I218-3-4-modes (window 264)
+10:41:50Z still I218-3-5-live (window 264)
+10:41:51Z stopped pid 15041
+10:41:59Z dynamic profile removed
+10:41:59Z iTerm2 defaults put back from iterm-before.plist (exit 0)
+10:41:59Z iTerm2 Default Bookmark Guid now: 4BF822FC-2A2B-44AF-B381-D6386DB69B86

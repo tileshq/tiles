@@ -1,0 +1,184 @@
+I218: a harness killed inside a synchronized update leaves the terminal clean
+RC v0.4.0 release binary
+VM-B
+Grok weekly % at start: 16.6% (not readable live on this VM)
+Grok weekly % at I218 end: 16.6% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+  0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+  d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+  fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+gh release view v0.4.0: tagName v0.4.0, isPrerelease false, publishedAt 2026-12-28T22:50:08Z, all 8 assets present.
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+brief commit: c236e8c8da190aae773b0e9ce0edbbeff27edeba
+brief.md sha256: 1deefbdd567723b933c7df1712d67003f38a444a481d78739b6982c33a7511c0
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+killme.py, modes.py and bar.json rechecked before use.
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+RC v0.4.0 release binary
+
+iTerm2 3.7.10, already installed.
+Leftover Warp pid 740 and Device Hub pid 1763 left running. Tips notification not clicked.
+
+I0 presets left in place during the three runs
+Default Bookmark Guid = grok-b51
+NoSyncTipsDisabled = 1
+NoSyncPermissionToShowTip = 0
+SUEnableAutomaticChecks = 0
+SUAutomaticallyUpdate = 0
+SUHasLaunchedBefore = 1
+OpenNoWindowsAtStartup = 1
+EnableAPIServer: key not set (only read)
+profile Guid: grok-b51
+
+Pre-job
+prompts_now I218-start (10:40:20Z): dialogs none. Whole-screen still I218-start.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Click point, all three runs
+Window 1000x690 at 0,30. Text row "after the block" still 80,455; screen 80,485. Pointer then to menu bar 640,5. Then typ u.
+
+I218-1 PASS
+ps: 14315 1 ?? iTerm2. prompts_now I218-1-window: dialogs none.
+fits I218-1: window 1000x690 at 0,30.
+size 139 cols, 38 rows. Card up after 1 s. pid file present.
+Still I218-1-1-card: bar card Germany leads revenue by region whole, after the block.
+Trace:
+  tiles session 18cdd55cfd4703d0 on the kitty-placeholders route, 38 rows by 139 columns
+  772.6 83f2c4 whole: its block is on screen with its card
+Doctor render route: kitty-placeholders.
+Still I218-1-2-held-0: card still on screen, after the block. The kill had not yet cleared the window.
+Still I218-1-3-held-2s: no card, picture or strip. status 137. modes lines. shell I218-1$.
+Still I218-1-4-modes: same, no card.
+Still I218-1-5-live: date twice as typed, scroll up, no card in the scrollback.
+status.txt: 137
+alt: kitty key flags (alternate screen): 0; 1000 1002 1006 2026 reset; 25 set; 1049 set; 2004 reset
+main: kitty key flags: 0; 1000 1002 1006 1049 2026 reset; 25 set; 2004 reset
+trace after whole: no further lines. compose: gave up: none.
+stopapp 14315.
+
+I218-2 PASS
+ps: 14705 1 ?? iTerm2. prompts_now I218-2-window: dialogs none.
+fits I218-2: window 1000x690 at 0,30.
+size 139 cols, 38 rows. Card up after 1 s.
+Still I218-2-1-card: bar card whole, after the block.
+Trace:
+  tiles session 18cc5866829d3c80 on the kitty-placeholders route, 38 rows by 139 columns
+  214.7 731063 whole: its block is on screen with its card
+Still I218-2-2-held-0: card gone. Header line and after the block still on screen. Title python3.
+Still I218-2-3-held-2s: no card, picture or strip. status 137. modes. shell I218-2$.
+Still I218-2-4-modes: no card.
+Still I218-2-5-live: date twice as typed, no card in the scrollback.
+status.txt: 137
+alt and main modes match run 1. 2004 reset.
+trace after whole: no further lines. compose: gave up: none.
+stopapp 14705.
+
+I218-3 PASS
+ps: 15041 1 ?? iTerm2. prompts_now I218-3-window: dialogs none.
+fits I218-3: window 1000x690 at 0,30.
+size 139 cols, 38 rows. Card up after 1 s.
+Still I218-3-1-card: bar card whole, after the block.
+Trace:
+  tiles session 18ce806c7db04c98 on the kitty-placeholders route, 38 rows by 139 columns
+  193.1 f662d8 whole: its block is on screen with its card
+Still I218-3-2-held-0: card gone. Header line and after the block still on screen. Title Python.
+Still I218-3-3-held-2s: no card, picture or strip. status 137. modes. shell I218-3$.
+Still I218-3-4-modes: no card.
+Still I218-3-5-live: date twice as typed, no card in the scrollback.
+status.txt: 137
+alt and main modes match run 1. 2004 reset.
+trace after whole: no further lines. compose: gave up: none.
+stopapp 15041.
+
+I218 PASS
+All three runs PASS. held-2s and live stills show no card, picture or strip.
+
+itermback
+no iTerm2 of ours running.
+dynamic profile removed
+iTerm2 defaults put back from iterm-before.plist (exit 0)
+iTerm2 Default Bookmark Guid now: 4BF822FC-2A2B-44AF-B381-D6386DB69B86
+
+wall: I218 start 2026-12-29T10:40:20Z
+I218 wall end 2026-12-29T10:41:59Z
+I218 wall time: 99 s
+each card up after 1 s
+OpenCode readiness: not an OpenCode job
+
+Files pushed: 45
+  results.txt
+  k6.sh
+  rig/rc1.sh
+  rig/b51.sh
+  rig/iterm.json
+  rig/killme.py
+  rig/modes.py
+  rig/bar.json
+  I218-1-size.txt
+  I218-1-env.txt
+  I218-1-trace.txt
+  I218-1-status.txt
+  I218-1-alt.txt
+  I218-1-main.txt
+  I218-2-size.txt
+  I218-2-env.txt
+  I218-2-trace.txt
+  I218-2-status.txt
+  I218-2-alt.txt
+  I218-2-main.txt
+  I218-3-size.txt
+  I218-3-env.txt
+  I218-3-trace.txt
+  I218-3-status.txt
+  I218-3-alt.txt
+  I218-3-main.txt
+  prompts.txt
+  log.txt
+  wall.txt
+  stills/I218-start.png
+  stills/I218-1-1-card.png
+  stills/I218-1-2-held-0.png
+  stills/I218-1-3-held-2s.png
+  stills/I218-1-4-modes.png
+  stills/I218-1-5-live.png
+  stills/I218-2-1-card.png
+  stills/I218-2-2-held-0.png
+  stills/I218-2-3-held-2s.png
+  stills/I218-2-4-modes.png
+  stills/I218-2-5-live.png
+  stills/I218-3-1-card.png
+  stills/I218-3-2-held-0.png
+  stills/I218-3-3-held-2s.png
+  stills/I218-3-4-modes.png
+  stills/I218-3-5-live.png
+
+gh auth status before I218 push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped

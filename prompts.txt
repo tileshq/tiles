@@ -1,0 +1,45 @@
+== prompts_now 10:40:20Z (I218-start)
+dialogs: none
+3 pid 193 layer 2147483630 Window Server: Cursor
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
+== prompts_now 10:40:34Z (I218-1-window)
+dialogs: none
+3 pid 193 layer 2147483630 Window Server: Cursor
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+218 pid 14315 layer 0 iTerm2: bash
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
+== prompts_now 10:41:14Z (I218-2-window)
+dialogs: none
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+237 pid 14705 layer 0 iTerm2: bash
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
+== prompts_now 10:41:40Z (I218-3-window)
+dialogs: none
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+255 pid 15041 layer 0 iTerm2: bash
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
