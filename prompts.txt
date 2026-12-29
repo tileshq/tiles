@@ -1,0 +1,74 @@
+== prompts_now 14:03:31Z (R419-start)
+dialogs: none
+3 pid 195 layer 2147483630 Window Server: Cursor
+36 pid 612 layer 25 Control Center: Item-0
+35 pid 612 layer 25 Control Center: BentoBox-0
+32 pid 612 layer 25 Control Center: Clock
+29 pid 195 layer 24 Window Server: Menubar
+14 pid 766 layer 21 Notification Center: Notification Center
+6 pid 610 layer 20 Dock: Dock
+24 pid 581 layer 0 Device Hub: iPhone 27.2
+38 pid 594 layer 0 Warp: ~
+== prompts_now 14:03:41Z (R419-before-window)
+dialogs: none
+3 pid 195 layer 2147483630 Window Server: Cursor
+36 pid 612 layer 25 Control Center: Item-0
+35 pid 612 layer 25 Control Center: BentoBox-0
+32 pid 612 layer 25 Control Center: Clock
+29 pid 195 layer 24 Window Server: Menubar
+14 pid 766 layer 21 Notification Center: Notification Center
+6 pid 610 layer 20 Dock: Dock
+24 pid 581 layer 0 Device Hub: iPhone 27.2
+38 pid 594 layer 0 Warp: ~
+== prompts_now 14:07:56Z (R419-t2-before-chart)
+dialogs: none
+3 pid 195 layer 2147483630 Window Server: Cursor
+36 pid 612 layer 25 Control Center: Item-0
+35 pid 612 layer 25 Control Center: BentoBox-0
+32 pid 612 layer 25 Control Center: Clock
+29 pid 195 layer 24 Window Server: Menubar
+14 pid 766 layer 21 Notification Center: Notification Center
+6 pid 610 layer 20 Dock: Dock
+329 pid 23655 layer 0 Ghostty: OC | Weekly signup fluctuations
+24 pid 581 layer 0 Device Hub: iPhone 27.2
+38 pid 594 layer 0 Warp: ~
+== prompts_now 14:09:12Z (R419-t3-before-line)
+dialogs: none
+3 pid 195 layer 2147483630 Window Server: Cursor
+390 pid 195 layer 2147483630 Window Server: StatusIndicator
+389 pid 195 layer 2147483630 Window Server: StatusIndicator
+36 pid 612 layer 25 Control Center: Item-0
+35 pid 612 layer 25 Control Center: BentoBox-0
+32 pid 612 layer 25 Control Center: Clock
+29 pid 195 layer 24 Window Server: Menubar
+14 pid 766 layer 21 Notification Center: Notification Center
+6 pid 610 layer 20 Dock: Dock
+329 pid 23655 layer 0 Ghostty: OC | Weekly signup fluctuations
+24 pid 581 layer 0 Device Hub: iPhone 27.2
+38 pid 594 layer 0 Warp: ~
+== prompts_now 14:09:33Z (R419-t3-before-chart)
+dialogs: none
+3 pid 195 layer 2147483630 Window Server: Cursor
+398 pid 195 layer 2147483630 Window Server: StatusIndicator
+397 pid 195 layer 2147483630 Window Server: StatusIndicator
+36 pid 612 layer 25 Control Center: Item-0
+35 pid 612 layer 25 Control Center: BentoBox-0
+32 pid 612 layer 25 Control Center: Clock
+29 pid 195 layer 24 Window Server: Menubar
+14 pid 766 layer 21 Notification Center: Notification Center
+6 pid 610 layer 20 Dock: Dock
+329 pid 23655 layer 0 Ghostty: OC | Weekly signup fluctuations
+24 pid 581 layer 0 Device Hub: iPhone 27.2
+38 pid 594 layer 0 Warp: ~
+== prompts_now 14:10:39Z (R419-before-exit)
+dialogs: none
+3 pid 195 layer 2147483630 Window Server: Cursor
+36 pid 612 layer 25 Control Center: Item-0
+35 pid 612 layer 25 Control Center: BentoBox-0
+32 pid 612 layer 25 Control Center: Clock
+29 pid 195 layer 24 Window Server: Menubar
+14 pid 766 layer 21 Notification Center: Notification Center
+6 pid 610 layer 20 Dock: Dock
+329 pid 23655 layer 0 Ghostty: OC | Weekly signup fluctuations
+24 pid 581 layer 0 Device Hub: iPhone 27.2
+38 pid 594 layer 0 Warp: ~

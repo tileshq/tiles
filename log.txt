@@ -1,0 +1,137 @@
+14:03:31Z screen 1280x800, visible frame 1280x699 at 0,30
+14:03:31Z whole-screen still R419-start
+14:03:36Z opencode models exit 0 (opencode v2.6.7)
+14:03:37Z OpenCode free model opencode/flint-v1.1-free answers pong
+14:03:44Z P=23655
+14:03:44Z screen 1280x800, visible frame 1280x699 at 0,30
+14:03:44Z fits R419: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:03:44Z frontpid 23655 want 23655
+14:04:07Z still R419-1-ready (window 329)
+14:04:12Z frontpid before long reply 23655 want 23655
+14:04:12Z long reply typed 14:04:12Z
+14:04:17Z still R419-2-wait-1 (window 329)
+14:04:22Z still R419-2-wait-2 (window 329)
+14:04:27Z still R419-2-wait-3 (window 329)
+14:04:32Z still R419-2-wait-4 (window 329)
+14:04:37Z still R419-2-wait-5 (window 329)
+14:04:42Z still R419-2-wait-6 (window 329)
+14:04:48Z still R419-2-wait-7 (window 329)
+14:04:53Z still R419-2-wait-8 (window 329)
+14:04:58Z still R419-2-wait-9 (window 329)
+14:05:03Z still R419-2-wait-10 (window 329)
+14:05:08Z still R419-2-wait-11 (window 329)
+14:05:13Z still R419-2-wait-12 (window 329)
+14:05:13Z long reply still unchanged after 60 s
+14:05:13Z long reply wait 61 s done=1
+14:05:13Z still R419-2-text (window 329)
+14:05:20Z frontpid before chart 23655 want 23655
+14:05:20Z card files before chart 0
+14:05:20Z chart prompt typed 14:05:20Z
+14:05:58Z card file after 35 s
+14:05:58Z screen 1280x800, visible frame 1280x699 at 0,30
+14:05:58Z asked size 804x699 pt of pid 23655
+14:05:58Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:05:58Z still R419-3-held-100 (window 329)
+14:05:59Z asked size 644x699 pt of pid 23655
+14:05:59Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:05:59Z still R419-4-held-80 (window 329)
+14:06:00Z still R419-5-after-1 (window 329)
+14:06:01Z still R419-5-after-2 (window 329)
+14:06:02Z still R419-5-after-3 (window 329)
+14:06:04Z still R419-5-after-4 (window 329)
+14:06:05Z still R419-5-after-5 (window 329)
+14:06:06Z still R419-5-after-6 (window 329)
+14:06:24Z still R419-6-wait-1 (window 329)
+14:06:29Z still R419-6-wait-2 (window 329)
+14:06:29Z chart reply still unchanged after 10 s
+14:06:29Z chart reply wait done=1
+14:06:29Z still R419-6-final (window 329)
+14:06:44Z try 1 not counted: no hold line in the trace
+14:06:44Z screen 1280x800, visible frame 1280x699 at 0,30
+14:06:44Z asked size 1124x699 pt of pid 23655
+14:06:44Z fits place: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:06:49Z still R419-t2-wide (window 329)
+14:06:49Z frontpid before line chart 23655 want 23655
+14:06:49Z line chart prompt typed
+14:06:54Z still R419-t2-line-wait-1 (window 329)
+14:06:59Z still R419-t2-line-wait-2 (window 329)
+14:07:04Z still R419-t2-line-wait-3 (window 329)
+14:07:09Z still R419-t2-line-wait-4 (window 329)
+14:07:15Z still R419-t2-line-wait-5 (window 329)
+14:07:20Z still R419-t2-line-wait-6 (window 329)
+14:07:20Z line chart reply still unchanged after 30 s
+14:07:20Z still R419-t2-line (window 329)
+14:07:56Z frontpid before try 2 chart 23655 want 23655
+14:07:56Z try 2 card files before chart 4
+14:07:56Z try 2 chart prompt typed 14:07:56Z
+14:08:21Z try 2 card file after 23 s
+14:08:21Z screen 1280x800, visible frame 1280x699 at 0,30
+14:08:21Z asked size 804x699 pt of pid 23655
+14:08:21Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:08:21Z still R419-t2-3-held-100 (window 329)
+14:08:22Z asked size 644x699 pt of pid 23655
+14:08:22Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:08:22Z still R419-t2-4-held-80 (window 329)
+14:08:23Z still R419-t2-5-after-1 (window 329)
+14:08:24Z still R419-t2-5-after-2 (window 329)
+14:08:25Z still R419-t2-5-after-3 (window 329)
+14:08:26Z still R419-t2-5-after-4 (window 329)
+14:08:27Z still R419-t2-5-after-5 (window 329)
+14:08:28Z still R419-t2-5-after-6 (window 329)
+14:08:34Z still R419-t2-6-wait-1 (window 329)
+14:08:39Z still R419-t2-6-wait-2 (window 329)
+14:08:44Z still R419-t2-6-wait-3 (window 329)
+14:08:49Z still R419-t2-6-wait-4 (window 329)
+14:08:49Z try 2 chart reply still unchanged after 20 s
+14:08:49Z try 2 chart reply wait done=1
+14:08:49Z still R419-t2-6-final (window 329)
+14:08:49Z try 2 trace bytes 184
+14:08:49Z try 2 no hold lines
+14:09:07Z try 2 not counted: no hold line in the trace
+14:09:07Z screen 1280x800, visible frame 1280x699 at 0,30
+14:09:07Z asked size 1124x699 pt of pid 23655
+14:09:07Z fits place: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:09:12Z still R419-t3-wide (window 329)
+14:09:13Z frontpid before try 3 line chart 23655 want 23655
+14:09:13Z try 3 line chart prompt typed
+14:09:18Z still R419-t3-line-wait-1 (window 329)
+14:09:23Z still R419-t3-line-wait-2 (window 329)
+14:09:28Z still R419-t3-line-wait-3 (window 329)
+14:09:33Z still R419-t3-line-wait-4 (window 329)
+14:09:33Z try 3 line chart reply still unchanged after 20 s
+14:09:33Z still R419-t3-line (window 329)
+14:09:33Z frontpid before try 3 chart 23655 want 23655
+14:09:33Z try 3 card files before chart 8
+14:09:33Z try 3 chart prompt typed 14:09:33Z
+14:09:59Z try 3 card file after 24 s
+14:09:59Z asked size 804x699 pt of pid 23655
+14:09:59Z fits place: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:10:00Z still R419-t3-3-held-100 (window 329)
+14:10:00Z asked size 644x699 pt of pid 23655
+14:10:00Z fits place: window 644x699 at 0,30, inside the visible frame 1280x699 at 0,30
+14:10:00Z still R419-t3-4-held-80 (window 329)
+14:10:01Z still R419-t3-5-after-1 (window 329)
+14:10:02Z still R419-t3-5-after-2 (window 329)
+14:10:04Z still R419-t3-5-after-3 (window 329)
+14:10:05Z still R419-t3-5-after-4 (window 329)
+14:10:06Z still R419-t3-5-after-5 (window 329)
+14:10:07Z still R419-t3-5-after-6 (window 329)
+14:10:12Z still R419-t3-6-wait-1 (window 329)
+14:10:17Z still R419-t3-6-wait-2 (window 329)
+14:10:17Z try 3 chart reply still unchanged after 10 s
+14:10:17Z try 3 chart reply wait done=1
+14:10:17Z still R419-t3-6-final (window 329)
+14:10:17Z try 3 trace bytes 184
+14:10:17Z try 3 no hold lines
+14:10:39Z try 3 not counted: no hold line in the trace
+14:10:39Z none of 3 tries counted: R419 VOID (timing)
+14:10:39Z frontpid before exit 23655 want 23655
+14:10:39Z typed /exit
+14:10:42Z still R419-7-exit (window 329)
+14:10:42Z status.txt: tiles run exit 0
+14:10:42Z trace after exit bytes 362
+14:10:42Z no hold lines after exit
+14:11:10Z stopped pid 23655
+14:11:11Z pid 23658 already gone
+14:11:11Z pid 23657 already gone
+14:11:12Z stopped pid 23515

@@ -1,0 +1,300 @@
+R419: #419 held screen after narrowing, OpenCode in Ghostty
+419 release build
+VM-B
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+Grok weekly % at start: 31.4% (not readable live on this VM)
+Grok weekly % at R419 end: 31.4% (not readable live on this VM)
+Owner hard stop 99%. Brief hard stop 90% is overridden by the owner.
+
+Step 0
+git ls-remote:
+  d597246b63bc4796d7fd205eedbb6c08a899b878 refs/heads/main
+  46ce99ac51a124f0731dc77c71c56c691b75983a refs/pull/264/head
+  6bd08e94798366e69564c93c97aa9543412c93af refs/pull/419/head
+PR heads match the pinned shas.
+264 at 46ce99ac, PR head now 46ce99ac
+419 at 6bd08e94, PR head now 6bd08e94
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+sysctl hw.ncpu 6
+sysctl vm.loadavg { 4.63 4.44 4.49 }
+gh auth status: Logged in to github.com account cursor
+auth-check branch: empty orphan, guard exit 0, P7 exit 0, pushed, then deleted.
+brief commit: 614655e0ef22df593411e988f532ffedf221f679
+brief.md sha256: 025475f6b595808904aed1840536d323f0c09fa7d951d49540f4816aab5cd22a
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+SHA256s rechecked before this job: all match.
+
+Build
+git rev-parse HEAD: 6bd08e94798366e69564c93c97aa9543412c93af
+build: start 2026-12-29T14:01:06Z end 2026-12-29T14:01:44Z exit 0, wall 38 s
+--version: tiles 0.0.0
+sha256: 7f5fbb9742664f01025f601fc0f538ef3e0e9d8642caab71bb8fdcb7f4033021
+file: Mach-O 64-bit executable arm64
+419 release build
+264 binary sha256 2f703859f7f9539a1f0b189df4c0b5f58cc087e4c6fbc3228080be7359178373 differs from the 419 binary.
+
+Ghostty 1.4.0, already installed.
+Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Leftover windows not started by this batch, left running: Warp pid 594 and pid 813, Device Hub pid 581. Neither was clicked.
+OpenCode pid 23515 was absent from the P4C ps rows and present before the R419 window, after ocfree. It was stopped by pid at the end of this job.
+
+Pre-job
+prompts_now R419-start (14:03:31Z): dialogs none. Whole-screen still R419-start shows leftover Device Hub, the iPhone window, and Warp.
+prompts_now R419-before-window (14:03:41Z): dialogs none.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Step 1 OpenCode free model
+First ocfree attempt failed with HOME_SAVE unbound and was rerun.
+opencode v2.6.7
+ocfree exit 0, wall 2 s, 14:03:35Z to 14:03:37Z
+OpenCode free model opencode/flint-v1.1-free answers pong
+HOME for ocfree: /Users/lume/b57/home
+config model read back: opencode/flint-v1.1-free
+No sign-in. Connect provider was visible later and was not clicked.
+Step 1 PASS
+
+Open
+snap R419, open -na Ghostty 140x39, window-save-state=never.
+ps: 23655 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=23655. frontpid 23655.
+fits R419: window 1124x699 at 0,30, inside the visible frame 1280x699 at 0,30
+size.txt: 140 cols, 39 rows. Matches 140x39.
+tty: /dev/ttys002
+env: TILES_SCALE=1, TERM_PROGRAM=ghostty, T=/Users/lume/b57/bin/419/tiles, S=/Users/lume/b57/src/6bd08e94
+The row script dumps env before it exports TILES_TRACE, so env.txt does not list TILES_TRACE. The trace file was written.
+Waited 23 s from open at 14:03:44Z to still R419-1-ready at 14:04:07Z.
+Still R419-1-ready: OpenCode home, Flint 1.1 Free, version 2.6.7, Ask anything, no sign-in.
+Trace first lines:
+  tiles session 18a92872650c8a38 on the kitty-placeholders route, 39 rows by 140 columns
+  compose: drawn by the placeholder-steps sink
+  compose: entrance 28 frames, 16.7 ms apart (60 fps)
+Route: kitty-placeholders, composed by the placeholder-steps sink.
+OpenCode ready: 23 s after the window opened.
+Step 2 PASS
+
+Step 3 long reply
+frontpid 23655. Typed the 250-word plain-text prompt at 14:04:12Z.
+Reply settled after 60 s. Still R419-2-text: six paragraphs on weekly signups, no chart. A Getting started panel with Connect provider was on the right and was not clicked.
+Step 3 PASS
+
+Step 4 try 1
+card files before chart 0. Chart prompt typed 14:05:20Z.
+card file after 35 s. dd40d7.json cols 61 rows 22, title Weekly signups (example data).
+place 804x699 at 0,30. Still R419-3-held-100.
+place 644x699 at 0,30. Still R419-4-held-80.
+Six after stills. Reply settled after 10 s. Still R419-6-final.
+grep hold: found no hold lines. Trace was still 184 bytes.
+Try 1 not counted.
+
+R419-3-held-100 top three text lines above the input box:
+  Day of the week matters. People tend to sign up at the start of a week, when planning ahead,
+  or near the end of a week, when the weekend offers idle time. Midweek gaps often look like
+  drops, but they are really timing patterns, because people behave differently at different
+The still also shows Ghostty resize text 100 x 39 over the last paragraph, and esc interrupt. The chart is not on the still.
+
+R419-4-held-80 top three text lines above the input box:
+  Campaigns and offers move signups sharply. A new discount, a seasonal
+  promotion, or a change in messaging can lift a week, while a week offer
+  or an unclear call to action can suppress it. Same product, different
+The still also shows Ghostty resize text 80 x 39 over the last paragraph, and esc interrupt. The chart is not on the still.
+
+R419-6-final top three text lines above the input box:
+  demand.
+  Competition and external factors matter. Other launches, outages, or
+  shifts in the market can pull signups down, or boost them indirectly when
+The still shows the chart prompt and the two sentences. The bar chart is not on the still. Window 644x699 at 0,30.
+
+Step 4 try 2
+place 1124x699. Still R419-t2-wide: conversation rewrapped at the start width. The bar chart is not on that still.
+Line chart prompt typed 14:06:49Z. Reply settled after 30 s. Still R419-t2-line: line-chart sentences, no chart image. Card 6b5e69.json cols 60 rows 22.
+card files before chart 4. Chart prompt typed 14:07:56Z.
+card file after 23 s. 5414da.json cols 61 rows 22.
+place 804x699. Still R419-t2-3-held-100.
+place 644x699. Still R419-t2-4-held-80.
+Reply settled after 20 s. Still R419-t2-6-final.
+grep hold: found no hold lines. Trace still 184 bytes.
+Try 2 not counted.
+
+R419-t2-3-held-100 top three text lines above the input box:
+  + 3 thoughts, 2 tools
+  Weekly signups: W6 leads with 260 signups, and W3 trails with 150. The six weeks show a rise
+  through W4 and a dip in W3.
+The still shows Ghostty resize text 100 x 39 over the line-chart sentence, esc interrupt, and no chart.
+
+R419-t2-4-held-80 top three text lines above the input box:
+  + 3 thoughts, 2 tools
+  Weekly signups: W6 leads with 260 signups, and W3 trails with 150. The
+  six weeks show a rise through W4 and a dip in W3.
+The still shows Ghostty resize text 80 x 39 over the line-chart sentence, esc interrupt, and no chart.
+
+R419-t2-6-final top three text lines above the input box:
+  six weeks show a rise through W4 and a dip in W3.
+  (two short sentences under the chart)
+  Build · Flint 1.1 Free · 41.7s · 60.4 tok/s
+The still shows the later chart sentences. The bar chart is not on the still.
+
+Step 4 try 3
+place 1124x699. Still R419-t3-wide.
+Line chart prompt typed 14:09:13Z. Reply settled after 20 s. Still R419-t3-line: line-chart sentences, no chart image. Card c36ece.json cols 47 rows 21.
+card files before chart 8. Chart prompt typed 14:09:33Z.
+card file after 24 s. 232185.json cols 60 rows 22.
+place 804x699. Still R419-t3-3-held-100.
+place 644x699. Still R419-t3-4-held-80.
+Reply settled after 10 s. Still R419-t3-6-final.
+grep hold: found no hold lines. Trace still 184 bytes.
+Try 3 not counted.
+
+R419-t3-3-held-100 top three text lines above the input box:
+  Build · Flint 1.1 Free · 18.7s · 45.3 tok/s
+  Now draw a bar chart with the chart tool: weekly signups W1 120, W2 180, W3 150, W4 240, W5
+  210, W6 260. Use made-up example data. Then two short sentences under it.
+The still shows Ghostty resize text 100 x 39, esc interrupt, and no chart.
+
+R419-t3-4-held-80 top three text lines above the input box:
+  Now draw a bar chart with the chart tool: weekly signups W1 120, W2
+  180, W3 150, W4 240, W5 210, W6 260. Use made-up example data. Then two
+  short sentences under it.
+The still shows Ghostty resize text 80 x 39, esc interrupt, and no chart.
+
+R419-t3-6-final top three text lines above the input box:
+  + 2 thoughts, 1 tool
+  W6 is the peak with 260 signups, and W1 is the trough with 120. Signups
+  dip in W3 but recover, peaking in W6.
+The still shows the later chart sentences. The bar chart is not on the still.
+
+Step 5 count
+Try 1 hold lines: none
+Try 2 hold lines: none
+Try 3 hold lines: none
+No try had a hold: resized line after the card file appeared.
+Step 5 VOID (timing)
+
+Step 6 exit
+Typed /exit at 14:10:39Z. Still R419-7-exit: OpenCode session end, tiles run exit 0, bash prompt.
+status.txt: tiles run exit 0
+exit.txt: tiles run exit 0
+Exit 0 is never a pass.
+Trace after exit, 362 bytes, still no hold line:
+  tiles session 18a92872650c8a38 on the kitty-placeholders route, 39 rows by 140 columns
+  compose: drawn by the placeholder-steps sink
+  compose: entrance 28 frames, 16.7 ms apart (60 fps)
+  compose: dropped APC G (kitty graphics) (1)
+  compose: dropped OSC 1337 set (1)
+  compose: dropped OSC 66 set (2)
+  compose: dropped OSC 7501 query (1)
+  compose: dropped OSC 99 set (1)
+No doctor run. No doctor file.
+Step 6 logged. The job verdict does not rest on the exit code.
+
+R419 VOID (timing)
+None of 3 tries counted. The trace never wrote a hold: line, including after exit. Every try's stills are kept. Card files appeared, and no still shows the chart. The PASS and FAIL wrap checks were not reached.
+
+Close
+14:11:10Z stopped pid 23655
+14:11:11Z pid 23658 already gone
+14:11:11Z pid 23657 already gone
+14:11:12Z stopped pid 23515
+Warp pid 594 and pid 813, and Device Hub pid 581, left running.
+No Ghostty, opencode, or tiles row remained after the stops.
+
+Wall
+start 2026-12-29T14:03:31Z
+end 2026-12-29T14:11:12Z
+wall 461 s
+OpenCode readiness: 23 s
+card file: try 1 after 35 s, try 2 after 23 s, try 3 after 24 s
+419 build wall 38 s
+
+ps copies: staged, then dropped by P7. The pid row used is logged above.
+
+gh auth status before R419 push: Logged in to github.com account cursor
+
+Files pushed: 80
+R419-env.txt
+R419-size.txt
+R419-trace.txt
+R419-tty.txt
+R419.sh
+exit.txt
+log.txt
+opencode-models.txt
+opencode-version.txt
+prompts.txt
+results.txt
+rig/b51.sh
+rig/rc1.sh
+status.txt
+stills/R419-1-ready.png
+stills/R419-2-text.png
+stills/R419-2-wait-1.png
+stills/R419-2-wait-10.png
+stills/R419-2-wait-11.png
+stills/R419-2-wait-12.png
+stills/R419-2-wait-2.png
+stills/R419-2-wait-3.png
+stills/R419-2-wait-4.png
+stills/R419-2-wait-5.png
+stills/R419-2-wait-6.png
+stills/R419-2-wait-7.png
+stills/R419-2-wait-8.png
+stills/R419-2-wait-9.png
+stills/R419-3-held-100.png
+stills/R419-4-held-80.png
+stills/R419-5-after-1.png
+stills/R419-5-after-2.png
+stills/R419-5-after-3.png
+stills/R419-5-after-4.png
+stills/R419-5-after-5.png
+stills/R419-5-after-6.png
+stills/R419-6-final.png
+stills/R419-6-wait-1.png
+stills/R419-6-wait-2.png
+stills/R419-7-exit.png
+stills/R419-start.png
+stills/R419-t2-3-held-100.png
+stills/R419-t2-4-held-80.png
+stills/R419-t2-5-after-1.png
+stills/R419-t2-5-after-2.png
+stills/R419-t2-5-after-3.png
+stills/R419-t2-5-after-4.png
+stills/R419-t2-5-after-5.png
+stills/R419-t2-5-after-6.png
+stills/R419-t2-6-final.png
+stills/R419-t2-6-wait-1.png
+stills/R419-t2-6-wait-2.png
+stills/R419-t2-6-wait-3.png
+stills/R419-t2-6-wait-4.png
+stills/R419-t2-line-wait-1.png
+stills/R419-t2-line-wait-2.png
+stills/R419-t2-line-wait-3.png
+stills/R419-t2-line-wait-4.png
+stills/R419-t2-line-wait-5.png
+stills/R419-t2-line-wait-6.png
+stills/R419-t2-line.png
+stills/R419-t2-wide.png
+stills/R419-t3-3-held-100.png
+stills/R419-t3-4-held-80.png
+stills/R419-t3-5-after-1.png
+stills/R419-t3-5-after-2.png
+stills/R419-t3-5-after-3.png
+stills/R419-t3-5-after-4.png
+stills/R419-t3-5-after-5.png
+stills/R419-t3-5-after-6.png
+stills/R419-t3-6-final.png
+stills/R419-t3-6-wait-1.png
+stills/R419-t3-6-wait-2.png
+stills/R419-t3-line-wait-1.png
+stills/R419-t3-line-wait-2.png
+stills/R419-t3-line-wait-3.png
+stills/R419-t3-line-wait-4.png
+stills/R419-t3-line.png
+stills/R419-t3-wide.png
+wall.txt
+
+P7 dropped list:
+dropped: ps-R419-after.txt (P7)
+dropped: ps-R419-before.txt (P7)
