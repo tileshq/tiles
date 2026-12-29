@@ -1,0 +1,13 @@
+09:29:36Z screen 1280x800, visible frame 1280x699 at 0,30
+09:29:37Z whole-screen still Z388-start
+09:29:40Z fits Z388: window 1204x546 at 0,183, inside the visible frame 1280x699 at 0,30
+09:29:40Z pane drawn after 1 s
+09:29:42Z still Z388-1-top (window 686)
+09:29:49Z still Z388-2-end (window 686)
+09:29:51Z still Z388-3-down1 (window 686)
+09:29:54Z still Z388-4-up1 (window 686)
+09:29:59Z still Z388-5-down3 (window 686)
+09:30:04Z still Z388-6-up3 (window 686)
+09:30:04Z screen 1280x800, visible frame 1280x699 at 0,30
+09:30:04Z fits Z388-font: window 1204x546 at 0,183, inside the visible frame 1280x699 at 0,30
+09:30:07Z stopped pid 41357

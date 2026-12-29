@@ -1,0 +1,102 @@
+VM-A
+Z388 End stays at End through a font-size change, Ghostty
+plain build, --profile pane
+PR 388 at fb4eafd6, PR head now fb4eafd6
+Grok weekly % start: 11.8% (not readable live)
+Grok weekly % after Z388: 11.8% (not readable live)
+
+Step 0:
+  git ls-remote:
+    76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+    0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+    d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+    fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+  pinned heads match the PR heads
+  system_profiler SPDisplaysDataType: exit 0, empty output
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  SW=1280 SH=800
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+
+Build:
+  rev-parse fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d
+  cargo build --profile pane after touching sources, wall 31.67 s exit 0
+  tiles --version: tiles 0.0.0
+  sha256 87c5a01b8b00208e6d919e97160a0c8537af9df1b2ed73e5ac2d2ea95eb8cd36
+
+Rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e (not staged)
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+Tips banner on the start still; not clicked
+
+asked 150x30
+size.txt 150 cols, 30 rows
+fits Z388: window 1204x546 at 0,183, inside the visible frame 1280x699 at 0,30
+geometry 0, 183, 1204, 546
+ps row: 41357 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+prompts_now: dialogs none at start, before open, and at the window. No click.
+pointer stayed on the menu bar at screen 640,5
+pane drawn after 1 s
+start terminal=ghostty pixels=yes cell=8x17 scale=1
+size rows=30 cols=150
+
+step 1 PASS: still Z388-1-top shows Payments, Q2 2026, on a long page. Status line holds 5 more cards. The page is taller than the view.
+
+step 2 PASS: still Z388-2-end has no down count. Status line: click a value to highlight it on every chart, scroll, q close. The last cards Germany places the most orders, Card leads payments in four regions, and Spain refunds the most orders end on the last row above the status line. A chart row is cut at the top of the view.
+
+step 3 PASS: still Z388-3-down1, after one Cmd+-, has no down count. The same three last cards end above the status line. The font is smaller and more of the chart above those cards shows. Window stayed 1204x546 at 0,183.
+
+step 4 PASS: still Z388-4-up1, after one Cmd+=, shows the same cards as Z388-2-end and no down count. Last winch before that still is size=30x150.
+
+step 5 PASS: still Z388-5-down3, after End and three Cmd+-, has no down count. The last cards end above the status line. A chart stub with 100k shows at the top, so the page is still taller than the view and the view is at its foot.
+
+step 6 PASS: still Z388-6-up3, after three Cmd+=, shows the same cards as Z388-2-end and no down count. Last winch size=30x150. fits Z388-font: window 1204x546 at 0,183, inside the visible frame.
+
+q: exit.txt pane exit 0. Window closed by pid 41357.
+
+winch, resize, and scroll lines of steps 3-4:
+  10515.059 begin update=2 kind=scroll
+  10515.134 write update=2 kind=scroll bytes=864 cards=0
+  11794.210 winch size=31x171
+  11794.283 begin update=3 kind=resize
+  11808.156 begin update=4 kind=resize
+  14105.378 winch size=30x150
+  14105.433 begin update=5 kind=resize
+  14117.123 begin update=6 kind=resize
+  17622.841 winch size=31x171
+  17622.921 begin update=7 kind=resize
+  17636.384 begin update=8 kind=resize
+  18722.735 winch size=34x171
+  18722.793 begin update=9 kind=resize
+  18735.145 begin update=10 kind=resize
+  19809.671 winch size=39x200
+  19809.735 begin update=11 kind=resize
+  19824.049 begin update=12 kind=resize
+  22139.091 winch size=34x171
+  22139.151 begin update=13 kind=resize
+  22151.525 begin update=14 kind=resize
+  23260.953 winch size=31x171
+  23261.008 begin update=15 kind=resize
+  23274.098 begin update=16 kind=resize
+  24323.857 winch size=30x150
+  24323.924 begin update=17 kind=resize
+  24335.678 begin update=18 kind=resize
+  26723.508 read bytes=1 reports=0
+
+The window pixel size did not change on the font steps. The cell grid grew as the font shrank, then returned to 30x150.
+
+Z388 PASS
+
+Timings:
+  build 388 wall 31.67 s
+  pane drawn after 1 s
+  Z388 start 2026-12-29T09:29:36Z
+  Z388 end 2026-12-29T09:30:07Z
+  Z388 job wall 30.76 s
+
+gh auth status before Z388 push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 17

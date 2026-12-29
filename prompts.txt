@@ -1,0 +1,29 @@
+== prompts_now 09:29:36Z (Z388-start)
+dialogs: none
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:29:37Z (Z388-before-open)
+dialogs: none
+681 pid 191 layer 2147483630 Window Server: StatusIndicator
+680 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 09:29:40Z (Z388-window)
+dialogs: none
+681 pid 191 layer 2147483630 Window Server: StatusIndicator
+680 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+686 pid 41357 layer 0 Ghostty: /Users/lume/b50r/Z388.sh
