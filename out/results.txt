@@ -100,7 +100,7 @@ Timings:
   IO start 2026-12-29T08:47:44Z
 
 gh auth status before IO push: Logged in to github.com account cursor
-guard: nothing dropped
+guard dropped: out/ps-iterm-after.txt (P7), out/ps-iterm-before.txt (P7)
 IO job wall 40.83 s
 IO start 2026-12-29T08:47:44Z end 2026-12-29T08:48:24Z
-pushed file count: 14
+pushed file count: 12
