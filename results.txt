@@ -1,0 +1,98 @@
+RD: Rex shell tab by keyboard, then doctor and check
+RC v0.4.0 release binary
+VM-B
+Grok weekly % at start: 16.6% (not readable live on this VM)
+Grok weekly % at RD end: 16.6% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+  0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+  d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+  fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+gh release view v0.4.0: tagName v0.4.0, isPrerelease false, publishedAt 2026-12-28T22:50:08Z, all 8 assets present.
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+brief commit: c236e8c8da190aae773b0e9ce0edbbeff27edeba
+brief.md sha256: 1deefbdd567723b933c7df1712d67003f38a444a481d78739b6982c33a7511c0
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+RC v0.4.0 release binary
+
+Rex 1.0.2, already installed. snap rex: no Rex row before open.
+Leftover Warp pid 740 and Device Hub pid 1763 left running. Tips notification not clicked.
+itermback already ran after I218.
+
+Pre-job
+prompts_now RD-start (10:42:35Z): dialogs none. Whole-screen still RD-start.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+snap rex. open -na Rex.app. sleep 8.
+ps: 15754 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+PX=15754
+prompts_now RD-open (10:42:44Z): dialogs CoreServicesUIAgent.
+Still RD-dialog: Gatekeeper sheet. Text: "Rex" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 12:55 AM. Apple checked it for malicious software and none was detected. Buttons Cancel and Open.
+No Rex window. fits and place not reached.
+
+Allowed clicks
+Still and full text first. Click Open at screen 698,380. Still RD-dialog-2: the same sheet, Open not taken.
+Second click on the same dialog at screen 698,380. Still RD-after-open-2: the same sheet still up.
+Still RD-pointer-on-open: pointer moved to 698,380. The sheet is still up. No third click.
+
+Step 2 open VOID (rig)
+Rex window never appeared. rexready not run. Doctor and check NOT RUN.
+Doctor render route: not reached.
+
+stopapp 15754. Rex rows after stop: none.
+Still RD-after-stop: the Gatekeeper sheet is still on screen. Cancel was not clicked.
+
+RD VOID (rig)
+Gatekeeper Open for Rex did not take after the two allowed clicks.
+
+wall: RD start 2026-12-29T10:42:35Z
+RD wall end 2026-12-29T10:43:45Z
+RD wall time: 70 s
+OpenCode readiness: not reached
+
+Files pushed: 13
+  results.txt
+  doctor.sh
+  rig/rc1.sh
+  rig/b51.sh
+  prompts.txt
+  log.txt
+  wall.txt
+  stills/RD-start.png
+  stills/RD-dialog.png
+  stills/RD-dialog-2.png
+  stills/RD-after-open-2.png
+  stills/RD-pointer-on-open.png
+  stills/RD-after-stop.png
+
+gh auth status before RD push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped

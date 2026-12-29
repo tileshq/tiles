@@ -1,0 +1,11 @@
+10:42:35Z screen 1280x800, visible frame 1280x699 at 0,30
+10:42:35Z whole-screen still RD-start
+10:42:47Z whole-screen still RD-dialog
+10:43:00Z Gatekeeper Open for Rex. Homebrew Cask downloaded this file today at 12:55 AM. Apple checked it for malicious software and none was detected.
+10:43:00Z click Open at screen 698,380
+10:43:06Z whole-screen still RD-dialog-2
+10:43:12Z second click on the same Gatekeeper Open dialog at screen 698,380
+10:43:16Z whole-screen still RD-after-open-2
+10:43:28Z whole-screen still RD-pointer-on-open
+10:43:44Z stopped pid 15754
+10:43:45Z whole-screen still RD-after-stop
