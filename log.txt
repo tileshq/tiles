@@ -1,0 +1,12 @@
+10:30:32Z screen 1280x800, visible frame 1280x699 at 0,30
+10:30:32Z whole-screen still A387i-start
+10:30:43Z asked size 1000x690 pt of pid 9546
+10:30:44Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:30:44Z fits A387i: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:30:47Z still A387i-1-readback (window 163)
+10:30:51Z pane drawn after 1 s
+10:30:51Z still A387i-2-pane (window 163)
+10:30:51Z whole-screen still A387i-2-pane
+10:30:52Z still A387i-3-alt (window 163)
+10:30:54Z still A387i-4-quit (window 163)
+10:31:25Z stopped pid 9546

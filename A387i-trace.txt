@@ -1,0 +1,28 @@
+38.742 start terminal=iterm2 pixels=no cell=7x17 scale=1
+38.833 size waited_ms=0.001 rows=38 cols=139
+38.904 begin update=1 kind=first
+41.139 rss kb=22080
+41.176 cpu ms=30.0
+44.502 draw update=1 kind=first card=0
+45.397 draw update=1 kind=first card=1
+46.007 draw update=1 kind=first card=2
+46.650 draw update=1 kind=first card=3
+48.390 draw update=1 kind=first card=4
+49.352 draw update=1 kind=first card=5
+49.440 writing update=1 kind=first
+52.533 write update=1 kind=first bytes=132129 cards=6
+1045.106 rss kb=27072
+1045.144 cpu ms=30.0
+2067.928 rss kb=27072
+2068.071 cpu ms=40.0
+3075.253 rss kb=27072
+3075.334 cpu ms=40.0
+4084.426 rss kb=27072
+4084.481 cpu ms=40.0
+5089.963 rss kb=27072
+5090.008 cpu ms=40.0
+5214.771 read bytes=2 reports=0
+5265.912 alt waited_ms=51.1
+6098.500 rss kb=27056
+6098.569 cpu ms=40.0
+6410.726 read bytes=1 reports=0

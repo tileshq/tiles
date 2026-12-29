@@ -1,0 +1,152 @@
+A387i: PR 387 Option sent as Alt (Esc+), Alt-] and then q, in iTerm2
+plain build, --profile pane
+VM-B
+Grok weekly % at start: 16.6% (not readable live on this VM)
+Grok weekly % at A387i end: 16.6% (not readable live on this VM)
+
+Step 0
+Route A for RC jobs, TAG=v0.4.0. This job is a plain pane build.
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+  0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+  d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+  fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+PR heads match the pinned shas.
+gh release view v0.4.0:
+  tagName v0.4.0
+  isPrerelease false
+  publishedAt 2026-12-28T22:50:08Z
+  assets: install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-0.4.0.arm64_big_sur.bottle.tar.gz, tiles-0.4.0.big_sur.bottle.tar.gz, tiles-v0.4.0-aarch64-apple-darwin.tar.gz, tiles-v0.4.0-macos.pkg, tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+brief commit: c236e8c8da190aae773b0e9ce0edbbeff27edeba
+brief.md sha256: 1deefbdd567723b933c7df1712d67003f38a444a481d78739b6982c33a7511c0
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+keys.py sha256 rechecked before use: 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+
+Build
+PR 387 at d710fe0c544dd85b94ad0cd776d45cef0c63cf49, PR head now d710fe0c
+git rev-parse HEAD: d710fe0c544dd85b94ad0cd776d45cef0c63cf49
+shared-folder first builds reused the 388 binary, sha256 f7e7d1d9a65df32cb7d36e921852e13d348510d08e8d380eae5edb78d862385c
+separate rebuild folder target-387 created 2026-12-29T10:22:56Z, binary written 2026-12-29T10:23:47Z, wall 51 s, exit 0
+--version: tiles 0.0.0
+sha256: 1cde46a8b8f8cd746b682bc155a24d13b6d0f22feaf687c77c56248e60ba9707
+plain build, --profile pane
+
+iTerm2 3.7.10, already installed.
+Leftover Warp pid 740 and Device Hub pid 1763 left running. Tips notification "Learn how to organize your desktop." was not clicked.
+
+I0 presets left in place
+Default Bookmark Guid = grok-b51
+NoSyncTipsDisabled = 1
+NoSyncPermissionToShowTip = 0
+SUEnableAutomaticChecks = 0
+SUAutomaticallyUpdate = 0
+SUHasLaunchedBefore = 1
+OpenNoWindowsAtStartup = 1
+EnableAPIServer: key not set (only read)
+profile Guid: grok-b51
+dynamic profile grok-b51.json sha256 d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+
+Pre-job
+prompts_now A387i-start (10:30:32Z): dialogs none. Whole-screen still A387i-start shows leftover Warp and Device Hub, plus the Tips notification.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+snap iterm. open -na iTerm.app --env LANG=en_US.UTF-8 --env LC_ALL=en_US.UTF-8. sleep 8.
+ps: 9546 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+PI=9546
+prompts_now A387i-window (10:30:40Z): dialogs none. Window list: iTerm2 bash.
+frontpid 9546. Cmd+N. place 1000x690.
+fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+fits A387i: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+get_geom: 0, 30, 1000, 690
+Pointer stayed on the menu bar. frontpid 9546 before every key.
+Typed bash /Users/lume/b51/A387i.sh
+size.txt: 139 cols, 38 rows. At least 30 rows.
+ITERM_PROFILE=GROK-B51 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 TERM_PROGRAM=iTerm.app
+tty: /dev/ttys003
+
+Step 1 Open PASS
+Window 1000x690 at 0,30. No sheet. Profile GROK-B51.
+
+Step 2 Readback PASS
+alt-readback.txt.ready after 1 s. chord ] option down.
+alt-readback.txt: 1b 5d
+Still A387i-1-readback: dashboard already drawn (keys.py finished, then the pane started). Title tiles. Cards whole. Status: click a value to highlight it on every chart. down 3 more cards. q close.
+
+Step 3 pane PASS
+pane drawn after 1 s. Waited 2 s.
+Trace start and size:
+  38.742 start terminal=iterm2 pixels=no cell=7x17 scale=1
+  38.833 size waited_ms=0.001 rows=38 cols=139
+  52.533 write update=1 kind=first bytes=132129 cards=6
+Doctor render route: not a doctor run. Trace start line: start terminal=iterm2 pixels=no cell=7x17 scale=1
+Still A387i-2-pane was taken as a window still, then overwritten by a whole-screen still of the same name. The whole-screen still shows the same dashboard, leftover Device Hub, and the Tips notification. Window stills A387i-1-readback and A387i-3-alt show the pane.
+
+Step 4 Alt-] PASS
+chord ] option down. Wait 1 s.
+Still A387i-3-alt: dashboard still up, same cards, status unchanged. Alt-] did not quit.
+Trace since step 3:
+  5214.771 read bytes=2 reports=0
+  5265.912 alt waited_ms=51.1
+
+Step 5 q PASS
+typ q. exit.txt after 1 s: pane exit 0
+Still A387i-4-q: keys.py: listening, keys.py: read 1b 5d, pane exit 0, then bash-3.2$. No pane left.
+Trace from step 4 on:
+  5214.771 read bytes=2 reports=0
+  5265.912 alt waited_ms=51.1
+  6410.726 read bytes=1 reports=0
+
+A387i PASS
+exit.txt pane exit 0 within 5 s of q. Trace has read bytes=2 reports=0, alt waited_ms=51.1 (40 or more), then read bytes=1 reports=0.
+
+stopapp 9546. iTerm2 rows after stop: none. Presets left in place for IO, I106 and I218.
+
+wall: A387i start 2026-12-29T10:30:32Z
+A387i wall end 2026-12-29T10:31:25Z
+A387i wall time: 53 s
+pane drawn after 1 s
+OpenCode readiness: not an OpenCode job
+
+Files pushed: 20
+  results.txt
+  A387i.sh
+  rig/rc1.sh
+  rig/b51.sh
+  rig/iterm.json
+  rig/keys.py
+  A387i-trace.txt
+  A387i-size.txt
+  A387i-env.txt
+  A387i-tty.txt
+  exit.txt
+  alt-readback.txt
+  prompts.txt
+  log.txt
+  wall.txt
+  stills/A387i-start.png
+  stills/A387i-1-readback.png
+  stills/A387i-2-pane.png
+  stills/A387i-3-alt.png
+  stills/A387i-4-q.png
+
+gh auth status before A387i push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped
