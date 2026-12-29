@@ -199,3 +199,35 @@ fn a_waterfalls_closing_total_leaves_a_tables_total_row_beside_it_alone() {
         assert!(!line.contains(TOTAL_ROW), "{line}");
     });
 }
+
+// The status line says `click a value to highlight it`, and a table names
+// each value by its row's name: a pointer on Germany's name answers as one on
+// Germany's bar does, with the tooltip's offer, and a click there focuses
+// Germany, as the total row's own name already answers for the total.
+#[test]
+fn a_rows_name_in_a_table_answers_as_its_value_does() {
+    on_pane(REGIONS, (40, 160), |app| {
+        let (slot, total) = target(app, 0, "All regions");
+        let (_, germany) = target(app, 0, "Germany");
+        // A few pixels into the row's name, at the height of its bar.
+        let x =
+            u32::from(slot.at.0) * u32::from(app.cell.0) + u32::try_from(total.left + 6).unwrap();
+        let y = u32::from(slot.at.1) * u32::from(app.cell.1)
+            + u32::try_from(i32::midpoint(germany.top, germany.bottom)).unwrap();
+        let bar =
+            u32::from(slot.at.0) * u32::from(app.cell.0) + u32::try_from(germany.left).unwrap();
+        assert!(x < bar, "the point {x} is left of Germany's bar at {bar}");
+        let row = germany.row;
+        let under = app.target(x, y).map(|(s, h)| app.slots[s].hits[h].row);
+        assert_eq!(under, Some(row), "Germany's name is a target for its row");
+        let (s, h) = app.target(x, y).unwrap();
+        let named = &app.slots[s];
+        assert_eq!(
+            app.hint(named, &named.hits[h]).0,
+            hint(app, 0, "Germany"),
+            "the name offers what the bar offers"
+        );
+        app.handle(&[press(x, y)]).unwrap();
+        assert_eq!(focus(app).as_deref(), Some("Germany"), "{}", said(app));
+    });
+}
