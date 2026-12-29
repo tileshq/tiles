@@ -1,0 +1,1 @@
+measured card width 492 px; expected 64*8=512 px; card png 512x374

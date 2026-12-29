@@ -1,0 +1,33 @@
+08:59:23Z opencode models exit 0 (opencode v2.6.7)
+08:59:35Z OpenCode free model opencode/flint-v1.1-free answers pong
+08:59:38Z screen 1280x800, visible frame 1280x699 at 0,30
+08:59:38Z whole-screen still GO-start
+08:59:41Z fits GO: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:00:07Z still GO-1-ready (window 234)
+09:00:07Z whole-screen still GO-1-ready-whole
+09:00:31Z card line in /Users/lume/b47r/out/GO/GO-trace.txt after 19 s
+09:00:34Z still GO-2-line (window 234)
+09:00:34Z whole-screen still GO-2-line-whole
+09:03:39Z still GO-3-dashboard (window 234)
+09:03:39Z whole-screen still GO-3-dashboard-whole
+09:03:50Z still GO-4-up-1 (window 234)
+09:03:51Z still GO-5-down-1 (window 234)
+09:03:52Z still GO-4-up-2 (window 234)
+09:03:53Z still GO-5-down-2 (window 234)
+09:03:55Z still GO-4-up-3 (window 234)
+09:03:56Z still GO-5-down-3 (window 234)
+09:03:56Z asked size 800x600 pt of pid 28480
+09:03:59Z screen 1280x800, visible frame 1280x699 at 0,30
+09:03:59Z fits GO-5b: window 800x600 at 0,30, inside the visible frame 1280x699 at 0,30
+09:03:59Z still GO-5b-small (window 234)
+09:03:59Z asked size 964x699 pt of pid 28480
+09:04:02Z fits GO-5c: window 964x698 at 0,30, inside the visible frame 1280x699 at 0,30
+09:04:03Z still GO-5c-back (window 234)
+09:04:06Z still GO-6-split (window 234)
+09:04:06Z whole-screen still GO-6-split-whole
+09:04:24Z still GO-7-closed (window 234)
+09:04:25Z whole-screen still GO-7-closed-whole
+09:04:36Z still GO-8-quit (window 234)
+09:04:36Z whole-screen still GO-8-quit-whole
+09:04:47Z stopped pid 28480
+09:04:47Z whole-screen still GO-end

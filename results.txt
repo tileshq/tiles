@@ -1,0 +1,163 @@
+VM-A
+GO R-T1 OpenCode: signups line, dashboard, scroll, split, quit
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: 9.2% (not readable live)
+Grok weekly % after GO: 9.2% (not readable live)
+B48 cleanup: deleted /Users/lume/b48; du before 1164548 KB (1.1G); df avail rose 95056 KB; worktree was already unregistered
+
+Step 0:
+  Route A, TAG=v0.4.0
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+
+RC binary:
+  Signature (matches the release key)
+  Checksum (matches SHA256SUMS)
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  N=3
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+  install: Signature (matches the release key); Checksum (matches SHA256SUMS); Next time: tiles update
+
+Brief and rig from scratch/grok-b47r-brief at dc10c21382adadb845d9421327fbb2047ba5960a
+  b47r/brief.md sha256 84b3ba700dc807c08f5c9a70be49419075da5e6d651098f26b9c6a494fbcaab5
+  b47r/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  b47r/rig/rc1.sh sha256 d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b47r/rig/inline.py sha256 e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  b47r/rig/quiet.py sha256 f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2
+  b47r/rig/bar.json sha256 dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  b47r/rig/wide5.json sha256 bf92b4c20521b1bdd009a41b411ea1ea33fc6682c0f7838a71f73ceacafc0810
+  b47r/rig/wide6.json sha256 ecb78f767e9cd07d33a6f9245f5d2dda5adc2a29d8ebdea6ab72c2804cc7140b
+  rig files not staged
+
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Ghostty 1.4.0
+  Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+  no Gatekeeper dialog
+  Tips banner logged, not clicked
+
+GD doctor route used by GO: ghostty, kitty-placeholders, cell 8x17, scale 1
+actual doctor render route: kitty-placeholders
+
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+asked GO 120x39
+given size.txt 120 cols, 39 rows (needs at least 30)
+fits GO: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+
+prompts_now GO-start: dialogs none
+prompts_now GO-window: dialogs none
+prompts_now GO-end: dialogs none
+system prompts seen: none
+clicks: right pane 720 280 for split close
+
+ps rows used:
+  28480 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+full ps dumps not staged
+
+OpenCode free model opencode/flint-v1.1-free
+OpenCode readiness 12.29 s
+
+Step 1 PASS
+  ocfree: OpenCode free model opencode/flint-v1.1-free answers pong
+
+Step 2 PASS
+  still GO-1-ready: OpenCode 2.6.7 input box, Build Flint 1.1 Free, no card yet
+
+Step 3 FAIL
+  still GO-2-line: Weekly signups line chart whole and crisp, W1 to W8, no [tile: text
+  trace:
+    tiles session 189ae3da351109b0 on the kitty-placeholders route, 39 rows by 120 columns
+    compose: drawn by the placeholder-steps sink
+      52010.4 f34dff whole: its block is on screen with its card
+  time until cards appear: 18.37 s
+  card f34dff cols 64 rows 22
+  true size: measured card width in GO-2-line 492 px; expected 64 x 8 = 512 px, give or take 8; card PNG 512x374; not the 2x fault (1024)
+  FAIL because the drawn width 492 is outside 512 give or take 8
+
+Step 4 PASS
+  still GO-3-dashboard: dashboard drawn as one picture; reply names revenue headline, region bars and the signups line
+  card 747286 is one dashboard, cols 112 rows 37, three forms big-number, bar, line
+  still shows Orders by region and Weekly signups; the revenue headline sits above the fold
+  time until dashboard 115.62 s
+  trace: 237184.3 747286 whole: its block is on screen with its card
+
+Step 5 FAIL
+  GO-4-up-1, GO-4-up-2, GO-4-up-3: dashboard cut at the bottom; Orders by region shows Germany and France, Spain cut; Weekly signups chart cut
+  GO-5-down-1, GO-5-down-2, GO-5-down-3: a strip of the earlier signups card at the top; Orders and Weekly signups otherwise whole
+  FAIL: stills show cut cards and a strip, not whole cards or none
+
+Step 5b FAIL
+  get_geom before resize: 0, 30, 964, 699
+  set_size 800 600 accepted
+  fits GO-5b: window 800x600 at 0,30, inside the visible frame
+  still GO-5b-small: Orders by region and Weekly signups titles cut at the top
+  set_size back 964 699 accepted
+  fits GO-5c: window 964x698 at 0,30, inside the visible frame
+  still GO-5c-back: a strip of a card at the top; Orders and Weekly signups whole below
+  FAIL: cut card titles in the small still and a strip in the back still
+
+Step 6 FAIL
+  still GO-6-split: left pane Orders by region cut (Germany bar gone, France and Spain left); Weekly signups redrawn below; right pane a shell; no [tile: text
+  click right pane 720 280, Cmd+W
+  still GO-7-closed: split closed; Orders and Weekly signups whole; a strip of a card at the top; no [tile: text
+  FAIL: split still shows a cut card
+
+Step 7 PASS
+  still GO-8-quit: bash-3.2$ prompt, tiles run exit 0, no card, strip or [tile: text
+  window still open
+  status.txt: tiles run exit 0
+  trace last 8:
+    compose: entrance 28 frames, 16.7 ms apart (60 fps)
+      52010.4 f34dff whole: its block is on screen with its card
+    237184.3 747286 whole: its block is on screen with its card
+    compose: dropped APC G (kitty graphics) (1)
+    compose: dropped OSC 1337 set (1)
+    compose: dropped OSC 66 set (2)
+    compose: dropped OSC 7501 query (1)
+    compose: dropped OSC 99 set (1)
+  pass trace: the last session in /Users/lume/b47r/out/GO/GO-trace.txt saw all 2 cards whole: f34dff, 747286
+
+Verdicts:
+  step 1 model: PASS
+  step 2 ready: PASS
+  step 3 signups: FAIL
+  step 4 dashboard: PASS
+  step 5 scroll: FAIL
+  step 5b resize: FAIL
+  step 6 split: FAIL
+  step 7 quit: PASS
+  GO FAIL
+
+Timings:
+  OpenCode readiness 12.29 s
+  time until signups card 18.37 s
+  time until dashboard 115.62 s
+  GO start 2026-12-29T08:59:23Z
+  GO end 2026-12-29T09:04:47Z
+  GO job wall 324.63 s
+
+gh auth status before GO push: Logged in to github.com account cursor
+gh auth exit 0
+guard: nothing dropped
+pushed file count: 50
