@@ -220,7 +220,7 @@ const KEY_CLOSE: KeyCap = (" q ", " close");
 /// the pane and what it does, in the order a user meets them. Every line
 /// passes through the sanitizer, as the status line does, and any key
 /// closes it.
-const HELP: [(&str, &str); 11] = [
+const HELP: [(&str, &str); 12] = [
     ("point", "show the values under the pointer"),
     (
         "click",
@@ -234,6 +234,7 @@ const HELP: [(&str, &str); 11] = [
     ),
     ("u", "go back up from a drill"),
     ("r", "reset: clear everything picked"),
+    ("w", "save the dashboard under a name you type"),
     ("↑ ↓, wheel", "scroll a dashboard taller than the pane"),
     (
         "Page Up, Page Down, Home, End",
@@ -5150,7 +5151,7 @@ mod tests {
 
     /// Every key and gesture the pane acts on, with words of what `?` says
     /// it does: written here by hand, not read from the pane's own table.
-    const EVERY_KEY: [(&str, &str); 11] = [
+    const EVERY_KEY: [(&str, &str); 12] = [
         ("point", "values under the pointer"),
         ("click", "highlight that value on every chart"),
         ("click a legend entry", "hide that series"),
@@ -5158,6 +5159,7 @@ mod tests {
         ("d", "drill"),
         ("u", "back up from a drill"),
         ("r", "reset"),
+        ("w", "save the dashboard under a name"),
         ("↑ ↓, wheel", "scroll a dashboard"),
         ("Page Up, Page Down, Home, End", "scroll a page"),
         ("q", "close the pane"),
@@ -5181,6 +5183,7 @@ mod tests {
                 Key::Char('d'),
                 Key::Char('u'),
                 Key::Char('r'),
+                Key::Char('w'),
                 Key::Char('x'),
                 Key::Char('?'),
                 Key::Enter,
@@ -5257,6 +5260,9 @@ mod tests {
                 let closed = screen_text(&closed);
                 assert!(!closed.contains("any key"), "{key:?}: {closed}");
                 assert!(closed.contains("close"), "{key:?}: {closed}");
+                // `w` too does nothing else: it asks for no name.
+                assert!(!closed.contains("save as"), "{key:?}: {closed}");
+                assert!(app.keeps.typing().is_none(), "{key:?}");
                 match &app.content {
                     Content::Dashboard { state, page, .. } => {
                         assert!(state.is_empty(), "{key:?}");
@@ -5288,7 +5294,15 @@ mod tests {
                 "{wide}"
             );
             assert!(wide.contains("   q                               close"));
-            for (rows, cols) in [(15, 60), (12, 80), (8, 30), (3, 12), (1, 4), (24, 80)] {
+            for (rows, cols) in [
+                (16, 60),
+                (15, 60),
+                (12, 80),
+                (8, 30),
+                (3, 12),
+                (1, 4),
+                (24, 80),
+            ] {
                 app.size = (rows, cols);
                 app.resize().unwrap();
                 let bytes = take(&tty);
@@ -5313,7 +5327,7 @@ mod tests {
                 let keys = text.lines().filter(|l| l.starts_with("   ")).count();
                 let title = text.contains("\n  Keys\n");
                 let expected = match rows {
-                    15.. => (EVERY_KEY.len(), true),
+                    16.. => (EVERY_KEY.len(), true),
                     // No room for the title and every key: the keys alone.
                     _ => (EVERY_KEY.len().min(usize::from(rows) - 1), false),
                 };
