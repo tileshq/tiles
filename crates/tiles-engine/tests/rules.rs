@@ -15752,8 +15752,13 @@ fn m24_a_table_draws_its_total_last_under_a_rule_with_no_bar() {
         Emphasis::Ink,
         "M24: the total's value in ink"
     );
-    // With no mark of its own, the total still answers hover.
-    let hits: Vec<&str> = s.part(Part::Hit).filter_map(|h| h.tip.as_deref()).collect();
+    // With no mark of its own, the total still answers hover, from the one
+    // undrawn target over its row.
+    let hits: Vec<&str> = s
+        .part(Part::Hit)
+        .filter(|h| h.bounds().top <= total_box.top && total_box.bottom <= h.bounds().bottom)
+        .filter_map(|h| h.tip.as_deref())
+        .collect();
     assert_eq!(
         hits,
         ["test: All 6 flaky tests\nfails: 38\nfail rate %: 3.2"],
@@ -16012,6 +16017,79 @@ fn m24_a_tables_hover_names_every_column_of_its_row() {
         ),
         "the hover says what the cell draws"
     );
+}
+
+/// A table names each value by its row's name, so a row answers hover across
+/// its whole width, its name included, as the total row does: one undrawn
+/// target a row, the table wide, with the row's own hover text and, for the
+/// tooltip's swatch, the colour of the row's bar. The smallest target under
+/// a pointer wins, so a bar still answers for itself where it is drawn.
+#[test]
+fn m24_a_tables_row_answers_hover_across_its_whole_width_its_name_included() {
+    let e = engine();
+    let s = scene("table");
+    let rows = fixture("table")["data"]["rows"].as_array().unwrap().clone();
+    let targets: Vec<&Item> = s.part(Part::Hit).collect();
+    assert_eq!(targets.len(), rows.len(), "M24: one row target a row");
+    for pair in targets.windows(2) {
+        assert!(
+            rect(pair[0]).bottom <= rect(pair[1]).top,
+            "M24: no two row targets overlap"
+        );
+    }
+    for scale in [1.0, 2.0] {
+        let hits = hit_map(&s, scale);
+        #[allow(clippy::cast_possible_truncation)] // Test coordinates.
+        let px = |v: f32| (v * scale).round() as i32;
+        for target in &targets {
+            let b = rect(target);
+            assert!(
+                (b.left - s.plot.left).abs() < 1e-3 && (b.right - s.plot.right).abs() < 1e-3,
+                "M24: a row target is as wide as the table"
+            );
+            let tip = target.tip.as_deref().expect("a row target's hover text");
+            let name = s
+                .part(Part::AxisLabel)
+                .filter(|i| matches!(i.shape, Shape::Text { .. }))
+                .find(|i| {
+                    let t = text_box(&e, i);
+                    b.top <= t.top
+                        && t.bottom <= b.bottom
+                        && i.text()
+                            .is_some_and(|name| tip.starts_with(&format!("test: {name}")))
+                })
+                .expect("M24: the row writes its name");
+            let name_box = text_box(&e, name);
+            let under = hit_at(&hits, px(name_box.center_x()), px(name_box.center_y()))
+                .expect("M24: a row's name answers hover");
+            assert_eq!(under.row, target.datum, "M24: the name answers for its row");
+            assert_eq!(under.tip, tip, "M24: the name says what its row's bar says");
+            // The row's bar, where it draws one, answers for itself, with
+            // the same words, and gives the row target its colour.
+            let bar = s
+                .marks()
+                .filter(|m| m.datum == target.datum)
+                .find(|m| matches!(m.shape, Shape::Rect { .. }));
+            let Some(bar) = bar else {
+                assert_eq!(target.color, e.tokens().palette(s.theme).grid);
+                continue;
+            };
+            assert_eq!(bar.tip.as_deref(), Some(tip));
+            assert_eq!(
+                (target.color, target.emphasis),
+                (bar.color, bar.emphasis),
+                "M24: the row target takes its bar's colour"
+            );
+            let on_bar = hit_at(&hits, px(rect(bar).center_x()), px(rect(bar).center_y()))
+                .expect("M24: a bar answers hover");
+            let area = |h: &tiles_engine::hit::Hit| (h.right - h.left) * (h.bottom - h.top);
+            assert!(
+                area(on_bar) < area(under),
+                "M24: the bar's own target wins where the bar is drawn"
+            );
+            assert_eq!(on_bar.row, target.datum);
+        }
+    }
 }
 
 /// A missing period breaks a table's trend line rather than bridging it, as

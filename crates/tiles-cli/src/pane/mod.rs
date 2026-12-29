@@ -1825,6 +1825,19 @@ impl App<'_> {
         })
     }
 
+    /// Whether a table's total row is under device pixel `x`, `y`
+    /// ([`board::is_total`]).
+    fn total_at(&self, x: u32, y: u32) -> bool {
+        let Content::Dashboard { shown, .. } = &self.content else {
+            return false;
+        };
+        self.mark_at(x, y).is_some_and(|(card, row)| {
+            shown
+                .get(card)
+                .is_some_and(|intent| board::is_total(intent, row, self.engine().forms()))
+        })
+    }
+
     /// The card and the series of the legend entry under device pixel `x`,
     /// `y`.
     fn legend_at(&self, x: u32, y: u32) -> Option<(usize, String)> {
@@ -1843,7 +1856,8 @@ impl App<'_> {
     /// A left click at `x`, `y`: on a legend entry, hide or show its series;
     /// on a mark, focus its value on every card, or clear the focus when it
     /// is focused already or the click hit no mark, which the status line
-    /// says. A pane too narrow to draw its cards takes no click.
+    /// says, as it says that a table's total row takes no highlight. A pane
+    /// too narrow to draw its cards takes no click.
     fn click(&mut self, x: u32, y: u32) -> Result<Option<Update>, String> {
         let Content::Dashboard {
             call, shown, state, ..
@@ -1866,6 +1880,7 @@ impl App<'_> {
             .and_then(|(card, row)| board::pick(shown, card, row, self.engine().forms()));
         let missed = match &picked {
             Some(_) => None,
+            None if self.total_at(x, y) => Some(board::TOTAL_ROW),
             None if self.target(x, y).is_some() => Some("that has no value to highlight"),
             None => Some("no value there"),
         };
@@ -3257,6 +3272,8 @@ mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     mod hidden_colours;
+    mod total_row;
+    mod zoom_at_end;
 
     fn usage() -> String {
         TAKES_ONE.to_string()
