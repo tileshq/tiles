@@ -1,0 +1,105 @@
+VM-A
+I0 iTerm2 presets, doctor and check
+RC v0.4.0 release binary
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after I0: 23% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  gh release view v0.4.0: v0.4.0, isPrerelease false, published 2026-12-28T22:50:08Z
+  assets include install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  sysctl hw.ncpu 6
+  sysctl hw.memsize 10737418240
+  sysctl vm.loadavg at step 0: { 107.11 27.19 9.96 }; later { 125.10 33.80 12.51 }
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Warp pid 431 and child pid 457; Device Hub pid 441
+  I0-start still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr -l: no output, exit 0
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+  this job ran /Users/lume/b53/bin/rc/tiles
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+iTerm2 3.7.10, already installed. snap iterm-pre: no iTerm2 row. No iTerm2 of another owner was running.
+
+itermprep:
+  iTerm2 defaults saved
+  dynamic profile grok-b53.json sha256 d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  Default Bookmark Guid = grok-b51
+  NoSyncTipsDisabled = 1
+  NoSyncPermissionToShowTip = 0
+  SUEnableAutomaticChecks = 0
+  SUAutomaticallyUpdate = 0
+  SUHasLaunchedBefore = 1
+  OpenNoWindowsAtStartup = 1
+  EnableAPIServer: defaults read printed no value
+  profile "Guid": "grok-b51"
+
+prompts_now I0-start: dialogs none. No click.
+prompts_now I0-before-open: dialogs none. No click.
+prompts_now I0-open: dialogs none. No click.
+prompts_now I0-window: dialogs none. No click.
+prompts_now I0-late: dialogs none. No click.
+No password prompt. No Python API sheet. No locale sheet. No tips sheet. No update sheet.
+
+open -na iTerm.app with LANG and LC_ALL: exit 0
+ps row: 9722 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+frontpid 9722
+I0-1-open: no iTerm2 window. Menu bar reads iTerm2. Tips banner left unclicked.
+
+chord n. place 1000x690.
+fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+fits I0: window 1000x690 at 0,30
+geometry 0, 30, 1000, 690
+I0-2-window: iTerm2 shell prompt, no sheet.
+
+typed bash /Users/lume/b53/I0-doctor.sh
+I0-locale.txt: LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ITERM_PROFILE=GROK-B51 TERM_PROGRAM=iTerm.app
+stty size: 38 139
+size.txt: 139 cols, 38 rows
+tty /dev/ttys013
+env: TERM_PROGRAM=iTerm.app ITERM_PROFILE=GROK-B51 TILES_SCALE=1 T=/Users/lume/b53/bin/rc/tiles
+
+doctor:
+  terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+  cell size: 7x17 device px
+  scale: 1 device px a CSS px, from TILES_SCALE
+I0-3-doctor shows the doctor lines and check exit 0.
+I0-4-late shows the same window, no sheet, check exit 0.
+
+Presets PASS
+I0 PASS
+
+Presets left in place for BM7i and BM5.
+stopped pid 9722
+
+Timings:
+  I0 start 2026-12-29T13:25:09Z
+  I0 end 2026-12-29T13:26:13Z
+  I0 job wall 64.33 s
+  late wait reached 40 s from open
+
+gh auth status before I0 push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-I0-pre.txt (P7)
+dropped: ps-iterm-after.txt (P7)
+dropped: ps-iterm-before.txt (P7)
+dropped: ps-iterm-pre-before.txt (P7)
+The ps rows used are logged above. The stills stay.
+pushed file count: 20

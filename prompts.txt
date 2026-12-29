@@ -1,0 +1,56 @@
+== prompts_now 13:25:09Z (I0-start)
+dialogs: none
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:25:09Z (I0-before-open)
+dialogs: none
+134 pid 203 layer 2147483630 Window Server: StatusIndicator
+133 pid 203 layer 2147483630 Window Server: StatusIndicator
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:25:18Z (I0-open)
+dialogs: none
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:25:22Z (I0-window)
+dialogs: none
+140 pid 203 layer 2147483630 Window Server: StatusIndicator
+139 pid 203 layer 2147483630 Window Server: StatusIndicator
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+141 pid 9722 layer 0 iTerm2: -zsh
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:25:49Z (I0-late)
+dialogs: none
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+141 pid 9722 layer 0 iTerm2: bash
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
