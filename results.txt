@@ -1,0 +1,130 @@
+T388: PR 388 steps 4-5, a click on a row the total adds up, then on the total row
+plain build, --profile pane
+VM-B
+Grok weekly % at start: 16.6% (not readable live on this VM)
+Grok weekly % at T388 end: 16.6% (not readable live on this VM)
+
+Step 0
+Route A for RC jobs, TAG=v0.4.0. This job is a plain pane build.
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+  0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+  d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+  fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+PR heads match the pinned shas.
+gh release view v0.4.0:
+  tagName v0.4.0
+  isPrerelease false
+  publishedAt 2026-12-28T22:50:08Z
+  assets: install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-0.4.0.arm64_big_sur.bottle.tar.gz, tiles-0.4.0.big_sur.bottle.tar.gz, tiles-v0.4.0-aarch64-apple-darwin.tar.gz, tiles-v0.4.0-macos.pkg, tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+brief commit: c236e8c8da190aae773b0e9ce0edbbeff27edeba
+brief.md sha256: 1deefbdd567723b933c7df1712d67003f38a444a481d78739b6982c33a7511c0
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+Build
+PR 388 at fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d, PR head now fb4eafd6
+git rev-parse HEAD: fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d
+shared-folder build: start 2026-12-29T10:18:11Z end 2026-12-29T10:20:21Z exit 0, wall 130 s
+shared-folder sha256: f7e7d1d9a65df32cb7d36e921852e13d348510d08e8d380eae5edb78d862385c
+Later heads reused that binary (same sha256) even after touch and rebuild. Each head was then rebuilt in its own target folder.
+separate rebuild: start 2026-12-29T10:21:19Z end 2026-12-29T10:22:09Z exit 0, wall 50 s
+--version: tiles 0.0.0
+sha256: 793e606b16e29624d5b243167cc4fdfec9abf7b9d612beeb936dc2a6c0581ba6
+plain build, --profile pane
+
+Ghostty 1.4.0, already installed.
+Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Leftover windows not started by this batch, left running: Warp pid 740, Device Hub pid 1763. Tips notification "Learn how to organize your desktop." was not clicked.
+
+Pre-job
+prompts_now T388-start (10:23:58Z): dialogs none. Whole-screen still T388-start shows leftover Warp and Device Hub, plus the Tips notification.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+snap T388, open -na Ghostty 150x39, window-save-state=never.
+ps: 6055 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=6055. frontpid 6055.
+fits T388: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+get_geom: 0, 30, 1204, 699
+size.txt: 150 cols, 39 rows. Matches 150x39.
+pane drawn after 1 s. Waited 2 s. Still T388-1-off.
+Trace start and size:
+  40.624 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  40.745 size waited_ms=0.002 rows=39 cols=150
+  45.541 write update=1 kind=first bytes=26940 cards=1
+Doctor render route: not a doctor run. Trace start line: start terminal=ghostty pixels=yes cell=8x17 scale=1
+Still T388-1-off: table whole, title Revenue by region, header region, rows Germany France Spain All regions, bars and values 4 3 2 9. Status line: click a value to highlight it on every chart. q close.
+Points read from T388-1-off (window 1204x699 at 0,30):
+  region header line still y about 118-123
+  Germany label middle still 70,147; screen 70,177
+  All regions label middle still 74,230; screen 74,260
+  Germany bar still about 1006-1145, y 141-152
+
+Step 2 Germany
+Pointer moved to screen 70,177 (still 70,147). Wait 1 s. Still T388-2-germany-hover.
+Status line still: click a value to highlight it on every chart. No "click to focus Germany". No tooltip naming Germany.
+Trace: mouse read bytes=13 reports=1. No kind=hover line.
+Retry: moved to the Germany label middle again, screen 70,177. Still T388-2b-germany-hover.
+Status line still: click a value to highlight it on every chart. Still not Germany.
+Mouse location read back: screen 70,177, on the Germany label.
+No click.
+
+Step 2 VOID (rig)
+The Germany label point did not offer click to focus Germany after the retry. Both points logged. No click.
+
+Step 3 NOT RUN
+The total-row click was not made, because step 2 did not pass the point check.
+
+Step 4
+typ q. exit.txt: pane exit 0. Exit 0 is not the verdict. Still T388-5-quit: pane exit 0, no card. stopapp 6055.
+
+T388 VOID
+Step 2 VOID (rig). Step 3 NOT RUN. Steps 4-5 of #388 were not judged.
+
+wall: T388 start 2026-12-29T10:23:58Z
+T388 wall end 2026-12-29T10:26:34Z
+T388 wall time: 156 s
+pane appear: 1 s
+
+Files pushed: 20
+  results.txt
+  T388.sh
+  rig/rc1.sh
+  rig/b51.sh
+  rig/total.json
+  T388-trace.txt
+  T388-size.txt
+  T388-env.txt
+  T388-tty.txt
+  T388-exit.txt
+  prompts.txt
+  log.txt
+  wall.txt
+  stills/T388-start.png
+  stills/T388-1-off.png
+  stills/T388-2-germany-hover.png
+  stills/T388-2-hover-whole.png
+  stills/T388-2b-germany-hover.png
+  stills/T388-2b-hover-whole.png
+  stills/T388-5-quit.png
+
+gh auth status before T388 push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped
