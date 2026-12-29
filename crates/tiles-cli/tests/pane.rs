@@ -3207,7 +3207,7 @@ fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
 }
 
 /// [`loading`] with `more` in the pane's environment.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "nightly"))]
 fn loading_with(name: &str, more: &[(&str, &str)]) -> (Pane, Line, std::net::TcpListener, PathBuf) {
     let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
