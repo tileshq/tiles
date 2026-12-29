@@ -1801,8 +1801,7 @@ impl App<'_> {
         };
         let picked = slot
             .intent
-            .zip(hit.row)
-            .and_then(|(card, row)| board::pick(shown, card, row, self.engine().forms()));
+            .and_then(|card| board::pick_mark(shown, card, hit, self.engine().forms()));
         match picked {
             Some(p) if self.away() => (Some("click the pane first".into()), state.focuses(&p)),
             Some(p) if state.focuses(&p) => (Some("click again to clear".to_string()), true),
@@ -1816,13 +1815,20 @@ impl App<'_> {
         self.slot_at(x, y).and_then(|(s, _)| self.slots[s].intent)
     }
 
-    /// The card and the row of the mark under device pixel `x`, `y`.
-    fn mark_at(&self, x: u32, y: u32) -> Option<(usize, usize)> {
+    /// The card and the hover target of the mark under device pixel `x`,
+    /// `y`.
+    fn hit_at(&self, x: u32, y: u32) -> Option<(usize, &tiles_engine::hit::Hit)> {
         self.slot_at(x, y).and_then(|(s, (dx, dy))| {
             let slot = &self.slots[s];
             let hit = board::hit_index(&slot.hits, dx, dy)?;
-            Some((slot.intent?, slot.hits[hit].row?))
+            Some((slot.intent?, &slot.hits[hit]))
         })
+    }
+
+    /// The card and the row of the mark under device pixel `x`, `y`.
+    fn mark_at(&self, x: u32, y: u32) -> Option<(usize, usize)> {
+        let (card, hit) = self.hit_at(x, y)?;
+        Some((card, hit.row?))
     }
 
     /// The card and the series of the legend entry under device pixel `x`,
@@ -1841,7 +1847,8 @@ impl App<'_> {
     }
 
     /// A left click at `x`, `y`: on a legend entry, hide or show its series;
-    /// on a mark, focus its value on every card, or clear the focus when it
+    /// on a mark, focus its value, or the line it is a point of, on every
+    /// card, or clear the focus when it
     /// is focused already or the click hit no mark, which the status line
     /// says. A pane too narrow to draw its cards takes no click.
     fn click(&mut self, x: u32, y: u32) -> Result<Option<Update>, String> {
@@ -1862,8 +1869,8 @@ impl App<'_> {
             };
         }
         let picked = self
-            .mark_at(x, y)
-            .and_then(|(card, row)| board::pick(shown, card, row, self.engine().forms()));
+            .hit_at(x, y)
+            .and_then(|(card, hit)| board::pick_mark(shown, card, hit, self.engine().forms()));
         let missed = match &picked {
             Some(_) => None,
             None if self.target(x, y).is_some() => Some("that has no value to highlight"),
@@ -3257,6 +3264,7 @@ mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     mod hidden_colours;
+    mod line_focus;
 
     fn usage() -> String {
         TAKES_ONE.to_string()

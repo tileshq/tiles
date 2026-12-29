@@ -568,6 +568,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             width: line_width,
         };
         let mut item = Item::new(Part::Mark, shape, le, lcol)
+            .of_line()
             .highlighted(line_named)
             .grow(Grow::Wipe);
         item.datum = line
@@ -592,9 +593,13 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             cy: py,
             r: dot_r,
         };
+        // A point's row is one of its category's, often a column's too: it
+        // is marked as the line's, so a click in the pane focuses the line
+        // and never the series that row holds.
         c.items.push(
             Item::new(Part::Mark, shape, pe, pc)
                 .datum(rows[0], tip)
+                .of_line()
                 .highlighted(named_point || line_named)
                 .grow(Grow::Wipe),
         );

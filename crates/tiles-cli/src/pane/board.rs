@@ -1,7 +1,7 @@
 //! The pane's cards and what a click does to them (ADR-063, ADR-065,
-//! ADR-070): which column a clicked mark selects, the value focused on
-//! every card that highlights by it, and which card, mark and legend entry
-//! sit under a pixel.
+//! ADR-070): which column a clicked mark selects, or the line it draws,
+//! the value focused on every card that highlights by it, and which card,
+//! mark and legend entry sit under a pixel.
 //! Pure logic, no terminal.
 
 use tiles_engine::hit::Hit;
@@ -15,14 +15,16 @@ use tiles_intent::{Cell, Intent, Lead, Tone};
 const SELECT_ROLES: [&str; 2] = ["series", "x"];
 
 /// What a click selected: a column, the label the clicked row holds in
-/// it, and the card clicked.
+/// it, and the card clicked. A line a card sets over its columns is
+/// selected as the column it draws, under that column's own name: the name
+/// a highlight names the line by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
     /// The card clicked, as its intent's index.
     pub card: usize,
     /// The column name.
     pub column: String,
-    /// The label.
+    /// The label, or the column's name again for a line.
     pub value: String,
 }
 
@@ -109,9 +111,40 @@ pub fn pick(shown: &[Intent], card: usize, row: usize, forms: &[Form]) -> Option
     choose(shown.get(card)?, row, &others, card, forms)
 }
 
+/// What a click on the mark `hit` of card `card` selects, read from
+/// `shown` as [`pick`] reads it: the card's line where the mark draws it,
+/// as a column selects its series, else what the mark's row selects. A
+/// point of the line and a column of the same category may draw one row,
+/// so the row alone does not tell them apart. `None` for a mark that
+/// draws no row.
+#[must_use]
+pub fn pick_mark(shown: &[Intent], card: usize, hit: &Hit, forms: &[Form]) -> Option<Selection> {
+    let row = hit.row?;
+    if hit.line
+        && let Some(line) = line_name(shown.get(card)?, forms)
+    {
+        return Some(Selection {
+            card,
+            column: line.to_string(),
+            value: line.to_string(),
+        });
+    }
+    pick(shown, card, row, forms)
+}
+
+/// The name a selection focuses `intent`'s line by, where its form, found
+/// in `forms`, sets a line over its columns: the column the line draws.
+fn line_name<'a>(intent: &'a Intent, forms: &[Form]) -> Option<&'a str> {
+    forms
+        .iter()
+        .find(|f| f.name == intent.form)
+        .and_then(|f| f.line_name(intent))
+}
+
 /// `intent` with `value` as its only highlight, drawn in the accent
 /// whatever the card's claim, when its form, found in `forms`,
-/// highlights by `column` and its rows hold `value` there. A
+/// highlights by `column` and its rows hold `value` there, or `column`
+/// is the one its line draws and `value` that column's name. A
 /// value its form cannot colour, such as the month column a drilled card
 /// of weeks still holds, or a stacked bar's x, highlights nothing: the
 /// engine would refuse the card.
@@ -132,9 +165,13 @@ pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -
 
 /// Whether `intent` takes `value` as its highlight ([`highlighted`]): its
 /// form, found in `forms`, highlights by `column` and its rows hold `value`
-/// there.
+/// there, or its line draws `column` and `value` is that column's name
+/// ([`pick_mark`]).
 #[must_use]
 pub fn takes(intent: &Intent, forms: &[Form], column: &str, value: &str) -> bool {
+    if column == value && line_name(intent, forms) == Some(column) {
+        return true;
+    }
     intent.table.index(column).is_some_and(|c| {
         colours(intent, forms, c)
             && intent
@@ -220,7 +257,10 @@ pub fn legend_index(legend: &[LegendHit], x: i32, y: i32) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Selection, Slot, apply, choose, focused, hit_index, legend_index, pick, slot_at};
+    use super::{
+        Selection, Slot, apply, choose, focused, hit_index, legend_index, pick, pick_mark, slot_at,
+        takes,
+    };
     use tiles_engine::Form;
     use tiles_engine::hit::Hit;
     use tiles_intent::Intent;
@@ -452,6 +492,7 @@ mod tests {
             bottom,
             row: Some(0),
             tip: String::new(),
+            line: false,
         };
         let hits = [hit(0, 0, 100, 100), hit(40, 40, 50, 50)];
         assert_eq!(hit_index(&hits, 45, 45), Some(1));
@@ -608,6 +649,83 @@ mod tests {
             assert_eq!(drawn(&good).items, scene.items, "{}", form.name);
         }
         assert_eq!(tried, 9);
+    }
+
+    // A point of a bar-line's line selects the line, by the column it
+    // draws, though a column of the first series draws the same row; a
+    // column selects its series as it did. The selection focuses the line
+    // on its card, in a neutral tone with the call's own highlight kept as
+    // the lead, and on no card that draws no such line.
+    #[test]
+    fn a_line_point_selects_the_line_and_a_column_its_series() {
+        let engine = tiles_engine::Engine::new().unwrap();
+        let forms = forms();
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents");
+        let card = intent(&std::fs::read_to_string(root.join("bar-line.json")).unwrap());
+        let series = card.column("series").unwrap();
+        let scene = engine
+            .scene(&card, &tiles_engine::Options::default())
+            .unwrap();
+        let hits = tiles_engine::hit::hit_map(&scene, 2.0);
+        let shown = std::slice::from_ref(&card);
+        let (mut points, mut columns) = (0, 0);
+        for hit in &hits {
+            let Some(row) = hit.row else { continue };
+            let picked = pick_mark(shown, 0, hit, &forms).map(|s| (s.column, s.value));
+            if hit.line {
+                points += 1;
+                assert_eq!(
+                    picked,
+                    Some(("trial rate".to_string(), "trial rate".to_string())),
+                    "{}",
+                    hit.tip
+                );
+                assert!(
+                    hits.iter().any(|h| !h.line && h.row == hit.row),
+                    "{}: a column draws its row too",
+                    hit.tip
+                );
+            } else {
+                columns += 1;
+                let label = card.table.rows[row][series].label();
+                assert_eq!(picked, Some(("measure".to_string(), label)), "{}", hit.tip);
+                assert_eq!(
+                    pick(shown, 0, row, &forms).map(|s| (s.column, s.value)),
+                    picked,
+                    "{}",
+                    hit.tip
+                );
+            }
+        }
+        assert_eq!((points, columns), (6, 12), "six months, two series");
+
+        let line = Selection {
+            card: 0,
+            column: "trial rate".into(),
+            value: "trial rate".into(),
+        };
+        let base = vec![card.clone(), by_month()];
+        let out = apply(&base, Some(&line), &forms);
+        assert_eq!(out[0].highlight, ["trial rate"]);
+        assert_eq!(out[0].claim.tone, tiles_intent::Tone::Neutral);
+        assert_eq!(
+            out[0].lead.as_ref().map(|l| l.highlight.clone()),
+            Some(card.highlight.clone())
+        );
+        assert_eq!(out[0].table, card.table, "the card keeps its rows");
+        assert_eq!(out[1], base[1], "a card with no such line");
+        assert_eq!(focused(&out, "trial rate"), 1);
+        assert!(
+            engine
+                .scene(&out[0], &tiles_engine::Options::default())
+                .is_ok()
+        );
+        // Only the line's own column, under its own name, names the line.
+        assert!(takes(&card, &forms, "trial rate", "trial rate"));
+        assert!(!takes(&card, &forms, "trial rate", "7.6"));
+        assert!(!takes(&card, &forms, "people", "people"));
+        assert!(!takes(&by_month(), &forms, "revenue", "revenue"));
     }
 
     // A click on a flow's node bar focuses that node, the one its hover

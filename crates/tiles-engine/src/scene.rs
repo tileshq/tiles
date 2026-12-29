@@ -285,6 +285,10 @@ pub struct Item {
     pub lifted: bool,
     /// The box hover and click find it by, where that is not the box drawn.
     pub reach: Option<Rect>,
+    /// Whether it draws the line a card sets over its columns, a bar-line's
+    /// second measure, and no value of the series its row holds: a click
+    /// on it names the line, and it is ringed apart from its row's column.
+    pub line: bool,
 }
 
 impl Item {
@@ -302,6 +306,7 @@ impl Item {
             tip: None,
             lifted: false,
             reach: None,
+            line: false,
         }
     }
 
@@ -317,6 +322,13 @@ impl Item {
     #[must_use]
     pub fn highlighted(mut self, on: bool) -> Self {
         self.highlighted = on;
+        self
+    }
+
+    /// The same item, drawing the line a card sets over its columns.
+    #[must_use]
+    pub fn of_line(mut self) -> Self {
+        self.line = true;
         self
     }
 

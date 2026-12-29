@@ -2842,6 +2842,135 @@ fn a_hovered_dot_takes_a_circle_ring_and_its_own_colour() {
     assert!(undrawn > 2, "the line chart targets undrawn points");
 }
 
+/// `intent` as the pane draws it with its line focused: the line's column
+/// name its only highlight, in a neutral tone, the call's own kept as its
+/// lead (ADR-078).
+fn line_focused(intent: &tiles_intent::Intent) -> tiles_intent::Intent {
+    let mut focused = intent.clone();
+    focused.highlight = vec![intent.fields["line"].clone()];
+    focused.claim.tone = tiles_intent::Tone::Neutral;
+    focused.lead = Some(tiles_intent::Lead {
+        highlight: intent.highlight.clone(),
+        tone: intent.claim.tone,
+    });
+    focused
+}
+
+/// Holds the hover ring of each point of `scene`'s line to the point: its
+/// picture is a dot's and a ring's across, never as wide or tall as the
+/// column the point may stand in.
+fn assert_points_hover_alone(e: &Engine, scene: &Scene, at: &str) {
+    let hits = hit_map(scene, 2.0);
+    for hit in hits.iter().filter(|h| h.line) {
+        let over = e.hover(scene, hit, 2.0, tiles_engine::pane::Cue::default());
+        let (w, h) = (over.ring.scene.width, over.ring.scene.height);
+        assert!(
+            w > 0.0 && h > 0.0 && w <= 24.0 && h <= 24.0,
+            "{at}: the ring round {:?} is {w} by {h}",
+            hit.tip
+        );
+    }
+}
+
+// ADR-159: a bar-line's line and its points are marked as the line's and
+// no column is, in the scene and in the hover map, since a point and a
+// column of one period may draw the same row. A focus that names the line
+// rings its points alone, never the column a point stands in.
+#[test]
+fn a_bar_lines_points_are_its_lines_and_ringed_apart_from_its_columns() {
+    let e = engine();
+    // Columns that reach above the line's first points, which then stand
+    // inside the column their own row draws.
+    let inside = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Orders rose through March",
+        "claim": {"kind": "trend", "tone": "good"},
+        "fields": {"x": "month", "y": "orders", "line": "return rate"},
+        "line_unit": "percent",
+        "data": {"rows": [
+            {"month": "Jan", "orders": 900, "return rate": 1.0},
+            {"month": "Feb", "orders": 950, "return rate": 2.0},
+            {"month": "Mar", "orders": 990, "return rate": 5.0}]}
+    });
+    let cards = [
+        ("bar-line", fixture("bar-line")),
+        ("bar-line-combo", fixture("bar-line-combo")),
+        ("inside", inside),
+    ];
+    let mut stood_inside = 0;
+    for (name, v) in cards {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for focus in [false, true] {
+            let at = format!("{name}, focused {focus}");
+            let drawn = if focus {
+                line_focused(&intent)
+            } else {
+                intent.clone()
+            };
+            let s = e.scene(&drawn, &Options::default()).unwrap();
+            let marks = || s.items.iter().filter(|i| i.part == Part::Mark);
+            let columns: Vec<&Item> = marks()
+                .filter(|i| matches!(i.shape, Shape::Rect { .. }))
+                .collect();
+            let points: Vec<&Item> = marks()
+                .filter(|i| matches!(i.shape, Shape::Circle { .. }))
+                .collect();
+            assert!(!columns.is_empty() && !points.is_empty(), "{at}: marks");
+            assert!(columns.iter().all(|i| !i.line), "{at}: a column");
+            assert!(points.iter().all(|i| i.line), "{at}: a point");
+            assert!(
+                marks()
+                    .filter(|i| matches!(i.shape, Shape::Line { .. }))
+                    .all(|i| i.line),
+                "{at}: the line"
+            );
+            let hits = hit_map(&s, 2.0);
+            let of_line = hits.iter().filter(|h| h.line).count();
+            assert_eq!(of_line, points.len(), "{at}: the points' targets");
+            assert!(hits.len() - of_line >= columns.len(), "{at}: the columns'");
+            if !focus {
+                assert_points_hover_alone(&e, &s, &at);
+                continue;
+            }
+            assert!(points.iter().all(|i| i.highlighted), "{at}: named");
+            assert!(columns.iter().all(|i| !i.highlighted), "{at}: unnamed");
+            let rings: Vec<_> = e
+                .pane_focus(&s)
+                .items
+                .iter()
+                .filter(|i| i.part == Part::Guide && i.lifted)
+                .map(Item::bounds)
+                .collect();
+            assert!(!rings.is_empty(), "{at}: rings");
+            // Each ring, whole or in the pieces a value label leaves of it,
+            // lies round one point, within the gap a ring keeps to its mark.
+            for ring in &rings {
+                let round = points.iter().any(|p| {
+                    let b = p.bounds();
+                    ring.left >= b.left - 4.0
+                        && ring.top >= b.top - 4.0
+                        && ring.right <= b.right + 4.0
+                        && ring.bottom <= b.bottom + 4.0
+                });
+                assert!(round, "{at}: a ring at {ring:?} goes round no point");
+            }
+            stood_inside += points
+                .iter()
+                .filter(|p| {
+                    let b = p.bounds();
+                    columns.iter().any(|c| {
+                        let c = c.bounds();
+                        c.left <= b.left
+                            && c.top <= b.top
+                            && c.right >= b.right
+                            && c.bottom >= b.bottom
+                    })
+                })
+                .count();
+        }
+    }
+    assert!(stood_inside > 0, "no point stood inside a column");
+}
+
 /// A model asking for a chart kind Tiles has no form for is told the one
 /// form nearest it, not handed the whole list (ADR-176), and a form name
 /// spelled another way is told the form it spells.
