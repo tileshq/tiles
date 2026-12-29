@@ -935,6 +935,11 @@ pub fn run(
         if let Some(file) = &mut trace {
             let _ = writeln!(file, "compose: gave up, {}", why.name());
         }
+        // From here no screen draws over a block, whose rows would reach
+        // the terminal raw: the server is told, so the session's later
+        // cards take the text route (ADR-230).
+        let gave_up = tiles_mcp::cache::gave_up_file(run.cache, run.motion.session);
+        let _ = std::fs::write(&gave_up, why.name());
         let bytes = screen.pipe.hand_over();
         screen.write(&bytes);
         // What waited for a frame kept back is not lost: the harness's own
@@ -953,6 +958,7 @@ pub fn run(
             agent,
         };
         let code = passed(&wires, run, at);
+        let _ = std::fs::remove_file(&gave_up);
         drop(raw);
         drop(pty);
         eprintln!("{}", why.line());

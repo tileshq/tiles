@@ -169,7 +169,7 @@ pub(crate) fn chart(
         cache,
         &unseen,
     );
-    let card = match made {
+    let mut card = match made {
         Ok(card) => card,
         Err(refusal) => return crate::server::refused(&refusal, log),
     };
@@ -216,10 +216,11 @@ pub(crate) fn chart(
     {
         return crate::server::refused(&card::Refusal::Cache(e), log);
     }
+    let draw = card::after_give_up(&mut card, server.draw, cache, look.session);
     tool_text(
         card::inline_instead(
             &card,
-            server.draw,
+            draw,
             crate::companion_from_env(server.env),
             &server.shared,
             server.reader(),

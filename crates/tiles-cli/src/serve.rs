@@ -708,8 +708,10 @@ pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
         // call that sends it is drawn as if it had not, and its result says
         // so (ADR-203).
         let (json, for_pane) = without_pane_key(json)?;
-        card::make(&json, &painter, &fetch, &cache, &look())
+        let look = look();
+        card::make(&json, &painter, &fetch, &cache, &look)
             .map(|mut c| {
+                let draw = card::after_give_up(&mut c, draw, &cache, look.session);
                 if for_pane {
                     c.notes.insert(0, card::no_pane_note(&c));
                 }

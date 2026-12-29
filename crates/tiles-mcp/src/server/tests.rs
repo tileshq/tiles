@@ -3608,3 +3608,55 @@ fn the_refusals_seen_live_name_the_key_and_the_fix() {
         }
     });
 }
+
+/// Once the composed screen gave its session up (ADR-230), nothing draws
+/// over a block's rows any more, so the session's next chart takes the
+/// text route: no block, the PNG's path to give, and a line that says why.
+/// Another session's give-up, or a server of no session, changes nothing.
+#[test]
+fn a_chart_after_the_composed_screen_gave_up_takes_the_text_route() {
+    let dir = std::env::temp_dir().join(format!("tiles-mcp-gave-up-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let painter = FakePainter;
+    let reply = |session: Option<u64>| {
+        let look = move || Look {
+            session,
+            ..Look::default()
+        };
+        let server = Server {
+            painter: &painter,
+            fetch: &no_omni,
+            browse: None,
+            sources: Vec::new(),
+            panes: None,
+            cache: Ok(Cache::open(&dir).unwrap()),
+            drawn: std::cell::RefCell::default(),
+            look: &look,
+            draw: Draw::Block,
+            shared: Vec::new(),
+            env: &no_env,
+        };
+        text_of(&call(&server, serde_json::from_str(INTENT).unwrap()))
+    };
+    let before = reply(Some(0xabc));
+    // The block's opening fence, on a line of its own.
+    let fence = "\n```tiles\n";
+    assert!(
+        before.contains(fence) && before.contains("[tile:"),
+        "{before}"
+    );
+    // The file `tiles run` leaves for session abc as it gives up.
+    std::fs::write(dir.join("gave-up-0000000000000abc"), "").unwrap();
+    for (session, gave_up) in [(Some(0xabc), true), (Some(0xabd), false), (None, false)] {
+        let text = reply(session);
+        assert_eq!(text.contains(fence), !gave_up, "{session:?}: {text}");
+        assert_eq!(text.contains("[tile:"), !gave_up, "{session:?}: {text}");
+        for said in [
+            "Tiles stopped drawing cards in this terminal",
+            "saved as a PNG; give the user its path",
+        ] {
+            assert_eq!(text.contains(said), gave_up, "{session:?}: {said}: {text}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
