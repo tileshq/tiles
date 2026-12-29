@@ -1,0 +1,79 @@
+RO: R-T4 Rex OpenCode signups line, scroll, quit; #182 narrow card at 35x52
+RC v0.4.0 release binary
+Grok weekly % at start: 7.5% (not readable live on this VM)
+Grok weekly % at RO end: 7.5% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+271 in RC: 0
+brief.md sha256: e08f8b4a95565c6db2403cc9e0a518a76b0886c9fc3438cd3228bdbde397b503
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  probe.py d7dfa93840f4fc293ea2bc6bad3f0e7765e39025921d3c15ddba6bf0381d611e
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  cost.py fb5c7dd6d3ccb1d0124e327dd4a1a90ab25e2d9d5258ddbe9dca90c52eb2537c
+RC binary: tiles 0.4.0, Design pack 3, sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+Rex 1.0.2, PX=3627. Onboarding sidebar still visible. No sign-in screen. No Automation prompt. No password prompt.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+OpenCode model
+First ocfree at 09:25:27Z: opencode models exit 1. The leftover OpenCode from RD held the managed service port (pid 4078). That is not a quota miss.
+Stopped by pid: 4354, 4078, 4074.
+Second ocfree at 09:26:06Z: OpenCode free model opencode/flint-v1.1-free answers pong. Scratch config model set to that free model. xAI and paid fallback were not used.
+Still RO-line-ready shows Build · Flint 1.1 Free OpenCode. No sign-in.
+
+RO-line
+prompts_now RO-start (09:26:13Z): dialogs none. Still RO-start shows the RK result and the bash prompt.
+place 1000x690. fits place: window 1000x690 at 0,30, inside the frame.
+First Cmd+T did not bring a fresh tab to the front. stty typed then landed on the RK bash tab. Still RO-line-stty shows 45 104 on that tab. Not used as the RO-line size.
+Cmd+Shift+] cycled tabs. Still RO-line-fresh shows the onboarding page. No click.
+Second Cmd+T showed a fresh zsh, Last login on ttys000. Still RO-cmdt-again.
+stty size on that fresh tab: still RO-line-stty2 shows 45 104. At least 30 rows: yes.
+Fresh tab for the run: still RO-line-run-tab shows a zsh prompt, Last login on ttys003.
+fits RO-line-run: window 1000x690 at 0,30.
+Typed bash RO.sh RO-line at 09:27:24Z. Waited 25.2 s. Still RO-line-ready: OpenCode input box, Flint 1.1 Free, no card yet. OpenCode readiness: input box present at 25 s.
+size.txt: 104 cols, 45 rows. TERM_PROGRAM=rex.
+Doctor render route: kitty-precut. Trace:
+  tiles session 18de815e05098208 on the kitty-precut route, 45 rows by 104 columns
+  compose: drawn by the precut sink
+  compose: entrance 10 frames, 50.0 ms apart (20 fps)
+  51941.4 0a307a whole: its block is on screen with its card
+Signups prompt typed 09:27:55Z. cardwait: card line after 22 s (09:28:16Z).
+Card 0a307a: cols 64, rows 27, title Weekly signups, form line.
+Still RO-1-line: card frame and title Weekly signups, line drawn only through about W3. Entrance was still drawing.
+Still RO-1-line-settled, 2 s later: whole card, line from W1 to W8, axes 150 to 400, reply "A single line tracks weekly signups across the eight weeks." Card whole and crisp.
+Scroll, PageUp key code 116, PageDown key code 121:
+  RO-2-up-1, RO-2-up-2, RO-2-up-3: full prompt visible, card whole, Jump to latest. No strip.
+  RO-3-down-1, RO-3-down-2, RO-3-down-3: card whole, reply sentence intact. No strip.
+Ctrl+C. Still RO-4-quit: bash prompt, OpenCode exit text, no card left. status exit 0. Exit 0 is not the verdict.
+
+RO-line PASS
+The settled card is whole and crisp. The six scroll stills are clean. The quit still shows no card left.
+
+RO-narrow
+chord 0, then chord = three times, 1 s apart. Font enlarged.
+Try 1: place asked 510x698. Given 720x698 at 0,30. fits inside the frame. Fresh tab. Still RO-narrow-stty: stty size 45 64. Not 35 52.
+Try 2: width (52-64)*9 = -108 from given 720, ask 612. Height (35-45)*19 = -190, ask 508. Given 720x508. Still RO-narrow-2-stty: 32 64. Not 35 52.
+Try 3: ask 612x565. Given 720x565. Still RO-narrow-3-stty: 36 64. Not 35 52.
+Try 4: ask 612x546. Given 720x546. Still RO-narrow-4-stty: 34 64. Not 35 52.
+Rex kept width 720 whenever a smaller width was asked. Columns stayed 64. The onboarding sidebar stayed open. No 35 52 after 4 tries.
+The narrow OpenCode run was not started.
+
+RO-narrow VOID (size)
+stty never printed 35 52. The #182 stills were not taken.
+
+RO VOID
+RO-line PASS. RO-narrow VOID (size). The job includes the narrow card, so the job is VOID.
+
+prompts_now RO-end: dialogs none.
+wall: RO start 2026-12-29T09:25:06Z
+RO wall end 2026-12-29T09:29:47Z
+
+Files pushed: 28
+
+gh auth status before RO push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped

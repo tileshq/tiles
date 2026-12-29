@@ -1,0 +1,70 @@
+09:25:06Z screen 1280x800, visible frame 1280x699 at 0,30
+09:25:27Z opencode models exit 1 (opencode v2.6.7)
+09:25:27Z no free OpenCode model answers: every OpenCode step of this job is VOID (quota), not FAIL
+09:25:57Z stopped pid 4354
+09:25:58Z stopped pid 4078
+09:25:59Z stopped pid 4074
+09:26:04Z opencode models exit 0 (opencode v2.6.7)
+09:26:06Z OpenCode free model opencode/flint-v1.1-free answers pong
+09:26:13Z screen 1280x800, visible frame 1280x699 at 0,30
+09:26:13Z whole-screen still RO-start
+09:26:13Z fits RO-now: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:26:14Z asked size 1000x690 pt of pid 3627
+09:26:14Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:26:16Z fits RO-line: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:26:16Z still RO-line-tab (window 54)
+09:26:17Z still RO-line-stty (window 54)
+09:26:25Z still RO-after-stty (window 54)
+09:26:35Z still RO-line-fresh (window 54)
+09:26:43Z still RO-cycle-1 (window 54)
+09:26:44Z still RO-cycle-2 (window 54)
+09:26:46Z still RO-cycle-3 (window 54)
+09:26:47Z still RO-cycle-4 (window 54)
+09:27:01Z still RO-cmdt-again (window 54)
+09:27:10Z still RO-line-stty2 (window 54)
+09:27:10Z screen 1280x800, visible frame 1280x699 at 0,30
+09:27:11Z fits RO-line2: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:27:18Z screen 1280x800, visible frame 1280x699 at 0,30
+09:27:18Z fits RO-line-run: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:27:18Z still RO-line-run-tab (window 54)
+RO-line typed at 09:27:24Z
+09:27:49Z still RO-line-ready (window 54)
+waited 25.2 s from type to ready still
+signups prompt typed 09:27:55Z
+09:28:16Z card line in /Users/lume/b49r/out/RO/RO-line-trace.txt after 22 s
+09:28:16Z still RO-1-line (window 54)
+09:28:27Z still RO-1-line-settled (window 54)
+09:28:33Z still RO-2-up-1 (window 54)
+09:28:34Z still RO-3-down-1 (window 54)
+09:28:35Z still RO-2-up-2 (window 54)
+09:28:36Z still RO-3-down-2 (window 54)
+09:28:37Z still RO-2-up-3 (window 54)
+09:28:39Z still RO-3-down-3 (window 54)
+09:28:42Z still RO-4-quit (window 54)
+09:28:55Z screen 1280x800, visible frame 1280x699 at 0,30
+09:28:55Z asked size 510x698 pt of pid 3627
+09:28:55Z fits place: window 720x698 at 0,30, inside the visible frame 1280x699 at 0,30
+09:28:57Z fits RO-narrow: window 720x698 at 0,30, inside the visible frame 1280x699 at 0,30
+09:28:57Z still RO-narrow-tab (window 54)
+09:28:58Z still RO-narrow-stty (window 54)
+narrow try 2 ask 612x508
+09:29:09Z screen 1280x800, visible frame 1280x699 at 0,30
+09:29:09Z asked size 612x508 pt of pid 3627
+09:29:10Z fits place: window 720x508 at 0,30, inside the visible frame 1280x699 at 0,30
+09:29:12Z fits RO-narrow-2: window 720x508 at 0,30, inside the visible frame 1280x699 at 0,30
+09:29:12Z still RO-narrow-2-tab (window 54)
+09:29:13Z still RO-narrow-2-stty (window 54)
+narrow try 3 ask 612x565
+09:29:24Z screen 1280x800, visible frame 1280x699 at 0,30
+09:29:24Z asked size 612x565 pt of pid 3627
+09:29:24Z fits place: window 720x565 at 0,30, inside the visible frame 1280x699 at 0,30
+09:29:26Z fits RO-narrow-3: window 720x565 at 0,30, inside the visible frame 1280x699 at 0,30
+09:29:26Z still RO-narrow-3-tab (window 54)
+09:29:27Z still RO-narrow-3-stty (window 54)
+narrow try 4 ask 612x546
+09:29:34Z screen 1280x800, visible frame 1280x699 at 0,30
+09:29:34Z asked size 612x546 pt of pid 3627
+09:29:34Z fits place: window 720x546 at 0,30, inside the visible frame 1280x699 at 0,30
+09:29:36Z fits RO-narrow-4: window 720x546 at 0,30, inside the visible frame 1280x699 at 0,30
+09:29:36Z still RO-narrow-4-tab (window 54)
+09:29:38Z still RO-narrow-4-stty (window 54)

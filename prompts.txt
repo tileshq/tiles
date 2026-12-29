@@ -1,0 +1,84 @@
+== prompts_now 09:26:13Z (RO-start)
+dialogs: none
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: bash ~/b49r/ws/RK - Onboarding
+== prompts_now 09:26:14Z (RO-before-tab)
+dialogs: none
+83 pid 197 layer 2147483630 Window Server: StatusIndicator
+82 pid 197 layer 2147483630 Window Server: StatusIndicator
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: bash ~/b49r/ws/RK - Onboarding
+== prompts_now 09:26:25Z (RO-after-stty)
+dialogs: none
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: zsh ~/b49r/ws/RK - Onboarding
+== prompts_now 09:26:35Z (RO-line-fresh)
+dialogs: none
+89 pid 197 layer 2147483630 Window Server: StatusIndicator
+88 pid 197 layer 2147483630 Window Server: StatusIndicator
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: Welcome, lume - Onboarding
+== prompts_now 09:27:16Z (RO-line-run)
+dialogs: none
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: zsh ~ - Onboarding
+== prompts_now 09:28:55Z (RO-narrow)
+dialogs: none
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: bash ~/b49r/ws/RO-line - Onboarding
+== prompts_now 09:29:10Z (RO-narrow-2)
+dialogs: none
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: zsh ~/b49r/ws/RO-line - Onboarding
+== prompts_now 09:29:47Z (RO-end)
+dialogs: none
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: zsh ~/b49r/ws/RO-line - Onboarding
