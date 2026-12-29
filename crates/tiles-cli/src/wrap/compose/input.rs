@@ -148,6 +148,10 @@ pub struct Input {
     paste: Option<usize>,
     /// The person scrolled up and pressed no key since.
     scrolled: bool,
+    /// A key, a paste, or a mouse press or drag went to the agent in this
+    /// read: any may scroll its view. Pointer motion with no button, a
+    /// focus report and a key's release do not.
+    pressed: bool,
     /// Buttons pressed on a row the agent does not have.
     lost: u16,
     /// When the rest of `held` is waited for no more.
@@ -267,6 +271,9 @@ impl Input {
                 }
             }
         }
+        if std::mem::take(&mut self.pressed) {
+            pipe.scene.pressed();
+        }
         out
     }
 
@@ -317,6 +324,7 @@ impl Input {
                 }
                 What::Quiet | What::Unread => agent(&mut acts, bytes),
                 What::Key | What::Interrupt(_) | What::Paste => {
+                    self.pressed = true;
                     if std::mem::take(&mut self.scrolled) {
                         acts.push(Act::Live);
                     }
@@ -352,6 +360,7 @@ impl Input {
 
     fn report(&mut self, bytes: &[u8], report: &Report, view: &View, acts: &mut Vec<Act>) {
         let wheel = report.button & 64 != 0 && report.button < 128;
+        let press = !wheel && !report.release && report.button & 3 != 3;
         match view.mouse {
             Mouse::Off => {}
             Mouse::Own => {
@@ -373,6 +382,7 @@ impl Input {
                 if wheel && !report.release {
                     acts.push(Act::Wheel);
                 }
+                self.pressed |= press;
                 agent(acts, bytes);
             }
             mouse => {
@@ -391,6 +401,7 @@ impl Input {
                 if wheel && !report.release {
                     acts.push(Act::Wheel);
                 }
+                self.pressed |= press;
                 agent(acts, &encode(report, y, mouse, bytes));
             }
         }
@@ -816,6 +827,53 @@ mod tests {
             rows: vec![None, None],
         };
         assert_eq!(feed(b"\x1b[<64;1;1M", &none), []);
+    }
+
+    /// What may scroll the agent's view is told the scene once a read: a
+    /// key, a paste, a mouse press or drag. Not the wheel, which is told as
+    /// itself, nor what moves nothing: pointer motion with no button, focus,
+    /// a key's release, a lone modifier, a mouse release.
+    #[test]
+    fn a_key_a_paste_or_a_press_is_told_as_pressed_and_a_hover_is_not() {
+        let pressed = |bytes: &[u8], view: &View| {
+            let mut input = Input::default();
+            input.feed(bytes, false, view);
+            input.pressed
+        };
+        for mouse in [Mouse::Off, Mouse::Cells, Mouse::Pixels(20)] {
+            for key in [
+                &b"x"[..],
+                b"\x1b[6~",
+                b"\x1b[A",
+                b"\x1b",
+                b"\x03",
+                b"\x1b[200~a\x1b[201~",
+                b"\x1b[97;5u",
+            ] {
+                assert!(pressed(key, &view(mouse)), "{mouse:?} {key:?}");
+            }
+            for quiet in ["\x1b[I", "\x1b[O", "\x1b[97;1:3u", "\x1b[57441;2u"] {
+                assert!(!pressed(quiet.as_bytes(), &view(mouse)), "{mouse:?} {quiet:?}");
+            }
+        }
+        for mouse in [Mouse::Cells, Mouse::Pixels(20)] {
+            for (report, press) in [
+                ("<0;1;1M", true),
+                ("<2;1;1M", true),
+                ("<32;1;1M", true),
+                ("<0;1;1m", false),
+                ("<35;1;1M", false),
+                ("<64;1;1M", false),
+            ] {
+                let bytes = format!("\x1b[{report}");
+                for at in [view(mouse), held(mouse)] {
+                    assert_eq!(pressed(bytes.as_bytes(), &at), press, "{mouse:?} {report}");
+                }
+            }
+        }
+        // Tiles' own wheel, and a press nobody hears.
+        assert!(!pressed(b"\x1b[<64;1;1M", &view(Mouse::Own)));
+        assert!(!pressed(b"\x1b[<0;1;1M", &view(Mouse::Off)));
     }
 
     #[test]

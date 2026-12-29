@@ -5867,13 +5867,20 @@ fn typed_wide(l: Layout, n: u16, cols: usize) -> Vec<Vec<String>> {
 /// view scrolled: the card was cut to its typed rows and rose with each).
 /// A row typed on the old screen past [`REDRAW`] lays the card out from it,
 /// where it stood; the drawing then, with no wheel nor key since the
-/// resize, is no scroll either.
+/// resize, is no scroll either, nor when the pointer moved over the
+/// agent's rows with no button, or the terminal's focus came back.
 #[test]
 fn an_early_card_kept_at_a_narrower_window_moves_once_whole_at_the_agent_s_drawing() {
     let mut cases = Vec::new();
-    for (said, cols, late) in [12, 20]
+    let ways = [
+        (50, false, false),
+        (40, false, false),
+        (50, true, false),
+        (50, true, true),
+    ];
+    for (said, cols, late, hover) in [12, 20]
         .into_iter()
-        .flat_map(|said| [(50, false), (40, false), (50, true)].map(|(c, l)| (said, c, l)))
+        .flat_map(|said| ways.map(|(c, l, h)| (said, c, l, h)))
     {
         let l = Layout { said, ..OPENCODE };
         let all = typed_wide(l, N, 60);
@@ -5902,6 +5909,13 @@ fn an_early_card_kept_at_a_narrower_window_moves_once_whole_at_the_agent_s_drawi
             let s = lab.at(t + after, &cut(&all[i]));
             old.push((s.bands, kept(&lab)));
         }
+        if hover {
+            // The pointer moved over the agent's rows with no button, and
+            // the terminal's focus came back: neither scrolls its view.
+            for report in [&b"\x1b[<35;10;5M"[..], b"\x1b[I"] {
+                lab.scene.sent(report);
+            }
+        }
         // The agent's screen for the new width, and the block growing
         // on there.
         let new = typed_wide(l, N, usize::from(cols));
@@ -5911,8 +5925,9 @@ fn an_early_card_kept_at_a_narrower_window_moves_once_whole_at_the_agent_s_drawi
             drawn.push((s.held, s.bands, kept(&lab)));
         }
         let late = if late { ", row 11 past REDRAW" } else { "" };
+        let hover = if hover { ", hovered" } else { "" };
         cases.push((
-            format!("said {said}, {cols} columns{late}"),
+            format!("said {said}, {cols} columns{hover}{late}"),
             before.bands,
             old,
             drawn,
@@ -7595,6 +7610,7 @@ fn a_key_that_scrolls_the_agents_view_after_a_narrower_window_leaves_the_card_cu
     assert_eq!((s.held, s.bands.len(), kept(&lab)), (false, 1, (false, true)));
     // Page Up, and the agent's view scrolled there as it types on.
     lab.scene.sent(b"\x1b[5~");
+    lab.scene.pressed();
     let at = talk.len();
     let mut r = 12;
     for up in [6; 4] {

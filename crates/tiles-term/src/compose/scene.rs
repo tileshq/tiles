@@ -500,11 +500,12 @@ struct Ahead {
     /// cut in it, until the block ends.
     scrolled: bool,
     /// The window changed size under a kept layout of the card, and neither
-    /// the person's wheel, nor a key of theirs, nor the agent's drawing for
-    /// the new size has been told since: a view of the block first seen
-    /// lower than typing puts it is that drawing, the lines over the block
-    /// wrapped anew, and no scroll ([`Scene::show_ahead`]). A card cut at
-    /// the resize stays cut.
+    /// the person's wheel, nor a key, paste or mouse press of theirs
+    /// ([`Scene::pressed`]), nor the agent's drawing for the new size has
+    /// been told since: a view of the block first seen lower than typing
+    /// puts it is that drawing, the lines over the block wrapped anew, and
+    /// no scroll ([`Scene::show_ahead`]). A card cut at the resize stays
+    /// cut.
     owed: bool,
     /// Whether the agent's box stands while the block takes its rows.
     stand: Stand,
@@ -1155,12 +1156,7 @@ impl Scene {
     /// backspace takes its last character off, and an escape sequence, as
     /// an arrow's, is none of it. The line as it stood before such an edit
     /// is kept a while ([`EDITS`]), for the box that has not drawn it yet.
-    /// Like the wheel, any of them may scroll the agent's view: a card shown
-    /// ahead no longer waits for the agent's drawing for a new size.
     pub fn sent(&mut self, bytes: &[u8]) {
-        if let Some(a) = &mut self.ahead {
-            a.owed = false;
-        }
         let mut esc = None;
         for c in String::from_utf8_lossy(bytes).chars() {
             esc = match (esc, c) {
@@ -1192,6 +1188,17 @@ impl Scene {
         }
         let over = self.line.len().saturating_sub(LINE);
         self.line.drain(..over);
+    }
+
+    /// The person pressed a key, pasted, or pressed or dragged the mouse
+    /// for the agent: like the wheel, any may scroll the agent's view, so a
+    /// card shown ahead no longer waits for the agent's drawing for a new
+    /// size. Pointer motion with no button, a focus report and a key's
+    /// release are none of it.
+    pub fn pressed(&mut self) {
+        if let Some(a) = &mut self.ahead {
+            a.owed = false;
+        }
     }
 
     /// When the person last pressed a key, pasted or clicked. Their wheel,
@@ -2224,7 +2231,8 @@ impl Scene {
         if !was && ahead.scrolled && std::mem::take(&mut ahead.owed) {
             // The agent's drawing for the new size, after a layout from its
             // old screen: the lines over the block wrapped anew moved it,
-            // as no wheel nor key has since the resize. A plan from it.
+            // as no wheel, key nor press has since the resize: a plan from
+            // it.
             ahead.scrolled = false;
             ahead.plan = self.plan(grid, look, col).ok();
             ahead.loose = ahead.plan.is_none();
