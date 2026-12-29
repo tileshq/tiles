@@ -2,7 +2,7 @@
 
 The release workflow, `.github/workflows/release.yml`, has two channels ([ADR-229](adr/ADR-229-nightly-builds-are-opt-in-prereleases-and-a-release-promotes-one-that-ran.md)). Neither runs until the repository variable `PUBLIC` is `true`.
 
-Both wait on the nightly key. Until `scripts/install.sh` pins its public half as `nightly_signing_key`, the `gate` job builds no nightly and logs a notice saying so, and a release is any pushed `vX.Y.Z` tag, plain or annotated, as before: `git tag v0.4.1 && git push origin v0.4.1`. The commit that pins the key turns on the nightlies and the promotion below.
+Both wait on the nightly key. Until `scripts/install.sh` on `main` pins its public half as `nightly_signing_key`, the `gate` job builds no nightly and logs a notice saying so, and a release is any pushed `vX.Y.Z` tag, plain or annotated, as before: `git tag v0.4.1 && git push origin v0.4.1`. The commit that pins the key on `main` turns on the nightlies and the promotion below. The gate reads that pin from `main` through the API, never from the tagged commit, so from then on a tag on any commit, an old hotfix branch included, needs a promotion.
 
 ## Nightly
 
@@ -12,7 +12,7 @@ Every 30 minutes the schedule starts a run whose first job, `gate` (`scripts/nig
 - that commit's CI run on `main` finished green;
 - it is ahead of the newest nightly;
 - the newest nightly and the newest failed nightly run are at least 6 hours old;
-- `install.sh` pins a nightly key.
+- `install.sh` on `main` pins a nightly key.
 
 Otherwise every other job is skipped, and the gate's log says why. The tag is `v<X.Y.Z>-nightly.<YYYYMMDD>.<run>`, X.Y.Z being the patch after the latest release.
 
@@ -34,7 +34,7 @@ Dispatched nightlies have a concurrency group of their own, apart from scheduled
 
 ## Release
 
-Once `install.sh` pins the nightly key, a release promotes a nightly that was run. On the Mac that ran it:
+Once `install.sh` on `main` pins the nightly key, a release promotes a nightly that was run. On the Mac that ran it:
 
 ```sh
 tiles update --channel nightly v0.4.1-nightly.20260106.1480   # if it is not the one installed

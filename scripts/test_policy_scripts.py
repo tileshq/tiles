@@ -2156,19 +2156,29 @@ class NightlyChannel(unittest.TestCase):
             f"#!{sys.executable}\nimport json, sys\n"
             f"answers = json.load(open({str(root / 'answers.json')!r}))\n"
             "path = sys.argv[-1]\n"
+            f"open({str(root / 'gh.log')!r}, 'a').write(path + '\\n')\n"
             "if sys.argv[1:3] != ['api', '-H'] or path not in answers:\n    sys.exit('gh: not found: ' + path)\n"
             "print(json.dumps(answers[path]))\n"
         )
         gh.chmod(0o755)
 
         runs = iter(range(100))
-        # The gate reads the pin from the install.sh beside it, as the gate job's checkout has it.
+        # The gate runs beside the tagged commit's install.sh, which pins no key, as install.sh
+        # ships today; the pin that counts is main's, which GitHub's contents API gives base64-encoded.
+        installer = (HERE / "install.sh").read_text()
         (root / "scripts").mkdir()
         shutil.copy(HERE / "nightly-gate.py", root / "scripts")
-        installer = (HERE / "install.sh").read_text()
+        (root / "scripts/install.sh").write_text(re.sub(r"(?m)^nightly_signing_key='.*'$", "nightly_signing_key=''", installer))
+        main_install_sh = "repos/tileshq/tiles/contents/scripts/install.sh?ref=main"
 
-        def pin(key: str) -> None:
-            (root / "scripts/install.sh").write_text(re.sub(r"(?m)^nightly_signing_key='.*'$", f"nightly_signing_key='{key}'", installer))
+        def pin(key: str | None) -> None:
+            answers.pop(main_install_sh, None)
+            if key is not None:
+                text = re.sub(r"(?m)^nightly_signing_key='.*'$", f"nightly_signing_key='{key}'", installer)
+                encoded = base64.encodebytes(text.encode()).decode()
+                answers[main_install_sh] = {"type": "file", "encoding": "base64", "path": "scripts/install.sh", "content": encoded}
+            (root / "answers.json").write_text(json.dumps(answers))
+            (root / "gh.log").unlink(missing_ok=True)
 
         def gate(command: str, **env) -> tuple[subprocess.CompletedProcess, str]:
             out = root / f"out-{next(runs)}"
@@ -2196,24 +2206,36 @@ class NightlyChannel(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(out, "")
         self.assertIn("gh: not found", result.stderr)
-        # A plain tag promotes nothing, so with a key pinned it makes no release.
+        # A plain tag promotes nothing, so with main pinning a key it makes no release, though
+        # the tagged commit's own install.sh pins none.
         result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.0", GITHUB_SHA="d" * 40)
         self.assertEqual((result.returncode, out), (1, ""), result.stdout)
         self.assertIn("::error::v0.4.0 is not an annotated tag", result.stdout)
         result, _ = gate("prune", GITHUB_EVENT_NAME="schedule")
         self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
-        # With no key pinned, as install.sh ships today: no nightly, with a notice, and a plain tag releases.
+        # With main pinning no key, as install.sh ships today: no nightly, with a notice, and a plain
+        # tag releases from the event alone, with main's install.sh the one read.
         pin("")
         for event in ("schedule", "workflow_dispatch"):
             result, out = gate("nightly", GITHUB_EVENT_NAME=event)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(out, "channel=\ntag=\nsha=\nprevious=\n")
-            self.assertEqual(result.stdout, "::notice::install.sh pins no nightly key, so no nightly is published\n")
-        result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.0", GITHUB_SHA="d" * 40)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(out, f"channel=stable\ntag=v0.4.0\nsha={'d' * 40}\nprevious=\n")
+            self.assertEqual(result.stdout, "::notice::install.sh on main pins no nightly key, so no nightly is published\n")
+        (root / "gh.log").unlink()
+        for tag, sha in (("v0.4.0", "d" * 40), ("v0.4.3", "e" * 40)):
+            result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME=tag, GITHUB_SHA=sha)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(out, f"channel=stable\ntag={tag}\nsha={sha}\nprevious=\n")
+        self.assertEqual((root / "gh.log").read_text(), f"{main_install_sh}\n" * 2)
         result, out = gate("stable", GITHUB_EVENT_NAME="push", GITHUB_REF_NAME="v0.4.1-rc.1")
         self.assertEqual((result.returncode, out), (1, ""), result.stdout)
+        # When main's install.sh cannot be read, the gate says so in one line and makes nothing.
+        pin(None)
+        for command, event, ref in (("stable", "push", "v0.4.0"), ("nightly", "schedule", "")):
+            result, out = gate(command, GITHUB_EVENT_NAME=event, GITHUB_REF_NAME=ref)
+            self.assertEqual((result.returncode, out), (1, ""), result.stdout)
+            self.assertEqual(len(result.stdout.splitlines()), 1, result.stdout)
+            self.assertTrue(result.stdout.startswith("::error::cannot read scripts/install.sh on main to see whether it pins a nightly key: "), result.stdout)
 
     def test_promote_tags_only_a_published_signed_nightly_on_main_that_ran_here(self):
         """scripts/promote-nightly.sh against a throwaway origin, a stub tiles and a stub gh."""

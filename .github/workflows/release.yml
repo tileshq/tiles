@@ -33,8 +33,8 @@
 # job waits for gate, which waits for it.
 #
 # Two channels share these jobs. A release comes from a pushed vX.Y.Z tag;
-# a tag with a dash starts nothing. Once install.sh pins a nightly key, the
-# gate job lets it through only when the tag is annotated and promotes a
+# a tag with a dash starts nothing. Once install.sh on main pins a nightly
+# key, the gate job lets it through only when the tag is annotated and promotes a
 # published nightly at the same commit (scripts/promote-nightly.sh writes
 # such a tag), so a release is always a fresh build of a commit a nightly
 # build of it was run from; until then there is no nightly to promote, any
@@ -91,7 +91,7 @@ jobs:
   # Says which channel this run builds, and for a nightly whether there is
   # anything to build; with nothing to build every other job is skipped. It
   # holds no secret and reads GitHub with this run's read-only token. Once
-  # install.sh pins a nightly key, it refuses a release tag that does not
+  # install.sh on main pins a nightly key, it refuses a release tag that does not
   # promote a published nightly at its commit; until then it builds no
   # nightly.
   gate:
@@ -110,9 +110,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: |
-            scripts/nightly-gate.py
-            scripts/install.sh
+          sparse-checkout: scripts/nightly-gate.py
           sparse-checkout-cone-mode: false
       - name: Decide the channel, and for a nightly whether main has a new build
         id: gate
