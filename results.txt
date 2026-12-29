@@ -1,0 +1,52 @@
+RO: #182 narrow card at 35 rows by 52 columns, in Rex
+RC v0.4.0 release binary
+VM-B
+Grok weekly % at start: 16.6% (not readable live on this VM)
+Grok weekly % at RO end: 16.6% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+  0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+  d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+  fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+gh release view v0.4.0: tagName v0.4.0, isPrerelease false, publishedAt 2026-12-28T22:50:08Z, all 8 assets present.
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+brief commit: c236e8c8da190aae773b0e9ce0edbbeff27edeba
+brief.md sha256: 1deefbdd567723b933c7df1712d67003f38a444a481d78739b6982c33a7511c0
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+
+RC binary
+  --version: tiles 0.4.0
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+RC v0.4.0 release binary
+
+Rex 1.0.2. RD left the Gatekeeper sheet on screen after two allowed Open clicks. Rex pid 15754 was stopped. The sheet stayed. Cancel was not clicked. No further Open click.
+
+RO VOID (rig)
+Rex never opened, so the shell tab, menus, font steps and the 35x52 card were not run.
+ocfree NOT RUN. menus NOT RUN. The narrow card NOT RUN.
+Doctor render route: not reached.
+No tile remnant judged: no card still.
+
+wall: RO start 2026-12-29T10:43:45Z
+RO wall end 2026-12-29T10:43:45Z
+RO wall time: 0 s
+
+Files pushed: 4
+  results.txt
+  rig/rc1.sh
+  rig/b51.sh
+  stills/RD-after-stop.png
+
+gh auth status before RO push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped
