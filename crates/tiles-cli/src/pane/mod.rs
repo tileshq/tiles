@@ -2520,11 +2520,13 @@ impl App<'_> {
     }
 
     /// Acts on `event` where a name is being typed after `w` and the event
-    /// is that prompt's: a character or pasted text goes into the name,
-    /// Backspace takes its last character off, Enter saves the dashboard
-    /// under it and Escape leaves it unsaved. Pasted text is never a key,
-    /// so a line end in it saves nothing. `None` for any other event, which
-    /// acts as it always does.
+    /// is that prompt's: a character goes into the name, Backspace takes
+    /// its last character off, Enter saves the dashboard under it and
+    /// Escape leaves it unsaved. Pasted text is never a key, so a line end
+    /// in it saves nothing: it goes into the name whole, in place of an
+    /// offered name nothing has changed yet, or not at all
+    /// ([`saved::Keep::paste`]). `None` for any other event, which acts as
+    /// it always does.
     fn typed(&mut self, event: &Event) -> Option<Update> {
         self.keeps.typing()?;
         let said = match event {
@@ -2533,13 +2535,10 @@ impl App<'_> {
             }
             Event::Paste(paste) => {
                 self.paste_seen(paste);
+                // Whole or not at all: text a name cannot hold leaves the
+                // name as it was.
                 let text = String::from_utf8_lossy(&paste.bytes);
-                // Every character a name can hold goes in, past one it cannot.
-                let mut all = true;
-                for c in text.chars() {
-                    all &= self.keeps.push(c);
-                }
-                (!all).then(|| Note::from(saved::NAME_RULE))
+                (!self.keeps.paste(&text, paste.cut)).then(|| Note::from(saved::NAME_RULE))
             }
             Event::Key(Key::Backspace) => {
                 self.keeps.pop();
@@ -7522,8 +7521,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // ADR-198 and ADR-210: pasted text goes into the name as text, never as
-    // keys, so a line end in it saves nothing; and the cards of another
+    fn pasted(text: &str) -> Event {
+        Event::Paste(Paste {
+            bytes: text.as_bytes().to_vec(),
+            cut: false,
+        })
+    }
+
+    // ADR-198 and ADR-210: pasted text is never keys, so a line end and a
+    // `q` in it save and close nothing, and text a name cannot hold is
+    // refused whole, with none of it in the name; and the cards of another
     // call end the prompt, which was for the cards before.
     #[test]
     fn a_paste_into_the_name_is_text_and_another_card_ends_the_prompt() {
@@ -7534,13 +7541,9 @@ mod tests {
         };
         with_app(BARS, (40, 120), &no_server(), &tty, |app| {
             app.handle(&keys("w")).unwrap();
-            let paste = Event::Paste(Paste {
-                bytes: b"week 1\rq".to_vec(),
-                cut: false,
-            });
-            assert!(app.handle(&[paste]).unwrap());
+            assert!(app.handle(&[pasted("week 1\rq")]).unwrap());
             assert!(
-                line(app).contains("save as week1q\u{258f}"),
+                line(app).contains("save as \u{258f}   a name is letters"),
                 "{}",
                 line(app)
             );
@@ -7563,6 +7566,149 @@ mod tests {
         let text = std::fs::read_to_string(dir.join("weeks.tiles")).unwrap();
         assert!(text.contains("Orders by week"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198: pasted text takes the place of the name `w` offers while no
+    // key or paste has changed it, as text typed over a selected name does,
+    // and goes after the name once one has. Another dashboard saved under
+    // the pasted name still waits for a second Enter.
+    #[test]
+    fn a_paste_takes_the_place_of_an_offered_name_nothing_has_changed() {
+        let dir = scratch("w-paste-offered");
+        let tty = Screen {
+            folder: dir.clone(),
+            ..Screen::default()
+        };
+        // Another dashboard is saved here as weekly.
+        let mut other = super::saved::Keep::new(OTHER.into(), None, None, dir.clone());
+        other.ask().unwrap();
+        assert!("weekly".chars().all(|c| other.push(c)));
+        other.save(&State::default()).unwrap();
+        let theirs = std::fs::read_to_string(dir.join("weekly.tiles")).unwrap();
+
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let name = |app: &App<'_>| app.keeps.typing().map(str::to_string);
+            app.handle(&keys("wmonday")).unwrap();
+            app.handle(&[Event::Key(Key::Enter)]).unwrap();
+            assert!(line(app).contains("saved as monday"), "{}", line(app));
+
+            // A key changed the offered name: the paste goes after it.
+            app.handle(&keys("w")).unwrap();
+            assert_eq!(name(app).as_deref(), Some("monday"), "offered");
+            app.handle(&[Event::Key(Key::Backspace), pasted("y2")])
+                .unwrap();
+            assert_eq!(name(app).as_deref(), Some("monday2"));
+            app.handle(&[Event::Key(Key::Escape)]).unwrap();
+
+            // Nothing changed it: the paste takes its place, a line end at
+            // its end left out, and the next paste goes after that.
+            app.handle(&keys("w")).unwrap();
+            app.handle(&[pasted("weekly\n")]).unwrap();
+            let said = line(app);
+            assert!(said.contains("save as weekly\u{258f}"), "{said}");
+            assert!(!said.contains("monday") && !said.contains("a name is"));
+            app.handle(&[pasted("-2")]).unwrap();
+            assert_eq!(name(app).as_deref(), Some("weekly-2"));
+            app.handle(&[Event::Key(Key::Escape)]).unwrap();
+
+            // A key or a paste the name cannot hold changed nothing, so the
+            // name is still the one offered.
+            app.handle(&keys("w/")).unwrap();
+            app.handle(&[pasted("week 1")]).unwrap();
+            assert_eq!(name(app).as_deref(), Some("monday"));
+            app.handle(&[pasted("weekly")]).unwrap();
+            assert_eq!(name(app).as_deref(), Some("weekly"));
+
+            // The first Enter says another dashboard has the name.
+            app.handle(&[Event::Key(Key::Enter)]).unwrap();
+            let said = line(app);
+            assert!(
+                said.contains("weekly is another dashboard saved here; Enter again replaces it"),
+                "{said}"
+            );
+            let kept = std::fs::read_to_string(dir.join("weekly.tiles")).unwrap();
+            assert_eq!(kept, theirs, "nothing is written yet");
+            app.handle(&[Event::Key(Key::Enter)]).unwrap();
+            assert!(line(app).contains("saved as weekly"), "{}", line(app));
+        });
+        let text = std::fs::read_to_string(dir.join("weekly.tiles")).unwrap();
+        assert!(text.contains("Orders by day"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198: a line end at the end of pasted text is no part of the name
+    // and is not Enter: the rest goes in, nothing is said against it, and
+    // nothing is saved until Enter is pressed.
+    #[test]
+    fn a_line_end_that_ends_a_paste_is_left_out_and_saves_nothing() {
+        let dir = scratch("w-paste-line-end");
+        let tty = Screen {
+            folder: dir.clone(),
+            ..Screen::default()
+        };
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            for end in ["\n", "\r", "\r\n", "\n\n"] {
+                app.handle(&keys("w")).unwrap();
+                assert!(app.handle(&[pasted(&format!("weekly{end}"))]).unwrap());
+                let said = line(app);
+                assert!(said.contains("save as weekly\u{258f}"), "{end:?}: {said}");
+                assert!(!said.contains("a name is"), "{end:?}: {said}");
+                assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{end:?}");
+                app.handle(&[Event::Key(Key::Escape)]).unwrap();
+            }
+            // Line ends alone change nothing and say nothing.
+            app.handle(&keys("wmon")).unwrap();
+            app.handle(&[pasted("\r\n")]).unwrap();
+            let said = line(app);
+            assert!(said.contains("save as mon\u{258f}"), "{said}");
+            assert!(!said.contains("a name is"), "{said}");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198: pasted text with a character a name cannot hold, or that
+    // would make the name too long or start it with `-`, is refused whole:
+    // the name stays as it was and the status line says what a name is. So
+    // is a paste the terminal cut short.
+    #[test]
+    fn a_paste_a_name_cannot_hold_is_refused_whole() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let long = "n".repeat(super::saved::MAX_NAME_CHARS - 2);
+            app.handle(&keys("wmon")).unwrap();
+            for text in ["week 1", "day\nnight", "a/b", "day.tiles", long.as_str()] {
+                assert!(app.handle(&[pasted(text)]).unwrap());
+                assert!(
+                    line(app).contains("save as mon\u{258f}   a name is letters"),
+                    "{text:?}: {}",
+                    line(app)
+                );
+                // A key that fits clears the line and goes in as before.
+                app.handle(&keys("x")).unwrap();
+                assert!(!line(app).contains("a name is"), "{}", line(app));
+                app.handle(&[Event::Key(Key::Backspace)]).unwrap();
+            }
+            let cut = Event::Paste(Paste {
+                bytes: b"day".to_vec(),
+                cut: true,
+            });
+            app.handle(&[cut]).unwrap();
+            assert!(
+                line(app).contains("save as mon\u{258f}   a name is letters"),
+                "{}",
+                line(app)
+            );
+            // A name cannot start with `-`, pasted or typed.
+            app.handle(&[Event::Key(Key::Escape)]).unwrap();
+            app.handle(&keys("w")).unwrap();
+            app.handle(&[pasted("-x")]).unwrap();
+            assert!(
+                line(app).contains("save as \u{258f}   a name is letters"),
+                "{}",
+                line(app)
+            );
+        });
     }
 
     // ADR-198, ADR-197: while a name is asked for, every key that prints
