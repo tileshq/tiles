@@ -3253,6 +3253,7 @@ mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     mod hidden_colours;
+    mod own_geometry;
 
     fn usage() -> String {
         TAKES_ONE.to_string()
@@ -4032,6 +4033,66 @@ mod tests {
             app.handle(&[press(x, y)]).unwrap();
             (app.note, app.pointer) = (None, None);
             assert_eq!(said(app), format!("1 value highlighted  ↓ {n}  q  close"));
+        });
+    }
+
+    // ADR-070, ADR-205: each key at the right of the status line is a cap, its
+    // letter in the ink on the theme's grid colour, and what it does
+    // follows it in the muted colour on the pane's own ground. Nothing
+    // else on the line has a ground of its own.
+    #[test]
+    fn each_key_of_the_status_line_is_a_cap_on_the_themes_grid_colour() {
+        let tty = Screen::default();
+        let json = pane_fixture("dashboard.json");
+        with_app(&json, (200, 160), &no_server(), &tty, |app| {
+            let pal = app.engine().tokens().palette(app.look.theme);
+            let rgb = |c: tiles_engine::color::Rgba| format!("{};{};{}", c.r, c.g, c.b);
+            let (ink, muted, grid) = (rgb(pal.ink), rgb(pal.muted), rgb(pal.grid));
+            assert_ne!(grid, rgb(pal.page()), "a cap shows on the page");
+            // The pointer on a card `s` sorts.
+            let sorted = (0..app.slots.len())
+                .find(|&i| {
+                    app.pointer = Some(middle(app, i));
+                    app.offers().sort
+                })
+                .unwrap();
+            app.pointer = Some(middle(app, sorted));
+            let keys = app.keys(app.offers());
+            let caps: Vec<&str> = keys.iter().map(|key| key.0).collect();
+            assert_eq!(caps, [" s ", " q "]);
+            let line = String::from_utf8(app.status_bytes()).unwrap();
+            for (cap, does) in keys {
+                let key = format!(
+                    "\x1b[38;2;{ink};48;2;{grid}m{cap}\x1b[0m\x1b[38;2;{muted}m{does}\x1b[0m"
+                );
+                assert!(line.contains(&key), "{cap}: {line:?}");
+            }
+            assert_eq!(line.matches("48;2;").count(), 2, "{line:?}");
+            // A pane too narrow for its cards keeps `q` where its line has
+            // the room, and it is a cap there too. Cells of 8 by 16 pixels,
+            // so that a card needs more columns than the line does.
+            app.cell = (8, 16);
+            let (cap, does) = super::KEY_CLOSE;
+            let key =
+                format!("\x1b[38;2;{ink};48;2;{grid}m{cap}\x1b[0m\x1b[38;2;{muted}m{does}\x1b[0m");
+            let mut kept = 0;
+            for cols in 8..160 {
+                app.size.1 = cols;
+                app.lay_out().unwrap();
+                if app.narrow.is_none() {
+                    continue;
+                }
+                let line = String::from_utf8(app.status_bytes()).unwrap();
+                let keeps = line.contains(does);
+                assert_eq!(line.contains(&key), keeps, "{cols}: {line:?}");
+                assert_eq!(
+                    line.matches("48;2;").count(),
+                    usize::from(keeps),
+                    "{cols}: {line:?}"
+                );
+                kept += usize::from(keeps);
+            }
+            assert!(kept > 0, "no narrow pane had room for `q`");
         });
     }
 
