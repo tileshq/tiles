@@ -1721,6 +1721,26 @@ fn a_held_view_shown_again_after_a_resize_cut_it_is_no_wheel_under_it() {
     assert_eq!(v.class, Class::Wrong, "{v:?}");
 }
 
+/// The wheel held the view before the card was first shown; a resize then
+/// laid the block out again at the new size, still on the agent's screen,
+/// and the agent's next screen has it lower, the view still held. The
+/// view changed with the size, not under the wheel: a plan wrong at the
+/// last row is wrong.
+#[test]
+fn a_held_view_lower_after_a_resize_is_no_wheel_under_it() {
+    let mut j = unheld(
+        &[(0, 12, 9), (300, 12, 9), (400, 13, 9), (500, 9, 9)],
+        &[(0, Some(9)), (301, Some(9)), (401, Some(13))],
+    );
+    j.resized = vec![ms(300)];
+    j.screens[0].held = true;
+    j.screens[1].held = true;
+    j.screens[2].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
+}
+
 /// The wheel moved the view off its foot on the screen the card was first
 /// shown on, a later one than the block's first: the card takes the view
 /// as it then stands, so nothing scrolled it. A plan wrong at the last row
