@@ -1,0 +1,36 @@
+15.000 start terminal=ghostty pixels=yes cell=8x17 scale=1
+15.075 size waited_ms=0.001 rows=39 cols=150
+15.119 begin update=1 kind=first
+17.125 rss kb=22432
+17.155 cpu ms=10.0
+18.716 draw update=1 kind=first card=0
+19.455 draw update=1 kind=first card=1
+20.061 draw update=1 kind=first card=2
+20.686 draw update=1 kind=first card=3
+22.401 draw update=1 kind=first card=4
+23.351 draw update=1 kind=first card=5
+24.307 draw update=1 kind=first card=6
+25.550 draw update=1 kind=first card=7
+26.926 draw update=1 kind=first card=8
+27.159 writing update=1 kind=first
+29.771 write update=1 kind=first bytes=232106 cards=9
+1023.858 rss kb=27456
+1023.894 cpu ms=30.0
+2040.730 rss kb=27456
+2040.930 cpu ms=30.0
+3049.633 rss kb=27456
+3049.681 cpu ms=30.0
+4063.404 rss kb=27456
+4063.704 cpu ms=30.0
+5067.261 rss kb=27440
+5067.303 cpu ms=30.0
+5120.679 read bytes=6 reports=0
+5120.738 read bytes=7 reports=0
+5120.755 paste bytes=1 cut=no
+6081.366 rss kb=27440
+6081.537 cpu ms=30.0
+7096.950 rss kb=27440
+7097.114 cpu ms=40.0
+8110.616 rss kb=27440
+8110.702 cpu ms=40.0
+8392.909 read bytes=1 reports=0

@@ -1,0 +1,92 @@
+VM-A
+P387g a paste with bracketed paste off still types keys, Ghostty
+plain build, --profile pane
+PR 387 at d710fe0c, PR head now d710fe0c
+Grok weekly % start: 11.8% (not readable live)
+Grok weekly % after P387g: 11.8% (not readable live)
+
+Step 0:
+  git ls-remote:
+    76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+    0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+    d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+    fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+  system_profiler SPDisplaysDataType: exit 0, empty output
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  SW=1280 SH=800
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+
+Build:
+  rev-parse d710fe0c544dd85b94ad0cd776d45cef0c63cf49
+  cargo build --profile pane wall 47.89 s exit 0
+  tiles --version: tiles 0.0.0
+  sha256 4e311452245e4e6e452b6b88f194c382a504802a8476696445fd739a0978c805
+
+Rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e (not staged)
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+
+pbcopy exit 0. No privacy prompt.
+asked 150x39
+size.txt 150 cols, 39 rows
+fits P387g: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+ps row: 39060 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+prompts_now: dialogs none. No click.
+2004l to /dev/ttys000 exit 0
+
+step 2 PASS: pane drawn after 1 s. Still P387g-1-pane shows the Payments, Q2 2026 dashboard. start terminal=ghostty pixels=yes cell=8x17 scale=1. size rows=39 cols=150.
+step 3 PASS (on): still P387g-2-paste-on shows the same dashboard still open. Trace has paste bytes=1 cut=no, and no exit.txt. The paste also logged read bytes=6 and read bytes=7 before that paste line.
+step 4 PASS (off): exit.txt pane exit 0 within 1 s. Still P387g-3-paste-off shows pane exit 0 and the pane gone. After the paste line the trace has read bytes=1 reports=0 and no second paste line.
+trace:
+  15.000 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  15.075 size waited_ms=0.001 rows=39 cols=150
+  15.119 begin update=1 kind=first
+  17.125 rss kb=22432
+  17.155 cpu ms=10.0
+  18.716 draw update=1 kind=first card=0
+  19.455 draw update=1 kind=first card=1
+  20.061 draw update=1 kind=first card=2
+  20.686 draw update=1 kind=first card=3
+  22.401 draw update=1 kind=first card=4
+  23.351 draw update=1 kind=first card=5
+  24.307 draw update=1 kind=first card=6
+  25.550 draw update=1 kind=first card=7
+  26.926 draw update=1 kind=first card=8
+  27.159 writing update=1 kind=first
+  29.771 write update=1 kind=first bytes=232106 cards=9
+  1023.858 rss kb=27456
+  1023.894 cpu ms=30.0
+  2040.730 rss kb=27456
+  2040.930 cpu ms=30.0
+  3049.633 rss kb=27456
+  3049.681 cpu ms=30.0
+  4063.404 rss kb=27456
+  4063.704 cpu ms=30.0
+  5067.261 rss kb=27440
+  5067.303 cpu ms=30.0
+  5120.679 read bytes=6 reports=0
+  5120.738 read bytes=7 reports=0
+  5120.755 paste bytes=1 cut=no
+  6081.366 rss kb=27440
+  6081.537 cpu ms=30.0
+  7096.950 rss kb=27440
+  7097.114 cpu ms=40.0
+  8110.616 rss kb=27440
+  8110.702 cpu ms=40.0
+  8392.909 read bytes=1 reports=0
+
+P387g PASS
+
+Timings:
+  pane drawn after 1 s
+  P387g start 2026-12-29T09:24:21Z
+  P387g end 2026-12-29T09:24:32Z
+  P387g job wall 11.18 s
+
+gh auth status before P387g push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 14

@@ -1,0 +1,10 @@
+09:24:21Z screen 1280x800, visible frame 1280x699 at 0,30
+09:24:21Z whole-screen still P387g-start
+09:24:22Z pbcopy exit 0
+09:24:25Z fits P387g: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:24:25Z pane drawn after 1 s
+09:24:27Z still P387g-1-pane (window 648)
+09:24:29Z still P387g-2-paste-on (window 648)
+09:24:29Z 2004l to /dev/ttys000 exit 0
+09:24:31Z still P387g-3-paste-off (window 648)
+09:24:32Z stopped pid 39060
