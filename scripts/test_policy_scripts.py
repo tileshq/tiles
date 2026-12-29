@@ -3296,13 +3296,26 @@ class CiMainGate(unittest.TestCase):
                 self.assertIn(f"job rust (macos-15) of https://github.com/example/tiles/actions/runs/39727041782 is completed with conclusion {conclusion}", line)
 
     def test_ignores_the_gate_job_skipped_on_the_pull_request_run(self):
+        # The jobs API lists a job by its `name:`, not its key in ci.yml.
+        gate = yaml_subset((HERE.parent / ".github/workflows/ci.yml").read_text())["jobs"]["main-gate"]
+        self.assertEqual(gate["if"], "github.event_name == 'push'")
+
         def add_gate(r):
-            r["jobs"]["jobs"].append({"name": "main-gate", "status": "completed", "conclusion": "skipped"})
+            r["jobs"]["jobs"].append({"name": gate["name"], "status": "completed", "conclusion": "skipped"})
             r["jobs"]["total_count"] += 1
 
         skip, line = self.edited(add_gate)
         self.assertTrue(skip, line)
         self.assertIn("passed all 9 of its jobs", line)
+
+    def test_runs_everything_when_another_job_takes_the_gate_jobs_key(self):
+        def add_job(r):
+            r["jobs"]["jobs"].append({"name": "main-gate", "status": "completed", "conclusion": "skipped"})
+            r["jobs"]["total_count"] += 1
+
+        skip, line = self.edited(add_job)
+        self.assertFalse(skip)
+        self.assertIn("job main-gate of https://github.com/example/tiles/actions/runs/39727041782 is completed with conclusion skipped", line)
 
     def test_runs_everything_when_the_newest_run_for_the_head_failed(self):
         def add_failed_run(r):
