@@ -1,0 +1,57 @@
+== prompts_now 09:03:37Z (RD-start)
+dialogs: none
+3 pid 197 layer 2147483630 Window Server: Cursor
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+47 pid 2474 layer 0 Device Hub: iPhone 27.2
+35 pid 716 layer 0 Warp: ~
+== prompts_now 09:03:46Z (RD-rex)
+dialogs: none
+3 pid 197 layer 2147483630 Window Server: Cursor
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: Welcome, lume - Onboarding
+47 pid 2474 layer 0 Device Hub: iPhone 27.2
+35 pid 716 layer 0 Warp: ~
+== prompts_now 09:04:09Z (RD-after-close)
+dialogs: none
+3 pid 197 layer 2147483630 Window Server: Cursor
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: Welcome, lume - Onboarding
+== prompts_now 09:04:42Z (RD-after-rexready)
+dialogs: none
+61 pid 197 layer 2147483630 Window Server: StatusIndicator
+60 pid 197 layer 2147483630 Window Server: StatusIndicator
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: Welcome, lume - Onboarding
+== prompts_now 09:06:09Z (RD-now)
+dialogs: none
+55 pid 599 layer 25 Control Center: Item-0
+33 pid 599 layer 25 Control Center: Item-0
+32 pid 599 layer 25 Control Center: BentoBox-0
+29 pid 599 layer 25 Control Center: Clock
+16 pid 197 layer 24 Window Server: Menubar
+19 pid 651 layer 21 Notification Center: Notification Center
+7 pid 597 layer 20 Dock: Dock
+54 pid 3627 layer 0 Rex: Welcome, lume - Onboarding

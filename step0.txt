@@ -1,0 +1,10 @@
+Route A, TAG=v0.4.0
+gh release view v0.4.0:
+  tagName v0.4.0
+  isPrerelease false
+  publishedAt 2026-12-28T22:50:08Z
+  assets: install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-0.4.0.arm64_big_sur.bottle.tar.gz, tiles-0.4.0.big_sur.bottle.tar.gz, tiles-v0.4.0-aarch64-apple-darwin.tar.gz, tiles-v0.4.0-macos.pkg, tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+271 in RC: 0
+Grok weekly % at start: 7.5% (not readable live on this VM)

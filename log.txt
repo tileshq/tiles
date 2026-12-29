@@ -1,0 +1,12 @@
+09:03:37Z whole-screen still RD-start
+09:03:37Z screen 1280x800, visible frame 1280x699 at 0,30
+09:03:57Z still RD-onboarding (window 54)
+09:03:57Z screen 1280x800, visible frame 1280x699 at 0,30
+09:03:58Z fits RD: window 868x559 at 206,100, inside the visible frame 1280x699 at 0,30
+09:04:03Z stopped pid 716
+09:04:08Z pid 2474 needed kill -9
+09:04:42Z still RD-after-rexready (window 54)
+09:06:09Z screen 1280x800, visible frame 1280x699 at 0,30
+09:06:09Z fits RD-now: window 868x559 at 206,100, inside the visible frame 1280x699 at 0,30
+09:06:09Z still RD-now (window 54)
+09:06:09Z whole-screen still RD-now-whole

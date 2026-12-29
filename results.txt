@@ -1,0 +1,117 @@
+RD: Rex installed, set up signed out, doctor and check
+RC v0.4.0 release binary
+Grok weekly % at start: 7.5% (not readable live on this VM)
+Grok weekly % at RD end: 7.5% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+gh release view v0.4.0:
+  tagName v0.4.0
+  isPrerelease false
+  publishedAt 2026-12-28T22:50:08Z
+  assets: install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-0.4.0.arm64_big_sur.bottle.tar.gz, tiles-0.4.0.big_sur.bottle.tar.gz, tiles-v0.4.0-aarch64-apple-darwin.tar.gz, tiles-v0.4.0-macos.pkg, tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+271 in RC: 0
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+brief commit: 1d72f627e59f242c55436aa0198ca8dccb1d83de
+brief.md sha256: e08f8b4a95565c6db2403cc9e0a518a76b0886c9fc3438cd3228bdbde397b503
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+install lines:
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /Users/lume/b49r/bin/tiles, tiles 0.4.0)
+  No coding tool Tiles supports is on PATH at install time
+  Next time: tiles update
+  tiles setup --auto line: not printed by this archive install
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  probe.py d7dfa93840f4fc293ea2bc6bad3f0e7765e39025921d3c15ddba6bf0381d611e
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  cost.py fb5c7dd6d3ccb1d0124e327dd4a1a90ab25e2d9d5258ddbe9dca90c52eb2537c
+
+Rex 1.0.2, installed with brew install --cask rex-app. Binary /Applications/Rex.app/Contents/MacOS/Rex.
+Ghostty 1.4.0. Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Pre-job
+prompts_now RD-start (09:03:37Z): dialogs none. Whole-screen still RD-start shows leftover Warp pid 716 and Device Hub pid 2474, plus a Tips notification. No disallowed dialog.
+Those leftovers were closed by pid after Rex opened: stopped pid 716; pid 2474 needed kill -9.
+prompts_now RD-rex (09:03:46Z): dialogs none. Rex window 54 pid 3627, title Welcome, lume - Onboarding.
+prompts_now RD-after-close (09:04:09Z): dialogs none. Only Rex remains of the leftover windows.
+prompts_now RD-after-rexready (09:04:42Z): dialogs none.
+prompts_now RD-now (09:06:09Z): dialogs none. Window list title still Rex: Welcome, lume - Onboarding.
+
+ps rows used:
+  before open: no Rex row. Leftovers 716 Warp and 2474 Device Hub.
+  after open: 3627 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+  now: 3627 Rex; 3656 and 3661 Rex Server; 4074 opencode on ttys000 (child of Rex Server 3656); 4078 opencode; 4354 opencode-pty.
+PX=3627. frontpid at RD-now: 3627.
+
+Window
+fits RD: window 868x559 at 206,100, inside the visible frame 1280x699 at 0,30.
+place 867x558 was not required: the first window already fits.
+fits RD-now: window 868x559 at 206,100, inside the visible frame.
+No Rex font step. stty size: NOT RUN (no shell).
+Gatekeeper Open did not appear. Microphone prompt did not appear. No password prompt. No Automation prompt. No sign-in screen.
+
+Step 1 PASS
+Rex.app was missing at the start of the batch and was installed. Version 1.0.2.
+
+Step 2 PASS
+open -na /Applications/Rex.app. Still RD-onboarding shows the first-run page "Get Started with Rex", Continue, and Skip for now. Window title Welcome, lume. The window fits the frame. No Gatekeeper dialog.
+
+Step 3 VOID
+rexready was run in the pinned-lib subshell. The marker file /tmp/gk/rexready was never written.
+First run 09:04:13Z: HARNESS FAIL rex onboarding: the marker never ran in a Rex shell.
+Second run 09:04:51Z: the same HARNESS FAIL.
+rexready points, each run: Tab, Space, click 640,595, Return, three times, then the marker line.
+Still rex-ready-9162 and still RD-after-rexready: onboarding page "Use Rex on iOS and iPadOS", Continue, Set Up Now, Autobalance banner, and an OpenCode New session pane. The marker line echo rexready-OK was typed into that OpenCode pane, not a shell. OpenCode asked a question about cmd+k.
+Still rex-ready-5238: the same onboarding page and OpenCode pane, with the marker line present twice. No shell.
+Still RD-now and RD-now-whole: onboarding still open. OpenCode pane titled Ghostty and iTerm2 to Rex, showing a reply and Checks output. No shell prompt. No sign-in screen. No Automation prompt. Autobalance banner was not clicked.
+Rex setup stayed keyboard-only through rexready. No extra click. Rex was not signed in. No password was typed.
+rex onboarding passed: not reached.
+
+Step 4 NOT RUN
+doctor.sh was not typed. There is no Rex shell. doctor.txt was not written. Doctor render route: not observed. text and inside tmux: not observed. Still RD-doctor: not taken.
+
+RD VOID
+Rex onboarding did not pass. The marker never ran in a Rex shell. The stills show the onboarding page and an OpenCode pane, and no shell. Doctor and check did not run.
+Rex pid 3627 is left open so the later jobs can be judged against the same window.
+
+gh auth status before RD push: logged at push time
+wall: RD start 2026-12-29T09:03:34Z
+RD wall end 2026-12-29T09:06:54Z
+
+Files pushed: 14
+  results.txt
+  install.txt
+  prompts.txt
+  log.txt
+  rexready.txt
+  step0.txt
+  stills/RD-start.png
+  stills/RD-onboarding.png
+  stills/RD-after-rexready.png
+  stills/RD-now.png
+  stills/RD-now-whole.png
+  rexready/log.txt
+  rexready/rex-ready-9162.png
+  rexready/rex-ready-5238.png
+
+gh auth status before RD push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped

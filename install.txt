@@ -1,0 +1,9 @@
+Tiles install
+  Archive    (from TILES_ARCHIVE)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /Users/lume/b49r/bin/tiles, tiles 0.4.0)
+  PATH       (/Users/lume/b49r/bin is not on PATH yet; tiles setup below adds it)
+  Tiles on PATH  (not on PATH: add /Users/lume/b49r/bin to PATH, then open a new terminal tab)
+No coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again.
+Next time: tiles update

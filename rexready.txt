@@ -1,0 +1,28 @@
+lib commit f2e2261840be117be684fb762922d3cb40f576db file sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 29 09:04:13 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+typed exit 0
+still rex-ready-9162 (window 54)
+HARNESS FAIL rex onboarding: the marker never ran in a Rex shell (not a card failure)
+job failed: no rendered card or OpenCode did not run
+lib commit f2e2261840be117be684fb762922d3cb40f576db file sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 29 09:04:51 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+typed exit 0
+still rex-ready-5238 (window 54)
+HARNESS FAIL rex onboarding: the marker never ran in a Rex shell (not a card failure)
+job failed: no rendered card or OpenCode did not run
