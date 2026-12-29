@@ -1,0 +1,165 @@
+S3 start 2026-12-29T13:27:42Z
+tool=chart
+arguments={"v": 1, "form": "big-number", "title": "Revenue reached \u20ac1.30M in Q2", "claim": {"kind": "trend", "tone": "good"}, "fields": {"x": "quarter", "y": "revenue"}, "data": {"rows": [{"quarter": "Q1 25", "revenue": 880000}, {"quarter": "Q2 25", "revenue": 940000}, {"quarter": "Q3 25", "revenue": 1010000}, {"quarter": "Q4 25", "revenue": 1090000}, {"quarter": "Q1 26", "revenue": 1180000}, {"quarter": "Q2 26", "revenue": 1296000}]}, "dashboard": {"title": "Payments, Q2 2026", "note": "Fixture data for the tiles pane prototype"}, "row": [{"v": 1, "form": "big-number", "title": "Orders grew to 18,400", "claim": {"kind": "trend", "tone": "good"}, "fields": {"x": "quarter", "y": "orders"}, "data": {"rows": [{"quarter": "Q1 25", "orders": 12100}, {"quarter": "Q2 25", "orders": 13050}, {"quarter": "Q3 25", "orders": 14200}, {"quarter": "Q4 25", "orders": 15400}, {"quarter": "Q1 26", "orders": 16900}, {"quarter": "Q2 26", "orders": 18400}]}}, {"v": 1, "form": "big-number", "title": "Active merchants passed 2,900", "claim": {"kind": "trend", "tone": "good"}, "fields": {"x": "quarter", "y": "merchants"}, "data": {"rows": [{"quarter": "Q1 25", "merchants": 2210}, {"quarter": "Q2 25", "merchants": 2340}, {"quarter": "Q3 25", "merchants": 2480}, {"quarter": "Q4 25", "merchants": 2610}, {"quarter": "Q1 26", "merchants": 2750}, {"quarter": "Q2 26", "merchants": 2905}]}}], "rows": [[{"v": 1, "form": "bar", "title": "Germany leads revenue by region", "claim": {"kind": "rank", "tone": "good"}, "fields": {"x": "region", "y": "revenue"}, "data": {"rows": [{"region": "Germany", "revenue": 2291000}, {"region": "France", "revenue": 1584000}, {"region": "Netherlands", "revenue": 1211000}, {"region": "Spain", "revenue": 940000}, {"region": "Italy", "revenue": 805000}]}, "highlight": ["Germany"]}, {"v": 1, "form": "column", "title": "Germany places the most orders", "claim": {"kind": "rank", "tone": "good"}, "fields": {"x": "region", "y": "orders"}, "data": {"rows": [{"region": "Germany", "orders": 6900}, {"region": "France", "orders": 4300}, {"region": "Netherlands", "orders": 3100}, {"region": "Spain", "orders": 2400}, {"region": "Italy", "orders": 1700}]}, "highlight": ["Germany"]}], [{"v": 1, "form": "multi-line", "title": "Germany's revenue climbs fastest", "claim": {"kind": "compare", "tone": "good"}, "fields": {"x": "month", "y": "revenue", "series": "region"}, "data": {"rows": [{"month": "Jan", "region": "Germany", "revenue": 310000}, {"month": "Feb", "region": "Germany", "revenue": 334000}, {"month": "Mar", "region": "Germany", "revenue": 362000}, {"month": "Apr", "region": "Germany", "revenue": 391000}, {"month": "May", "region": "Germany", "revenue": 428000}, {"month": "Jun", "region": "Germany", "revenue": 466000}, {"month": "Jan", "region": "France", "revenue": 240000}, {"month": "Feb", "region": "France", "revenue": 251000}, {"month": "Mar", "region": "France", "revenue": 259000}, {"month": "Apr", "region": "France", "revenue": 270000}, {"month": "May", "region": "France", "revenue": 276000}, {"month": "Jun", "region": "France", "revenue": 288000}, {"month": "Jan", "region": "Netherlands", "revenue": 180000}, {"month": "Feb", "region": "Netherlands", "revenue": 186000}, {"month": "Mar", "region": "Netherlands", "revenue": 197000}, {"month": "Apr", "region": "Netherlands", "revenue": 205000}, {"month": "May", "region": "Netherlands", "revenue": 214000}, {"month": "Jun", "region": "Netherlands", "revenue": 229000}, {"month": "Jan", "region": "Spain", "revenue": 150000}, {"month": "Feb", "region": "Spain", "revenue": 149000}, {"month": "Mar", "region": "Spain", "revenue": 156000}, {"month": "Apr", "region": "Spain", "revenue": 161000}, {"month": "May", "region": "Spain", "revenue": 158000}, {"month": "Jun", "region": "Spain", "revenue": 166000}, {"month": "Jan", "region": "Italy", "revenue": 120000}, {"month": "Feb", "region": "Italy", "revenue": 128000}, {"month": "Mar", "region": "Italy", "revenue": 131000}, {"month": "Apr", "region": "Italy", "revenue": 137000}, {"month": "May", "region": "Italy", "revenue": 142000}, {"month": "Jun", "region": "Italy", "revenue": 147000}]}, "highlight": ["Germany"]}, {"v": 1, "form": "stacked-bar", "title": "Card leads payments in four regions", "claim": {"kind": "share", "tone": "neutral"}, "fields": {"x": "region", "y": "payments", "series": "method"}, "data": {"rows": [{"region": "Germany", "method": "Card", "payments": 5200}, {"region": "Germany", "method": "iDEAL", "payments": 300}, {"region": "Germany", "method": "PayPal", "payments": 2900}, {"region": "France", "method": "Card", "payments": 4800}, {"region": "France", "method": "iDEAL", "payments": 400}, {"region": "France", "method": "PayPal", "payments": 3300}, {"region": "Netherlands", "method": "Card", "payments": 3100}, {"region": "Netherlands", "method": "iDEAL", "payments": 4900}, {"region": "Netherlands", "method": "PayPal", "payments": 1200}, {"region": "Spain", "method": "Card", "payments": 5800}, {"region": "Spain", "method": "iDEAL", "payments": 100}, {"region": "Spain", "method": "PayPal", "payments": 2700}, {"region": "Italy", "method": "Card", "payments": 6100}, {"region": "Italy", "method": "iDEAL", "payments": 100}, {"region": "Italy", "method": "PayPal", "payments": 2400}]}, "highlight": ["Card"]}, {"v": 1, "form": "lollipop", "title": "Spain refunds the most orders", "claim": {"kind": "rank", "tone": "bad"}, "fields": {"x": "region", "y": "refunds"}, "data": {"rows": [{"region": "Germany", "refunds": 210}, {"region": "France", "refunds": 180}, {"region": "Netherlands", "refunds": 95}, {"region": "Spain", "refunds": 320}, {"region": "Italy", "refunds": 140}]}, "highlight": ["Spain"]}]]}
+elapsed_s=0.216
+answer=Tiles drew a dashboard "Payments, Q2 2026" of 8 cards in 3 rows as one picture (id bc21d4, 131x62 cells): "Revenue reached €1.30M in Q2" (big-number), "Orders grew to 18,400" (big-number), "Active merchants passed 2,900" (big-number), "Germany leads revenue by region" (bar), "Germany places the most orders" (column), "Germany's revenue climbs fastest" (multi-line), "Card leads payments in four regions" (stacked-bar), "Spain refunds the most orders" (lollipop).
+`tiles open bc21d4` shows it in a window of its own.
+
+Values on "Revenue reached €1.30M in Q2":
+  revenue: 0.88M · quarter: Q1 25
+  revenue: 0.94M · quarter: Q2 25
+  revenue: 1.01M · quarter: Q3 25
+  revenue: 1.09M · quarter: Q4 25
+  revenue: 1.18M · quarter: Q1 26
+  revenue: 1.3M · quarter: Q2 26
+
+Values on "Orders grew to 18,400":
+  orders: 12.1K · quarter: Q1 25
+  orders: 13.1K · quarter: Q2 25
+  orders: 14.2K · quarter: Q3 25
+  orders: 15.4K · quarter: Q4 25
+  orders: 16.9K · quarter: Q1 26
+  orders: 18.4K · quarter: Q2 26
+
+Values on "Active merchants passed 2,900":
+  merchants: 2,210 · quarter: Q1 25
+  merchants: 2,340 · quarter: Q2 25
+  merchants: 2,480 · quarter: Q3 25
+  merchants: 2,610 · quarter: Q4 25
+  merchants: 2,750 · quarter: Q1 26
+  merchants: 2,905 · quarter: Q2 26
+
+Values on "Germany leads revenue by region":
+  region: Germany · revenue: 2.29M
+  region: France · revenue: 1.58M
+  region: Netherlands · revenue: 1.21M
+  region: Spain · revenue: 0.94M
+  region: Italy · revenue: 0.81M
+
+Values on "Germany places the most orders":
+  region: Germany · orders: 6,900
+  region: France · orders: 4,300
+  region: Netherlands · orders: 3,100
+  region: Spain · orders: 2,400
+  region: Italy · orders: 1,700
+
+Values on "Germany's revenue climbs fastest":
+  month: Jan · revenue: 240,000 · region: France
+  month: Feb · revenue: 251,000 · region: France
+  month: Mar · revenue: 259,000 · region: France
+  month: Apr · revenue: 270,000 · region: France
+  month: May · revenue: 276,000 · region: France
+  month: Jun · revenue: 288,000 · region: France
+  month: Jan · revenue: 180,000 · region: Netherlands
+  month: Feb · revenue: 186,000 · region: Netherlands
+  month: Mar · revenue: 197,000 · region: Netherlands
+  month: Apr · revenue: 205,000 · region: Netherlands
+  month: May · revenue: 214,000 · region: Netherlands
+  month: Jun · revenue: 229,000 · region: Netherlands
+  … 18 more
+
+Values on "Card leads payments in four regions":
+  region: Germany · payments: 5,200 · method: Card
+  region: Germany · payments: 300 · method: iDEAL
+  region: Germany · payments: 2,900 · method: PayPal
+  region: France · payments: 4,800 · method: Card
+  region: France · payments: 400 · method: iDEAL
+  region: France · payments: 3,300 · method: PayPal
+  region: Netherlands · payments: 3,100 · method: Card
+  region: Netherlands · payments: 4,900 · method: iDEAL
+  region: Netherlands · payments: 1,200 · method: PayPal
+  region: Spain · payments: 5,800 · method: Card
+  region: Spain · payments: 100 · method: iDEAL
+  region: Spain · payments: 2,700 · method: PayPal
+  … 3 more
+
+Values on "Spain refunds the most orders":
+  region: Spain · refunds: 320
+  region: Germany · refunds: 210
+  region: France · refunds: 180
+  region: Italy · refunds: 140
+  region: Netherlands · refunds: 95
+  PNG: /Users/lume/b53/ws/BM5/cache/cards/bc21d4.png
+
+Put all 62 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:bc21d4 01/62]
+[tile:bc21d4 02/62]
+[tile:bc21d4 03/62]
+[tile:bc21d4 04/62]
+[tile:bc21d4 05/62]
+[tile:bc21d4 06/62]
+[tile:bc21d4 07/62]
+[tile:bc21d4 08/62]
+[tile:bc21d4 09/62]
+[tile:bc21d4 10/62]
+[tile:bc21d4 11/62]
+[tile:bc21d4 12/62]
+[tile:bc21d4 13/62]
+[tile:bc21d4 14/62]
+[tile:bc21d4 15/62]
+[tile:bc21d4 16/62]
+[tile:bc21d4 17/62]
+[tile:bc21d4 18/62]
+[tile:bc21d4 19/62]
+[tile:bc21d4 20/62]
+[tile:bc21d4 21/62]
+[tile:bc21d4 22/62]
+[tile:bc21d4 23/62]
+[tile:bc21d4 24/62]
+[tile:bc21d4 25/62]
+[tile:bc21d4 26/62]
+[tile:bc21d4 27/62]
+[tile:bc21d4 28/62]
+[tile:bc21d4 29/62]
+[tile:bc21d4 30/62]
+[tile:bc21d4 31/62]
+[tile:bc21d4 32/62]
+[tile:bc21d4 33/62]
+[tile:bc21d4 34/62]
+[tile:bc21d4 35/62]
+[tile:bc21d4 36/62]
+[tile:bc21d4 37/62]
+[tile:bc21d4 38/62]
+[tile:bc21d4 39/62]
+[tile:bc21d4 40/62]
+[tile:bc21d4 41/62]
+[tile:bc21d4 42/62]
+[tile:bc21d4 43/62]
+[tile:bc21d4 44/62]
+[tile:bc21d4 45/62]
+[tile:bc21d4 46/62]
+[tile:bc21d4 47/62]
+[tile:bc21d4 48/62]
+[tile:bc21d4 49/62]
+[tile:bc21d4 50/62]
+[tile:bc21d4 51/62]
+[tile:bc21d4 52/62]
+[tile:bc21d4 53/62]
+[tile:bc21d4 54/62]
+[tile:bc21d4 55/62]
+[tile:bc21d4 56/62]
+[tile:bc21d4 57/62]
+[tile:bc21d4 58/62]
+[tile:bc21d4 59/62]
+[tile:bc21d4 60/62]
+[tile:bc21d4 61/62]
+[tile:bc21d4 62/62]
+```
+The user can open this card in a window of its own by running `tiles open bc21d4`. Tell them so in a few words.
+If the user asks to copy or save this chart, run `tiles copy bc21d4` or `tiles save bc21d4` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew the dashboard "Payments, Q2 2026", 8 cards.
+`tiles open bc21d4` shows it in a window of its own.
+raw={"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"Tiles drew a dashboard \"Payments, Q2 2026\" of 8 cards in 3 rows as one picture (id bc21d4, 131x62 cells): \"Revenue reached €1.30M in Q2\" (big-number), \"Orders grew to 18,400\" (big-number), \"Active merchants passed 2,900\" (big-number), \"Germany leads revenue by region\" (bar), \"Germany places the most orders\" (column), \"Germany's revenue climbs fastest\" (multi-line), \"Card leads payments in four regions\" (stacked-bar), \"Spain refunds the most orders\" (lollipop).\n`tiles open bc21d4` shows it in a window of its own.\n\nValues on \"Revenue reached €1.30M in Q2\":\n  revenue: 0.88M · quarter: Q1 25\n  revenue: 0.94M · quarter: Q2 25\n  revenue: 1.01M · quarter: Q3 25\n  revenue: 1.09M · quarter: Q4 25\n  revenue: 1.18M · quarter: Q1 26\n  revenue: 1.3M · quarter: Q2 26\n\nValues on \"Orders grew to 18,400\":\n  orders: 12.1K · quarter: Q1 25\n  orders: 13.1K · quarter: Q2 25\n  orders: 14.2K · quarter: Q3 25\n  orders: 15.4K · quarter: Q4 25\n  orders: 16.9K · quarter: Q1 26\n  orders: 18.4K · quarter: Q2 26\n\nValues on \"Active merchants passed 2,900\":\n  merchants: 2,210 · quarter: Q1 25\n  merchants: 2,340 · quarter: Q2 25\n  merchants: 2,480 · quarter: Q3 25\n  merchants: 2,610 · quarter: Q4 25\n  merchants: 2,750 · quarter: Q1 26\n  merchants: 2,905 · quarter: Q2 26\n\nValues on \"Germany leads revenue by region\":\n  region: Germany · revenue: 2.29M\n  region: France · revenue: 1.58M\n  region: Netherlands · revenue: 1.21M\n  region: Spain · revenue: 0.94M\n  region: Italy · revenue: 0.81M\n\nValues on \"Germany places the most orders\":\n  region: Germany · orders: 6,900\n  region: France · orders: 4,300\n  region: Netherlands · orders: 3,100\n  region: Spain · orders: 2,400\n  region: Italy · orders: 1,700\n\nValues on \"Germany's revenue climbs fastest\":\n  month: Jan · revenue: 240,000 · region: France\n  month: Feb · revenue: 251,000 · region: France\n  month: Mar · revenue: 259,000 · region: France\n  month: Apr · revenue: 270,000 · region: France\n  month: May · revenue: 276,000 · region: France\n  month: Jun · revenue: 288,000 · region: France\n  month: Jan · revenue: 180,000 · region: Netherlands\n  month: Feb · revenue: 186,000 · region: Netherlands\n  month: Mar · revenue: 197,000 · region: Netherlands\n  month: Apr · revenue: 205,000 · region: Netherlands\n  month: May · revenue: 214,000 · region: Netherlands\n  month: Jun · revenue: 229,000 · region: Netherlands\n  … 18 more\n\nValues on \"Card leads payments in four regions\":\n  region: Germany · payments: 5,200 · method: Card\n  region: Germany · payments: 300 · method: iDEAL\n  region: Germany · payments: 2,900 · method: PayPal\n  region: France · payments: 4,800 · method: Card\n  region: France · payments: 400 · method: iDEAL\n  region: France · payments: 3,300 · method: PayPal\n  region: Netherlands · payments: 3,100 · method: Card\n  region: Netherlands · payments: 4,900 · method: iDEAL\n  region: Netherlands · payments: 1,200 · method: PayPal\n  region: Spain · payments: 5,800 · method: Card\n  region: Spain · payments: 100 · method: iDEAL\n  region: Spain · payments: 2,700 · method: PayPal\n  … 3 more\n\nValues on \"Spain refunds the most orders\":\n  region: Spain · refunds: 320\n  region: Germany · refunds: 210\n  region: France · refunds: 180\n  region: Italy · refunds: 140\n  region: Netherlands · refunds: 95\n  PNG: /Users/lume/b53/ws/BM5/cache/cards/bc21d4.png\n\nPut all 62 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.\n\n```tiles\n[tile:bc21d4 01/62]\n[tile:bc21d4 02/62]\n[tile:bc21d4 03/62]\n[tile:bc21d4 04/62]\n[tile:bc21d4 05/62]\n[tile:bc21d4 06/62]\n[tile:bc21d4 07/62]\n[tile:bc21d4 08/62]\n[tile:bc21d4 09/62]\n[tile:bc21d4 10/62]\n[tile:bc21d4 11/62]\n[tile:bc21d4 12/62]\n[tile:bc21d4 13/62]\n[tile:bc21d4 14/62]\n[tile:bc21d4 15/62]\n[tile:bc21d4 16/62]\n[tile:bc21d4 17/62]\n[tile:bc21d4 18/62]\n[tile:bc21d4 19/62]\n[tile:bc21d4 20/62]\n[tile:bc21d4 21/62]\n[tile:bc21d4 22/62]\n[tile:bc21d4 23/62]\n[tile:bc21d4 24/62]\n[tile:bc21d4 25/62]\n[tile:bc21d4 26/62]\n[tile:bc21d4 27/62]\n[tile:bc21d4 28/62]\n[tile:bc21d4 29/62]\n[tile:bc21d4 30/62]\n[tile:bc21d4 31/62]\n[tile:bc21d4 32/62]\n[tile:bc21d4 33/62]\n[tile:bc21d4 34/62]\n[tile:bc21d4 35/62]\n[tile:bc21d4 36/62]\n[tile:bc21d4 37/62]\n[tile:bc21d4 38/62]\n[tile:bc21d4 39/62]\n[tile:bc21d4 40/62]\n[tile:bc21d4 41/62]\n[tile:bc21d4 42/62]\n[tile:bc21d4 43/62]\n[tile:bc21d4 44/62]\n[tile:bc21d4 45/62]\n[tile:bc21d4 46/62]\n[tile:bc21d4 47/62]\n[tile:bc21d4 48/62]\n[tile:bc21d4 49/62]\n[tile:bc21d4 50/62]\n[tile:bc21d4 51/62]\n[tile:bc21d4 52/62]\n[tile:bc21d4 53/62]\n[tile:bc21d4 54/62]\n[tile:bc21d4 55/62]\n[tile:bc21d4 56/62]\n[tile:bc21d4 57/62]\n[tile:bc21d4 58/62]\n[tile:bc21d4 59/62]\n[tile:bc21d4 60/62]\n[tile:bc21d4 61/62]\n[tile:bc21d4 62/62]\n```\nThe user can open this card in a window of its own by running `tiles open bc21d4`. Tell them so in a few words.\nIf the user asks to copy or save this chart, run `tiles copy bc21d4` or `tiles save bc21d4` yourself; do not mention them otherwise.\n\nReply after the chart: 1-2 own lines, none of its numbers\n\nTiles drew the dashboard \"Payments, Q2 2026\", 8 cards.\n`tiles open bc21d4` shows it in a window of its own.","type":"text"}],"isError":false}}
+---
+tool=pane_open
+arguments={"card": "bc21d4"}
+elapsed_s=1.508
+answer=The pane is open on card bc21d4, in a split to the right in iTerm2.
+Card bc21d4 now shows in the pane: leave its [tile:] block out of your reply.
+raw={"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"The pane is open on card bc21d4, in a split to the right in iTerm2.\nCard bc21d4 now shows in the pane: leave its [tile:] block out of your reply.","type":"text"}],"isError":false}}
+---

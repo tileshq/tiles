@@ -1,0 +1,63 @@
+== prompts_now 13:27:29Z (BM5-start)
+dialogs: none
+3 pid 203 layer 2147483630 Window Server: Cursor
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:27:29Z (BM5-before-open)
+dialogs: none
+168 pid 203 layer 2147483630 Window Server: StatusIndicator
+167 pid 203 layer 2147483630 Window Server: StatusIndicator
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:27:41Z (BM5-window)
+dialogs: none
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+178 pid 10974 layer 0 iTerm2: -zsh
+173 pid 10974 layer 0 iTerm2: bash
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:27:45Z (BM5-after-o)
+dialogs: none
+181 pid 203 layer 2147483630 Window Server: StatusIndicator
+180 pid 203 layer 2147483630 Window Server: StatusIndicator
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+178 pid 10974 layer 0 iTerm2: tiles
+173 pid 10974 layer 0 iTerm2: bash
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:28:17Z (BM5-end)
+dialogs: none
+188 pid 203 layer 2147483630 Window Server: StatusIndicator
+187 pid 203 layer 2147483630 Window Server: StatusIndicator
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+178 pid 10974 layer 0 iTerm2: bash
+173 pid 10974 layer 0 iTerm2: bash
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~

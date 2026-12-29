@@ -1,0 +1,5 @@
+tiles session 18ded67ac86115f8 on the kitty-placeholders route, 38 rows by 139 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 10 frames, 50.0 ms apart (20 fps)
+    745.9 bc21d4 whole: its block is on screen with its card
+    745.9 wrote 984346 bytes to the terminal in 56.3 ms

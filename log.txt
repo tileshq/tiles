@@ -1,0 +1,18 @@
+13:27:29Z screen 1280x800, visible frame 1280x699 at 0,30
+13:27:29Z whole-screen still BM5-start
+13:27:41Z asked size 1000x690 pt of pid 10974
+13:27:41Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+13:27:41Z fits BM5: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+13:27:42Z S3 card bc21d4 after 2 s
+13:27:42Z still BM5-1-card (window 178)
+13:27:45Z still BM5-2-split (window 178)
+13:27:45Z whole-screen still BM5-2w-front
+13:27:59Z still BM5-2b-pagedown (window 178)
+13:28:10Z still BM5-3-hover (window 178)
+13:28:11Z still BM5-4-click (window 178)
+13:28:14Z still BM5-5-after-q (window 178)
+13:28:17Z still BM5-6-status (window 178)
+13:28:18Z stopped pid 10974
+13:28:36Z dynamic profile removed
+13:28:36Z iTerm2 defaults put back from iterm-before.plist (exit 0)
+13:28:36Z iTerm2 Default Bookmark Guid now: 5BC8279A-7DF2-4001-8091-4E64E9E45950

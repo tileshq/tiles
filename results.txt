@@ -1,0 +1,119 @@
+VM-A
+BM5 #413 B-M5 pane_open splits iTerm2
+413 release build, nightly
+at bb49a50b, PR head now bb49a50b
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after BM5: 23% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  pinned head matches the PR head
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Warp pid 431 and child pid 457; Device Hub pid 441
+  BM5-start still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+Build:
+  rev-parse bb49a50b23942a426a9aa747604bac55009f4093
+  nightly build wall 66.46 s exit 0
+  nightly tiles --version: tiles 0.4.1-nightly.20270103.1
+  nightly sha256 fa3a76ea2d28cc067f5490537a5b35c0e2493709df0ed22fbc9ebf499da08feb
+  stable build wall 27.50 s exit 0
+  stable sha256 eb0b22740fbabe42452dc0d30f1dda075357bd2647e05f3df61e141e5cf1d0a1
+  this job ran /Users/lume/b53/bin/413n/tiles
+  tiles run codex used the s3.py stand-in copied to the work bin as codex
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+iTerm2 3.7.10, already installed
+I0 presets left in place for this job:
+  Default Bookmark Guid = grok-b51
+  NoSyncTipsDisabled = 1
+  NoSyncPermissionToShowTip = 0
+  SUEnableAutomaticChecks = 0
+  SUAutomaticallyUpdate = 0
+  SUHasLaunchedBefore = 1
+  OpenNoWindowsAtStartup = 1
+  profile Guid grok-b51
+
+prompts_now BM5-start: dialogs none. No click.
+prompts_now BM5-before-open: dialogs none. No click.
+prompts_now BM5-window: dialogs none. No click.
+prompts_now BM5-after-o: dialogs none. No Automation prompt. No click.
+prompts_now BM5-end: dialogs none.
+No password prompt. No sheet.
+
+BM5
+  ps row: 10974 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+  frontpid 10974
+  place 1000x690
+  fits BM5: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 1000, 690
+  size.txt: 139 cols, 38 rows
+  tty /dev/ttys015
+  env: TERM_PROGRAM=iTerm.app ITERM_PROFILE=GROK-B51 TILES_SCALE=1 T=/Users/lume/b53/bin/413n/tiles
+  S3 card bc21d4 after 2 s
+  chart elapsed_s=0.216
+  trace start line: tiles session 18ded67ac86115f8 on the kitty-placeholders route, 38 rows by 139 columns
+
+  ps rows at the card:
+    11114 11096 ttys015 /Users/lume/b53/bin/413n/tiles
+    11117 11114 ttys016 /Users/lume/b53/bin/413n/tiles
+    11119 11117 ttys016 Python
+    11122 11119 ttys016 /Users/lume/b53/bin/413n/tiles
+    11120 11114 ?? /Users/lume/b53/bin/413n/tiles
+
+  step 1 PASS: BM5-1-card shows the dashboard card and the line after the block (card bc21d4): o = pane_open, s = pane_state, q = quit.
+
+  step 2 PASS: frontpid was 10974 before o. Typed o. Second answer after 2 s. pane_open elapsed_s=1.508.
+  answer: The pane is open on card bc21d4, in a split to the right in iTerm2.
+  BM5-2-split shows the S3 side on the left and the pane on the right in the same tab, with Payments, Q2 2026 and the cards. Right status line: click a value; 5 more cards; scroll; q close.
+  BM5-2w-front shows our iTerm2 window in front. frontpid 10974. Tips banner left unclicked.
+  new pane tiles row: 11166 11048 ttys018 /Users/lume/b53/bin/413n/tiles
+
+  BM5-2-split did not show the bar chart in the right split. Clicked the right split at still 750,200, screen 750,230, then Page Down. BM5-2b-pagedown shows Germany leads revenue by region.
+  bar point: still pixel 755,445; window 0,30; screen 755,475.
+
+  step 3 PASS: BM5-3-hover shows tooltip Germany, revenue 2.29M, click to highlight Germany.
+  step 3 PASS: BM5-4-click shows the Germany bar outlined and the status line 1 value highlighted, 4 cards. Tooltip reads click again to clear.
+  step 4 PASS: BM5-5-after-q shows S3's side alone at the full width. The split is gone. No dead split.
+  ps after pane q: pane row 11166 is gone. Remaining tiles rows are the S3 wrapper and its mcp children.
+  step 5: second q. status.txt reads tiles run exit 0. BM5-6-status shows tiles run exit 0.
+  stopped pid 10974
+
+BM5 PASS
+
+After BM5, no iTerm2 of ours left running. itermback:
+  dynamic profile removed
+  iTerm2 defaults put back from iterm-before.plist (exit 0)
+  iTerm2 Default Bookmark Guid now: 5BC8279A-7DF2-4001-8091-4E64E9E45950
+
+Timings:
+  nightly build wall 66.46 s
+  S3 card after 2 s
+  chart elapsed_s 0.216
+  pane_open elapsed_s 1.508
+  second answer after 2 s
+  BM5 start 2026-12-29T13:27:29Z
+  BM5 end 2026-12-29T13:28:57Z
+  BM5 job wall 87.85 s
+
+gh auth status before BM5 push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-BM5-after-o.txt (P7)
+dropped: ps-BM5-after-q.txt (P7)
+dropped: ps-BM5-after.txt (P7)
+dropped: ps-BM5-before.txt (P7)
+dropped: ps-BM5-s3.txt (P7)
+dropped: ps-BM5-stopped.txt (P7)
+The ps rows used are logged above. The stills and traces stay.
+pushed file count: 25
