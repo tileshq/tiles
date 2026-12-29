@@ -1,11 +1,12 @@
 # cargo-mutants over the macOS Keychain store in tiles-omni, judged by
-# tiles-omni's and tiles-cli's library tests, tiles-cli's setup tests and the
+# tiles-cli's library tests (tiles-omni's own use a fake store; cargo refuses
+# --test keychain for a package without it), tiles-cli's setup tests and the
 # real-Keychain refusals test (TILES_KEYCHAIN_TEST), on a macOS runner.
 examine_globs = ["crates/tiles-omni/src/config.rs"]
 examine_re = [
   'src/config\.rs:.*(SecretStore for Keychain|keychain_accounts|names_key|key_host|SecretStore::(has|key_hosts|put|can_store|any_key|get))',
 ]
 exclude_re = []
-test_package = ["tiles-omni", "tiles-cli"]
+test_package = ["tiles-cli"]
 additional_cargo_args = ["--locked", "--lib", "--test", "keychain", "--test", "setup"]
 additional_cargo_test_args = ["--", "--include-ignored", "--skip", "wrap::", "--skip", "pane::"]

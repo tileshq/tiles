@@ -40,11 +40,14 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
+        # Second round of the scratch pass: cli 1/4 and 3/4 finished in run
+        # 52533554800; the rest were refused runners or, for keychain, ran
+        # a baseline cargo refused. recheck reruns that round's survivors
+        # with the whole library suite. A kept copy lists every entry.
         include:
+          - { group: recheck, shard: "0/1" }
           - { group: cli, shard: "0/4" }
-          - { group: cli, shard: "1/4" }
           - { group: cli, shard: "2/4" }
-          - { group: cli, shard: "3/4" }
           - { group: keychain, shard: "0/2" }
           - { group: keychain, shard: "1/2" }
           - { group: mcp, shard: "0/1" }

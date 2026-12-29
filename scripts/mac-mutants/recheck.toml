@@ -1,0 +1,23 @@
+# The mutants the first pass's narrower test run missed, run again with
+# tiles-cli's whole library suite (the pane's and wrapper's tests included),
+# so a mutant counts as missed only when no library test catches it.
+examine_globs = ["crates/tiles-cli/src/displays.rs", "crates/tiles-cli/src/motion.rs", "crates/tiles-cli/src/picture.rs", "crates/tiles-cli/src/update.rs"]
+examine_re = [
+  '^crates/tiles\-cli/src/displays\.rs:84:8:\ delete\ !\ in\ ask$',
+  '^crates/tiles\-cli/src/displays\.rs:84:56:\ delete\ !\ in\ ask$',
+  '^crates/tiles\-cli/src/displays\.rs:132:26:\ replace\ >\ with\ >=\ in\ shared$',
+  '^crates/tiles\-cli/src/motion\.rs:196:5:\ replace\ system_reduce_motion\ \->\ Option<bool>\ with\ None$',
+  '^crates/tiles\-cli/src/motion\.rs:196:5:\ replace\ system_reduce_motion\ \->\ Option<bool>\ with\ Some\(true\)$',
+  '^crates/tiles\-cli/src/motion\.rs:196:5:\ replace\ system_reduce_motion\ \->\ Option<bool>\ with\ Some\(false\)$',
+  '^crates/tiles\-cli/src/picture\.rs:67:9:\ replace\ <impl\ Clipboard\ for\ System>::put_png\ \->\ Result<\(\),\ String>\ with\ Ok\(\(\)\)$',
+  '^crates/tiles\-cli/src/picture\.rs:67:12:\ delete\ !\ in\ <impl\ Clipboard\ for\ System>::put_png$',
+  '^crates/tiles\-cli/src/update\.rs:1186:26:\ replace\ \|\|\ with\ \&\&\ in\ unpack$',
+  '^crates/tiles\-cli/src/update\.rs:1296:21:\ replace\ \&\&\ with\ \|\|\ in\ lists_tiles$',
+]
+exclude_re = []
+test_package = ["tiles-cli"]
+additional_cargo_args = [
+  "--locked", "--lib",
+  "--test", "open", "--test", "picture", "--test", "update", "--test", "setup", "--test", "keychain",
+]
+additional_cargo_test_args = ["--", "--include-ignored", "--skip", "differential::tests::"]
