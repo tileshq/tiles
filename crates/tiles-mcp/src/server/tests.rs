@@ -3653,10 +3653,11 @@ fn a_chart_after_the_composed_screen_gave_up_takes_the_text_route() {
         assert_eq!(text.contains("[tile:"), !gave_up, "{session:?}: {text}");
         for said in [
             "Tiles stopped drawing cards in this terminal",
-            "saved as a PNG; give the user its path",
+            " The card was saved as a PNG; give the user its path.",
         ] {
             assert_eq!(text.contains(said), gave_up, "{session:?}: {said}: {text}");
         }
+        assert!(!text.contains("shows no pictures"), "{session:?}: {text}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

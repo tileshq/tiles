@@ -449,6 +449,8 @@ fn drawn_note(card: &Card, draw: Draw, companion: bool, names_file: bool) -> Str
         }
         note.push('\n');
         note
+    } else if draw == Draw::Text && card.notes.iter().any(|n| n == GAVE_UP) {
+        " The card was saved as a PNG; give the user its path.\n".to_string()
     } else if draw == Draw::Text {
         " This terminal shows no pictures, so the card was saved as a PNG; give the user its path.\n"
             .to_string()
