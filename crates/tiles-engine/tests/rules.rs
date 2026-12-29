@@ -8915,6 +8915,49 @@ fn a_closing_total_written_coarser_than_its_steps_is_not_noted() {
     );
 }
 
+/// A closing total row followed by a repeated label is judged at its own
+/// row's decimals, and the card still draws the total as written.
+#[test]
+fn a_closing_total_before_a_repeated_row_is_judged_at_its_own_decimals() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    let shown = |rows: &[serde_json::Value]| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = "Closing".into();
+        texts(&scene_of(&v).unwrap(), Part::Value)
+            .pop()
+            .expect("the card shows its total")
+    };
+    // The steps end at 3.25, short of the closing total 4 by 0.75, past the
+    // rounding of the steps and of the total's own row.
+    let first = rows(&[("A", 1.0), ("B", 2.0), ("Closing", 4.0), ("A", 0.25)]);
+    let notes = mended(&first, "Closing");
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    assert_eq!(shown(&first), "4.00");
+    // The steps end at 3.25, short of the closing total 3 by 0.25, within the
+    // rounding of the steps and of the total's own row.
+    let second = rows(&[("A", 1.0), ("B", 2.0), ("Closing", 3.0), ("A", 0.25)]);
+    let notes = mended(&second, "Closing");
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(shown(&second), "3.00");
+}
+
 /// The note a waterfall's result carries when its last row is drawn as the
 /// closing total because the rows before it add up to it.
 const READ_NOTE: &str = "Tiles drew the last row as the closing total, since the rows before it \
