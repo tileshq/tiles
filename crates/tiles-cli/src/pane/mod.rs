@@ -4971,6 +4971,42 @@ mod tests {
         });
     }
 
+    // ADR-197: where the pointer moves while the keys are up is where it is
+    // when the cards come back, though nothing was drawn for it: `s` after
+    // them sorts the card now under it, on a pane that had no pointer before.
+    #[test]
+    fn a_pointer_moved_while_the_keys_show_is_kept_for_the_cards() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            let (x, y) = mark(app);
+            assert!(app.pointer.is_none());
+            app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
+            app.handle(&[move_to(x, y)]).unwrap();
+            app.handle(&[Event::Key(Key::Escape)]).unwrap();
+            assert_eq!(app.pointer, Some(app.pixel(x, y)));
+            take(&tty);
+            app.handle(&[Event::Key(Key::Char('s'))]).unwrap();
+            let text = screen_text(&take(&tty));
+            assert!(!text.contains("point at a card"), "{text}");
+        });
+    }
+
+    // ADR-197: the keys take every card's picture off the screen before the
+    // page is drawn, so none shows over the page or the keys; drawing the
+    // page over the cards would leave each of them placed.
+    #[test]
+    fn the_keys_take_every_picture_off() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            take(&tty);
+            app.handle(&[Event::Key(Key::Char('?'))]).unwrap();
+            let shown = String::from_utf8_lossy(&take(&tty)).into_owned();
+            let off = shown.find("a=d,d=A");
+            assert!(off.is_some(), "{shown:?}");
+            assert!(off < shown.find("a=T"), "before the page: {shown:?}");
+        });
+    }
+
     // ADR-197: the status line names `?` before `q` wherever all else fits
     // beside it, and gives it up before anything else: at the first width
     // too narrow for it the line is the one a column wider without it, and
