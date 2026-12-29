@@ -1638,9 +1638,9 @@ impl App<'_> {
     /// Fits the status line to the pane's width (ADR-205): shortens
     /// `texts`, its left side, where it must, and returns its right side.
     /// A line too narrow for all of it gives up one part at a time: the
-    /// guide's long form, `?` (ADR-197), the room between the keys and the
-    /// count's `cards`, then `w`, `↑↓`, `s`, `d`, `u`, the count's `more` and
-    /// `r`; then,
+    /// guide's long form, `w` (ADR-198), `?` (ADR-197), the room between
+    /// the keys and the count's `cards`, then `↑↓`, `s`, `d`, `u`, the
+    /// count's `more` and `r`; then,
     /// at the left, what else stands, the pick's words after its comma, the
     /// guide, the pick, the note's words that do not fit, and that a card
     /// is opening; and last the count and `q`. Nothing is cut inside a
@@ -1684,11 +1684,12 @@ impl App<'_> {
                 break;
             }
             match step {
-                // The right side, down to the count and `q`: first `?`,
-                // which opens the keys whether or not the line shows it.
-                0 => right.without(KEY_HELP),
-                1 => (right.wide, right.count) = (false, count(1)),
-                2 => right.without(KEY_SAVE),
+                // The right side, down to the count and `q`: first `w`,
+                // which `?` lists, then `?`, which opens the keys whether
+                // or not the line shows it.
+                0 => right.without(KEY_SAVE),
+                1 => right.without(KEY_HELP),
+                2 => (right.wide, right.count) = (false, count(1)),
                 3 => right.without(KEY_SCROLL),
                 4 => right.without(KEY_SORT),
                 5 => right.without(KEY_DRILL),
@@ -5416,9 +5417,10 @@ mod tests {
     }
 
     // ADR-197: the status line names `?` before `q` wherever all else fits
-    // beside it, and gives it up before anything else: at the first width
-    // too narrow for it the line is the one a column wider without it, and
-    // no narrower line has it. The guide shortens no sooner for it.
+    // beside it, and gives it up before anything else but `w save`
+    // (ADR-198): at the first width too narrow for it the line is the one a
+    // column wider without it, and no narrower line has it. The guide
+    // shortens no sooner for it.
     #[test]
     fn the_status_line_names_the_keys_key_only_where_nothing_gives_way_to_it() {
         const HELP: &str = "?  keys   ";
@@ -5460,6 +5462,64 @@ mod tests {
                 // It opens the keys whether or not the line names it.
                 assert!(app.handle(&[Event::Key(Key::Char('?'))]).unwrap());
                 assert!(app.help);
+            });
+        }
+    }
+
+    // ADR-198: `w save` stands before `? keys` and is the first thing a line
+    // too narrow gives up, since `?` lists it: at the first width too narrow
+    // for it the line is the one a column wider without it, `? keys` still
+    // there, and no narrower line has it. `? keys` then goes where ADR-197
+    // has it go, and the line never names `w` without it.
+    #[test]
+    fn the_status_line_gives_up_w_save_before_the_keys_key() {
+        const SAVE: &str = "w  save   ";
+        // The widest pane too narrow for `? keys`, as ADR-197's test has it.
+        for (json, hint, widest_without_keys) in [
+            (BARS.to_string(), super::HINT_ONE, 38),
+            (pane_fixture("dashboard.json"), super::HINT, 67),
+        ] {
+            let tty = Screen::default();
+            with_app(&json, (24, 200), &no_server(), &tty, |app| {
+                app.focus = Some(true);
+                let wide = said(app);
+                assert!(
+                    wide.starts_with(hint.0.trim())
+                        && wide.ends_with("   w  save   ?  keys   q  close"),
+                    "{wide}"
+                );
+                let (mut before, mut gone, mut keys_gone) = (wide, None, None);
+                for cols in (20..200).rev() {
+                    app.size = (24, cols);
+                    app.lay_out().unwrap();
+                    if app.narrow.is_some() {
+                        break;
+                    }
+                    let line = said(app);
+                    let (save, keys) = (line.contains("w  save"), line.contains("?  keys"));
+                    assert!(keys || !save, "{cols}: w save without ? keys: {line}");
+                    if gone.is_some() {
+                        assert!(!save, "{cols}: {line}");
+                    } else if !save {
+                        // Everything else stays as it was a column wider.
+                        assert_eq!(line, before.replace(SAVE, ""), "{cols}");
+                        assert!(line.ends_with("   ?  keys   q  close"), "{cols}: {line}");
+                        gone = Some(cols);
+                    }
+                    if keys_gone.is_none() && !keys {
+                        keys_gone = Some(cols);
+                    }
+                    before = line;
+                }
+                assert_eq!(keys_gone, Some(widest_without_keys));
+                let without_save = widest_without_keys + u16::try_from(SAVE.len()).unwrap();
+                assert_eq!(gone, Some(without_save));
+                // `w` asks for a name whether or not the line names it.
+                app.size = (24, without_save);
+                app.lay_out().unwrap();
+                assert!(app.narrow.is_none() && !said(app).contains("w  save"));
+                app.handle(&keys("w")).unwrap();
+                assert!(line(app).contains("save as"), "{}", line(app));
             });
         }
     }
