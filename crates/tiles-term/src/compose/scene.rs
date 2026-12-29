@@ -1275,7 +1275,7 @@ impl Scene {
         if let Some(g) = &growing
             && let Some(shown) = self.show_ahead((grid, look, edge), g, now)
         {
-            return shown;
+            return self.ordered(grid, shown, edge);
         }
         // An early card just given up is not held instead.
         let held = growing.filter(|g| !self.let_go(&g.id));
@@ -2243,6 +2243,21 @@ impl Scene {
         })
     }
 
+    /// `shown`, the arrangement of a card shown ahead, with its block's
+    /// rows in order where the screen has them out of order ([`in_order`]).
+    fn ordered(&self, grid: &Grid, shown: Arranged, edge: usize) -> Arranged {
+        let Some(a) = &self.ahead else {
+            return shown;
+        };
+        match in_order(shown.grid.as_ref().unwrap_or(grid), &a.id, edge) {
+            Some(grid) => Arranged {
+                grid: Some(grid),
+                ..shown
+            },
+            None => shown,
+        }
+    }
+
     /// A card shown ahead is so until its block ends or another begins;
     /// out of view for a while, it comes back as it was. Its settle is
     /// marked ([`Tail::sized`]) where the window changed size under it and
@@ -3002,12 +3017,15 @@ impl Scene {
         let covered = fit.above == 0 && keys.0.texts(fit.head..g.from) >= 3;
         // A hold begun at most FOLLOWS after the person's wheel, with none
         // of its block's rows held yet and none of the conversation above it
-        // the snapshot's, is that wheel's: the view moved under it. Known
+        // the snapshot's, is that wheel's: the view moved under it. So is
+        // one whose conversation is the snapshot's moved down by whole rows,
+        // as a wheel up moves it, however late the agent drew it. Known
         // narrow gap: a burst of the agent's that replaces every row above
         // the fence matches nothing either, so within FOLLOWS of a wheel
         // that moved nothing it loses its hold (shown as the agent has it;
         // nothing tears).
-        if covered && still.rows == 0 && follows(wheel, still.began) {
+        let sank = || keys.0.sank(&keys.1, g);
+        if covered && still.rows == 0 && (follows(wheel, still.began) || sank()) {
             (still.wheeled, w.scrolled) = (true, true);
         }
         let covered = covered && still.rows > 0;
@@ -3535,6 +3553,52 @@ fn loose(grid: &Grid, b: &Block, edge: usize, rise: Rise) -> (Grid, Vec<Option<u
     (build(grid, &made, &order, edge), rows)
 }
 
+/// `grid` with the rows of block `id` in order, where they are not: for a
+/// moment while its window is dragged, an agent's screen is its old one cut
+/// and written over at the new size, and a block's rows stand as 27, 9, 21.
+/// Each row the agent gives the block is the card's row that many rows
+/// under its topmost one, so the card stands from the block's top as the
+/// agent has it, in order, over every row the agent gives it. A row past
+/// the card's last is blank. No row moves. `None` when its rows are in
+/// order. Only for a block no other copy of stands on the screen: a card
+/// ahead.
+fn in_order(grid: &Grid, id: &str, edge: usize) -> Option<Grid> {
+    let mut rows: Vec<(u16, block::Token)> = Vec::new();
+    for y in 0..grid.rows {
+        let row = grid.row(y);
+        let left = chars(row.get(..edge).unwrap_or(row));
+        let mine = block::find(&left).into_iter().filter(|t| t.id == id);
+        rows.extend(mine.map(|t| (y, t)));
+    }
+    if rows.windows(2).all(|w| w[0].1.row < w[1].1.row) {
+        return None;
+    }
+    let (y0, t0) = rows.first()?;
+    let top = i32::from(*y0) - i32::from(t0.row);
+    let mut out = grid.clone();
+    let cols = usize::from(grid.cols);
+    for (y, t) in &rows {
+        let at = usize::from(*y) * cols + t.col;
+        let Some(cells) = out.cells.get_mut(at..at + block::TOKEN_LEN) else {
+            continue;
+        };
+        let style = cells[0].style;
+        let n = u16::try_from(i32::from(*y) - top)
+            .ok()
+            .filter(|n| *n <= t.rows);
+        let token = n.map(|n| format!("[tile:{id} {n:02}/{:02}]", t.rows));
+        let mut text = token.as_deref().unwrap_or("").chars();
+        for cell in cells {
+            *cell = Cell::blank(style.bg);
+            if let Some(c) = text.next() {
+                cell.style = style;
+                cell.text = super::types::Text::new(c.encode_utf8(&mut [0; 4]));
+            }
+        }
+    }
+    Some(out)
+}
+
 /// Whether a layout of `order` moves a row of `grid` that something lies
 /// over at its right, as a full-screen harness's notice. On the main screen
 /// a line's text moves with it, as the terminal scrolls whole lines: a
@@ -3714,6 +3778,21 @@ impl Keys {
             (Some(_), Some(_)) => (0, 1),
             _ => (0, 0),
         }
+    }
+
+    /// Whether the conversation over `g` is the snapshot's moved down by
+    /// whole rows, as the person's wheel up in the agent's own view moves
+    /// it: from the first of its rows that is the snapshot's so many rows
+    /// up, every row down to the block is, two of them text or more. Rows
+    /// over that first one are new to the view, or pinned at its top.
+    fn sank(&self, before: &Keys, g: &Growing) -> bool {
+        (1..g.from).any(|d| {
+            let moved = |y: u16| before.at(y - d);
+            let own = |y: &u16| self.at(*y).is_some() && self.at(*y) == moved(*y);
+            (d..g.from).find(own).is_some_and(|first| {
+                (first..g.from).all(|y| self.at(y) == moved(y)) && self.texts(first..g.from) >= 2
+            })
+        })
     }
 
     /// The key of row `y` when it is text the snapshot does not have.

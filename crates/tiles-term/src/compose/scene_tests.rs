@@ -12,7 +12,7 @@ use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
     ENTRANCE, FOLLOWS, Fit, Growing, IDLE, INTERRUPTED, Keys, LONGEST, MOST, REDRAW, Rise,
-    SCROLLED, SETTLE, SPACE, STALL, STEADY, Scene, Stand, TEXT_UNDER, TURN, When,
+    SCROLLED, SETTLE, SPACE, STALL, STEADY, Scene, Stand, TEXT_UNDER, TURN, When, in_order,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -3916,6 +3916,87 @@ fn a_hold_is_the_wheels_only_when_begun_within_follows_after_it() {
             assert_eq!((s.held, &s.text), (n.held, &n.text), "{wheel:?}");
         }
         assert!(lab.scene.notes().is_empty(), "{wheel:?}");
+        assert!(!lab.scene.still.as_ref().expect("a hold").wheeled);
+    }
+}
+
+/// `OpenCode`'s screen of 23 rows at `tick`: the agent's view at the end of
+/// its conversation, the fence of a block and 11 of its 16 rows in it
+/// (`false`), or wheeled up five lines, its fence the last row in view
+/// (`true`).
+fn wheeled_up_to_a_fence(up: bool, tick: usize) -> Vec<String> {
+    let mut out: Vec<String> = if up {
+        (3..=10).map(|i| format!("  line {i}")).collect()
+    } else {
+        (8..=10).map(|i| format!("  line {i}")).collect()
+    };
+    out.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    if !up {
+        out.extend((1..=11).map(|k| format!("  [tile:a1b2c3 {k:02}/16]")));
+    }
+    out.extend(["", "  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀"].map(String::from));
+    out.push(format!("spin {tick}"));
+    out
+}
+
+/// The person wheels the agent's view up to a block's fence, and the agent
+/// draws it so later than `FOLLOWS` after the wheel, or the scene never
+/// heard of a wheel: the conversation is the one shown before moved down by
+/// whole rows, so the hold that begins there is the wheel's, and the agent's
+/// view shows, no row of it twice, on either screen. It failed with the
+/// first row shown before kept over the agent's rows moved down a row.
+#[test]
+fn a_view_wheeled_down_by_whole_rows_is_the_wheels_however_late_it_comes() {
+    for alternate in [false, true] {
+        for late in [None, Some(FOLLOWS + MS), Some(FOLLOWS * 6)] {
+            let at = format!("alternate {alternate}, {late:?}");
+            let mut lab = Lab::new(23, 58);
+            lab.alternate = alternate;
+            lab.now = Duration::from_secs(10);
+            for tick in 1..4 {
+                assert!(!lab.step(&wheeled_up_to_a_fence(false, tick)).held, "{at}");
+            }
+            let t = lab.now + 20 * MS;
+            if late.is_some() {
+                lab.scene.wheel(t);
+            }
+            let s = lab.at(t + late.unwrap_or(FOLLOWS), &wheeled_up_to_a_fence(true, 9));
+            assert!(s.held, "{at}");
+            assert_eq!(s.text, s.live, "{at}");
+            for row in s.text.iter().filter(|r| r.contains("line ")) {
+                assert_eq!(
+                    s.text.iter().filter(|r| *r == row).count(),
+                    1,
+                    "{at}: {row}"
+                );
+            }
+            assert_eq!(lab.scene.notes(), ["hold: scrolled"], "{at}");
+            assert!(lab.scene.still.as_ref().expect("a hold").wheeled, "{at}");
+        }
+    }
+}
+
+/// The same frame with a line of the agent's own over its chart's line:
+/// the conversation moved down is not the one shown before down to the
+/// block, and the chart's line alone, moved another way, is one row. So
+/// the hold that begins there long after the wheel is no wheel's.
+#[test]
+fn a_view_moved_down_with_a_line_of_its_own_over_the_block_is_no_wheels() {
+    for alternate in [false, true] {
+        let mut lab = Lab::new(23, 58);
+        lab.alternate = alternate;
+        lab.now = Duration::from_secs(10);
+        for tick in 1..4 {
+            lab.step(&wheeled_up_to_a_fence(false, tick));
+        }
+        let t = lab.now + 20 * MS;
+        lab.scene.wheel(t);
+        let mut rows = wheeled_up_to_a_fence(true, 9);
+        rows.remove(0);
+        rows.insert(7, "  a line of its own".into());
+        let s = lab.at(t + FOLLOWS + MS, &rows);
+        assert!(s.held, "alternate {alternate}");
+        assert!(lab.scene.notes().is_empty(), "alternate {alternate}");
         assert!(!lab.scene.still.as_ref().expect("a hold").wheeled);
     }
 }
@@ -10374,4 +10455,62 @@ fn a_hold_begun_on_the_old_screen_after_a_shorter_window_shows_the_agent_s_redra
         s.scene.notes().contains(&"hold: resized, as typed"),
         "given up as typed"
     );
+}
+
+/// Block `abc123`'s rows `ns` of 12 from the top, a line of text at the
+/// third row and card `def456`'s first row at the foot.
+fn scrambled(ns: &[Option<u16>]) -> Grid {
+    let mut lines: Vec<String> = ns
+        .iter()
+        .map(|n| {
+            n.map_or("  some text".to_string(), |n| {
+                format!("  [tile:abc123 {n:02}/12]")
+            })
+        })
+        .collect();
+    lines.push("  [tile:def456 01/04]".to_string());
+    grid(10, 40, &lines)
+}
+
+#[test]
+fn a_block_in_order_is_left_as_it_is() {
+    let parted = scrambled(&[Some(3), Some(4), None, Some(5), Some(6)]);
+    assert_eq!(in_order(&parted, "abc123", 40), None);
+    let whole = scrambled(&[Some(1), Some(2), Some(3)]);
+    assert_eq!(in_order(&whole, "abc123", 40), None);
+}
+
+#[test]
+fn a_block_out_of_order_is_put_in_order_from_its_top_and_no_row_moves() {
+    let g = scrambled(&[Some(7), Some(8), None, Some(2), Some(3), Some(9)]);
+    let out = in_order(&g, "abc123", 40).expect("out of order");
+    assert_eq!(
+        text(&out)[..7],
+        [
+            "  [tile:abc123 07/12]",
+            "  [tile:abc123 08/12]",
+            "  some text",
+            "  [tile:abc123 10/12]",
+            "  [tile:abc123 11/12]",
+            "  [tile:abc123 12/12]",
+            "  [tile:def456 01/04]",
+        ]
+    );
+}
+
+#[test]
+fn a_row_past_the_cards_last_is_blank() {
+    let g = scrambled(&[Some(11), Some(1), Some(2)]);
+    let out = in_order(&g, "abc123", 40).expect("out of order");
+    assert_eq!(
+        text(&out)[..4],
+        [
+            "  [tile:abc123 11/12]",
+            "  [tile:abc123 12/12]",
+            "",
+            "  [tile:def456 01/04]",
+        ]
+    );
+    // Its token's cells keep the page's colour.
+    assert!(out.row(2).iter().all(|c| c.text.is_blank()));
 }
