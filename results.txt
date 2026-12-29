@@ -1,0 +1,175 @@
+IO: OpenCode in iTerm2, signups line, dashboard, scroll, resize, quit
+RC v0.4.0 release binary
+VM-B
+Grok weekly % at start: 16.6% (not readable live on this VM)
+Grok weekly % at IO end: 16.6% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+  0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+  d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+  fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+gh release view v0.4.0: tagName v0.4.0, isPrerelease false, publishedAt 2026-12-28T22:50:08Z, all 8 assets present.
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+brief commit: c236e8c8da190aae773b0e9ce0edbbeff27edeba
+brief.md sha256: 1deefbdd567723b933c7df1712d67003f38a444a481d78739b6982c33a7511c0
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+RC v0.4.0 release binary
+
+iTerm2 3.7.10, already installed.
+Leftover Warp pid 740 and Device Hub pid 1763 left running. Tips notification not clicked.
+
+I0 presets left in place
+Default Bookmark Guid = grok-b51
+NoSyncTipsDisabled = 1
+NoSyncPermissionToShowTip = 0
+SUEnableAutomaticChecks = 0
+SUAutomaticallyUpdate = 0
+SUHasLaunchedBefore = 1
+OpenNoWindowsAtStartup = 1
+EnableAPIServer: key not set (only read)
+profile Guid: grok-b51
+
+OpenCode
+ocfree: opencode v2.6.7. Free model opencode/flint-v1.1-free answered pong at 10:32:16Z.
+Scratch HOME model: opencode/flint-v1.1-free. Paid fallback off.
+OpenCode readiness: ocfree pong 2 s after models list. Window still IO-1-ready-win at 10:33:03Z, 30 s after IO.sh was typed at 10:32:33Z, shows the OpenCode home, Build Flint 1.1 Free, 1 MCP.
+
+Pre-job
+prompts_now IO-start (10:32:20Z): dialogs none. Whole-screen still IO-start.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+snap iterm. open -na iTerm.app --env LANG=en_US.UTF-8 --env LC_ALL=en_US.UTF-8. sleep 8.
+ps: 10633 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+PI=10633
+prompts_now IO-window (10:32:29Z): dialogs none.
+frontpid 10633. Cmd+N. place 1000x690.
+fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+fits IO: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+get_geom: 0, 30, 1000, 690
+Typed bash /Users/lume/b51/IO.sh at 10:32:33Z.
+size.txt: 139 cols, 38 rows. At least 30 rows.
+ITERM_PROFILE=GROK-B51. tty /dev/ttys004.
+Waited 25 s. Still IO-1-ready was overwritten by a whole-screen still of the same name. Window still IO-1-ready-win: OpenCode home, Flint 1.1 Free.
+Trace:
+  tiles session 18dfabec145f7398 on the kitty-placeholders route, 38 rows by 139 columns
+  compose: drawn by the placeholder-steps sink
+Doctor render route: kitty-placeholders (trace session line).
+
+Step 3 signups line PASS
+Return at 10:33:06Z. Card line after 50 s. Still IO-2-line at 10:33:58Z.
+Still IO-2-line: Weekly signups line card whole and crisp, W1 to W8, values 120 to 410. Reply: One line traces the weekly signup values from start to finish. No strip.
+Card ec4985: cols 64, rows 22.
+Trace:
+  tiles session 18dfabec145f7398 on the kitty-placeholders route, 38 rows by 139 columns
+  compose: drawn by the placeholder-steps sink
+  81515.9 ec4985 whole: its block is on screen with its card
+
+Step 4 dashboard PASS
+Return at 10:34:06Z. Second whole line after 211 s. Still IO-3-dashboard.
+Card 66c1a2: cols 64, rows 56. Title Example dashboard. Cards: Quarterly revenue big number, Orders by region bar, Weekly signups line.
+Still IO-3-dashboard: the dashboard is taller than OpenCode's view. The top of the view shows the cut foot of the card above, then the Weekly signups card whole, then the reply: The dashboard shows a headline number, regional order bars, and the weekly signup line. Rows outside the view are not drawn, by design.
+Trace:
+  306324.9 66c1a2 whole: its block is on screen with its card
+
+Step 5 scroll PASS
+Three PageUp / PageDown pairs.
+IO-4-up-1, IO-4-up-2, IO-4-up-3: Orders by region card cut at the top of the view (title clipped by the tab bar), bars Germany 6900, France 5100, Spain 3200 whole, Weekly signups card cut at the bottom of the view. Jump to latest. No strip over OpenCode text. No card row at two places.
+IO-5-down-1, IO-5-down-2, IO-5-down-3: cut foot of the card above, Weekly signups card whole, reply text intact.
+Trace had no new lines during the scroll pairs.
+
+Step 6 resize PASS
+get_geom before: 0, 30, 1000, 690
+set_size 800x600. fits IO-small: window 800x600 at 0,30, inside the frame.
+Still IO-6-small: Weekly signups card whole, title clipped at the top of the view, reply text intact, no strip.
+place 1000x690. fits IO-back: window 1000x690 at 0,30.
+Still IO-7-back: cut foot of the card above, Weekly signups card whole, reply text intact, sidebar back.
+
+Step 7 quit PASS
+Ctrl+C once. status.txt: tiles run exit 0
+Still IO-8-quit: bash-3.2$ under tiles run exit 0. No card picture or strip.
+Scroll up once at screen 400,300. Still IO-9-scrollback: reply text and the shell. No card picture or strip.
+Trace last 8:
+  347049.7 hold: text over it
+  compose: dropped APC G (kitty graphics) (1)
+  compose: dropped CSI ? 2027 h (1)
+  compose: dropped CSI ? 2027 l (1)
+  compose: dropped OSC 1337 set (1)
+  compose: dropped OSC 66 set (2)
+  compose: dropped OSC 7501 query (1)
+  compose: dropped OSC 99 set (1)
+
+IO PASS
+stopapp 10633. iTerm2 rows after stop: none. Presets left in place for I106 and I218.
+
+wall: IO start 2026-12-29T10:32:13Z
+IO wall end 2026-12-29T10:38:37Z
+IO wall time: 384 s
+line card: 50 s from Return
+dashboard: 211 s from Return
+
+Files pushed: 33
+  results.txt
+  IO.sh
+  rig/rc1.sh
+  rig/b51.sh
+  rig/iterm.json
+  IO-trace.txt
+  IO-size.txt
+  IO-env.txt
+  IO-tty.txt
+  status.txt
+  prompts.txt
+  log.txt
+  wall.txt
+  opencode-models.txt
+  cards/ec4985.json
+  cards/ec4985.call.json
+  cards/66c1a2.json
+  cards/66c1a2.call.json
+  stills/IO-start.png
+  stills/IO-1-ready.png
+  stills/IO-1-ready-win.png
+  stills/IO-2-line.png
+  stills/IO-3-dashboard.png
+  stills/IO-4-up-1.png
+  stills/IO-4-up-2.png
+  stills/IO-4-up-3.png
+  stills/IO-5-down-1.png
+  stills/IO-5-down-2.png
+  stills/IO-5-down-3.png
+  stills/IO-6-small.png
+  stills/IO-7-back.png
+  stills/IO-8-quit.png
+  stills/IO-9-scrollback.png
+
+gh auth status before IO push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped

@@ -1,0 +1,14 @@
+tiles session 18dfabec145f7398 on the kitty-placeholders route, 38 rows by 139 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 10 frames, 50.0 ms apart (20 fps)
+  70240.6 hold: 4 s
+  81515.9 ec4985 whole: its block is on screen with its card
+ 306324.9 66c1a2 whole: its block is on screen with its card
+ 347049.7 hold: text over it
+compose: dropped APC G (kitty graphics) (1)
+compose: dropped CSI ? 2027 h (1)
+compose: dropped CSI ? 2027 l (1)
+compose: dropped OSC 1337 set (1)
+compose: dropped OSC 66 set (2)
+compose: dropped OSC 7501 query (1)
+compose: dropped OSC 99 set (1)

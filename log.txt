@@ -1,0 +1,31 @@
+10:32:14Z opencode models exit 0 (opencode v2.6.7)
+10:32:16Z OpenCode free model opencode/flint-v1.1-free answers pong
+10:32:20Z screen 1280x800, visible frame 1280x699 at 0,30
+10:32:20Z whole-screen still IO-start
+10:32:32Z asked size 1000x690 pt of pid 10633
+10:32:32Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:32:32Z fits IO: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:33:00Z still IO-1-ready (window 180)
+10:33:00Z whole-screen still IO-1-ready
+10:33:03Z still IO-1-ready-win (window 180)
+10:33:55Z card line in /Users/lume/b51/out/IO/IO-trace.txt after 50 s
+10:33:58Z still IO-2-line (window 180)
+10:37:39Z dashboard whole lines 2 after 211 s
+10:37:43Z still IO-3-dashboard (window 180)
+10:37:52Z still IO-4-up-1 (window 180)
+10:37:53Z still IO-5-down-1 (window 180)
+10:37:54Z still IO-4-up-2 (window 180)
+10:37:56Z still IO-5-down-2 (window 180)
+10:37:57Z still IO-4-up-3 (window 180)
+10:37:58Z still IO-5-down-3 (window 180)
+10:38:20Z asked size 800x600 pt of pid 10633
+10:38:23Z screen 1280x800, visible frame 1280x699 at 0,30
+10:38:23Z fits IO-small: window 800x600 at 0,30, inside the visible frame 1280x699 at 0,30
+10:38:23Z still IO-6-small (window 180)
+10:38:23Z asked size 1000x690 pt of pid 10633
+10:38:23Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:38:26Z fits IO-back: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:38:27Z still IO-7-back (window 180)
+10:38:35Z still IO-8-quit (window 180)
+10:38:36Z still IO-9-scrollback (window 180)
+10:38:37Z stopped pid 10633
