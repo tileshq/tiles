@@ -1656,11 +1656,12 @@ fn a_card_at_the_agents_own_place_till_its_update_moved_it_is_followed() {
     // The same, the last row's update having the block lower.
     let mut j = judged(
         &[(0, 12), (400, 12), (500, 13)],
-        &[(1, Some(12)), (401, Some(12))],
+        &[(1, Some(12)), (401, Some(12)), (501, Some(13))],
         &[],
     );
     j.screens[2].held = true;
     let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.left.is_none(), "{v:?}");
     assert_eq!(v.class, Class::Wrong, "held lower at the last row: {v:?}");
 }
 
@@ -1832,12 +1833,13 @@ fn a_view_held_before_the_card_and_kept_is_no_wheel_under_it() {
     // Held and level: the view stayed put.
     let mut j = unheld(
         &[(0, 12, 9), (400, 12, 9), (500, 9, 9)],
-        &[(0, Some(12)), (401, Some(12))],
+        &[(0, Some(12)), (401, Some(12)), (501, Some(9))],
     );
     j.screens[0].held = true;
     j.screens[1].held = true;
     let v = verdict(&j, ms(500)).expect("shown early");
     assert!(v.moved.is_none(), "{v:?}");
+    assert!(v.left.is_none(), "{v:?}");
     assert_eq!(v.class, Class::Wrong, "held and level: {v:?}");
     // Held and lower: the wheel scrolled it.
     let mut j = unheld(
@@ -1848,6 +1850,7 @@ fn a_view_held_before_the_card_and_kept_is_no_wheel_under_it() {
     j.screens[1].held = true;
     let v = verdict(&j, ms(500)).expect("shown early");
     assert!(v.moved.is_none(), "{v:?}");
+    assert!(v.left.is_none(), "{v:?}");
     assert_eq!(v.class, Class::Followed, "held and lower: {v:?}");
 }
 
@@ -1888,7 +1891,12 @@ fn a_held_view_shown_again_after_a_resize_cut_it_is_no_wheel_under_it() {
 fn a_held_view_lower_after_a_resize_is_no_wheel_under_it() {
     let mut j = unheld(
         &[(0, 12, 9), (300, 12, 9), (400, 13, 9), (500, 9, 9)],
-        &[(0, Some(9)), (301, Some(9)), (401, Some(13))],
+        &[
+            (0, Some(9)),
+            (301, Some(9)),
+            (401, Some(13)),
+            (501, Some(9)),
+        ],
     );
     j.resized = vec![ms(300)];
     j.screens[0].held = true;
@@ -1896,6 +1904,7 @@ fn a_held_view_lower_after_a_resize_is_no_wheel_under_it() {
     j.screens[2].held = true;
     let v = verdict(&j, ms(500)).expect("shown early");
     assert!(v.moved.is_none(), "{v:?}");
+    assert!(v.left.is_none(), "{v:?}");
     assert_eq!(v.class, Class::Wrong, "{v:?}");
 }
 
