@@ -2,7 +2,8 @@
 //! where it stood until the agent has drawn its screen for the new size, and
 //! then goes where the block ends. It never stops at a third place, which
 //! would be one read from a screen the agent had not yet drawn again, and it
-//! moves once, however long the agent takes to draw.
+//! moves once, however long the agent takes to draw, unless the agent stays
+//! silent past the stall: then it moves twice, an accepted exception (case 3).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -447,13 +448,13 @@ fn an_early_card_moves_once_when_the_old_screen_scrolls_after_a_resize() {
 /// block's last row), then drawing its screen for the new size with the
 /// rows typed meanwhile: the card is given up at the stall to the old
 /// screen's place, 1 to 13, and moves again at the redraw, to -7. It should
-/// move once, at the redraw.
+/// move once, at the redraw; the two moves are accepted instead.
 ///
 /// [`MOST`]: tiles_term::compose::scene::MOST
 #[test]
 // The redraw comes 4505 ms after the block's last row; waiting for it keeps
 // the card past compose_gate's 4.5 s cover limit for an abandoned block.
-#[ignore = "case 3: two moves accepted (29 Dec): curing it needs the gate's 4.5 s cover limit \
+#[ignore = "case 3: two moves accepted (2026-12-29): curing it needs the gate's 4.5 s cover limit \
             raised, which would let a silent agent cover the conversation longer"]
 fn an_early_card_moves_once_when_the_agent_redraws_past_the_stall_after_a_resize() {
     moves_once("silent 4500 ms", Story::silent(4500));
