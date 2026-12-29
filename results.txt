@@ -1,0 +1,179 @@
+WS R-T2 #236 case 9 ESC c; R-X1 CSI 2J and entrance in Warp
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: 2.4% (not readable live)
+Grok weekly % after WS: 2.4% (not readable live)
+B46 cleanup: deleted /Users/lume/b46, freed 1320060 KB (1.3G)
+
+Step 0:
+  Route A, TAG=v0.4.0
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+
+RC binary:
+  Signature (matches the release key)
+  Checksum (matches SHA256SUMS)
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  N=3
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+  install wall 1.03 s
+  Next time: tiles update
+
+Brief and rig from scratch/grok-b48-brief at f2e22d1a3a02245fd550f3daa23cd1803e248937
+  b48/brief.md sha256 0ead22ac23c7c415bc5f8261eb057b17071e9a61958631942ac055d680f8f015
+  b48/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  b48/rig/rc1.sh sha256 acb561d894cbe27f3713382ab85b8306368c93689f440eaa1b510e93df1d2927
+  b48/rig/stand.py sha256 b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  b48/rig/probe.py sha256 d7dfa93840f4fc293ea2bc6bad3f0e7765e39025921d3c15ddba6bf0381d611e
+  b48/rig/inline.py sha256 e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  b48/rig/killme.py sha256 d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  b48/rig/modes.py sha256 f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  b48/rig/bar.json sha256 dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  b48/rig/cost.py sha256 fb5c7dd6d3ccb1d0124e327dd4a1a90ab25e2d9d5258ddbe9dca90c52eb2537c
+  rig files not staged
+
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Warp 0.2026.12.16.08.18.00 already installed
+  pid 10716 /Applications/Warp.app/Contents/MacOS/stable
+  no Gatekeeper dialog
+  no setup clicks
+  restored B42 tabs logged, not clicked
+  Tips banner logged, not clicked
+  asked size 1000x900
+  given 0, 30, 1000, 699
+  WS-ris size 89 cols, 41 rows
+  WS-2j size 89 cols, 41 rows
+  WS-ent size 89 cols, 41 rows
+
+Doctor Warp:
+  terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+  cell size: 8x16 device px
+  scale: 1
+  check exit 0
+
+prompts_now WS-start: dialogs none
+prompts_now WS-before-WS-ris: dialogs none
+prompts_now WS-before-WS-2j: dialogs none
+prompts_now WS-before-WS-ent: dialogs none
+prompts_now WS-before-delete: dialogs none
+prompts_now WS-before-keep: dialogs none
+still WS-start: Warp WO tab ended, shell back, Tips banner still up, not clicked
+
+First WS-ris attempt:
+  driver sourced rc1.sh under zsh
+  askloop glob failed, no stills taken
+  stand-in waited 12 s on each ask and wrote 3 clear lines with no stills
+  that attempt is VOID (rig); judged run is the bash rerun below
+  first attempt res kept as WS-ris-zsh, not used for the verdict
+
+WS step 1 WS-ris ESC c:
+  bash driver, fresh tab, askloop took every still
+  res.jsonl:
+    {"k": "clear", "n": 1, "card": "1cc883", "t_clear": 1798533959.817, "b_s": 0.605, "t": 1798533960.557}
+    {"k": "clear", "n": 2, "card": "1cc883", "t_clear": 1798533961.974, "b_s": 0.611, "t": 1798533962.719}
+    {"k": "clear", "n": 3, "card": "1cc883", "t_clear": 1798533964.102, "b_s": 0.605, "t": 1798533964.81}
+  status.txt: exit 0
+  trace:
+    compose: drawn by the precut sink
+    compose: entrance 10 frames, 50.0 ms apart (20 fps)
+    340.5 1cc883 whole: its block is on screen with its card
+  still WS-ris-1-b: card Signups dipped in W3 back whole on its rows, redrawn 1
+  still WS-ris-2-b: same card whole on its rows, redrawn 2
+  still WS-ris-3-b: same card whole on its rows, redrawn 3
+  still WS-ris-1-a: card whole before the clear, first draw
+  step 1 PASS
+
+WS step 2 WS-2j CSI H CSI 2J:
+  res.jsonl:
+    {"k": "clear", "n": 1, "card": "a2bd3f", "t_clear": 1798533975.097, "b_s": 0.605, "t": 1798533975.804}
+    {"k": "clear", "n": 2, "card": "a2bd3f", "t_clear": 1798533977.259, "b_s": 0.607, "t": 1798533978.001}
+    {"k": "clear", "n": 3, "card": "a2bd3f", "t_clear": 1798533979.421, "b_s": 0.605, "t": 1798533980.132}
+  status.txt: exit 0
+  trace:
+    compose: drawn by the precut sink
+    compose: entrance 10 frames, 50.0 ms apart (20 fps)
+    409.1 a2bd3f whole: its block is on screen with its card
+  still WS-2j-1-b: card Signups dipped in W3 back whole on its rows, redrawn 1
+  still WS-2j-2-b: same card whole on its rows, redrawn 2
+  still WS-2j-3-b: same card whole on its rows, redrawn 3
+  step 2 PASS
+
+WS step 3 WS-ent:
+  res.jsonl:
+    {"k": "entrance", "n": 1, "card": "a3780d", "played": true, "frames": 10, "whole_s": 0.015, "still_s": 0.098, "t": 1798533993.673}
+    {"k": "entrance", "n": 2, "card": "5a641a", "played": true, "frames": 10, "whole_s": 0.011, "still_s": 0.138, "t": 1798533996.634}
+    {"k": "entrance", "n": 3, "card": "2fda2b", "played": true, "frames": 10, "whole_s": 0.013, "still_s": 0.105, "t": 1798533999.492}
+  status.txt: exit 0
+  trace:
+    compose: drawn by the precut sink
+    compose: entrance 10 frames, 50.0 ms apart (20 fps)
+    1328.7 a3780d whole: its block is on screen with its card
+    4219.4 5a641a whole: its block is on screen with its card
+    7134.2 2fda2b whole: its block is on screen with its card
+  still WS-ent-1-0: reply lines only, no card
+  still WS-ent-1-1: part of the card, bars mid-rise, title dim, not an empty block
+  still WS-ent-1-2: card settled, values on the bars
+  still WS-ent-2-1: part of the card, bars mid-rise
+  still WS-ent-3-1: part of the card, bars mid-rise
+  played true, frames 10
+  step 3 PASS
+
+WS step 4 probes, records only:
+  probe-delete.txt:
+    upper d=I: 7101=OK 7102=OK
+    lower d=i: 7201=OK 7202=OK
+  Warp answered OK after both d=I and d=i
+  still WS-delete: probe finished, shell back
+  keep t2j 1798534020.018
+  still WS-keep-k0: pink block placed, probe line visible, block at the lower edge
+  still WS-keep-k1: after CSI 2J the pink block stayed, now at the top
+  still WS-keep-k2: 0.3 s later the pink block still there
+  still WS-keep-k3: after delete the block is gone, screen empty
+  step 4 RECORD
+
+Verdicts:
+  step 1 PASS
+  step 2 PASS
+  step 3 PASS
+  step 4 RECORD
+  WS PASS
+
+ps rows used:
+  10716 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+  10746 10716 ?? /Applications/Warp.app/Contents/MacOS/stable
+
+points: none clicked on a card
+
+Timings:
+  WS-ris judged run about 7 s from type to last still
+  WS-2j about 7 s
+  WS-ent about 9 s
+  WS start 2026-12-29T08:44:18Z
+
+gh auth status before WS push: Logged in to github.com account cursor
+guard: nothing dropped
+WS job wall 191.92 s
+WS start 2026-12-29T08:44:18Z end 2026-12-29T08:47:29Z
+pushed file count: 79

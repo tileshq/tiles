@@ -1,0 +1,6 @@
+askloop pid 19003
+typed WS-ris 08:44:28Z
+res lines 1
+res lines 2
+wait done lines 2 08:45:27Z
+askloop stopped

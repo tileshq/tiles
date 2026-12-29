@@ -1,0 +1,7 @@
+askloop pid 21966
+typed WS-ent 08:46:30Z
+res lines 1
+res lines 2
+res lines 3
+wait done lines 3 08:46:39Z
+askloop stopped

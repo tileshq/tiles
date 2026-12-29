@@ -1,0 +1,2 @@
+upper d=I: 7101=OK 7102=OK
+lower d=i: 7201=OK 7202=OK

@@ -1,0 +1,7 @@
+askloop pid 21143
+typed WS-2j 08:46:13Z
+res lines 1
+res lines 2
+res lines 3
+wait done lines 3 08:46:20Z
+askloop stopped
