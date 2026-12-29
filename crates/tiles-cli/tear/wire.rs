@@ -25,9 +25,10 @@
 //! refused without a crash, and no reply is cut, stray or unparsable. No
 //! line waits past a bound for its reply. A chart call that is answered
 //! with a card names a card no other call named, saved whole in the cache
-//! for its agent's session and drawn in the theme set by then. A server
-//! whose agent died ends, and one whose agent stops reading ends at the
-//! first reply it cannot send.
+//! for its agent's session and drawn in the theme set by then, or in any
+//! theme in force during its step when another server set one then. A
+//! server whose agent died ends, and one whose agent stops reading ends at
+//! the first reply it cannot send.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{self, BufRead, Read, Write};
