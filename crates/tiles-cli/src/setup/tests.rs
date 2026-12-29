@@ -2444,6 +2444,24 @@ Nothing changed. Run tiles setup again to set Tiles up, or tiles install <tool> 
 }
 
 #[test]
+fn a_shell_that_cannot_be_written_says_to_fix_that_then_run_setup_again() {
+    let (root, places, r) = zsh_machine("shell-fails");
+    std::fs::create_dir_all(&places.script).unwrap();
+    let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
+    assert!(!ok, "{text}");
+    let row = text
+        .lines()
+        .find(|l| l.starts_with("  Shell          (failed: "))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        row.ends_with("; fix that, then run tiles setup again)"),
+        "{text}"
+    );
+    assert!(!row.contains("; then tiles setup again"), "{text}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_wired_shell_is_left_as_it_is_and_listed_with_its_files_under_verbose() {
     let (root, places, r) = zsh_machine("shell-again");
     crate::shell::apply(&r.shell.as_ref().unwrap().edits).unwrap();

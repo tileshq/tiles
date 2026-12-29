@@ -1146,7 +1146,7 @@ fn cleaning(label: &str, what: &str, steps: &[Step], change: Change<'_>) -> Row 
     }
 }
 
-/// The step for a harness whose change failed with `e`.
+/// The step labelled `label` whose change failed with `e`.
 fn failed_row(label: &str, e: &str) -> Row {
     let again = if e.ends_with("tiles setup") || e.ends_with("tiles setup again") {
         ""
@@ -1251,11 +1251,7 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
                 SHELL,
                 format!("added Tiles to {names}; open a new terminal tab to use it"),
             ),
-            Change::Failed(e) => Row::new(
-                Mark::Failed,
-                SHELL,
-                format!("failed: {e}; then tiles setup again"),
-            ),
+            Change::Failed(e) => failed_row(SHELL, e),
         };
         row.with(plan.edits.iter().map(crate::shell::Edit::describe))
     };
