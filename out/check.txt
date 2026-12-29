@@ -1,0 +1,12 @@
+pass version: tiles 0.4.0, from release v0.4.0
+pass terminal: unknown, route text (nothing identified it); cards show in a window beside the terminal
+pass graphics: not asked (stdin and stdout are not terminals); the window beside the terminal needs no answer
+pass cell size: the terminal was not asked, so cards use 8x16 device px, the default 8x16 CSS px at the scale (cell-size reply: none; window size: none)
+pass scale: 1 device px per CSS px, from the Mac's displays, all of one scale
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass codex: /Users/lume/b46/homeU/agent/codex, drawn as text by tiles run, and shown in the window beside the terminal
+pass codex version: Codex 0.163.0, the version Tiles is tested with
+pass theme: obsidian, the default, for every coding tool
+pass cards: /Users/lume/b46/homeU/Library/Caches/tiles/cards, 1 saved
+pass card b55790: bar, obsidian theme, a good-news claim (highlighted in the accent), 22 rows

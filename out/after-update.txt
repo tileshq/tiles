@@ -1,0 +1,18 @@
+=== after update ===
+tiles 0.4.0
+version exit 0
+Code: FSL-1.1-ALv2, the Functional Source License (LICENSE)
+Design pack 3: the Tiles Design Licence (LICENSE-design)
+Inter font: the SIL Open Font License 1.1
+licence exit 0
+bash: line 4: command: -a: invalid option
+command: usage: command [-pVv] command [arg ...]
+command -v -a exit 2
+tiles is /Users/lume/b46/homeU/.local/bin/tiles
+type -a exit 0
+/Users/lume/b46/homeU/.local/bin/tiles: Mach-O 64-bit executable arm64
+b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18  /Users/lume/b46/homeU/.local/bin/tiles
+total 45776
+drwxr-xr-x  3 lume  staff        96 Dec 29 00:08 .
+drwxr-xr-x  3 lume  staff        96 Dec 29 00:08 ..
+-rwxr-xr-x  1 lume  staff  23436144 Dec 29 00:08 tiles

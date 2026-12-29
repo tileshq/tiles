@@ -1,0 +1,9 @@
+08:08:30Z A3 start 2026-12-29T08:08:30Z
+08:08:30Z RC v0.4.0 release binary
+08:08:30Z Grok weekly %: <0.1% (not readable live)
+08:08:30Z whole-screen still A3-start
+A3 v0.3.3 install wall 4.39 s
+A3 update wall 6.10 s
+08:08:43Z whole-screen still A3-end
+A3 job wall 12.74 s
+08:08:43Z A3 end 2026-12-29T08:08:43Z

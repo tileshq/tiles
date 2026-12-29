@@ -1,0 +1,6 @@
+updated tiles from 0.3.3 to 0.4.0 at /Users/lume/b46/homeU/.local/bin/tiles
+
+real	0m6.081s
+user	0m0.107s
+sys	0m0.068s
+update exit 0

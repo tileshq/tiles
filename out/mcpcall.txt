@@ -1,0 +1,2 @@
+== bar.json: Tiles drew "Germany leads revenue by region" as a bar card (id b55790, 58x22 cells).
+mcpcall exit 0

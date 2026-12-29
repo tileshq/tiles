@@ -1,0 +1,85 @@
+A3 R-A3 tiles update from an installed v0.3.3
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: <0.1% (not readable live)
+Grok weekly % after A3: <0.1% (not readable live)
+
+Step 0:
+  Route A, TAG=v0.4.0
+  release published 2026-12-28T22:50:08Z, isPrerelease false, 8 assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  344 in RC: 0
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+
+Rig sha256: all matched the brief; rig files not staged
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+prompts_now A3-start: dialogs none
+still A3-start: desktop, no dialog
+
+A3 step 1:
+  v0.3.3 install wall 4.39 s
+  Download (v0.3.3)
+  Signature (matches the release key)
+  Checksum (matches SHA256SUMS)
+  Tiles (installed /Users/lume/b46/homeU/.local/bin/tiles, tiles 0.3.3 (chart schema 1))
+  tiles --version: tiles 0.3.3 (chart schema 1)
+  step 1 PASS
+
+A3 step 2:
+  mcpcall: Tiles drew "Germany leads revenue by region" as a bar card (id b55790, 58x22 cells).
+  step 2 PASS
+
+A3 step 3:
+  update wall 6.10 s (time real 0m6.081s)
+  update.txt:
+    updated tiles from 0.3.3 to 0.4.0 at /Users/lume/b46/homeU/.local/bin/tiles
+  update exit 0
+  update.txt does not say the signature checked out
+  step 3 FAIL (signature line missing from update.txt)
+
+A3 step 4:
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  type -a tiles: tiles is /Users/lume/b46/homeU/.local/bin/tiles (exactly one)
+  command -v -a: bash 3.2 rejects -a
+  file: Mach-O 64-bit executable arm64
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18 (equals A1)
+  ls homeU/.local/bin: one tiles
+  step 4 PASS
+
+A3 step 5:
+  tiles check exit 0
+  check lines:
+    pass version: tiles 0.4.0, from release v0.4.0
+    pass codex: /Users/lume/b46/homeU/agent/codex, drawn as text by tiles run, and shown in the window beside the terminal
+    pass codex version: Codex 0.163.0, the version Tiles is tested with
+    pass theme: obsidian, the default, for every coding tool
+    pass cards: /Users/lume/b46/homeU/Library/Caches/tiles/cards, 1 saved
+  no fail line
+  no tiles cache clear asked
+  tiles doctor exit 0
+  step 5 PASS
+
+prompts_now A3-end: dialogs none
+no prompt
+
+Verdicts:
+  A3 FAIL: update reached tiles 0.4.0 with one copy and the check lines, but update.txt did not say the signature checked out
+
+gh auth status before A3 push: Logged in to github.com account cursor
+gh auth exit 0
+guard: nothing dropped
+A3 job wall 12.74 s
+A3 start 2026-12-29T08:08:30Z end 2026-12-29T08:08:43Z

@@ -1,0 +1,12 @@
+child TERM_PROGRAM=
+Tiles install
+  Download   (v0.3.3)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /Users/lume/b46/homeU/.local/bin/tiles, tiles 0.3.3 (chart schema 1))
+Next: run tiles setup, which sets Tiles up for every harness it finds after one question.
+Next time: tiles update
+install-033 exit 0
+=== version after 0.3.3 ===
+tiles 0.3.3 (chart schema 1)
+version exit 0
