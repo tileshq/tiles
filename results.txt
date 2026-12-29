@@ -1,0 +1,187 @@
+P4S: #264 C-P4a, C-P4b, C-P4c, C-P4i
+264 release build, nightly
+VM-B
+Grok weekly % at start: 23% (not readable live on this VM)
+Grok weekly % at P4S end: 23% (not readable live on this VM)
+
+Step 0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+  46ce99ac51a124f0731dc77c71c56c691b75983a refs/pull/264/head
+  0c8a174cfb869ad533a1cb44e77dc33cd160613f refs/pull/425/head
+PR heads match the pinned shas.
+264 at 46ce99ac, PR head now 46ce99ac
+425 at 0c8a174c, PR head now 0c8a174c
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+sysctl hw.ncpu 6, hw.memsize 10737418240
+sysctl vm.loadavg { 2.55 1.32 0.55 }
+gh auth status: Logged in to github.com account cursor
+auth-check branch: first push kept the clone index, so that push was not empty. The branch was deleted at once. Later pushes use an emptied orphan. Guard exit 0. P7 exit 0.
+brief commit: 82e1c1637a63c0cd4ebc311fea8b30e0bf8a77aa
+brief.md sha256: 3caf829ef2415541a0b8f03db8d510963a70c9e45716e15ec4107a07d704e8cd
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  theirs.tiles 0d0c5351b102d4ade9760ffd717562c181e6260e4c1a32cd3e3f4fe9aeae80e7
+  call.json 4ca6f3cff1e2135220cf77cca620d425e3f9d32ccbc36fe2ac69ef091afab81b
+
+Build
+git rev-parse HEAD: 46ce99ac51a124f0731dc77c71c56c691b75983a
+build: start 2026-12-29T13:28:22Z end 2026-12-29T13:30:07Z exit 0, wall 105 s
+--version: tiles 0.4.1-nightly.20270103.1
+sha256: 2f703859f7f9539a1f0b189df4c0b5f58cc087e4c6fbc3228080be7359178373
+file: Mach-O 64-bit executable arm64
+help: 17: tiles pane
+264 release build, nightly
+
+Ghostty 1.4.0, already installed.
+Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Leftover windows not started by this batch, left running: Warp pid 594, Device Hub pid 581. Device Hub still showed its window and a Tips notification. Neither was clicked. Close-every-window did not stop those leftovers.
+
+Pre-job
+prompts_now P4S-start (13:31:12Z): dialogs none. Whole-screen still P4S-start shows leftover Device Hub, the iPhone window, and the Tips notification.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+snap P4S, open -na Ghostty 150x39, window-save-state=never.
+ps: 5466 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=5466. frontpid 5466.
+fits P4S: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+get_geom: 0, 30, 1204, 699
+size.txt: 150 cols, 39 rows. Matches 150x39.
+Still P4S-shell: p4$ prompt.
+Doctor render route: not a doctor run. No pane trace on this job.
+Pane drawn: still after the 3 s wait showed the dashboard. No --trace on these rows.
+
+C-P4a
+Typed $T pane $S/fixtures/pane/dashboard.json --save weekly.tiles. Still P4S-a-1: Payments, Q2 2026, eight cards implied, status click a value to highlight it on every chart, 3 more cards, w save, ? keys, q close.
+The stacked-bar legend was below the first screen. Scrolled down. Still P4S-a-1-scrolled shows Card, iDEAL, PayPal.
+Click Card: still 468,348, screen 468,378. Still P4S-a-card-clicked: legend iDEAL and PayPal, Card segments gone, status 1 hidden.
+Scrolled back. Click France bar: still 970,433, screen 970,463. Pointer to menu bar 640,5. Still P4S-a-2: region France, France bar focused, 1 value highlighted, 4 cards, 1 hidden.
+q. Still P4S-a-3 shell:
+  tiles pane: saved the dashboard to weekly.tiles
+  the heading: Payments, Q2 2026; note: Fixture data for the tiles pane prototype
+  card 1: Revenue reached €1.30M in Q2 (6 rows typed in the call)
+  card 2: Orders grew to 18,400 (4 rows typed in the call)
+  card 3: Active merchants passed 2,900 (6 rows typed in the call)
+  card 4: Germany leads revenue by region (5 rows typed in the call)
+  card 5: Germany places the most orders (5 rows typed in the call)
+  card 6: Germany's revenue climbs fastest (30 rows typed in the call)
+  card 7: Card leads payments in four regions (15 rows typed in the call)
+  card 8: Spain refunds the most orders (5 rows typed in the call)
+  78 rows the call typed, in all; no fetched row, no host and no key
+stat -f %Lp weekly.tiles: 600. Still P4S-a-mode.
+$T pane weekly. Still P4S-a-4: same dashboard, region France, 1 hidden, no question. Still P4S-a-4-lower: Card segments hidden, France bars focused. q.
+$T pane $P/weekly.tiles. Still P4S-a-5: same, region France, 1 hidden, no question. Still P4S-a-5-lower: Card segments hidden. q. Still P4S-a-6: shell, no question.
+
+C-P4a PASS
+Saved line, eight card lines, no fetched row, no host and no key. Mode 600. Both reopens kept France focused and Card hidden, status 1 hidden, and asked nothing.
+
+C-P4b
+$T pane dashboard.json. Still P4S-b-1 status right: w save, ? keys, q close.
+w. Still P4S-b-2-prompt: save as, enter save, esc cancel.
+typ mon/day. Still P4S-b-3-slash: save as monday. The slash is not in the name. The refusal line is not on this still; the letters after the slash were typed in the same keystroke.
+Then Backspace three times, day, q, Backspace once. Still P4S-b-4-name: save as monday. The pane stayed open. q was a letter there.
+A following slash, still P4S-b-3-slash-retry: save as monday, and the line a name is letters, digits, - and _, 64 at most.
+Return. Still P4S-b-5-saved: saved as monday; open it again with tiles pane monday.
+w. Still P4S-b-6-offered: save as monday. Escape. q. Still P4S-b-7-shell.
+ls -l monday.tiles: -rw------- 1 lume staff 10647 Dec 29 05:33 monday.tiles
+$T pane monday. Still P4S-b-8-reopen: Payments, Q2 2026, same cards, 3 more cards. q.
+
+C-P4b PASS
+Slash not taken. Refusal line seen on the slash retry still. Pane stayed open while the name was typed. Saved as monday. Mode -rw-------. Reopen by name drew the dashboard.
+
+C-P4c
+pbpaste od: week 1 and a newline.
+$T pane monday. w. Cmd+V. Still P4S-c-1-paste: save as mondayweek1, and a name is letters, digits, - and _, 64 at most. The paste did not put week1 in the name; it appended to the offered monday, and the space was refused. Nothing was saved. Escape. Still P4S-c-1-esc: dashboard back.
+w. typed weekly. Return. Still P4S-c-2-first-enter: saved as mondayweekly; open it again with tiles pane mondayweekly. The replace line did not appear, because the offered monday stayed and weekly was appended.
+Second Return. Still P4S-c-3-second-enter: same saved line.
+q. Still P4S-c-4-shell: tiles pane: saved the dashboard to ./mondayweekly.tiles, then the eight card lines.
+
+C-P4c FAIL
+Paste left mondayweek1, not week1. First Return saved mondayweekly and did not say weekly is another dashboard saved here.
+
+C-P4i
+mkdir weekly; $T pane weekly. Still P4S-i-1: saved dashboard, region France, 1 hidden. The folder did not hide weekly.tiles. q.
+mkdir onlyfolder; $T pane onlyfolder; echo exit $?. Still P4S-i-2:
+  tiles pane: cannot open onlyfolder: it is no file, and no dashboard is saved as onlyfolder in this folder
+  exit 1
+Screen never taken.
+
+C-P4i PASS
+
+ls -la $P
+  .state
+  monday.tiles mode 600
+  mondayweekly.tiles mode 600
+  onlyfolder
+  weekly
+  weekly.tiles mode 600
+
+P4S FAIL
+C-P4a PASS. C-P4b PASS. C-P4c FAIL. C-P4i PASS.
+
+stopapp 5466. Ghostty rows after stop: none.
+
+wall: P4S start 2026-12-29T13:31:12Z
+P4S wall end 2026-12-29T13:34:29Z
+P4S wall time: 197 s
+pane appear: dashboard still present after the 3 s wait
+
+P7 dropped the ps-before and ps-after copies: those dumps hold a process name that matches P7. The pid rows used are logged in results.txt.
+
+Files pushed: 47
+  results.txt
+  P4S-env.txt
+  P4S-size.txt
+  P4S-tty.txt
+  P4S.sh
+  log.txt
+  proj/ls-la.txt
+  proj/monday.tiles
+  proj/mondayweekly.tiles
+  proj/weekly.tiles
+  prompts.txt
+  rig/b51.sh
+  rig/rc1.sh
+  stills/P4S-a-1-scrolled.png
+  stills/P4S-a-1.png
+  stills/P4S-a-2.png
+  stills/P4S-a-3.png
+  stills/P4S-a-4-lower.png
+  stills/P4S-a-4.png
+  stills/P4S-a-5-lower.png
+  stills/P4S-a-5.png
+  stills/P4S-a-6.png
+  stills/P4S-a-back-top.png
+  stills/P4S-a-card-clicked.png
+  stills/P4S-a-mode.png
+  stills/P4S-b-1.png
+  stills/P4S-b-2-prompt.png
+  stills/P4S-b-3-slash-retry.png
+  stills/P4S-b-3-slash.png
+  stills/P4S-b-4-name.png
+  stills/P4S-b-5-saved.png
+  stills/P4S-b-6-offered.png
+  stills/P4S-b-7-ls.png
+  stills/P4S-b-7-shell.png
+  stills/P4S-b-8-reopen.png
+  stills/P4S-b-8-shell.png
+  stills/P4S-c-1-esc.png
+  stills/P4S-c-1-paste.png
+  stills/P4S-c-2-first-enter.png
+  stills/P4S-c-3-second-enter.png
+  stills/P4S-c-4-shell.png
+  stills/P4S-i-1.png
+  stills/P4S-i-2.png
+  stills/P4S-ls.png
+  stills/P4S-shell.png
+  stills/P4S-start.png
+  wall.txt
+
+gh auth status before P4S push: Logged in to github.com account cursor

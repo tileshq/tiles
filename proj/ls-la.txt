@@ -1,0 +1,9 @@
+total 72
+drwxr-xr-x   8 lume  staff    256 Dec 29 05:34 .
+drwxr-xr-x  18 lume  staff    576 Dec 29 05:31 ..
+drwxr-xr-x@  3 lume  staff     96 Dec 29 05:34 .state
+-rw-------@  1 lume  staff  10647 Dec 29 05:33 monday.tiles
+-rw-------@  1 lume  staff  10647 Dec 29 05:34 mondayweekly.tiles
+drwxr-xr-x@  2 lume  staff     64 Dec 29 05:34 onlyfolder
+drwxr-xr-x@  2 lume  staff     64 Dec 29 05:34 weekly
+-rw-------@  1 lume  staff  10815 Dec 29 05:32 weekly.tiles
