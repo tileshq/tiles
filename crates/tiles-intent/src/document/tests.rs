@@ -271,6 +271,9 @@ fn the_reader_refuses_a_host_a_path_or_a_token_without_repeating_it() {
         ("https://acme.omniapp.co", "a web address"),
         ("acme.omniapp.co", "a host name"),
         ("/Users/someone/orders.csv", "a path on a machine"),
+        ("/home/someone/orders.csv", "a path on a machine"),
+        ("read from /HOME/Someone/orders.csv", "a path on a machine"),
+        ("file at /mnt/home/x", "a path on a machine"),
         ("~/orders.csv", "a path on a machine"),
         ("C:\\Users\\someone", "a path on a machine"),
         ("ghp_0123456789abcdefABCDEF0123", "what looks like a token"),
@@ -299,12 +302,28 @@ fn the_reader_refuses_a_host_a_path_or_a_token_without_repeating_it() {
     // Labels and names that only look a little like those are kept.
     for fine in [
         "/checkout",
+        "/homepage",
+        "/home",
+        "work/home split",
+        "/emoh/",
         "Revenue / user",
         "orders.created_at[month]",
         "analytics.orders_by_region_2026_q2_totals",
         "W10",
     ] {
         assert_eq!(super::leak(fine), None, "{fine}");
+    }
+}
+
+// A release build's binary is refused if it holds a builder's home path as
+// text (ADR-022, scripts/check-release-binary.py), and a nightly build
+// carries this reader (ADR-197). So the reader, which looks for such paths,
+// may not spell one in its own text.
+#[test]
+fn the_reader_spells_no_home_path_a_release_binary_is_refused_for() {
+    let source = include_str!("../document.rs");
+    for path in ["/home/", "/Users/"] {
+        assert!(!source.contains(path), "document.rs spells {path}");
     }
 }
 

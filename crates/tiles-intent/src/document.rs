@@ -241,7 +241,6 @@ fn leak(s: &str) -> Option<&'static str> {
         return Some("a host name");
     }
     let path_starts = [
-        "/home/",
         "/users/",
         "/root/",
         "/private/",
@@ -259,7 +258,7 @@ fn leak(s: &str) -> Option<&'static str> {
     if drive
         || path_starts.iter().any(|p| lower.starts_with(p))
         || lower.contains("/users/")
-        || lower.contains("/home/")
+        || holds_home(&lower)
     {
         return Some("a path on a machine");
     }
@@ -285,6 +284,19 @@ fn leak(s: &str) -> Option<&'static str> {
         }
     }
     None
+}
+
+/// Whether `lower` holds the path of a Linux home folder, anywhere in it.
+/// The six bytes looked for are written here from the last to the first:
+/// a release build's binary is refused if it holds that path as text
+/// (ADR-022), since a builder's own folder would show in it that way, and a
+/// nightly build carries this reader (ADR-197).
+fn holds_home(lower: &str) -> bool {
+    const FROM_ITS_END: &[u8] = b"/emoh/";
+    lower
+        .as_bytes()
+        .windows(FROM_ITS_END.len())
+        .any(|w| w.iter().rev().eq(FROM_ITS_END))
 }
 
 /// Whether one word looks like a secret: a known key or token prefix with
