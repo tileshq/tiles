@@ -13184,12 +13184,15 @@ fn t10_the_drawn_heading_has_inter_mediums_measure() {
         let pal = engine.tokens().palette(theme);
         let width = usize::try_from(w).unwrap();
         // The bar's inside, clear of its rounded edge: whole pixels of a
-        // bar on the image.
+        // bar on the image, a corner's radius in from each side, so no
+        // pixel outside a rounded corner (transparent, which reads as ink
+        // on a light card) is measured, whatever radius the tokens give.
+        let corner = engine.tokens().card.radius.ceil();
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let area = (
-            scene.card.left.ceil() as usize + 4,
+            (scene.card.left + corner).ceil() as usize,
             scene.card.top.ceil() as usize + 2,
-            scene.card.right.floor() as usize - 4,
+            (scene.card.right - corner).floor() as usize,
             scene.card.bottom.floor() as usize - 2,
         );
         let (drawn, drawn_mass) = ink(&coverage(&rgba, pal.ink, pal.card), width, area);
