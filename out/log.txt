@@ -1,0 +1,32 @@
+08:38:50Z WO start 2026-12-29T08:38:50Z
+08:38:50Z RC v0.4.0 release binary
+08:38:50Z whole-screen still WO-start
+08:38:52Z opencode models exit 0 (opencode v2.6.7)
+08:38:52Z OpenCode model  opencode/flint-v1.1-free opencode/deepseek-v4.1-flash-free opencode/mimo-v2.6-flash-free opencode/nemotron-3.5-lightning-free
+opencode/nemotron-3.5-super-vl-free opencode/iceman-free opencode/subq-savant-1.4-free opencode/muse-ember-1.1-free: no pong (opencode/nemotron-3.5-super-vl-free opencode/iceman-free opencode/subq-savant-1.)
+08:38:52Z no free OpenCode model answers: every OpenCode step of this job is VOID (quota), not FAIL
+08:39:10Z opencode models exit 0 (opencode v2.6.7)
+08:39:12Z OpenCode free model opencode/flint-v1.1-free answers pong
+08:39:45Z still WO-1-ready (window 88)
+08:40:15Z card line in /Users/lume/b48/out/WO/WO-trace.txt after 20 s
+08:40:18Z still WO-2-line (window 88)
+08:41:56Z still WO-3-dashboard (window 88)
+08:42:06Z still WO-4-up-1 (window 88)
+08:42:07Z still WO-5-down-1 (window 88)
+08:42:08Z still WO-4-up-2 (window 88)
+08:42:09Z still WO-5-down-2 (window 88)
+08:42:11Z still WO-4-up-3 (window 88)
+08:42:12Z still WO-5-down-3 (window 88)
+08:42:13Z still WO-4-up-4 (window 88)
+08:42:14Z still WO-5-down-4 (window 88)
+08:42:15Z still WO-4-up-5 (window 88)
+08:42:16Z still WO-5-down-5 (window 88)
+08:42:17Z still WO-4-up-6 (window 88)
+08:42:19Z still WO-5-down-6 (window 88)
+08:42:30Z asked size 800x700 pt of pid 10716
+08:42:33Z still WO-6-small (window 88)
+08:42:33Z asked size 1000x900 pt of pid 10716
+08:42:37Z still WO-7-back (window 88)
+08:42:48Z still WO-8-quit-try (window 88)
+08:42:50Z still WO-8-quit (window 88)
+08:42:52Z still WO-9-scrollback (window 88)

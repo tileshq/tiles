@@ -1,0 +1,31 @@
+== prompts_now 08:38:50Z (WO-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+88 pid 10716 layer 0 Warp: bash
+== prompts_now 08:39:18Z (WO-before-tab)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+88 pid 10716 layer 0 Warp: bash
+== prompts_now 08:42:52Z (WO-end)
+dialogs: none
+119 pid 191 layer 2147483630 Window Server: StatusIndicator
+118 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+88 pid 10716 layer 0 Warp: bash

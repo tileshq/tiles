@@ -1,0 +1,2 @@
+set small exit 0
+geom small 0, 30, 800, 699

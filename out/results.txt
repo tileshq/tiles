@@ -1,0 +1,165 @@
+WO R-T2 Warp OpenCode signups, dashboard, scroll, resize, quit
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: 2.4% (not readable live)
+Grok weekly % after WO: 2.4% (not readable live)
+B46 cleanup: deleted /Users/lume/b46, freed 1320060 KB (1.3G)
+
+Step 0:
+  Route A, TAG=v0.4.0
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+
+RC binary:
+  Signature (matches the release key)
+  Checksum (matches SHA256SUMS)
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  N=3
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+  install wall 1.03 s
+  Next time: tiles update
+
+Brief and rig from scratch/grok-b48-brief at f2e22d1a3a02245fd550f3daa23cd1803e248937
+  b48/brief.md sha256 0ead22ac23c7c415bc5f8261eb057b17071e9a61958631942ac055d680f8f015
+  b48/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  b48/rig/rc1.sh sha256 acb561d894cbe27f3713382ab85b8306368c93689f440eaa1b510e93df1d2927
+  b48/rig/stand.py sha256 b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  b48/rig/probe.py sha256 d7dfa93840f4fc293ea2bc6bad3f0e7765e39025921d3c15ddba6bf0381d611e
+  b48/rig/inline.py sha256 e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  b48/rig/killme.py sha256 d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  b48/rig/modes.py sha256 f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  b48/rig/bar.json sha256 dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  b48/rig/cost.py sha256 fb5c7dd6d3ccb1d0124e327dd4a1a90ab25e2d9d5258ddbe9dca90c52eb2537c
+  rig files not staged
+
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Warp 0.2026.12.16.08.18.00 already installed
+  pid 10716 /Applications/Warp.app/Contents/MacOS/stable
+  no Gatekeeper dialog
+  no setup clicks
+  restored B42 tabs logged, not clicked
+  Tips banner logged, not clicked
+  asked size 1000x900
+  given 0, 30, 1000, 699
+  WO size: 89 cols, 41 rows
+
+Doctor Warp:
+  terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+  cell size: 8x16 device px
+  scale: 1
+  check exit 0
+
+prompts_now WO-start: dialogs none
+prompts_now WO-before-tab: dialogs none
+prompts_now WO-end: dialogs none
+still WO-start: Warp WK tab ended, shell back, Tips banner still up, not clicked
+
+WO step 1 ocfree:
+  first ocfree ran under zsh; $cands did not split; logged no free model in 2.06 s, exit 1
+  rerun under bash: OpenCode free model opencode/flint-v1.1-free answers pong
+  OpenCode readiness about 2 s (08:39:10Z models, 08:39:12Z pong)
+  xAI and paid fallback off; HOME=/Users/lume/b48/home
+  step 1 PASS
+
+WO step 2:
+  typed bash /Users/lume/b48/WO.sh in a fresh Warp tab
+  waited 25 s
+  still WO-1-ready: OpenCode 2.6.7 ready, Flint 1.1 Free, path /Users/lume/b48/ws/WO, 1 MCP
+  step 2 PASS
+
+WO step 3 signups line:
+  prompt: Chart weekly signups W1 120, W2 180, W3 150, W4 240, W5 310, W6 290, W7 360, W8 410 as a line chart, then stop.
+  cardwait 19.36 s
+  still WO-2-line: whole Weekly signups line card, W1-W8, reply Chart drawn., no strip
+  tiles session 18b572be633ec150 on the kitty-precut route, 41 rows by 89 columns
+  dc9d3e whole: its block is on screen with its card
+  step 3 PASS
+
+WO step 4 dashboard:
+  prompt: Now make one dashboard of three cards from made-up data: revenue by quarter as a big number, orders by region (Germany 6900, France 5100, Spain 3200) as a bar chart, and the weekly signups above as a line. Then stop.
+  dashboard wait 88.11 s
+  still WO-3-dashboard: one dashboard, Latest quarter revenue €78K, Orders by region Germany 6,900 France 5,100 Spain 3,200, Weekly signups line; reply tiles open b851ac
+  b851ac whole: its block is on screen with its card
+  step 4 PASS
+
+WO step 5 scroll, 6 PageUp/PageDown pairs:
+  PageUp key code 116, PageDown key code 121
+  stills WO-4-up-1 through WO-4-up-6: dashboard scrolled, lower cards clipped by the viewport and the input bar; no card edge or strip left over the text
+  stills WO-5-down-1 through WO-5-down-6: dashboard back whole, three cards in view, no strip
+  cards whole when fully in view
+  Warp sticky command header noted; judged by stills and trace
+  step 5 PASS
+
+WO step 6 resize:
+  geom before 0, 30, 1000, 699
+  set_size 800 700 exit 0; given 0, 30, 800, 699
+  still WO-6-small: dashboard redrawn stacked, cards whole, OpenCode text intact, no stale or doubled card, no strip
+  set_size 1000 900 exit 0; given 0, 30, 1000, 699
+  still WO-7-back: dashboard redrawn stacked, cards whole, text intact, no stale or doubled card, no strip
+  height stayed 699 pt on this screen; set_size was not refused
+  step 6 PASS
+
+WO step 7 quit:
+  Ctrl+C once; OpenCode did not ask for a second
+  still WO-8-quit: shell back, opencode session ended, no picture or strip left
+  wheel /Users/lume/b48/h/m w 500 350 3 5 20000
+  still WO-9-scrollback: same shell, no picture or strip in the scrollback
+  extra still WO-8-quit-try taken 1 s after Ctrl+C, same shell
+  step 7 PASS
+
+Trace lines:
+  tiles session 18b572be633ec150 on the kitty-precut route, 41 rows by 89 columns
+  compose: drawn by the precut sink
+  compose: entrance 10 frames, 50.0 ms apart (20 fps)
+  55234.6 dc9d3e whole: its block is on screen with its card
+  152855.5 b851ac whole: its block is on screen with its card
+  no compose: gave up
+
+Verdicts:
+  step 3 PASS
+  step 4 PASS
+  step 5 PASS
+  step 6 PASS
+  step 7 PASS
+  WO PASS
+
+ps rows used:
+  10716 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+
+points:
+  wheel 500 350
+  PageUp/PageDown and Ctrl+C by System Events, no click on a card
+
+Timings:
+  OpenCode readiness about 2 s after bash ocfree
+  time until signups card 19.36 s
+  time until dashboard 88.11 s
+  WO start 2026-12-29T08:38:50Z
+
+gh auth status before WO push: Logged in to github.com account cursor
+guard: nothing dropped
+WO job wall 300.02 s
+WO start 2026-12-29T08:38:50Z end 2026-12-29T08:43:50Z
+pushed file count: 43
