@@ -91,6 +91,7 @@ fn random_text_through_every_path_comes_out_plain() {
             .map(|n| fallback::Value {
                 text: text(&mut rng, 40),
                 highlighted: n % 3 == 0,
+                series: (n % 2 == 0).then(|| format!("s{}", n % 4)),
             })
             .collect();
         for l in fallback::summary(&s, &values, &text(&mut rng, 40)) {

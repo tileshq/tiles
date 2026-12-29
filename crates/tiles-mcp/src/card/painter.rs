@@ -87,6 +87,10 @@ impl EnginePainter {
         // A flow's last-stage node bar has a tip but no row (ADR-169), and no
         // other value states its count and share, so a flow lists it too.
         let listed = |i: &tiles_engine::scene::Item| i.datum.is_some() || scene.form == "flow";
+        let series = |i: &tiles_engine::scene::Item| {
+            let col = intent.column("series")?;
+            Some(intent.table.rows.get(i.datum?)?.get(col)?.label())
+        };
         for item in scene.items.iter().filter(hover) {
             if let Some(tip) = &item.tip
                 && listed(item)
@@ -94,7 +98,11 @@ impl EnginePainter {
                 // A mark and its hover box give one value, highlighted
                 // where either is.
                 let at = *seen.entry((item.datum, tip.clone())).or_insert_with(|| {
-                    values.push(tip.replace('\n', " · ").into());
+                    values.push(tiles_term::fallback::Value {
+                        text: tip.replace('\n', " · "),
+                        highlighted: false,
+                        series: series(item),
+                    });
                     values.len() - 1
                 });
                 values[at].highlighted |= item.highlighted;

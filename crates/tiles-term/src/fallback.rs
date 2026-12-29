@@ -5,14 +5,17 @@
 /// Most value lines shown before the rest are counted.
 pub const MAX_VALUE_LINES: usize = 12;
 
-/// One value on a card: its tooltip's text, and whether the intent's
-/// highlight names its mark.
+/// One value on a card: its tooltip's text, whether the intent's highlight
+/// names its mark, and the series it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
     /// The tooltip's text, on one line.
     pub text: String,
     /// Whether the intent's highlight names its mark.
     pub highlighted: bool,
+    /// The series its mark is drawn in, where the card names its series;
+    /// every value of a card that names none is in one series.
+    pub series: Option<String>,
 }
 
 impl From<String> for Value {
@@ -20,6 +23,7 @@ impl From<String> for Value {
         Self {
             text,
             highlighted: false,
+            series: None,
         }
     }
 }
@@ -31,11 +35,12 @@ impl From<&str> for Value {
 }
 
 /// The text summary of a card, line by line: its title, its values, and
-/// where its PNG was saved. Of more than [`MAX_VALUE_LINES`] values it lists
-/// the highlighted ones first, then the newest, the last in the card's
-/// order, up to that many, each group in the card's order, with a count of
-/// those left out between them; a series' latest figure and the
-/// marks the title names are kept, never cut for its first values.
+/// where its PNG was saved. Of more than [`MAX_VALUE_LINES`] values it keeps
+/// that many: the highlighted ones first, then the others, and within each
+/// group each series' latest, the last of that series in the card's order,
+/// before the newest of the rest. It lists the kept highlighted ones, a count of those left out,
+/// and the other kept ones, each group in the card's order; where every kept
+/// value is highlighted, the count comes before them.
 #[must_use]
 pub fn summary(title: &str, values: &[Value], png: &str) -> Vec<String> {
     let mut out = vec![format!("▍ {}", crate::sanitize::line(title, 90))];
@@ -43,20 +48,24 @@ pub fn summary(title: &str, values: &[Value], png: &str) -> Vec<String> {
     if values.len() <= MAX_VALUE_LINES {
         out.extend(values.iter().map(line));
     } else {
-        let lead: Vec<&Value> = values
-            .iter()
-            .filter(|v| v.highlighted)
-            .take(MAX_VALUE_LINES)
+        let mut seen = std::collections::HashSet::new();
+        let mut rank: Vec<(bool, bool, usize)> = (0..values.len())
+            .rev()
+            .map(|i| (values[i].highlighted, seen.insert(&values[i].series), i))
             .collect();
-        let room = MAX_VALUE_LINES - lead.len();
-        let rest: Vec<&Value> = values.iter().filter(|v| !v.highlighted).collect();
-        let newest = &rest[rest.len().saturating_sub(room)..];
-        out.extend(lead.iter().map(|v| line(v)));
-        out.push(format!(
-            "  … {} more",
-            values.len() - lead.len() - newest.len()
-        ));
-        out.extend(newest.iter().map(|v| line(v)));
+        rank.sort_unstable_by(|a, b| b.cmp(a));
+        let mut kept: Vec<usize> = rank[..MAX_VALUE_LINES].iter().map(|r| r.2).collect();
+        kept.sort_unstable();
+        let (lead, rest): (Vec<usize>, Vec<usize>) =
+            kept.into_iter().partition(|&i| values[i].highlighted);
+        let (before, after) = if rest.is_empty() {
+            (rest, lead)
+        } else {
+            (lead, rest)
+        };
+        out.extend(before.iter().map(|&i| line(&values[i])));
+        out.push(format!("  … {} more", values.len() - MAX_VALUE_LINES));
+        out.extend(after.iter().map(|&i| line(&values[i])));
     }
     out.push(format!("  PNG: {}", crate::sanitize::line(png, 300)));
     out
@@ -201,13 +210,15 @@ mod tests {
     }
 
     /// The highlighted values go first, then the newest of the rest, each
-    /// in the card's order; highlighted ones past the cap are counted too.
+    /// in the card's order; highlighted ones past the cap are counted too,
+    /// the newest of them kept.
     #[test]
     fn summary_lists_highlighted_values_before_the_newest() {
         let values: Vec<Value> = (0..20)
             .map(|i| Value {
                 text: format!("W{i}: {i}"),
                 highlighted: i == 2 || i == 15,
+                series: None,
             })
             .collect();
         let s = summary("Signups dipped in W2", &values, "/tmp/c.png");
@@ -224,9 +235,67 @@ mod tests {
             })
             .collect();
         let s = summary("Every week", &all, "/tmp/c.png");
-        assert_eq!(s[1], "  W0: 0");
-        assert_eq!(s[MAX_VALUE_LINES], "  W11: 11");
-        assert_eq!(s[MAX_VALUE_LINES + 1], "  … 8 more");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1], "  … 8 more");
+        assert_eq!(s[2], "  W8: 8");
+        assert_eq!(s[MAX_VALUE_LINES + 1], "  W19: 19");
+    }
+
+    /// Each series' last value in the card's order is kept, however its
+    /// series is drawn among the others; the rest are the newest.
+    #[test]
+    fn summary_keeps_each_series_latest_value() {
+        let regions = ["A", "B", "C", "D", "E"];
+        let values: Vec<Value> = regions
+            .iter()
+            .flat_map(|r| {
+                (1..=12).map(move |m| Value {
+                    text: format!("{r} M{m}"),
+                    highlighted: false,
+                    series: Some((*r).to_string()),
+                })
+            })
+            .collect();
+        let s = summary("Five regions", &values, "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1], "  … 48 more");
+        assert_eq!(s[2..6], ["  A M12", "  B M12", "  C M12", "  D M12"]);
+        assert_eq!(s[6], "  E M5");
+        assert_eq!(s[13], "  E M12");
+        // A highlighted series shorter than the cap goes first, whole, and
+        // every other series' latest stays among the rest.
+        let short: Vec<Value> = values
+            .iter()
+            .take(4 * 12 + 6)
+            .map(|v| Value {
+                highlighted: v.series.as_deref() == Some("E"),
+                ..v.clone()
+            })
+            .collect();
+        let s = summary("E climbs fastest", &short, "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1], "  E M1");
+        assert_eq!(s[6], "  E M6");
+        assert_eq!(s[7], "  … 42 more");
+        assert_eq!(s[8..11], ["  A M12", "  B M12", "  C M12"]);
+        assert_eq!(s[11..14], ["  D M10", "  D M11", "  D M12"]);
+        // Of more highlighted values than fit, each highlighted series'
+        // latest is kept, then the newest of them, after the count.
+        let two: Vec<Value> = ["X", "Y"]
+            .iter()
+            .flat_map(|r| {
+                (1..=10).map(move |m| Value {
+                    text: format!("{r} M{m}"),
+                    highlighted: true,
+                    series: Some((*r).to_string()),
+                })
+            })
+            .collect();
+        let s = summary("X and Y", &two, "/tmp/c.png");
+        assert_eq!(s[1], "  … 8 more");
+        assert_eq!(s[2..4], ["  X M9", "  X M10"]);
+        assert_eq!(s[4], "  Y M1");
+        assert_eq!(s[13], "  Y M10");
     }
 
     #[test]

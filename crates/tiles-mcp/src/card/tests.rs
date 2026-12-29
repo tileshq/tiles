@@ -3125,19 +3125,68 @@ fn a_long_cards_text_lists_its_newest_values() {
     assert_eq!(listed[0], "  … 8 more", "{listed:?}");
 }
 
-/// A spotlit series' values are listed before any other, so the series the
+/// A spotlit series' values are kept before any other, so the series the
 /// title names is never among those left out.
 #[test]
 fn a_long_cards_text_lists_its_highlighted_values_first() {
     let json = include_str!("../../../tiles-engine/tests/intents/gallery/multi-line.json");
     let listed = listed_values(json);
-    let germany = listed.iter().filter(|l| l.contains("Germany")).count();
-    assert_eq!(germany, 12, "{listed:?}");
+    assert_eq!(listed[0], "  … 48 more", "{listed:?}");
     assert!(
-        listed[..12].iter().all(|l| l.contains("Germany")),
+        listed[1..13].iter().all(|l| l.contains("Germany")),
         "{listed:?}"
     );
-    assert_eq!(listed[12], "  … 48 more", "{listed:?}");
+}
+
+/// The gallery's multi-line card with its months and markets.
+fn markets_card() -> serde_json::Value {
+    let json = include_str!("../../../tiles-engine/tests/intents/gallery/multi-line.json");
+    serde_json::from_str(json).unwrap()
+}
+
+const MARKETS: [&str; 5] = ["Germany", "Netherlands", "France", "Spain", "Belgium"];
+
+/// Each line's latest month stands among a long multi-line card's values,
+/// whichever line is drawn last.
+#[test]
+fn a_long_cards_text_lists_each_series_latest_value() {
+    let mut card = markets_card();
+    card["highlight"] = serde_json::json!([]);
+    let listed = listed_values(&card.to_string());
+    assert_eq!(listed[0], "  … 48 more", "{listed:?}");
+    for market in MARKETS {
+        assert!(
+            listed
+                .iter()
+                .any(|l| l.contains(market) && l.contains("2026-09")),
+            "{market}: {listed:?}"
+        );
+    }
+}
+
+/// A spotlit line shorter than the rest is listed whole, and every other
+/// line's latest month still stands among the values.
+#[test]
+fn a_long_cards_text_lists_a_short_spotlit_series_and_each_latest() {
+    let mut card = markets_card();
+    let rows = card["data"]["rows"].as_array_mut().unwrap();
+    rows.retain(|r| r["market"] != "Germany" || r["month"].as_str() < Some("2026-04"));
+    assert_eq!(rows.len(), 4 * 12 + 6);
+    let listed = listed_values(&card.to_string());
+    assert!(
+        listed[..6].iter().all(|l| l.contains("Germany")),
+        "{listed:?}"
+    );
+    assert!(listed[5].contains("2026-03"), "{listed:?}");
+    assert_eq!(listed[6], "  … 42 more", "{listed:?}");
+    for market in &MARKETS[1..] {
+        assert!(
+            listed[7..]
+                .iter()
+                .any(|l| l.contains(market) && l.contains("2026-09")),
+            "{market}: {listed:?}"
+        );
+    }
 }
 
 /// A last-stage flow node offers no click in the pane, yet its count and
