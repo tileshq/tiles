@@ -3,9 +3,9 @@
 # and open one issue for a release newer than the newest proved one, unless
 # an issue for that version exists. Once a release is proved, it comments on
 # and closes the open issues of that release and older ones. It downloads and
-# installs nothing. The
-# scheduled run waits for the repository variable PUBLIC to be "true"
-# (ADR-101); `gh workflow disable harness-watch.yml` switches it off.
+# installs nothing. The scheduled run waits for the repository variable
+# PUBLIC to be "true" (ADR-101); `gh workflow disable harness-watch.yml`
+# switches it off.
 name: Harness watch
 
 on:
