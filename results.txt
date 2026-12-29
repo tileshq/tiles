@@ -1,0 +1,114 @@
+VM-A
+BM9 #413 B-M9 the Leave arm with two splits, in Ghostty
+413 release build, nightly
+at bb49a50b, PR head now bb49a50b
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after BM9: 23% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  pinned head matches the PR head
+  gh release view v0.4.0: v0.4.0, isPrerelease false, published 2026-12-28T22:50:08Z
+  assets include install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  sysctl hw.ncpu 6
+  sysctl hw.memsize 10737418240
+  sysctl vm.loadavg at step 0: { 107.11 27.19 9.96 }; later { 125.10 33.80 12.51 }
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Warp pid 431 and child pid 457; Device Hub pid 441
+  BM9-start still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+Build:
+  rev-parse bb49a50b23942a426a9aa747604bac55009f4093
+  nightly build wall 66.46 s exit 0
+  nightly tiles --version: tiles 0.4.1-nightly.20270103.1
+  nightly sha256 fa3a76ea2d28cc067f5490537a5b35c0e2493709df0ed22fbc9ebf499da08feb
+  stable build wall 27.50 s exit 0
+  stable tiles --version: tiles 0.4.1-nightly.20270103.1
+  stable sha256 eb0b22740fbabe42452dc0d30f1dda075357bd2647e05f3df61e141e5cf1d0a1
+  the two sha256 values differ
+  this job ran /Users/lume/b53/bin/413n/tiles
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+
+prompts_now BM9-start: dialogs none. No click.
+prompts_now BM9-before-open: dialogs none. No click.
+No password prompt. No Automation prompt. No Gatekeeper prompt.
+
+BM9 at 150x39
+  asked 150x39
+  size.txt: 150 cols, 39 rows
+  fits BM9: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 1204, 699
+  ps row: 7560 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  frontpid 7560
+  pane drawn after 1 s
+  trace start: 16.471 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  trace size: 16.546 size waited_ms=0.001 rows=39 cols=150
+  last winch: 5256.519 winch size=39x74
+  tty /dev/ttys013
+  env: TERM_PROGRAM=ghostty TERM=xterm-ghostty TILES_SCALE=1 T=/Users/lume/b53/bin/413n/tiles
+
+  step 1 PASS: BM9-1-split shows two splits. Left split has the dashboard cards. Right split has a shell prompt. Status line on the left: click a value; right end ?  keys   q  close. Also ↓ 5 more cards.
+  BM9-1-split did not show the bar chart. Down arrow then Page Down scrolled the left pane. BM9-1c-pagedown shows Germany leads revenue by region with Germany's bar the longest.
+  bar point: still pixel 313,354; window 0,30; screen 313,384.
+  away click: still pixel 900,300; screen 900,330. Pointer was not moved after that click until step 5.
+
+  step 2 PASS: BM9-2-tooltip shows tooltip Germany, revenue 2.29M, click to highlight Germany. Trace: 64540.977 write update=5 kind=hover bytes=8923 cards=0.
+  step 2 PASS: BM9-3-keys shows the keys page in the left split. Right split still shows the shell. Last row of the left split reads press any key to go back to the cards. Trace: 65760.518 write update=6 kind=help bytes=2154 cards=0.
+  step 3 PASS: BM9-4-away shows the keys unchanged after the click on the right split. The right split's shell stays. The window title changed to the shell's title.
+  step 4: BM9-5-back shows the keys page again after Cmd+[ by keyboard only.
+  step 4 PASS: BM9-6-x shows the cards back with no tooltip. Trace: 69197.487 write update=7 kind=help bytes=233095 cards=9.
+  step 4 PASS: BM9-7-s shows the cards with no tooltip on the bar. Status line reads a bar keeps its own order; s sorts columns, stacks. Trace: 70358.109 write update=8 kind=sort bytes=289 cards=0.
+  step 5 PASS: BM9-8-pointer-back shows the tooltip on the Germany bar again. Trace: 71478.087 write update=9 kind=hover bytes=8923 cards=0.
+  step 6: q. exit.txt reads pane exit 0. Trace last read: 72612.118 read bytes=1 reports=0.
+  stopped pid 7560
+
+Trace lines from step 2 on:
+  64539.310 read bytes=14 reports=1
+  64539.352 begin update=5 kind=hover
+  64540.977 write update=5 kind=hover bytes=8923 cards=0
+  65760.291 read bytes=1 reports=0
+  65760.331 begin update=6 kind=help
+  65760.518 write update=6 kind=help bytes=2154 cards=0
+  66860.018 read bytes=3 reports=0
+  68064.132 read bytes=3 reports=0
+  69182.244 read bytes=1 reports=0
+  69182.311 begin update=7 kind=help
+  69197.487 write update=7 kind=help bytes=233095 cards=9
+  70357.735 read bytes=1 reports=0
+  70358.026 begin update=8 kind=sort
+  70358.109 write update=8 kind=sort bytes=289 cards=0
+  71477.250 read bytes=14 reports=1
+  71477.294 begin update=9 kind=hover
+  71478.087 write update=9 kind=hover bytes=8923 cards=0
+  72612.118 read bytes=1 reports=0
+
+BM9 PASS
+
+Timings:
+  nightly build wall 66.46 s
+  stable build wall 27.50 s
+  BM9 pane drawn after 1 s
+  BM9 start 2026-12-29T13:21:50Z
+  BM9 end 2026-12-29T13:23:16Z
+  BM9 job wall 86.46 s
+
+gh auth status before BM9 push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-BM9-after.txt (P7)
+dropped: ps-BM9-before.txt (P7)
+The ps rows used are logged above. The stills and traces stay.
+pushed file count: 23

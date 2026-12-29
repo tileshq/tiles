@@ -1,0 +1,15 @@
+13:21:50Z screen 1280x800, visible frame 1280x699 at 0,30
+13:21:50Z whole-screen still BM9-start
+13:21:53Z fits BM9: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:21:53Z pane drawn after 1 s
+13:22:00Z still BM9-1-split (window 101)
+13:22:20Z still BM9-1b-scrolled (window 101)
+13:22:33Z still BM9-1c-pagedown (window 101)
+13:22:56Z still BM9-2-tooltip (window 101)
+13:22:57Z still BM9-3-keys (window 101)
+13:22:58Z still BM9-4-away (window 101)
+13:23:00Z still BM9-5-back (window 101)
+13:23:01Z still BM9-6-x (window 101)
+13:23:02Z still BM9-7-s (window 101)
+13:23:03Z still BM9-8-pointer-back (window 101)
+13:23:06Z stopped pid 7560
