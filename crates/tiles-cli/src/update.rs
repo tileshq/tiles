@@ -1215,6 +1215,13 @@ fn install(
     current: Option<Version>,
     new: Version,
 ) -> Result<Vec<String>, String> {
+    // A nightly's signature could not be checked with no nightly key
+    // pinned, so it is refused before any of its files is downloaded.
+    if new.is_nightly() && cx.nightly_key.is_empty() {
+        return Err(format!(
+            "v{new} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced"
+        ));
+    }
     let work = WorkDir::new(&cx.work)?;
     let name = archive_name(new, cx.target);
     let fetched = source.fetch(cx, &work.0, repo, new, &name)?;

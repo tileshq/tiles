@@ -158,7 +158,13 @@ if [ "$tag" = nightly ]; then
   tag="$(printf '%s\n' "$list" | newest_tag)"
   [ -n "$tag" ] || { echo "tiles: the release list of $repo names no release or nightly build" >&2; exit 1; }
 fi
-case "$tag" in *-nightly.*) track=nightly ;; esac
+# A nightly with no nightly key pinned is refused in one line before any of
+# its files is downloaded: its signature could not be checked.
+no_nightly_key() { # <tag or archive>
+  echo "tiles: $1 is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed" >&2
+  exit 1
+}
+case "$tag" in *-nightly.*) track=nightly; [ -n "$nightly_signing_key" ] || no_nightly_key "$tag" ;; esac
 # Whether a tag or an archive names the release, which may be older.
 named="$tag${TILES_ARCHIVE:-}"
 # With no tag and no archive named, the latest release's tag is read first,
@@ -348,7 +354,8 @@ fi
 # nightly, by the archive's name.
 command -v ssh-keygen >/dev/null || { echo "tiles: ssh-keygen is not on PATH, so the signature of SHA256SUMS cannot be checked; not installed" >&2; exit 1; }
 case "$(cd "$work" && ls tiles-*-"$target".tar.gz)" in
-  tiles-v*-nightly.*) key="$nightly_signing_key" signer=tiles-nightly which=nightly track=nightly ;;
+  tiles-v*-nightly.*) [ -n "$nightly_signing_key" ] || no_nightly_key "$(cd "$work" && ls tiles-*-"$target".tar.gz)"
+    key="$nightly_signing_key" signer=tiles-nightly which=nightly track=nightly ;;
   *) key="$signing_key" signer=tiles-release which=release ;;
 esac
 printf '%s namespaces="%s" %s\n' "$signer" "$signer" "$key" > "$work/allowed_signers"

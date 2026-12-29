@@ -2702,17 +2702,26 @@ fn a_nightly_signed_with_the_release_key_or_another_namespace_is_refused() {
         assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
         assert!(track_path(&|k| m.vars.get(k).cloned()).is_some_and(|p| !p.exists()));
     }
-    // With no nightly key pinned, no nightly checks out.
+    // With no nightly key pinned, a nightly is refused in one line before
+    // any of its files is downloaded.
     let mut m = nightly_machine("nightly-no-key");
     m.nightly_key = String::new();
-    assert!(
+    assert_eq!(
         m.run(&Args {
             channel: Some(Track::Nightly),
             ..Args::default()
         })
-        .unwrap_err()
-        .starts_with("SHA256SUMS is not signed by the Tiles nightly key")
+        .unwrap_err(),
+        format!(
+            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced"
+        )
     );
+    assert!(
+        !gh_log(&m.root).contains("release download"),
+        "{}",
+        gh_log(&m.root)
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
 }
 
 #[test]
@@ -2897,7 +2906,15 @@ fn the_notice_names_a_nightly_only_on_the_nightly_track() {
 #[test]
 fn the_shipped_nightly_key_takes_no_other_signature() {
     // install.sh pins no nightly key yet, so a nightly signed by any key is
-    // refused; once it pins one, these throwaway keys still are.
+    // refused before its download; once it pins one, these throwaway keys
+    // still are, by the signature.
+    let refused = if nightly_key().is_empty() {
+        format!(
+            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced"
+        )
+    } else {
+        "SHA256SUMS is not signed by the Tiles nightly key; nothing was replaced".to_string()
+    };
     for (key, namespace) in [
         ("other", "tiles-nightly"),
         ("key", "tiles-nightly"),
@@ -2912,7 +2929,7 @@ fn the_shipped_nightly_key_takes_no_other_signature() {
                 ..Args::default()
             })
             .unwrap_err(),
-            "SHA256SUMS is not signed by the Tiles nightly key; nothing was replaced",
+            refused,
             "{key} {namespace}"
         );
         assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
