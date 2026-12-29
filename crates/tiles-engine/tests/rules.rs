@@ -10472,6 +10472,85 @@ fn k1_a_first_word_month_names_its_month_unless_the_next_word_is_common() {
     assert_eq!(kept, ["2026-05"], "K1");
 }
 
+/// K1: a title opening with "May" before there, their, his, her, its, my or
+/// no, or with "March" or "Mar" before "to" and no month name or "date",
+/// names no month; "March to June" and "March to date" still name March.
+#[test]
+fn k1_a_first_word_may_or_march_before_more_common_words_names_no_month() {
+    let by_series = |form: &str, xs: &[&str], series: [&str; 2], title: &str, highlight: &str| {
+        let rows: Vec<serde_json::Value> = xs
+            .iter()
+            .enumerate()
+            .flat_map(|(n, x)| {
+                series.map(|s| serde_json::json!({"month": x, "region": s, "v": 10 + n}))
+            })
+            .collect();
+        let fields = serde_json::json!({"x": "month", "y": "v", "series": "region"});
+        let mut v = intent(form, &fields, &rows);
+        v["title"] = title.into();
+        v["highlight"] = serde_json::json!([highlight]);
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        i.highlight
+    };
+    let half = [
+        "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
+    ];
+    let month_of = |title: &str| {
+        if title.starts_with("May") {
+            "2026-05"
+        } else {
+            "2026-03"
+        }
+    };
+    let common = [
+        "May there be growth",
+        "May their plan win",
+        "May his numbers hold",
+        "May her lead last",
+        "May its growth continue",
+        "May my forecast hold",
+        "May no region fall behind",
+        "March to a record",
+        "Mar to a record",
+    ];
+    let named = [
+        "May sales peaked",
+        "March 2026 signups peaked",
+        "May no-show rate fell",
+        "March to June signups",
+        "March to date revenue",
+        "Mar to Jun trials",
+    ];
+    for title in common {
+        let month = month_of(title);
+        let kept = periods_kept(&half, title, &[month]);
+        assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
+        for form in ["multi-line", "grouped-bar"] {
+            let kept = by_series(form, &half, ["EU", "US"], title, month);
+            assert!(kept.is_empty(), "K1 {form} {title:?}: {kept:?}");
+        }
+    }
+    for title in named {
+        let month = month_of(title);
+        assert_eq!(
+            periods_kept(&half, title, &[month]),
+            [month],
+            "K1 {title:?}"
+        );
+        for form in ["multi-line", "grouped-bar"] {
+            let kept = by_series(form, &half, ["EU", "US"], title, month);
+            assert_eq!(kept, [month], "K1 {form} {title:?}");
+        }
+    }
+    let days = ["2026-04-30", "2026-05-01", "2026-05-02"];
+    assert_eq!(
+        periods_kept(&days, "May 1st set a record", &["2026-05-01"]),
+        ["2026-05-01"],
+        "K1"
+    );
+}
+
 /// K1: on bar-line, a highlight naming the line keeps the line alone only
 /// where the title names the line; otherwise the line is left out and the
 /// month the title names keeps the accent.
