@@ -120,6 +120,15 @@ pub enum When {
     Always,
 }
 
+/// Whose cards show at their block's first row in a session of an agent,
+/// with `TILES_COMPOSE_EARLY` unset: [`When::ByDefault`], and nobody's for
+/// `OpenCode`, whose early card is held as before until it is proved for
+/// Escape and a drag.
+#[must_use]
+pub fn default_when(opencode: bool) -> When {
+    if opencode { When::Never } else { When::ByDefault }
+}
+
 /// What [`Scene::arrange`] shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Arranged {

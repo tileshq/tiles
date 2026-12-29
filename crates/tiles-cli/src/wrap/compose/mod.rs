@@ -237,8 +237,7 @@ fn early_of(value: Option<&str>, harness: Harness) -> When {
     match value {
         Some("1") => When::Always,
         Some("0") => When::Never,
-        _ if harness == Harness::OpenCode => When::Never,
-        _ => When::ByDefault,
+        _ => tiles_term::compose::scene::default_when(harness == Harness::OpenCode),
     }
 }
 
