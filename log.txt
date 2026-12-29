@@ -1,0 +1,18 @@
+10:31:27Z screen 1280x800, visible frame 1280x699 at 0,30
+10:31:27Z whole-screen still RK-start
+10:31:36Z screen 1280x800, visible frame 1280x699 at 0,30
+10:31:36Z fits RK-open: window 868x559 at 206,100, inside the visible frame 1280x699 at 0,30
+10:31:36Z whole-screen still RK-1-open
+10:31:50Z rexready try 1: after Cmd+T the window is ' zsh ~ - Onboarding'
+10:31:51Z still rexready-1 (window 87)
+10:31:51Z rexready: a Rex shell tab ran the marker on try 1; stty size 32 118
+10:31:58Z screen 1280x800, visible frame 1280x699 at 0,30
+10:31:58Z asked size 1000x690 pt of pid 12469
+10:31:58Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:32:00Z fits RK-tab: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:32:09Z still RK-2-doctor (window 87)
+10:32:20Z screen 1280x800, visible frame 1280x699 at 0,30
+10:32:20Z fits RK-cost-tab: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:32:30Z still RK-3-start (window 87)
+10:46:30Z still RK-4-end (window 87)
+10:46:41Z stopped pid 12469

@@ -1,0 +1,5 @@
+tiles session 18c6a7e93217ae30 on the kitty-precut route, 42 rows by 137 columns
+compose: drawn by the precut sink
+compose: entrance 10 frames, 50.0 ms apart (20 fps)
+    244.3 4055b6 whole: its block is on screen with its card
+    255.5 picture: owed, the frame's text went first

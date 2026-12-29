@@ -1,0 +1,87 @@
+VM-A
+RK R-K2 composed screen start, echo and idle cost in Rex
+RC v0.4.0 release binary
+Grok weekly % start: 16.6% (not readable live)
+Grok weekly % after RK: 16.6% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  gh release view v0.4.0: tag v0.4.0, isPrerelease false, published 2026-12-28T22:50:08Z
+  assets include install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+  vis at RK start: screen 1280x800, visible frame 1280x699 at 0,30
+  sysctl hw.ncpu 6
+  sysctl hw.memsize 10737418240
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Device Hub pid 655; Warp pid 931 and child pid 1125
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr -l: no output, exit 0
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  cost.py 4b1d0355c31b02bb7b12304ec4d23112847e8503b990f2d8b83eae9f7dcec5b6
+
+Rex 1.0.2, installed this job with brew install --cask rex-app
+open -na Rex; ps row: 12469 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+fits RK-open: window 868x559 at 206,100, inside the visible frame 1280x699 at 0,30
+geometry at open 206, 100, 868, 559
+still RK-1-open shows Get Started with Rex, Continue, and Skip for now. No click on Rex.
+Tips banner on the desktop; not clicked.
+No Gatekeeper dialog. No microphone prompt.
+
+rexready try 1: after Cmd+T the window is zsh ~ - Onboarding
+still rexready-1 shows a zsh tab, the marker command, and the prompt returned
+rexready: a Rex shell tab ran the marker on try 1; stty size 32 118
+marker rexready-OK
+
+Cmd+0, then place 1000x690
+fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+fits RK-tab: window 1000x690 at 0,30
+geometry 0, 30, 1000, 690
+
+prompts_now: dialogs none at RK-start, RK-open, after rexready, before doctor, and at RK. No click.
+
+Doctor:
+  fresh tab, bash doctor.sh rex
+  still RK-2-doctor shows stty size 42 137
+  size.txt 137 cols, 42 rows
+  terminal: rex, route kitty-precut
+  cell size: 7x14 device px
+  scale: 1
+  check exit 1
+  still shows fail coding tools: none of claude, codex, opencode or pi on PATH. Rows TILES_ROWS=42 pass.
+  42 rows is at least 38, so Cmd+- was not used.
+
+Cost run:
+  fresh tab, bash RK.sh
+  size.txt 137 cols, 42 rows
+  load before { 7.83 5.51 4.73 }
+  still RK-3-start shows READY, assistant reply, the Signups by week chart, BLOCKEND, and an echo prompt
+  load after { 2.13 3.74 4.29 }
+  still RK-4-end shows the PASS result line and cost exit 0
+  ON trace RK-s00: kitty-precut route, 42 rows by 137 columns, whole: line present
+  ON trace RK-s02: kitty-precut route, 42 rows by 137 columns, whole: line present
+
+RK-result.txt:
+RK | PASS | start PASS (start ms median ON 279.1 OFF 261.2 (Tiles adds 17.9), p90 ON 620.5 OFF 639.9, over 20+20 sessions; card ms median ON 290.4 OFF 261.2; C72's ratio against the stand-in alone: median x1.07 (C72 rule <= x1.10), p90 x0.97 (<= x1.15); per-pair ratio ON(i)/OFF(i) median x1.07, p90 x2.36 over 20 pairs; rule (b): C72's factors against the stand-in alone (median ON <= OFF x1.10, p90 ON <= OFF x1.15); load control: the bare stand-in's start median 261.2 against 400.0); echo PASS (echo ms median ON 0.40 OFF 0.07 (Tiles adds 0.33), p90 ON 1.39 OFF 0.22, 1000+1000 keys, 0 missed; C72's rule against the stand-in alone: ON <= 1.08; rule (b): C72's against the stand-in alone; load control: the bare stand-in's echo median 0.07 against 1.00); idle PASS (idle CPU % of the session's process tree over 60 s, median ON 0.00 OFF 0.00 (rule ON <= OFF + 0.5, C72), 3+3 sessions; bytes sent while idle ON 0 OFF 0; idle wakeups median ON 0 OFF 0); picture PASS (first picture write (kitty a=T/a=p or sixel) after BLOCKEND, ms median 10.4, max 13.3; late (over 1 s) or missing: none); ON traces PASS (20 ON traces, route kitty-precut; the card's 'whole:' line missing in none; 'compose: gave up' in none); load RECORD (1-minute load at each session 2.59 to 8.90, at the end 2.59 (recorded, not judged: the bare stand-in is the load control, rule (b)))
+
+labelled line: start median ratio x1.07, p90 x0.97, echo ON 0.40 OFF 0.07 ms. B49R RK: start median ratio x1.07, p90 x0.96, echo ON 0.36 OFF 0.07 ms.
+
+RK PASS
+
+Timings:
+  RK start 2026-12-29T10:31:27Z
+  RK end 2026-12-29T10:46:30Z
+  RK job wall 902.98 s
+
+gh auth status before RK push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 19

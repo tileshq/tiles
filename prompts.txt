@@ -1,0 +1,62 @@
+== prompts_now 10:31:27Z (RK-start)
+dialogs: none
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+41 pid 931 layer 0 Warp: ~
+33 pid 655 layer 0 Device Hub: iPhone 27.2
+== prompts_now 10:31:36Z (RK-open)
+dialogs: none
+88 pid 676 layer 25 Control Center: Item-0
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+87 pid 12469 layer 0 Rex: Welcome, lume - Onboarding
+41 pid 931 layer 0 Warp: ~
+33 pid 655 layer 0 Device Hub: iPhone 27.2
+== prompts_now 10:31:51Z (RK-after-rexready)
+dialogs: none
+94 pid 191 layer 2147483630 Window Server: StatusIndicator
+93 pid 191 layer 2147483630 Window Server: StatusIndicator
+88 pid 676 layer 25 Control Center: Item-0
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+87 pid 12469 layer 0 Rex: zsh ~ - Onboarding
+41 pid 931 layer 0 Warp: ~
+33 pid 655 layer 0 Device Hub: iPhone 27.2
+== prompts_now 10:32:01Z (RK-before-doctor)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+88 pid 676 layer 25 Control Center: Item-0
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+87 pid 12469 layer 0 Rex: zsh ~ - Onboarding
+41 pid 931 layer 0 Warp: ~
+33 pid 655 layer 0 Device Hub: iPhone 27.2
+== prompts_now 10:32:16Z (RK)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+88 pid 676 layer 25 Control Center: Item-0
+39 pid 676 layer 25 Control Center: Item-0
+36 pid 676 layer 25 Control Center: BentoBox-0
+35 pid 676 layer 25 Control Center: Clock
+19 pid 191 layer 24 Window Server: Menubar
+11 pid 700 layer 21 Notification Center: Notification Center
+6 pid 669 layer 20 Dock: Dock
+87 pid 12469 layer 0 Rex: bash ~/b52/ws/rex-doctor - Onboarding
+41 pid 931 layer 0 Warp: ~
+33 pid 655 layer 0 Device Hub: iPhone 27.2
