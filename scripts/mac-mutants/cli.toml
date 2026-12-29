@@ -1,0 +1,30 @@
+# cargo-mutants over tiles-cli's macOS-only code, run on a macOS runner by
+# .github/workflows/mac-mutants.yml: the card window and its osascript caller,
+# the companion window, the pasteboard and Downloads, the display scale and
+# reduce-motion reads, and the update route's quarantine, Homebrew and
+# release-target code. Each mutant is judged by tiles-cli's library tests and
+# the integration tests that run only on macOS, the real window's Download
+# press and the Keychain refusals included.
+examine_globs = [
+  "crates/tiles-cli/src/window.rs",
+  "crates/tiles-cli/src/picture.rs",
+  "crates/tiles-cli/src/displays.rs",
+  "crates/tiles-cli/src/companion.rs",
+  "crates/tiles-cli/src/motion.rs",
+  "crates/tiles-cli/src/update.rs",
+]
+examine_re = [
+  'src/(window|picture|displays|companion)\.rs:',
+  'src/motion\.rs:.*(Read::|system_reduce_motion|reduces)',
+  'src/update\.rs:.*(quarantine|in update$|replace update ->|Source<|unpack|verify_sums|in_cellar|lists_tiles|target)',
+]
+exclude_re = []
+test_package = ["tiles-cli"]
+additional_cargo_args = [
+  "--locked", "--lib",
+  "--test", "open", "--test", "picture", "--test", "update", "--test", "setup", "--test", "keychain",
+]
+# The ignored tests are the real window (TILES_WINDOW_TEST) and the Keychain
+# refusals (TILES_KEYCHAIN_TEST); the recorded-session differential ones take
+# minutes and judge none of these files.
+additional_cargo_test_args = ["--", "--include-ignored", "--skip", "differential_tests::"]

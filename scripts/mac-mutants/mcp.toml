@@ -1,0 +1,7 @@
+# cargo-mutants over tiles-mcp's macOS branches: the cache folder under
+# ~/Library/Caches and the lock errnos macOS gives, on a macOS runner.
+examine_globs = ["crates/tiles-mcp/src/cache.rs", "crates/tiles-mcp/src/settings.rs"]
+examine_re = ['src/cache\.rs:.*default_dir', 'src/settings\.rs:.*cannot_lock']
+exclude_re = []
+test_package = ["tiles-mcp"]
+additional_cargo_args = ["--locked", "--lib"]

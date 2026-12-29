@@ -1,0 +1,109 @@
+# Mutation testing of the macOS-only code on GitHub's macOS runners
+# (mac-mutants-1): the card window and window.js, the companion window, the
+# pasteboard and Downloads, the display-scale and reduce-motion reads, the
+# update route's quarantine and Homebrew code, the Keychain store and
+# tiles-mcp's macOS branches. A Linux run never compiles or never takes this
+# code, so its mutants are judged here, by the tests that run only on macOS,
+# the real window's Download press and the Keychain refusals included.
+# cargo-mutants cannot mutate the osascript scripts, so js_mutants.py runs a
+# fixed list of hand-made mutants of them. At most two macOS jobs run at once,
+# so most of the five macOS runners the organisation may use stay free for
+# pull requests. Nothing here blocks anything: the jobs report, never fail on
+# a missed mutant.
+name: Mac mutants
+
+on:
+  push:
+    branches: [scratch/mac-mutants-1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-mutants-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  # Each mutant rebuilds only the crate it changes, and incremental builds
+  # make that rebuild a fraction of a clean one.
+  CARGO_INCREMENTAL: "1"
+  MUTANTS_VERSION: 27.1.0
+  PROPTEST_CASES: "256"
+  PROPTEST_RNG_SEED: "20261214"
+
+jobs:
+  mutants:
+    name: mac mutants (${{ matrix.group }} ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { group: cli, shard: "0/4" }
+          - { group: cli, shard: "1/4" }
+          - { group: cli, shard: "2/4" }
+          - { group: cli, shard: "3/4" }
+          - { group: keychain, shard: "0/2" }
+          - { group: keychain, shard: "1/2" }
+          - { group: mcp, shard: "0/1" }
+          - { group: js, shard: "0/1" }
+    runs-on: macos-15
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      # Main's macOS test build, the dependencies already compiled.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: test
+          save-if: false
+      - name: Install cargo-mutants
+        if: matrix.group != 'js'
+        run: cargo mutants --version 2>/dev/null | grep -qx "cargo-mutants $MUTANTS_VERSION" || cargo install cargo-mutants --version "$MUTANTS_VERSION" --locked
+      # The real window's test and the Keychain refusals run only where
+      # these say they may: a throwaway hosted runner.
+      - name: Mutants
+        shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+          SHARD: ${{ matrix.shard }}
+          TILES_WINDOW_TEST: on-a-throwaway-runner
+          TILES_KEYCHAIN_TEST: on-a-throwaway-runner
+        run: |
+          set +e
+          if [ "$GROUP" = js ]; then
+            python3 scripts/mac-mutants/js_mutants.py "$RUNNER_TEMP/mutants.out" &
+          else
+            cargo mutants --config "scripts/mac-mutants/$GROUP.toml" --in-place --no-shuffle \
+              --shard "$SHARD" --timeout 600 --build-timeout 1200 -o "$RUNNER_TEMP" &
+          fi
+          pid=$!
+          # Stop in time to keep what is done: the job's limit is 350
+          # minutes. A background job ignores SIGINT in a script, so TERM;
+          # both tools write each outcome as it comes.
+          ( sleep 18600; echo "stopping at the time budget"; kill -TERM "$pid" ) &
+          dog=$!
+          wait "$pid"
+          rc=$?
+          kill "$dog" 2>/dev/null
+          echo "exit $rc"
+          # cargo-mutants: 2 missed mutants, 3 timeouts; anything else is a
+          # failed baseline or a broken run.
+          case "$rc" in 0|2|3) exit 0 ;; *) exit "$rc" ;; esac
+      - name: Name each surviving mutant
+        if: always() && matrix.group != 'js'
+        run: python3 scripts/mutants-summary.py "$RUNNER_TEMP/mutants.out" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Name each surviving script mutant
+        if: always() && matrix.group == 'js'
+        run: cat "$RUNNER_TEMP/mutants.out/missed.txt" "$RUNNER_TEMP/mutants.out/caught.txt" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mac-mutants-${{ matrix.group }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/mutants.out
+          if-no-files-found: ignore
