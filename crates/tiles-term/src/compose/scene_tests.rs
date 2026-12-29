@@ -3920,6 +3920,87 @@ fn a_hold_is_the_wheels_only_when_begun_within_follows_after_it() {
     }
 }
 
+/// `OpenCode`'s screen of 23 rows at `tick`: the agent's view at the end of
+/// its conversation, the fence of a block and 11 of its 16 rows in it
+/// (`false`), or wheeled up five lines, its fence the last row in view
+/// (`true`).
+fn wheeled_up_to_a_fence(up: bool, tick: usize) -> Vec<String> {
+    let mut out: Vec<String> = if up {
+        (3..=10).map(|i| format!("  line {i}")).collect()
+    } else {
+        (8..=10).map(|i| format!("  line {i}")).collect()
+    };
+    out.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    if !up {
+        out.extend((1..=11).map(|k| format!("  [tile:a1b2c3 {k:02}/16]")));
+    }
+    out.extend(["", "  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀"].map(String::from));
+    out.push(format!("spin {tick}"));
+    out
+}
+
+/// The person wheels the agent's view up to a block's fence, and the agent
+/// draws it so later than `FOLLOWS` after the wheel, or the scene never
+/// heard of a wheel: the conversation is the one shown before moved down by
+/// whole rows, so the hold that begins there is the wheel's, and the agent's
+/// view shows, no row of it twice, on either screen. It failed with the
+/// first row shown before kept over the agent's rows moved down a row.
+#[test]
+fn a_view_wheeled_down_by_whole_rows_is_the_wheels_however_late_it_comes() {
+    for alternate in [false, true] {
+        for late in [None, Some(FOLLOWS + MS), Some(FOLLOWS * 6)] {
+            let at = format!("alternate {alternate}, {late:?}");
+            let mut lab = Lab::new(23, 58);
+            lab.alternate = alternate;
+            lab.now = Duration::from_secs(10);
+            for tick in 1..4 {
+                assert!(!lab.step(&wheeled_up_to_a_fence(false, tick)).held, "{at}");
+            }
+            let t = lab.now + 20 * MS;
+            if late.is_some() {
+                lab.scene.wheel(t);
+            }
+            let s = lab.at(t + late.unwrap_or(FOLLOWS), &wheeled_up_to_a_fence(true, 9));
+            assert!(s.held, "{at}");
+            assert_eq!(s.text, s.live, "{at}");
+            for row in s.text.iter().filter(|r| r.contains("line ")) {
+                assert_eq!(
+                    s.text.iter().filter(|r| *r == row).count(),
+                    1,
+                    "{at}: {row}"
+                );
+            }
+            assert_eq!(lab.scene.notes(), ["hold: scrolled"], "{at}");
+            assert!(lab.scene.still.as_ref().expect("a hold").wheeled, "{at}");
+        }
+    }
+}
+
+/// The same frame with a line of the agent's own over its chart's line:
+/// the conversation moved down is not the one shown before down to the
+/// block, and the chart's line alone, moved another way, is one row. So
+/// the hold that begins there long after the wheel is no wheel's.
+#[test]
+fn a_view_moved_down_with_a_line_of_its_own_over_the_block_is_no_wheels() {
+    for alternate in [false, true] {
+        let mut lab = Lab::new(23, 58);
+        lab.alternate = alternate;
+        lab.now = Duration::from_secs(10);
+        for tick in 1..4 {
+            lab.step(&wheeled_up_to_a_fence(false, tick));
+        }
+        let t = lab.now + 20 * MS;
+        lab.scene.wheel(t);
+        let mut rows = wheeled_up_to_a_fence(true, 9);
+        rows.remove(0);
+        rows.insert(7, "  a line of its own".into());
+        let s = lab.at(t + FOLLOWS + MS, &rows);
+        assert!(s.held, "alternate {alternate}");
+        assert!(lab.scene.notes().is_empty(), "alternate {alternate}");
+        assert!(!lab.scene.still.as_ref().expect("a hold").wheeled);
+    }
+}
+
 /// Rows that go long after the person's wheel, or before it, are not its:
 /// a frame caught half drawn waits `SCROLLED` as with no wheel.
 #[test]

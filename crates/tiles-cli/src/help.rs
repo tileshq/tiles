@@ -259,7 +259,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     saves it with the URL in your Mac's Keychain; from then on your coding \
                     tool asks you before each Omni query. Instead of set-key, you can set \
                     TILES_OMNI_URL and TILES_OMNI_API_KEY, or the Omni CLI's OMNI_BASE_URL and \
-                    OMNI_API_TOKEN (docs/omni.md)."
+                    OMNI_API_TOKEN."
                 .into(),
             usage: crate::omni::USAGE.iter().map(ToString::to_string).collect(),
             options: vec![

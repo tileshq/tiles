@@ -296,7 +296,9 @@ const PROBE_WAIT: Duration = Duration::from_millis(500);
 const FENCE_WAIT: Duration = Duration::from_millis(500);
 /// How long an ESC with nothing after it waits before it is the Escape key:
 /// an arrow, a mouse report and a character typed with Alt held begin with
-/// the same byte, and a terminal sends the rest of those at once.
+/// the same byte, and a terminal sends the rest of those at once. An ESC
+/// and a byte that could begin a string wait as long before they are that
+/// character typed with Alt held, since a string comes with its body.
 const ESCAPE_WAIT: Duration = Duration::from_millis(50);
 /// Most reads of input already there before another card is drawn.
 const DRAIN_READS: usize = 64;
@@ -1866,6 +1868,19 @@ impl App<'_> {
         })
     }
 
+    /// Whether a table's total row is under device pixel `x`, `y`
+    /// ([`board::is_total`]).
+    fn total_at(&self, x: u32, y: u32) -> bool {
+        let Content::Dashboard { shown, .. } = &self.content else {
+            return false;
+        };
+        self.mark_at(x, y).is_some_and(|(card, row)| {
+            shown
+                .get(card)
+                .is_some_and(|intent| board::is_total(intent, row, self.engine().forms()))
+        })
+    }
+
     /// The card and the series of the legend entry under device pixel `x`,
     /// `y`.
     fn legend_at(&self, x: u32, y: u32) -> Option<(usize, String)> {
@@ -1884,7 +1899,8 @@ impl App<'_> {
     /// A left click at `x`, `y`: on a legend entry, hide or show its series;
     /// on a mark, focus its value on every card, or clear the focus when it
     /// is focused already or the click hit no mark, which the status line
-    /// says. A pane too narrow to draw its cards takes no click.
+    /// says, as it says that a table's total row takes no highlight. A pane
+    /// too narrow to draw its cards takes no click.
     fn click(&mut self, x: u32, y: u32) -> Result<Option<Update>, String> {
         let Content::Dashboard {
             call, shown, state, ..
@@ -1907,6 +1923,7 @@ impl App<'_> {
             .and_then(|(card, row)| board::pick(shown, card, row, self.engine().forms()));
         let missed = match &picked {
             Some(_) => None,
+            None if self.total_at(x, y) => Some(board::TOTAL_ROW),
             None if self.target(x, y).is_some() => Some("that has no value to highlight"),
             None => Some("no value there"),
         };
@@ -3196,17 +3213,17 @@ fn serve(
 ) -> Result<(), String> {
     let mut events = Vec::new();
     let modes = modes(probed);
-    // When the ESC that began nothing yet was read.
+    // When the ESC that began nothing yet was read, or the ESC and the
+    // byte after it that began no string yet.
     let mut lone: Option<Instant> = None;
     loop {
-        lone = parser
-            .escape_waits()
-            .then(|| lone.unwrap_or_else(Instant::now));
+        lone = parser.waits().then(|| lone.unwrap_or_else(Instant::now));
         let ready = {
             use std::os::fd::AsFd as _;
             let agent = app.agent.borrow();
             let loading = app.loading.as_ref().map(|l| l.wake.as_fd());
-            // The only timer: while an ESC waits to be the Escape key.
+            // The only timer: while an ESC waits to be the Escape key, or
+            // an ESC and the byte after it to be a character typed with Alt.
             let within = lone.map(|at| ESCAPE_WAIT.saturating_sub(at.elapsed()));
             signals.wait(agent.as_ref().map(|a| a.as_fd()), loading, within)
         };
@@ -3279,12 +3296,14 @@ fn serve(
                 break;
             }
         } else if let (true, Some(waited)) = (ready.quiet, lone.map(|at| at.elapsed())) {
-            // Nothing followed the ESC: it is the Escape key. Input that
-            // came by now was read above instead, and goes on from it.
+            // Nothing followed the ESC: it is the Escape key. Nothing
+            // followed an ESC and a byte that could begin a string: it was
+            // that character typed with Alt held, and says nothing. Input
+            // that came by now was read above instead, and goes on from it.
             events.clear();
             parser.quiet(&mut events);
             app.trace.line(
-                "escape",
+                if events.is_empty() { "alt" } else { "escape" },
                 format_args!("waited_ms={:.1}", waited.as_secs_f64() * 1000.0),
             );
             if !app.handle(&events)? {
@@ -3300,6 +3319,8 @@ mod tests {
     use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args, read_call};
 
     mod hidden_colours;
+    mod total_row;
+    mod zoom_at_end;
 
     fn usage() -> String {
         TAKES_ONE.to_string()

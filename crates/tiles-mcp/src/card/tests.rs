@@ -2615,6 +2615,47 @@ fn a_title_of_fillers_draws_the_measures_name() {
     }
 }
 
+/// Empty text under `dashboard` is no title, as an empty `dashboard.title`
+/// is: no heading is drawn, and no note says that a title was read. Text
+/// that can be seen is read as the title and the note says so; text with
+/// nothing to see is read too, and a second note says no heading was drawn
+/// (ADR-207).
+#[test]
+fn empty_text_under_dashboard_is_no_title_and_adds_no_note() {
+    let painter = EnginePainter::new().unwrap();
+    let card = |dashboard: serde_json::Value| {
+        let mut v = big_number("Revenue", 1.0);
+        v["dashboard"] = dashboard;
+        make(
+            &v.to_string(),
+            &painter,
+            &no_omni,
+            &cache(),
+            &Look::default(),
+        )
+        .unwrap()
+    };
+    let empty = card("".into());
+    assert_eq!(empty.heading, None);
+    assert!(empty.notes.is_empty(), "{:?}", empty.notes);
+    let object = card(serde_json::json!({ "title": "" }));
+    assert_eq!(object.heading, None);
+    assert!(object.notes.is_empty(), "{:?}", object.notes);
+    assert!(empty.png == object.png, "empty text draws another picture");
+    let named = card("Sales in 2026".into());
+    assert_eq!(named.heading.as_deref(), Some("Sales in 2026"));
+    assert_eq!(named.notes, [super::BARE_TITLE]);
+    let blank = card(" ".into());
+    assert_eq!(blank.heading, None);
+    assert_eq!(
+        blank.notes,
+        [
+            super::BARE_TITLE,
+            "The dashboard's title had nothing to see, so Tiles drew no heading."
+        ]
+    );
+}
+
 /// One card under a `dashboard` key, which may go without its heading;
 /// several cards may not (ADR-202,
 /// `several_cards_are_refused_without_a_dashboard_title`).
@@ -3109,6 +3150,37 @@ fn a_flow_lists_every_node_among_its_values() {
             "Merged green: 1,142 · of CI runs: 92%",
             "Stayed red: 98 · of CI runs: 8%",
         ]
+    );
+}
+
+/// A table's row answers hover from its bar, its trend line and the target
+/// over its whole row, each with the row's one hover text, so the card
+/// lists every row's values once, in the order drawn, the total last.
+#[test]
+fn a_table_lists_each_rows_values_once() {
+    let json = include_str!("../../../tiles-engine/tests/intents/table.json");
+    let intent = tiles_intent::parse(json).unwrap();
+    let card = make(
+        json,
+        &EnginePainter::new().unwrap(),
+        &no_omni,
+        &cache(),
+        &Look::default(),
+    )
+    .unwrap();
+    let values = &card.faces[0].values;
+    assert_eq!(values.len(), intent.table.rows.len(), "{values:?}");
+    let x = intent.column("x").unwrap();
+    for row in &intent.table.rows {
+        let name = format!("test: {} · ", row[x].label());
+        let listed = values.iter().filter(|v| v.starts_with(&name)).count();
+        assert_eq!(listed, 1, "{name}: {values:?}");
+    }
+    assert!(
+        values
+            .last()
+            .is_some_and(|v| v.starts_with("test: All 6 flaky tests · fails: 38")),
+        "{values:?}"
     );
 }
 

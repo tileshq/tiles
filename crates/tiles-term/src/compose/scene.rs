@@ -3002,12 +3002,15 @@ impl Scene {
         let covered = fit.above == 0 && keys.0.texts(fit.head..g.from) >= 3;
         // A hold begun at most FOLLOWS after the person's wheel, with none
         // of its block's rows held yet and none of the conversation above it
-        // the snapshot's, is that wheel's: the view moved under it. Known
+        // the snapshot's, is that wheel's: the view moved under it. So is
+        // one whose conversation is the snapshot's moved down by whole rows,
+        // as a wheel up moves it, however late the agent drew it. Known
         // narrow gap: a burst of the agent's that replaces every row above
         // the fence matches nothing either, so within FOLLOWS of a wheel
         // that moved nothing it loses its hold (shown as the agent has it;
         // nothing tears).
-        if covered && still.rows == 0 && follows(wheel, still.began) {
+        let sank = || keys.0.sank(&keys.1, g);
+        if covered && still.rows == 0 && (follows(wheel, still.began) || sank()) {
             (still.wheeled, w.scrolled) = (true, true);
         }
         let covered = covered && still.rows > 0;
@@ -3714,6 +3717,21 @@ impl Keys {
             (Some(_), Some(_)) => (0, 1),
             _ => (0, 0),
         }
+    }
+
+    /// Whether the conversation over `g` is the snapshot's moved down by
+    /// whole rows, as the person's wheel up in the agent's own view moves
+    /// it: from the first of its rows that is the snapshot's so many rows
+    /// up, every row down to the block is, two of them text or more. Rows
+    /// over that first one are new to the view, or pinned at its top.
+    fn sank(&self, before: &Keys, g: &Growing) -> bool {
+        (1..g.from).any(|d| {
+            let moved = |y: u16| before.at(y - d);
+            let own = |y: &u16| self.at(*y).is_some() && self.at(*y) == moved(*y);
+            (d..g.from).find(own).is_some_and(|first| {
+                (first..g.from).all(|y| self.at(y) == moved(y)) && self.texts(first..g.from) >= 2
+            })
+        })
     }
 
     /// The key of row `y` when it is text the snapshot does not have.
