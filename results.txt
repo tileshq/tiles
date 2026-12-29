@@ -1,0 +1,97 @@
+VM-A
+BM7r #413 B-M7r (1x half): no card left under the keys; cards back in place after x
+413 release build, nightly
+at bb49a50b, PR head now bb49a50b
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after BM7r: 23% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  pinned head matches the PR head
+  gh release view v0.4.0: v0.4.0, isPrerelease false, published 2026-12-28T22:50:08Z
+  assets include install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  sysctl hw.ncpu 6
+  sysctl hw.memsize 10737418240
+  sysctl vm.loadavg at step 0: { 107.11 27.19 9.96 }; later { 125.10 33.80 12.51 }
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Warp pid 431 and child pid 457; Device Hub pid 441
+  BM7r-start still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+Build:
+  rev-parse bb49a50b23942a426a9aa747604bac55009f4093
+  nightly build wall 66.46 s exit 0
+  nightly tiles --version: tiles 0.4.1-nightly.20270103.1
+  nightly sha256 fa3a76ea2d28cc067f5490537a5b35c0e2493709df0ed22fbc9ebf499da08feb
+  stable build wall 27.50 s exit 0
+  stable tiles --version: tiles 0.4.1-nightly.20270103.1
+  stable sha256 eb0b22740fbabe42452dc0d30f1dda075357bd2647e05f3df61e141e5cf1d0a1
+  the two sha256 values differ
+  this job ran /Users/lume/b53/bin/413n/tiles
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+
+prompts_now BM7r-start: dialogs none. No click.
+prompts_now BM7r-before-open: dialogs none. No click.
+No password prompt. No Automation prompt. No Gatekeeper prompt.
+
+BM7r at 150x39
+  pointer stayed on the menu bar at 640,5
+  asked 150x39
+  size.txt: 150 cols, 39 rows
+  fits BM7r: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 1204, 699
+  ps row: 7022 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  frontpid 7022
+  pane drawn after 1 s
+  trace start: 23.577 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  trace size: 23.846 size waited_ms=0.002 rows=39 cols=150
+  no winch line
+  tty /dev/ttys013
+  env: TERM_PROGRAM=ghostty TERM=xterm-ghostty TILES_SCALE=1 T=/Users/lume/b53/bin/413n/tiles
+
+  BM7r-1-cards shows Payments, Q2 2026 and the dashboard cards. Status line: click a value to highlight it on every chart; right end reads ?  keys   q  close. Also ↓ 3 more cards.
+  first write: 45.292 write update=1 kind=first bytes=232199 cards=9
+
+  step PASS: BM7r-2-keys shows the keys page. Key caps and text sit on the page colour. No part of a card or tooltip shows under the keys.
+  write lines after ?:
+    45.292 write update=1 kind=first bytes=232199 cards=9
+    4855.501 write update=2 kind=help bytes=2412 cards=0
+
+  step PASS: BM7r-3-back shows every card drawn whole. Pixel compare of BM7r-1-cards and BM7r-3-back: 0 differing pixels of 841596, same size 1204x699. Cards are at the same place and size.
+  write lines after x:
+    45.292 write update=1 kind=first bytes=232199 cards=9
+    4855.501 write update=2 kind=help bytes=2412 cards=0
+    6000.480 write update=3 kind=help bytes=232199 cards=9
+
+  then q. exit.txt reads pane exit 0.
+  stopped pid 7022
+
+BM7r PASS
+
+Timings:
+  nightly build wall 66.46 s
+  stable build wall 27.50 s
+  BM7r pane drawn after 1 s
+  BM7r start 2026-12-29T13:21:02Z
+  BM7r end 2026-12-29T13:21:21Z
+  BM7r job wall 19.04 s
+
+gh auth status before BM7r push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-BM7r-after.txt (P7)
+dropped: ps-BM7r-before.txt (P7)
+The ps rows used are logged above. The stills and traces stay.
+pushed file count: 16
