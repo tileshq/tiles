@@ -1,9 +1,13 @@
-//! A card at its block's first row, for every agent. While a block is typed,
-//! no row the agent shows as that block stands blank on our screen: from the
-//! frame that has its first row, the card is drawn in its place, as far as it
-//! is typed or as far as the room under it goes. Measured as the matrix does
-//! ('SPACE'): the rows the agent shows as the block while our frame has them
-//! blank, from its first row to its card.
+//! A card at its block's first row, for every agent, as ADR-137 shows it
+//! where `TILES_COMPOSE_EARLY=1` tells no layout ahead. While a block is
+//! typed, no row the agent shows as that block stands blank on our screen:
+//! from the frame that has its first row, the card is drawn in its place, as
+//! far as it is typed or as far as the room under it goes. Measured as the
+//! matrix does ('SPACE'): the rows the agent shows as the block while our
+//! frame has them blank, from its first row to its card.
+//!
+//! Unset, `tiles run` shows no card ahead (ADR-233): the block is held to its
+//! last row and the whole card enters there, which the held tests below pin.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -150,6 +154,21 @@ struct Space {
     covered: usize,
     /// The first of them.
     first_covered: Option<String>,
+    /// When the block's last row was first on the agent's screen.
+    last: Option<Duration>,
+    /// Frames that had its card before its last row, and the first of them.
+    before_last: usize,
+    first_before_last: Option<String>,
+    /// On the frame that first had its card: the rows it covered, and the
+    /// rows the agent showed as the block.
+    arrived: Option<(u16, usize)>,
+    /// The most rows its card covered from that frame to its settled
+    /// entrance frame.
+    entering_rows: u16,
+    /// Its entrance frames shown, in order, each once, until the settled one;
+    /// and that settled frame's number.
+    steps: Vec<u8>,
+    settled: Option<u8>,
 }
 
 impl Space {
@@ -193,6 +212,7 @@ impl Lab {
             return;
         };
         for s in self.blocks.values_mut() {
+            arrives(s, f, &rows, now);
             if s.shown.is_some() || f.bands.iter().any(|b| b.card == s.card) {
                 s.shown.get_or_insert(now);
                 if let Some((from, n)) = s.open.take() {
@@ -215,6 +235,47 @@ impl Lab {
                 }
                 (false, None) => {}
             }
+        }
+    }
+}
+
+/// How the card of `s` arrives on frame `f`: whether it is there before its
+/// block's last row is on the agent's screen, how many rows it covers on its
+/// first frame against the rows the agent shows as the block, and its
+/// entrance frames until it settles.
+fn arrives(s: &mut Space, f: &Frame, rows: &[Token], now: Duration) {
+    let typed: Vec<&Token> = rows.iter().filter(|t| t.card == s.card).collect();
+    if s.last.is_none()
+        && typed
+            .iter()
+            .any(|t| t.n.is_some_and(|(n, total)| n == total))
+    {
+        s.last = Some(now);
+    }
+    let bands: Vec<_> = f.bands.iter().filter(|b| b.card == s.card).collect();
+    let Some(band) = bands.first() else {
+        return;
+    };
+    if s.last.is_none() {
+        s.before_last += 1;
+        s.first_before_last.get_or_insert_with(|| {
+            format!(
+                "{} ms: {} rows of the card shown with {} of its rows typed",
+                now.as_millis(),
+                bands.iter().map(|b| b.rows).sum::<u16>(),
+                typed.len(),
+            )
+        });
+    }
+    let covered: u16 = bands.iter().map(|b| b.rows).sum();
+    s.arrived.get_or_insert((covered, typed.len()));
+    if s.settled.is_none() {
+        s.entering_rows = s.entering_rows.max(covered);
+        if s.steps.last() != Some(&band.step) {
+            s.steps.push(band.step);
+        }
+        if band.step >= band.steps {
+            s.settled = Some(band.steps);
         }
     }
 }
@@ -393,8 +454,10 @@ fn replay(bytes: &[u8], when: When) -> Vec<Space> {
     out
 }
 
-/// What `TILES_FIRST_ROW_EARLY` says, as `tiles run` reads
-/// `TILES_COMPOSE_EARLY`: unset is the default.
+/// What `TILES_FIRST_ROW_EARLY` says: 1 and 0 as `tiles run` reads
+/// `TILES_COMPOSE_EARLY`. Unset is ADR-137's card in its block's own place,
+/// which this measure is for: held, as `tiles run` is unset (ADR-233), every
+/// block fails it.
 fn when() -> When {
     match std::env::var("TILES_FIRST_ROW_EARLY").as_deref() {
         Ok("1") => When::Always,
@@ -414,9 +477,10 @@ fn fixture(name: &str) -> Vec<u8> {
     log::from_text(&std::fs::read(path).expect("the fixture")).expect("a text log")
 }
 
-/// The first chart of `name` with the cards as `tiles run` shows them when
-/// `TILES_COMPOSE_EARLY` is unset: its card from the frame with its first
-/// row, and never two of its rows blank for longer than [`MOST`].
+/// The first chart of `name` with its card in its block's own place
+/// (ADR-137), as `TILES_COMPOSE_EARLY=1` shows it where no layout is told
+/// ahead: its card from the frame with its first row, and never two of its
+/// rows blank for longer than [`MOST`].
 fn first_chart_has_no_space(name: &str) {
     let spaces = replay(&fixture(name), When::ByDefault);
     let s = spaces.first().expect("a block");
@@ -461,8 +525,8 @@ fn pi_draws_its_first_card_at_the_first_row() {
     first_chart_has_no_space("pi");
 }
 
-/// The first chart of `name` as `tiles run` shows it when
-/// `TILES_COMPOSE_EARLY` is unset: on every frame while the block is typed,
+/// The first chart of `name` with its card in its block's own place
+/// (ADR-137): on every frame while the block is typed,
 /// its card keeps the room it stands in, not only on its first, and never
 /// drops back to the rows typed so far to grow row by row from there.
 fn first_card_keeps_its_room(name: &str) {
@@ -523,6 +587,66 @@ fn codex_keeps_its_input_box_whole_while_its_first_card_is_typed() {
         s.covered,
         s.first_covered.as_deref().unwrap_or_default(),
     );
+}
+
+/// The first chart of `name` as `tiles run` shows it with
+/// `TILES_COMPOSE_EARLY` unset (ADR-233): no row of its card on any frame
+/// before the block's last row is on the agent's screen, and then the whole
+/// card at once, over every row the agent shows as the block, entering
+/// through its frames to the settled card without a row added on the way.
+fn first_chart_arrives_whole_at_its_last_row(name: &str) {
+    let spaces = replay(&fixture(name), When::Never);
+    let s = spaces.first().expect("a block");
+    assert!(
+        s.last.is_some(),
+        "{name}: the block's last row never came: {s:?}"
+    );
+    assert!(s.shown.is_some(), "{name}: the card never showed: {s:?}");
+    assert_eq!(
+        s.before_last,
+        0,
+        "{name}: on {} frames the card showed before its block's last row, first at {}",
+        s.before_last,
+        s.first_before_last.as_deref().unwrap_or_default(),
+    );
+    let (covered, typed) = s.arrived.expect("its first frame");
+    assert!(
+        usize::from(covered) >= typed,
+        "{name}: the card's first frame covered {covered} rows of the {typed} the agent \
+         showed as the block",
+    );
+    assert_eq!(
+        s.entering_rows, covered,
+        "{name}: the card grew from {covered} rows while it entered",
+    );
+    let settled = s.settled.expect("a settled card");
+    assert!(
+        s.steps.len() >= 2 && s.steps.first() < Some(&settled) && s.steps.last() == Some(&settled),
+        "{name}: the card came in without its entrance: frames {:?} of {settled}",
+        s.steps,
+    );
+}
+
+/// Claude Code on its alternate screen: the owner's case for ADR-233, a
+/// card that grew from the top down while the block was typed.
+#[test]
+fn claude_full_screen_holds_its_first_chart_and_the_whole_card_enters_at_its_last_row() {
+    first_chart_arrives_whole_at_its_last_row("claude-full");
+}
+
+#[test]
+fn claude_inline_holds_its_first_chart_and_the_whole_card_enters_at_its_last_row() {
+    first_chart_arrives_whole_at_its_last_row("claude-inline");
+}
+
+#[test]
+fn codex_holds_its_first_chart_and_the_whole_card_enters_at_its_last_row() {
+    first_chart_arrives_whole_at_its_last_row("codex");
+}
+
+#[test]
+fn pi_holds_its_first_chart_and_the_whole_card_enters_at_its_last_row() {
+    first_chart_arrives_whole_at_its_last_row("pi");
 }
 
 /// Recorded runs of any agent: `TILES_FIRST_ROW` names their logs, a `:`

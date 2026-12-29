@@ -1307,24 +1307,18 @@ mod tests {
     use super::input::Input;
     use super::{End, Event, SLICE, in_slices, pass, turn_end, typed};
 
-    /// Unset, `tiles run` shows Claude Code's, Codex's and Pi's cards in
-    /// their block's own place from its second row, so no first chart
-    /// stands blank until its last row, and holds `OpenCode`'s as before.
-    /// 1 is every agent's, 0 nobody's.
+    /// Unset, `tiles run` holds every agent's block to its last row and the
+    /// whole card enters there (ADR-233), so no card grows row by row while
+    /// its block is typed. 1 is every agent's card ahead, 0 nobody's.
     #[test]
-    fn the_first_row_is_on_unless_it_is_turned_off() {
+    fn every_block_is_held_to_its_last_row_unless_the_first_row_is_turned_on() {
         use crate::harness::Harness;
         use tiles_term::compose::scene::When;
         for harness in Harness::ALL {
-            let default = if harness == Harness::OpenCode {
-                When::Never
-            } else {
-                When::ByDefault
-            };
             for unset in [None, Some(""), Some("yes")] {
                 assert_eq!(
                     super::early_of(unset, harness),
-                    default,
+                    When::Never,
                     "{harness:?} {unset:?}"
                 );
             }
@@ -1339,9 +1333,9 @@ mod tests {
                 "{harness:?}"
             );
         }
-        assert_eq!(super::early_of(None, Harness::Claude), When::ByDefault);
-        assert_eq!(super::early_of(None, Harness::Codex), When::ByDefault);
-        assert_eq!(super::early_of(None, Harness::Pi), When::ByDefault);
+        assert_eq!(super::early_of(None, Harness::Claude), When::Never);
+        assert_eq!(super::early_of(None, Harness::Codex), When::Never);
+        assert_eq!(super::early_of(None, Harness::Pi), When::Never);
         assert_eq!(super::early_of(None, Harness::OpenCode), When::Never);
     }
 
