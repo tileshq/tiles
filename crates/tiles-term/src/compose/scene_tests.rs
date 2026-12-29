@@ -243,12 +243,30 @@ fn screen(l: Layout, talk: &[String], tick: usize) -> Vec<String> {
 /// The states of a reply with a block of `n` rows, typed in pieces; the last
 /// is the first with the block whole.
 fn typed(l: Layout, n: u16) -> Vec<Vec<String>> {
-    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    let said = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    reply(l, n, said, usize::MAX)
+}
+
+/// [`typed`]'s states after the lines `said`, each line of the conversation
+/// drawn on as many rows of `cols` columns as it takes.
+fn reply(l: Layout, n: u16, mut talk: Vec<String>, cols: usize) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut tick = 0;
     let mut draw = |talk: &[String]| {
         tick += 1;
-        out.push(screen(l, talk, tick));
+        let rows: Vec<String> = talk
+            .iter()
+            .flat_map(|line| {
+                let c: Vec<char> = line.chars().collect();
+                let rows: Vec<String> = c.chunks(cols).map(|r| r.iter().collect()).collect();
+                if rows.is_empty() {
+                    vec![String::new()]
+                } else {
+                    rows
+                }
+            })
+            .collect();
+        out.push(screen(l, &rows, tick));
     };
     draw(&talk);
     talk.push("  Here is".into());
@@ -5746,40 +5764,188 @@ fn an_early_card_is_kept_at_a_resize_while_the_agent_types_on_its_old_screen() {
     assert_eq!(kept(&lab), (false, true));
 }
 
-/// A window two rows taller: the agent's old screen, two blank rows under
-/// its box, has the box at the foot for all that can be told, but no plan.
-/// The block grows into the room over the box, its top where it stood. The
-/// card stays while nothing tells the agent has drawn for the new size; a
-/// row it types [`REDRAW`] or more after the first look lays the card out
-/// from its screen as it stands.
+/// A window one to four rows taller: the agent's old screen, its box on
+/// the row it stood on at the resize over the blank rows the window grew
+/// by, has the box at the foot for all a region can tell (up to four rows
+/// may stand under a box). It is the old screen all the same: rows the
+/// agent types there, under [`REDRAW`] or past it, tell nothing of where
+/// the block ends at the new size, so the card stays where it stood and
+/// moves once, at the agent's redraw for the new size, and not again as
+/// the block grows there (before, a row past [`REDRAW`] laid the card out
+/// from the old screen, and the redraw moved it again; with one row, a plan
+/// was made from the old screen at once).
 #[test]
-fn an_early_card_kept_with_the_box_at_the_foot_is_laid_out_at_a_row_past_redraw() {
-    let l = Layout {
-        said: 4,
-        ..OPENCODE
-    };
-    let taller = |s: &[String]| [s, &[String::new(), String::new()]].concat();
-    for (at, stays) in [(100 * MS, true), (REDRAW + MS, false)] {
+fn an_early_card_kept_with_the_box_on_its_row_over_rows_the_window_grew_by_moves_once() {
+    let mut cases = Vec::new();
+    for said in [4, 20, 80] {
+        for by in 1..=4u16 {
+            let l = Layout { said, ..OPENCODE };
+            let taller = |s: &[String]| {
+                let mut out = s.to_vec();
+                out.resize(s.len() + usize::from(by), String::new());
+                out
+            };
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(When::ByDefault);
+            lab.cursor = (INPUT, true);
+            let (all, before) = half(&mut lab, l, 5 + 30);
+            assert_eq!((before.held, before.bands.len()), (false, 1));
+            lab.scene.resized();
+            lab.rows = 40 + by;
+            let t = lab.now + 45 * MS;
+            // Rows 10 to 12 on the old screen, the last two past REDRAW.
+            let mut old = Vec::new();
+            for (i, after) in [(34, Duration::ZERO), (37, REDRAW + MS), (40, 3 * REDRAW)] {
+                let s = lab.at(t + after, &taller(&all[i]));
+                old.push((s.text[..40] == before.text[..], s.bands, kept(&lab)));
+            }
+            // The agent's screen for the new size, and the block growing on
+            // there.
+            lab.cursor.0 = INPUT + by;
+            let new = typed(Layout { rows: 40 + by, ..l }, N);
+            let mut drawn = Vec::new();
+            for (i, after) in [(40, 40 * MS), (43, 85 * MS), (46, 130 * MS)] {
+                let s = lab.at(t + 3 * REDRAW + after, &new[i]);
+                drawn.push((s.held, s.bands, kept(&lab)));
+            }
+            cases.push((
+                format!("said {said}, {by} rows taller"),
+                before.bands,
+                old,
+                drawn,
+            ));
+        }
+    }
+    // Where the card shows: where it stood, then where the block ends on
+    // the agent's new screen, once.
+    let moved: Vec<_> = cases
+        .iter()
+        .filter(|(_, before, old, drawn)| {
+            let stood = old.iter().all(|(same, b, _)| *same && b == before);
+            let once = drawn
+                .iter()
+                .all(|(held, b, _)| !held && b.len() == 1 && *b == drawn[0].1);
+            !(stood && once)
+        })
+        .map(|(at, before, old, drawn)| {
+            let old: Vec<_> = old.iter().map(|(same, b, _)| (same, b)).collect();
+            let drawn: Vec<_> = drawn.iter().map(|(_, b, _)| b).collect();
+            format!("{at}: {before:?} then {old:?} then {drawn:?}")
+        })
+        .collect();
+    assert!(moved.is_empty(), "{moved:#?}");
+    // Kept at the resize till the agent's drawing, then laid out from it:
+    // by a plan, but where the room over its box is two rows (said 20, a
+    // row taller), which the plan refuses as the gap a harness may keep.
+    for (at, _, old, drawn) in &cases {
+        assert!(old.iter().all(|o| o.2 == (true, false)), "{at}: {old:?}");
+        let plan = at != "said 20, 1 rows taller";
+        assert!(
+            drawn.iter().all(|d| d.2 == (false, plan)),
+            "{at}: {drawn:?}"
+        );
+    }
+}
+
+/// The states of [`typed`]'s reply where each line said is 55 characters
+/// long, as the agent draws them `cols` columns wide: on two rows each
+/// where they do not fit.
+fn typed_wide(l: Layout, n: u16, cols: usize) -> Vec<Vec<String>> {
+    let said = (1..=l.said)
+        .map(|i| format!("  line {i:03} {}", "x".repeat(44)))
+        .collect();
+    reply(l, n, said, cols)
+}
+
+/// A window narrower and as tall: the agent's old screen, its rows cut at
+/// the new width, has its box on the row it stood on, as the agent's
+/// drawing for the new width has. The card stays where it stood until that
+/// drawing is told, here by the block it moves down as the lines over it
+/// wrap, and then moves once, whole, to where the block ends there; not
+/// again as the block grows (before, a plan and the agent's view of the
+/// block were read from the old screen at once, so the drawing read as the
+/// view scrolled: the card was cut to its typed rows and rose with each).
+/// A row typed on the old screen past [`REDRAW`] lays the card out from it,
+/// where it stood; the drawing then, with no wheel since the resize, is no
+/// scroll either.
+#[test]
+fn an_early_card_kept_at_a_narrower_window_moves_once_whole_at_the_agent_s_drawing() {
+    let mut cases = Vec::new();
+    for (said, cols, late) in [12, 20]
+        .into_iter()
+        .flat_map(|said| [(50, false), (40, false), (50, true)].map(|(c, l)| (said, c, l)))
+    {
+        let l = Layout { said, ..OPENCODE };
+        let all = typed_wide(l, N, 60);
         let mut lab = Lab::new(40, 60);
         lab.scene.early(When::ByDefault);
         lab.cursor = (INPUT, true);
-        let (all, before) = half(&mut lab, l, 5 + 30);
+        let mut before = None;
+        for screen in &all[..35] {
+            before = Some(lab.step(screen));
+        }
+        let before = before.expect("a frame");
         assert_eq!((before.held, before.bands.len()), (false, 1));
         lab.scene.resized();
-        lab.rows = 42;
+        (lab.cols, lab.edge) = (cols, cols);
+        let cut = |s: &[String]| -> Vec<String> {
+            s.iter()
+                .map(|r| r.chars().take(usize::from(cols)).collect())
+                .collect()
+        };
+        // Rows 10 and 11 on the old screen, 11 past REDRAW when late:
+        // then the card is laid out from that screen, where it stood.
         let t = lab.now + 45 * MS;
-        let s = lab.at(t, &taller(&all[34]));
-        assert_eq!(
-            (&s.bands, kept(&lab)),
-            (&before.bands, (true, false)),
-            "{at:?}"
+        let eleven = if late { REDRAW + MS } else { 100 * MS };
+        let mut old = Vec::new();
+        for (i, after) in [(34, Duration::ZERO), (37, eleven)] {
+            let s = lab.at(t + after, &cut(&all[i]));
+            old.push((s.bands, kept(&lab)));
+        }
+        // The agent's screen for the new width, and the block growing
+        // on there.
+        let new = typed_wide(l, N, usize::from(cols));
+        let mut drawn = Vec::new();
+        for (i, after) in [(37, 50 * MS), (40, 95 * MS), (43, 140 * MS)] {
+            let s = lab.at(t + eleven + after, &new[i]);
+            drawn.push((s.held, s.bands, kept(&lab)));
+        }
+        let late = if late { ", row 11 past REDRAW" } else { "" };
+        cases.push((
+            format!("said {said}, {cols} columns{late}"),
+            before.bands,
+            old,
+            drawn,
+        ));
+    }
+    // Where the card shows: where it stood, then whole where the block
+    // ends on the agent's new screen, once.
+    let moved: Vec<_> = cases
+        .iter()
+        .filter(|(_, before, old, drawn)| {
+            let stood = old.iter().all(|(b, _)| b == before);
+            let whole = drawn[0].1.first().is_some_and(|b| b.2 == N);
+            let once = drawn
+                .iter()
+                .all(|(held, b, _)| !held && b.len() == 1 && *b == drawn[0].1);
+            !(stood && whole && once)
+        })
+        .map(|(at, before, old, drawn)| {
+            let old: Vec<_> = old.iter().map(|(b, _)| b).collect();
+            let drawn: Vec<_> = drawn.iter().map(|(_, b, _)| b).collect();
+            format!("{at}: {before:?} then {old:?} then {drawn:?}")
+        })
+        .collect();
+    assert!(moved.is_empty(), "{moved:#?}");
+    // Kept at the resize till the agent's drawing, or till a row past
+    // REDRAW on the old screen; then a plan from the drawing.
+    for (at, _, old, drawn) in &cases {
+        let late = at.ends_with("REDRAW");
+        assert_eq!((old[0].1, old[1].1.0), ((true, false), !late), "{at}");
+        assert!(
+            drawn.iter().all(|d| d.2 == (false, true)),
+            "{at}: {drawn:?}"
         );
-        // Row 11, whole.
-        let s = lab.at(t + at, &taller(&all[37]));
-        assert_eq!((s.held, s.bands.len()), (false, 1), "{at:?}");
-        assert_eq!(kept(&lab), (stays, false), "{at:?}");
-        let loose = lab.scene.ahead.as_ref().is_some_and(|a| a.loose);
-        assert_eq!(loose, !stays, "{at:?}");
     }
 }
 
