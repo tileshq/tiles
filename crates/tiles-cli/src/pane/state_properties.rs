@@ -360,7 +360,7 @@ proptest! {
                 Turn::End => { page.by(isize::MAX, rows, view); }
                 Turn::Resize(to) => {
                     view = to;
-                    page.clamp(rows, view);
+                    page.clamp(rows, view, false);
                     if foot {
                         prop_assert_eq!(page.offset, Page::most(rows, view), "the foot kept");
                     }

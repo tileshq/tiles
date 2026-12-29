@@ -20,8 +20,7 @@ pub struct Page {
     /// Rows of the page above the view.
     pub offset: u16,
     /// Whether its last row is on the view's last, where a resize keeps
-    /// it: through a view that holds the page whole too, so a page at its
-    /// foot is there again in the next view shorter than it.
+    /// it.
     pub foot: bool,
 }
 
@@ -34,18 +33,18 @@ impl Page {
     }
 
     /// Keeps the offset on the page after a resize, a page at its foot
-    /// still at its foot. A view that holds the page whole does not end
-    /// that: a terminal's new rows come before its new cell size, and the
-    /// page laid out between the two can fit a view it is about to
-    /// outgrow again.
-    pub fn clamp(&mut self, rows: u16, view: u16) {
+    /// still at its foot. With `hold`, a view that holds the page whole
+    /// does not end that: a terminal's new rows come before its new cell
+    /// size, and the page laid out between the two can fit a view it
+    /// outgrows again at the new cells.
+    pub fn clamp(&mut self, rows: u16, view: u16, hold: bool) {
         let most = Self::most(rows, view);
         self.offset = if self.foot {
             most
         } else {
             self.offset.min(most)
         };
-        self.foot = self.foot || (most > 0 && self.offset == most);
+        self.foot = (hold && self.foot) || (most > 0 && self.offset == most);
     }
 
     /// Moves `by` rows, down when positive, stopping at both ends; whether
@@ -300,9 +299,9 @@ mod tests {
             offset: 60,
             foot: false,
         };
-        page.clamp(100, 70);
+        page.clamp(100, 70, false);
         assert_eq!(page.offset, 30);
-        page.clamp(100, 200);
+        page.clamp(100, 200, false);
         assert_eq!(page.offset, 0);
     }
 
@@ -311,34 +310,40 @@ mod tests {
         let mut page = Page::default();
         page.by(isize::MAX, 100, 40);
         assert_eq!((page.offset, page.foot), (60, true));
-        page.clamp(100, 20);
+        page.clamp(100, 20, false);
         assert_eq!(page.offset, 80, "the last row on the view's last");
-        page.clamp(100, 70);
+        page.clamp(100, 70, false);
         assert_eq!(page.offset, 30);
         // Off the foot, a shrink keeps the rows at the top of the view.
         page.by(-5, 100, 70);
-        page.clamp(100, 20);
+        page.clamp(100, 20, false);
         assert_eq!((page.offset, page.foot), (25, false));
         // A page that fits stands at its top, and stays there.
-        page.clamp(100, 200);
-        page.clamp(100, 20);
+        page.clamp(100, 200, false);
+        page.clamp(100, 20, false);
         assert_eq!(page.offset, 0);
     }
 
     #[test]
-    fn a_page_at_its_foot_is_there_again_after_a_view_that_held_it_whole() {
+    fn a_page_at_its_foot_is_held_there_only_while_a_cell_size_is_due() {
         let mut page = Page::default();
         page.by(isize::MAX, 100, 40);
-        // A view that holds the page whole shows it from its top.
-        page.clamp(100, 200);
-        assert_eq!(page.offset, 0);
-        // A page of other rows in a view shorter than it: at its foot.
-        page.clamp(120, 50);
+        // The new rows before the new cell size: the view holds the page
+        // whole and shows it from its top, still held at its foot.
+        page.clamp(100, 200, true);
+        assert_eq!((page.offset, page.foot), (0, true));
+        // The new cell size: more rows of the page than the view holds.
+        page.clamp(120, 50, false);
         assert_eq!((page.offset, page.foot), (70, true));
-        // A page never scrolled starts at its top after the same views.
+        // With no cell size due, a view that holds the page whole ends it:
+        // the next view shorter than the page shows it from its top.
+        page.clamp(120, 200, false);
+        page.clamp(120, 50, false);
+        assert_eq!((page.offset, page.foot), (0, false));
+        // Nor does a hold keep a foot the page was never at.
         let mut page = Page::default();
-        page.clamp(100, 200);
-        page.clamp(120, 50);
+        page.clamp(100, 200, true);
+        page.clamp(120, 50, false);
         assert_eq!((page.offset, page.foot), (0, false));
     }
 

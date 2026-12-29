@@ -4595,6 +4595,51 @@ fn a_smaller_font_at_the_foot_keeps_the_page_at_its_foot() {
     );
 }
 
+// A page at its foot is held there only until the terminal answers its cell
+// size. A window that grows at the same cells until the page fits shows the
+// page from its top, and once the answer is read the next window shorter
+// than the page shows it from its top too: Home then has nothing to scroll,
+// and End has.
+#[test]
+fn a_page_that_fitted_a_window_starts_at_its_top_in_the_next_shorter_one() {
+    let (rows, taller) = (50, 57);
+    let mut pane = Pane::start_in(
+        "tall-fitted",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (rows, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    let answer = format!("\x1b[6;{};{}t", CELL.1, CELL.0);
+    let read = format!("read bytes={} reports=0", answer.len());
+    let mut asked = from;
+    for (n, to) in [taller, rows].into_iter().enumerate() {
+        pane.pty
+            .resize(pty_process::Size::new_with_pixel(
+                to,
+                COLS,
+                COLS * CELL.0,
+                to * CELL.1,
+            ))
+            .unwrap();
+        asked = pane.wait_from(asked, b"\x1b[16t");
+        pane.wait_trace("kind=resize bytes", n + 1);
+        pane.send(answer.as_bytes());
+        pane.wait_trace(&read, n + 1);
+    }
+    pane.send(&[HOME, END].concat());
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(
+        updates(&trace, "scroll").len(),
+        2,
+        "End before the windows and End after them, no Home between: {trace}"
+    );
+}
+
 // Every update leaves the cursor at the start of the pane's last row, so a
 // window that shrinks next finds it there: Ghostty 1.4.0 showed nothing
 // after a shrink that came with the cursor higher up, where the last

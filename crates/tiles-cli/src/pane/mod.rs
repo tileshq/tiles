@@ -567,6 +567,9 @@ struct App<'a> {
     terminal: Terminal,
     /// One cell in device pixels.
     cell: (u16, u16),
+    /// The cell size asked for after a resize, not answered yet: until it
+    /// is, a page at its foot stays held there ([`Page::clamp`]).
+    cell_due: bool,
     /// The terminal's rows and columns.
     size: (u16, u16),
     /// Whether mouse reports are in pixels (mode 1016).
@@ -772,10 +775,7 @@ impl App<'_> {
         self.sizes = vec![(0, 0); self.slots.len()];
         self.lost = vec![false; self.slots.len()];
         self.overlay = None;
-        let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
-        if let Content::Dashboard { page, .. } = &mut self.content {
-            page.clamp(rows, view);
-        }
+        self.clamp_page();
         if let Some(scene) = self.heading_scene() {
             self.slots[0].scene = scene;
         }
@@ -783,6 +783,14 @@ impl App<'_> {
         self.kept = self.kept_title();
         self.kept_sent = None;
         Ok(())
+    }
+
+    /// Keeps the page in range of the slots laid out.
+    fn clamp_page(&mut self) {
+        let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
+        if let Content::Dashboard { page, .. } = &mut self.content {
+            page.clamp(rows, view, self.cell_due);
+        }
     }
 
     /// The dashboard's title for the top of the view, as the pane's size
@@ -2361,7 +2369,10 @@ impl App<'_> {
                 Event::CellSize { width, height } => {
                     let cell = cell_of(self.terminal, Some((width, height)), self.look.scale)
                         .unwrap_or(self.cell);
-                    if cell != self.cell {
+                    self.cell_due = false;
+                    if cell == self.cell {
+                        self.clamp_page();
+                    } else {
                         self.cell = cell;
                         self.resize()?;
                     }
@@ -2718,6 +2729,7 @@ impl App<'_> {
         self.size = size;
         self.fence = None;
         self.answers_due = 0;
+        self.cell_due = false;
         self.resize()
     }
 
@@ -3078,6 +3090,7 @@ fn show(
         look,
         terminal,
         cell,
+        cell_due: false,
         size,
         pixels: probed.pixels,
         moves: Moves::of(terminal),
@@ -3193,6 +3206,7 @@ fn serve(
             // window in pixels.
             if probed.cell.is_some() {
                 screen::write(pane::CELL_SIZE.as_bytes())?;
+                app.cell_due = true;
             } else {
                 app.cell = cell_of(app.terminal, None, app.look.scale).unwrap_or(app.cell);
             }
@@ -3461,6 +3475,7 @@ mod tests {
             look: Look::default(),
             terminal: Terminal::Unknown,
             cell: (16, 32),
+            cell_due: false,
             size,
             pixels: true,
             moves: super::Moves::of(Terminal::Unknown),
@@ -5478,6 +5493,7 @@ mod tests {
             look: Look::default(),
             terminal: Terminal::Unknown,
             cell: (16, 32),
+            cell_due: false,
             size: (24, 80),
             pixels: false,
             moves: super::Moves::of(Terminal::Unknown),
