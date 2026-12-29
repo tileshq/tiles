@@ -1,0 +1,23 @@
+13:43:03Z screen 1280x800, visible frame 1280x699 at 0,30
+13:43:03Z whole-screen still S425-start
+13:43:06Z fits S425-probe: window 804x546 at 0,183, inside the visible frame 1280x699 at 0,30
+13:43:07Z pane drawn after 1 s
+13:43:07Z still S425-probe-pane (window 144)
+13:43:12Z still S425-probe-q (window 144)
+13:43:14Z stopped pid 12398
+13:43:20Z S425-124 try 1 paddings --window-padding-x=144 --window-padding-y=17
+13:43:24Z S425-124 geometry 0, 0, 1280, 800
+13:43:24Z pane drawn after 1 s
+13:43:27Z S425-124 settled 45 124
+13:43:33Z whole-screen still S425-124-1-first
+13:43:34Z whole-screen still S425-124-2-end
+13:43:36Z whole-screen still S425-124-q
+13:43:37Z stopped pid 12637
+13:43:48Z S425-83 try 1 paddings --window-padding-x=308 --window-padding-y=17
+13:43:52Z S425-83 geometry 0, 0, 1280, 800
+13:43:52Z pane drawn after 1 s
+13:43:55Z S425-83 settled 45 83
+13:43:58Z whole-screen still S425-83-1-first
+13:43:59Z whole-screen still S425-83-2-end
+13:44:00Z whole-screen still S425-83-q
+13:44:01Z stopped pid 12925

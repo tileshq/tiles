@@ -1,0 +1,190 @@
+S425: #425 seven-card page at 124x45 and 83x45
+425 plain build, --profile pane
+VM-B
+Grok weekly % at start: 23% (not readable live on this VM)
+Grok weekly % at S425 end: 23% (not readable live on this VM)
+
+Step 0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+  46ce99ac51a124f0731dc77c71c56c691b75983a refs/pull/264/head
+  0c8a174cfb869ad533a1cb44e77dc33cd160613f refs/pull/425/head
+PR heads match the pinned shas.
+264 at 46ce99ac, PR head now 46ce99ac
+425 at 0c8a174c, PR head now 0c8a174c
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+sysctl hw.ncpu 6, hw.memsize 10737418240
+gh auth status: Logged in to github.com account cursor
+auth-check branch: first push kept the clone index, so that push was not empty. The branch was deleted at once. Later pushes use an emptied orphan.
+brief commit: 82e1c1637a63c0cd4ebc311fea8b30e0bf8a77aa
+brief.md sha256: 3caf829ef2415541a0b8f03db8d510963a70c9e45716e15ec4107a07d704e8cd
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  theirs.tiles 0d0c5351b102d4ade9760ffd717562c181e6260e4c1a32cd3e3f4fe9aeae80e7
+  call.json 4ca6f3cff1e2135220cf77cca620d425e3f9d32ccbc36fe2ac69ef091afab81b
+SHA256s rechecked before this job's push: all match.
+
+Build
+git rev-parse HEAD: 0c8a174cfb869ad533a1cb44e77dc33cd160613f
+build: start 2026-12-29T13:30:11Z end 2026-12-29T13:30:58Z exit 0, wall 47 s
+--version: tiles 0.0.0
+sha256: 9b178cbc4dbea56453f8be9eac4ad9e0a3871d4f8334f8a6f94fe7808c093c76
+file: Mach-O 64-bit executable arm64
+425 plain build, --profile pane
+
+Ghostty 1.4.0, already installed.
+Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+Leftover windows not started by this batch, left running: Warp pid 594, Device Hub pid 581. Tips notification left unclicked.
+
+Pre-job
+prompts_now S425-start (13:43:03Z): dialogs none. Whole-screen still S425-start shows leftover Device Hub, the iPhone window, and the Tips notification.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Probe
+snap S425-probe, open -na Ghostty 100x30.
+ps: 12398 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=12398.
+fits S425-probe: window 804x546 at 0,183, inside the visible frame 1280x699 at 0,30
+size.txt: 100 cols, 30 rows.
+tty: /dev/ttys002
+env: TILES_SCALE=1, TERM_PROGRAM=ghostty
+pane drawn after 1 s
+start: 15.239 start terminal=ghostty pixels=yes cell=8x17 scale=1
+size: 15.316 size waited_ms=0.001 rows=30 cols=100
+write: 27.448 write update=1 kind=first bytes=181957 cards=8
+Still S425-probe-pane: Acme Cloud · Q4 2026, three scorecards, weekly signups chart, status click a value to highlight it on every chart, down arrow 4 more cards, scroll, q close.
+typ q. Still S425-probe-q: pane exit 0.
+13:43:14Z stopped pid 12398
+echo SW SH CW CH: 1280 800 8 17
+
+S425-124
+prompts_now S425-124-before (13:43:20Z): dialogs none
+try 1 paddings --window-padding-x=144 --window-padding-y=17
+ps: 12637 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=12637. Pointer placed at 20,400 before the open.
+geometry 0, 0, 1280, 800
+pane drawn after 1 s
+settled 45 124
+size: 14.892 size waited_ms=0.001 rows=30 cols=64
+winch: 468.740 winch size=45x124
+start: 14.804 start terminal=ghostty pixels=yes cell=8x17 scale=1
+write: 27.433 write update=1 kind=first bytes=174711 cards=8
+size.txt at script start: 64 cols, 30 rows. Settled grid is 45 124.
+tty: /dev/ttys002
+Still S425-124-1-first: heading Acme Cloud · Q4 2026 and all seven cards whole. Status: click a value to highlight it on every chart, q close. No down arrow.
+Scorecard change lines as drawn:
+  MRR: ▲ $13.8K (+3.5%) vs Nov
+  Active customers: ▲ 37 (+3%) vs Nov
+  Churn: ▼ 0.15 pts vs Nov
+Each change sits behind its arrow, with vs Nov beside it. Arrow and figure in the accent colour.
+Cards: MRR reached $412K in December; Active customers grew to 1,284; Monthly churn fell to 2.1%; Weekly signups fell in the last two weeks of December; Enterprise brings the most MRR; Monthly churn rate fell to 2.1% over six months; Alder Freight is the largest customer by MRR.
+kc 119 End. Trace after the first write, through End:
+  468.740 winch size=45x124
+  481.389 write update=2 kind=resize bytes=176644 cards=8
+  12860.525 read bytes=3 reports=0
+  No kind=scroll.
+Still S425-124-2-end: the same screen as -1-first.
+typ q. Still S425-124-q: pane exit 0.
+13:43:37Z stopped pid 12637
+log.txt has no frontpid line for this run. The q still shows pane exit 0, so the key reached the pane.
+
+S425-124 PASS
+All seven cards whole, each change behind its arrow with vs Nov beside it, no down arrow. After End no new kind=scroll update and -2-end shows the same screen.
+
+S425-83
+prompts_now S425-83-before (13:43:48Z): dialogs none
+try 1 paddings --window-padding-x=308 --window-padding-y=17
+ps: 12925 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+P=12925. Pointer placed at 20,400 before the open.
+geometry 0, 0, 1280, 800
+pane drawn after 1 s
+settled 45 83
+size: 15.310 size waited_ms=0.001 rows=39 cols=83
+winch: 449.589 winch size=45x83
+start: 15.233 start terminal=ghostty pixels=yes cell=8x17 scale=1
+write: 28.724 write update=1 kind=first bytes=173764 cards=8
+size.txt at script start: 83 cols, 39 rows. Settled grid is 45 83.
+tty: /dev/ttys002
+Still S425-83-1-first: heading and all seven cards on the first screen, no scroll, no down arrow. Status: click a value to highlight it on every chart, q close.
+Scorecard change lines as drawn, each on one line:
+  MRR: ▲ $13.8K (+3.5%) vs Nov
+  Active customers: ▲ 37 (+3%) vs Nov
+  Churn: ▼ 0.15 pts vs Nov
+Arrow and figure in the accent colour. Scorecard titles wrap inside the card; the change lines are whole. Table names and values are whole, including Alder Freight $9,240, Brindle Health $8,410, Pinebay Labs $7,650, Orchard Grid $6,920, Cobalt Works $6,380. No text cut at a card's right edge.
+kc 119 End. Trace after the first write, through End:
+  449.589 winch size=45x83
+  460.826 write update=2 kind=resize bytes=149438 cards=8
+  9372.076 read bytes=3 reports=0
+  No kind=scroll.
+Still S425-83-2-end: the same screen as -1-first.
+typ q. Still S425-83-q: pane exit 0.
+13:44:01Z stopped pid 12925
+log.txt has no frontpid line for this run. The q still shows pane exit 0, so the key reached the pane.
+
+S425-83 PASS
+Heading and all seven cards on the first screen, no scroll and no down arrow. Each scorecard reads its change and vs Nov on one line. No text cut at a card's right edge. After End no new kind=scroll update.
+
+S425 PASS
+S425-124 PASS. S425-83 PASS.
+
+Wall
+start 2026-12-29T13:43:03Z
+end 2026-12-29T13:44:01Z
+wall 58 s
+Probe pane drawn after 1 s. S425-124 pane drawn after 1 s. S425-83 pane drawn after 1 s.
+
+ps copies: staged, then dropped by P7. The pid rows used are logged above.
+
+guard: nothing dropped
+
+Files pushed: 34
+log.txt
+prompts.txt
+results.txt
+rig/b51.sh
+rig/rc1.sh
+S425-124-env.txt
+S425-124-exit.txt
+S425-124-size.txt
+S425-124-trace.txt
+S425-124-tty.txt
+S425-124.sh
+S425-83-env.txt
+S425-83-exit.txt
+S425-83-size.txt
+S425-83-trace.txt
+S425-83-tty.txt
+S425-83.sh
+S425-cell.txt
+S425-probe-env.txt
+S425-probe-exit.txt
+S425-probe-size.txt
+S425-probe-trace.txt
+S425-probe-tty.txt
+S425-probe.sh
+stills/S425-124-1-first.png
+stills/S425-124-2-end.png
+stills/S425-124-q.png
+stills/S425-83-1-first.png
+stills/S425-83-2-end.png
+stills/S425-83-q.png
+stills/S425-probe-pane.png
+stills/S425-probe-q.png
+stills/S425-start.png
+wall.txt
+
+gh auth status before S425 push: Logged in to github.com account cursor
+
+P7 dropped list:
+dropped: ps-S425-124-after.txt (P7)
+dropped: ps-S425-124-before.txt (P7)
+dropped: ps-S425-83-after.txt (P7)
+dropped: ps-S425-83-before.txt (P7)
+dropped: ps-S425-probe-after.txt (P7)
+dropped: ps-S425-probe-before.txt (P7)
