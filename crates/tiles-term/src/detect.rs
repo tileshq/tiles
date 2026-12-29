@@ -1074,15 +1074,18 @@ fn found_terminal(
 /// VS Code draws pictures only with `terminal.integrated.enableImages` on;
 /// with it off, it names neither, and a picture sent there is never shown.
 /// A kitty graphics picture sent to one that names sixel alone is never shown
-/// either. A terminal the person named (`forced`) keeps its route.
+/// either. A terminal the person named (`forced`), or one with a multiplexer
+/// `between` it and Tiles, which answers for it, keeps its route.
 fn native_route(
     terminal: Terminal,
     forced: Option<Terminal>,
+    between: bool,
     replies: Option<&Replies>,
     reason: &mut String,
 ) -> Route {
     if terminal == Terminal::Vscode
         && forced.is_none()
+        && !between
         && let Some(r) = replies.filter(|r| r.complete && !r.kitty_graphics)
     {
         if r.sixel {
@@ -1174,7 +1177,13 @@ pub fn detect(
         multiplexer = None;
         ignored = Some(STRAY_HERDR_UNKNOWN);
     }
-    let mut route = native_route(terminal, forced_terminal, replies, &mut reason);
+    let mut route = native_route(
+        terminal,
+        forced_terminal,
+        multiplexer.is_some(),
+        replies,
+        &mut reason,
+    );
     if terminal == Terminal::Unknown
         && let Some(r) = replies
     {

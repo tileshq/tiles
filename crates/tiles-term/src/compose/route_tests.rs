@@ -537,4 +537,19 @@ fn vs_code_with_images_off_draws_each_card_as_text() {
     // Named by the person, VS Code keeps its route whatever it answered.
     let named = found_with(&[("TILES_TERMINAL", "vscode")], &off);
     assert_eq!(named.route, Route::KittyPrecut);
+    // Under GNU screen it is screen that answers, and the reason names it.
+    let screen = [
+        ("TERM_PROGRAM", "vscode"),
+        ("TERM", "screen"),
+        ("STY", "1.pts-0.host"),
+    ];
+    let d = found_with(&screen, &off);
+    assert_eq!(d.terminal, Terminal::Vscode);
+    assert_eq!(d.route, Route::Text);
+    assert!(
+        d.reason.contains("the multiplexer passes no graphics"),
+        "{}",
+        d.reason
+    );
+    assert!(!d.reason.contains("enableImages"), "{}", d.reason);
 }
