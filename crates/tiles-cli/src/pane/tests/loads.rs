@@ -635,7 +635,8 @@ fn a_drill_typed_while_another_card_is_asked_for_asks_no_source() {
 
 // ADR-220 with ADR-197 and ADR-198: while a source holds the pane's thread,
 // `q` closes the pane there only where it would in the pane's own loop. With
-// the keys `?` shows up the first key closes them and nothing else, `q` too,
+// the keys `?` shows up, there before the wait or opened by a `?` typed
+// during it, the first key closes them and nothing else, `q` too,
 // and only a `q` after it closes the pane; in a name being typed `q` is a
 // letter. Control-C and Control-D close it in all three.
 #[test]
@@ -644,6 +645,19 @@ fn q_closes_a_pane_that_waits_only_where_it_would_at_any_time() {
     let (q, other) = (key('q'), key('x'));
     assert_eq!(OnQ::Closes.takes(&q), (true, OnQ::Closes));
     assert_eq!(OnQ::Closes.takes(&other), (false, OnQ::Closes));
+    // `?` opens the keys, so the `q` after it closes them, and a second
+    // `q` the pane.
+    assert_eq!(OnQ::Closes.takes(&key('?')), (false, OnQ::ClosesKeys));
+    let mut on = OnQ::Closes;
+    let ends: Vec<bool> = [key('?'), key('q'), key('q')]
+        .iter()
+        .map(|event| {
+            let (ends, next) = on.takes(event);
+            on = next;
+            ends
+        })
+        .collect();
+    assert_eq!(ends, [false, false, true]);
     assert_eq!(OnQ::ClosesKeys.takes(&q), (false, OnQ::Closes));
     assert_eq!(OnQ::ClosesKeys.takes(&other), (false, OnQ::Closes));
     // No key: the keys stay up.

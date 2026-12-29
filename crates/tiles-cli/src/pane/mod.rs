@@ -1003,6 +1003,7 @@ impl OnQ {
         let q = matches!(event, Event::Key(Key::Char('q')));
         let ends = closes(event) && (!q || self == Self::Closes);
         let next = match (self, event) {
+            (Self::Closes, Event::Key(Key::Char('?'))) => Self::ClosesKeys,
             (Self::ClosesKeys, Event::Key(_)) | (Self::Typed, Event::Key(Key::Escape)) => {
                 Self::Closes
             }
