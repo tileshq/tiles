@@ -1,6 +1,6 @@
 # ADR-177: A scatter takes a size and named quadrants
 
-- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md) with an optional `quadrants` key; amended 2026-12-28 (below): a named point's label also moves to keep clear of other points
+- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md) with an optional `quadrants` key; amended 2026-12-28 (below): a named point's label also moves to keep clear of other points, where a quarter's name does not need it to stay
 - Date: 2026-12-22
 - Decision: A scatter takes an optional `size` role drawn as each point's area and an optional `quadrants` key that draws two dashed rules cutting the plot into four named quarters; unnamed sized points are grey at part strength under the named one, and a key under the plot names what the sizes count
 
@@ -28,4 +28,4 @@ Two things decide whether such a card reads. A size must be read as an area: dra
 
 ## Amendment, 2026-12-28: a named label keeps clear of other points
 
-A named point's label also moves to the point's other side where its right side would come within 5 px of another point, the gap it keeps from its own point, and the other side holds it whole, inside the plot, clear of every point and quarter's name; where neither side is clear it stays on the right. At 432 px the worst case's "Priya" ran into the grey point beside it.
+A named point's label first looks for a side clear of every quarter's name and of every other point by 5 px, the gap it keeps from its own point, preferring the right: it moves to the point's other side where its right side is not clear and the other side holds it whole, inside the plot, and is. Where neither side is clear, the rule before this amendment stands: the label stays on the right unless that crosses a quarter's name and the other side holds it whole, inside the plot, without crossing one, so a quarter's name outranks a nearby point and no name or focus label is lost to one. At 432 px the worst case's "Priya" ran into the grey point beside it.

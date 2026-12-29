@@ -226,9 +226,11 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
     // label, and the box it takes. Labels sit right of the point unless that
     // would leave the plot, or cross a quarter's name or come within the
     // label gap of another point where the other side does neither and
-    // stays inside the plot. Where neither side holds the whole
-    // label, it is cut to the wider side's room, so it never leaves the plot
-    // for the axis labels or the card's edge.
+    // stays inside the plot. Where neither side is that clear, a label
+    // still moves left of a name the right side crosses and the left does
+    // not, so a quarter's name outranks a nearby point. Where neither side
+    // holds the whole label, it is cut to the wider side's room, so it never
+    // leaves the plot for the axis labels or the card's edge.
     let placed: Vec<Option<Label>> = pts
         .iter()
         .zip(&leads)
@@ -245,16 +247,23 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
             let (room_after, room_before) = (right - after.0, before.0 - left);
             let chars: Vec<char> = p.label.chars().collect();
             let whole = c.width_of(&p.label, vs);
-            let clear = |(lx, anchor): (f32, Anchor)| {
+            let unnamed = |(lx, anchor): (f32, Anchor)| {
                 let b = text_rect(whole, lx, base, vs, anchor);
                 !names.iter().any(|(_, n)| overlaps(&b, n))
+            };
+            let clear = |(lx, anchor): (f32, Anchor)| {
+                let b = text_rect(whole, lx, base, vs, anchor);
+                unnamed((lx, anchor))
                     && !pts.iter().filter(|q| q.row != p.row).any(|q| {
                         let (qx, qy, qr) = (x.map(q.x), ymap(q.y), q.r + LABEL_GAP);
                         overlaps(&b, &Rect::from_ltrb(qx - qr, qy - qr, qx + qr, qy + qr))
                     })
             };
             let ((lx, anchor), shown) = if whole <= room_after {
-                if whole <= room_before && !clear(after) && clear(before) {
+                if whole <= room_before
+                    && !clear(after)
+                    && (clear(before) || (!unnamed(after) && unnamed(before)))
+                {
                     (before, p.label.clone())
                 } else {
                     (after, p.label.clone())
