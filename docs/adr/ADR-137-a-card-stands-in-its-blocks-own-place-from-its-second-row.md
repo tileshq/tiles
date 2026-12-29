@@ -1,6 +1,6 @@
 # ADR-137: Where no layout is told ahead, a card stands in its block's own place from the block's second row
 
-- Status: Accepted; amends [ADR-100](ADR-100-the-invisible-screen.md)'s hold and reveal; its rule for a notice under the block amended by [ADR-141](ADR-141-a-notice-the-room-would-move-makes-the-card-grow-with-its-typed-rows.md)
+- Status: Accepted; amends [ADR-100](ADR-100-the-invisible-screen.md)'s hold and reveal; its rule for a notice under the block amended by [ADR-141](ADR-141-a-notice-the-room-would-move-makes-the-card-grow-with-its-typed-rows.md); its default amended by [ADR-233](ADR-233-every-block-is-held-to-its-last-row-and-its-whole-card-enters-there-by-default.md), which shows this card only with `TILES_COMPOSE_EARLY=1`
 - Date: 2026-12-08
 - Decision: On the invisible screen, a block whose layout cannot be told ahead but that stands whole in view shows its card from its second typed row in the block's own place as the agent lays it out, instead of being held to its last row; by default for Claude Code, Codex and Pi, and for every agent with `TILES_COMPOSE_EARLY=1`
 

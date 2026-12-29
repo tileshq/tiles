@@ -114,7 +114,8 @@ pub enum When {
     #[default]
     Never,
     /// The agents' it is proved for; every other agent's card stands in
-    /// its block's own place from the block's second row (ADR-137).
+    /// its block's own place from the block's second row (ADR-137). It was
+    /// `tiles run`'s default until ADR-233, which holds every block.
     ByDefault,
     /// Every agent's whose screen can be told; the rest as by default.
     Always,

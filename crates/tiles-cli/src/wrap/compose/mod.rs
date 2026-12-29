@@ -208,17 +208,14 @@ fn early_cards(harness: Harness) -> When {
 }
 
 /// Whose cards show at their block's first row in `harness`:
-/// `TILES_COMPOSE_EARLY` 1 is every agent's whose screen can be told, 0
-/// nobody's. Anything else, unset too, is [`When::ByDefault`] for the agents
-/// whose card stands in its block's own place from the block's second row
-/// (ADR-137), and nobody's for `OpenCode`: its early card is held as before
-/// until it is proved for Escape and a drag.
-fn early_of(value: Option<&str>, harness: Harness) -> When {
+/// `TILES_COMPOSE_EARLY` 1 is every agent's whose screen can be told, and
+/// the rest in their block's own place from its second row (ADR-137).
+/// Anything else, unset too, is nobody's, for every harness: each block is
+/// held to its last row and the whole card enters there (ADR-233).
+fn early_of(value: Option<&str>, _harness: Harness) -> When {
     match value {
         Some("1") => When::Always,
-        Some("0") => When::Never,
-        _ if harness == Harness::OpenCode => When::Never,
-        _ => When::ByDefault,
+        _ => When::Never,
     }
 }
 
