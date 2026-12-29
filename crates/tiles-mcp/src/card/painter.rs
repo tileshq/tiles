@@ -117,10 +117,6 @@ impl EnginePainter {
             title: intent.title.clone(),
             form: scene.form.clone(),
             values,
-            ranked: self
-                .engine
-                .form(&scene.form)
-                .is_ok_and(|f| f.options.sort == tiles_engine::forms::Sort::ValueDesc),
             notes,
             fetched: None,
         };

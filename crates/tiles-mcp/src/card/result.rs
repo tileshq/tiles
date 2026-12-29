@@ -58,7 +58,7 @@ fn list_values(
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     let one = card.faces.len() == 1;
     for face in &card.faces {
-        let summary = tiles_term::fallback::summary(&face.title, &face.values, face.ranked, path);
+        let summary = tiles_term::fallback::summary(&face.title, &face.values, path);
         if shared(face) {
             if one {
                 out.push_str("\nValues on the card:\n");
@@ -284,7 +284,7 @@ pub(super) fn result(
     out.push('\n');
     let path = card.path.display().to_string();
     list_values(&mut out, card, &path, &shared, names_file);
-    if names_file && let Some(png) = tiles_term::fallback::summary("", &[], false, &path).last() {
+    if names_file && let Some(png) = tiles_term::fallback::summary("", &[], &path).last() {
         out.push_str(png);
         out.push('\n');
     }

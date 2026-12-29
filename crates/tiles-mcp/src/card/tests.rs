@@ -68,7 +68,6 @@ impl Painter for FakePainter {
                     .iter()
                     .map(|r| format!("{}: {}", r[x].label(), r[y].label()).into())
                     .collect(),
-                ranked: false,
                 notes: intent.notes.clone(),
                 fetched: None,
             });
@@ -97,7 +96,6 @@ fn face() -> Face {
         title: "Signups dipped in W3".into(),
         form: "column".into(),
         values: vec!["week: W3 · signups: 298".into()],
-        ranked: false,
         notes: Vec::new(),
         fetched: None,
     }
@@ -3104,11 +3102,11 @@ fn listed_values(json: &str) -> Vec<String> {
         .collect()
 }
 
-/// A card of more values than the text lists keeps its newest, where a
-/// series' latest figure, the one the reply is asked for on the plain text
-/// route (ADR-155), stands; the earlier ones are counted.
+/// A card of more values than the text lists keeps its first and its
+/// last, where a run of weeks' latest figure, the one the reply is asked for
+/// on the plain text route (ADR-155), stands; the rest are counted.
 #[test]
-fn a_long_cards_text_lists_its_newest_values() {
+fn a_long_cards_text_lists_its_first_and_latest_values() {
     let mut card = column_card();
     card["highlight"] = serde_json::json!([]);
     card["data"]["rows"] = (1..=20)
@@ -3119,16 +3117,14 @@ fn a_long_cards_text_lists_its_newest_values() {
         .iter()
         .filter_map(|l| l.split(" · ").next()?.strip_prefix("  week: "))
         .collect();
-    assert_eq!(
-        weeks,
-        (9..=20).map(|w| format!("W{w}")).collect::<Vec<_>>(),
-        "{listed:?}"
-    );
-    assert_eq!(listed[0], "  … 8 more", "{listed:?}");
+    let mut want: Vec<String> = (1..=11).map(|w| format!("W{w}")).collect();
+    want.push("W20".into());
+    assert_eq!(weeks, want, "{listed:?}");
+    assert_eq!(listed[12], "  … 8 more", "{listed:?}");
 }
 
 /// A ranked card lists its largest values, the top one its headline,
-/// whatever order its rows were sent in; the smallest are counted.
+/// whatever order its rows were sent in; the rest are counted.
 #[test]
 fn a_long_ranked_cards_text_lists_its_top_values() {
     let json = include_str!("../../../tiles-engine/tests/intents/bar.json");
@@ -3139,8 +3135,52 @@ fn a_long_ranked_cards_text_lists_its_top_values() {
         .collect();
     let listed = listed_values(&card.to_string());
     assert!(listed[0].contains("Account 20"), "{listed:?}");
-    assert!(listed[11].contains("Account 09"), "{listed:?}");
+    assert!(listed[10].contains("Account 10"), "{listed:?}");
     assert_eq!(listed[12], "  … 8 more", "{listed:?}");
+}
+
+/// A dumbbell ranks its rows by their gap in its layout, not by its form's
+/// sort: the largest gap, its headline, is listed all the same.
+#[test]
+fn a_long_dumbbells_text_lists_its_largest_gap() {
+    let json = include_str!("../../../tiles-engine/tests/intents/dumbbell.json");
+    let mut card: serde_json::Value = serde_json::from_str(json).unwrap();
+    card["title"] = "Queue 15 got faster the most".into();
+    card["highlight"] = serde_json::json!([]);
+    card["data"]["rows"] = (1..=15)
+        .map(|q| serde_json::json!({ "queue": format!("Queue {q:02}"), "before": 100, "after": 100 - 2 * q }))
+        .collect();
+    let listed = listed_values(&card.to_string());
+    assert!(
+        listed[..12].iter().any(|l| l.contains("Queue 15")),
+        "{listed:?}"
+    );
+    assert_eq!(listed[12], "  … 3 more", "{listed:?}");
+}
+
+/// A sized scatter draws its largest point first, and lists it.
+#[test]
+fn a_long_sized_scatters_text_lists_its_largest_point() {
+    let json = include_str!("../../../tiles-engine/tests/intents/scatter-bubble.json");
+    let mut card: serde_json::Value = serde_json::from_str(json).unwrap();
+    card["title"] = "svc-15 takes the most requests".into();
+    card["highlight"] = serde_json::json!([]);
+    card["data"]["rows"] = (1..=15)
+        .map(|n| {
+            serde_json::json!({
+                "service": format!("svc-{n:02}"),
+                "p95 ms": 100 + 20 * n,
+                "error rate": 0.1 * f64::from(n),
+                "requests a minute": 50 * n,
+            })
+        })
+        .collect();
+    let listed = listed_values(&card.to_string());
+    assert!(
+        listed[..12].iter().any(|l| l.contains("svc-15")),
+        "{listed:?}"
+    );
+    assert_eq!(listed[12], "  … 3 more", "{listed:?}");
 }
 
 /// A spotlit series' values are kept before any other, so the series the
@@ -3149,11 +3189,11 @@ fn a_long_ranked_cards_text_lists_its_top_values() {
 fn a_long_cards_text_lists_its_highlighted_values_first() {
     let json = include_str!("../../../tiles-engine/tests/intents/gallery/multi-line.json");
     let listed = listed_values(json);
-    assert_eq!(listed[0], "  … 48 more", "{listed:?}");
     assert!(
-        listed[1..13].iter().all(|l| l.contains("Germany")),
+        listed[..12].iter().all(|l| l.contains("Germany")),
         "{listed:?}"
     );
+    assert_eq!(listed[12], "  … 48 more", "{listed:?}");
 }
 
 /// The gallery's multi-line card with its months and markets.
@@ -3171,10 +3211,10 @@ fn a_long_cards_text_lists_each_series_latest_value() {
     let mut card = markets_card();
     card["highlight"] = serde_json::json!([]);
     let listed = listed_values(&card.to_string());
-    assert_eq!(listed[0], "  … 48 more", "{listed:?}");
+    assert_eq!(listed[12], "  … 48 more", "{listed:?}");
     for market in MARKETS {
         assert!(
-            listed
+            listed[..12]
                 .iter()
                 .any(|l| l.contains(market) && l.contains("2026-09")),
             "{market}: {listed:?}"
@@ -3188,23 +3228,23 @@ fn a_long_cards_text_lists_each_series_latest_value() {
 fn a_long_cards_text_lists_a_short_spotlit_series_and_each_latest() {
     let mut card = markets_card();
     let rows = card["data"]["rows"].as_array_mut().unwrap();
-    rows.retain(|r| r["market"] != "Germany" || r["month"].as_str() < Some("2026-04"));
-    assert_eq!(rows.len(), 4 * 12 + 6);
+    rows.retain(|r| r["market"] != "Germany" || r["month"].as_str() < Some("2026-02"));
+    assert_eq!(rows.len(), 4 * 12 + 4);
     let listed = listed_values(&card.to_string());
     assert!(
-        listed[..6].iter().all(|l| l.contains("Germany")),
+        listed[..4].iter().all(|l| l.contains("Germany")),
         "{listed:?}"
     );
-    assert!(listed[5].contains("2026-03"), "{listed:?}");
-    assert_eq!(listed[6], "  … 42 more", "{listed:?}");
+    assert!(listed[3].contains("2026-01"), "{listed:?}");
     for market in &MARKETS[1..] {
         assert!(
-            listed[7..]
+            listed[4..12]
                 .iter()
                 .any(|l| l.contains(market) && l.contains("2026-09")),
             "{market}: {listed:?}"
         );
     }
+    assert_eq!(listed[12], "  … 40 more", "{listed:?}");
 }
 
 /// A last-stage flow node offers no click in the pane, yet its count and

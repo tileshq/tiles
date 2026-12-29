@@ -94,7 +94,7 @@ fn random_text_through_every_path_comes_out_plain() {
                 series: (n % 2 == 0).then(|| format!("s{}", n % 4)),
             })
             .collect();
-        for l in fallback::summary(&s, &values, seed % 2 == 0, &text(&mut rng, 40)) {
+        for l in fallback::summary(&s, &values, &text(&mut rng, 40)) {
             assert!(plain(&l), "seed {seed}: summary {l:?}");
         }
         let rows = u16::try_from(rng.below(120)).unwrap();
