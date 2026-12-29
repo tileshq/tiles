@@ -18,6 +18,7 @@ The reason: on Claude Code the card shown from the block's second row grew from 
 
 - No card grows with its typed rows unless `TILES_COMPOSE_EARLY=1`: ADR-137's card in its block's own place, and ADR-141's rule for a notice the room would move, apply only there.
 - The block stays blank until its last row: 1.4 to 2.7 s on recorded first charts (1.39 to 1.45 s, with 33 to 39 of its rows blank, on the four in `tests/compose_first_row.rs`). That is over ADR-100's 0.3 s line, accepted until the separate work to shorten the wait lands.
+- The wait is cut by separate work: ADR-234 makes the short block the default, about halving it.
 - OpenCode is as it was: held by default before this decision too.
 - The recorded-sessions differential holds every block already (it never turns the early card on), so no drawing of it changes.
 - Owed: live runs on macOS of the held block and the whole card entering, in Rex with OpenCode, in Warp with Claude Code, and in Ghostty.
