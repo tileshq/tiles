@@ -3222,6 +3222,38 @@ fn a_long_cards_text_lists_each_series_latest_value() {
     }
 }
 
+/// Each panel's latest month stands among a long small-multiples card's
+/// values, more panels than both ends of each fit.
+#[test]
+fn a_long_small_multiples_text_lists_each_panels_latest_value() {
+    let json = include_str!("../../../tiles-engine/tests/intents/small-multiples.json");
+    let mut card: serde_json::Value = serde_json::from_str(json).unwrap();
+    card["title"] = "Revenue grew in every region".into();
+    card["highlight"] = serde_json::json!([]);
+    card["data"]["rows"] = (1..=10)
+        .flat_map(|r| {
+            (1..=12).map(move |m| {
+                serde_json::json!({
+                    "quarter": format!("2026-{m:02}"),
+                    "segment": format!("Region {r:02}"),
+                    "win_rate": 20 + r + m,
+                })
+            })
+        })
+        .collect();
+    let listed = listed_values(&card.to_string());
+    for r in 1..=10 {
+        let region = format!("Region {r:02}");
+        assert!(
+            listed[..12]
+                .iter()
+                .any(|l| l.contains(&region) && l.contains("2026-12")),
+            "{region}: {listed:?}"
+        );
+    }
+    assert!(listed[12].starts_with("  … "), "{listed:?}");
+}
+
 /// A spotlit line shorter than the rest is listed whole, and every other
 /// line's latest month still stands among the values.
 #[test]

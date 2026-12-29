@@ -36,9 +36,9 @@ impl From<&str> for Value {
 
 /// The text summary of a card, line by line: its title, its values, and
 /// where its PNG was saved. Of more than [`MAX_VALUE_LINES`] values it keeps
-/// that many: the highlighted ones, then the first and the last value of
-/// each series in the card's order, then the earliest of the rest, each of
-/// those three in the card's order. It lists the kept highlighted ones, the
+/// that many: the highlighted ones, then the last value of each series in
+/// the card's order, then the first of each, then the earliest of the rest,
+/// each of those four in the card's order. It lists the kept highlighted ones, the
 /// others, each in the card's order, and a count of those left out.
 #[must_use]
 pub fn summary(title: &str, values: &[Value], png: &str) -> Vec<String> {
@@ -48,14 +48,15 @@ pub fn summary(title: &str, values: &[Value], png: &str) -> Vec<String> {
     if n <= MAX_VALUE_LINES {
         out.extend(values.iter().map(line));
     } else {
-        let mut first = std::collections::HashSet::new();
-        let mut last = std::collections::HashSet::new();
-        let mut end: Vec<bool> = values.iter().map(|v| first.insert(&v.series)).collect();
+        let mut seen = std::collections::HashSet::new();
+        let first: Vec<bool> = values.iter().map(|v| seen.insert(&v.series)).collect();
+        seen.clear();
+        let mut last = vec![false; n];
         for (i, v) in values.iter().enumerate().rev() {
-            end[i] |= last.insert(&v.series);
+            last[i] = seen.insert(&v.series);
         }
         let mut order: Vec<usize> = (0..n).collect();
-        order.sort_by_key(|&i| (!values[i].highlighted, !end[i], i));
+        order.sort_by_key(|&i| (!values[i].highlighted, !last[i], !first[i], i));
         let mut kept = order[..MAX_VALUE_LINES].to_vec();
         kept.sort_unstable();
         let (lead, rest): (Vec<usize>, Vec<usize>) =
@@ -279,6 +280,30 @@ mod tests {
         assert_eq!(s[5..7], ["  A M1", "  A M12"]);
         assert_eq!(s[11..13], ["  D M1", "  D M12"]);
         assert_eq!(s[13], "  … 40 more");
+    }
+
+    /// Of more series than both ends of each fit, every series' last value
+    /// is kept before any series' first.
+    #[test]
+    fn summary_keeps_every_series_last_value_before_firsts() {
+        let regions: Vec<String> = (1..=10).map(|r| format!("R{r:02}")).collect();
+        let values: Vec<Value> = regions
+            .iter()
+            .flat_map(|r| {
+                (1..=12).map(move |m| Value {
+                    text: format!("{r} M{m}"),
+                    highlighted: false,
+                    series: Some(r.clone()),
+                })
+            })
+            .collect();
+        let s = summary("Ten regions", &values, "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1..5], ["  R01 M1", "  R01 M12", "  R02 M1", "  R02 M12"]);
+        for (k, r) in regions.iter().enumerate().skip(2) {
+            assert_eq!(s[3 + k], format!("  {r} M12"), "{s:?}");
+        }
+        assert_eq!(s[13], "  … 108 more");
     }
 
     /// A ranking's values run largest first: its first are kept, and its
