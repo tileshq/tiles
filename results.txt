@@ -1,0 +1,128 @@
+GROK-B61 RO results
+VM: VM-A
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+Job: RO, R-T4 #182 narrow card at 35 rows by 52 columns, Rex
+Build: RC v0.4.0 release binary
+Route A, TAG=v0.4.0
+Nothing built from source.
+
+Step 0
+Heads: d597246b63bc4796d7fd205eedbb6c08a899b878 refs/heads/main
+Release: v0.4.0, isPrerelease false, publishedAt 2026-12-28T22:50:08Z
+Assets: install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-v0.4.0-aarch64-apple-darwin.tar.gz, plus bottle and pkg assets
+Screen: screen 1280x800, visible frame 1280x699 at 0,30
+sysctl hw.ncpu 6, hw.memsize 10737418240
+sysctl vm.loadavg { 2.56 4.24 7.02 }
+Leftovers not opened by this batch, not stopped, not clicked:
+  414 1 ?? /System/Library/CoreServices/CoreServicesUIAgent.app/Contents/MacOS/CoreServicesUIAgent
+  435 1 ?? /Applications/Xcode-27.2.app/Contents/Applications/DeviceHub.app/Contents/MacOS/DeviceHub
+  446 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+  534 446 ?? /Applications/Warp.app/Contents/MacOS/stable
+  Windows: Device Hub iPhone 27.2, Warp ~
+  Whole-screen stills also show a Tips banner and a Dock Tile Extension Added notification. Neither was clicked.
+Auth: Logged in to github.com account cursor
+auth-check branch was pushed empty through the guard and deleted.
+Grok weekly % at start: 37.7% (not readable live). Owner hard stop 99% overrides the brief's 90%.
+
+Rig sha256
+b61/brief.md 4ff485afdb530160f711b4d87966ca28372a008e2579dbfb1c2cbe3374b80cb5
+b61/rig/guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+b61/rig/rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+b61/rig/b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+Brief commit 65fb8389ced2b1afa97bf358b4ebfa0e472c46e6, fetch full, repo not shallow.
+
+RC v0.4.0 release binary
+install: signature matches the release key, checksum matches SHA256SUMS, installed /Users/lume/b61/bin/rc/tiles, tiles 0.4.0
+--version: tiles 0.4.0
+--licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+file: Mach-O 64-bit executable arm64
+xattr -l: no quarantine
+codesign: Identifier=tiles-8208e6966665fffa, Format=Mach-O thin (arm64), Signature=adhoc
+
+Rex
+Version 1.0.2, already installed. Not reinstalled.
+xattr -p com.apple.quarantine before: No such xattr
+xattr -l before: com.apple.macl
+No quarantine value printed, so brew reinstall and xattr -dr were not run.
+xattr -p after: No such xattr
+No Gatekeeper dialog at open. No sign-in screen. Rex stayed signed out.
+Opened with open -na /Applications/Rex.app
+ps row that shows this batch started it: 14309 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+Rex restored its last window size, 480x578 at 0,30. fits RO: inside the visible frame, so place 1000x690 was not required.
+Pointer move before open: screen point 640,5.
+
+Pre-job
+prompts_now RO-start: dialogs none
+RO-start whole-screen still: Device Hub, Warp, Tips banner, Dock Tile Extension Added. No dialog.
+prompts_now RO-open: dialogs none
+rexready try 1 PASS: marker written, stty size 34 63 at the restored 480x578 window. Still rexready-1 shows a zsh prompt and the marker command. No sign-in. No click.
+
+Step verdicts
+0 Rex open and rexready: PASS. rexready-1 shows the shell tab.
+1 ocfree: PASS. OpenCode v2.6.7. Free model opencode/flint-v1.1-free answered pong. Wall 3.81 s. Config model opencode/flint-v1.1-free. xAI and paid fallback off.
+2 menus: PASS. 183 items. Lines used are listed below.
+3 sidebar: PASS. Item View > Toggle Sidebar | key / | mods 0. Pressed / with command down. RO-1-sidebar shows no right-hand list.
+4 measured tab and font: PASS. One Cmd+T. This tab was the measured tab. No later tab or split. place 510x698, fits, window 510x698 at 0,30. Default stty 42 67, shown on RO-1b-default-font. mclick View Reset Font Size exit 0, then View Increase Font Size three times, each exit 0. Same tab stty 35 52, shown on RO-2-font. Font changed.
+5 size: PASS. After the font step the same tab already read 35 52, so no size correction was needed. RO-narrow-1-size.txt reads 52 then 35. RO-narrow-2-size.txt reads 52 then 35. Trace start lines both say 35 rows by 52 columns.
+6 size stop: NOT RUN. 35 52 was reached.
+7 card run: VOID. Same tab, RC v0.4.0 release binary.
+   Try 1: RO-narrow-1-ready shows OpenCode ready, Flint 1.1 Free. Prompt typed. Card da21d5 cols 23 rows 24, title Weekly activity. RO-narrow-1-wait3 shows a bar chart above a line chart and reply text under the cards. Width 23 is not 16, 17 or 18, so the try does not count. Status: tiles run exit 0. Exit 0 is not a pass.
+   Try 2: same tab. RO-narrow-2-ready shows OpenCode ready. Prompt typed. Card 401cd2 cols 23 rows 24, title Weekly example. Width 23 does not count. Mid-run, RO-narrow-2-screen shows the dialog: "Rex Server" would like to access files in your Documents folder. Buttons Don't Allow and Allow. That dialog is not on the allowed click list. No click. The run is VOID. Try 3 NOT RUN.
+   Render route from both traces: kitty-precut.
+   Trace start try 1: tiles session 18cea7651a305838 on the kitty-precut route, 35 rows by 52 columns
+   Trace start try 2: tiles session 18b7aab04a6e0ae0 on the kitty-precut route, 35 rows by 52 columns
+   Try 2 env snapshot, taken before the row script set TILES_TRACE, still held the try 1 trace path. The try 2 trace file itself has session 18b7aab04a6e0ae0.
+8 stills and tile remnant check: NOT RUN. No counted try.
+9 stop: PASS for the Rex pid. frontpid was 14309, so Ctrl+C was sent, then pid 14309 was stopped. ps row before stop: 14309 1 ?? /Applications/Rex.app/Contents/MacOS/Rex. After stop, no Rex row. RO-after-stop still shows the Documents dialog still on screen. It was not clicked and was left in place.
+
+Menu lines used
+File > New Tab | key T | mods 0
+View > Reset Font Size | key 0 | mods 0
+View > Increase Font Size | key + | mods 0
+View > Toggle Sidebar | key / | mods 0
+Keys pressed: Cmd+T for rexready and for the measured tab; Cmd+/ for Toggle Sidebar. Font used mclick, not press. No split key.
+mclick exits: Reset Font Size 0; Increase Font Size 0, 0, 0.
+
+Sizes
+rexready stty 34 63 at restored 480x578
+measured tab default stty 42 67 at 510x698
+same tab after font menu stty 35 52 at 510x698
+RO-narrow-1 size.txt: 52 cols, 35 rows
+RO-narrow-2 size.txt: 52 cols, 35 rows
+
+prompts_now
+RO-start dialogs none
+RO-open dialogs none
+RO-tab dialogs none
+RO-narrow-2-dialog dialogs UserNotificationCenter, empty title. Whole-screen still RO-narrow-2-screen shows the full text: "Rex Server" would like to access files in your Documents folder. Don't Allow. Allow. No click.
+RO-after-stop dialogs UserNotificationCenter. RO-after-stop still shows the same Documents dialog. No click.
+No Automation Allow. No password prompt.
+
+Points
+No window click. Mouse move only: screen 640,5 before Rex opened.
+Window stills are Rex pid 14309, window id 167, except whole-screen stills RO-start, RO-narrow-2-screen and RO-after-stop.
+
+ps rows used
+after open: 14309 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+before stop: 14309 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+after stop: no Rex row
+
+Verdict: RO VOID
+The Documents folder dialog is not on the allowed click list, so the job is VOID. Step 8 was NOT RUN. Neither card try had width 16, 17 or 18. Exit codes were not used as a pass.
+
+Timings
+RO start 2026-12-29T14:38:07Z
+OpenCode readiness: ocfree 3.81 s; try 1 ready still taken 25 s after size.txt appeared
+Time until cards appear: try 1 card json first seen about 197 s after the prompt; charts visible on RO-narrow-1-wait3. Try 2 card json seen while the dialog was on screen.
+RO end 2026-12-29T14:56:53Z
+RO job wall 1125.65 s
+
+gh auth status before RO push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-rex-after.txt (P7)
+dropped: ps-rex-before.txt (P7)
+dropped: ps-rex-stopped.txt (P7)
+The ps rows used are logged above. The stills stay.
+pushed file count: 33
+Grok weekly % at end: 37.7% (not readable live)

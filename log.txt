@@ -1,0 +1,112 @@
+14:38:07Z RO start
+14:38:07Z Grok weekly % at start: 37.7% (not readable live)
+14:38:07Z owner hard stop 99% overrides brief 90%
+14:38:07Z whole-screen still RO-start
+14:38:07Z Rex version 1.0.2
+14:38:07Z xattr -p before: xattr: /Applications/Rex.app: No such xattr: com.apple.quarantine
+14:38:07Z xattr -l before: com.apple.macl:  
+14:38:07Z no quarantine value printed; xattr -dr not run
+14:38:15Z Rex pid 14309
+14:38:15Z ps row: 14309     1 ??       /Applications/Rex.app/Contents/MacOS/Rex
+14:38:16Z screen 1280x800, visible frame 1280x699 at 0,30
+14:38:16Z fits RO: window 480x578 at 0,30, inside the visible frame 1280x699 at 0,30
+14:38:16Z geom after open: 0, 30, 480, 578
+14:38:21Z rexready try 1: after Cmd+T the window is ' zsh ~ - Onboarding'
+14:38:23Z still rexready-1 (window 167)
+14:38:23Z rexready: a Rex shell tab ran the marker on try 1; stty size 34 63
+14:38:23Z rexready PASS
+14:38:23Z frontpid 14309
+14:38:28Z opencode models exit 0 (opencode v2.6.7)
+14:38:31Z OpenCode free model opencode/flint-v1.1-free answers pong
+14:38:31Z ocfree PASS model opencode/flint-v1.1-free
+14:38:31Z opencode config: {   "model": "opencode/flint-v1.1-free" } 
+14:38:34Z frontpid before menus 14309
+14:38:49Z menus of pid 14309: exit 0, 183 items in /Users/lume/b61/out/RO/rex-menus.txt
+14:38:49Z filtered menu lines:
+14:38:49Z menu: File > New Tab | key T | mods 0
+14:38:49Z menu: View > Pane > Split Left | key  | mods 1
+14:38:49Z menu: View > Pane > Split Right | key D | mods 0
+14:38:49Z menu: View > Pane > Split Up | key  | mods 1
+14:38:49Z menu: View > Pane > Split Down | key D | mods 1
+14:38:49Z menu: View > Pane > Split Best Fit | key  | mods 0
+14:38:49Z menu: View > Pane > Zoom Pane | key  | mods 1
+14:38:49Z menu: View > Reset Font Size | key 0 | mods 0
+14:38:49Z menu: View > Increase Font Size | key + | mods 0
+14:38:49Z menu: View > Decrease Font Size | key - | mods 0
+14:38:49Z menu: View > Toggle Sidebar | key / | mods 0
+14:38:49Z menu: Window > Zoom | key  | mods 8
+14:38:49Z menu: Window > Zoom All | key  | mods 10
+14:38:49Z sidebar menukey: View > Toggle Sidebar | key / | mods 0
+14:38:49Z frontpid before sidebar press 14309
+14:38:49Z pressed '/' with {command down} (mods 0)
+14:38:51Z still RO-1-sidebar (window 167)
+14:38:51Z geom after sidebar: 0, 30, 480, 578
+14:39:00Z frontpid before measured tab 14309
+14:39:02Z screen 1280x800, visible frame 1280x699 at 0,30
+14:39:02Z asked size 510x698 pt of pid 14309
+14:39:02Z fits place: window 510x698 at 0,30, inside the visible frame 1280x699 at 0,30
+14:39:04Z fits RO-tab: window 510x698 at 0,30, inside the visible frame 1280x699 at 0,30
+14:39:04Z geom measured tab: 0, 30, 510, 698
+14:39:07Z default stty in measured tab: 42 67
+14:39:07Z still RO-1b-default-font (window 167)
+14:39:07Z menu View > Reset Font Size clicked (exit 0)
+14:39:08Z menu View > Increase Font Size clicked (exit 0)
+14:39:09Z menu View > Increase Font Size clicked (exit 0)
+14:39:10Z menu View > Increase Font Size clicked (exit 0)
+14:39:14Z same-tab stty after font menu: 35 52
+14:39:14Z still RO-2-font (window 167)
+14:39:14Z geom after font: 0, 30, 510, 698
+14:39:25Z step 5: measured tab already stty 35 52 at 510x698; no size correction
+14:39:26Z frontpid before RO.sh 14309
+14:39:27Z RO-narrow-1 size.txt: 52 35 
+14:39:52Z still RO-narrow-1-ready (window 167)
+14:39:52Z geom at ready: 0, 30, 510, 698
+14:39:53Z prompt typed
+14:42:55Z no card line in /Users/lume/b61/out/RO/RO-narrow-1-trace.txt after 180 s
+14:42:55Z no card line
+14:43:03Z cards dir:
+14:43:03Z still RO-narrow-1-after (window 167)
+14:43:10Z trace now:
+14:43:10Z trace: tiles session 18cea7651a305838 on the kitty-precut route, 35 rows by 52 columns
+14:43:10Z trace: compose: drawn by the precut sink
+14:43:10Z trace: compose: entrance 10 frames, 50.0 ms apart (20 fps)
+14:43:10Z still RO-narrow-1-wait2 (window 167)
+14:43:29Z card jsons try 1:
+14:43:29Z card da21d5.json: cols 23 rows 24 title Weekly activity
+14:43:29Z still RO-narrow-1-settled (window 167)
+14:43:29Z trace after settle:
+14:43:29Z trace: tiles session 18cea7651a305838 on the kitty-precut route, 35 rows by 52 columns
+14:43:29Z trace: compose: drawn by the precut sink
+14:43:29Z trace: compose: entrance 10 frames, 50.0 ms apart (20 fps)
+14:44:34Z still RO-narrow-1-wait3 (window 167)
+14:44:34Z cards after wait3:
+14:44:34Z card da21d5.json: cols 23 rows 24 title Weekly activity
+14:44:34Z trace size      227
+14:44:45Z try 1 card da21d5 cols 23 rows 24: does not count (need 16, 17 or 18)
+14:44:46Z Ctrl+C after try 1
+14:44:49Z still RO-narrow-1-quit (window 167)
+14:44:50Z RO-narrow-2 size.txt: 52 35 
+14:45:15Z still RO-narrow-2-ready (window 167)
+14:45:15Z try 2 prompt typed
+14:51:04Z DIALOG on screen at still RO-narrow-2-progress: UserNotificationCenter:  
+14:51:04Z still RO-narrow-2-progress (window 167)
+14:52:31Z DIALOG on screen at still RO-narrow-2-settled: UserNotificationCenter:  
+14:52:31Z still RO-narrow-2-settled (window 167)
+14:52:31Z try 2 cards:
+14:52:31Z card 401cd2.json: cols 23 rows 24 title Weekly example
+14:52:31Z try 2 trace:
+14:52:31Z trace: tiles session 18b7aab04a6e0ae0 on the kitty-precut route, 35 rows by 52 columns
+14:52:31Z trace: compose: drawn by the precut sink
+14:52:31Z trace: compose: entrance 10 frames, 50.0 ms apart (20 fps)
+14:52:40Z whole-screen still RO-narrow-2-screen
+14:55:49Z DIALOG on screen at still RO-narrow-2-done: UserNotificationCenter:  
+14:55:49Z still RO-narrow-2-done (window 167)
+14:56:04Z dialog text: "Rex Server" would like to access files in your Documents folder. Buttons: Don't Allow, Allow. Not on the allowed click list. No click.
+14:56:05Z frontpid now 14309
+14:56:05Z Ctrl+C sent to Rex
+14:56:08Z ps row before stop: 14309     1 ??       /Applications/Rex.app/Contents/MacOS/Rex
+14:56:09Z stopped pid 14309
+14:56:09Z ps after stop:
+  PID  PPID TTY      COMM
+14:56:09Z Rex stop done
+14:56:09Z whole-screen still RO-after-stop
