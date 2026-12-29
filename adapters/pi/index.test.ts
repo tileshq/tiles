@@ -996,6 +996,52 @@ test("a card file rewritten in place builds a new picture on the next redraw", (
   });
 });
 
+/** Runs `body` with statSync giving `path`'s status with `change` added to
+ * its fields, as another version of the file would have it. */
+function statusIn(path: string, change: Partial<Record<"dev" | "ino" | "size" | "mtimeMs" | "ctimeMs", number>>, body: () => void) {
+  const real = fs.statSync;
+  fs.statSync = ((...args: Parameters<typeof real>) => {
+    const status = real(...args) as fs.Stats;
+    if (args[0] !== path) return status;
+    const moved = Object.assign(Object.create(Object.getPrototypeOf(status)), status);
+    for (const [field, by] of Object.entries(change)) moved[field] += by;
+    return moved;
+  }) as typeof real;
+  syncBuiltinESMExports();
+  try {
+    body();
+  } finally {
+    fs.statSync = real;
+    syncBuiltinESMExports();
+  }
+}
+
+// Each field of the file's status tells versions apart where the others may
+// not: a rewrite within one tick of the file's clock leaves the times, one of
+// the same size the size, and a new file renamed into place may reuse a freed
+// inode, or sit on another device behind the same path.
+test("a card file whose status differs in any one field builds a new picture", () => {
+  const { tool, card } = carded();
+  inWindow(60, () => {
+    const counted = (body: () => void) => {
+      const made = pi.made;
+      const reads = readsIn(body);
+      return { built: pi.made - made, reads };
+    };
+    for (const field of ["dev", "ino", "size", "mtimeMs", "ctimeMs"] as const) {
+      const row = piRow(tool, signups, card);
+      row(80);
+      let seen = {};
+      statusIn(card.details.png, {}, () => (seen = counted(() => row(80))));
+      assert.deepEqual(seen, { built: 0, reads: 0 }, `${field}: the same status keeps the picture`);
+      let rows: string[] = [];
+      statusIn(card.details.png, { [field]: 1 }, () => (seen = counted(() => (rows = row(80)))));
+      assert.deepEqual(seen, { built: 1, reads: 1 }, `${field} alone changed`);
+      assert.deepEqual(rows, shell(tool, signups, card), `${field}: drawn from the file`);
+    }
+  });
+});
+
 // A Pi before 1.7.0 passes no lastComponent, so each render is the first.
 test("a Pi that passes no lastComponent gets a new picture and a file read on every render", () => {
   const { tool, card } = carded();
