@@ -16389,6 +16389,23 @@ fn m28_a_sixth_part_is_refused_with_the_fix_to_group_the_rest_as_other() {
 }
 
 #[test]
+fn m28_a_part_with_a_negative_row_is_refused_even_when_its_rows_add_up_above_zero() {
+    let mut v = fixture("donut");
+    v["data"]["rows"] = serde_json::json!([
+        {"service": "EC2", "spend": 10},
+        {"service": "EC2", "spend": -5},
+        {"service": "S3", "spend": 20}
+    ]);
+    let mut negative = fixture("donut");
+    negative["data"]["rows"][2]["spend"] = (-800).into();
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        scene_of(&negative).unwrap_err().to_string(),
+        "M28: a part with a negative row is refused as a single negative row is"
+    );
+}
+
+#[test]
 fn m28_a_tiny_share_reads_under_1_and_keeps_a_sliver_and_a_zero_part_only_its_row() {
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents/worst-case/donut-worst.json");

@@ -79,12 +79,27 @@ fn parts(intent: &Intent) -> Vec<(String, f64)> {
     out
 }
 
-/// Refuses a donut that cannot be drawn right (ADR-003): a negative amount,
+/// Whether any row whose `y` cell is a number has a negative amount.
+fn has_negative_row(intent: &Intent) -> bool {
+    if intent.column("x").is_none() {
+        return false;
+    }
+    let Some(y) = intent.column("y") else {
+        return false;
+    };
+    intent
+        .table
+        .rows
+        .iter()
+        .any(|row| row[y].number().is_some_and(|v| v < 0.0))
+}
+
+/// Refuses a donut that cannot be drawn right (ADR-003): a negative row,
 /// fewer than two parts or more than [`MAX_PARTS`], parts that add up to
 /// nothing, more than one part named, or more parts than `pal` tells apart.
 pub(super) fn check(form: &Form, intent: &Intent, pal: &Palette) -> Result<(), IntentError> {
     let parts = parts(intent);
-    if parts.iter().any(|(_, v)| *v < 0.0) {
+    if has_negative_row(intent) {
         return Err(IntentError::new(
             "data.rows",
             format!("{} needs amounts of zero or more", form.name),
