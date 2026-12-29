@@ -208,10 +208,10 @@ impl Track {
 
 /// How a `tiles` or an `install.sh` that pins no nightly key gets nightly
 /// `new`: the `install.sh` on that nightly's own release page, which pins
-/// one, or the next release.
+/// one, or the latest release by `tiles update --channel stable`.
 fn by_its_own_install_sh(repo: &str, new: Version) -> String {
     format!(
-        "the install.sh on its own release page pins one, so run curl -fsSL https://github.com/{repo}/releases/download/v{new}/install.sh | sh -s v{new}, or wait for the next release"
+        "the install.sh on its own release page pins one, so run curl -fsSL https://github.com/{repo}/releases/download/v{new}/install.sh | sh -s v{new}, or run tiles update --channel stable for the latest release"
     )
 }
 

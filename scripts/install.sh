@@ -162,7 +162,7 @@ fi
 # its files is downloaded: its signature could not be checked. The
 # install.sh on the nightly's own release page pins one.
 no_nightly_key() { # <tag or archive> <tag>
-  echo "tiles: $1 is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/$repo/releases/download/$2/install.sh | sh -s $2, or wait for the next release" >&2
+  echo "tiles: $1 is a nightly build, and this install.sh pins no nightly key to check its signature with; not installed; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/$repo/releases/download/$2/install.sh | sh -s $2, or run this install.sh with no tag for the latest release" >&2
   exit 1
 }
 case "$tag" in *-nightly.*) track=nightly; [ -n "$nightly_signing_key" ] || no_nightly_key "$tag" "$tag" ;; esac

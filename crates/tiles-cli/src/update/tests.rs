@@ -2722,7 +2722,7 @@ fn a_nightly_signed_with_the_release_key_or_another_namespace_is_refused() {
         })
         .unwrap_err(),
         format!(
-            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}, or wait for the next release"
+            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}, or run tiles update --channel stable for the latest release"
         )
     );
     assert!(
@@ -2892,7 +2892,7 @@ fn the_notice_names_a_nightly_only_on_the_nightly_track() {
     // own release page, as the nightly's release notes do.
     assert_eq!(
         notice("9.9.9", &state, Installed::InPlace, Track::Nightly, "tileshq/tiles", "").as_deref(),
-        Some(format!("Tiles v{NIGHTLY} is available, a nightly build this tiles pins no key to check; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}, or wait for the next release").as_str())
+        Some(format!("Tiles v{NIGHTLY} is available, a nightly build this tiles pins no key to check; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}, or run tiles update --channel stable for the latest release").as_str())
     );
     // A nightly build gets the daily check, and a newer release is named
     // on either track, with a nightly key pinned or not.
@@ -2951,7 +2951,7 @@ fn the_shipped_nightly_key_takes_no_other_signature() {
     // still are, by the signature.
     let refused = if nightly_key().is_empty() {
         format!(
-            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}, or wait for the next release"
+            "v{NIGHTLY} is a nightly build, and this tiles pins no nightly key to check its signature with; nothing was replaced; the install.sh on its own release page pins one, so run curl -fsSL https://github.com/tileshq/tiles/releases/download/v{NIGHTLY}/install.sh | sh -s v{NIGHTLY}, or run tiles update --channel stable for the latest release"
         )
     } else {
         "SHA256SUMS is not signed by the Tiles nightly key; nothing was replaced".to_string()
