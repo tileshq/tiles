@@ -1,0 +1,18 @@
+== prompts_now 08:12:11Z (HB-start)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 08:13:05Z (HB-end)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock

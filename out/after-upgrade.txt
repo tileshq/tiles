@@ -1,0 +1,12 @@
+=== after upgrade ===
+tiles 0.4.0
+Code: FSL-1.1-ALv2, the Functional Source License (LICENSE)
+Design pack 3: the Tiles Design Licence (LICENSE-design)
+Inter font: the SIL Open Font License 1.1
+tiles is /opt/homebrew/bin/tiles
+/Users/lume/b46/run-HB.sh: line 88: command: -a: invalid option
+command: usage: command [-pVv] command [arg ...]
+command -v -a exit 2
+tiles 0.4.0
+b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18  /opt/homebrew/opt/tiles/bin/tiles
+A1 sha b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18

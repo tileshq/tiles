@@ -1,0 +1,8 @@
+  # Formulae cannot put `url` inside `on_arm` / `on_intel`, so pick the
+    url "https://github.com/tileshq/tiles/releases/download/v0.4.0/tiles-v0.4.0-aarch64-apple-darwin.tar.gz"
+    sha256 "e0a1c05294890d3959a65a89d6849506730a48acf20c98a45e2503e5b0e89bd9"
+    url "https://github.com/tileshq/tiles/releases/download/v0.4.0/tiles-v0.4.0-x86_64-apple-darwin.tar.gz"
+    sha256 "43ce9139e0b30caf9d08bb13783a355e856c61a71b8a67686fd5a0fe2c6c8d55"
+    root_url "https://github.com/tileshq/tiles/releases/download/v0.4.0"
+    sha256 cellar: :any_skip_relocation, arm64_big_sur: "b1977d8bcd3e757d8b6afee5e163a19969426b5ad94a5d00cd570a9334ed522a"
+    sha256 cellar: :any_skip_relocation, big_sur:       "4c513cfa8724d9f5bcd4e87756e1d437e7307998b758191583d88078df1099ea"

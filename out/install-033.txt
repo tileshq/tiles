@@ -1,0 +1,11 @@
+==> Trusted formula tileshq/tap/tiles
+==> Fetching downloads for: tiles
+✔︎ Bottle tiles (0.3.3)
+==> Installing tiles from tileshq/tap
+==> Pouring tiles-0.3.3.arm64_big_sur.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/tiles/0.3.3: 4 files, 22.1MB
+==> Caveats
+==> tiles
+Next, run `tiles setup`. It finds the coding tools on your PATH
+and asks once before it changes anything.
+install-033 exit 0

@@ -1,0 +1,7 @@
+=== brew --version ===
+Homebrew 7.0.22
+=== brew tap ===
+=== brew list tiles ===
+exit 1
+=== ls homebrew tiles ===
+ls: /opt/homebrew/bin/tiles: No such file or directory

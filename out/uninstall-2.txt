@@ -1,0 +1,2 @@
+Warning: Treating tiles as a formula. For the cask, use homebrew/cask/tiles or specify the `--cask` flag. To silence this message, use the `--formula` flag.
+Uninstalling /opt/homebrew/Cellar/tiles/0.4.0... (4 files, 23.4MB)

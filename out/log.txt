@@ -1,0 +1,9 @@
+08:12:11Z HB start 2026-12-29T08:12:11Z
+08:12:11Z RC v0.4.0 release binary
+08:12:11Z whole-screen still HB-start
+HB 0.3.3 install wall 9.07 s
+HB upgrade wall 4.15 s
+HB fresh install wall 3.62 s
+08:13:05Z whole-screen still HB-end
+HB job wall 54.38 s
+08:13:05Z HB end 2026-12-29T08:13:05Z

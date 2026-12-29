@@ -1,0 +1,29 @@
+Homebrew keeps this machine's tiles, /opt/homebrew/bin/tiles; running brew upgrade tileshq/tap/tiles
+==> Auto-updating Homebrew...
+Adjust how often this is run with `$HOMEBREW_AUTO_UPDATE_SECS` or disable with
+`$HOMEBREW_NO_AUTO_UPDATE=1`. Hide these hints with `$HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+==> Homebrew's analytics have entirely moved to our InfluxDB instance in the EU.
+We gather less data than before and have destroyed all Google Analytics data:
+  https://docs.brew.sh/Analytics
+Please reconsider re-enabling analytics to help our volunteer maintainers with:
+  brew analytics on
+==> Homebrew is run entirely by unpaid volunteers. Please consider donating:
+  https://github.com/Homebrew/brew#-donations
+
+==> Trusted formula tileshq/tap/tiles
+==> Fetching downloads for: tileshq/tap/tiles
+✔︎ Bottle tiles (0.4.0)
+==> Upgrading tileshq/tap/tiles
+  0.3.3 -> 0.4.0 
+==> Pouring tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/tiles/0.4.0: 4 files, 23.4MB
+==> Cleanup
+Removing: /opt/homebrew/Cellar/tiles/0.3.3... (4 files, 22.1MB)
+To skip automatic cleanup, set `HOMEBREW_NO_INSTALL_CLEANUP=1`.
+Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+==> Caveats
+==> tiles
+Next, run `tiles setup`. It finds the coding tools on your PATH
+and asks once before it changes anything.
+tiles at /opt/homebrew/bin/tiles is version 0.4.0
+exit 0

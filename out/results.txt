@@ -1,0 +1,103 @@
+HB R-A4 Homebrew install 0.3.3, upgrade to the RC, fresh install
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: <0.1% (not readable live)
+Grok weekly % after HB: <0.1% (not readable live)
+
+Step 0:
+  Route A, TAG=v0.4.0
+  release published 2026-12-28T22:50:08Z, isPrerelease false, 8 assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  344 in RC: 0
+  auth-check branch pushed through guard, then deleted
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+
+Rig sha256: all matched; rig files not staged
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+prompts_now HB-start: dialogs none
+still HB-start: desktop, no dialog
+
+HB step 1 before:
+  Homebrew 7.0.22
+  brew tap: none
+  brew list tiles: exit 1
+  /opt/homebrew/bin/tiles: No such file or directory
+  TAPPED_BEFORE=no
+  step 1 PASS
+
+HB step 2:
+  tapped tileshq/tap
+  tap checkout 46da8ff tiles 0.3.3 2026-12-23T10:55:41Z
+  install wall 9.07 s
+  Pouring tiles-0.3.3.arm64_big_sur.bottle.tar.gz
+  /opt/homebrew/bin/tiles --version: tiles 0.3.3 (chart schema 1)
+  step 2 PASS
+
+HB step 3:
+  tap head: e00a0c0 tiles 0.4.0 2026-12-28T22:50:20Z
+  formula urls and sha256 logged in formula.txt
+  step 3 PASS
+
+HB step 4:
+  v0.3.3 tiles update:
+    Homebrew keeps this machine's tiles, /opt/homebrew/bin/tiles; running brew upgrade tileshq/tap/tiles
+    tiles update then poured tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles at /opt/homebrew/bin/tiles is version 0.4.0
+    exit 0
+  that update ran brew without HOMEBREW_NO_AUTO_UPDATE, so brew auto-updated during the update
+  step 4 PASS (named brew upgrade)
+
+HB step 5:
+  brew upgrade wall 4.15 s
+  upgrade.txt: Warning: tileshq/tap/tiles 0.4.0 already installed
+  the 0.4.0 bottle had already been poured by step 4's tiles update
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  type -a tiles: tiles is /opt/homebrew/bin/tiles (exactly one)
+  brew list --versions tiles: tiles 0.4.0
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18 (equals A1)
+  tiles check exit 0
+  check lines:
+    pass version: tiles 0.4.0, from release v0.4.0
+    pass codex: /Users/lume/b46/homeB/agent/codex, drawn as text by tiles run, and shown in the window beside the terminal
+    pass codex version: Codex 0.163.0, the version Tiles is tested with
+    pass theme: obsidian, the default, for every coding tool
+    pass cards: /Users/lume/b46/homeB/Library/Caches/tiles/cards, 0 saved
+  no fail line
+  step 5 PASS
+
+HB step 6:
+  fresh install wall 3.62 s
+  Pouring tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+  tiles --version: tiles 0.4.0
+  step 6 PASS
+
+HB step 7:
+  brew uninstall tiles
+  brew untap tileshq/tap
+  brew list tiles: exit 1
+  /opt/homebrew/bin/tiles: gone
+  brew tap: none
+  real ~/.local/bin still absent
+  step 7 PASS
+
+prompts_now HB-end: dialogs none
+
+Verdicts:
+  HB PASS
+
+gh auth status before HB push: Logged in to github.com account cursor
+gh auth exit 0
+guard: nothing dropped
+HB job wall 54.38 s
+HB start 2026-12-29T08:12:11Z end 2026-12-29T08:13:05Z

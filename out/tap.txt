@@ -1,0 +1,4 @@
+==> Tapping tileshq/tap
+Cloning into '/opt/homebrew/Library/Taps/tileshq/homebrew-tap'...
+Tapped 1 formula (14 files, 17.6KB).
+tap exit 0
