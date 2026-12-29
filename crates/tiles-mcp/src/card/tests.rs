@@ -1312,15 +1312,6 @@ fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
             pair("TILES_TEXT_BLOCK", "0")
         ]
     );
-    let asked = |v: Option<&str>| {
-        crate::look_from_env(&|k| {
-            (k == "TILES_TEXT_BLOCK")
-                .then(|| v.map(String::from))
-                .flatten()
-        })
-        .text
-    };
-    assert!(asked(Some("1")) && !asked(Some("0")) && !asked(None));
     assert_eq!(
         names(
             false,
@@ -1341,6 +1332,20 @@ fn only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it() {
         short,
         "the run's own default stands over what it inherits"
     );
+}
+
+/// The server reads each of `tiles run`'s asks as on only when it is `1`.
+#[test]
+fn the_server_reads_each_ask_as_on_only_at_one() {
+    let asked = |v: Option<&str>| {
+        crate::look_from_env(&|k| {
+            (k == "TILES_TEXT_BLOCK")
+                .then(|| v.map(String::from))
+                .flatten()
+        })
+        .text
+    };
+    assert!(asked(Some("1")) && !asked(Some("0")) && !asked(None));
     for (value, bare) in [
         (Some("1"), true),
         (Some("0"), false),
