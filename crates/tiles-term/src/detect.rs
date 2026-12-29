@@ -1075,7 +1075,8 @@ fn found_terminal(
 /// with it off, it names neither, and a picture sent there is never shown.
 /// A kitty graphics picture sent to one that names sixel alone is never shown
 /// either. A terminal the person named (`forced`), or one with a multiplexer
-/// `between` it and Tiles, which answers for it, keeps its route.
+/// `between` it and Tiles, which answers for it, keeps its route. A terminal
+/// Tiles does not know is routed by what its replies list.
 fn native_route(
     terminal: Terminal,
     forced: Option<Terminal>,
@@ -1097,6 +1098,18 @@ fn native_route(
              (VS Code's terminal.integrated.enableImages is off)",
         );
         return Route::Text;
+    }
+    if terminal == Terminal::Unknown
+        && let Some(r) = replies
+    {
+        if r.kitty_graphics {
+            reason.push_str("; answered the kitty graphics query");
+            return Route::KittyPrecut;
+        }
+        if r.sixel {
+            reason.push_str("; device attributes list sixel");
+            return Route::Sixel;
+        }
     }
     terminal.native_route()
 }
@@ -1184,17 +1197,6 @@ pub fn detect(
         replies,
         &mut reason,
     );
-    if terminal == Terminal::Unknown
-        && let Some(r) = replies
-    {
-        if r.kitty_graphics {
-            route = Route::KittyPrecut;
-            reason.push_str("; answered the kitty graphics query");
-        } else if r.sixel {
-            route = Route::Sixel;
-            reason.push_str("; device attributes list sixel");
-        }
-    }
     match multiplexer {
         Some(Multiplexer::Herdr) if terminal == Terminal::Unknown && forced_terminal.is_none() => {
             route = Route::KittyPrecut;
