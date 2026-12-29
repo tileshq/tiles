@@ -565,11 +565,21 @@ pub struct Kept {
 impl Kept {
     /// Keeps the keys among `read`, which `wait` read ([`typed`]), after
     /// those kept so far. An answer the last wait left cut is read again
-    /// with `read`, so its rest, there, makes it whole and it is taken
-    /// out.
+    /// with `read` when `read` holds its rest, which makes it whole and it
+    /// is taken out; otherwise it was keys, and stays so, and no key typed
+    /// after it is lost (ADR-109).
     pub fn read(&mut self, read: &[u8], wait: Wait) {
-        let mut bytes = self.bytes.split_off(self.bytes.len() - self.cut);
-        bytes.extend_from_slice(read);
+        let earlier = self.bytes.split_off(self.bytes.len() - self.cut);
+        let mut bytes = [&earlier[..], read].concat();
+        let joined = match answer(&bytes) {
+            Some(Answer::Cut) => true,
+            Some(Answer::Own(n)) => n > earlier.len() && asked(&bytes[..n]),
+            _ => false,
+        };
+        if !earlier.is_empty() && !read.is_empty() && !joined {
+            self.bytes.extend(earlier);
+            bytes = read.to_vec();
+        }
         let (kept, _) = keys_and_cut(&bytes, wait, false);
         let (before, cut) = keys_and_cut(&bytes, wait, true);
         self.cut = cut.map_or(0, |_| kept.len() - before.len());
@@ -2626,5 +2636,49 @@ mod tests {
         ahead.append(kept(&[(b"\x1b[?62;", First)]));
         assert!(ahead.held());
         assert_eq!(ahead.bytes(), b"q\x1b[?62;");
+    }
+
+    #[test]
+    fn keys_typed_after_a_cut_that_is_no_answer_are_kept() {
+        use super::Wait::{First, Live};
+        // Alt and `]` or `_` pressed as the first wait ends, then keys typed
+        // in the second round before its answer: no rest of a cut answer.
+        for (reads, left) in [
+            (
+                &[
+                    (&b"\x1b]"[..], First),
+                    (&b"ab\x1b_Gi=31;OK\x1b\\"[..], Live),
+                ][..],
+                &b"\x1b]ab"[..],
+            ),
+            (
+                &[
+                    (&b"\x1b_"[..], First),
+                    (&b"ab\x1b_Gi=31;OK\x1b\\"[..], Live),
+                ][..],
+                &b"\x1b_ab"[..],
+            ),
+        ] {
+            let kept = kept(reads);
+            assert!(kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), left, "{reads:?}");
+        }
+        // A cut answer's rest still makes it whole, in one read or two.
+        for reads in [
+            &[
+                (&b"\x1b]11;rgb:12"[..], First),
+                (&b"34/5678/9abc\x1b\\"[..], Live),
+            ][..],
+            &[(&b"\x1b_Gi=3"[..], First), (&b"1;OK\x1b\\"[..], Live)][..],
+            &[
+                (&b"\x1b[?62;"[..], First),
+                (&b"4"[..], Live),
+                (&b"c"[..], Live),
+            ][..],
+        ] {
+            let kept = kept(reads);
+            assert!(!kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), b"", "{reads:?}");
+        }
     }
 }
