@@ -1,0 +1,123 @@
+WK R-K1 Warp start, echo and idle cost
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: 2.4% (not readable live)
+Grok weekly % after WK: 2.4% (not readable live)
+B46 cleanup: deleted /Users/lume/b46, freed 1320060 KB (1.3G)
+
+Step 0:
+  Route A, TAG=v0.4.0
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+
+RC binary:
+  Signature (matches the release key)
+  Checksum (matches SHA256SUMS)
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  N=3
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+  install wall 1.03 s
+  Next time: tiles update
+
+Brief and rig from scratch/grok-b48-brief at f2e22d1a3a02245fd550f3daa23cd1803e248937
+  b48/brief.md sha256 0ead22ac23c7c415bc5f8261eb057b17071e9a61958631942ac055d680f8f015
+  b48/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  b48/rig/rc1.sh sha256 acb561d894cbe27f3713382ab85b8306368c93689f440eaa1b510e93df1d2927
+  b48/rig/stand.py sha256 b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  b48/rig/probe.py sha256 d7dfa93840f4fc293ea2bc6bad3f0e7765e39025921d3c15ddba6bf0381d611e
+  b48/rig/inline.py sha256 e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  b48/rig/killme.py sha256 d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  b48/rig/modes.py sha256 f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  b48/rig/bar.json sha256 dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  b48/rig/cost.py sha256 fb5c7dd6d3ccb1d0124e327dd4a1a90ab25e2d9d5258ddbe9dca90c52eb2537c
+  rig files not staged
+
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Warp 0.2026.12.16.08.18.00 already installed
+  pid 10716 /Applications/Warp.app/Contents/MacOS/stable
+  no Gatekeeper dialog
+  no setup clicks
+  restored B42 tabs logged, not clicked
+  Tips banner logged, not clicked
+  asked size 1000x900
+  given 0, 30, 1000, 699
+  doctor size: 89 cols, 41 rows
+
+Doctor Warp:
+  terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+  cell size: 8x16 device px
+  scale: 1
+  check exit 0
+  pass terminal: warp, route kitty-precut
+
+prompts_now WK-start: dialogs none
+prompts_now WK-warp-open: dialogs none
+prompts_now WK-before-tab: dialogs none
+prompts_now WK: dialogs none
+
+WK step 1:
+  load at type: { 3.35 4.53 4.20 }
+  still WK-1-start: Warp tab running bash WK.sh, sticky header shows the command
+  size 89 x 41
+
+WK step 2:
+  WK-result.txt appeared
+  load at end: { 3.62 5.20 4.89 }
+  still WK-2-end: cost result and cost exit 0, shell back
+  cost.py wall about 16m 35s from the Warp header
+
+WK-result.txt:
+WK | VOID (load at or over 2) | start RECORD (load at or over 2) (start ms median ON 286.0 OFF 268.0 (Tiles adds 18.0), p90 ON 722.0 OFF 623.1, over 20+20 sessions; card ms median ON 293.1 OFF 268.0; C72's ratio against the stand-in alone: median x1.07 (C72 rule <= x1.10), p90 x1.16 (<= x1.15); no verdict here (no older-path figure for this machine): compare with P10); echo RECORD (load at or over 2) (echo ms median ON 0.34 OFF 0.06 (Tiles adds 0.28), p90 ON 0.70 OFF 0.11, 1000+1000 keys, 0 missed; C72's rule against the stand-in alone: ON <= 1.07; no verdict here (no older-path figure for this machine): compare with P10); idle VOID (load at or over 2; measured PASS) (idle CPU % of the session's process tree over 60 s, median ON 0.00 OFF 0.00 (rule ON <= OFF + 0.5, C72), 3+3 sessions; bytes sent while idle ON 0 OFF 0; idle wakeups median ON 0 OFF 0); picture PASS (first picture write (kitty a=T/a=p or sixel) after BLOCKEND, ms median 10.5, max 11.7; late (over 1 s) or missing: none); ON traces PASS (20 ON traces, route kitty-precut; the card's 'whole:' line missing in none; 'compose: gave up' in none); load VOID (load at or over 2) (1-minute load at each session 2.00 to 10.83, at the end 6.62)
+
+Cost numbers:
+  start median ON 286.0 ms OFF 268.0 ms (Tiles adds 18.0); p90 ON 722.0 OFF 623.1
+  echo median ON 0.34 ms OFF 0.06 ms (Tiles adds 0.28); p90 ON 0.70 OFF 0.11; 0 missed
+  idle median ON 0.00 % OFF 0.00 %
+  picture median 10.5 ms max 11.7 ms
+  start RECORD; echo RECORD
+  idle measured PASS, VOID for load
+  picture PASS
+  ON traces PASS, route kitty-precut
+  load VOID
+
+ON traces:
+  WK-s00-on-trace.txt: kitty-precut; 8b6d8d whole:
+  WK-s02-on-trace.txt: kitty-precut; 7b5f18 whole:
+  no compose: gave up
+
+WK-lab removed after the result
+
+Verdicts:
+  WK VOID (load at or over 2; measured 2.00 to 10.83)
+
+ps rows used:
+  10716 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+
+gh auth status before WK push: Logged in to github.com account cursor
+gh auth exit 0
+guard: nothing dropped
+WK job wall 1043.07 s
+WK start 2026-12-29T08:20:49Z end 2026-12-29T08:38:08Z
+pushed file count: 22

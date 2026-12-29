@@ -1,0 +1,10 @@
+08:20:49Z WK start 2026-12-29T08:20:49Z
+08:20:49Z RC v0.4.0 release binary
+08:20:49Z Grok weekly % start: 2.4% (not readable live)
+08:20:49Z B46 cleanup: deleted /Users/lume/b46, freed 1320060 KB (1.3G)
+08:20:50Z whole-screen still WK-start
+08:21:11Z whole-screen still WK-warp-open
+08:21:20Z asked size 1000x900 pt of pid 10716
+08:21:24Z still WK-doctor (window 88)
+08:21:42Z still WK-1-start (window 88)
+08:38:08Z still WK-2-end (window 88)

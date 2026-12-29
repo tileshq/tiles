@@ -1,0 +1,2 @@
+  PID  PPID TTY      COMM
+10716     1 ??       /Applications/Warp.app/Contents/MacOS/stable

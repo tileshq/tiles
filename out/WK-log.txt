@@ -1,0 +1,43 @@
+00:21:34 cost.py WK: tiles /Users/lume/b48/bin/tiles; cpu libproc, 4.17e-08 s a unit measured, 4.17e-08 used; 20 rounds of ON then OFF, 50 keys each, idle 60 s in rounds [1, 8, 15]; start rule record; TERM_PROGRAM WarpTerminal; size os.terminal_size(columns=89, lines=41)
+00:23:09 settle: 1-minute load 2.00 after 95 s (waits up to 120 s for under 2)
+00:23:20 #0 ON: start 767.0 ms, card 767.0 ms, picture 11.7 ms after BLOCKEND, echo median 0.35 ms, load 2.00, ended on q
+00:23:31 #1 OFF: start 263.7 ms, card 263.7 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 2.15, ended on q
+00:24:42 #2 ON: start 278.1 ms, card 278.1 ms, picture 11.0 ms after BLOCKEND, echo median 0.33 ms, idle 0.00 %, load 2.56, ended on q
+00:25:54 #3 OFF: start 782.7 ms, card 782.8 ms, picture - ms after BLOCKEND, echo median 0.15 ms, idle 0.00 %, load 2.07, ended on q
+00:26:06 #4 ON: start 739.1 ms, card 749.5 ms, picture 9.1 ms after BLOCKEND, echo median 0.34 ms, load 4.25, ended on q
+00:26:17 #5 OFF: start 265.2 ms, card 265.2 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 4.21, ended on q
+00:26:28 #6 ON: start 261.4 ms, card 261.4 ms, picture 10.3 ms after BLOCKEND, echo median 0.34 ms, load 4.33, ended on q
+00:26:39 #7 OFF: start 264.4 ms, card 264.4 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 3.89, ended on q
+00:26:50 #8 ON: start 268.5 ms, card 268.5 ms, picture 10.4 ms after BLOCKEND, echo median 0.63 ms, load 3.40, ended on q
+00:27:01 #9 OFF: start 261.5 ms, card 261.5 ms, picture - ms after BLOCKEND, echo median 0.19 ms, load 3.34, ended on q
+00:27:13 #10 ON: start 271.2 ms, card 271.2 ms, picture 10.5 ms after BLOCKEND, echo median 0.36 ms, load 3.35, ended on q
+00:27:24 #11 OFF: start 272.6 ms, card 272.6 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 3.07, ended on q
+00:27:35 #12 ON: start 296.7 ms, card 296.7 ms, picture 10.5 ms after BLOCKEND, echo median 0.34 ms, load 3.29, ended on q
+00:27:46 #13 OFF: start 290.7 ms, card 290.7 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 7.43, ended on q
+00:27:57 #14 ON: start 279.0 ms, card 289.2 ms, picture 11.1 ms after BLOCKEND, echo median 0.36 ms, load 6.51, ended on q
+00:28:08 #15 OFF: start 267.8 ms, card 267.8 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 6.11, ended on q
+00:29:20 #16 ON: start 291.4 ms, card 303.4 ms, picture 11.4 ms after BLOCKEND, echo median 0.34 ms, idle 0.00 %, load 5.39, ended on q
+00:30:31 #17 OFF: start 708.9 ms, card 708.9 ms, picture - ms after BLOCKEND, echo median 0.06 ms, idle 0.00 %, load 7.03, ended on q
+00:30:43 #18 ON: start 720.1 ms, card 731.7 ms, picture 11.1 ms after BLOCKEND, echo median 0.34 ms, load 6.84, ended on q
+00:30:54 #19 OFF: start 265.5 ms, card 265.5 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 6.81, ended on q
+00:31:05 #20 ON: start 283.1 ms, card 283.1 ms, picture 10.8 ms after BLOCKEND, echo median 0.34 ms, load 6.36, ended on q
+00:31:16 #21 OFF: start 262.8 ms, card 262.8 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 8.85, ended on q
+00:31:28 #22 ON: start 284.3 ms, card 294.7 ms, picture 0.0 ms after BLOCKEND, echo median 0.93 ms, load 10.68, ended on q
+00:31:39 #23 OFF: start 263.3 ms, card 263.3 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 9.72, ended on q
+00:31:50 #24 ON: start 279.4 ms, card 291.5 ms, picture 0.0 ms after BLOCKEND, echo median 0.34 ms, load 9.06, ended on q
+00:32:01 #25 OFF: start 268.1 ms, card 268.1 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 7.90, ended on q
+00:32:12 #26 ON: start 296.5 ms, card 296.5 ms, picture 11.3 ms after BLOCKEND, echo median 0.34 ms, load 6.45, ended on q
+00:32:23 #27 OFF: start 264.0 ms, card 264.0 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 5.93, ended on q
+00:32:35 #28 ON: start 277.7 ms, card 289.1 ms, picture 0.0 ms after BLOCKEND, echo median 0.33 ms, load 5.39, ended on q
+00:32:46 #29 OFF: start 270.3 ms, card 270.3 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 4.87, ended on q
+00:33:57 #30 ON: start 290.8 ms, card 290.8 ms, picture 10.5 ms after BLOCKEND, echo median 0.33 ms, idle 0.00 %, load 4.96, ended on q
+00:35:08 #31 OFF: start 613.6 ms, card 613.6 ms, picture - ms after BLOCKEND, echo median 0.06 ms, idle 0.00 %, load 3.49, ended on q
+00:35:20 #32 ON: start 662.5 ms, card 662.5 ms, picture 11.6 ms after BLOCKEND, echo median 0.33 ms, load 4.13, ended on q
+00:35:31 #33 OFF: start 262.2 ms, card 262.2 ms, picture - ms after BLOCKEND, echo median 0.15 ms, load 3.87, ended on q
+00:35:42 #34 ON: start 265.8 ms, card 275.9 ms, picture 0.0 ms after BLOCKEND, echo median 0.63 ms, load 9.82, ended on q
+00:35:54 #35 OFF: start 279.2 ms, card 279.2 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 8.47, ended on q
+00:36:05 #36 ON: start 287.6 ms, card 296.5 ms, picture 10.6 ms after BLOCKEND, echo median 0.34 ms, load 10.83, ended on q
+00:36:16 #37 OFF: start 332.4 ms, card 332.4 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 9.87, ended on q
+00:36:27 #38 ON: start 291.0 ms, card 301.9 ms, picture 0.0 ms after BLOCKEND, echo median 0.35 ms, load 9.14, ended on q
+00:36:38 #39 OFF: start 275.2 ms, card 275.2 ms, picture - ms after BLOCKEND, echo median 0.06 ms, load 8.12, ended on q
+00:36:39 WK | VOID (load at or over 2) | start RECORD (load at or over 2) (start ms median ON 286.0 OFF 268.0 (Tiles adds 18.0), p90 ON 722.0 OFF 623.1, over 20+20 sessions; card ms median ON 293.1 OFF 268.0; C72's ratio against the stand-in alone: median x1.07 (C72 rule <= x1.10), p90 x1.16 (<= x1.15); no verdict here (no older-path figure for this machine): compare with P10); echo RECORD (load at or over 2) (echo ms median ON 0.34 OFF 0.06 (Tiles adds 0.28), p90 ON 0.70 OFF 0.11, 1000+1000 keys, 0 missed; C72's rule against the stand-in alone: ON <= 1.07; no verdict here (no older-path figure for this machine): compare with P10); idle VOID (load at or over 2; measured PASS) (idle CPU % of the session's process tree over 60 s, median ON 0.00 OFF 0.00 (rule ON <= OFF + 0.5, C72), 3+3 sessions; bytes sent while idle ON 0 OFF 0; idle wakeups median ON 0 OFF 0); picture PASS (first picture write (kitty a=T/a=p or sixel) after BLOCKEND, ms median 10.5, max 11.7; late (over 1 s) or missing: none); ON traces PASS (20 ON traces, route kitty-precut; the card's 'whole:' line missing in none; 'compose: gave up' in none); load VOID (load at or over 2) (1-minute load at each session 2.00 to 10.83, at the end 6.62)
