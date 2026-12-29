@@ -1,0 +1,15 @@
+08:49:57Z whole-screen still TT-start
+08:50:05Z still TT-1-doctor (window 182)
+08:50:05Z whole-screen still TT-1-doctor-whole
+08:50:14Z whole-screen still TT-doctor-closed
+08:50:19Z whole-screen still TT-2-card
+08:50:28Z whole-screen still TT-3-closed
+08:50:38Z whole-screen still TT-card-window-closed
+08:50:40Z whole-screen still TT-4-nowin
+08:50:50Z whole-screen still TT-5-nowin-closed
+08:50:51Z opencode models exit 0 (opencode v2.6.7)
+08:50:54Z OpenCode free model opencode/flint-v1.1-free answers pong
+08:51:27Z whole-screen still TT-oc-ready
+08:51:45Z whole-screen still TT-6-oc
+08:52:05Z whole-screen still TT-7-oc-quit
+08:52:25Z whole-screen still TT-end

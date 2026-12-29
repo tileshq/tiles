@@ -1,0 +1,4 @@
+compose: as text, the terminal shows no pictures
+tiles session 1896a45c82ca7cf0 on the text route, 30 rows by 120 columns
+compose: drawn by the text sink
+    380.8 f6b742 whole: its block is on screen with its card

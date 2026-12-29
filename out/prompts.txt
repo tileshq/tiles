@@ -1,0 +1,63 @@
+== prompts_now 08:49:57Z (TT-start)
+dialogs: none
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 08:50:03Z (TT-doctor-open)
+dialogs: none
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+182 pid 24976 layer 0 Terminal: lume — TT-doctor.command — bash --noprofile --norc -i — 120×30
+== prompts_now 08:50:14Z (TT-doctor-closed)
+dialogs: none
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 08:50:14Z (TT-before-card)
+dialogs: none
+188 pid 191 layer 2147483630 Window Server: StatusIndicator
+187 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 08:50:38Z (TT-before-nowin)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+198 pid 191 layer 2147483630 Window Server: StatusIndicator
+197 pid 191 layer 2147483630 Window Server: StatusIndicator
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 08:51:01Z (TT-before-oc)
+dialogs: none
+3 pid 191 layer 2147483630 Window Server: Cursor
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock
+== prompts_now 08:52:25Z (TT-end)
+dialogs: none
+36 pid 659 layer 25 Control Center: Item-0
+32 pid 659 layer 25 Control Center: BentoBox-0
+31 pid 659 layer 25 Control Center: Clock
+20 pid 191 layer 24 Window Server: Menubar
+14 pid 728 layer 21 Notification Center: Notification Center
+6 pid 690 layer 20 Dock: Dock

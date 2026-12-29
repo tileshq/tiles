@@ -1,0 +1,2 @@
+  PID  PPID TTY      COMM
+24976     1 ??       /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal

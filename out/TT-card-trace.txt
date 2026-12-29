@@ -1,0 +1,6 @@
+compose: as text, the terminal shows no pictures
+tiles session 18979256f6ad3f78 on the text route, 30 rows by 120 columns
+compose: drawn by the text sink
+    440.9 db998e whole: its block is on screen with its card
+window: opened with db998e
+window: closed as tiles run ended

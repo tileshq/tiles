@@ -1,0 +1,14 @@
+compose: as text, the terminal shows no pictures
+tiles session 1891bf61ea26fdb0 on the text route, 30 rows by 120 columns
+compose: drawn by the text sink
+window: opened with 47143f
+  39341.5 47143f whole: its block is on screen with its card
+compose: dropped APC G (kitty graphics) (1)
+compose: dropped CSI >0q (1)
+compose: dropped CSI ? u, not spoken here (1)
+compose: dropped OSC 10 query, colour not known (1)
+compose: dropped OSC 1337 set (1)
+compose: dropped OSC 66 set (2)
+compose: dropped OSC 7501 query (1)
+compose: dropped OSC 99 set (1)
+window: closed as tiles run ended
