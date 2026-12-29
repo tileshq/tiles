@@ -31,8 +31,9 @@ import sys
 import urllib.request
 from typing import Callable
 
-# This gate's own job in ci.yml, skipped on every pull_request run.
-GATE_JOB = "main-gate"
+# This gate's own job in ci.yml, skipped on every pull_request run, by its
+# `name:`, which is how the jobs API lists it (its key is `main-gate`).
+GATE_JOB = "main gate"
 
 SHA = re.compile(r"[0-9a-f]{40}")
 
