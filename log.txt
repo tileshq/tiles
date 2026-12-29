@@ -1,0 +1,68 @@
+09:30:37Z screen 1280x800, visible frame 1280x699 at 0,30
+09:30:37Z whole-screen still RS-start
+09:30:38Z asked size 1000x690 pt of pid 3627
+09:30:38Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:30:41Z fits RS: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:30:41Z still RS-tab (window 54)
+09:30:42Z still RS-stty (window 54)
+09:30:53Z screen 1280x800, visible frame 1280x699 at 0,30
+09:30:53Z fits RS-ris: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:30:53Z still RS-ris-tab (window 54)
+09:30:55Z still RS-ris-1-a (window 54)
+09:30:56Z still RS-ris-1-c1 (window 54)
+09:30:56Z still RS-ris-1-c2 (window 54)
+09:30:56Z still RS-ris-1-c3 (window 54)
+09:30:56Z still RS-ris-1-b (window 54)
+09:30:57Z still RS-ris-2-a (window 54)
+09:30:58Z still RS-ris-2-c1 (window 54)
+09:30:58Z still RS-ris-2-c2 (window 54)
+09:30:58Z still RS-ris-2-c3 (window 54)
+09:30:58Z still RS-ris-2-b (window 54)
+09:30:59Z still RS-ris-3-a (window 54)
+09:31:00Z still RS-ris-3-c1 (window 54)
+09:31:00Z still RS-ris-3-c2 (window 54)
+09:31:00Z still RS-ris-3-c3 (window 54)
+09:31:01Z still RS-ris-3-b (window 54)
+09:31:12Z screen 1280x800, visible frame 1280x699 at 0,30
+09:31:12Z fits RS-2j: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:31:12Z still RS-2j-tab (window 54)
+09:31:13Z still RS-2j-1-a (window 54)
+09:31:14Z still RS-2j-1-c1 (window 54)
+09:31:14Z still RS-2j-1-c2 (window 54)
+09:31:14Z still RS-2j-1-c3 (window 54)
+09:31:14Z still RS-2j-1-b (window 54)
+09:31:16Z still RS-2j-2-a (window 54)
+09:31:16Z still RS-2j-2-c1 (window 54)
+09:31:16Z still RS-2j-2-c2 (window 54)
+09:31:16Z still RS-2j-2-c3 (window 54)
+09:31:17Z still RS-2j-2-b (window 54)
+09:31:18Z still RS-2j-3-a (window 54)
+09:31:18Z still RS-2j-3-c1 (window 54)
+09:31:18Z still RS-2j-3-c2 (window 54)
+09:31:18Z still RS-2j-3-c3 (window 54)
+09:31:19Z still RS-2j-3-b (window 54)
+09:31:21Z fits RS-ent: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:31:21Z still RS-ent-tab (window 54)
+09:31:23Z still RS-ent-1-0 (window 54)
+09:31:23Z still RS-ent-1-1 (window 54)
+09:31:25Z still RS-ent-1-2 (window 54)
+09:31:26Z still RS-ent-2-0 (window 54)
+09:31:26Z still RS-ent-2-1 (window 54)
+09:31:27Z still RS-ent-2-2 (window 54)
+09:31:29Z still RS-ent-3-0 (window 54)
+09:31:29Z still RS-ent-3-1 (window 54)
+09:31:30Z still RS-ent-3-2 (window 54)
+09:32:17Z screen 1280x800, visible frame 1280x699 at 0,30
+09:32:17Z fits RS-probes: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:32:19Z fits RS-del-tab: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:32:19Z still RS-del-tab (window 54)
+09:32:31Z still RS-del-done (window 54)
+09:32:35Z screen 1280x800, visible frame 1280x699 at 0,30
+09:32:35Z fits RS-keep-tab: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+09:32:35Z still RS-keep-tab (window 54)
+09:32:41Z still RS-keep-k0 (window 54)
+09:32:41Z still RS-keep-k1 (window 54)
+09:32:42Z still RS-keep-k2 (window 54)
+09:32:42Z still RS-keep-k3 (window 54)
+09:32:55Z still RS-end (window 54)
+09:32:56Z stopped pid 3627

@@ -1,0 +1,243 @@
+RS: ESC c, CSI 2J, the entrance and the probes, in Rex (#236 case 9; R-X1)
+RC v0.4.0 release binary
+Grok weekly % at start: 7.5% (not readable live on this VM)
+Grok weekly % at RS end: 7.5% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+gh release view v0.4.0:
+  tagName v0.4.0
+  isPrerelease false
+  publishedAt 2026-12-28T22:50:08Z
+  assets: install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-0.4.0.arm64_big_sur.bottle.tar.gz, tiles-0.4.0.big_sur.bottle.tar.gz, tiles-v0.4.0-aarch64-apple-darwin.tar.gz, tiles-v0.4.0-macos.pkg, tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+271 in RC: 0
+brief commit: 1d72f627e59f242c55436aa0198ca8dccb1d83de
+brief.md sha256: e08f8b4a95565c6db2403cc9e0a518a76b0886c9fc3438cd3228bdbde397b503
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+rig sha256 (rechecked before RS):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  probe.py d7dfa93840f4fc293ea2bc6bad3f0e7765e39025921d3c15ddba6bf0381d611e
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  cost.py fb5c7dd6d3ccb1d0124e327dd4a1a90ab25e2d9d5258ddbe9dca90c52eb2537c
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+install lines:
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /Users/lume/b49r/bin/tiles, tiles 0.4.0)
+  Next time: tiles update
+
+Rex 1.0.2. PX=3627 kept open from RD through RS. Onboarding sidebar still visible. No sign-in screen. No Automation prompt. No password prompt.
+Ghostty 1.4.0. Sparkle read back: SUEnableAutomaticChecks 0, SUAutomaticallyDownloadUpdates 0, SUHasLaunchedBefore 1.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+Doctor render route: RD doctor was NOT RUN (no shell). RS stand.py traces all say kitty-precut.
+
+Pre-job
+prompts_now RS-start (09:30:37Z): dialogs none. Whole-screen still RS-start shows Rex after RO-narrow, stty 34 64 on the RO-line tab, onboarding sidebar, and a Tips notification "Learn how to organize your desktop." The Tips banner was not clicked. No disallowed dialog.
+chord 0 command down (default font), then place 1000x690.
+fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30.
+fits RS: window 1000x690 at 0,30, inside the frame.
+Still RS-tab and still RS-stty were taken on the RO-line tab (Cmd+T had not brought a new tab forward yet). Still RS-stty shows 45 104. At least 30 rows: yes. No Cmd+- step.
+Later run size.txt files: 104 cols, 45 rows. TERM_PROGRAM=rex.
+
+RS-ris
+prompts_now RS-ris (09:30:51Z): dialogs none.
+Fresh tab. fits RS-ris: window 1000x690 at 0,30. Still RS-ris-tab was taken while the RO-line tab was still front; the run stills show bash ~/b49r/ws/RS-ris.
+askloop then bash RS.sh RS-ris clear RIS.
+res.jsonl:
+{"k": "clear", "n": 1, "card": "f9db1d", "t_clear": 1798536656.013, "b_s": 0.601, "t": 1798536656.746}
+{"k": "clear", "n": 2, "card": "f9db1d", "t_clear": 1798536658.164, "b_s": 0.606, "t": 1798536658.876}
+{"k": "clear", "n": 3, "card": "f9db1d", "t_clear": 1798536660.32, "b_s": 0.605, "t": 1798536661.029}
+status: exit 0. Exit 0 is not the verdict.
+size.txt: 104 cols, 45 rows.
+Trace:
+  tiles session 18c7d78eb891b9a0 on the kitty-precut route, 45 rows by 104 columns
+  compose: drawn by the precut sink
+  compose: entrance 10 frames, 50.0 ms apart (20 fps)
+  842.2 f9db1d whole: its block is on screen with its card
+Card appear: whole at 842.2 ms.
+Still RS-ris-1-a: card whole, title Signups dipped in W3, bars W1-W6, reply lines under the card, "> first draw".
+Still RS-ris-1-b (b_s 0.601): card back, whole, on its rows. Title and six bars present. Reply lines 0-2 above and 30-43 below. "> redrawn 1".
+Still RS-ris-2-b (b_s 0.606): card back, whole, on its rows. "> redrawn 2".
+Still RS-ris-3-b (b_s 0.605): card back, whole, on its rows. "> redrawn 3".
+
+RS-ris PASS
+Each -b still shows the card back, whole, on its rows.
+
+RS-2j
+prompts_now RS-2j (09:31:10Z): dialogs none.
+Fresh tab. fits RS-2j: window 1000x690 at 0,30. Still RS-2j-tab: fresh zsh, Last login on ttys010, cwd RS-ris.
+askloop then bash RS.sh RS-2j clear 2J.
+res.jsonl:
+{"k": "clear", "n": 1, "card": "4ba378", "t_clear": 1798536674.166, "b_s": 0.611, "t": 1798536674.845}
+{"k": "clear", "n": 2, "card": "4ba378", "t_clear": 1798536676.33, "b_s": 0.605, "t": 1798536677.005}
+{"k": "clear", "n": 3, "card": "4ba378", "t_clear": 1798536678.427, "b_s": 0.605, "t": 1798536679.171}
+status: exit 0. Exit 0 is not the verdict.
+size.txt: 104 cols, 45 rows.
+Trace:
+  tiles session 18c14293152137c8 on the kitty-precut route, 45 rows by 104 columns
+  compose: drawn by the precut sink
+  compose: entrance 10 frames, 50.0 ms apart (20 fps)
+  261.7 4ba378 whole: its block is on screen with its card
+Card appear: whole at 261.7 ms.
+Still RS-2j-1-a: card whole, title Signups dipped in W3, bars W1-W6, "> first draw".
+Still RS-2j-1-b (b_s 0.611): card back, whole, on its rows. Reply lines intact. "> redrawn 1".
+Still RS-2j-2-b (b_s 0.605): card back, whole, on its rows. "> redrawn 2".
+Still RS-2j-3-b (b_s 0.605): card back, whole, on its rows. "> redrawn 3".
+
+RS-2j PASS
+Each -b still shows the card back, whole, on its rows.
+
+RS-ent
+prompts_now RS-ent (09:31:19Z): dialogs none.
+Fresh tab. fits RS-ent: window 1000x690 at 0,30. Still RS-ent-tab: fresh zsh, Last login on ttys011, cwd RS-2j.
+askloop then bash RS.sh RS-ent entrance 2J.
+res.jsonl:
+{"k": "entrance", "n": 1, "card": "882700", "played": true, "frames": 10, "whole_s": 0.014, "still_s": 0.102, "t": 1798536685.056}
+{"k": "entrance", "n": 2, "card": "cc8f33", "played": true, "frames": 10, "whole_s": 0.011, "still_s": 0.101, "t": 1798536687.959}
+{"k": "entrance", "n": 3, "card": "ea87cb", "played": true, "frames": 10, "whole_s": 0.012, "still_s": 0.1, "t": 1798536690.902}
+status: exit 0. Exit 0 is not the verdict.
+size.txt: 104 cols, 45 rows.
+Trace:
+  tiles session 18c354954e04b360 on the kitty-precut route, 45 rows by 104 columns
+  compose: drawn by the precut sink
+  compose: entrance 10 frames, 50.0 ms apart (20 fps)
+  1145.2 882700 whole: its block is on screen with its card
+  4051.8 cc8f33 whole: its block is on screen with its card
+  7002.2 ea87cb whole: its block is on screen with its card
+Card appear: first whole at 1145.2 ms; second at 4051.8 ms; third at 7002.2 ms.
+Still RS-ent-1-0: reply lines only, "> before card 1". No card.
+Still RS-ent-1-1: part of the card, title Signups run 1 at 013122, six bars W1-W6, not an empty block.
+Still RS-ent-1-2: settled card whole, bars with values.
+Still RS-ent-2-0: reply lines only, "> before card 2".
+Still RS-ent-2-1: part of the card, title Signups run 2 at 013125, six bars, not an empty block.
+Still RS-ent-3-0: reply lines only, "> before card 3".
+Still RS-ent-3-1: part of the card, title Signups run 3 at 013127, six bars, not an empty block.
+played: true and frames 10 on each of the three lines. frames >= 2.
+
+RS-ent PASS
+Each -1 still shows part of the card. res.jsonl has played: true and frames 10.
+
+Probes (records, not pass lines)
+prompts_now RS-probes (09:32:17Z): dialogs none. fits RS-probes: window 1000x690 at 0,30.
+Fresh tab. Still RS-del-tab: fresh zsh, Last login on ttys012, cwd RS-ent.
+python3 probe.py delete wrote probe-delete.txt:
+  upper d=I: 7101=OK 7102=OK
+  lower d=i: 7201=OK 7202=OK
+status: probe delete exit 0. size.txt: 104 cols, 45 rows.
+Still RS-del-done: probe delete exit 0, then the bash prompt. No picture left.
+
+prompts_now RS-keep (09:32:33Z): dialogs none.
+Fresh tab. Still RS-keep-tab: fresh zsh, Last login on ttys013, cwd RS-del.
+askloop then bash RS-keep.sh (probe.py keep). keep.txt t2j 1798536761.836.
+status: probe keep exit 0. size.txt: 104 cols, 45 rows.
+Still RS-keep-k0: magenta block placed, line "probe: a placed picture, then a lone CSI 2J".
+Still RS-keep-k1: empty window, no magenta block, no probe line.
+Still RS-keep-k2: empty window, no magenta block.
+Still RS-keep-k3: empty window, no magenta block.
+
+RS PASS
+Steps 1, 2 and 3 PASS. Probes recorded.
+
+prompts_now RS-end (09:32:55Z): dialogs none. Window title bash ~/b49r/ws/RS-keep - Onboarding.
+Still RS-end: probe keep exit 0, bash prompt, onboarding sidebar. No sign-in.
+stopapp 3627: stopped pid 3627. ps afterwards: no Rex row.
+
+wall: RS start 2026-12-29T09:30:22Z
+RS wall end 2026-12-29T09:32:57Z
+RS wall time: 155 s
+
+Files pushed: 78
+  results.txt
+  log.txt
+  prompts.txt
+  wall.txt
+  probe-delete.txt
+  RS-ris-res.jsonl
+  RS-ris-status.txt
+  RS-ris-size.txt
+  RS-ris-env.txt
+  RS-ris-trace.txt
+  RS-2j-res.jsonl
+  RS-2j-status.txt
+  RS-2j-size.txt
+  RS-2j-env.txt
+  RS-2j-trace.txt
+  RS-ent-res.jsonl
+  RS-ent-status.txt
+  RS-ent-size.txt
+  RS-ent-env.txt
+  RS-ent-trace.txt
+  RS-del-status.txt
+  RS-del-size.txt
+  RS-keep-status.txt
+  RS-keep-size.txt
+  RS-keep.txt
+  stills/RS-start.png
+  stills/RS-tab.png
+  stills/RS-stty.png
+  stills/RS-ris-tab.png
+  stills/RS-ris-1-a.png
+  stills/RS-ris-1-c1.png
+  stills/RS-ris-1-c2.png
+  stills/RS-ris-1-c3.png
+  stills/RS-ris-1-b.png
+  stills/RS-ris-2-a.png
+  stills/RS-ris-2-c1.png
+  stills/RS-ris-2-c2.png
+  stills/RS-ris-2-c3.png
+  stills/RS-ris-2-b.png
+  stills/RS-ris-3-a.png
+  stills/RS-ris-3-c1.png
+  stills/RS-ris-3-c2.png
+  stills/RS-ris-3-c3.png
+  stills/RS-ris-3-b.png
+  stills/RS-2j-tab.png
+  stills/RS-2j-1-a.png
+  stills/RS-2j-1-c1.png
+  stills/RS-2j-1-c2.png
+  stills/RS-2j-1-c3.png
+  stills/RS-2j-1-b.png
+  stills/RS-2j-2-a.png
+  stills/RS-2j-2-c1.png
+  stills/RS-2j-2-c2.png
+  stills/RS-2j-2-c3.png
+  stills/RS-2j-2-b.png
+  stills/RS-2j-3-a.png
+  stills/RS-2j-3-c1.png
+  stills/RS-2j-3-c2.png
+  stills/RS-2j-3-c3.png
+  stills/RS-2j-3-b.png
+  stills/RS-ent-tab.png
+  stills/RS-ent-1-0.png
+  stills/RS-ent-1-1.png
+  stills/RS-ent-1-2.png
+  stills/RS-ent-2-0.png
+  stills/RS-ent-2-1.png
+  stills/RS-ent-2-2.png
+  stills/RS-ent-3-0.png
+  stills/RS-ent-3-1.png
+  stills/RS-ent-3-2.png
+  stills/RS-del-tab.png
+  stills/RS-del-done.png
+  stills/RS-keep-tab.png
+  stills/RS-keep-k0.png
+  stills/RS-keep-k1.png
+  stills/RS-keep-k2.png
+  stills/RS-keep-k3.png
+  stills/RS-end.png
+
+gh auth status before RS push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped
