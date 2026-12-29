@@ -2842,18 +2842,32 @@ impl App<'_> {
         Ok(())
     }
 
-    /// The pointer position in device pixels: as reported under mode 1016,
-    /// else the middle of the reported cell.
+    /// The pointer position in device pixels: as reported under mode 1016.
+    /// Else the report names a cell and the pointer is somewhere in it: the
+    /// cell's middle where that is on a mark or a legend entry, or where
+    /// the cell holds no part of one; else the pixel nearest the middle on
+    /// the one it holds most of ([`board::point_in_cell`], ADR-232), so a
+    /// click on the edge of a bar is not a click beside it.
     fn pixel(&self, x: u32, y: u32) -> (u32, u32) {
         if self.pixels {
-            (x, y)
-        } else {
-            let (cw, ch) = (u32::from(self.cell.0), u32::from(self.cell.1));
-            (
-                x.saturating_mul(cw).saturating_add(cw / 2),
-                y.saturating_mul(ch).saturating_add(ch / 2),
-            )
+            return (x, y);
         }
+        let (cw, ch) = (u32::from(self.cell.0), u32::from(self.cell.1));
+        let middle = (
+            x.saturating_mul(cw).saturating_add(cw / 2),
+            y.saturating_mul(ch).saturating_add(ch / 2),
+        );
+        // Cards start and end on whole cells, so the cell is in one card.
+        let Some((card, (dx, dy))) = self.slot_at(middle.0, middle.1) else {
+            return middle;
+        };
+        let (wide, tall) = (i32::from(self.cell.0), i32::from(self.cell.1));
+        let (left, top) = (dx - wide / 2, dy - tall / 2);
+        let slot = &self.slots[card];
+        let cell = [left, top, left + wide, top + tall];
+        let (px, py) = board::point_in_cell(&slot.hits, &slot.legend, cell, (dx, dy));
+        let moved = |from: u32, by: i32| from.saturating_add_signed(by);
+        (moved(middle.0, px - dx), moved(middle.1, py - dy))
     }
 
     /// Acts on one batch of events read together. Motion reports coalesce
@@ -5588,6 +5602,142 @@ mod tests {
             x,
             y,
         })
+    }
+
+    /// The dashboard fixture in a window of 38 rows and 139 columns whose
+    /// cells are 7 by 17 pixels at one pixel a point, and whose terminal
+    /// reports the pointer's cell and no pixel: iTerm2 3.7 at its default
+    /// font.
+    fn with_cell_reports<T>(f: impl FnOnce(&mut App<'_>) -> T) -> T {
+        let tty = Screen::default();
+        let json = pane_fixture("dashboard.json");
+        with_app(&json, (38, 139), &no_server(), &tty, |app| {
+            app.look.scale = 1.0;
+            app.cell = (7, 17);
+            app.pixels = false;
+            app.lay_out().unwrap();
+            assert!(app.narrow.is_none());
+            f(app)
+        })
+    }
+
+    // ADR-232: a terminal with no pixel mouse reports names the pointer's
+    // cell, and a click is somewhere in it. In iTerm2 a click 4 pixels
+    // under the top edge of France's bar is in a cell whose middle is 3
+    // pixels above the bar: it highlights France, as the clicks on the bars
+    // above and below it do, and says nothing of no value.
+    #[test]
+    fn a_click_in_a_cell_a_bar_only_partly_fills_highlights_the_bar() {
+        with_cell_reports(|app| {
+            // The window's first cell starts 5 pixels in and 65 down the
+            // screen the clicks were measured on.
+            let (left, top) = (5, 65);
+            let cell = |x: u32, y: u32| ((x - left) / 7, (y - top) / 17);
+            let shown = {
+                let france = |h: &&tiles_engine::hit::Hit| h.tip.starts_with("region: France");
+                let bars = app.slots.iter().find(|s| s.hits.iter().any(|h| france(&h)));
+                let bars = bars.unwrap();
+                let bar = bars.hits.iter().find(france).unwrap();
+                let on_screen = |cells: u16, px: u32, edge: i32, from: u32| {
+                    u32::from(cells) * px + u32::try_from(edge).unwrap() + from
+                };
+                (
+                    on_screen(bars.at.0, 7, bar.left, left),
+                    on_screen(bars.at.0, 7, bar.right, left),
+                    on_screen(bars.at.1, 17, bar.top, top),
+                    on_screen(bars.at.1, 17, bar.bottom, top),
+                )
+            };
+            assert_eq!(
+                shown,
+                (759, 851, 450, 478),
+                "France's bar is where the screen showed it"
+            );
+
+            // Germany's bar and the Netherlands', as clicked there.
+            for (at, region) in [((820, 420), "Germany"), ((790, 498), "Netherlands")] {
+                let (x, y) = cell(at.0, at.1);
+                app.handle(&[press(x, y)]).unwrap();
+                assert_eq!(focus(app).as_deref(), Some(region), "{at:?}");
+            }
+            // France's, at both places clicked: column 113 and 109 of row
+            // 22, whose middle pixel is above the bar.
+            for at in [(800, 454), (770, 454)] {
+                let (x, y) = cell(at.0, at.1);
+                assert_eq!(y, 22, "{at:?}");
+                app.handle(&[press(x, y)]).unwrap();
+                assert_eq!(focus(app).as_deref(), Some("France"), "{at:?}");
+                assert!(!line(app).contains("no value there"), "{}", line(app));
+                // A second click there clears it, as on any mark.
+                app.handle(&[press(x, y)]).unwrap();
+                assert_eq!(focus(app), None, "{at:?}");
+            }
+            // The pointer over that cell shows France's tooltip, so the
+            // tooltip and the click agree.
+            let (x, y) = cell(800, 454);
+            app.handle(&[move_to(x, y)]).unwrap();
+            let (slot, hit) = app.pointed().unwrap();
+            assert!(
+                app.slots[slot].hits[hit].tip.starts_with("region: France"),
+                "{}",
+                app.slots[slot].hits[hit].tip
+            );
+            // A cell that holds no part of a mark still says so.
+            let (x, y) = cell(900, 454);
+            app.handle(&[press(x, y)]).unwrap();
+            assert!(line(app).contains("no value there"), "{}", line(app));
+        });
+    }
+
+    // ADR-232: with no pixel mouse reports, every cell that holds a part of
+    // a mark or of a legend entry answers for one, on every card in view;
+    // and a cell whose middle is on one answers for that one, as before.
+    #[test]
+    fn every_cell_that_holds_part_of_a_target_answers_for_one() {
+        with_cell_reports(|app| {
+            let (mut held, mut edges) = (0, 0);
+            for row in 0..app.card_rows() {
+                for col in 0..app.size.1 {
+                    let (cw, ch) = (i32::from(app.cell.0), i32::from(app.cell.1));
+                    let middle = (u32::from(col) * 7 + 3, u32::from(row) * 17 + 8);
+                    let Some((card, (dx, dy))) = app.slot_at(middle.0, middle.1) else {
+                        continue;
+                    };
+                    let slot = &app.slots[card];
+                    let (left, top) = (dx - cw / 2, dy - ch / 2);
+                    let holds = |b: [i32; 4]| {
+                        b[0] < left + cw && b[2] > left && b[1] < top + ch && b[3] > top
+                    };
+                    let marks = slot.hits.iter().map(|h| [h.left, h.top, h.right, h.bottom]);
+                    let entries = slot
+                        .legend
+                        .iter()
+                        .map(|e| [e.left, e.top, e.right, e.bottom]);
+                    if !marks.chain(entries).any(holds) {
+                        continue;
+                    }
+                    held += 1;
+                    let (x, y) = app.pixel(u32::from(col), u32::from(row));
+                    let answers = app.target(x, y).is_some() || app.legend_at(x, y).is_some();
+                    assert!(answers, "cell {col}, {row} of slot {card}");
+                    let on_middle = app.target(middle.0, middle.1).is_some()
+                        || app.legend_at(middle.0, middle.1).is_some();
+                    if on_middle {
+                        assert_eq!((x, y), middle, "cell {col}, {row}");
+                    } else {
+                        edges += 1;
+                        let inside = (x / 7, y / 17) == (u32::from(col), u32::from(row));
+                        assert!(inside, "cell {col}, {row}: {x}, {y}");
+                    }
+                }
+            }
+            // Most of them hold a part with their middle beside it: before
+            // ADR-232 those answered for nothing.
+            assert!(
+                held > 300 && edges > 150,
+                "{held} cells, {edges} by an edge"
+            );
+        });
     }
 
     /// The middle of the first mark on the pane.
