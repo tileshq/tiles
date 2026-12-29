@@ -1,0 +1,15 @@
+=== step 1 pane ===
+tiles: unknown command "pane"
+See tiles --help.
+exit 2
+=== step 2 help grep pane ===
+lines: 1
+=== step 2 pane --help ===
+tiles: unknown command "pane"
+See tiles --help.
+exit 2
+=== step 3 mcp tools ===
+['chart', 'theme']
+mcp exit 0
+=== step 4 setup files ===
+files: 1

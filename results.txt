@@ -1,0 +1,63 @@
+P1 R-P1 the pane is off in the RC
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: <0.1% (not readable live)
+Grok weekly % after P1: <0.1% (not readable live)
+
+Step 0:
+  Route A, TAG=v0.4.0
+  release published 2026-12-28T22:50:08Z, isPrerelease false, 8 assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  344 in RC: 0
+  auth-check branch pushed through guard, then deleted
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+
+Rig sha256: all matched; rig files not staged
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+prompts_now P1-start: dialogs none
+still P1-start: desktop, no dialog
+
+P1 step 1:
+  tiles: unknown command "pane"
+  See tiles --help.
+  exit 2
+  no pane opened
+  step 1 PASS
+
+P1 step 2:
+  tiles --help | grep -n -i pane: no line
+  lines: 1
+  tiles pane --help: unknown command "pane"
+  exit 2
+  step 2 PASS
+
+P1 step 3:
+  MCP tools: ['chart', 'theme']
+  no pane_open, no pane_state
+  step 3 PASS
+
+P1 step 4:
+  grep pane_open/pane_state in homeA homeU home: no file
+  files: 1
+  step 4 PASS
+
+prompts_now P1-end: dialogs none
+
+Verdicts:
+  P1 PASS
+
+gh auth status before P1 push: Logged in to github.com account cursor
+gh auth exit 0
+guard: nothing dropped
+P1 job wall 0.52 s
+P1 start 2026-12-29T08:09:10Z end 2026-12-29T08:09:11Z
