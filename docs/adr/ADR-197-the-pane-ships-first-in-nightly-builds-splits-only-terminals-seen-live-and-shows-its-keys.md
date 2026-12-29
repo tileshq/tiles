@@ -60,8 +60,8 @@ An OpenCode install made by a build without the pane lists neither pane tool, an
 ## Consequences
 
 - This must not merge before 0.4.0 is released: from then on a build with `--features nightly` carries the pane.
-- Nothing here builds or publishes a nightly release. The nightly channel's workflow builds with `--features nightly` and runs the release check with `--nightly`; a nightly binary built without the feature fails that check.
-- The README and `docs/omni.md` say nothing of the pane yet: stable users, who read them, do not have it. They describe it when stable builds carry it.
+- Nothing here builds or publishes a nightly release, and no workflow in this repository does yet. The nightly channel's workflow, once there is one, builds with `--features nightly` and runs the release check with `--nightly`; a nightly binary built without the feature fails that check.
+- The README says nothing of the pane yet, and `docs/omni.md` names `tiles pane` only among the commands that read the Omni CLI's login: stable users, who read them, do not have it. They describe it when stable builds carry it.
 - Turning the pane on in stable builds changes each gate again, or gives the `nightly` feature's pane half a name of its own that stable builds turn on; the release check's list then empties and its `--nightly` requirement becomes every build's.
 - A user in WezTerm or Rex runs the printed command in a split of their own; the pane it starts is read as if Tiles had opened it. The binary carries the WezTerm and Rex openers it does not run.
 - A person who goes from a nightly build back to a stable one keeps an OpenCode file with two `ask` entries for tools the stable build does not list; the next `tiles setup --auto` writes the stable file.
