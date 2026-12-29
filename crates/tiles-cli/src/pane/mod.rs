@@ -3306,6 +3306,7 @@ fn serve(
             // The screen is the shell's until SIGCONT takes it again, which
             // draws every card and reads what waits.
             signals.stop();
+            app.owed = None;
             // What the terminal sent as the screen went back was thrown
             // away, so a report or a paste cut there never ends: the pane
             // reads from the start again.

@@ -3367,6 +3367,57 @@ fn a_stopped_pane_gives_the_screen_back_and_takes_it_again() {
     assert_eq!(updates(&trace, "resize").len(), 1, "{trace}");
 }
 
+// A resize that waits for the terminal's cell size when the pane stops is
+// not drawn on the shell's screen once the wait is over: the pane writes
+// nothing until SIGCONT takes the screen again, and is then drawn once, at
+// the size it has.
+#[test]
+fn a_stopped_pane_draws_no_waiting_resize_on_the_shells_screen() {
+    let mut pane = Pane::start("stopped-resize", &fixture("dashboard.json"), &[]);
+    let first = pane.first_frame();
+    let signal = |pane: &Pane, name: &str| {
+        let sent = std::process::Command::new("kill")
+            .args([format!("-{name}"), pane.child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+    };
+    // A window that tells no pixels gives no cell size of its own: the
+    // pane asks the terminal, which does not answer, and waits.
+    pane.pty
+        .resize(pty_process::Size::new(ROWS - 20, COLS))
+        .unwrap();
+    pane.wait_from(first, b"\x1b[16t");
+    signal(&pane, "TSTP");
+    let left = pane.wait_from(first, LEAVE);
+    let pid = pane.child.id().to_string();
+    let stopped = Instant::now() + Duration::from_secs(10);
+    while !std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid])
+        .output()
+        .is_ok_and(|ps| String::from_utf8_lossy(&ps.stdout).trim().starts_with('T'))
+    {
+        assert!(Instant::now() < stopped, "the pane did not stop");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Stopped for longer than the pane waits for a cell size.
+    std::thread::sleep(Duration::from_millis(800));
+    signal(&pane, "CONT");
+    let entered = pane.wait_from(left, b"\x1b[?1049h");
+    assert_eq!(
+        String::from_utf8_lossy(&pane.seen[left..entered]),
+        "\x1b[?1049h",
+        "nothing is written on the shell's screen"
+    );
+    let status = pane.wait_from(entered, b" close");
+    pane.wait_from(status, b"\x1b[?2026l");
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    assert_eq!(updates(&trace, "resize").len(), 1, "{trace}");
+}
+
 // ADR-210: a stop throws away what the terminal still sends, the end of a
 // paste too. The pane reads from the start once it runs again, so the keys
 // typed then are keys, not more of a paste that never ends.
