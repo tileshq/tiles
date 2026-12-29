@@ -1418,6 +1418,7 @@ fn an_interrupt_after_the_four_seconds_shows_the_cards_first_rows() {
     assert_eq!((s.bands[0].2, s.bands[0].3, s.next), (10, 9, None));
 }
 
+/// The trace names the way the hold ended: the person's stop.
 #[test]
 fn an_interrupt_ends_a_hold_in_300_ms() {
     let mut lab = Lab::new(40, 60);
@@ -1428,11 +1429,14 @@ fn an_interrupt_ends_a_hold_in_300_ms() {
     let s = lab.at(t + MS, &all[34]);
     assert!(s.held);
     assert_eq!(s.next, Some(t + INTERRUPTED));
+    assert!(lab.scene.notes().is_empty());
     assert!(!lab.at(t + INTERRUPTED, &all[34]).held);
+    assert_eq!(lab.scene.notes(), ["hold: stopped"]);
     // With nothing held it does nothing.
     lab.scene.interrupt(lab.now);
 }
 
+/// The trace names the way the hold ended: the agent's text under it.
 #[test]
 fn new_text_right_under_the_last_typed_row_ends_a_hold() {
     let mut lab = Lab::new(40, 60);
@@ -1447,7 +1451,9 @@ fn new_text_right_under_the_last_typed_row_ends_a_hold() {
     let t = lab.now + MS;
     assert!(lab.at(t, &cut).held);
     assert!(lab.at(t + TEXT_UNDER - MS, &cut).held);
+    assert!(lab.scene.notes().is_empty());
     assert!(!lab.at(t + TEXT_UNDER, &cut).held);
+    assert_eq!(lab.scene.notes(), ["hold: text under"]);
     // A spinner there is not a line that stays.
     let mut lab = Lab::new(40, 60);
     half(&mut lab, FULL, 5 + 30);

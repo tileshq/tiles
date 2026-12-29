@@ -775,7 +775,7 @@ pub fn run(
             }
         }
         let now = started.elapsed();
-        let bytes = input.take(&[], &mut screen.pipe, now);
+        let bytes = (input.take(&[], &mut screen.pipe, now), input.touches());
         let mut show = Some((
             &mut screen.out as &mut dyn Write,
             &mut cards as &mut dyn Deck,
@@ -954,7 +954,7 @@ pub fn run(
         screen.write(&bytes);
         // What waited for a frame kept back is not lost: the harness's own
         // screen shows it.
-        let waited = input.waited();
+        let (waited, _) = input.waited();
         if !waited.is_empty() {
             to_agent.key(waited);
         }
@@ -1132,28 +1132,31 @@ fn typed(
         // Through `pass`: while the scene still settles, the frame that
         // shows the held lines is drawn first, and they wait again where
         // that frame is kept back.
-        let waited = input.waited();
-        if !waited.is_empty() && !pass(waited, pipe, input, now, &mut show, send) {
+        let (waited, touch) = input.waited();
+        if !waited.is_empty() && !pass((waited, touch), pipe, input, now, &mut show, send) {
             return false;
         }
         let Ok(bytes) = keys.try_recv() else {
             return true;
         };
         let bytes = input.take(&bytes, pipe, now);
-        if !pass(bytes, pipe, input, now, &mut show, send) {
+        if !pass((bytes, input.touches()), pipe, input, now, &mut show, send) {
             return false;
         }
     }
 }
 
-/// Gives the person's `bytes` to the agent, after what waited. A key, a
-/// paste or a click ends a settle at once: the lines it held are written to
-/// the terminal first, so no answer is given to text that is not on screen.
+/// Gives the person's `bytes` to the agent, after what waited; `touch` says
+/// they hold a touch of the person's ([`Input::touches`]). A key, a paste or
+/// a click ends a settle at once: the lines it held are written to the
+/// terminal first, so no answer is given to text that is not on screen. The
+/// pointer moved with no button held, a focus report or a modifier on its
+/// own is no touch, and ends nothing.
 /// Where that frame is kept back for the pictures it replaces, the bytes
 /// wait for it in `input`; while the pipe withholds a frame already, they
 /// wait for it, and it is not written early.
 fn pass(
-    bytes: Vec<u8>,
+    (bytes, touch): (Vec<u8>, bool),
     pipe: &mut Pipe,
     input: &mut Input,
     now: Duration,
@@ -1163,11 +1166,15 @@ fn pass(
     if bytes.is_empty() {
         return true;
     }
+    let (mut all, earlier) = input.waited();
+    all.extend(bytes);
+    let touch = touch || earlier;
     if pipe.withholds(now) {
-        input.wait(bytes);
+        input.wait(all, touch);
         return true;
     }
-    if pipe.touched(now)
+    if touch
+        && pipe.touched(now)
         && let Some((out, deck)) = show
     {
         let frame = pipe.frame(&mut **deck, now);
@@ -1176,11 +1183,9 @@ fn pass(
         }
     }
     if pipe.withholds(now) {
-        input.wait(bytes);
+        input.wait(all, touch);
         return true;
     }
-    let mut all = input.waited();
-    all.extend(bytes);
     send(all)
 }
 
@@ -2168,7 +2173,7 @@ mod tests {
         let at = t0 + Duration::from_millis(70);
         let mut show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
         assert!(pass(
-            b"\x1b".to_vec(),
+            (b"\x1b".to_vec(), true),
             &mut pipe,
             &mut input,
             at,
@@ -2218,7 +2223,14 @@ mod tests {
             let mut show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
             if at_turns_end {
                 let key = b"\x1b".to_vec();
-                assert!(pass(key, &mut pipe, &mut input, at, &mut show, &mut send));
+                assert!(pass(
+                    (key, true),
+                    &mut pipe,
+                    &mut input,
+                    at,
+                    &mut show,
+                    &mut send
+                ));
             } else {
                 tx.send(b"\x1b".to_vec()).unwrap();
                 assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
@@ -2256,7 +2268,7 @@ mod tests {
         let at = t0 + Duration::from_millis(410);
         let mut input = Input::default();
         assert!(pass(
-            b"y".to_vec(),
+            (b"y".to_vec(), true),
             &mut pipe,
             &mut input,
             at,
