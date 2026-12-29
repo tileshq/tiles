@@ -9685,6 +9685,18 @@ impl Redrawn {
         self.look();
     }
 
+    /// The window is each of `cols` wide in turn, as high as it was, and
+    /// says so each time, as in a drag: it is looked at only at the last.
+    fn drag(&mut self, cols: &[u16]) {
+        self.advance(0);
+        for &cols in cols {
+            self.cols = cols;
+            self.fit();
+            self.scene.resized();
+        }
+        self.look();
+    }
+
     /// The agent draws its screen for the window's size, `chars` more
     /// characters of its reply typed in the same screen.
     fn redraw(&mut self, chars: usize) {
@@ -10195,25 +10207,67 @@ fn a_hold_of_a_block_that_took_the_blank_rows_shows_the_agent_s_redraw() {
 /// order, not the old screen's lines it pushed off.
 #[test]
 fn a_hold_after_a_narrower_window_shows_the_agent_s_new_wrap() {
-    const LONG: &str = "  The numbers for the whole quarter are in the chart";
-    let mut said: Vec<String> = (1..=12).map(|k| format!("  line {k}")).collect();
-    said.extend([LONG.to_owned(), LONG.to_owned()]);
-    let said: Vec<&str> = said.iter().map(String::as_str).collect();
-    let mut s = Redrawn::with(16, &said, When::Never);
+    let mut s = wrapped();
     s.type_on(0, 1);
     s.type_on(0, 1);
     s.type_on(0, 2);
     assert!(s.shots.last().unwrap().held, "the block begun is held");
     s.narrow(40);
+    new_wrap(s, "58 to 40 columns");
+}
+
+/// The same with the window dragged through 50 columns to 40 before the
+/// scene looks: the hold knows the width it had before the first.
+#[test]
+fn a_hold_after_a_window_dragged_narrower_shows_the_agent_s_new_wrap() {
+    let mut s = wrapped();
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    assert!(s.shots.last().unwrap().held, "the block begun is held");
+    s.drag(&[50, 40]);
+    new_wrap(s, "58 to 50 to 40 columns, one look");
+}
+
+/// The same with the window narrowed before the block is begun, and the
+/// block begun on the agent's screen for 58 columns, before it draws for
+/// 40: a hold begun so soon after a resize is one the window's width
+/// changed in (docs/invisible-screen.md).
+#[test]
+fn a_hold_begun_after_a_narrower_window_shows_the_agent_s_new_wrap() {
+    let mut s = wrapped();
+    s.narrow(40);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    assert!(s.shots.last().unwrap().held, "the block begun is held");
+    new_wrap(s, "58 to 40 columns, then the block");
+}
+
+const HELD_LONG: &str = "  The numbers for the whole quarter are in the chart";
+
+/// `OpenCode`'s screen 16 rows by 58, its conversation filling the view and
+/// ending in two lines of 52 columns, no early cards.
+fn wrapped() -> Redrawn {
+    let mut said: Vec<String> = (1..=12).map(|k| format!("  line {k}")).collect();
+    said.extend([HELD_LONG.to_owned(), HELD_LONG.to_owned()]);
+    let said: Vec<&str> = said.iter().map(String::as_str).collect();
+    Redrawn::with(16, &said, When::Never)
+}
+
+/// The agent draws its screen for 40 columns, its long lines wrapped over
+/// two rows each, and types on: every frame from that redraw on shows, over
+/// the box, only lines the agent's new screen has, in its order.
+fn new_wrap(mut s: Redrawn, what: &str) {
     s.redraw(0);
     let from = s.shots.len() - 1;
     assert_eq!(
         s.shots[from].drawn[7..9],
-        [&LONG[..40], &LONG[40..]].map(str::trim_end)
+        [&HELD_LONG[..40], &HELD_LONG[40..]].map(str::trim_end)
     );
     s.type_on(40, 1);
     s.type_on(4000, 1);
-    s.as_drawn(from, "58 to 40 columns");
+    s.as_drawn(from, what);
     for f in &s.shots[from..] {
         let foot = f.shown.0.unwrap_or(f.text.len());
         let mut agent = f.drawn.iter();

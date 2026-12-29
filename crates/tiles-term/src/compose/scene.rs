@@ -809,6 +809,10 @@ pub struct Scene {
     /// it: a block typed on the agent's old screen settles as one whose
     /// card was up at the resize.
     sized: Option<Sized>,
+    /// How wide the window was before its last size change, as the last
+    /// grid shown or arranged live had it: resizes no look saw between are
+    /// one change.
+    wide: Option<u16>,
     /// Where the agent's box stood at the last look, under the block being
     /// typed or with none ([`Scene::stand`]): a card's first frame goes on
     /// from there, as its block may take no row after it.
@@ -913,6 +917,7 @@ impl Default for Scene {
             when: When::Never,
             ahead: None,
             sized: None,
+            wide: None,
             stood: Stand::default(),
             tail: None,
             room: None,
@@ -1520,10 +1525,11 @@ impl Scene {
     pub fn resized(&mut self) {
         self.room = None;
         self.sized = Some(Sized::Told);
-        // How wide the window was: the last grid shown, or arranged live.
-        let wide = (self.before.as_ref().map(|b| b.cols)).or(self.size.map(|(_, cols)| cols));
+        self.wide = (self.before.as_ref().map(|b| b.cols))
+            .or(self.size.map(|(_, cols)| cols))
+            .or(self.wide);
         if let Some(s) = &mut self.still {
-            (s.resized, s.drawing) = (true, Drawing::Sized(wide));
+            (s.resized, s.drawing) = (true, Drawing::Sized(self.wide));
             self.note("hold: resized");
         }
         if let Some(a) = &mut self.ahead {
@@ -2803,7 +2809,7 @@ impl Scene {
                 wheeled: false,
                 resized: sized,
                 drawing: if sized {
-                    Drawing::Sized(None)
+                    Drawing::Sized(self.wide)
                 } else {
                     Drawing::Done
                 },
