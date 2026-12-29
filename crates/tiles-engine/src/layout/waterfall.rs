@@ -310,9 +310,10 @@ pub(super) fn read_note(intent: &Intent) -> Option<&'static str> {
 /// Notes a closing total read from the values ([`READ_NOTE`]), and a
 /// closing total named in `total` that the steps miss by more than the
 /// figures' rounding: half a unit in the last decimal place of the most
-/// precise step figure, for each step, plus half a unit in the last decimal
-/// place of the total's own row, for each row of that label, and 1e-9 of the
-/// largest figure. Either way the card draws the total as written.
+/// precise step figure, for each step row, plus half a unit in the last
+/// decimal place of the most precise figure of the closing label, for
+/// each of its rows, and 1e-9 of the largest figure. Either way the card
+/// draws the total as written.
 pub(super) fn mend(intent: &mut Intent) {
     let cats = categories(intent);
     let Some(((label, value), steps)) = cats.split_last() else {

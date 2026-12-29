@@ -8958,6 +8958,53 @@ fn a_closing_total_before_a_repeated_row_is_judged_at_its_own_decimals() {
     assert_eq!(shown(&second), "3.00");
 }
 
+/// A closing label written on several rows is judged at the rounding of each
+/// of its rows, and none of them counts as a step.
+#[test]
+fn a_closing_total_written_on_several_rows_is_judged_at_their_decimals() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    // The steps end at 3.3 and the closing total is 3.45, a miss of 0.15:
+    // slack is 2 x 0.05 + 2 x 0.005 = 0.11, so the miss is noted.
+    let notes = mended(
+        &rows(&[("A", 1.1), ("B", 2.2), ("Closing", 2.5), ("Closing", 0.95)]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    // The same closing rows in the other order give the same note.
+    let notes = mended(
+        &rows(&[("A", 1.1), ("B", 2.2), ("Closing", 0.95), ("Closing", 2.5)]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    // The steps end at 3.3 and the closing total is 4, a miss of 0.7:
+    // slack is 2 x 0.05 + 2 x 0.5 = 1.1, so no note comes.
+    let notes = mended(
+        &rows(&[("A", 1.1), ("B", 2.2), ("Closing", 2.0), ("Closing", 2.0)]),
+        "Closing",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
 /// The note a waterfall's result carries when its last row is drawn as the
 /// closing total because the rows before it add up to it.
 const READ_NOTE: &str = "Tiles drew the last row as the closing total, since the rows before it \
