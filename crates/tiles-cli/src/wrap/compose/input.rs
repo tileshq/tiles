@@ -5,6 +5,10 @@
 //! order. And a report the agent never asked for is taken out: Tiles turns
 //! the mouse on for itself while the agent is on its main screen, to hear
 //! the wheel.
+//!
+//! What goes on is also told as a touch of the person's or not: the pointer
+//! moved with no button held is none, so it answers nothing a hold waits
+//! on ([`Input::touches`]).
 
 use std::time::Duration;
 
@@ -129,6 +133,9 @@ enum What {
     Report(Report),
     /// A report with numbers of no mouse.
     Unread,
+    /// The pointer moved with no button held, in `rxvt`'s numbers (1015),
+    /// whose rows are not mapped: no key.
+    Moved,
 }
 
 /// A mouse report, its place from 0.
@@ -137,6 +144,20 @@ struct Report {
     x: u32,
     y: u32,
     release: bool,
+}
+
+impl Report {
+    /// The pointer moved with no button held, as over an agent that asked
+    /// for every motion (1003): the motion bit and "no button", with any
+    /// modifiers, and neither the wheel's bit nor an extra button's.
+    fn moved(&self) -> bool {
+        moved(self.button) && !self.release
+    }
+}
+
+/// Whether a report's `button` number is the pointer moved with no button.
+fn moved(button: u16) -> bool {
+    button & (128 | 64 | 32 | 3) == 32 | 3
 }
 
 /// The input's state between reads.
@@ -155,8 +176,11 @@ pub struct Input {
     /// The cell's size in pixels, as the terminal answered late.
     cell: Option<(u16, u16)>,
     /// What the person sent for the agent that waits for a frame kept back,
-    /// one that shows the lines a settle held ([`Pipe::withholds`]).
-    waiting: Vec<u8>,
+    /// one that shows the lines a settle held ([`Pipe::withholds`]); and
+    /// whether it holds a touch of the person's ([`Input::touches`]).
+    waiting: (Vec<u8>, bool),
+    /// The bytes the last take gave the agent hold a touch of the person's.
+    touch: bool,
     /// The agent stops at a second Escape only, within [`AGAIN`] of the
     /// first (`OpenCode`'s "esc again to interrupt"); and when the last
     /// Escape that did not stop it came.
@@ -208,20 +232,36 @@ impl Input {
         self.cell.take()
     }
 
-    /// Keeps `bytes` for the agent until the pipe withholds no frame.
-    pub fn wait(&mut self, bytes: Vec<u8>) {
-        self.waiting.extend(bytes);
+    /// Keeps `bytes` for the agent until the pipe withholds no frame;
+    /// `touch` says they hold a touch of the person's.
+    pub fn wait(&mut self, bytes: Vec<u8>, touch: bool) {
+        self.waiting.0.extend(bytes);
+        self.waiting.1 |= touch;
     }
 
-    /// What waited, to go to the agent before anything sent after it.
-    pub fn waited(&mut self) -> Vec<u8> {
+    /// What waited, to go to the agent before anything sent after it, and
+    /// whether it holds a touch of the person's.
+    pub fn waited(&mut self) -> (Vec<u8>, bool) {
         std::mem::take(&mut self.waiting)
+    }
+
+    /// Whether the bytes the last [`Input::take`] gave the agent hold a
+    /// touch of the person's: a key, a paste, a click, a drag, the wheel,
+    /// anything at all but the pointer moved with no button held. Only a
+    /// touch ends a settle or answers text drawn under a held block
+    /// ([`Pipe::touched`]): an agent that asked for every motion of the
+    /// mouse, as `OpenCode`, hears the pointer resting over its window
+    /// move, and that is no answer to anything.
+    #[must_use]
+    pub fn touches(&self) -> bool {
+        self.touch
     }
 
     /// Takes one read of the person's input: scrolls the view, tells the
     /// scene, and gives the bytes for the agent.
     pub fn take(&mut self, bytes: &[u8], pipe: &mut Pipe, now: Duration) -> Vec<u8> {
         let mut out = Vec::new();
+        self.touch = false;
         if bytes.is_empty() && (self.held.is_empty() || now < self.until) {
             return out;
         }
@@ -256,6 +296,8 @@ impl Input {
                 Act::Answer(bytes) if pipe.router.hear(&bytes, now) => {}
                 // Nothing of Tiles' asked for it.
                 Act::Answer(bytes) if matches!(answer(&bytes), Some(Answer::Status(_))) => {
+                    // Counted as before: only the pointer's motion changed.
+                    self.touch = true;
                     out.extend(bytes);
                 }
                 Act::Answer(bytes) => {
@@ -292,6 +334,7 @@ impl Input {
             if let Some(seen) = self.paste {
                 let n = self.pasted(rest, seen);
                 agent(&mut acts, &rest[..n]);
+                self.touch = true;
                 i += n;
                 continue;
             }
@@ -315,8 +358,13 @@ impl Input {
                 {
                     acts.push(Act::Answer(bytes.to_vec()));
                 }
-                What::Quiet | What::Unread => agent(&mut acts, bytes),
+                What::Quiet | What::Unread => {
+                    agent(&mut acts, bytes);
+                    self.touch = true;
+                }
+                What::Moved => agent(&mut acts, bytes),
                 What::Key | What::Interrupt(_) | What::Paste => {
+                    self.touch = true;
                     if std::mem::take(&mut self.scrolled) {
                         acts.push(Act::Live);
                     }
@@ -374,6 +422,7 @@ impl Input {
                     acts.push(Act::Wheel);
                 }
                 agent(acts, bytes);
+                self.touch |= !report.moved();
             }
             mouse => {
                 let cell = match mouse {
@@ -392,6 +441,7 @@ impl Input {
                     acts.push(Act::Wheel);
                 }
                 agent(acts, &encode(report, y, mouse, bytes));
+                self.touch |= !report.moved();
             }
         }
     }
@@ -559,6 +609,7 @@ fn csi(rest: &[u8]) -> Seq {
         | ([b'6', b';', ..], b't')
         | ([b'?' | b'>' | b'<' | b'=', ..], _) => What::Quiet,
         (b"200", b'~') => What::Paste,
+        (p, b'M') if rxvt_moved(p) => What::Moved,
         _ => key(body, last),
     };
     Seq::Whole(end + 3, what)
@@ -575,6 +626,19 @@ fn report(p: &[u8], release: bool) -> Option<Report> {
         y: u32::from(y.saturating_sub(1)),
         release,
     })
+}
+
+/// Whether `CSI p M` is `rxvt`'s report (1015) of the pointer moved with no
+/// button: three numbers, the first written 32 up.
+fn rxvt_moved(p: &[u8]) -> bool {
+    let n: Vec<Option<u16>> = p
+        .split(|b| *b == b';')
+        .map(|n| std::str::from_utf8(n).ok()?.parse().ok())
+        .collect();
+    match n[..] {
+        [Some(b), Some(_), Some(_)] => moved(b.wrapping_sub(32)),
+        _ => false,
+    }
 }
 
 /// A key in its long form: whether it is a press, and Esc or Ctrl-C.
@@ -1027,6 +1091,143 @@ mod tests {
             assert_eq!(input.take(b"\x1b", &mut pipe, now), b"\x1b");
             now += Duration::from_millis(45);
             assert_eq!(rows(&mut pipe, 15, AGAIN_LINE, now), Some(15), "the second");
+        }
+    }
+
+    /// `OpenCode` asks for every motion of the mouse (1003), so a pointer
+    /// resting over its window sends a report each time it moves. While its
+    /// block is held over text it drew under the block, such a report goes
+    /// on to it, its row mapped as any report's, and is no key: the hold
+    /// stands, no row of the card shows before the block's last row, and
+    /// the whole card comes in after it, at once. The wheel answers nothing
+    /// either. A click or a drag answers that text: the hold ends, the
+    /// block shows as typed, and the trace names the key; the others leave
+    /// no line.
+    #[test]
+    fn the_pointer_moved_over_opencode_ends_no_hold_and_a_click_does() {
+        use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
+        const UNDER: &str = "  Thinking: laying the chart's rows out";
+        let reports: [(&str, &[u8]); 6] = [
+            ("motion", b"\x1b[<35;12;9M"),
+            ("motion with shift", b"\x1b[<39;12;9M"),
+            ("motion, two reports", b"\x1b[<35;12;9M\x1b[<35;13;9M"),
+            ("wheel", b"\x1b[<65;12;9M"),
+            ("click", b"\x1b[<0;12;9M\x1b[<0;12;9m"),
+            ("drag", b"\x1b[<32;12;9M"),
+        ];
+        for (what, report) in reports {
+            let facts = Facts::default();
+            let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+            let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+            pipe.scene.early(When::Never);
+            let mut input = Input::twice();
+            let mut now = Duration::ZERO;
+            pipe.feed(
+                b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h",
+                now,
+            );
+            rows(&mut pipe, 0, "", now);
+            let (mut agent, mut taken) = (Vec::new(), Vec::new());
+            let mut early = Vec::new();
+            for k in 1..=22 {
+                now += Duration::from_millis(45);
+                let under = if k > 3 { UNDER } else { "" };
+                if let Some(n) = rows(&mut pipe, k, under, now) {
+                    early.push((k, n));
+                }
+                if (5..22).contains(&k) {
+                    now += Duration::from_millis(5);
+                    let bytes = input.take(report, &mut pipe, now);
+                    taken.extend_from_slice(&bytes);
+                    let mut send = |b: Vec<u8>| {
+                        agent.extend(b);
+                        true
+                    };
+                    let touch = input.touches();
+                    assert!(super::super::pass(
+                        (bytes, touch),
+                        &mut pipe,
+                        &mut input,
+                        now,
+                        &mut None,
+                        &mut send
+                    ));
+                }
+            }
+            let notes = pipe.scene.notes();
+            if matches!(what, "click" | "drag") {
+                assert_eq!(early.first(), Some(&(6, 6)), "{what}: shown as typed");
+                assert!(notes.contains(&"hold: a key"), "{what}: {notes:?}");
+                continue;
+            }
+            assert_eq!(early, [], "{what}: a card row before the block's last");
+            assert!(
+                !notes.iter().any(|n| n.starts_with("hold: ")),
+                "{what}: {notes:?}"
+            );
+            // What the input gave for the agent, its rows mapped as the
+            // held screen has them, went to it whole and in order.
+            assert!(!agent.is_empty(), "{what}");
+            assert_eq!(agent, taken, "{what}");
+            // The whole card enters once the block's turn is over.
+            let mut band = None;
+            for _ in 0..40 {
+                now += Duration::from_millis(45);
+                pipe.feed(&opencode(22, UNDER), now);
+                let _ = pipe.frame(&mut Tall, now);
+                band = pipe.shown().and_then(|f| f.bands.first().copied());
+                if band.is_some() {
+                    break;
+                }
+            }
+            let band = band.unwrap_or_else(|| panic!("{what}: no card"));
+            assert_eq!(
+                (band.rows, band.first, band.card_rows),
+                (22, 0, 22),
+                "{what}"
+            );
+        }
+    }
+
+    /// A report of the pointer moved with no button, in every way a terminal
+    /// writes one, goes on as it came and is no touch; a click, a drag, a
+    /// release, the wheel, a key and a paste are.
+    #[test]
+    fn only_the_pointer_moved_with_no_button_is_no_touch() {
+        use tiles_term::compose::{facts::Facts, route::Sink, sink};
+        let facts = Facts::default();
+        let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+        let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
+        let now = Duration::ZERO;
+        let cases: [(&str, &[u8], bool); 16] = [
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[<35;5;5M", false),
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[<51;5;5M", false),
+            (
+                "\x1b[?1003h\x1b[?1006h",
+                b"\x1b[<35;5;5M\x1b[<43;6;5M",
+                false,
+            ),
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[<35;5;5Mx", true),
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[<32;5;5M", true),
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[<0;5;5M", true),
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[<0;5;5m", true),
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[<64;5;5M", true),
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[<99;5;5M", true),
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[<163;5;5M", true),
+            ("\x1b[?1003h\x1b[?1006h", b"\x1b[200~p\x1b[201~", true),
+            ("\x1b[?1003h\x1b[?1006l", b"\x1b[MC%%", false),
+            ("\x1b[?1003h\x1b[?1006l", b"\x1b[M@%%", true),
+            ("\x1b[?1003h\x1b[?1005h", b"\x1b[MC%%", false),
+            ("\x1b[?1005l\x1b[?1015h", b"\x1b[67;5;5M", false),
+            ("\x1b[?1015h", b"\x1b[64;5;5M", true),
+        ];
+        for (modes, bytes, touch) in cases {
+            pipe.feed(modes.as_bytes(), now);
+            let mut input = Input::default();
+            let out = input.take(bytes, &mut pipe, now);
+            let name = String::from_utf8_lossy(bytes);
+            assert_eq!(out, bytes, "{name:?}");
+            assert_eq!(input.touches(), touch, "{name:?}");
         }
     }
 
