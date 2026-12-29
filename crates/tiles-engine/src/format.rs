@@ -373,6 +373,21 @@ impl NumberFormat {
             format!("+{s}")
         }
     }
+
+    /// Writes a change behind an arrow for the way it went, in place of its
+    /// sign: `▲ 12`, `▼ 8`, `0` (ADR-228). The arrow follows the figure as
+    /// written, so a change that rounds to nothing takes none.
+    #[must_use]
+    pub fn arrowed(&self, v: f64) -> String {
+        let s = self.signed(v);
+        if let Some(rise) = s.strip_prefix('+') {
+            format!("\u{25b2} {rise}")
+        } else if let Some(fall) = s.strip_prefix('\u{2212}') {
+            format!("\u{25bc} {fall}")
+        } else {
+            s
+        }
+    }
 }
 
 /// `x` rounded to three significant figures: 999600 is 1000000.
@@ -709,5 +724,24 @@ mod tests {
         assert_eq!(nf.signed(-1200.0), "\u{2212}1,200");
         assert_eq!(nf.signed(0.0), "0");
         assert_eq!(nf.format(-0.0001), "0");
+    }
+
+    #[test]
+    fn an_arrowed_change_points_the_way_it_went_in_place_of_its_sign() {
+        use tiles_intent::Unit;
+        let nf = NumberFormat::for_values(&[-1200.0, 300.0]);
+        assert_eq!(nf.arrowed(300.0), "\u{25b2} 300");
+        assert_eq!(nf.arrowed(-1200.0), "\u{25bc} 1,200");
+        // A unit stays with its number, after the arrow.
+        let usd = NumberFormat::for_big_number(&[368_000.0, 412_000.0], 412_000.0)
+            .with_unit(Some(Unit::Usd));
+        assert_eq!(usd.arrowed(44_000.0), "\u{25b2} $44K");
+        assert_eq!(usd.arrowed(-44_000.0), "\u{25bc} $44K");
+        let ms = NumberFormat::for_values(&[800.0, 1500.0, 2250.0]).with_unit(Some(Unit::Ms));
+        assert_eq!(ms.arrowed(-500.0), "\u{25bc} 0.50 s");
+        // No change, and a change written as nothing, point nowhere.
+        assert_eq!(nf.arrowed(0.0), "0");
+        assert_eq!(nf.arrowed(-0.0001), "0");
+        assert_eq!(usd.arrowed(0.0), "$0");
     }
 }
