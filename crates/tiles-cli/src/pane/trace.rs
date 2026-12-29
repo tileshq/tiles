@@ -14,9 +14,13 @@
 //!   paste markers was read as one paste and dropped whole; `bytes` counts
 //!   what the pane kept of it and `cut` says it was longer. None of the
 //!   text is written here.
+//! - `burst bytes=<b>`: text that came with no paste markers, two or more
+//!   characters in one read and one of them no key of the pane's, was read
+//!   as a paste and dropped whole. None of the text is written here.
 //! - `escape waited_ms=<w>`: an ESC with nothing after it for that long
-//!   was read as the Escape key. Written only while something acts on
-//!   Escape, since no ESC is given the wait otherwise.
+//!   was read as the Escape key, at the end of its wait or as another ESC
+//!   came in a later read. Written only while something acts on Escape,
+//!   since no ESC is given the wait otherwise.
 //! - `winch size=<rows>x<cols>`: a SIGWINCH came, with the size then read.
 //!   The pane draws the resize at once, even at the same size.
 //! - `begin update=<n> kind=<first|hover|click|resize|scroll|focus|show|late>`:

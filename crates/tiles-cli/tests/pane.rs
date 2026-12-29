@@ -1343,12 +1343,57 @@ fn pasted_text_is_read_as_no_key() {
         trace.contains(&format!(" paste bytes={} cut=no", pasted.len())),
         "one paste, dropped whole: {trace}"
     );
+    assert!(!trace.contains(" burst bytes="), "{trace}");
     assert!(
         has(&out[..first], b"\x1b[?2004h"),
         "bracketed paste is on by the first frame"
     );
     assert!(out.ends_with(LEAVE), "the screen comes back last");
     assert!(has(LEAVE, b"\x1b[?2004l"), "with bracketed paste off");
+}
+
+// ADR-210: a terminal without bracketed paste sends pasted text with no
+// markers round it. Text that comes two or more characters in one read, one
+// of them no key the pane acts on, is a paste all the same: a pasted `q`
+// closes nothing and a pasted `s` sorts nothing. The pane's own keys typed
+// so fast that one read holds two of them are keys still.
+#[test]
+fn text_pasted_with_no_markers_is_read_as_no_key() {
+    let board = Dashboard::new();
+    let (x, y) = card_entry(&board);
+    let (bar_x, bar_y) = first_mark(&board, "bar");
+    let mut pane = Pane::start("paste-bare", &fixture("dashboard.json"), &[]);
+    pane.first_frame();
+    // Something for a pasted `r` to reset: Card's series hidden.
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 1);
+    // Every key the pane acts on and a line break, in one write.
+    let pasted = b"r resets, s sorts, d drills, u goes up\r\nq quits";
+    pane.send(pasted);
+    // The pointer on a bar: only a pane still there draws its hover, and
+    // only once it read the text.
+    pane.send(&report(35, bar_x, bar_y, 'M'));
+    pane.wait_trace_alive("kind=hover bytes", 1);
+    assert_eq!(kinds(&pane.trace()), ["first", "click", "hover"]);
+    // A pasted line that is one of the pane's keys and its line break.
+    pane.send(b"q\n");
+    pane.wait_trace_alive(" burst bytes=2\n", 1);
+    // Two of the pane's own keys in one read act, each of them.
+    pane.send(b"rs");
+    pane.wait_trace_alive("kind=sort bytes", 1);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(kinds(&trace), ["first", "click", "hover", "reset", "sort"]);
+    for bytes in [pasted.len(), 2] {
+        assert!(
+            trace.contains(&format!(" burst bytes={bytes}\n")),
+            "text with no markers, dropped whole: {trace}"
+        );
+    }
+    assert_eq!(trace.matches(" burst bytes=").count(), 2, "{trace}");
+    assert!(!trace.contains(" paste bytes="), "no marker came: {trace}");
+    assert!(out.ends_with(LEAVE));
 }
 
 // ADR-065 and ADR-152: a click on the one series a card shows is refused
@@ -3419,11 +3464,17 @@ fn a_paste_cut_off_by_a_stop_leaves_the_keys_after_it_read() {
 /// is sent next is the rest of a sequence whose first byte came long
 /// before it, as over a link that stalled there.
 fn esc_long_before(pane: &mut Pane) {
+    esc_alone(pane);
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+/// Sends an ESC and waits until the pane has read it, in a read that held
+/// nothing else.
+fn esc_alone(pane: &mut Pane) {
     const ALONE: &str = " read bytes=1 reports=0";
     let read = pane.trace().matches(ALONE).count();
     pane.send(b"\x1b");
     pane.wait_trace_alive(ALONE, read + 1);
-    std::thread::sleep(Duration::from_millis(300));
 }
 
 // ADR-210: nothing acts on the Escape key yet, so no ESC is given 50 ms to
@@ -3488,6 +3539,79 @@ fn a_key_typed_after_escape_acts_and_alt_q_does_not_quit() {
     assert!(status.success(), "{status:?}");
     assert_eq!(kinds(&trace), ["first"], "nothing is drawn for either");
     assert_eq!(trace.matches(" escape waited_ms=").count(), 1, "{trace}");
+    assert!(out.ends_with(LEAVE));
+}
+
+/// The stamp, in milliseconds, of each trace line that holds `what`.
+#[cfg(debug_assertions)]
+fn stamps(trace: &str, what: &str) -> Vec<f64> {
+    trace
+        .lines()
+        .filter(|l| l.contains(what))
+        .map(|l| l.split(' ').next().unwrap().parse().unwrap())
+        .collect()
+}
+
+// ADR-210: while something acts on the Escape key, an ESC that waits and is
+// followed by another ESC in a later read is that key at once: a terminal
+// sends a key's bytes together, so the second ESC begins something of its
+// own. Escape pressed twice is two Escapes, Escape and then an arrow is
+// Escape and the arrow, and each ESC is given the whole wait from its own
+// read. The wait here is far longer than the test takes to see a read in
+// the trace, so what ends a wait early is told from the wait running out.
+#[cfg(debug_assertions)]
+#[test]
+fn an_esc_read_before_another_esc_is_the_escape_key() {
+    const WAIT_MS: f64 = 3000.0;
+    const ALONE: &str = " read bytes=1 reports=0";
+    const ESCAPE: &str = " escape waited_ms=";
+    const SCROLL: &str = "kind=scroll bytes";
+    let mut pane = Pane::start_in(
+        "esc-esc",
+        &fixture("tall-dashboard.json"),
+        &[
+            ("TERM_PROGRAM", "ghostty"),
+            ("TILES_PANE_TEST_ESCAPE", "3000ms"),
+        ],
+        (SHORT, COLS),
+        None,
+    );
+    pane.first_frame();
+    // Escape twice, each ESC in a read of its own: the first is Escape as
+    // the second is read, and the second once its own wait has run out.
+    esc_alone(&mut pane);
+    // Long enough to tell a wait from the second read from one from the
+    // first, by more than a timer is ever early.
+    std::thread::sleep(Duration::from_millis(200));
+    esc_alone(&mut pane);
+    pane.wait_trace_alive(ESCAPE, 2);
+    let trace = pane.trace();
+    let (read, escape) = (stamps(&trace, ALONE), stamps(&trace, ESCAPE));
+    assert!(
+        escape[1] - read[read.len() - 1] >= WAIT_MS - 20.0,
+        "the second ESC waits from its own read: {trace}"
+    );
+    // Escape and then an arrow, in two reads.
+    esc_alone(&mut pane);
+    pane.send(DOWN);
+    pane.wait_trace_alive(SCROLL, 1);
+    let escapes = |pane: &Pane| pane.trace().matches(ESCAPE).count();
+    assert_eq!(escapes(&pane), 3, "then the arrow: {}", pane.trace());
+    // An arrow cut after its ESC is the arrow still: what the later read
+    // begins with is no ESC, so the one that waited is the arrow's own.
+    esc_alone(&mut pane);
+    pane.send(b"[B");
+    pane.wait_trace_alive(SCROLL, 2);
+    assert_eq!(escapes(&pane), 3, "{}", pane.trace());
+    // Read together, an ESC and an arrow are what Alt held sends: the
+    // arrow alone.
+    pane.send(&[b"\x1b", DOWN].concat());
+    pane.wait_trace_alive(SCROLL, 3);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(kinds(&trace), ["first", "scroll", "scroll", "scroll"]);
+    assert_eq!(trace.matches(ESCAPE).count(), 3, "{trace}");
     assert!(out.ends_with(LEAVE));
 }
 
