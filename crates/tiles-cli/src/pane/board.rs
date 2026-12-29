@@ -7,7 +7,7 @@
 use tiles_engine::hit::Hit;
 use tiles_engine::pane::LegendHit;
 use tiles_engine::{Form, Scene};
-use tiles_intent::{Cell, Intent, Lead, Tone};
+use tiles_intent::{Cell, Intent, Lead, Tone, Total};
 
 /// The roles whose column a click selects by, in the order tried: a
 /// series first, since a series is what other cards break down by, then
@@ -50,7 +50,8 @@ pub struct Slot {
 /// [`SELECT_ROLES`] whose cell is text and whose column another card's
 /// table also holds; else the first such text cell its form highlights
 /// by, which highlights the card and filters nothing. `None` for a row
-/// with no text cell in those roles, such as a scorecard's.
+/// with no text cell in those roles, such as a scorecard's, and for a
+/// table's total row ([`is_total`]).
 #[must_use]
 pub fn choose(
     intent: &Intent,
@@ -59,6 +60,9 @@ pub fn choose(
     card: usize,
     forms: &[Form],
 ) -> Option<Selection> {
+    if is_total(intent, row, forms) {
+        return None;
+    }
     let cells = intent.table.rows.get(row)?;
     let mut first = None;
     for role in SELECT_ROLES {
@@ -84,6 +88,31 @@ pub fn choose(
         }
     }
     first
+}
+
+/// What the status line says of a click on a table's total row.
+pub const TOTAL_ROW: &str = "the total row takes no highlight";
+
+/// Whether `row` of `intent` is a table's total row (ADR-168): it adds up
+/// the rows above it and names none of them, so the table refuses it as a
+/// highlight and a click on it selects nothing. A waterfall's closing
+/// total is a bar of its own, which a highlight may name.
+#[must_use]
+pub fn is_total(intent: &Intent, row: usize, forms: &[Form]) -> bool {
+    let (Some(Total::Row(total)), Some(x)) = (&intent.total, intent.column("x")) else {
+        return false;
+    };
+    let table = forms
+        .iter()
+        .find(|f| f.name == intent.form)
+        .is_some_and(Form::is_table);
+    table
+        && intent
+            .table
+            .rows
+            .get(row)
+            .and_then(|cells| cells.get(x))
+            .is_some_and(|cell| cell.label() == *total)
 }
 
 /// Whether the form of `intent`, found in `forms`, colours the values in
@@ -131,17 +160,15 @@ pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -
 }
 
 /// Whether `intent` takes `value` as its highlight ([`highlighted`]): its
-/// form, found in `forms`, highlights by `column` and its rows hold `value`
-/// there.
+/// form, found in `forms`, highlights by `column` and a row other than a
+/// table's total row ([`is_total`]) holds `value` there.
 #[must_use]
 pub fn takes(intent: &Intent, forms: &[Form], column: &str, value: &str) -> bool {
     intent.table.index(column).is_some_and(|c| {
         colours(intent, forms, c)
-            && intent
-                .table
-                .rows
-                .iter()
-                .any(|r| r.get(c).is_some_and(|v| v.label() == value))
+            && intent.table.rows.iter().enumerate().any(|(i, r)| {
+                r.get(c).is_some_and(|v| v.label() == value) && !is_total(intent, i, forms)
+            })
     })
 }
 
