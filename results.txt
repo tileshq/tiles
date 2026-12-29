@@ -260,5 +260,5 @@ Timings:
   GF job wall 421.12 s
 
 gh auth status before GF push: Logged in to github.com account cursor
-guard: see push log
+guard: nothing dropped
 pushed file count: 114
