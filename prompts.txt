@@ -1,0 +1,11 @@
+== prompts_now 13:30:43Z (BM4-start)
+dialogs: CoreServicesUIAgent: 
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+192 pid 405 layer 8 CoreServicesUIAgent: 
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~

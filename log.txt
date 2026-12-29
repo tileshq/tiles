@@ -1,0 +1,2 @@
+13:30:43Z screen 1280x800, visible frame 1280x699 at 0,30
+13:30:43Z whole-screen still BM4-start
