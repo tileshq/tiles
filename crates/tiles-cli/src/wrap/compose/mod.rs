@@ -547,12 +547,14 @@ pub fn run(
     );
     // The harness first: its job leader has stood by since the terminal
     // was asked, and it starts while the guard does.
-    let (pty, child) = standby.launch(launch, at, !kept.is_empty()).map_err(|e| {
-        io::Error::other(format!(
-            "cannot start {}: {e}",
-            tiles_term::sanitize::line(&launch.program, 80)
-        ))
-    })?;
+    let (pty, child) = standby
+        .launch(launch, at, tiles_term::detect::holds_keys(&kept))
+        .map_err(|e| {
+            io::Error::other(format!(
+                "cannot start {}: {e}",
+                tiles_term::sanitize::line(&launch.program, 80)
+            ))
+        })?;
     // Nothing is set on the terminal before it stands.
     let scroll_off = composed.facts.alternate_scroll == Some(false);
     let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));

@@ -305,7 +305,7 @@ pub struct Session {
 impl Drop for Session {
     fn drop(&mut self) {
         drop(std::mem::replace(&mut self.raw, RawGuard(None)));
-        if !self.typed.is_empty() {
+        if tiles_term::detect::holds_keys(&self.typed) {
             eprintln!("{}", crate::KEYS_NOT_KEPT);
         }
     }
@@ -347,7 +347,7 @@ impl Session {
     pub fn let_go(self) -> bool {
         let (raw, typed) = self.into_parts();
         drop(raw);
-        !typed.is_empty()
+        tiles_term::detect::holds_keys(&typed)
     }
 
     /// Asks the terminal what it is with `questions`
