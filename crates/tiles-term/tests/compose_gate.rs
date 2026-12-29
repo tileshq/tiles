@@ -621,13 +621,21 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
     // is moved there where it has the block lower than the screen before,
     // or level with one not held, whose view the typing moves up; a view
     // held before and kept, or going higher, scrolled nothing under it.
+    // Both screens show rows of the block, with no resize from the one
+    // before to this one: a view cut off, or laid out again at a new size,
+    // is no wheel. A frame that types m >= 2 rows over the box and wheels
+    // fewer than m rows is not counted as a wheel.
     let shown_at = j.frames.iter().find(|f| f.1.is_some()).map(|f| f.0);
     let wheeled = j.screens.windows(2).any(|w| {
         let (was, s) = (w[0], w[1]);
+        let (Some(before), Some(now)) = (was.top, s.top) else {
+            return false;
+        };
         s.held
             && s.at < last
             && shown_at.is_some_and(|f| f < s.at)
-            && (s.top > was.top || s.top == was.top && !was.held)
+            && !j.resized.iter().any(|r| was.at <= *r && *r <= s.at)
+            && (now > before || now == before && !was.held)
     });
     let class = match top {
         _ if moved.is_some() => Class::Wrong,
@@ -1683,6 +1691,34 @@ fn a_view_held_before_the_card_and_kept_is_no_wheel_under_it() {
     let v = verdict(&j, ms(500)).expect("shown early");
     assert!(v.moved.is_none(), "{v:?}");
     assert_eq!(v.class, Class::Followed, "held and lower: {v:?}");
+}
+
+/// The wheel held the view before the card was first shown; a resize then
+/// cut the block off the agent's screen, and the agent's next screen shows
+/// it again, the view still held. Nothing scrolled the view under the
+/// card: a plan wrong at the last row is wrong.
+#[test]
+fn a_held_view_shown_again_after_a_resize_cut_it_is_no_wheel_under_it() {
+    let mut j = unheld(
+        &[(0, 12, 9), (400, 9, 9), (500, 6, 6)],
+        &[(0, Some(9)), (401, Some(9)), (501, Some(6))],
+    );
+    j.screens.insert(
+        1,
+        Screen {
+            at: ms(300),
+            top: None,
+            end: None,
+            held: false,
+            last: None,
+        },
+    );
+    j.resized = vec![ms(300)];
+    j.screens[0].held = true;
+    j.screens[2].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
 }
 
 /// The wheel moved the view off its foot on the screen the card was first
