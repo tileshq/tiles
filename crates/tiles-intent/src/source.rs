@@ -490,7 +490,7 @@ impl Table {
 fn check_column_name(name: &str) -> Result<(), (String, String)> {
     if let Err(problem) = check_name_length(name) {
         let fix = if name.is_empty() {
-            "give every column a name".to_owned()
+            "name columns in plain text".to_owned()
         } else {
             format!("shorten column names to at most {MAX_NAME_CHARS} characters")
         };
@@ -819,11 +819,6 @@ mod tests {
         );
         assert!(!refusal.to_string().contains(&over));
 
-        let mut row = Map::new();
-        row.insert(String::new(), Value::from(1));
-        let empty = Table::from_json_rows(vec![row], None, "data.rows").expect_err("empty");
-        assert_eq!(empty.fix(), "give every column a name");
-
         let hostile = Table::from_json_rows(rows(json!([{ "a\u{1b}[31m": 1 }])), None, "data.rows")
             .expect_err("control");
         assert_eq!(
@@ -831,6 +826,17 @@ mod tests {
             "has a name that holds a control character"
         );
         assert_eq!(hostile.fix(), "name columns in plain text");
+    }
+
+    /// An empty column name keeps the plain text fix; only an over-long name is told the limit.
+    #[test]
+    fn an_empty_column_name_keeps_the_plain_text_fix() {
+        let mut row = Map::new();
+        row.insert(String::new(), Value::from(1));
+        let empty = Table::from_json_rows(vec![row], None, "data.rows").expect_err("empty");
+        assert_eq!(empty.key(), "data.rows[0] column 0");
+        assert_eq!(empty.problem(), "has a name that is empty");
+        assert_eq!(empty.fix(), "name columns in plain text");
     }
 
     #[test]
