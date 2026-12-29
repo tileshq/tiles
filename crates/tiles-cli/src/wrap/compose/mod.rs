@@ -1135,7 +1135,8 @@ fn typed(
 /// they hold a touch of the person's ([`Input::touches`]). A key, a paste or
 /// a click ends a settle at once: the lines it held are written to the
 /// terminal first, so no answer is given to text that is not on screen. The
-/// pointer moved with no button held is no touch, and ends nothing.
+/// pointer moved with no button held, a focus report or a modifier on its
+/// own is no touch, and ends nothing.
 /// Where that frame is kept back for the pictures it replaces, the bytes
 /// wait for it in `input`; while the pipe withholds a frame already, they
 /// wait for it, and it is not written early.

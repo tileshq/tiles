@@ -7,8 +7,9 @@
 //! the wheel.
 //!
 //! What goes on is also told as a touch of the person's or not: the pointer
-//! moved with no button held is none, so it answers nothing a hold waits
-//! on ([`Input::touches`]).
+//! moved with no button held, a focus report, a key's release, a modifier
+//! on its own and the terminal's own answers are none, so they answer
+//! nothing a hold waits on ([`Input::touches`]).
 
 use std::time::Duration;
 
@@ -127,7 +128,8 @@ enum Stop {
 enum What {
     Key,
     Interrupt(Stop),
-    /// A focus report, a key's release, a late answer: not a key press.
+    /// A focus report, a key's release, a modifier on its own, a late
+    /// answer: not a key press, and no touch.
     Quiet,
     Paste,
     Report(Report),
@@ -246,12 +248,14 @@ impl Input {
     }
 
     /// Whether the bytes the last [`Input::take`] gave the agent hold a
-    /// touch of the person's: a key, a paste, a click, a drag, the wheel,
-    /// anything at all but the pointer moved with no button held. Only a
-    /// touch ends a settle or answers text drawn under a held block
+    /// touch of the person's: a key, a paste, a click, a drag, the wheel;
+    /// not the pointer moved with no button held, a focus report, a key's
+    /// release, a modifier on its own, nor the terminal's own answer. Only
+    /// a touch ends a settle or answers text drawn under a held block
     /// ([`Pipe::touched`]): an agent that asked for every motion of the
-    /// mouse, as `OpenCode`, hears the pointer resting over its window
-    /// move, and that is no answer to anything.
+    /// mouse and for focus, as `OpenCode`, hears the pointer resting over
+    /// its window move and the person switch to another window, and that
+    /// is no answer to anything.
     #[must_use]
     pub fn touches(&self) -> bool {
         self.touch
@@ -296,8 +300,6 @@ impl Input {
                 Act::Answer(bytes) if pipe.router.hear(&bytes, now) => {}
                 // Nothing of Tiles' asked for it.
                 Act::Answer(bytes) if matches!(answer(&bytes), Some(Answer::Status(_))) => {
-                    // Counted as before: only the pointer's motion changed.
-                    self.touch = true;
                     out.extend(bytes);
                 }
                 Act::Answer(bytes) => {
@@ -358,11 +360,11 @@ impl Input {
                 {
                     acts.push(Act::Answer(bytes.to_vec()));
                 }
-                What::Quiet | What::Unread => {
+                What::Unread => {
                     agent(&mut acts, bytes);
                     self.touch = true;
                 }
-                What::Moved => agent(&mut acts, bytes),
+                What::Quiet | What::Moved => agent(&mut acts, bytes),
                 What::Key | What::Interrupt(_) | What::Paste => {
                     self.touch = true;
                     if std::mem::take(&mut self.scrolled) {
@@ -1095,25 +1097,31 @@ mod tests {
     }
 
     /// `OpenCode` asks for every motion of the mouse (1003), so a pointer
-    /// resting over its window sends a report each time it moves. While its
-    /// block is held over text it drew under the block, such a report goes
-    /// on to it, its row mapped as any report's, and is no key: the hold
-    /// stands, no row of the card shows before the block's last row, and
-    /// the whole card comes in after it, at once. The wheel answers nothing
-    /// either. A click or a drag answers that text: the hold ends, the
-    /// block shows as typed, and the trace names the key; the others leave
-    /// no line.
+    /// resting over its window sends a report each time it moves; and for
+    /// focus reports (1004), so the person switching to another window
+    /// sends one. While its block is held over text it drew under the
+    /// block, such a report goes on to it, its row mapped as any report's,
+    /// and is no key, nor is a modifier pressed on its own: the hold stands,
+    /// no row of the card shows before the block's last row, and the whole
+    /// card comes in after it, at once. The wheel answers nothing either. A
+    /// click, a drag or a key answers that text: the hold ends, the block
+    /// shows as typed, and the trace names the key; the others leave no
+    /// line.
     #[test]
-    fn the_pointer_moved_over_opencode_ends_no_hold_and_a_click_does() {
+    fn nothing_passive_over_opencode_ends_a_hold_and_a_click_does() {
         use tiles_term::compose::{facts::Facts, route::Sink, scene::When, sink};
         const UNDER: &str = "  Thinking: laying the chart's rows out";
-        let reports: [(&str, &[u8]); 6] = [
+        let reports: [(&str, &[u8]); 10] = [
             ("motion", b"\x1b[<35;12;9M"),
             ("motion with shift", b"\x1b[<39;12;9M"),
             ("motion, two reports", b"\x1b[<35;12;9M\x1b[<35;13;9M"),
+            ("focus out", b"\x1b[O"),
+            ("focus in", b"\x1b[I"),
+            ("left shift alone", b"\x1b[57441u"),
             ("wheel", b"\x1b[<65;12;9M"),
             ("click", b"\x1b[<0;12;9M\x1b[<0;12;9m"),
             ("drag", b"\x1b[<32;12;9M"),
+            ("key", b"y"),
         ];
         for (what, report) in reports {
             let facts = Facts::default();
@@ -1155,7 +1163,7 @@ mod tests {
                 }
             }
             let notes = pipe.scene.notes();
-            if matches!(what, "click" | "drag") {
+            if matches!(what, "click" | "drag" | "key") {
                 assert_eq!(early.first(), Some(&(6, 6)), "{what}: shown as typed");
                 assert!(notes.contains(&"hold: a key"), "{what}: {notes:?}");
                 continue;
@@ -1190,16 +1198,18 @@ mod tests {
     }
 
     /// A report of the pointer moved with no button, in every way a terminal
-    /// writes one, goes on as it came and is no touch; a click, a drag, a
-    /// release, the wheel, a key and a paste are.
+    /// writes one, a focus report, a key's release, a modifier on its own
+    /// and the terminal's own status answer go on as they came and are no
+    /// touch; a click, a drag, a mouse button's release, the wheel, a key
+    /// and a paste are.
     #[test]
-    fn only_the_pointer_moved_with_no_button_is_no_touch() {
+    fn only_a_click_a_drag_the_wheel_a_key_or_a_paste_is_a_touch() {
         use tiles_term::compose::{facts::Facts, route::Sink, sink};
         let facts = Facts::default();
         let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
         let mut pipe = super::Pipe::new((40, 60), facts, sink, None);
         let now = Duration::ZERO;
-        let cases: [(&str, &[u8], bool); 16] = [
+        let cases: [(&str, &[u8], bool); 23] = [
             ("\x1b[?1003h\x1b[?1006h", b"\x1b[<35;5;5M", false),
             ("\x1b[?1003h\x1b[?1006h", b"\x1b[<51;5;5M", false),
             (
@@ -1220,6 +1230,13 @@ mod tests {
             ("\x1b[?1003h\x1b[?1005h", b"\x1b[MC%%", false),
             ("\x1b[?1005l\x1b[?1015h", b"\x1b[67;5;5M", false),
             ("\x1b[?1015h", b"\x1b[64;5;5M", true),
+            ("\x1b[?1004h", b"\x1b[I", false),
+            ("\x1b[?1004h", b"\x1b[O", false),
+            ("", b"\x1b[97;1:3u", false),
+            ("", b"\x1b[57441;2u", false),
+            ("", b"\x1b[57441u", false),
+            ("", b"\x1b[0n", false),
+            ("", b"\x1b[97;1:1u", true),
         ];
         for (modes, bytes, touch) in cases {
             pipe.feed(modes.as_bytes(), now);
