@@ -1419,6 +1419,73 @@ fn mode_1047_switches_screens_and_leaves_the_cursor_where_it_is() {
 }
 
 #[test]
+fn mode_1047_with_origin_mode_lands_where_the_memory_terminal_has_it() {
+    // xterm 390 shares one origin mode and one scroll region between its
+    // screens, and keeps the cursor's place on the screen across 1047. The
+    // memory terminal keeps both per screen and reads the switch's move
+    // under those of the screen switched to (see `switched`), so the two can
+    // part whenever that screen's origin mode or scroll region is not
+    // xterm's one setting, either way. Each row is the bytes, whether it
+    // ends on the alternate screen, the model's cursor, and xterm 390's. The
+    // rows that part are the limit documented in `switched` in table.rs: a
+    // fix there flips their model cursor to xterm's.
+    for (bytes, alternate, model, xterm) in [
+        // Set on the alternate screen and used on the main one: the model's
+        // main screen has origin mode off, so `2;3 H` goes elsewhere there,
+        // and the switch back ends in xterm's place all the same.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[2;3H\x1b[?1047h",
+            true,
+            (3, 2),
+            (3, 2),
+        ),
+        // Parts: origin mode turned off on the main screen only.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[?6l\x1b[2;3H\x1b[?1047h",
+            true,
+            (3, 2),
+            (1, 2),
+        ),
+        // Parts: the scroll region reset on the main screen only.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[r\x1b[2;3H\x1b[?1047h",
+            true,
+            (3, 2),
+            (1, 2),
+        ),
+        // Parts: the same on the way back to the main screen.
+        (
+            "\x1b[3;6r\x1b[?6h\x1b[?1047h\x1b[?6l\x1b[2;3H\x1b[?1047l",
+            false,
+            (3, 2),
+            (1, 2),
+        ),
+        // Set on the screen left, so the screen switched to has it off.
+        (
+            "\x1b[3;6r\x1b[?6h\x1b[2;3H\x1b[?1047h",
+            true,
+            (3, 2),
+            (3, 2),
+        ),
+        // Set on the alternate screen, which keeps it across a visit.
+        (
+            "\x1b[?1047h\x1b[3;6r\x1b[?6h\x1b[?1047l\x1b[?1047h\x1b[1;1H",
+            true,
+            (2, 0),
+            (2, 0),
+        ),
+    ] {
+        let m = modelled(bytes);
+        assert_eq!(m.screen().alternate_screen(), alternate, "{bytes:?}");
+        assert_eq!(
+            m.screen().cursor_position(),
+            model,
+            "{bytes:?}, where xterm has {xterm:?}"
+        );
+    }
+}
+
+#[test]
 fn with_autowrap_off_a_row_ends_at_the_last_column() {
     // Pi runs its whole session so. A terminal keeps the cursor on the last
     // column and writes each further character over it.
