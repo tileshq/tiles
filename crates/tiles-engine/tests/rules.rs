@@ -5644,6 +5644,34 @@ fn t8_a_title_opening_with_may_as_a_verb_keeps_the_month_it_names() {
     }
 }
 
+/// A title opening with a March range such as "March to Q2 revenue" keeps
+/// March on the axis, spread evenly (T8).
+#[test]
+fn t8_a_title_opening_with_a_march_range_keeps_march_on_the_axis() {
+    let e = engine();
+    for title in ["March to Q2 revenue", "March to year-end", "March to today"] {
+        let mut v = fixture("line");
+        v["title"] = title.into();
+        let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [320.0, 432.0] {
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let shown = axis_months(&e.scene(&parsed, &opts).unwrap());
+            let names: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+            assert!(
+                steps_evenly(&shown),
+                "T8: {title:?} at {width} px: uneven {names:?}"
+            );
+            assert!(
+                names.contains(&"Mar"),
+                "T8: {title:?} at {width} px leaves out Mar: {names:?}"
+            );
+        }
+    }
+}
+
 /// A lowercase "may" in a title is the common word, not May, so it does not
 /// pull the axis off the month the title does name: "Teams may grow after
 /// the August launch" keeps August on an even step without May (T8).
@@ -10473,8 +10501,9 @@ fn k1_a_first_word_month_names_its_month_unless_the_next_word_is_common() {
 }
 
 /// K1: a title opening with "May" before there, their, his, her, its, my or
-/// no, or with "March" or "Mar" before "to" and no month name or "date",
-/// names no month; "March to June" and "March to date" still name March.
+/// no, or with "March" or "Mar" before "to" and a determiner or possessive,
+/// names no month; "March to June", "March to Q2" and "March to year-end"
+/// still name March.
 #[test]
 fn k1_a_first_word_may_or_march_before_more_common_words_names_no_month() {
     let by_series = |form: &str, xs: &[&str], series: [&str; 2], title: &str, highlight: &str| {
@@ -10513,6 +10542,7 @@ fn k1_a_first_word_may_or_march_before_more_common_words_names_no_month() {
         "May no region fall behind",
         "March to a record",
         "Mar to a record",
+        "March to the top of the chart",
     ];
     let named = [
         "May sales peaked",
@@ -10521,6 +10551,12 @@ fn k1_a_first_word_may_or_march_before_more_common_words_names_no_month() {
         "March to June signups",
         "March to date revenue",
         "Mar to Jun trials",
+        "March to Sept signups",
+        "March to June's peak",
+        "March to mid-June",
+        "March to Q2 revenue",
+        "March to year-end",
+        "March to today",
     ];
     for title in common {
         let month = month_of(title);
