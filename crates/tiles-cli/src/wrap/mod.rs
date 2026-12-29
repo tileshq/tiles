@@ -570,7 +570,8 @@ fn ready(input: BorrowedFd<'_>, left: &rustix::event::Timespec) -> Ready {
 /// keys that arrive in the same write as it are left for the next reader,
 /// or with none after [`NAMED_WAIT`] where the terminal is `named` or its
 /// XTVERSION names it, else after [`ANSWER_WAIT`]. Returns the answers, and
-/// the keys typed among them, in order.
+/// the keys typed among them, in order, with an answer the wait's end cut
+/// ([`tiles_term::detect::Kept`]).
 ///
 /// A device attributes reply that comes before any other answer is held
 /// for [`LEADING_GRACE`]: an answer to this round within it shows the
