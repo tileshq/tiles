@@ -122,8 +122,10 @@ impl Composed {
 /// How the run is composed: by the sink [`route`] takes for the harness in
 /// the terminal that answered `replies`. Only a terminal shown pictures is
 /// asked the second round of questions: others may print them. Keys typed
-/// while it answers are kept in `session` with the first round's. Why a
-/// terminal is drawn as text goes to the trace only.
+/// while it answers are kept in `session` with the first round's: an
+/// answer the first round's wait cut is read again with this round's, so
+/// its rest, there, makes it whole. Why a terminal is drawn as text goes
+/// to the trace only.
 pub fn choose(
     session: &mut Session,
     harness: Harness,
@@ -151,7 +153,7 @@ pub fn choose(
         } else {
             Vec::new()
         };
-        session.typed.extend(input::typed(&answers));
+        session.kept.read(&answers, tiles_term::detect::Wait::Live);
         if let (false, Some(answer)) = (given, input::cell_of(&answers)) {
             facts.cell_px = Some(answer);
             late = Some(answer);
@@ -547,14 +549,12 @@ pub fn run(
     );
     // The harness first: its job leader has stood by since the terminal
     // was asked, and it starts while the guard does.
-    let (pty, child) = standby
-        .launch(launch, at, tiles_term::detect::holds_keys(&kept))
-        .map_err(|e| {
-            io::Error::other(format!(
-                "cannot start {}: {e}",
-                tiles_term::sanitize::line(&launch.program, 80)
-            ))
-        })?;
+    let (pty, child) = standby.launch(launch, at, !kept.is_empty()).map_err(|e| {
+        io::Error::other(format!(
+            "cannot start {}: {e}",
+            tiles_term::sanitize::line(&launch.program, 80)
+        ))
+    })?;
     // Nothing is set on the terminal before it stands.
     let scroll_off = composed.facts.alternate_scroll == Some(false);
     let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));
@@ -1364,7 +1364,7 @@ mod tests {
             .unwrap();
             let mut session = crate::wrap::Session {
                 raw: crate::wrap::RawGuard(None),
-                typed: Vec::new(),
+                kept: tiles_term::detect::Kept::default(),
             };
             super::choose(&mut session, h, &d, r).sink
         };

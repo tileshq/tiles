@@ -550,15 +550,67 @@ pub fn typed(bytes: &[u8], wait: Wait) -> Vec<u8> {
     keys_and_cut(bytes, wait, false).0
 }
 
-/// Whether `kept`, keys kept while Tiles waited for the terminal's
-/// answers ([`typed`]), holds a key the person typed. Kept keys that are
-/// only answers, read as [`Wait::Live`] reads them, the last perhaps cut
-/// by the end of a wait, hold none: not a cut answer alone, nor one
-/// joined with its rest by the next round, nor a lone Escape at the cut,
-/// which may be either (ADR-109).
-#[must_use]
-pub fn holds_keys(kept: &[u8]) -> bool {
-    !keys_and_cut(kept, Wait::Live, true).0.is_empty()
+/// Keys kept while Tiles waited for the terminal's answers, over one wait
+/// or more, in the order they were typed (ADR-109), and how many of the
+/// last are an answer the last wait's end cut ([`Answer::Cut`]). Those
+/// are kept for the harness, where the composed screen's input joins
+/// them with their rest, but are no key the person is known to have
+/// typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Kept {
+    bytes: Vec<u8>,
+    cut: usize,
+}
+
+impl Kept {
+    /// Keeps the keys among `read`, which `wait` read ([`typed`]), after
+    /// those kept so far. An answer the last wait left cut is read again
+    /// with `read`, so its rest, there, makes it whole and it is taken
+    /// out.
+    pub fn read(&mut self, read: &[u8], wait: Wait) {
+        let mut bytes = self.bytes.split_off(self.bytes.len() - self.cut);
+        bytes.extend_from_slice(read);
+        let (kept, _) = keys_and_cut(&bytes, wait, false);
+        let (before, cut) = keys_and_cut(&bytes, wait, true);
+        self.cut = cut.map_or(0, |_| kept.len() - before.len());
+        self.bytes.extend(kept);
+    }
+
+    /// Keeps `keys`, typed before Tiles asked ([`typed_ahead`]), after
+    /// those kept so far.
+    pub fn push(&mut self, keys: &[u8]) {
+        if !keys.is_empty() {
+            self.cut = 0;
+        }
+        self.bytes.extend_from_slice(keys);
+    }
+
+    /// Keeps what `later` kept after those kept so far.
+    pub fn append(&mut self, later: Self) {
+        if !later.bytes.is_empty() {
+            self.cut = later.cut;
+        }
+        self.bytes.extend(later.bytes);
+    }
+
+    /// Whether the person typed a key among those kept: an answer the
+    /// last wait's end cut, alone, is none.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.bytes.len() > self.cut
+    }
+
+    /// The kept bytes, keys and a cut answer, in order.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The kept bytes, for the harness.
+    #[must_use]
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
 }
 
 /// [`typed`], and where an answer cut by the end of `bytes` starts, if one
@@ -2493,25 +2545,86 @@ mod tests {
         assert!(!super::names(&env(&[]), Some(&Replies::default())));
     }
 
+    /// What [`super::Kept`] keeps of `reads`, each read by its wait in turn.
+    fn kept(reads: &[(&[u8], super::Wait)]) -> super::Kept {
+        let mut kept = super::Kept::default();
+        for &(read, wait) in reads {
+            kept.read(read, wait);
+        }
+        kept
+    }
+
     #[test]
-    fn kept_keys_that_are_only_answers_hold_no_key() {
-        use super::holds_keys;
-        // The person typed nothing in each.
-        assert!(!holds_keys(b""));
-        assert!(!holds_keys(b"\x1b[?62;")); // a cut answer
-        assert!(!holds_keys(b"\x1b")); // a lone Escape at the cut
-        assert!(!holds_keys(b"\x1bP>|kit")); // a cut string
-        assert!(!holds_keys(b"\x1b]11;rgb:12"));
-        assert!(!holds_keys(b"\x1b[?62;4c")); // joined with its rest
-        assert!(!holds_keys(b"\x1b[?62;4c\x1b[6;")); // a whole answer, then a cut one
+    fn kept_answers_alone_hold_no_key() {
+        use super::Wait::{First, Live};
+        // The person typed nothing in each: what stays is an answer cut by
+        // the last wait's end, or nothing.
+        for (reads, left) in [
+            (&[][..], &b""[..]),
+            (&[(&b"\x1b[?62;"[..], First)][..], &b"\x1b[?62;"[..]),
+            // A lone Escape at the cut.
+            (&[(&b"\x1b"[..], First)][..], &b"\x1b"[..]),
+            (&[(&b"\x1bP>|kit"[..], First)][..], &b"\x1bP>|kit"[..]),
+            (
+                &[(&b"\x1b_Gi=31;OK\x1b\\\x1b[?62;"[..], First)][..],
+                &b"\x1b[?62;"[..],
+            ),
+            // The second round reads the cut answer again with its rest.
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4c"[..], Live)][..],
+                &b""[..],
+            ),
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b""[..], Live)][..],
+                &b"\x1b[?62;"[..],
+            ),
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4c\x1b[6;"[..], Live)][..],
+                &b"\x1b[6;"[..],
+            ),
+        ] {
+            let kept = kept(reads);
+            assert!(!kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), left, "{reads:?}");
+        }
     }
 
     #[test]
     fn keys_typed_around_a_cut_answer_are_held() {
-        use super::holds_keys;
-        assert!(holds_keys(b"l"));
-        assert!(holds_keys(b"l\x1b[?62;")); // typed before the cut
-        assert!(holds_keys(b"\x1b[?62;4cl")); // typed after the joined answer
-        assert!(holds_keys(b"\x1b[?62;4cl\x1b[6;")); // typed between two answers
+        use super::Wait::{First, Live};
+        for (reads, left) in [
+            (&[(&b"l"[..], First)][..], &b"l"[..]),
+            // Typed before the cut.
+            (&[(&b"l\x1b[?62;"[..], First)][..], &b"l\x1b[?62;"[..]),
+            // An Escape, and Alt and `[`, typed while Tiles waited, answers
+            // after them: keys.
+            (
+                &[(&b"\x1b\x1b_Gi=31;OK\x1b\\"[..], First)][..],
+                &b"\x1b"[..],
+            ),
+            (
+                &[(&b"\x1b[\x1bP>|kitty(0.32.2)\x1b\\"[..], First)][..],
+                &b"\x1b["[..],
+            ),
+            // Typed after the joined answer, and between two answers.
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4cl"[..], Live)][..],
+                &b"l"[..],
+            ),
+            (
+                &[(&b"\x1b[?62;"[..], First), (&b"4cl\x1b[6;"[..], Live)][..],
+                &b"l\x1b[6;"[..],
+            ),
+        ] {
+            let kept = kept(reads);
+            assert!(kept.held(), "{reads:?}");
+            assert_eq!(kept.bytes(), left, "{reads:?}");
+        }
+        // Keys typed before Tiles asked count, whatever the wait kept after.
+        let mut ahead = super::Kept::default();
+        ahead.push(b"q");
+        ahead.append(kept(&[(b"\x1b[?62;", First)]));
+        assert!(ahead.held());
+        assert_eq!(ahead.bytes(), b"q\x1b[?62;");
     }
 }
