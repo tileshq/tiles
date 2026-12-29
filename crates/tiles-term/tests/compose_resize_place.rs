@@ -453,7 +453,8 @@ fn an_early_card_moves_once_when_the_old_screen_scrolls_after_a_resize() {
 #[test]
 // The redraw comes 4505 ms after the block's last row; waiting for it keeps
 // the card past compose_gate's 4.5 s cover limit for an abandoned block.
-#[ignore = "case 3: needs the gate's cover limit changed; follow-up tiles-resize-case3-stall"]
+#[ignore = "case 3: two moves accepted (29 Dec): curing it needs the gate's 4.5 s cover limit \
+            raised, which would let a silent agent cover the conversation longer"]
 fn an_early_card_moves_once_when_the_agent_redraws_past_the_stall_after_a_resize() {
     moves_once("silent 4500 ms", Story::silent(4500));
 }
