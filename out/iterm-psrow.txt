@@ -1,0 +1,2 @@
+  PID  PPID TTY      COMM
+24305     1 ??       /Applications/iTerm.app/Contents/MacOS/iTerm2

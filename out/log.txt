@@ -1,0 +1,4 @@
+08:48:45Z whole-screen still I106-start
+08:48:53Z whole-screen still I106-iterm-open
+08:48:58Z still I106-dialogs (window 156)
+08:48:59Z stopped pid 24305
