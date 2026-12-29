@@ -85,9 +85,9 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 | Terminal | How the card appears |
 |---|---|
 | kitty, Ghostty, iTerm2 | Inline, placed over the reply |
-| Warp, WezTerm, VS Code, Rex | Inline, placed as the reply arrives |
-| foot, Windows Terminal | Inline, as sixel graphics |
-| Terminal.app, Alacritty, GNOME Terminal, tmux, GNU screen, herdr | As text in the reply: the title, the values and the card's file path; on macOS also in a window beside the terminal |
+| Warp, WezTerm, VS Code with images on, Rex | Inline, placed as the reply arrives |
+| foot, Windows Terminal, VS Code answering sixel but not kitty graphics | Inline, as sixel graphics |
+| Terminal.app, Alacritty, GNOME Terminal, VS Code with images off (its default; turn on `terminal.integrated.enableImages`), tmux, GNU screen, herdr | As text in the reply: the title, the values and the card's file path; on macOS also in a window beside the terminal |
 
 `tiles doctor` prints the terminal it found, the route it picked and why. [docs/surfaces.md](docs/surfaces.md) has the routes and the overrides.
 
