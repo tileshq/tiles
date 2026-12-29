@@ -1,6 +1,6 @@
 # ADR-201: Every session in a terminal is composed
 
-- Status: Accepted; supersedes [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md) and [ADR-196](ADR-196-main-s-path-draws-a-terminal-tiles-does-not-know-as-text.md); amends [ADR-100](ADR-100-the-invisible-screen.md): its per-pair list, its switch and its older path are gone, and every pair composes; its gate's live runs and the frame model's full-bounds verdict remain release tests; amends [ADR-154](ADR-154-mutation-testing-names-the-changes-the-tests-miss.md): its set is the pane's state and the intent reading, the painter being gone
+- Status: Accepted; supersedes [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md), [ADR-161](ADR-161-a-precut-card-goes-up-a-picture-a-row.md), [ADR-193](ADR-193-a-card-cut-at-a-narrow-panes-edge-keeps-its-title-on-one-row-and-goes-at-the-next-change-of-width.md) and [ADR-196](ADR-196-main-s-path-draws-a-terminal-tiles-does-not-know-as-text.md); amends [ADR-100](ADR-100-the-invisible-screen.md): its per-pair list, its switch and its older path are gone, and every pair composes; its gate's live runs and the frame model's full-bounds verdict remain release tests; amends [ADR-154](ADR-154-mutation-testing-names-the-changes-the-tests-miss.md): its set is the pane's state and the intent reading, the painter being gone
 - Date: 2026-12-25
 - Decision: Every build has the composed screen and every `tiles run` session in a terminal is composed, for every harness, terminal and operating system, with no switch and no older path; a terminal that shows no picture, and one behind tmux, GNU screen or herdr, gets each card drawn as text in its block's place
 
@@ -29,7 +29,7 @@ Two ways to draw meant two sets of faults to find and two to fix, and a session'
   - Claude Code in Ghostty, iTerm2, Warp, VS Code, Rex and Windows Terminal, Windows Terminal's sixel sink included
   - Rex on the work laptop, through the laptop rows ([laptop-check.md](../laptop-check.md))
   - macOS with every action: the entrance as seen, a Ghostty window resize and Tiles' own scroll
-  - Konsole again since its picture ids were kept under 2^31-1, and its start, slower than the older painter's (92.6 ms against 68.0)
+  - Konsole again since its picture ids were kept under 2^31-1, and its start, live: before [ADR-199](ADR-199-on-the-cut-route-a-band-is-made-off-the-loop.md) it was slower than the older painter's on a dedicated machine (92.6 ms against 68.0); ADR-199, measured with a stand-in agent, took it from 86.2 ms to 61.7 ms, against 67.6 and 71.4 ms on the older path in the same runs
   - WezTerm's cost, and foot with a harness other than Claude Code
   - the text sink in Terminal.app, under tmux, GNU screen and herdr
   - the pipe's frame model at its full bounds (`Pipe.cfg`, `Two.cfg` and `Early.cfg`)
