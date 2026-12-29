@@ -1,0 +1,119 @@
+VM-A
+G219 R-T1 #219: a split beside a card wider than the half
+RC v0.4.0 release binary
+Route A, tag v0.4.0
+Grok weekly % start: 9.2% (not readable live)
+Grok weekly % after G219: 9.2% (not readable live)
+B48 cleanup: deleted /Users/lume/b48; du before 1164548 KB (1.1G); df avail rose 95056 KB; worktree was already unregistered
+
+Step 0:
+  Route A, TAG=v0.4.0
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  N=3
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+
+Brief and rig from scratch/grok-b47r-brief at dc10c21382adadb845d9421327fbb2047ba5960a
+  b47r/brief.md sha256 84b3ba700dc807c08f5c9a70be49419075da5e6d651098f26b9c6a494fbcaab5
+  b47r/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  b47r/rig/rc1.sh sha256 d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b47r/rig/inline.py sha256 e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  b47r/rig/quiet.py sha256 f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2
+  b47r/rig/bar.json sha256 dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  b47r/rig/wide5.json sha256 bf92b4c20521b1bdd009a41b411ea1ea33fc6682c0f7838a71f73ceacafc0810
+  b47r/rig/wide6.json sha256 ecb78f767e9cd07d33a6f9245f5d2dda5adc2a29d8ebdea6ab72c2804cc7140b
+  quiet.py, wide5.json and wide6.json rechecked before G219; all matched
+  rig files not staged
+
+Lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Ghostty 1.4.0
+  Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+  no Gatekeeper dialog
+
+GD doctor route used by G219: ghostty, kitty-placeholders, cell 8x17, scale 1
+actual doctor render route: kitty-placeholders
+
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+Open args: the brief's Ghostty args, plus --window-save-state=never, so a restored split from GO does not change the asked size.
+prompts_now G219-start: dialogs none. No system prompt clicked.
+
+ps rows used:
+  34950 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  35176 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  full ps dumps not staged (P7)
+
+Run G219-100
+  asked 100x39; size.txt 100 cols, 39 rows; needs at least 28 rows
+  fits G219-100: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  answer: Tiles drew "Contacts and orders rose every month" as a bar-line card (id 4e6d6d, 82x23 cells).
+  card 4e6d6d 82x23 cells; wider than the left half of 100 columns
+  status: tiles run exit 0
+  points: left pane 201,649; right pane 603,379
+  step 1 PASS: still G219-100-1-card shows one whole bar-line card under stand-in reply, with the after line under it. No [tile: text.
+  step 2 PASS: still G219-100-2-split shows one card in the left pane, drawn again narrower than the 100-column card, same row count, whole and crisp. No strip and no [tile: text. The right pane is a new shell.
+  step 3 PASS: still G219-100-3-prompt shows the same left-pane card and > prompt under the after line.
+  step 4 PASS: still G219-100-4-closed shows the card drawn again at its full width, whole, with > prompt under it. No strip, no second copy, no [tile: text.
+  step 5 PASS: window stayed open. Still G219-100-5-quit shows stand-in reply, the card rows blank, the after line, > prompt, tiles run exit 0, and bash-3.2$ at the foot. No picture, strip or [tile: text.
+  B47 passed steps 1-4. These stills meet the same written lines. B47's step 5 was VOID because the window closed; this quit still shows the shell.
+  trace:
+    compose: drawn by the placeholder-steps sink
+    compose: entrance 28 frames, 16.7 ms apart (60 fps)
+        363.4 4e6d6d whole: its block is on screen with its card
+  session: tiles session 187d389971e789d0 on the kitty-placeholders route, 39 rows by 100 columns
+
+Run G219-120
+  asked 120x39; size.txt 120 cols, 39 rows; needs at least 28 rows
+  fits G219-120: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  answer: Tiles drew "Contacts and orders rose every month" as a bar-line card (id b1fa68, 88x23 cells).
+  card b1fa68 88x23 cells; wider than the left half of 120 columns
+  status: tiles run exit 0
+  points: left pane 241,649; right pane 723,379
+  step 1 PASS: still G219-120-1-card shows one whole bar-line card under stand-in reply, with the after line under it. No [tile: text.
+  step 2 PASS: still G219-120-2-split shows one card in the left pane, drawn again narrower, same row count, whole and crisp. No strip and no [tile: text.
+  step 3 PASS: still G219-120-3-prompt shows the same left-pane card and > prompt under the after line.
+  step 4 PASS: still G219-120-4-closed shows the card drawn again at its full width, whole, with > prompt under it. No strip, no second copy, no [tile: text.
+  step 5 PASS: window stayed open. Still G219-120-5-quit shows stand-in reply, the card rows blank, the after line, > prompt, tiles run exit 0, and bash-3.2$ at the foot. No picture, strip or [tile: text.
+  B47 passed steps 1-4. These stills meet the same written lines. B47's step 5 was VOID because the window closed; this quit still shows the shell.
+  trace:
+    compose: drawn by the placeholder-steps sink
+    compose: entrance 28 frames, 16.7 ms apart (60 fps)
+        364.5 b1fa68 whole: its block is on screen with its card
+  session: tiles session 187cd79f75b0eec0 on the kitty-placeholders route, 39 rows by 120 columns
+  no hold: or settle: lines in either trace
+
+G219 PASS: steps 2-5 PASS in both runs.
+
+Timings:
+  G219-100 card line after 1 s
+  G219-120 card line after 1 s
+  G219 start 2026-12-29T09:13:19Z
+  G219 end 2026-12-29T09:14:23Z
+  G219 job wall 64.59 s
+
+gh auth status before G219 push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 26

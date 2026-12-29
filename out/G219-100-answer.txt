@@ -1,0 +1,53 @@
+Tiles drew "Contacts and orders rose every month" as a bar-line card (id 4e6d6d, 82x23 cells).
+`tiles open 4e6d6d` shows it in a window of its own.
+
+Values on the card:
+  month: Jan · contacts: 1,200 · contact_rate: 25%
+  month: Jan · orders: 300 · contact_rate: 25%
+  month: Feb · contacts: 1,350 · contact_rate: 24%
+  month: Feb · orders: 324 · contact_rate: 24%
+  month: Mar · contacts: 1,280 · contact_rate: 27%
+  month: Mar · orders: 346 · contact_rate: 27%
+  month: Apr · contacts: 1,500 · contact_rate: 25%
+  month: Apr · orders: 375 · contact_rate: 25%
+  month: May · contacts: 1,620 · contact_rate: 26%
+  month: May · orders: 421 · contact_rate: 26%
+  month: Jan · contact_rate: 25%
+  month: Feb · contact_rate: 24%
+  … 3 more
+  PNG: /Users/lume/b47r/ws/G219-100/cache/cards/4e6d6d.png
+
+Put all 23 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:4e6d6d 01/23]
+[tile:4e6d6d 02/23]
+[tile:4e6d6d 03/23]
+[tile:4e6d6d 04/23]
+[tile:4e6d6d 05/23]
+[tile:4e6d6d 06/23]
+[tile:4e6d6d 07/23]
+[tile:4e6d6d 08/23]
+[tile:4e6d6d 09/23]
+[tile:4e6d6d 10/23]
+[tile:4e6d6d 11/23]
+[tile:4e6d6d 12/23]
+[tile:4e6d6d 13/23]
+[tile:4e6d6d 14/23]
+[tile:4e6d6d 15/23]
+[tile:4e6d6d 16/23]
+[tile:4e6d6d 17/23]
+[tile:4e6d6d 18/23]
+[tile:4e6d6d 19/23]
+[tile:4e6d6d 20/23]
+[tile:4e6d6d 21/23]
+[tile:4e6d6d 22/23]
+[tile:4e6d6d 23/23]
+```
+The user can open this card in a window of its own by running `tiles open 4e6d6d`.
+If the user asks to copy or save this chart, run `tiles copy 4e6d6d` or `tiles save 4e6d6d` yourself; do not mention them otherwise.
+
+Reply after the chart: 1-2 own lines, none of its numbers
+
+Tiles drew "Contacts and orders rose every month" as a bar-line card.
+`tiles open 4e6d6d` shows it in a window of its own.

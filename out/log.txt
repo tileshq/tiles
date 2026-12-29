@@ -1,0 +1,18 @@
+09:13:19Z screen 1280x800, visible frame 1280x699 at 0,30
+09:13:22Z fits G219-100: window 804x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:13:22Z card line in /Users/lume/b47r/out/G219/G219-100-trace.txt after 1 s
+09:13:23Z still G219-100-1-card (window 570)
+09:13:26Z still G219-100-2-split (window 570)
+09:13:29Z still G219-100-3-prompt (window 570)
+09:13:33Z still G219-100-4-closed (window 570)
+09:13:35Z still G219-100-5-quit (window 570)
+09:13:36Z stopped pid 34950
+09:13:48Z screen 1280x800, visible frame 1280x699 at 0,30
+09:13:48Z fits G219-120: window 964x699 at 0,30, inside the visible frame 1280x699 at 0,30
+09:13:48Z card line in /Users/lume/b47r/out/G219/G219-120-trace.txt after 1 s
+09:13:50Z still G219-120-1-card (window 586)
+09:13:53Z still G219-120-2-split (window 586)
+09:13:56Z still G219-120-3-prompt (window 586)
+09:13:59Z still G219-120-4-closed (window 586)
+09:14:01Z still G219-120-5-quit (window 586)
+09:14:02Z stopped pid 35176

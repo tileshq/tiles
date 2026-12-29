@@ -1,0 +1,4 @@
+  PID  PPID TTY      COMM
+34950     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
+  PID  PPID TTY      COMM
+35176     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
