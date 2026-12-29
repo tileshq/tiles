@@ -1,0 +1,128 @@
+VM-A
+T388 #388 total row, a row it adds up by its name, the total row again
+388 plain build, --profile pane
+at faa9deb0, PR head now faa9deb0
+Grok weekly % start: 26.1% (not readable live)
+Grok weekly % end: 26.1% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    d597246b63bc4796d7fd205eedbb6c08a899b878 refs/heads/main
+    faa9deb05769af350c10fe28d6f6480405791838 refs/pull/388/head
+  pinned head matches the PR head
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  SW 1280 SH 800
+  sysctl hw.ncpu 6
+  sysctl vm.loadavg at step 0: { 1.65 4.02 8.10 }
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover windows and apps not opened by this batch, logged and not stopped:
+    Warp pid 431 and child pid 457
+    Device Hub pid 441
+    CoreServicesUIAgent pid 405
+    iTermServer processes left from earlier batches
+    Tips banner on the whole-screen stills. Tips was not clicked.
+
+Rex Gatekeeper dialog left from B53:
+  step0-rex-dialog shows: "Rex" is an app downloaded from the Internet. Are you sure you want to open it?
+  Homebrew Cask downloaded this file today at 2:31 AM. Apple checked it for malicious software and none was detected.
+  Buttons: Cancel, Open.
+  Cancel clicked once at screen 594,382. Open was not clicked.
+  step0-after-cancel shows the dialog gone. prompts_now after cancel: dialogs none.
+
+Build:
+  388 plain build, --profile pane
+  rev-parse faa9deb05769af350c10fe28d6f6480405791838
+  build wall 45.86 s exit 0
+  tiles --version: tiles 0.0.0
+  sha256 a36b66e8119c122420a7fc7f734a4a03e6641f290b9f5a3c06f398af5cfb6a46
+  file: Mach-O 64-bit executable arm64
+  this job ran /Users/lume/b55/bin/388/tiles
+
+Rig sha256 (not staged):
+  brief.md 0c3fea9d51c412b8059a25bfd403ff8b1d4bf92305d3dc1332c5c5df0fb85b78
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+
+prompts_now T388-start: dialogs none. No click.
+prompts_now T388-before-open: dialogs none. No click.
+prompts_now T388-window: dialogs none. No click.
+prompts_now T388-end: dialogs none.
+No password prompt. No Gatekeeper prompt on the tiles binary. No Automation prompt.
+
+T388 at 150x39
+  asked 150x39
+  size.txt: 150 cols, 39 rows
+  fits T388: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 1204, 699
+  ps row: 15972 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  frontpid 15972
+  tty /dev/ttys016
+  env: TERM_PROGRAM=ghostty TERM=xterm-ghostty TILES_SCALE=1 T=/Users/lume/b55/bin/388/tiles
+  pane drawn after 1 s
+  trace start: 21.490 start terminal=ghostty pixels=yes cell=8x17 scale=1
+  trace size: 21.605 size waited_ms=0.002 rows=39 cols=150
+
+  step 1: T388-1-off shows the whole table Revenue by region. Header region at still y 120. Rows Germany, France, Spain, All regions. Germany bar 4, France 3, Spain 2, All regions 9. Status line: click a value to highlight it on every chart. Right end: q close.
+  points from T388-1-off:
+    region header still y 120
+    Germany label middle still pixel 70,146; window 0,30; screen 70,176
+    All regions label middle still pixel 74,230; window 0,30; screen 74,260
+    France label still y 174; Spain label still y 202
+
+  step 2 PASS: hover All regions at screen 74,260. T388-2-total-hover shows tooltip All regions, revenue 9, and an outline on the total row. Status line: click a value to highlight it on every chart. No click to focus.
+
+  step 3 PASS: click All regions at screen 74,260, pointer back to the menu bar. T388-3-total-click status line: click a value to highlight it on every chart, the total row takes no highlight. Neither kept its picture nor highlighted. No data row takes the accent colour. Tooltip All regions, revenue 9 left on the card. Total row outline left from the click.
+  trace lines of the click:
+    30258.515 read bytes=12 reports=1
+    30258.560 begin update=3 kind=click
+    30258.616 writing update=3 kind=click
+    30258.660 write update=3 kind=click bytes=287 cards=0
+    30258.716 read bytes=12 reports=1
+
+  step 4 hover PASS: pointer on the Germany label at screen 70,176. T388-4-germany-hover shows tooltip Germany, revenue 4, click to focus Germany. The Germany row is outlined. Status line still: click a value to highlight it on every chart, the total row takes no highlight. The tooltip names Germany, so the point is on that row. No second point was needed.
+  step 4 click PASS: click at the same point, pointer back to the menu bar. T388-5-germany status line: 1 value highlighted, 1 card. The Germany row and its bar take the accent colour. France and Spain bars are dimmed. Tooltip left: Germany, revenue 4, click again to clear.
+  trace lines of the Germany click:
+    53042.538 read bytes=12 reports=1
+    53042.607 begin update=5 kind=click
+    53044.614 draw update=5 kind=click card=0
+    53045.196 draw update=5 kind=click card=overlay
+    53045.236 writing update=5 kind=click
+    53045.794 write update=5 kind=click bytes=35873 cards=1
+    53045.852 read bytes=12 reports=1
+
+  step 5 PASS: click All regions at screen 74,260, pointer back to the menu bar. T388-6-total-clear status line: click a value to highlight it on every chart, the total row takes no highlight, highlight cleared. Not kept its picture. Germany, France and Spain bars are back to the colours in T388-1-off. Germany bar pixels match T388-1-off exactly. Tooltip All regions, revenue 9 left on the card. Total row outline left from the click.
+  trace lines of the clear click:
+    60541.821 read bytes=12 reports=1
+    60541.865 begin update=7 kind=click
+    60543.413 draw update=7 kind=click card=0
+    60543.887 draw update=7 kind=click card=overlay
+    60543.925 writing update=7 kind=click
+    60544.566 write update=7 kind=click bytes=33790 cards=1
+    60544.601 read bytes=12 reports=1
+
+  step 6: typed q. exit.txt reads pane exit 0. T388-7-quit shows pane exit 0.
+  stopped pid 15972
+
+T388 PASS
+
+Timings:
+  388 build wall 45.86 s
+  pane drawn after 1 s
+  T388 start 2026-12-29T13:35:28Z
+  T388 end 2026-12-29T13:37:12Z
+  T388 job wall 103.84 s
+
+gh auth status before T388 push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-T388-after.txt (P7)
+dropped: ps-T388-before.txt (P7)
+dropped: ps-T388-stopped.txt (P7)
+The ps rows used are logged above. The stills and traces stay.
+pushed file count: 24

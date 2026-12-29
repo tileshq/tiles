@@ -1,0 +1,2 @@
+13:34:02Z whole-screen still step0-after-cancel
+13:34:13Z screen 1280x800, visible frame 1280x699 at 0,30

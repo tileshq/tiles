@@ -1,0 +1,48 @@
+== prompts_now 13:35:28Z (T388-start)
+dialogs: none
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:35:28Z (T388-before-open)
+dialogs: none
+208 pid 203 layer 2147483630 Window Server: StatusIndicator
+207 pid 203 layer 2147483630 Window Server: StatusIndicator
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:35:31Z (T388-window)
+dialogs: none
+208 pid 203 layer 2147483630 Window Server: StatusIndicator
+207 pid 203 layer 2147483630 Window Server: StatusIndicator
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+213 pid 15972 layer 0 Ghostty: /Users/lume/b55/T388.sh
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
+== prompts_now 13:36:41Z (T388-end)
+dialogs: none
+229 pid 203 layer 2147483630 Window Server: StatusIndicator
+228 pid 203 layer 2147483630 Window Server: StatusIndicator
+28 pid 443 layer 25 Control Center: Item-0
+17 pid 443 layer 25 Control Center: BentoBox-0
+16 pid 443 layer 25 Control Center: Clock
+42 pid 203 layer 24 Window Server: Menubar
+12 pid 494 layer 21 Notification Center: Notification Center
+7 pid 442 layer 20 Dock: Dock
+213 pid 15972 layer 0 Ghostty: /Users/lume/b55/T388.sh
+37 pid 441 layer 0 Device Hub: iPhone 27.2
+13 pid 431 layer 0 Warp: ~
