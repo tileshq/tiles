@@ -1510,6 +1510,9 @@ impl App<'_> {
     /// something now. It names no card and no file. Under the keys `?`
     /// shows it says how to close them ([`App::help_status`]).
     fn status_bytes(&self) -> Vec<u8> {
+        // The name prompt and the keys `?` shows are never up together:
+        // any key closes the keys before `w` can ask ([`App::help_takes`]),
+        // and a name being typed takes `?` as its own ([`App::typed`]).
         if let Some(name) = self.keeps.typing() {
             self.offered.set(Offers::default());
             return self.prompt_bytes(name);
@@ -2901,7 +2904,9 @@ impl App<'_> {
                     self.fence = None;
                 }
             }
-            // A name being typed takes the keys that spell and end it.
+            // A name being typed takes the keys that spell and end it, and
+            // every other key that prints, before any of them can act: `?`
+            // shows no keys then, and `q` closes nothing (ADR-198).
             if let Some(u) = self.typed(event) {
                 self.send("save", &u)?;
                 continue;
@@ -7518,6 +7523,70 @@ mod tests {
         let text = std::fs::read_to_string(dir.join("weeks.tiles")).unwrap();
         assert!(text.contains("Orders by week"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ADR-198, ADR-197: while a name is asked for, every key that prints
+    // is the name's, `?` and `q` among them: `?` shows no keys and is said
+    // to be no letter of a name, and `q` is one and closes nothing. Once
+    // the name is left, `?` shows the keys again.
+    #[test]
+    fn a_name_being_typed_takes_the_keys_key_and_q_as_its_own() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            app.handle(&keys("w")).unwrap();
+            take(&tty);
+            assert!(app.handle(&keys("?")).unwrap());
+            assert!(!app.help, "? shows no keys over a name");
+            let sent = String::from_utf8_lossy(&take(&tty)).into_owned();
+            assert!(!sent.contains(super::pane::CLEAR), "{sent:?}");
+            assert!(
+                line(app).contains("save as \u{258f}   a name is letters"),
+                "{}",
+                line(app)
+            );
+            assert!(app.handle(&keys("q?w")).unwrap(), "q is a letter here");
+            assert!(!app.help);
+            assert!(line(app).contains("save as qw\u{258f}"), "{}", line(app));
+            // One batch, as a fast typist's keys arrive.
+            assert!(app.handle(&keys("?q?")).unwrap());
+            assert!(!app.help);
+            assert!(line(app).contains("save as qwq\u{258f}"), "{}", line(app));
+            assert!(app.handle(&[Event::Key(Key::Escape)]).unwrap());
+            assert!(app.handle(&keys("?")).unwrap());
+            assert!(app.help, "and shows them once the name is left");
+        });
+    }
+
+    // ADR-197, ADR-198: the keys and the name prompt are never up together.
+    // `w` while the keys show closes them, as any key does, and asks for no
+    // name; the `w` after it does, with the cards back on screen.
+    #[test]
+    fn w_over_the_keys_closes_them_and_the_next_w_asks_for_a_name() {
+        let tty = Screen::default();
+        with_app(BARS, (40, 120), &no_server(), &tty, |app| {
+            app.handle(&keys("?")).unwrap();
+            assert!(app.help);
+            take(&tty);
+            assert!(app.handle(&keys("w")).unwrap());
+            assert!(!app.help, "w closes the keys");
+            assert!(app.keeps.typing().is_none(), "and asks for no name");
+            let closed = take(&tty);
+            assert!(
+                String::from_utf8_lossy(&closed).matches("a=T").count() > 1,
+                "the page and the cards again"
+            );
+            let closed = screen_text(&closed);
+            assert!(!closed.contains("save as"), "{closed}");
+            assert!(closed.contains(" w  save"), "{closed}");
+            app.handle(&keys("w")).unwrap();
+            assert!(app.keeps.typing().is_some() && !app.help);
+            assert!(said(app).starts_with("save as"), "{}", said(app));
+            // The same in one batch: the keys, then `w` twice and a name.
+            app.handle(&[Event::Key(Key::Escape)]).unwrap();
+            assert!(app.handle(&keys("?wwq?")).unwrap());
+            assert!(!app.help);
+            assert!(line(app).contains("save as q\u{258f}"), "{}", line(app));
+        });
     }
 
     // The name prompt at every width: the name's end and its cursor are
