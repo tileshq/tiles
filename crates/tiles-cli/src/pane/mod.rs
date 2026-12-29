@@ -911,6 +911,9 @@ struct Loading {
     asked: String,
     /// When, for the trace.
     since: Instant,
+    /// What the status line said at the pane's first frame, for its first
+    /// cards; none for a card an agent opens.
+    said: Option<Note>,
     /// Where its call arrives.
     got: std::sync::mpsc::Receiver<Result<Call, Fail>>,
     /// Ends once it did.
@@ -3524,6 +3527,7 @@ impl App<'_> {
                 saved,
                 asked,
                 since: Instant::now(),
+                said: None,
                 got,
                 wake,
             });
@@ -3576,7 +3580,7 @@ impl App<'_> {
     ) -> Result<bool, String> {
         let (asked, since) = ((self.clock)(), Instant::now());
         self.trace.line("load", format_args!("what=first"));
-        let id = self.card.clone();
+        let (id, said) = (self.card.clone(), self.note.clone());
         let Some(job) = job else {
             let (got, sent) = self.asking(parser, |app| {
                 Call::read_naming(json, &app.painter, app.fetch).map_err(|(card, e)| Fail {
@@ -3589,7 +3593,7 @@ impl App<'_> {
             if !self.held(&sent)? {
                 return Ok(false);
             }
-            return self.first(&id, &asked, since, got, json.to_string(), parser);
+            return self.first(&id, (&asked, since, said), got, json.to_string(), parser);
         };
         let (got, wake) =
             fetch_on_thread(job).map_err(|_| "this pane could start no thread".to_string())?;
@@ -3603,6 +3607,7 @@ impl App<'_> {
             },
             asked,
             since,
+            said,
             got,
             wake,
         });
@@ -3654,15 +3659,15 @@ impl App<'_> {
 
     /// The pane's first cards, read from call `json`, are here, in place of
     /// their waiting cards, with what the dashboard file they were opened
-    /// from saved as focused and hidden picked on them (ADR-198); or they
+    /// from saved as focused and hidden picked on them (ADR-198), asked for
+    /// at `asked` and `since`, when the status line said `said`; or they
     /// are not to be had: then a pane an agent opened ends, and the agent
     /// is told; a person's stays, each waiting card saying why it has no
     /// rows, until it is closed. `false` to quit.
     fn first(
         &mut self,
         id: &str,
-        asked: &str,
-        since: Instant,
+        (asked, since, said): (&str, Instant, Option<Note>),
         got: Result<Call, Fail>,
         json: String,
         parser: &mut Parser,
@@ -3678,9 +3683,10 @@ impl App<'_> {
         let lost = match got {
             Ok(mut call) => {
                 stamp(&mut call, asked);
-                // What the pane had to say before its cards were here stays
-                // said, before what they say.
-                let held = self.note.take().filter(|n| n.long != CHANGED);
+                // What the pane had to say at its first frame stays said,
+                // before what the cards say; what a key said since does not.
+                self.note = None;
+                let held = said.filter(|n| n.long != CHANGED);
                 let mut content = Content::of(call);
                 // Why the file's picks are not on the cards, where they
                 // cannot be drawn so.
@@ -3797,10 +3803,11 @@ impl App<'_> {
             saved,
             asked,
             since,
+            said,
             ..
         } = loading;
         let Some(n) = n else {
-            return self.first(&id, &asked, since, got, saved.json, parser);
+            return self.first(&id, (&asked, since, said), got, saved.json, parser);
         };
         match got {
             Ok(mut call) => {

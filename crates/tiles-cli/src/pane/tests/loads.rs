@@ -451,6 +451,39 @@ fn the_first_cards_take_the_picks_their_file_saved() {
     assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
 }
 
+// ADR-220: what the status line said at the pane's first frame stays in
+// front of what the cards say once they are drawn; what a `w` pressed on
+// the waiting cards said does not, since the drawn cards can be saved.
+#[test]
+fn a_note_a_key_set_while_the_cards_waited_goes_once_they_are_drawn() {
+    const START: &str = "the file is dated";
+    const WAITS: &str = "the dashboard can be saved once its cards are drawn";
+    let server = ReplayServer::start("replay-key", recorded());
+    let client = Arc::new(OmniClient::new(server.config()));
+    let (tty, gate) = (Screen::default(), Gate::new());
+    let json = board(BY_MONTH, BARS, None);
+    with_waiting(&json, &tty, &no_source, |app| {
+        app.note = Some(START.into());
+        let line = first_line(app, &tty);
+        assert!(line.contains(START), "{line}");
+        let mut parser = Parser::new();
+        let job = read_at(&json, &client, &gate);
+        assert!(app.ask_first(&json, Some(job), &mut parser).unwrap());
+        assert!(app.handle(&[Event::Key(Key::Char('w'))]).unwrap());
+        let line = lines_written(&tty).pop().unwrap();
+        assert!(line.contains(WAITS), "{line}");
+        gate.open();
+        tty.written.borrow_mut().clear();
+        assert!(settle(app).unwrap());
+        assert!(matches!(app.content, Content::Dashboard { .. }));
+        let said = app.note.as_ref().map(|n| n.long.clone()).unwrap_or_default();
+        assert!(said.starts_with(START) && !said.contains(WAITS), "{said}");
+        let line = lines_written(&tty).pop().unwrap();
+        assert!(line.contains(START) && !line.contains(WAITS), "{line}");
+    });
+    assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+}
+
 // ADR-220: a warehouse is asked on the pane's own thread, after the
 // waiting cards are on screen and while the terminal is watched: what it
 // sent meanwhile is acted on, here a focus report, and the cards are there
