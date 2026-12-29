@@ -1,0 +1,103 @@
+VM-A
+RD Rex install, quarantine taken off, shell tab, doctor and check
+RC v0.4.0 release binary
+Grok weekly % start: 33.6% (not readable live)
+Grok weekly % after RD: 33.6% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    d597246b63bc4796d7fd205eedbb6c08a899b878 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  pinned head matches the PR head
+  gh release view v0.4.0: v0.4.0, isPrerelease false, published 2026-12-28T22:50:08Z
+  assets include install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  sysctl hw.ncpu 6
+  sysctl hw.memsize 10737418240
+  sysctl vm.loadavg at step 0: { 66.07 16.96 6.22 }
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover windows and apps not opened by this batch, logged and not stopped:
+    Warp pid 446 and child pid 534
+    Device Hub pid 435
+    CoreServicesUIAgent pid 414
+    Tips banner on the whole-screen stills. Tips was not clicked.
+  Rex Gatekeeper dialog left from B53: gone. step0-screen shows no such dialog. B55 already cancelled it. No click.
+
+RC binary:
+  tiles --version: tiles 0.4.0
+  licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr -l: no quarantine
+  codesign Identifier=tiles-8208e6966665fffa Signature=adhoc
+  this job ran /Users/lume/b56/bin/rc/tiles
+
+Rig sha256 (not staged):
+  brief.md 2b8c2fe057f295b162286c4bb6c1e78bf98c9e64b6fe5e9fd52f0858da2abcc8
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+prompts_now RD-start: dialogs none. No click.
+prompts_now RD-before-open: dialogs none. No click.
+prompts_now RD-open: dialogs none. Gatekeeper: none. No microphone prompt. No click.
+prompts_now RD-after-rexready: dialogs none.
+prompts_now RD-doctor: dialogs none.
+No password prompt. No sign-in screen.
+
+RD
+  brew: Homebrew 7.0.23
+  Rex was present. brew reinstall --cask rex-app exit 0. rex-app was successfully installed.
+  xattr -l before:
+    com.apple.macl:
+    com.apple.quarantine: 0181;6b338be6;Homebrew\x20Cask;7C10A606-F47C-48A4-879C-8390FF923F2A
+  xattr -p before: 0181;6b338be6;Homebrew\x20Cask;7C10A606-F47C-48A4-879C-8390FF923F2A
+  xattr -dr com.apple.quarantine /Applications/Rex.app
+  xattr exit 1
+  xattr printed: No such file: /Applications/Rex.app/Contents/Frameworks/Sparkle.framework/XPCServices
+  xattr -l after: com.apple.macl only. No com.apple.quarantine line.
+  xattr -p after: No such xattr: com.apple.quarantine
+  xattr -l of Contents/MacOS/Rex: no lines
+  version: 1.0.2
+
+  ps row: 4736 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+  this batch started pid 4736: the row was new after open -na
+  frontpid 4736
+  fits RD: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 1000, 690
+  RD-1-open shows Rex with a zsh prompt, tabs Welcome lume and zsh. No Get Started screen. No sign-in. No click.
+
+  step 3 PASS: rexready try 1: after Cmd+T the window is zsh ~ - Onboarding
+  rexready: a Rex shell tab ran the marker on try 1; stty size 42 137
+  rexready-1 shows the marker command and a zsh prompt.
+
+  step 4: typed bash RD-doctor.sh. Waited 5 s.
+  size.txt: 137 cols, 42 rows
+  tty /dev/ttys016
+  env: TERM_PROGRAM=rex TILES_SCALE=1 T=/Users/lume/b56/bin/rc/tiles
+  doctor: terminal: rex, route kitty-precut
+  doctor: cell 7x14, scale 1
+  RD-2-doctor shows the doctor lines, pass lines for version, terminal, graphics, cell size, scale, rows, motion, opencode, theme and cards, and check exit 0.
+  no check FAIL line
+  check exit 0
+
+RD PASS
+
+Rex pid 4736 left open for BM4 and RO.
+
+Timings:
+  nightly build wall 69.61 s
+  RD start 2026-12-29T14:18:38Z
+  RD end 2026-12-29T14:19:52Z
+  RD job wall 73.21 s
+  doctor route kitty-precut
+
+gh auth status before RD push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-rex-after.txt (P7)
+dropped: ps-rex-before.txt (P7)
+The ps rows used are logged above. The stills stay.
+pushed file count: 17

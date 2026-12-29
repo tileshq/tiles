@@ -1,0 +1,13 @@
+brew: Homebrew 7.0.23
+Rex present, brew reinstall --cask rex-app exit 0
+rex-app was successfully installed
+xattr before:
+com.apple.macl:
+com.apple.quarantine: 0181;6b338be6;Homebrew\x20Cask;7C10A606-F47C-48A4-879C-8390FF923F2A
+xattr -p before: 0181;6b338be6;Homebrew\x20Cask;7C10A606-F47C-48A4-879C-8390FF923F2A
+xattr -dr exit 1
+xattr: No such file: /Applications/Rex.app/Contents/Frameworks/Sparkle.framework/XPCServices
+xattr after: com.apple.macl only
+xattr -p after: No such xattr: com.apple.quarantine
+binary xattr -l: no lines
+version: 1.0.2

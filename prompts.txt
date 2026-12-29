@@ -1,0 +1,60 @@
+== prompts_now 14:18:39Z (RD-start)
+dialogs: none
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:18:57Z (RD-before-open)
+dialogs: none
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:19:06Z (RD-open)
+dialogs: none
+59 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+58 pid 4736 layer 0 Rex: zsh ~ - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:19:22Z (RD-after-rexready)
+dialogs: none
+68 pid 196 layer 2147483630 Window Server: StatusIndicator
+67 pid 196 layer 2147483630 Window Server: StatusIndicator
+59 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+58 pid 4736 layer 0 Rex: zsh ~ - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:19:32Z (RD-doctor)
+dialogs: none
+70 pid 196 layer 2147483630 Window Server: StatusIndicator
+69 pid 196 layer 2147483630 Window Server: StatusIndicator
+59 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+58 pid 4736 layer 0 Rex: bash ~/b56/ws/RD - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~

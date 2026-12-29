@@ -1,0 +1,10 @@
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=rex
+TERM=xterm-256color
+TILES_CACHE_DIR=/Users/lume/b56/ws/RD/cache
+LC_ALL=en_US.UTF-8
+S=/Users/lume/b56/src/bb49a50b
+T=/Users/lume/b56/bin/rc/tiles
+W=/Users/lume/b56/ws/RD
+TILES_SCALE=1
+LANG=en_US.UTF-8

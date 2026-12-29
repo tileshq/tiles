@@ -1,0 +1,9 @@
+14:18:38Z screen 1280x800, visible frame 1280x699 at 0,30
+14:18:39Z whole-screen still RD-start
+14:19:06Z screen 1280x800, visible frame 1280x699 at 0,30
+14:19:06Z fits RD: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+14:19:06Z whole-screen still RD-1-open
+14:19:21Z rexready try 1: after Cmd+T the window is ' zsh ~ - Onboarding'
+14:19:22Z still rexready-1 (window 58)
+14:19:22Z rexready: a Rex shell tab ran the marker on try 1; stty size 42 137
+14:19:31Z still RD-2-doctor (window 58)
