@@ -1,0 +1,129 @@
+I0: iTerm2 presets, no first-run sheet, LANG from the profile, doctor and check
+RC v0.4.0 release binary
+VM-B
+Grok weekly % at start: 16.6% (not readable live on this VM)
+Grok weekly % at I0 end: 16.6% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+sw_vers: ProductName macOS, ProductVersion 26.6.2, BuildVersion 25G83
+git ls-remote:
+  76069e553eab373c53da57c7c61fdaec0886119a refs/heads/main
+  0a9fae6396d3fe9ae9bbd4b534554332926e2309 refs/pull/386/head
+  d710fe0c544dd85b94ad0cd776d45cef0c63cf49 refs/pull/387/head
+  fb4eafd6b43b20666a8aaa5a2f9d4d3b0724311d refs/pull/388/head
+gh release view v0.4.0: tagName v0.4.0, isPrerelease false, publishedAt 2026-12-28T22:50:08Z, all 8 assets present.
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+system_profiler display lines: none
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+SW=1280 SH=800
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+brief commit: c236e8c8da190aae773b0e9ce0edbbeff27edeba
+brief.md sha256: 1deefbdd567723b933c7df1712d67003f38a444a481d78739b6982c33a7511c0
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  keys.py 539073c557ee4f9e011b8af39395eb352ad7647231c8976d169ac2a659edbbeb
+  total.json 5d181840ebb3c693470f6c7b51d5083ff987504441d8b6a804f0043945ca2e63
+  stand.py b89b20bb323d5bdfe4ed72c4ed5449b0d164708f493fbfd4b9b8198f0b4db439
+  killme.py d12ab4eb493a1b8fa04152bbbfdef44619baf9d9d582c70bfe3cb9f1e54ad40f
+  modes.py f65422284672042b4b1436d6793fe1c519216ca800eb21d04aeea876921ce6f9
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+install: Signature matches the release key; Checksum matches SHA256SUMS; Next time: tiles update. tiles setup --auto line: not printed.
+
+iTerm2 3.7.10, already installed. snap iterm-pre: no iTerm2 row. This batch started iTerm2.
+Leftover Warp pid 740 and Device Hub pid 1763 left running. Tips notification not clicked.
+
+Presets (itermprep)
+iTerm2 defaults saved to iterm-before.plist
+dynamic profile grok-b51.json sha256 d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+Default Bookmark Guid = grok-b51
+NoSyncTipsDisabled = 1
+NoSyncPermissionToShowTip = 0
+SUEnableAutomaticChecks = 0
+SUAutomaticallyUpdate = 0
+SUHasLaunchedBefore = 1
+OpenNoWindowsAtStartup = 1
+EnableAPIServer: key not set (defaults read printed its error line; the key was only read)
+profile Guid: grok-b51
+
+Pre-job
+prompts_now I0-start (10:28:57Z): dialogs none. Whole-screen still I0-start.
+vis: screen 1280x800, visible frame 1280x699 at 0,30
+
+Open
+open -na iTerm.app --env LANG=en_US.UTF-8 --env LC_ALL=en_US.UTF-8. open exit 0.
+ps: 8722 1 ?? /Applications/iTerm.app/Contents/MacOS/iTerm2
+PI=8722
+prompts_now I0-open: dialogs none.
+Still I0-1-open: no iTerm2 window. Device Hub and Warp leftovers. No sheet.
+
+Window
+frontpid 8722. Cmd+N. First place failed: System Events had no window yet. Window list then showed iTerm2: -zsh. No sheet.
+place 1000x690. fits place: window 1000x690 at 0,30, inside the frame.
+fits I0-window: window 1000x690 at 0,30.
+Still I0-2-window: zsh prompt, title -zsh — 139x38, no sheet.
+prompts_now I0-window: dialogs none.
+Typed bash doctor.sh I0. Wait 5 s. Still I0-3-doctor.
+I0-locale.txt: LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ITERM_PROFILE=GROK-B51 TERM_PROGRAM=iTerm.app
+stty size: 38 139. size.txt: 139 cols, 38 rows. At least 30 rows.
+Doctor:
+  terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+  cell size: 7x17 device px
+  scale: 1 device px a CSS px, from TILES_SCALE
+Still I0-3-doctor: doctor lines, check lines, check exit 0, then bash-3.2$.
+Doctor render route: kitty-placeholders.
+
+Late sheet
+prompts_now I0-late and I0-late2: dialogs none.
+Still I0-4-late and I0-4-late2: doctor output, check exit 0, no sheet, alert or dialog.
+40 s from open covered.
+
+Presets PASS
+No sheet. Locale line matches. Doctor terminal iterm2, route kitty-placeholders. check exit 0.
+
+I0 PASS
+stopapp 8722. Presets left in place for A387i, IO, I106 and I218.
+
+wall: I0 start 2026-12-29T10:28:57Z
+I0 wall end 2026-12-29T10:29:59Z
+I0 wall time: 62 s
+
+Files pushed: 22
+  results.txt
+  doctor.sh
+  rig/rc1.sh
+  rig/b51.sh
+  rig/iterm.json
+  doctor.txt
+  I0-locale.txt
+  I0-stty.txt
+  I0-size.txt
+  I0-env.txt
+  I0-tty.txt
+  prompts.txt
+  log.txt
+  wall.txt
+  stills/I0-start.png
+  stills/I0-1-open.png
+  stills/I0-2-window.png
+  stills/I0-2-window-win.png
+  stills/I0-3-doctor.png
+  stills/I0-4-late.png
+  stills/I0-4-late2.png
+  stills/I0-4-late-win.png
+
+gh auth status before I0 push: Logged in to github.com account cursor
+guard: nothing dropped
+P7: nothing dropped

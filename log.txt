@@ -1,0 +1,25 @@
+10:28:57Z screen 1280x800, visible frame 1280x699 at 0,30
+10:28:57Z whole-screen still I0-start
+10:28:57Z iTerm2 defaults saved to /Users/lume/b51/iterm-before.plist
+10:28:57Z dynamic profile /Users/lume/Library/Application Support/iTerm2/DynamicProfiles/grok-b51.json sha256 d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+10:28:58Z iTerm2 Default Bookmark Guid = grok-b51
+10:28:58Z iTerm2 NoSyncTipsDisabled = 1
+10:28:58Z iTerm2 NoSyncPermissionToShowTip = 0
+10:28:58Z iTerm2 SUEnableAutomaticChecks = 0
+10:28:58Z iTerm2 SUAutomaticallyUpdate = 0
+10:28:58Z iTerm2 SUHasLaunchedBefore = 1
+10:28:58Z iTerm2 OpenNoWindowsAtStartup = 1
+10:28:58Z iTerm2 EnableAPIServer = 2026-12-29 02:28:58.069 defaults[8704:48430] 
+10:28:58Z profile "Guid": "grok-b51"
+10:29:12Z whole-screen still I0-1-open
+10:29:27Z screen 1280x800, visible frame 1280x699 at 0,30
+10:29:27Z asked size 1000x690 pt of pid 8722
+10:29:27Z fits place: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:29:27Z fits I0-window: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+10:29:27Z whole-screen still I0-2-window
+10:29:28Z still I0-2-window-win (window 143)
+10:29:33Z still I0-3-doctor (window 143)
+10:29:33Z whole-screen still I0-4-late
+10:29:53Z whole-screen still I0-4-late2
+10:29:53Z still I0-4-late-win (window 143)
+10:29:58Z stopped pid 8722

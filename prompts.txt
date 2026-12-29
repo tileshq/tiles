@@ -1,0 +1,71 @@
+== prompts_now 10:28:57Z (I0-start)
+dialogs: none
+3 pid 193 layer 2147483630 Window Server: Cursor
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
+== prompts_now 10:29:12Z (I0-open)
+dialogs: none
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
+== prompts_now 10:29:20Z (I0-after-place-fail)
+dialogs: none
+3 pid 193 layer 2147483630 Window Server: Cursor
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+143 pid 8722 layer 0 iTerm2: -zsh
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
+== prompts_now 10:29:27Z (I0-window)
+dialogs: none
+3 pid 193 layer 2147483630 Window Server: Cursor
+148 pid 193 layer 2147483630 Window Server: StatusIndicator
+147 pid 193 layer 2147483630 Window Server: StatusIndicator
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+143 pid 8722 layer 0 iTerm2: -zsh — 139✕38
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
+== prompts_now 10:29:33Z (I0-late)
+dialogs: none
+150 pid 193 layer 2147483630 Window Server: StatusIndicator
+149 pid 193 layer 2147483630 Window Server: StatusIndicator
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+143 pid 8722 layer 0 iTerm2: bash
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
+== prompts_now 10:29:52Z (I0-late2)
+dialogs: none
+33 pid 531 layer 25 Control Center: Item-0
+32 pid 531 layer 25 Control Center: BentoBox-0
+29 pid 531 layer 25 Control Center: Clock
+16 pid 193 layer 24 Window Server: Menubar
+19 pid 661 layer 21 Notification Center: Notification Center
+6 pid 529 layer 20 Dock: Dock
+143 pid 8722 layer 0 iTerm2: bash
+47 pid 1763 layer 0 Device Hub: iPhone 27.2
+34 pid 740 layer 0 Warp: ~
