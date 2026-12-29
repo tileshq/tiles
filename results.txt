@@ -1,0 +1,83 @@
+GD: doctor and check at 1x (R-T7, #36 case C)
+RC v0.4.0 release binary
+Grok weekly % at start: <0.1% (not readable live on this VM)
+Grok weekly % at GD end: <0.1% (not readable live on this VM)
+
+Step 0
+Route A, TAG=v0.4.0
+gh release view v0.4.0:
+  tagName v0.4.0
+  isPrerelease false
+  publishedAt 2026-12-28T22:50:08Z
+  assets: install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-0.4.0.arm64_big_sur.bottle.tar.gz, tiles-0.4.0.big_sur.bottle.tar.gz, tiles-v0.4.0-aarch64-apple-darwin.tar.gz, tiles-v0.4.0-macos.pkg, tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+REL=76069e553eab373c53da57c7c61fdaec0886119a
+271 in RC: 0
+gh auth status: Logged in to github.com account cursor
+auth-check branch: pushed, then deleted. Guard exit 0. P7 exit 0. Nothing dropped.
+
+RC binary
+  --version: tiles 0.4.0
+  --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256: b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none (no quarantine)
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+install lines:
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /Users/lume/b47/bin/tiles, tiles 0.4.0)
+  No coding tool Tiles supports is on PATH at install time (OpenCode installed later for GO)
+  Next time: tiles update
+  tiles setup --auto line: not printed by this archive install
+
+Pinned lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+brief.md sha256: e6ced8d1d8f36ab43da2a51834cf8ba5380005e5b98b7a133928f6729e881a23
+rig sha256:
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh acb561d894cbe27f3713382ab85b8306368c93689f440eaa1b510e93df1d2927
+  inline.py e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  quiet.py f25410cf2d071b7d634a0fd7df1b3ac41a363bda550e28725588ed78b1dff4b2
+  bar.json dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  wide5.json bf92b4c20521b1bdd009a41b411ea1ea33fc6682c0f7838a71f73ceacafc0810
+  wide6.json ecb78f767e9cd07d33a6f9245f5d2dda5adc2a29d8ebdea6ab72c2804cc7140b
+  dash3.json 7d523987f46f282e72f1670d76e110ab11b3c708df440b319e55840a9b871f0f
+  pie.json 8766060f29d828bf47694d49e6f1b4c0d3cd42c1f6c0fc83be9d43d9a498fdd6
+  stack5.json 43de766c68c288fb03724fab11720485b8b8f76f497dea1852ed2478ad405665
+  csvbar.json 4a5223d9818de79d3911519b8acaee4dbc701d2e88b621cdca18653d5cfe172c
+  cities.csv 0651fa119a286cbdb096ff5e9d9cfe54fb31c80e681dc8878c10ab873f89d18e
+
+Ghostty 1.4.0, already installed at /Applications/Ghostty.app
+Sparkle defaults read back:
+  SUEnableAutomaticChecks 0
+  SUAutomaticallyDownloadUpdates 0
+  SUHasLaunchedBefore 1
+
+Window asked 100x40. size.txt: 99 cols, 39 rows (within give or take 2 columns and 1 row).
+Window given 804x699 at 0,30.
+Ghostty window open wall 5.34s
+pid 3626 /Applications/Ghostty.app/Contents/MacOS/ghostty
+
+prompts_now GD-start (08:13:48Z): dialogs none. Whole-screen still GD-start shows Device Hub iPhone 27.2 leftover window and a Tips notification. No disallowed dialog. Device Hub pid 2274 closed after GD.
+prompts_now GD-window (08:13:54Z): dialogs none. Ghostty pid 3626.
+Gatekeeper Open did not appear. No password prompt.
+
+Doctor lines:
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+Check lines:
+  pass terminal: ghostty, route kitty-placeholders
+  pass scale: 1 device px per CSS px, from the Mac's displays, all of one scale
+  check exit 0
+
+Still GD-doctor: doctor and check text on the Ghostty window, route kitty-placeholders, cell 8x17, scale 1 from the Mac's displays, check exit 0.
+
+GD PASS
+gh auth status before GD push: logged at push time
+guard: nothing dropped
+wall: GD start 2026-12-29T08:13:47Z
+GD wall end 2026-12-29T08:14:22Z
+gh auth status before GD push: Logged in to github.com account cursor
