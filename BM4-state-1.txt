@@ -1,0 +1,3 @@
+The pane is open on card d10e11, "Payments, Q2 2026" (8 cards). The user picked:
+- card 4 "Germany leads revenue by region": highlighted a value by region, row 1 of its data.rows, from 1
+As JSON: {"d10e11":{"cards":8,"drill":[],"hidden":[],"highlight":{"card":4,"column":"region","labels":[],"rows":[1],"title":"Germany leads revenue by region"},"sort":[],"title":"Payments, Q2 2026"}}

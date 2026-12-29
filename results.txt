@@ -1,0 +1,114 @@
+VM-A
+BM4 #413 B-M4 Rex gets the command, no split, rex never run
+413 release build, nightly
+at bb49a50b, PR head now bb49a50b
+Grok weekly % start: 33.6% (not readable live)
+Grok weekly % after BM4: 33.6% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    d597246b63bc4796d7fd205eedbb6c08a899b878 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  pinned head matches the PR head
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover windows logged and not stopped: Warp pid 446 and child pid 534; Device Hub pid 435
+  Rex Gatekeeper dialog left from B53 was already gone at step 0.
+
+Build:
+  413 release build, nightly
+  rev-parse bb49a50b23942a426a9aa747604bac55009f4093
+  nightly build wall 69.61 s exit 0
+  nightly tiles --version: tiles 0.4.1-nightly.20270103.1
+  nightly sha256 fa3a76ea2d28cc067f5490537a5b35c0e2493709df0ed22fbc9ebf499da08feb
+  file: Mach-O 64-bit executable arm64
+  tiles --help lists: tiles pane
+  this job ran /Users/lume/b56/bin/413n/tiles
+  tiles run codex used the s3.py stand-in copied to the work bin as codex
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+Rex 1.0.2, installed in RD by brew reinstall --cask rex-app. Quarantine taken off in RD.
+Rex pid 4736 kept open from RD. ps row: 4736 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+
+prompts_now BM4-start: dialogs none. No click.
+prompts_now BM4-tab: dialogs none. No click.
+prompts_now BM4-after-o: dialogs none. No Automation prompt. No click.
+prompts_now BM4-pane: dialogs none.
+prompts_now BM4-end: dialogs none.
+No password prompt. No sign-in screen.
+
+BM4
+  fits BM4: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 1000, 690
+  size.txt: 137 cols, 42 rows
+  fresh tab by Cmd+T
+  S3 card d10e11 after 2 s
+  chart elapsed_s=0.264
+  trace start line: tiles session 18e0e45705fb1c40 on the kitty-precut route, 42 rows by 137 columns
+
+  ps rows at the card:
+    4736 1 ?? /Applications/Rex.app/Contents/MacOS/Rex
+    5467 5449 ttys017 /Users/lume/b56/bin/413n/tiles
+    5470 5467 ttys018 /Users/lume/b56/bin/413n/tiles
+    5472 5470 ttys018 Python
+    5477 5472 ttys018 /Users/lume/b56/bin/413n/tiles
+    5473 5467 ?? /Users/lume/b56/bin/413n/tiles
+
+  step 1 PASS: BM4-1-card shows the dashboard card Payments, Q2 2026 and the line after the block (card d10e11): o = pane_open, s = pane_state, q = quit.
+
+  step 2 PASS: typed o. Second answer after 0 s. pane_open elapsed_s=0.001.
+  answer starts: Tiles could not split Rex: Tiles does not open a split in it by itself yet. Ask the user to open a split beside this one and run this command there, exactly as written:
+  BM4-2-answer shows that answer and the command. No split opened by Tiles. No Automation prompt.
+  ps rows whose comm last part is exactly rex: none.
+  Rex itself stayed as /Applications/Rex.app/Contents/MacOS/Rex.
+
+  step 3 PASS: cmd.sh:
+    /usr/bin/env TILES_CACHE_DIR=/Users/lume/b56/ws/BM4/cache TILES_CONFIG_DIR=/Users/lume/b56/home/.config/tiles TILES_SCALE=1 /Users/lume/b56/bin/413n/tiles pane d10e11 --agent /dev/ttys019:9c8fcb9cdd232fff
+  menu: View > Pane > Split Right | key D | mods 0
+  pressed d with command down. BM4-2b-split shows our split on the right, with a zsh prompt. The left split still shows S3.
+  typed bash cmd.sh. BM4-3-pane shows Payments, Q2 2026 and the cards in the right split.
+  BM4-3-pane did not show a bar. Page Down. BM4-3b-pagedown shows Germany leads revenue by region.
+
+  step 4: bar point still pixel 760,488; window 0,30; screen 760,518.
+  BM4-4-click shows the Germany bar outlined and the status line 1 value highlighted, 4 cards. Tooltip reads click again to clear.
+  S3 text row click: still pixel 200,541; screen 200,571. Typed s. pane_state elapsed_s=0.001.
+  state-1.txt:
+    The pane is open on card d10e11, "Payments, Q2 2026" (8 cards). The user picked:
+    - card 4 "Germany leads revenue by region": highlighted a value by region, row 1 of its data.rows, from 1
+    As JSON: {"d10e11":{"cards":8,"drill":[],"hidden":[],"highlight":{"card":4,"column":"region","labels":[],"rows":[1],"title":"Germany leads revenue by region"},"sort":[],"title":"Payments, Q2 2026"}}
+  BM4-5-state shows that pane_state answer on the S3 side and the Germany highlight on the pane side.
+
+  step 5: typed q in S3's split. status.txt reads tiles run exit 0. BM4-6-s3-quit shows tiles run exit 0. The pane stayed open.
+  Focus Right by Option-Right did not move the keyboard: the next q landed in S3's shell.
+  Clicked the pane split at still 700,200, screen 700,230, then q. BM4-7b-pane-quit shows the pane closed and a zsh prompt in the right split.
+  Closed the splits' shells with exit. BM4-8b-pane-exit shows one Rex pane again, on the RD shell.
+  no 413n tiles row left after the pane quit.
+  Rex pid 4736 left open for RO.
+
+BM4 PASS
+
+Timings:
+  nightly build wall 69.61 s
+  S3 card after 2 s
+  chart elapsed_s 0.264
+  pane_open elapsed_s 0.001
+  pane_state elapsed_s 0.001
+  second answer after 0 s
+  BM4 start 2026-12-29T14:20:02Z
+  BM4 end 2026-12-29T14:22:23Z
+  BM4 job wall 140.70 s
+
+gh auth status before BM4 push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-BM4-post.txt (P7)
+dropped: ps-BM4-pre-before.txt (P7)
+dropped: ps-BM4-s3.txt (P7)
+The ps rows used are logged above. The stills and traces stay.
+pushed file count: 31

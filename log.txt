@@ -1,0 +1,18 @@
+14:20:02Z screen 1280x800, visible frame 1280x699 at 0,30
+14:20:03Z whole-screen still BM4-start
+14:20:06Z fits BM4: window 1000x690 at 0,30, inside the visible frame 1280x699 at 0,30
+14:20:07Z S3 card d10e11 after 2 s
+14:20:07Z still BM4-1-card (window 58)
+14:20:13Z still BM4-2-answer (window 58)
+14:20:32Z menus of pid 4736: exit 0, 183 items in /Users/lume/b56/out/BM4/rex-menus.txt
+14:20:37Z pressed 'd' with {command down} (mods 0)
+14:20:39Z still BM4-2b-split (window 58)
+14:20:47Z still BM4-3-pane (window 58)
+14:20:56Z still BM4-3b-pagedown (window 58)
+14:21:09Z still BM4-4-click (window 58)
+14:21:21Z still BM4-5-state (window 58)
+14:21:40Z still BM4-6-s3-quit (window 58)
+14:21:43Z still BM4-7-pane-quit (window 58)
+14:21:46Z still BM4-8-exits (window 58)
+14:21:59Z still BM4-7b-pane-quit (window 58)
+14:22:00Z still BM4-8b-pane-exit (window 58)

@@ -1,0 +1,1 @@
+/usr/bin/env TILES_CACHE_DIR=/Users/lume/b56/ws/BM4/cache TILES_CONFIG_DIR=/Users/lume/b56/home/.config/tiles TILES_SCALE=1 /Users/lume/b56/bin/413n/tiles pane d10e11 --agent /dev/ttys019:9c8fcb9cdd232fff

@@ -1,0 +1,68 @@
+== prompts_now 14:20:02Z (BM4-start)
+dialogs: none
+59 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+58 pid 4736 layer 0 Rex: bash ~/b56/ws/RD - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:20:06Z (BM4-tab)
+dialogs: none
+72 pid 196 layer 2147483630 Window Server: StatusIndicator
+71 pid 196 layer 2147483630 Window Server: StatusIndicator
+59 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+58 pid 4736 layer 0 Rex: zsh ~/b56/ws/RD - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:20:13Z (BM4-after-o)
+dialogs: none
+77 pid 196 layer 2147483630 Window Server: StatusIndicator
+76 pid 196 layer 2147483630 Window Server: StatusIndicator
+59 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+58 pid 4736 layer 0 Rex: bash ~/b56/ws/BM4 - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:20:47Z (BM4-pane)
+dialogs: none
+82 pid 196 layer 2147483630 Window Server: StatusIndicator
+81 pid 196 layer 2147483630 Window Server: StatusIndicator
+59 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+58 pid 4736 layer 0 Rex: bash ~/b56/ws/BM4 - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
+== prompts_now 14:21:46Z (BM4-end)
+dialogs: none
+91 pid 196 layer 2147483630 Window Server: StatusIndicator
+90 pid 196 layer 2147483630 Window Server: StatusIndicator
+59 pid 450 layer 25 Control Center: Item-0
+33 pid 450 layer 25 Control Center: Item-0
+27 pid 450 layer 25 Control Center: BentoBox-0
+26 pid 450 layer 25 Control Center: Clock
+20 pid 196 layer 24 Window Server: Menubar
+12 pid 503 layer 21 Notification Center: Notification Center
+6 pid 449 layer 20 Dock: Dock
+58 pid 4736 layer 0 Rex: zsh ~/b56/ws/RD - Onboarding
+14 pid 435 layer 0 Device Hub: iPhone 27.2
+39 pid 446 layer 0 Warp: ~
