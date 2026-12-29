@@ -3367,6 +3367,57 @@ fn a_stopped_pane_gives_the_screen_back_and_takes_it_again() {
     assert_eq!(updates(&trace, "resize").len(), 1, "{trace}");
 }
 
+// A resize that waits for the terminal's cell size when the pane stops is
+// not drawn on the shell's screen once the wait is over: the pane writes
+// nothing until SIGCONT takes the screen again, and is then drawn once, at
+// the size it has.
+#[test]
+fn a_stopped_pane_draws_no_waiting_resize_on_the_shells_screen() {
+    let mut pane = Pane::start("stopped-resize", &fixture("dashboard.json"), &[]);
+    let first = pane.first_frame();
+    let signal = |pane: &Pane, name: &str| {
+        let sent = std::process::Command::new("kill")
+            .args([format!("-{name}"), pane.child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+    };
+    // A window that tells no pixels gives no cell size of its own: the
+    // pane asks the terminal, which does not answer, and waits.
+    pane.pty
+        .resize(pty_process::Size::new(ROWS - 20, COLS))
+        .unwrap();
+    pane.wait_from(first, b"\x1b[16t");
+    signal(&pane, "TSTP");
+    let left = pane.wait_from(first, LEAVE);
+    let pid = pane.child.id().to_string();
+    let stopped = Instant::now() + Duration::from_secs(10);
+    while !std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid])
+        .output()
+        .is_ok_and(|ps| String::from_utf8_lossy(&ps.stdout).trim().starts_with('T'))
+    {
+        assert!(Instant::now() < stopped, "the pane did not stop");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Stopped for longer than the pane waits for a cell size.
+    std::thread::sleep(Duration::from_millis(800));
+    signal(&pane, "CONT");
+    let entered = pane.wait_from(left, b"\x1b[?1049h");
+    assert_eq!(
+        String::from_utf8_lossy(&pane.seen[left..entered]),
+        "\x1b[?1049h",
+        "nothing is written on the shell's screen"
+    );
+    let status = pane.wait_from(entered, b" close");
+    pane.wait_from(status, b"\x1b[?2026l");
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    assert_eq!(updates(&trace, "resize").len(), 1, "{trace}");
+}
+
 // ADR-210: a stop throws away what the terminal still sends, the end of a
 // paste too. The pane reads from the start once it runs again, so the keys
 // typed then are keys, not more of a paste that never ends.
@@ -4539,12 +4590,13 @@ fn a_shrink_at_the_foot_keeps_the_last_row_above_the_status_line() {
     );
 }
 
-// A smaller font at the foot of the page keeps the foot there. The window
-// keeps its pixels, so it holds more rows and columns of smaller cells, and
-// a terminal that answers its cell size says the new one only after the
-// pane has laid the page out for the new rows at the old cells, where the
-// page fits the view whole. At the new cells it does not: End then has
-// nothing left to scroll, and Home has.
+// A smaller font at the foot of the page keeps the foot there, also where
+// the terminal says its new cell size late. The window keeps its pixels, so
+// it holds more rows and columns of smaller cells, and a terminal whose
+// answer comes after the pane's wait for it says the new cell size only
+// after the pane has laid the page out for the new rows at the old cells,
+// where the page fits the view whole. At the new cells it does not: End
+// then has nothing left to scroll, and Home has.
 #[test]
 fn a_smaller_font_at_the_foot_keeps_the_page_at_its_foot() {
     // A window of 3200 by 1600 pixels, its cells 16 by 32 and then, one
@@ -4569,8 +4621,9 @@ fn a_smaller_font_at_the_foot_keeps_the_page_at_its_foot() {
         ))
         .unwrap();
     // The pane asks for the cell size again, and draws for the new rows
-    // before it reads the answer.
+    // once it has waited for the answer.
     let asked = pane.wait_from(from, b"\x1b[16t");
+    pane.wait_trace("kind=resize bytes", 1);
     pane.send(format!("\x1b[6;{};{}t", cell.1, cell.0).as_bytes());
     pane.wait_trace("kind=resize bytes", 2);
     // What it drew between the two holds the page whole: from its top,
@@ -4595,8 +4648,9 @@ fn a_smaller_font_at_the_foot_keeps_the_page_at_its_foot() {
     );
 }
 
-// Two resize signals before the first cell-size answer: the foot stays
-// held until the pane has read an answer to each ask. The first answer here
+// Two resize signals before the first cell-size answer, each drawn for the
+// old cells once the pane's wait for its answer ends: the foot stays held
+// until the pane has read an answer to each ask. The first answer here
 // still gives the old cells, at which the page fits the new rows whole; only
 // the second gives the smaller ones. End then has nothing left to scroll,
 // and Home has.
@@ -4716,9 +4770,17 @@ const SMALLER: (u16, u16) = (14, 28);
 
 /// One font size down in a window 3200 pixels wide that held `rows` rows
 /// of 16 by 32 cells: `smaller` rows and columns of 14 by 28. The pane asks
-/// for the cell size again and draws for the new rows before it reads the
-/// answer, then once more at the new cells.
-fn one_font_size_down(pane: &mut Pane, from: usize, rows: u16, smaller: (u16, u16)) {
+/// for the cell size again; where the answer is `late`, it comes once the
+/// pane has waited for it and drawn for the new rows at the old cells, and
+/// the pane then draws once more at the new cells. Returns where the
+/// pane's question ends.
+fn one_font_size_down(
+    pane: &mut Pane,
+    from: usize,
+    rows: u16,
+    smaller: (u16, u16),
+    late: bool,
+) -> usize {
     pane.pty
         .resize(pty_process::Size::new_with_pixel(
             smaller.0,
@@ -4727,9 +4789,13 @@ fn one_font_size_down(pane: &mut Pane, from: usize, rows: u16, smaller: (u16, u1
             rows * CELL.1,
         ))
         .unwrap();
-    pane.wait_from(from, b"\x1b[16t");
+    let asked = pane.wait_from(from, b"\x1b[16t");
+    if late {
+        pane.wait_trace("kind=resize bytes", 1);
+    }
     pane.send(format!("\x1b[6;{};{}t", SMALLER.1, SMALLER.0).as_bytes());
-    pane.wait_trace("kind=resize bytes", 2);
+    pane.wait_trace("kind=resize bytes", 1 + usize::from(late));
+    asked
 }
 
 /// Sends one arrow key `n - from` times, each once the pane has read the
@@ -4742,11 +4808,11 @@ fn arrows(pane: &mut Pane, key: &[u8], from: usize, n: usize) {
     }
 }
 
-// A smaller font with the page part-way down keeps the rows above the view.
-// The page laid out between the zoom's new rows and its new cell size fits
-// the view whole, and so stands at its top; at the new cells the page is as
-// far down as it was: five Ups then take it to its top, and a sixth has
-// nothing left to scroll.
+// A smaller font with the page part-way down keeps the rows above the view,
+// also where the terminal says its new cell size late. The page laid out
+// between the zoom's new rows and its new cell size fits the view whole, and
+// so stands at its top; at the new cells the page is as far down as it was:
+// five Ups then take it to its top, and a sixth has nothing left to scroll.
 #[test]
 fn a_smaller_font_part_way_down_keeps_the_page_there() {
     let (rows, smaller) = (50, (57, 228));
@@ -4767,7 +4833,7 @@ fn a_smaller_font_part_way_down_keeps_the_page_there() {
     for n in 1..=5 {
         scrolled(&mut pane, &mut from, DOWN, n);
     }
-    one_font_size_down(&mut pane, from, rows, smaller);
+    one_font_size_down(&mut pane, from, rows, smaller, true);
     arrows(&mut pane, UP, 5, 11);
     pane.send(b"q");
     let (status, _, trace) = pane.finish();
@@ -4779,8 +4845,9 @@ fn a_smaller_font_part_way_down_keeps_the_page_there() {
     );
 }
 
-// A smaller font with the page near its foot does not send it to its foot.
-// The page laid out between the zoom's new rows and its new cell size is
+// A smaller font with the page near its foot does not send it to its foot,
+// also where the terminal says its new cell size late. The page laid out
+// between the zoom's new rows and its new cell size is
 // too tall for the view by fewer rows than the page stood down, so it
 // shows that page's foot; at the new cells the page is as far down as it
 // was, three rows above where End took it, and Down scrolls the rest.
@@ -4810,7 +4877,7 @@ fn a_smaller_font_near_the_foot_keeps_the_page_there() {
     for n in 2..=4 {
         scrolled(&mut pane, &mut from, UP, n);
     }
-    one_font_size_down(&mut pane, from, rows, smaller);
+    one_font_size_down(&mut pane, from, rows, smaller, true);
     arrows(&mut pane, DOWN, 4, 4 + left + 1);
     pane.send(b"q");
     let (status, _, trace) = pane.finish();
@@ -4820,6 +4887,99 @@ fn a_smaller_font_near_the_foot_keeps_the_page_there() {
         4 + left,
         "End and three Ups before the zoom, every Down but the last after it: {trace}"
     );
+}
+
+// A window resized at the same cells says so in its pixels, and is drawn at
+// once, with no wait for the terminal's cell size. One that tells no pixels
+// is drawn when that wait ends with no answer.
+#[test]
+fn a_resize_that_keeps_its_cells_is_drawn_without_waiting_for_them() {
+    let mut pane = Pane::start("resize-same-cells", &fixture("dashboard.json"), &[]);
+    pane.first_frame();
+    resize_to(&pane, ROWS - 20);
+    pane.wait_trace("kind=resize bytes", 1);
+    let trace = pane.trace();
+    assert!(!trace.contains(" cell "), "no wait: {trace}");
+    pane.pty.resize(pty_process::Size::new(ROWS, COLS)).unwrap();
+    pane.wait_trace("kind=resize bytes", 2);
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(trace.matches(" cell answer=none ").count(), 1, "{trace}");
+    assert_eq!(updates(&trace, "resize").len(), 2, "{trace}");
+}
+
+// A smaller font draws the pane once, at the new cells. A terminal that
+// answers its cell size is asked again at the resize signal, and the pane
+// draws when the answer is here: not once for the new rows at the old
+// cells, where this page fits the view whole and so stands at its top, and
+// again at the new ones. The page stays as far down as it was: five Ups
+// then take it to its top, and a sixth has nothing left to scroll. A try
+// whose answer took longer than the pane waits for one was rightly drawn
+// before it: such a try proves nothing and is made again.
+#[test]
+fn a_smaller_font_draws_the_pane_once_at_the_new_cells() {
+    let (rows, smaller) = (50, (57, 228));
+    assert_eq!(
+        tall_most(smaller, CELL),
+        0,
+        "the page at the old cells fits the new rows"
+    );
+    assert!(tall_most((rows, COLS), CELL) >= 5 && tall_most(smaller, SMALLER) >= 5);
+    let mut late = Vec::new();
+    for _ in 0..5 {
+        let mut pane = Pane::start_in(
+            "tall-zoom-once",
+            &fixture("tall-dashboard.json"),
+            GHOSTTY,
+            (rows, COLS),
+            None,
+        );
+        let mut from = pane.first_frame();
+        for n in 1..=5 {
+            scrolled(&mut pane, &mut from, DOWN, n);
+        }
+        let asked = one_font_size_down(&mut pane, from, rows, smaller, false);
+        arrows(&mut pane, UP, 5, 11);
+        pane.send(b"q");
+        let (status, out, trace) = pane.finish();
+        assert!(status.success(), "{status:?}");
+        if let Some(waited) = trace.lines().find(|l| l.contains(" cell answer=none")) {
+            late.push(waited.to_string());
+            continue;
+        }
+        assert_eq!(
+            updates(&trace, "resize").len(),
+            1,
+            "one font size, one drawing: {trace}"
+        );
+        let answered = format!(" cell answer={}x{} ", SMALLER.0, SMALLER.1);
+        assert_eq!(trace.matches(&answered).count(), 1, "{trace}");
+        // Drawn for the window's new rows: the status line is on the last.
+        let status = format!("\x1b[{};1H\x1b[2K", smaller.0);
+        assert!(
+            has(&out[asked..], status.as_bytes()),
+            "the status line's row"
+        );
+        // Nothing is drawn at the old cells: no frame has the heading on
+        // the view's first row, as the page that fits there would.
+        let heading = format!(
+            "\x1b[1;{}H\x1b_Ga=p,q=2,C=1,i=7000000,p=1,x=0,y=0,w=",
+            tiles_mcp::card::PANE_MARGIN + 1
+        );
+        let top = out[asked..]
+            .windows(heading.len())
+            .filter(|w| *w == heading.as_bytes())
+            .count();
+        assert_eq!(top, 1, "the heading only once the Ups reached the top");
+        assert_eq!(
+            updates(&trace, "scroll").len(),
+            10,
+            "five Downs before the zoom, five of six Ups after it: {trace}"
+        );
+        return;
+    }
+    panic!("no try answered the cell size before the pane's wait for it ended: {late:?}");
 }
 
 // Every update leaves the cursor at the start of the pane's last row, so a

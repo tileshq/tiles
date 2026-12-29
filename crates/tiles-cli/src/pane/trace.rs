@@ -17,7 +17,13 @@
 //! - `escape waited_ms=<w>`: an ESC with nothing after it for that long
 //!   was read as the Escape key.
 //! - `winch size=<rows>x<cols>`: a SIGWINCH came, with the size then read.
-//!   The pane draws the resize at once, even at the same size.
+//!   The pane draws the resize even at the same size: at once, or, where
+//!   a terminal that answers its cell size may have changed it, once it
+//!   has answered again.
+//! - `cell answer=<w>x<h> waited_ms=<w>`: the terminal answered the cell
+//!   size a resize waited for after that long, and the resize is drawn at
+//!   it; `answer=none` when the wait ended without one, and the resize is
+//!   drawn for the cells the pane has.
 //! - `begin update=<n> kind=<first|hover|click|resize|scroll|focus|show|late>`:
 //!   an update starts. The first starts when the command does, at 0. `focus`
 //!   is the pane taking or losing the keyboard, `show` another card in it,

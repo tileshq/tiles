@@ -296,6 +296,13 @@ const FENCE_WAIT: Duration = Duration::from_millis(500);
 /// an arrow, a mouse report and a character typed with Alt held begin with
 /// the same byte, and a terminal sends the rest of those at once.
 const ESCAPE_WAIT: Duration = Duration::from_millis(50);
+/// How long a resize waits for the terminal to answer its cell size before
+/// it is drawn for the cells the pane has: as long as the start-up probe
+/// waits for the same answer. kitty 0.32.2 answers once it has drawn its
+/// own window again: on a loaded host that draws in software, 49 to 415 ms
+/// after a font size in nine steps of ten. A new cell size that comes
+/// after the wait draws again.
+const CELL_WAIT: Duration = PROBE_WAIT;
 /// Most reads of input already there before another card is drawn.
 const DRAIN_READS: usize = 64;
 /// Why a card whose rows come from a source is not shown: the reason itself
@@ -569,7 +576,8 @@ struct App<'a> {
     cell: (u16, u16),
     /// How many cell sizes asked for after a resize are not answered
     /// yet: until each is, a page at its foot stays held there
-    /// ([`Page::clamp`]).
+    /// ([`Page::clamp`]), and a resize that waits for its cell size is
+    /// not drawn for an earlier one's answer ([`App::cell_size`]).
     cell_due: u32,
     /// The terminal's rows and columns.
     size: (u16, u16),
@@ -601,6 +609,12 @@ struct App<'a> {
     /// size, until every such ask is answered or the page is scrolled: a
     /// new cell size is laid out from there ([`App::cell_size`]).
     stood: Option<Page>,
+    /// Since when a resize waits to be drawn, in a terminal asked its cell
+    /// size: it is drawn once, when the last answer is here
+    /// ([`App::cell_size`]) or [`CELL_WAIT`] has passed without it
+    /// ([`App::unanswered`]). Until then the pane is as it was before the
+    /// resize, its size too.
+    owed: Option<Instant>,
     /// The pointer's last place in device pixels, which the keys act at.
     pointer: Option<(u32, u32)>,
     /// The keys the status line on screen offers for the card under the
@@ -2735,6 +2749,7 @@ impl App<'_> {
         self.answers_due = 0;
         self.cell_due = 0;
         self.stood = None;
+        self.owed = None;
         self.resize()
     }
 
@@ -2745,30 +2760,84 @@ impl App<'_> {
         self.send("resize", &u)
     }
 
-    /// A resize asked the terminal its cell size, one more answer due:
-    /// the page as it stands, before that resize is laid out, is where a
-    /// new cell size starts from, the first such page while several
-    /// resizes wait for answers.
-    fn asked_cell(&mut self) {
+    /// A resize asked the terminal its cell size, one more answer due,
+    /// the window's own cell being `window`: its pixels over its rows and
+    /// columns, where it reports them. A window that still gives the cell
+    /// size the pane has was only resized, and is drawn at once. Any other
+    /// waits for the answer: a font size changes the rows and the cells,
+    /// and the rows are told first, so the resize is drawn once, at the
+    /// new cells. The page as it stands, before that resize is laid out,
+    /// is where a new cell size starts from, the first such page while
+    /// several resizes wait for answers.
+    fn asked_cell(&mut self, window: Option<(u16, u16)>) -> Result<(), String> {
         self.cell_due = self.cell_due.saturating_add(1);
         self.stood.get_or_insert(self.page());
+        if self.owed.is_none() && window == Some(self.cell) {
+            return self.resize_now();
+        }
+        self.owed.get_or_insert_with(Instant::now);
+        Ok(())
     }
 
-    /// The terminal answered its cell size, `cell` device pixels: a new
-    /// one draws everything again. A zoom's new rows come before its new
-    /// cell size, and the page laid out between the two, for those rows at
-    /// the old cells, can hold fewer rows past the view than the page
-    /// stood down, or none. That layout does not move the page: the new
-    /// one starts from where the page stood before it, as one resize. An
-    /// answer may still give the old cells while a later one is due, so
-    /// the page is kept until the last of them is read.
+    /// How long the resize not drawn yet still waits for its answer.
+    fn cell_wait(&self) -> Option<Duration> {
+        self.owed
+            .map(|since| CELL_WAIT.saturating_sub(since.elapsed()))
+    }
+
+    /// Draws the resize whose answer did not come within [`CELL_WAIT`],
+    /// for the cells the pane has. The answer is still due: it may come
+    /// yet, and is then not taken for a later resize's.
+    fn unanswered(&mut self) -> Result<(), String> {
+        let Some(since) = self.owed.filter(|since| since.elapsed() >= CELL_WAIT) else {
+            return Ok(());
+        };
+        self.owed = None;
+        self.waited(since, None);
+        self.resize_now()
+    }
+
+    /// Traces how long a resize waited for its cell size, and the answer.
+    fn waited(&self, since: Instant, answer: Option<(u16, u16)>) {
+        let answer = answer.map_or_else(|| "none".into(), |(w, h)| format!("{w}x{h}"));
+        let waited = since.elapsed().as_secs_f64() * 1000.0;
+        self.trace.line(
+            "cell",
+            format_args!("answer={answer} waited_ms={waited:.1}"),
+        );
+    }
+
+    /// Draws a resize at the size the terminal has by now.
+    fn resize_now(&mut self) -> Result<(), String> {
+        if let Some(now) = self.tty.size() {
+            self.size = now;
+        }
+        self.resize()
+    }
+
+    /// The terminal answered its cell size, `cell` device pixels. A resize
+    /// that waits is drawn now, once, at that cell size, unless another
+    /// answer is still due: the last one draws it. With no resize waiting,
+    /// a new cell size draws everything again: the answer came after
+    /// [`CELL_WAIT`], or the window's own cell had not changed, and the
+    /// resize was drawn for the old cells. The page laid out there, for a
+    /// zoom's new rows at the old cells, can hold fewer rows past the view
+    /// than the page stood down, or none. That layout does not move the
+    /// page: the new one starts from where the page stood before it, as
+    /// one resize. An answer may still give the old cells while a later
+    /// one is due, so the page is kept until the last of them is read.
     fn cell_size(&mut self, cell: (u16, u16)) -> Result<(), String> {
         self.cell_due = self.cell_due.saturating_sub(1);
+        if self.owed.is_some() && self.cell_due > 0 {
+            self.cell = cell;
+            return Ok(());
+        }
+        let owed = self.owed.take();
         let stood = self.stood;
         if self.cell_due == 0 {
             self.stood = None;
         }
-        if cell == self.cell {
+        if cell == self.cell && owed.is_none() {
             self.clamp_page();
             return Ok(());
         }
@@ -2776,7 +2845,11 @@ impl App<'_> {
         if let (Some(stood), Content::Dashboard { page, .. }) = (stood, &mut self.content) {
             *page = stood;
         }
-        self.resize()
+        let Some(since) = owed else {
+            return self.resize();
+        };
+        self.waited(since, Some(cell));
+        self.resize_now()
     }
 }
 
@@ -3142,6 +3215,7 @@ fn show(
         lost: Vec::new(),
         overlay: None,
         stood: None,
+        owed: None,
         pointer: None,
         offered: Cell::default(),
         note: note.map(Note::from),
@@ -3205,6 +3279,7 @@ fn serve(
     // When the ESC that began nothing yet was read.
     let mut lone: Option<Instant> = None;
     loop {
+        app.unanswered()?;
         lone = parser
             .escape_waits()
             .then(|| lone.unwrap_or_else(Instant::now));
@@ -3212,8 +3287,10 @@ fn serve(
             use std::os::fd::AsFd as _;
             let agent = app.agent.borrow();
             let loading = app.loading.as_ref().map(|l| l.wake.as_fd());
-            // The only timer: while an ESC waits to be the Escape key.
-            let within = lone.map(|at| ESCAPE_WAIT.saturating_sub(at.elapsed()));
+            // The only timers: while an ESC waits to be the Escape key,
+            // and while a resize waits for the terminal's cell size.
+            let escape = lone.map(|at| ESCAPE_WAIT.saturating_sub(at.elapsed()));
+            let within = escape.into_iter().chain(app.cell_wait()).min();
             signals.wait(agent.as_ref().map(|a| a.as_fd()), loading, within)
         };
         if ready.quit {
@@ -3229,6 +3306,7 @@ fn serve(
             // The screen is the shell's until SIGCONT takes it again, which
             // draws every card and reads what waits.
             signals.stop();
+            app.owed = None;
             // What the terminal sent as the screen went back was thrown
             // away, so a report or a paste cut there never ends: the pane
             // reads from the start again.
@@ -3238,19 +3316,22 @@ fn serve(
         // Drawn again even at the same size: a terminal may have dropped
         // the pictures drawn while it resized.
         if ready.resize {
-            app.size = screen::size();
+            let size = screen::size();
             app.trace
-                .line("winch", format_args!("size={}x{}", app.size.0, app.size.1));
-            // A terminal that answered `CSI 16 t` answers again, and a new
-            // cell size arrives as input; one that did not may report the
-            // window in pixels.
+                .line("winch", format_args!("size={}x{}", size.0, size.1));
+            // A terminal that answered `CSI 16 t` answers again, and a
+            // resize that may have changed the cells is drawn when its cell
+            // size arrives as input: once, not for the cells before a font
+            // size changed them and again for the new. One that did not
+            // answer may report the window in pixels, and is drawn at once.
             if probed.cell.is_some() {
                 screen::write(pane::CELL_SIZE.as_bytes())?;
-                app.asked_cell();
+                app.asked_cell(screen::window_cell())?;
             } else {
+                app.size = size;
                 app.cell = cell_of(app.terminal, None, app.look.scale).unwrap_or(app.cell);
+                app.resize()?;
             }
-            app.resize()?;
         }
         if ready.agent {
             match app.answer() {
@@ -3285,7 +3366,11 @@ fn serve(
             if !app.handle(&events)? {
                 break;
             }
-        } else if let (true, Some(waited)) = (ready.quiet, lone.map(|at| at.elapsed())) {
+        } else if let (true, Some(waited)) = (
+            ready.quiet,
+            // The wait for a cell size may have ended, not the ESC's.
+            lone.map(|at| at.elapsed()).filter(|w| *w >= ESCAPE_WAIT),
+        ) {
             // Nothing followed the ESC: it is the Escape key. Input that
             // came by now was read above instead, and goes on from it.
             events.clear();
@@ -3528,6 +3613,7 @@ mod tests {
             lost: Vec::new(),
             overlay: None,
             stood: None,
+            owed: None,
             pointer: None,
             offered: Cell::default(),
             note: None,
@@ -5197,19 +5283,150 @@ mod tests {
         });
     }
 
-    // A zoom's new rows come before its new cell size, and the page laid
-    // out between the two, for those rows at the old cells, holds fewer
-    // rows past the view than the page stood down, or none: it shows the
-    // page from its top, or at its foot. The new cell size is laid out
-    // from the page as it stood before, as one resize: as far down, and
-    // not at a foot it was only cut to, however often the rows change
-    // before the answer. A scroll or another card between the two is laid
-    // out from what the pane showed, and so is a cell size that comes
-    // after an answer that changed none.
+    /// Ends the wait for a cell size as [`super::CELL_WAIT`] does with no
+    /// answer: the resize is drawn for the cells the pane has.
+    fn wait_out(app: &mut App<'_>) {
+        let since = app.owed.as_mut().expect("a resize waits");
+        *since = since.checked_sub(super::CELL_WAIT).unwrap();
+        app.unanswered().unwrap();
+        assert_eq!(app.cell_wait(), None);
+    }
+
+    // A resize in a terminal that answers its cell size is drawn when the
+    // answer is here, once, at that cell size and the size the terminal
+    // has then: a font size changes both, and the pane is not drawn for
+    // the new rows at the old cells first. Until then nothing is laid out
+    // or written. A window whose own pixels still give the pane's cell
+    // size was only resized, and is drawn at once. One that tells no
+    // pixels waits; of two resizes the second's answer draws, and an
+    // answer still on its way to a resize drawn at once draws none; with
+    // no answer in time the resize is drawn for the cells the pane has,
+    // and a new cell size that comes later draws again, unless a later
+    // resize waits by then: the answer is still due, and not that one's.
+    #[test]
+    fn a_resize_is_drawn_once_when_its_cell_size_is_answered() {
+        let tty = Screen::default();
+        let tall = pane_fixture("tall-dashboard.json");
+        with_app(&tall, (50, 200), &no_server(), &tty, |app| {
+            let first = app.update;
+            let written = tty.written.borrow().len();
+            let (old, new) = ((16, 32), (14, 28));
+            // One font size down in a window 3200 pixels wide.
+            tty.size.set(Some((57, 228)));
+            app.asked_cell(Some(new)).unwrap();
+            app.unanswered().unwrap();
+            assert_eq!((app.update, app.size, app.cell), (first, (50, 200), old));
+            assert_eq!(tty.written.borrow().len(), written, "nothing written yet");
+            assert!(app.cell_wait().is_some_and(|w| w <= super::CELL_WAIT));
+            app.cell_size(new).unwrap();
+            assert_eq!(
+                (app.update, app.size, app.cell),
+                (first + 1, (57, 228), new)
+            );
+            assert_eq!(app.cell_wait(), None);
+            // A shorter window of the same cells: at once, and its answer
+            // draws nothing more.
+            tty.size.set(Some((40, 228)));
+            app.asked_cell(Some(new)).unwrap();
+            assert_eq!((app.update, app.size), (first + 2, (40, 228)));
+            assert_eq!(app.cell_wait(), None);
+            app.cell_size(new).unwrap();
+            assert_eq!(app.update, first + 2);
+            // A window that tells no pixels waits, and is drawn at its
+            // answer, the same cells or not.
+            tty.size.set(Some((45, 228)));
+            app.asked_cell(None).unwrap();
+            assert_eq!(app.update, first + 2);
+            app.cell_size(new).unwrap();
+            assert_eq!((app.update, app.size), (first + 3, (45, 228)));
+            // Two resizes before the first answer: the second's draws,
+            // though its window gave the cell size the pane had.
+            tty.size.set(Some((45, 200)));
+            app.asked_cell(Some(old)).unwrap();
+            tty.size.set(Some((50, 200)));
+            app.asked_cell(Some(new)).unwrap();
+            assert_eq!((app.update, app.size), (first + 3, (45, 228)));
+            app.cell_size(new).unwrap();
+            assert_eq!((app.update, app.size), (first + 3, (45, 228)));
+            app.cell_size(old).unwrap();
+            assert_eq!(
+                (app.update, app.size, app.cell),
+                (first + 4, (50, 200), old)
+            );
+            // The answer to a resize drawn at once, still on its way as a
+            // font size comes, is not the font size's.
+            tty.size.set(Some((48, 200)));
+            app.asked_cell(Some(old)).unwrap();
+            assert_eq!((app.update, app.size), (first + 5, (48, 200)));
+            tty.size.set(Some((57, 228)));
+            app.asked_cell(Some(new)).unwrap();
+            app.cell_size(old).unwrap();
+            assert_eq!((app.update, app.size), (first + 5, (48, 200)));
+            app.cell_size(new).unwrap();
+            assert_eq!(
+                (app.update, app.size, app.cell),
+                (first + 6, (57, 228), new)
+            );
+            // No answer in time: drawn for the cells the pane has, and
+            // again when a new cell size comes after all.
+            tty.size.set(Some((50, 200)));
+            app.asked_cell(Some(old)).unwrap();
+            wait_out(app);
+            assert_eq!(
+                (app.update, app.size, app.cell),
+                (first + 7, (50, 200), new)
+            );
+            app.cell_size(old).unwrap();
+            assert_eq!((app.update, app.cell), (first + 8, old));
+            // An answer that comes after its wait, while a later resize
+            // waits for its own, is not that resize's: it is drawn once,
+            // at its own answer.
+            app.asked_cell(None).unwrap();
+            wait_out(app);
+            assert_eq!(app.update, first + 9);
+            app.asked_cell(None).unwrap();
+            app.cell_size(old).unwrap();
+            assert_eq!(app.update, first + 9);
+            app.cell_size(new).unwrap();
+            assert_eq!((app.update, app.cell), (first + 10, new));
+            // Of two answers the first came and the second never does:
+            // drawn for the cell size that was answered.
+            app.asked_cell(None).unwrap();
+            app.asked_cell(None).unwrap();
+            app.cell_size(old).unwrap();
+            assert_eq!(app.update, first + 10);
+            wait_out(app);
+            assert_eq!((app.update, app.cell), (first + 11, old));
+            // A pane that takes the screen again after a stop is drawn
+            // then, and waits for no answer: every one due went with the
+            // input thrown away at the stop, the one that never came too,
+            // so the next resize is drawn at its own answer.
+            app.asked_cell(None).unwrap();
+            app.again((30, 200)).unwrap();
+            assert_eq!((app.update, app.size), (first + 12, (30, 200)));
+            assert_eq!(app.cell_wait(), None);
+            app.cell_size(old).unwrap();
+            assert_eq!(app.update, first + 12);
+            app.asked_cell(None).unwrap();
+            app.cell_size(old).unwrap();
+            assert_eq!(app.update, first + 13);
+        });
+    }
+
+    // The new cell size of a zoom that comes after the wait for it finds
+    // the page laid out between the two, for the zoom's new rows at the old
+    // cells: it holds fewer rows past the view than the page stood down,
+    // or none, and shows the page from its top, or at its foot. The new
+    // cell size is laid out from the page as it stood before, as one
+    // resize: as far down, and not at a foot it was only cut to, however
+    // often the rows change before the answer. A scroll or another card
+    // between the two is laid out from what the pane showed, and so is a
+    // cell size that comes after an answer that changed none.
     #[test]
     fn a_new_cell_size_is_laid_out_from_the_page_before_its_resize() {
         /// A pane `rows` rows of 16 by 32 cells, its page scrolled `down`
-        /// rows, then asked its cell size and laid out for `smaller`.
+        /// rows, then asked its cell size and, with no answer in time,
+        /// laid out for `smaller`.
         fn zoomed((rows, smaller, down): (u16, (u16, u16), u16), then: impl FnOnce(&mut App<'_>)) {
             let tty = Screen::default();
             let tall = pane_fixture("tall-dashboard.json");
@@ -5219,8 +5436,8 @@ mod tests {
                 assert_eq!(app.page().offset, down);
                 assert!(!app.page().foot, "part-way down");
                 app.size = smaller;
-                app.asked_cell();
-                app.lay_out().unwrap();
+                app.asked_cell(Some((14, 28))).unwrap();
+                wait_out(app);
                 assert!(app.page().offset < down, "cut: {:?}", app.page());
                 then(app);
             });
@@ -5242,8 +5459,8 @@ mod tests {
         // Rows that change again before the answer start from there too.
         zoomed(fits, |app| {
             app.size = (56, 228);
-            app.asked_cell();
-            app.lay_out().unwrap();
+            app.asked_cell(Some((14, 28))).unwrap();
+            wait_out(app);
             app.cell_size((14, 28)).unwrap();
             assert_eq!((app.page().offset, app.page().foot), (fits.2, false));
         });
@@ -5271,8 +5488,8 @@ mod tests {
         // as it stood before both resizes.
         for (case, between) in [(fits, (0, false)), (cut, (19, true))] {
             zoomed(case, |app| {
-                app.asked_cell();
-                app.lay_out().unwrap();
+                app.asked_cell(Some((14, 28))).unwrap();
+                wait_out(app);
                 app.cell_size((16, 32)).unwrap();
                 assert_eq!((app.page().offset, app.page().foot), between);
                 app.cell_size((14, 28)).unwrap();
@@ -5283,8 +5500,8 @@ mod tests {
         // pane taken again starts from what it shows.
         zoomed(cut, |app| {
             app.again(app.size).unwrap();
-            app.asked_cell();
-            app.lay_out().unwrap();
+            app.asked_cell(Some((14, 28))).unwrap();
+            wait_out(app);
             app.cell_size((14, 28)).unwrap();
             let rows = super::scroll::page_rows(&app.slots);
             let foot = super::Page::most(rows, app.card_rows());
@@ -5653,6 +5870,7 @@ mod tests {
             lost: Vec::new(),
             overlay: None,
             stood: None,
+            owed: None,
             pointer: None,
             offered: Cell::default(),
             note: None,
