@@ -605,7 +605,9 @@ fn ask_terminal() -> (
     let named = tiles_term::detect::names(&serve::env, None);
     let questions = tiles_term::detect::questions(&serve::env);
     let replies = probe.as_mut().ok().map(|p| p.query(questions, named));
-    let typed = probe.as_mut().is_ok_and(|p| !p.take_typed().is_empty());
+    let typed = probe
+        .as_mut()
+        .is_ok_and(|p| tiles_term::detect::holds_keys(&p.take_typed()));
     let screen = run::Screen::of(probe.as_ref().ok());
     (replies, screen, probe.err(), typed)
 }

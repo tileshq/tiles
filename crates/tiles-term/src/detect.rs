@@ -550,6 +550,17 @@ pub fn typed(bytes: &[u8], wait: Wait) -> Vec<u8> {
     keys_and_cut(bytes, wait, false).0
 }
 
+/// Whether `kept`, keys kept while Tiles waited for the terminal's
+/// answers ([`typed`]), holds a key the person typed. Kept keys that are
+/// only answers, read as [`Wait::Live`] reads them, the last perhaps cut
+/// by the end of a wait, hold none: not a cut answer alone, nor one
+/// joined with its rest by the next round, nor a lone Escape at the cut,
+/// which may be either (ADR-109).
+#[must_use]
+pub fn holds_keys(kept: &[u8]) -> bool {
+    !keys_and_cut(kept, Wait::Live, true).0.is_empty()
+}
+
 /// [`typed`], and where an answer cut by the end of `bytes` starts, if one
 /// does. With `hand_on` the cut piece is left out of the keys, for the read
 /// after it ([`typed_ahead`]); without it, it stays among them where it is.
@@ -2480,5 +2491,27 @@ mod tests {
         let replies = Replies::parse(b"\x1bP>|WezTerm 20240203\x1b\\");
         assert!(super::names(&env(&[]), Some(&replies)));
         assert!(!super::names(&env(&[]), Some(&Replies::default())));
+    }
+
+    #[test]
+    fn kept_keys_that_are_only_answers_hold_no_key() {
+        use super::holds_keys;
+        // The person typed nothing in each.
+        assert!(!holds_keys(b""));
+        assert!(!holds_keys(b"\x1b[?62;")); // a cut answer
+        assert!(!holds_keys(b"\x1b")); // a lone Escape at the cut
+        assert!(!holds_keys(b"\x1bP>|kit")); // a cut string
+        assert!(!holds_keys(b"\x1b]11;rgb:12"));
+        assert!(!holds_keys(b"\x1b[?62;4c")); // joined with its rest
+        assert!(!holds_keys(b"\x1b[?62;4c\x1b[6;")); // a whole answer, then a cut one
+    }
+
+    #[test]
+    fn keys_typed_around_a_cut_answer_are_held() {
+        use super::holds_keys;
+        assert!(holds_keys(b"l"));
+        assert!(holds_keys(b"l\x1b[?62;")); // typed before the cut
+        assert!(holds_keys(b"\x1b[?62;4cl")); // typed after the joined answer
+        assert!(holds_keys(b"\x1b[?62;4cl\x1b[6;")); // typed between two answers
     }
 }
