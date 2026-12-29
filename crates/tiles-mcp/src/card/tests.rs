@@ -3153,6 +3153,37 @@ fn a_flow_lists_every_node_among_its_values() {
     );
 }
 
+/// A table's row answers hover from its bar, its trend line and the target
+/// over its whole row, each with the row's one hover text, so the card
+/// lists every row's values once, in the order drawn, the total last.
+#[test]
+fn a_table_lists_each_rows_values_once() {
+    let json = include_str!("../../../tiles-engine/tests/intents/table.json");
+    let intent = tiles_intent::parse(json).unwrap();
+    let card = make(
+        json,
+        &EnginePainter::new().unwrap(),
+        &no_omni,
+        &cache(),
+        &Look::default(),
+    )
+    .unwrap();
+    let values = &card.faces[0].values;
+    assert_eq!(values.len(), intent.table.rows.len(), "{values:?}");
+    let x = intent.column("x").unwrap();
+    for row in &intent.table.rows {
+        let name = format!("test: {} · ", row[x].label());
+        let listed = values.iter().filter(|v| v.starts_with(&name)).count();
+        assert_eq!(listed, 1, "{name}: {values:?}");
+    }
+    assert!(
+        values
+            .last()
+            .is_some_and(|v| v.starts_with("test: All 6 flaky tests · fails: 38")),
+        "{values:?}"
+    );
+}
+
 #[test]
 fn card_width_follows_the_content_within_the_terminal() {
     let look = |cols| Look {
