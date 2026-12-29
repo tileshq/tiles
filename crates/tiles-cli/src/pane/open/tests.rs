@@ -1,6 +1,6 @@
 //! Each opener's command, built from a terminal's own variables and run by a
-//! fake that records it; only the two tests of this system's `ps` start a
-//! program.
+//! fake that records it; only the two tests of this system's `ps` and the one
+//! of a shell reading what Ghostty is typed start a program.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
