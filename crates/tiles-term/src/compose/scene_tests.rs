@@ -7550,6 +7550,16 @@ fn a_resize_that_cuts_nothing_while_the_agents_view_is_wheeled_up_leaves_the_whe
     wheeled_and_resized(0, 40);
 }
 
+/// The agent's view already scrolled, its card cut, when the window is
+/// resized: the resize is no drawing that ends the scroll, so the card
+/// stays cut in the agent's view until the block ends.
+#[test]
+fn a_resize_after_the_agents_view_is_wheeled_up_leaves_the_card_cut() {
+    for rows in [38, 40, 42] {
+        wheeled_and_resized(3, rows);
+    }
+}
+
 /// The agent's own view wheeled up 4 rows and held there, the agent typing
 /// nothing: its move is the last change in view, so the stall comes
 /// [`MOST`] after it.

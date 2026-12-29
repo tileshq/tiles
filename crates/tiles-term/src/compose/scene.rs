@@ -499,10 +499,11 @@ struct Ahead {
     /// The agent has scrolled its view since: its own grid shows, the card
     /// cut in it, until the block ends.
     scrolled: bool,
-    /// The window changed size, and neither the person's wheel nor the
-    /// agent's drawing for the new size has been told since: a view of the
-    /// block lower than typing puts it is that drawing, the lines over the
-    /// block wrapped anew, and no scroll ([`Scene::show_ahead`]).
+    /// The window changed size under a kept layout of the card, and neither
+    /// the person's wheel nor the agent's drawing for the new size has been
+    /// told since: a view of the block first seen lower than typing puts it
+    /// is that drawing, the lines over the block wrapped anew, and no scroll
+    /// ([`Scene::show_ahead`]). A card cut at the resize stays cut.
     owed: bool,
     /// Whether the agent's box stands while the block takes its rows.
     stand: Stand,
@@ -1540,7 +1541,6 @@ impl Scene {
             a.sized = view.map(|v| v.region.foot).or(a.sized.filter(|_| kept));
             a.plan = None;
             a.resized = true;
-            a.owed = true;
             // Where its card stood, until the agent's screen is drawn for
             // the new size.
             let laid = self.before.take().filter(|_| a.laid);
@@ -1551,6 +1551,7 @@ impl Scene {
                 boxed,
                 foot: None,
             });
+            a.owed = a.kept.is_some();
         }
         self.before = None;
         self.size = None;
@@ -2212,8 +2213,9 @@ impl Scene {
         }
         ahead.loose |= ahead.plan.is_none();
         ahead.top = top;
+        let was = ahead.scrolled;
         ahead.read_view(grid, block, g.to);
-        if ahead.scrolled && std::mem::take(&mut ahead.owed) {
+        if !was && ahead.scrolled && std::mem::take(&mut ahead.owed) {
             // The agent's drawing for the new size, after a layout from its
             // old screen: the lines over the block wrapped anew moved it,
             // as no wheel has since the resize. A plan from it.
