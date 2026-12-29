@@ -564,6 +564,71 @@ fn k6_a_card_with_every_series_that_would_be_refused_keeps_no_colour() {
     }
 }
 
+/// The width of the target each series' dots reach on `scene`, drawn from
+/// `intent`, by the series of the row each dot draws, to a hundredth of a
+/// pixel, as a box about another place may measure it.
+fn series_dot_targets(scene: &Scene, intent: &tiles_intent::Intent) -> Vec<(String, f32)> {
+    let sc = intent.column("series").unwrap();
+    let mut out: Vec<(String, f32)> = scene
+        .marks()
+        .filter(|i| i.tip.is_some())
+        .filter_map(|i| {
+            let Shape::Circle { r, .. } = i.shape else {
+                return None;
+            };
+            let row = intent.table.rows.get(i.datum?)?;
+            let width = i.reach.map_or(2.0 * r, |b| b.width());
+            Some((row[sc].label(), (width * 100.0).round() / 100.0))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    out.dedup();
+    out
+}
+
+#[test]
+fn k6_a_card_hiding_the_named_series_keeps_the_targets_it_had_beside_it() {
+    // ADR-214: with the series the call named hidden, the series left keep
+    // the targets they had beside it, focused or not: the rest of a
+    // spotlight's, not those of a card that names none. Points larger than
+    // the least target, so each target is its own size.
+    let large = [("point_radius", 6.0), ("point_radius_highlight", 9.0)];
+    let Some(e) = with_marks("named-hidden", &large) else {
+        return;
+    };
+    let (opts, align) = (Options::default(), tiles_engine::Align::default());
+    for form in ["bump", "slope"] {
+        let call = tiles_intent::parse(&fixture(form).to_string()).unwrap();
+        let named = call.highlight[0].clone();
+        let sc = call.column("series").unwrap();
+        let mut others: Vec<String> = call.table.rows.iter().map(|r| r[sc].label()).collect();
+        others.sort();
+        others.dedup();
+        others.retain(|s| *s != named);
+        let mut cards = vec![call.clone()];
+        cards.extend(others.iter().map(|s| focused_on(&call, s)));
+        for all in cards {
+            let what = format!("{form} with {:?} focused, {named} hidden", all.highlight);
+            let whole = e.scene_aligned(&all, &opts, align).unwrap();
+            let beside = series_dot_targets(&whole, &all);
+            let (named_dots, want): (Vec<_>, Vec<_>) =
+                beside.into_iter().partition(|(s, _)| *s == named);
+            let largest = want.iter().map(|d| d.1).fold(0.0, f32::max);
+            assert!(
+                named_dots.iter().all(|d| d.1 > largest),
+                "{what}: the named series reaches further than the rest"
+            );
+            let left = without_series(&all, &named);
+            let kept = e.scene_keeping(&left, &all, &opts, align).unwrap();
+            assert_eq!(series_dot_targets(&kept, &left), want, "{what}");
+            // Laid out as a card of its own, the card left names no series,
+            // and its dots reach as those of a card that names none.
+            let own = e.scene_aligned(&left, &opts, align).unwrap();
+            assert_ne!(series_dot_targets(&own, &left), want, "{what}, by itself");
+        }
+    }
+}
+
 #[test]
 fn m1_bars_carry_their_values_and_have_no_y_axis() {
     for form in [
