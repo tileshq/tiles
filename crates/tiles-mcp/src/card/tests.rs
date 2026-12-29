@@ -66,7 +66,7 @@ impl Painter for FakePainter {
                     .table
                     .rows
                     .iter()
-                    .map(|r| format!("{}: {}", r[x].label(), r[y].label()))
+                    .map(|r| format!("{}: {}", r[x].label(), r[y].label()).into())
                     .collect(),
                 notes: intent.notes.clone(),
                 fetched: None,
@@ -3082,6 +3082,64 @@ fn a_spotlit_multi_line_card_lists_its_values() {
     assert_eq!(card.faces[0].values.len(), intent.table.rows.len());
 }
 
+/// The value lines a plain text result lists for its one card, in order.
+fn listed_values(json: &str) -> Vec<String> {
+    let card = make(
+        json,
+        &EnginePainter::new().unwrap(),
+        &no_omni,
+        &cache(),
+        &Look::default(),
+    )
+    .unwrap();
+    let text = text_result(&card, Draw::Text, &[]);
+    let (_, list) = text
+        .split_once("\nValues on the card:\n")
+        .unwrap_or_else(|| panic!("{text}"));
+    list.lines()
+        .take_while(|l| l.starts_with("  "))
+        .map(String::from)
+        .collect()
+}
+
+/// A card of more values than the text lists keeps its newest, where a
+/// series' latest figure, the one the reply is asked for on the plain text
+/// route (ADR-155), stands; the earlier ones are counted.
+#[test]
+fn a_long_cards_text_lists_its_newest_values() {
+    let mut card = column_card();
+    card["highlight"] = serde_json::json!([]);
+    card["data"]["rows"] = (1..=20)
+        .map(|w| serde_json::json!({ "week": format!("W{w}"), "signups": 400 + w }))
+        .collect();
+    let listed = listed_values(&card.to_string());
+    let weeks: Vec<&str> = listed
+        .iter()
+        .filter_map(|l| l.split(" · ").next()?.strip_prefix("  week: "))
+        .collect();
+    assert_eq!(
+        weeks,
+        (9..=20).map(|w| format!("W{w}")).collect::<Vec<_>>(),
+        "{listed:?}"
+    );
+    assert_eq!(listed[0], "  … 8 more", "{listed:?}");
+}
+
+/// A spotlit series' values are listed before any other, so the series the
+/// title names is never among those left out.
+#[test]
+fn a_long_cards_text_lists_its_highlighted_values_first() {
+    let json = include_str!("../../../tiles-engine/tests/intents/gallery/multi-line.json");
+    let listed = listed_values(json);
+    let germany = listed.iter().filter(|l| l.contains("Germany")).count();
+    assert_eq!(germany, 12, "{listed:?}");
+    assert!(
+        listed[..12].iter().all(|l| l.contains("Germany")),
+        "{listed:?}"
+    );
+    assert_eq!(listed[12], "  … 48 more", "{listed:?}");
+}
+
 /// A last-stage flow node offers no click in the pane, yet its count and
 /// share stay among the card's values, where nothing else states them.
 #[test]
@@ -3096,7 +3154,11 @@ fn a_flow_lists_every_node_among_its_values() {
     )
     .unwrap();
     assert_eq!(
-        card.faces[0].values,
+        card.faces[0]
+            .values
+            .iter()
+            .map(|v| v.text.as_str())
+            .collect::<Vec<_>>(),
         [
             "from: Failed first try · to: Merged green · runs: 212 · path: passed on retry",
             "from: CI runs · to: Passed first try · runs: 930 · path: passed first",

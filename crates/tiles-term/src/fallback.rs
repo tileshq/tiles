@@ -5,15 +5,58 @@
 /// Most value lines shown before the rest are counted.
 pub const MAX_VALUE_LINES: usize = 12;
 
-/// The text summary of a card, line by line.
-#[must_use]
-pub fn summary(title: &str, values: &[String], png: &str) -> Vec<String> {
-    let mut out = vec![format!("▍ {}", crate::sanitize::line(title, 90))];
-    for v in values.iter().take(MAX_VALUE_LINES) {
-        out.push(format!("  {}", crate::sanitize::line(v, 100)));
+/// One value on a card: its tooltip's text, and whether the intent's
+/// highlight names its mark.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Value {
+    /// The tooltip's text, on one line.
+    pub text: String,
+    /// Whether the intent's highlight names its mark.
+    pub highlighted: bool,
+}
+
+impl From<String> for Value {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            highlighted: false,
+        }
     }
-    if values.len() > MAX_VALUE_LINES {
-        out.push(format!("  … {} more", values.len() - MAX_VALUE_LINES));
+}
+
+impl From<&str> for Value {
+    fn from(text: &str) -> Self {
+        text.to_string().into()
+    }
+}
+
+/// The text summary of a card, line by line: its title, its values, and
+/// where its PNG was saved. Of more than [`MAX_VALUE_LINES`] values it lists
+/// the highlighted ones first, then the newest, the last in the card's
+/// order, up to that many, each group in the card's order, with a count of
+/// those left out between them; a series' latest figure and the
+/// marks the title names are kept, never cut for its first values.
+#[must_use]
+pub fn summary(title: &str, values: &[Value], png: &str) -> Vec<String> {
+    let mut out = vec![format!("▍ {}", crate::sanitize::line(title, 90))];
+    let line = |v: &Value| format!("  {}", crate::sanitize::line(&v.text, 100));
+    if values.len() <= MAX_VALUE_LINES {
+        out.extend(values.iter().map(line));
+    } else {
+        let lead: Vec<&Value> = values
+            .iter()
+            .filter(|v| v.highlighted)
+            .take(MAX_VALUE_LINES)
+            .collect();
+        let room = MAX_VALUE_LINES - lead.len();
+        let rest: Vec<&Value> = values.iter().filter(|v| !v.highlighted).collect();
+        let newest = &rest[rest.len().saturating_sub(room)..];
+        out.extend(lead.iter().map(|v| line(v)));
+        out.push(format!(
+            "  … {} more",
+            values.len() - lead.len() - newest.len()
+        ));
+        out.extend(newest.iter().map(|v| line(v)));
     }
     out.push(format!("  PNG: {}", crate::sanitize::line(png, 300)));
     out
@@ -80,7 +123,7 @@ pub fn block(text: &[String], cols: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_TEXT_LINES, MAX_VALUE_LINES, block, summary, wrapped};
+    use super::{MAX_TEXT_LINES, MAX_VALUE_LINES, Value, block, summary, wrapped};
 
     #[test]
     fn a_line_that_fits_is_itself_and_a_longer_one_goes_on_whole() {
@@ -142,12 +185,48 @@ mod tests {
 
     #[test]
     fn summary_caps_values_and_names_the_png() {
-        let values: Vec<String> = (0..20).map(|i| format!("W{i}: {i}")).collect();
+        let values: Vec<Value> = (0..20).map(|i| format!("W{i}: {i}").into()).collect();
         let s = summary("Signups dipped", &values, "/tmp/c.png");
         assert_eq!(s[0], "▍ Signups dipped");
         assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
-        assert_eq!(s[s.len() - 2], "  … 8 more");
+        // The newest are kept, the earlier counted before them.
+        assert_eq!(s[1], "  … 8 more");
+        assert_eq!(s[2], "  W8: 8");
+        assert_eq!(s[s.len() - 2], "  W19: 19");
         assert_eq!(s.last().unwrap(), "  PNG: /tmp/c.png");
+        // As many as fit are listed in order, with no count.
+        let s = summary("Signups dipped", &values[..MAX_VALUE_LINES], "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 1);
+        assert_eq!(s[1], "  W0: 0");
+    }
+
+    /// The highlighted values go first, then the newest of the rest, each
+    /// in the card's order; highlighted ones past the cap are counted too.
+    #[test]
+    fn summary_lists_highlighted_values_before_the_newest() {
+        let values: Vec<Value> = (0..20)
+            .map(|i| Value {
+                text: format!("W{i}: {i}"),
+                highlighted: i == 2 || i == 15,
+            })
+            .collect();
+        let s = summary("Signups dipped in W2", &values, "/tmp/c.png");
+        assert_eq!(s.len(), 1 + MAX_VALUE_LINES + 2);
+        assert_eq!(s[1..4], ["  W2: 2", "  W15: 15", "  … 8 more"]);
+        assert_eq!(s[4], "  W9: 9");
+        assert_eq!(s.iter().filter(|l| *l == "  W15: 15").count(), 1, "{s:?}");
+        assert_eq!(s[s.len() - 2], "  W19: 19");
+        let all: Vec<Value> = values
+            .iter()
+            .map(|v| Value {
+                highlighted: true,
+                ..v.clone()
+            })
+            .collect();
+        let s = summary("Every week", &all, "/tmp/c.png");
+        assert_eq!(s[1], "  W0: 0");
+        assert_eq!(s[MAX_VALUE_LINES], "  W11: 11");
+        assert_eq!(s[MAX_VALUE_LINES + 1], "  … 8 more");
     }
 
     #[test]

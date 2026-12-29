@@ -76,8 +76,8 @@ impl EnginePainter {
             }
             other => other.map_err(refusal)?,
         };
-        let mut seen = std::collections::HashSet::new();
-        let mut values = Vec::new();
+        let mut seen = std::collections::HashMap::new();
+        let mut values: Vec<tiles_term::fallback::Value> = Vec::new();
         let hover = |i: &&tiles_engine::scene::Item| {
             matches!(
                 i.part,
@@ -90,12 +90,21 @@ impl EnginePainter {
         for item in scene.items.iter().filter(hover) {
             if let Some(tip) = &item.tip
                 && listed(item)
-                && seen.insert((item.datum, tip.clone()))
             {
-                values.push(tip.replace('\n', " · "));
+                // A mark and its hover box give one value, highlighted
+                // where either is.
+                let at = *seen.entry((item.datum, tip.clone())).or_insert_with(|| {
+                    values.push(tip.replace('\n', " · ").into());
+                    values.len() - 1
+                });
+                values[at].highlighted |= item.highlighted;
             }
         }
-        values.dedup();
+        values.dedup_by(|next, kept| {
+            let same = next.text == kept.text;
+            kept.highlighted |= same && next.highlighted;
+            same
+        });
         let face = Face {
             title: intent.title.clone(),
             form: scene.form.clone(),

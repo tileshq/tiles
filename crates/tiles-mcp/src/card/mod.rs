@@ -251,8 +251,9 @@ pub struct Face {
     pub title: String,
     /// The form drawn.
     pub form: String,
-    /// One line per tooltip: the values the card shows.
-    pub values: Vec<String>,
+    /// One line per tooltip: the values the card shows, each marked where
+    /// the intent's highlight names its mark.
+    pub values: Vec<tiles_term::fallback::Value>,
     /// What the engine left out of the intent rather than refusing it, one
     /// sentence each.
     pub notes: Vec<String>,
