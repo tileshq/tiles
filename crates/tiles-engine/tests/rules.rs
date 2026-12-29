@@ -9794,6 +9794,99 @@ fn a_scorecards_change_starts_with_an_arrow_for_the_way_it_went() {
     );
 }
 
+/// On a pane's page a scorecard's change and what it is against share a
+/// line that may end where the title's lines do, at the card's padding,
+/// over the room the chart keeps at its right (ADR-228). So the tile half
+/// a window gives a scorecard, 26 columns of 8 px, still holds
+/// `▲ $13.8K (+3.5%) vs Nov` on one line with the arrow before the change,
+/// and the line never ends past the padding.
+#[test]
+fn a_dense_scorecards_change_line_may_end_at_the_cards_padding() {
+    let e = engine();
+    let intent = tiles_intent::parse(
+        &serde_json::json!({
+            "v": 1, "form": "big-number", "title": "MRR reached $412K in December",
+            "claim": { "kind": "trend", "tone": "good" },
+            "fields": { "x": "month", "y": "mrr" }, "unit": "usd",
+            "data": { "rows": [
+                { "month": "Oct", "mrr": 384_500 },
+                { "month": "Nov", "mrr": 398_200 },
+                { "month": "Dec", "mrr": 412_000 }
+            ] }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let dense = tiles_engine::Align {
+        compact: true,
+        among: true,
+        dense: true,
+        ..tiles_engine::Align::default()
+    };
+    // Each value the tile writes: its text, where it begins and ends, and
+    // its baseline; with where the title begins.
+    let lines = |width: f32| {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let scene = e.scene_aligned(&intent, &opts, dense).unwrap();
+        let at = |i: &Item| match &i.shape {
+            Shape::Text {
+                text, x, y, style, ..
+            } => (text.clone(), *x, x + e.text_width(text, *style), *y),
+            other => panic!("a value is text: {other:?}"),
+        };
+        let title = scene.part(Part::Title).next().map(at).unwrap().1;
+        let values: Vec<(String, f32, f32, f32)> = scene.part(Part::Value).map(at).collect();
+        (title, values)
+    };
+    let (title, values) = lines(208.0);
+    assert_eq!(values.len(), 3, "{values:?}");
+    let (number, change, against) = (&values[0], &values[1], &values[2]);
+    assert_eq!(change.0, "\u{25b2} $13.8K (+3.5%)", "{values:?}");
+    assert_eq!(against.0, " vs Nov", "beside the change: {values:?}");
+    assert!(
+        (against.3 - change.3).abs() < 0.01 && (against.1 - change.2).abs() < 0.01,
+        "on the change's line, where the change ends: {values:?}"
+    );
+    // The chart's room: what the number keeps clear of the title's edge.
+    let room = number.1 - title;
+    assert!(
+        room > 1.0,
+        "the number stands in from the title: {values:?}"
+    );
+    assert!(
+        against.2 > 208.0 - title - room,
+        "the fixture's line is wider than the chart's room leaves: {values:?}"
+    );
+    let need = e.tile_width_beside(&intent, &Options::default()).unwrap();
+    assert!(
+        need <= 208.0,
+        "the tile of half a window has the room: {need}"
+    );
+    // From the width that holds the two on a line, the line ends at the
+    // card's padding or before it.
+    #[allow(clippy::cast_precision_loss)]
+    for width in (0..=40).map(|i| need + i as f32) {
+        let (title, values) = lines(width);
+        let padding = width - title;
+        assert_eq!(values[2].0, " vs Nov", "{width}: {values:?}");
+        assert!(
+            values[2].2 <= padding + 0.5,
+            "{width}: the line ends at {} of {padding}",
+            values[2].2
+        );
+    }
+    // In a narrower tile the two stand on two lines, as before.
+    let (_, values) = lines(need - 2.0);
+    assert_eq!(values[2].0, "vs Nov", "{values:?}");
+    assert!(
+        values[2].3 > values[1].3 && (values[2].1 - values[1].1).abs() < 0.01,
+        "{values:?}"
+    );
+}
+
 /// A scorecard among others may be a tile narrower than a card (ADR-204):
 /// as narrow as its number, its change and its target each need on a line
 /// of their own, what the change is against written under it, and no

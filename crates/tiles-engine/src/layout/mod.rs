@@ -77,7 +77,7 @@ use timeline::timeline;
 use waterfall::waterfall;
 
 /// Vega's view padding around the chart.
-const PAD: f32 = 5.0;
+pub(crate) const PAD: f32 = 5.0;
 /// A compact scorecard's sparkline height, the gap above it and the gap
 /// under its header, in CSS pixels: with a one-line title and no subtitle,
 /// 12 rows of 16 px cells.

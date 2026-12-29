@@ -596,11 +596,13 @@ impl Engine {
             )));
         };
         // Each line that begins at the tile's left edge; the words after
-        // the change go under it, or count with their line.
+        // the change go under it, or count with their line, which may end
+        // over the room the chart keeps at its right (ADR-228).
         let need = lines
             .iter()
-            .filter(|(x, _)| beside || (x - left).abs() < 0.5)
-            .map(|(x, w)| x - left + w)
+            .map(|(x, w)| ((x - left).abs() < 0.5, x - left + w))
+            .filter(|(first, _)| beside || *first)
+            .map(|(first, w)| if first { w } else { w - layout::PAD })
             .fold(0.0, f32::max);
         Ok((need + 2.0 * left).ceil().max(MIN_TILE))
     }

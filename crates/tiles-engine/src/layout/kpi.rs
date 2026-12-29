@@ -344,11 +344,13 @@ fn kpi_compact(c: &mut Ctx) -> f32 {
         let muted = (Emphasis::Muted, c.pal.muted);
         // A tile narrower than a card stands alone sets what the change is
         // against on a line of its own, in every tile of its row alike. A
-        // dense tile does where the two have no room on one line.
+        // dense tile does where the two have no room on one line: a line
+        // that begins at the number and may end at the card's own padding,
+        // over the room the chart keeps at its right (ADR-228).
         let under = c.under
             || if c.dense {
                 let vs = c.width_of(&vs, Style::new(ds.size, 400).tabular());
-                w + vs > c.width - 2.0 * PAD + 0.5
+                w + vs > c.width - PAD + 0.5
             } else {
                 c.width + 2.0 * c.left < crate::MIN_WIDTH
             };
