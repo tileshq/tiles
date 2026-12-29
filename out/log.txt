@@ -1,0 +1,10 @@
+08:07:35Z A1 start 2026-12-29T08:07:35Z
+08:07:35Z RC v0.4.0 release binary
+08:07:35Z Grok weekly % start: <0.1% (not readable live)
+08:07:35Z Route A, tag v0.4.0
+08:07:36Z whole-screen still A1-start
+08:07:36Z TERM_PROGRAM of job shell: ''
+A1 install wall 6.55 s
+08:07:45Z whole-screen still A1-end
+A1 job wall 10.19 s
+08:07:45Z A1 end 2026-12-29T08:07:45Z

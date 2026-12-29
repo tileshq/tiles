@@ -1,0 +1,69 @@
+=== cold tiles --version ===
+tiles 0.4.0
+
+real	0m0.005s
+user	0m0.002s
+sys	0m0.001s
+cold version exit 0
+=== warm tiles --version ===
+tiles 0.4.0
+
+real	0m0.004s
+user	0m0.002s
+sys	0m0.001s
+warm version exit 0
+=== tiles --licence ===
+Code: FSL-1.1-ALv2, the Functional Source License (LICENSE)
+Design pack 3: the Tiles Design Licence (LICENSE-design)
+Inter font: the SIL Open Font License 1.1
+licence exit 0
+=== command -v -a tiles ===
+bash: line 11: command: -a: invalid option
+command: usage: command [-pVv] command [arg ...]
+command -v -a exit 2
+=== type -a tiles ===
+tiles is /Users/lume/b46/homeA/.local/bin/tiles
+type -a exit 0
+=== file/shasum/xattr/codesign ===
+/Users/lume/b46/homeA/.local/bin/tiles: Mach-O 64-bit executable arm64
+b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18  /Users/lume/b46/homeA/.local/bin/tiles
+xattr exit 0
+Executable=/Users/lume/b46/homeA/.local/bin/tiles
+Identifier=tiles-8208e6966665fffa
+Format=Mach-O thin (arm64)
+CodeDirectory v=20400 size=181816 flags=0x20002(adhoc,linker-signed) hashes=5678+0 location=embedded
+Signature=adhoc
+=== tiles check ===
+pass version: tiles 0.4.0, from release v0.4.0
+pass terminal: unknown, route text (nothing identified it); cards show in a window beside the terminal
+pass graphics: not asked (stdin and stdout are not terminals); the window beside the terminal needs no answer
+pass cell size: the terminal was not asked, so cards use 8x16 device px, the default 8x16 CSS px at the scale (cell-size reply: none; window size: none)
+pass scale: 1 device px per CSS px, from the Mac's displays, all of one scale
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass codex: /Users/lume/b46/homeA/agent/codex, drawn as text by tiles run, and shown in the window beside the terminal
+pass codex version: Codex 0.163.0, the version Tiles is tested with
+pass theme: obsidian, the default, for every coding tool
+pass cards: /Users/lume/b46/homeA/Library/Caches/tiles/cards, 0 saved
+check exit 0
+=== tiles doctor ===
+tiles 0.4.0 (chart schema 1)
+terminal: unknown, route text (nothing identified it)
+  answers: not asked (stdin and stdout are not terminals)
+  cell size: 8x16 device px, from no cell reported: the default 8x16 CSS px at the scale
+  scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+  pictures: none in this terminal, so tiles run draws each card as text in its place; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them as pictures. Here tiles run also shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       not found on PATH
+  opencode not found on PATH
+  claude   not found on PATH
+  codex    /Users/lume/b46/homeA/agent/codex  0.163.0 (tested with 0.180.0)  Tiles not installed; tiles run codex loads it per session
+  setup: Tiles is not set up, or is out of date, for Codex; run tiles setup
+  shell: no zsh, bash or fish found; start each session with tiles run, such as tiles run claude
+cards: /Users/lume/b46/homeA/Library/Caches/tiles/cards, 0 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none
+doctor exit 0

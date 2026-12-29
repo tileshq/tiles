@@ -1,0 +1,51 @@
+=== find newer/json ===
+/Users/lume/b46/homeA/agent/codex
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/_bootlocale.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/_collections_abc.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/_sitebuiltins.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/_weakrefset.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/abc.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/codecs.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/collections/__init__.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/collections/abc.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/contextlib.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/copyreg.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/encodings/__init__.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/encodings/aliases.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/encodings/cp437.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/encodings/latin_1.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/encodings/utf_8.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/enum.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/functools.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/genericpath.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/heapq.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/io.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/json/__init__.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/json/decoder.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/json/encoder.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/json/scanner.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/keyword.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/operator.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/os.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/posixpath.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/re.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/reprlib.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/selectors.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/signal.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/site.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/sre_compile.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/sre_constants.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/sre_parse.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/stat.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/threading.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/tty.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/types.cpython-39.pyc
+/Users/lume/b46/homeA/Library/Caches/com.apple.python/Applications/Xcode-27.2.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/warnings.cpython-39.pyc
+=== ls -la homeA ===
+total 0
+drwxr-xr-x   5 lume  staff  160 Dec 29 00:07 .
+drwxr-xr-x  18 lume  staff  576 Dec 29 00:07 ..
+drwxr-xr-x   3 lume  staff   96 Dec 29 00:07 .local
+drwxr-xr-x   3 lume  staff   96 Dec 29 00:07 agent
+drwxr-xr-x   3 lume  staff   96 Dec 29 00:07 Library

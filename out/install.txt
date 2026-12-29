@@ -1,0 +1,13 @@
+child TERM_PROGRAM=
+Tiles install
+  Download   (v0.4.0)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /Users/lume/b46/homeA/.local/bin/tiles, tiles 0.4.0)
+No coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again.
+Next time: tiles update
+
+real	0m6.531s
+user	0m0.167s
+sys	0m0.108s
+install exit 0

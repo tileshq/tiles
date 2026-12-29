@@ -1,0 +1,145 @@
+A1 R-A1 fresh install with the release install line
+RC v0.4.0 release binary
+plain build: no
+Route A, tag v0.4.0
+Grok weekly % start: <0.1% (not readable live)
+Grok weekly % after A1: <0.1% (not readable live)
+
+Step 0:
+  Route A, TAG=v0.4.0
+  gh release view v0.4.0:
+    v0.4.0
+    false
+    2026-12-28T22:50:08Z
+    install.sh
+    SHA256SUMS
+    SHA256SUMS.sig
+    tiles-0.4.0.arm64_big_sur.bottle.tar.gz
+    tiles-0.4.0.big_sur.bottle.tar.gz
+    tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+    tiles-v0.4.0-macos.pkg
+    tiles-v0.4.0-x86_64-apple-darwin.tar.gz
+  all 8 expected assets present
+  REL=76069e553eab373c53da57c7c61fdaec0886119a
+  271 in RC: 0
+  344 in RC: 0
+  342 in RC: 1
+  fixtures at tag: 40
+  auth-check branch pushed through guard, then deleted
+  gh auth status: Logged in to github.com account cursor
+  gh auth exit 0
+
+Brief and rig from scratch/grok-b46-brief at be23ff8244d1b6d4934a74d78356c73db217c5c0
+  b46/brief.md sha256 995a57988d5310fa37143b332c0739c74d1dbdd85807a514177f8986b8603e0c
+  b46/rig/guard.sh sha256 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  b46/rig/rc1.sh sha256 acb561d894cbe27f3713382ab85b8306368c93689f440eaa1b510e93df1d2927
+  b46/rig/mcpcall.py sha256 c368379e2e23bf1aa334092d401a68a4a39027d63386b351cfca15e07ee9752e
+  b46/rig/inline.py sha256 e359d918951d3794511950f75a6ac2d4033b76195d3611605685d63e5775b3c6
+  b46/rig/bar.json sha256 dd4820c4ec632067fee19c11196ceefe49c7aa47ba5a4257ecd623dca7181dc8
+  b46/rig/pie.json sha256 8766060f29d828bf47694d49e6f1b4c0d3cd42c1f6c0fc83be9d43d9a498fdd6
+  b46/rig/stack5.json sha256 43de766c68c288fb03724fab11720485b8b8f76f497dea1852ed2478ad405665
+  b46/rig/csvbar.json sha256 4a5223d9818de79d3911519b8acaee4dbc701d2e88b621cdca18653d5cfe172c
+  b46/rig/cities.csv sha256 0651fa119a286cbdb096ff5e9d9cfe54fb31c80e681dc8878c10ab873f89d18e
+  rig files not staged
+
+Pinned lib (logged; no Rex job):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+RC binary (batch install, once):
+  SHA256SUMS --ignore-missing: tiles-v0.4.0-aarch64-apple-darwin.tar.gz OK; install.sh OK
+  install wall 1.55 s
+  Signature (matches the release key)
+  Checksum (matches SHA256SUMS)
+  Tiles (installed /Users/lume/b46/bin/tiles, tiles 0.4.0)
+  Next time: tiles update
+  tiles setup --auto line: not printed; no coding tool on PATH
+  tiles --version: tiles 0.4.0
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  N=3
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr: none
+  codesign: adhoc, linker-signed
+  tarball tiles sha256 equals installed binary
+
+Windows closed first:
+  pre-existing Warp 949 and child 1167 stopped by pid (not started by this job)
+  Device Hub 662 hidden
+  prompts_now A1-start: dialogs none
+  still A1-start: desktop, Finder Tips banner, no dialog
+  Tips banner logged, not clicked
+
+A1 step 1 real home before:
+  ls -la /Users/lume/.local/bin: No such file or directory
+  command -v -a tiles: bash 3.2 rejects -a (invalid option)
+  type -a tiles: not found
+  /opt/homebrew/bin/tiles: No such file or directory
+  /usr/local/bin/tiles: No such file or directory
+
+A1 step 2 install:
+  child TERM_PROGRAM empty (job shell TERM_PROGRAM empty)
+  README line: curl latest install.sh | sh
+  install wall 6.55 s (time real 0m6.531s)
+  Download (v0.4.0)
+  Signature (matches the release key)
+  Checksum (matches SHA256SUMS)
+  Tiles (installed /Users/lume/b46/homeA/.local/bin/tiles, tiles 0.4.0)
+  tiles setup --auto line: not printed; agent dir empty until step 3, as the brief requires
+  Next time: tiles update
+  install exit 0
+
+A1 step 3:
+  cold tiles --version: tiles 0.4.0  real 0m0.005s
+  warm tiles --version: tiles 0.4.0  real 0m0.004s
+  tiles --licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  command -v -a tiles: bash 3.2 rejects -a
+  type -a tiles: tiles is /Users/lume/b46/homeA/.local/bin/tiles (exactly one)
+  file: Mach-O 64-bit executable arm64
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18 (equals tarball tiles)
+  xattr: none
+  codesign: adhoc, linker-signed
+  tiles check exit 0
+  check lines:
+    pass version: tiles 0.4.0, from release v0.4.0
+    pass codex: /Users/lume/b46/homeA/agent/codex, drawn as text by tiles run, and shown in the window beside the terminal
+    pass codex version: Codex 0.163.0, the version Tiles is tested with
+    pass theme: obsidian, the default, for every coding tool
+    pass cards: /Users/lume/b46/homeA/Library/Caches/tiles/cards, 0 saved
+  no fail line
+  tiles doctor exit 0
+  doctor: terminal unknown, route text; codex stand-in 0.163.0 (tested with 0.180.0)
+
+A1 step 4 setup files (names only):
+  agent/codex is the stand-in, not setup
+  no setup json written
+  Library/Caches/com.apple.python/... pyc files from the check/doctor python? none from tiles setup
+  ls homeA: .local agent Library
+
+A1 step 5:
+  prompts_now A1-end: dialogs none
+  still A1-end taken
+
+A1 real home after:
+  /Users/lume/.local/bin still absent
+  type -a tiles: not found
+  homebrew and /usr/local/bin tiles still absent
+
+Verdicts:
+  step 1 PASS (real home had no tiles)
+  step 2 PASS (signature checked out, named 0.4.0, Next time: tiles update; setup --auto skipped because no coding tool on PATH)
+  step 3 PASS (version, licence N=3, one arm64 tiles, no quarantine, sha matches, check lines present)
+  step 4 PASS (names logged)
+  step 5 PASS (no prompt)
+  A1 PASS
+
+ps rows used:
+  pre-existing Warp: 949 1 ?? /Applications/Warp.app/Contents/MacOS/stable
+  pre-existing Warp child: 1167 949 ?? /Applications/Warp.app/Contents/MacOS/stable
+  Device Hub: 662 1 ?? .../DeviceHub
+
+gh auth status before A1 push: Logged in to github.com account cursor
+gh auth exit 0
+guard: pending
+A1 job wall 10.19 s
+A1 start 2026-12-29T08:07:35Z end 2026-12-29T08:07:45Z

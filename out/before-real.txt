@@ -1,0 +1,9 @@
+=== real ~/.local/bin before A1 ===
+ls: /Users/lume/.local/bin: No such file or directory
+=== command -v -a tiles (bash 3.2) ===
+command -v -a exit 2
+=== type -a tiles ===
+type -a exit 1
+=== ls homebrew/usr local tiles ===
+ls: /opt/homebrew/bin/tiles: No such file or directory
+ls: /usr/local/bin/tiles: No such file or directory
