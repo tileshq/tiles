@@ -413,11 +413,11 @@ impl Table {
             ));
         }
         for (i, name) in names.iter().enumerate() {
-            if let Err(problem) = check_column_name(name) {
+            if let Err((problem, fix)) = check_column_name(name) {
                 return Err(DataError::new(
                     &format!("{origin}[0] column {i}"),
                     format!("has a name that {problem}"),
-                    "name columns in plain text",
+                    fix,
                 ));
             }
         }
@@ -481,10 +481,26 @@ impl Table {
     }
 }
 
-fn check_column_name(name: &str) -> Result<(), String> {
-    check_name_length(name)?;
+/// Checks a column name: 1 to [`MAX_NAME_CHARS`] characters, with no control,
+/// escape, bidi or invisible character.
+///
+/// # Errors
+///
+/// What is wrong and the fix, without echoing the name.
+fn check_column_name(name: &str) -> Result<(), (String, String)> {
+    if let Err(problem) = check_name_length(name) {
+        let fix = if name.is_empty() {
+            "name columns in plain text".to_owned()
+        } else {
+            format!("shorten column names to at most {MAX_NAME_CHARS} characters")
+        };
+        return Err((problem, fix));
+    }
     if first_unsafe(name).is_some() {
-        return Err("holds a control character".to_owned());
+        return Err((
+            "holds a control character".to_owned(),
+            "name columns in plain text".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -540,8 +556,8 @@ mod tests {
     use serde_json::{Map, Value, json};
 
     use super::{
-        Cell, ColumnKind, DataSource, MAX_ROWS, MAX_TEXT_CHARS, OmniSource, Sort, Table,
-        check_field_name, check_topic_name,
+        Cell, ColumnKind, DataSource, MAX_NAME_CHARS, MAX_ROWS, MAX_TEXT_CHARS, OmniSource, Sort,
+        Table, check_field_name, check_topic_name,
     };
 
     fn rows(value: Value) -> Vec<Map<String, Value>> {
@@ -777,6 +793,50 @@ mod tests {
         assert!(!hostile.to_string().contains('\u{1b}'));
         let many = vec![Map::new(); MAX_ROWS + 1];
         assert!(Table::from_json_rows(many, None, "data.rows").is_err());
+    }
+
+    /// Each kind of refused column name tells the user how to fix it.
+    #[test]
+    fn each_column_name_refusal_says_what_to_fix() {
+        let at_limit = "n".repeat(MAX_NAME_CHARS);
+        let mut row = Map::new();
+        row.insert(at_limit.clone(), Value::from(1));
+        let table = Table::from_json_rows(vec![row], None, "data.rows").expect("at the limit");
+        assert_eq!(table.columns()[0].name, at_limit);
+
+        let over = "n".repeat(MAX_NAME_CHARS + 1);
+        let mut row = Map::new();
+        row.insert(over.clone(), Value::from(1));
+        let refusal = Table::from_json_rows(vec![row], None, "data.rows").expect_err("over");
+        assert_eq!(refusal.key(), "data.rows[0] column 0");
+        assert_eq!(
+            refusal.problem(),
+            "has a name that is 201 characters, over 200"
+        );
+        assert_eq!(
+            refusal.fix(),
+            format!("shorten column names to at most {MAX_NAME_CHARS} characters")
+        );
+        assert!(!refusal.to_string().contains(&over));
+
+        let hostile = Table::from_json_rows(rows(json!([{ "a\u{1b}[31m": 1 }])), None, "data.rows")
+            .expect_err("control");
+        assert_eq!(
+            hostile.problem(),
+            "has a name that holds a control character"
+        );
+        assert_eq!(hostile.fix(), "name columns in plain text");
+    }
+
+    /// An empty column name keeps the plain text fix; only an over-long name is told the limit.
+    #[test]
+    fn an_empty_column_name_keeps_the_plain_text_fix() {
+        let mut row = Map::new();
+        row.insert(String::new(), Value::from(1));
+        let empty = Table::from_json_rows(vec![row], None, "data.rows").expect_err("empty");
+        assert_eq!(empty.key(), "data.rows[0] column 0");
+        assert_eq!(empty.problem(), "has a name that is empty");
+        assert_eq!(empty.fix(), "name columns in plain text");
     }
 
     #[test]

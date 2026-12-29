@@ -5,7 +5,7 @@
 use serde_json::Value;
 
 use super::{FileFormat, FileSource, MAX_FILE_BYTES, MAX_PATH_CHARS, read_rows};
-use crate::source::{Cell, ColumnKind, MAX_COLUMNS, MAX_ROWS, MAX_TEXT_CHARS};
+use crate::source::{Cell, ColumnKind, MAX_COLUMNS, MAX_NAME_CHARS, MAX_ROWS, MAX_TEXT_CHARS};
 use crate::text::is_unsafe_char;
 
 fn csv(text: &str) -> Result<crate::source::Table, super::DataError> {
@@ -180,6 +180,20 @@ fn limits_are_those_of_inline_rows() {
         let e = refusal(read_rows(&big, format));
         assert!(e.contains("byte limit"), "{e}");
     }
+}
+
+/// An over-long CSV header name is refused with the name limit as its fix.
+#[test]
+fn an_over_long_header_column_name_is_told_the_limit() {
+    let at = "n".repeat(MAX_NAME_CHARS);
+    assert!(csv(&format!("a,{at}\n1,2\n")).is_ok());
+    let over = "n".repeat(MAX_NAME_CHARS + 1);
+    let e = refusal(csv(&format!("a,{over}\n1,2\n")));
+    assert!(
+        e.contains("shorten column names to at most 200 characters"),
+        "{e}"
+    );
+    assert!(!e.contains("plain text"), "{e}");
 }
 
 #[test]
