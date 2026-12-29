@@ -721,8 +721,9 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
         Some(_) if !gone && along(j, last) => Class::Typed,
         // The person's wheel brought the last row into a scrolled view:
         // the card stood at the agent's own place till then, and the
-        // agent's own update moved it. With no screen held, nothing
-        // scrolled the view: a card a frame behind is wrong.
+        // agent's own update moved it. With no held view the wheel moved
+        // after the card's first frame (`wheeled`), nothing scrolled the
+        // view: a card a frame behind is wrong.
         Some(top) if !gone && wheeled && own == Some(top) => Class::Followed,
         _ => Class::Wrong,
     };
