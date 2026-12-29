@@ -173,12 +173,20 @@ pub const SCALE_HOW: &str = "on a 1x display, set it to 1 with tiles setup --sca
 /// passed: the server's own default cell, 8 by 16 CSS px, at that scale.
 pub const FROM_DEFAULT_CELL: &str = "no cell reported: the default 8x16 CSS px at the scale";
 
+/// The person's own `TILES_CELL_PX`, when cards take it
+/// ([`tiles_mcp::cell_px_from`]): one they ignore counts as unset.
+#[must_use]
+pub fn own_cell(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    env("TILES_CELL_PX").filter(|v| tiles_mcp::cell_px_from(v).is_some())
+}
+
 /// The cell size `tiles run` passes as `TILES_CELL_PX`, and where it came
-/// from: the variable when set, else [`detect::cell_px`] over the terminal's
-/// reply and window size at the session's [`scale`]. With neither, a scale
-/// the terminal, the displays or the setting gave makes it the server's
-/// default cell, 8 by 16 CSS px, at that scale (ADR-179): the server's own
-/// 16 by 32 device px is that cell at 2.
+/// from: the person's [`own_cell`], else
+/// [`detect::cell_px`] over the terminal's reply and window size at the
+/// session's [`scale`], so a value cards ignore is not passed on. With
+/// neither, a scale the terminal, the displays or the setting gave makes it
+/// the server's default cell, 8 by 16 CSS px, at that scale (ADR-179): the
+/// server's own 16 by 32 device px is that cell at 2.
 #[must_use]
 pub fn cell(
     replies: Option<&Replies>,
@@ -187,7 +195,7 @@ pub fn cell(
     window: Option<(u16, u16)>,
     displays: fn() -> crate::displays::Displays,
 ) -> Option<(String, &'static str)> {
-    if let Some(v) = env("TILES_CELL_PX") {
+    if let Some(v) = own_cell(env) {
         return Some((v, "TILES_CELL_PX"));
     }
     let found = scale(replies, env, terminal, window, displays);
@@ -968,6 +976,61 @@ mod tests {
             crate::displays::none,
         );
         assert_eq!(cell.map(|(c, _)| c).as_deref(), Some("9x18"));
+    }
+
+    /// A `TILES_CELL_PX` cards take passes as it is; one they ignore (not
+    /// `WxH` device px within 2-200 by 2-400) is not passed on, and the cell
+    /// comes from the terminal as if it were unset.
+    #[test]
+    fn a_tiles_cell_px_cards_ignore_is_not_passed_on() {
+        use tiles_term::detect::Replies;
+        let replies = Replies::parse(b"\x1b[6;18;9t\x1b[?62;c");
+        let cell = |v: &str| {
+            let env = |k: &str| (k == "TILES_CELL_PX").then(|| v.to_string());
+            super::cell(
+                Some(&replies),
+                &env,
+                Terminal::Kitty,
+                Some((9, 18)),
+                crate::displays::none,
+            )
+        };
+        assert_eq!(cell("20x40"), Some(("20x40".into(), "TILES_CELL_PX")));
+        for bad in ["abc", "0x0", "500x900", "20x", ""] {
+            assert_eq!(
+                cell(bad).map(|(c, _)| c).as_deref(),
+                Some("9x18"),
+                "{bad:?}"
+            );
+        }
+        // With no cell from the terminal either, nothing is passed, so the
+        // server keeps its own default cell.
+        let env = |k: &str| match k {
+            "TILES_CELL_PX" => Some("abc".to_string()),
+            "TILES_SCALE" => Some("2".to_string()),
+            _ => None,
+        };
+        let detected = Detected {
+            terminal: Terminal::Kitty,
+            multiplexer: None,
+            route: Route::KittyPlaceholders,
+            reason: String::new(),
+            ignored: None,
+        };
+        let screen = Screen {
+            size: (40, 100),
+            window: None,
+            displays: crate::displays::none,
+        };
+        let vars = look_env(
+            None,
+            &env,
+            Path::new("/c"),
+            Harness::Claude,
+            &detected,
+            screen,
+        );
+        assert!(vars.iter().all(|(k, _)| k != "TILES_CELL_PX"), "{vars:?}");
     }
 
     /// A first round of answers recorded from a real terminal at 11 pt
