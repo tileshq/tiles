@@ -1,0 +1,32 @@
+Tiles draws charts in your terminal for Claude Code, Codex, OpenCode and Pi.
+
+usage: tiles <command> [<options>]
+
+Start here
+  tiles setup         add Tiles to every coding tool on your PATH
+  tiles run           start a coding tool with Tiles
+  tiles check         test how cards draw in this terminal
+  tiles doctor        show what Tiles found, and what to fix
+  tiles update        install a newer release of Tiles
+
+Cards
+  tiles theme         list the themes, or switch to one
+  tiles open          show a card again and print its file
+  tiles copy          put a card's picture on the clipboard
+  tiles save          save a card's picture to Downloads
+  tiles pane          show a card as an interactive dashboard
+  tiles cache clear   delete every saved card
+
+Set up by hand
+  tiles install       add Tiles to one coding tool
+  tiles shell off     undo setup's change to your shell
+  tiles omni set-key  connect your Omni account
+
+For scripts and add-ons
+  tiles render        draw a chart file to a PNG
+  tiles forms         list the chart forms and when to use each
+  tiles card          draw one card (the Pi extension runs this)
+  tiles mcp           the MCP server (coding tools start it)
+
+tiles <command> --help shows what a command does and its options.
+tiles --version prints the version, and tiles --licence the licences.

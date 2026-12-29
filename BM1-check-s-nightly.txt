@@ -1,0 +1,6 @@
+nightly command 'tiles pane <chart.json' is missing from the binary
+nightly command 'pane_open' is missing from the binary
+nightly command 'pane_state' is missing from the binary
+nightly command 'Zenbu Labs' is missing from the binary
+/Users/lume/b53/bin/413s/tiles: a nightly build must carry the pane; see ADR-197
+s --nightly exit 1

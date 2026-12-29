@@ -1,0 +1,3 @@
+tiles: unknown command "pane"
+See tiles --help.
+s pane x exit 2

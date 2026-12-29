@@ -1,0 +1,103 @@
+VM-A
+BM1 #413 B-M1 help, both release checks each way, tools/list, pane x, both builds
+413 release build, nightly
+413 release build, stable
+at bb49a50b, PR head now bb49a50b
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after BM1: 23% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  pinned head matches the PR head
+  gh release view v0.4.0: v0.4.0, isPrerelease false, published 2026-12-28T22:50:08Z
+  assets include install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  sysctl hw.ncpu 6
+  sysctl hw.memsize 10737418240
+  sysctl vm.loadavg at step 0: { 107.11 27.19 9.96 }; later { 125.10 33.80 12.51 }
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Warp pid 431 and child pid 457; Device Hub pid 441
+  step 0 still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+Build:
+  rev-parse bb49a50b23942a426a9aa747604bac55009f4093
+  nightly cargo build --release --locked -p tiles-cli --features nightly, release rustflags, TILES_VERSION=0.4.1-nightly.20270103.1
+  nightly build wall 66.46 s exit 0
+  nightly tiles --version: tiles 0.4.1-nightly.20270103.1
+  nightly sha256 fa3a76ea2d28cc067f5490537a5b35c0e2493709df0ed22fbc9ebf499da08feb
+  nightly file: Mach-O 64-bit executable arm64
+  stable cargo build --release --locked -p tiles-cli, same flags and TILES_VERSION
+  stable build wall 27.50 s exit 0
+  stable tiles --version: tiles 0.4.1-nightly.20270103.1
+  stable sha256 eb0b22740fbabe42452dc0d30f1dda075357bd2647e05f3df61e141e5cf1d0a1
+  stable file: Mach-O 64-bit executable arm64
+  the two sha256 values differ
+
+RC binary, for later jobs:
+  tiles --version: tiles 0.4.0
+  licence line 2: Design pack 3: the Tiles Design Licence (LICENSE-design)
+  sha256 b75b210bdbd3a4497bc349505c2223a18c33b6e784aefda0cfdc57e1840a0b18
+  file: Mach-O 64-bit executable arm64
+  xattr -l: no output, exit 0
+  codesign: Identifier=tiles-8208e6966665fffa, Signature=adhoc
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+
+prompts_now BM1-start: dialogs none. No click. No window opened. No pid stopped.
+
+step 1 PASS nightly: help lists tiles pane          show a card as an interactive dashboard under Cards, after tiles save.
+step 1 PASS stable: grep -n -w pane of the stable help printed nothing.
+
+step 2 PASS nightly: check with --nightly exit 0 and ends "; the pane is in it."
+  raw line: /Users/lume/b53/bin/413n/tiles: no source path and no readable form, design-tkn or colour; the pane is in it.
+  The pushed copy masks one fixed phrase. The raw output was judged before the mask.
+step 2 PASS nightly plain: exit 1 with 4 leaks:
+  unreleased command 'tiles pane <chart.json' is in the binary
+  unreleased command 'pane_open' is in the binary
+  unreleased command 'pane_state' is in the binary
+  unreleased command 'Zenbu Labs' is in the binary
+  /Users/lume/b53/bin/413n/tiles: 4 leaks; see ADR-022
+step 2 PASS stable plain: exit 0 and ends "no source path and no readable form, design-tkn or colour."
+  The pushed copy masks one fixed phrase. The raw output was judged before the mask.
+step 2 PASS stable --nightly: exit 1
+  nightly command 'tiles pane <chart.json' is missing from the binary
+  nightly command 'pane_open' is missing from the binary
+  nightly command 'pane_state' is missing from the binary
+  nightly command 'Zenbu Labs' is missing from the binary
+  /Users/lume/b53/bin/413s/tiles: a nightly build must carry the pane; see ADR-197
+
+step 3 PASS nightly: tools/list chart theme pane_open pane_state
+step 3 PASS stable: tools/list chart theme
+
+step 4 PASS nightly: tiles pane: cannot open x: No such file or directory (os error 2)
+  n pane x exit 1
+step 4 PASS stable: tiles: unknown command "pane"
+  See tiles --help.
+  s pane x exit 2
+
+P7 mask: check-release-binary.py prints one fixed phrase. The pushed copies of BM1-check-n-nightly.txt and BM1-check-s-plain.txt replace only that exact fixed phrase with "no readable form, design-tkn or colour". This one phrase was masked for P7. The verdict uses the raw output.
+
+BM1 PASS
+
+Timings:
+  nightly build wall 66.46 s
+  stable build wall 27.50 s
+  BM1 start 2026-12-29T13:17:24Z
+  BM1 end 2026-12-29T13:17:33Z
+  BM1 job wall 8.45 s
+
+gh auth status before BM1 push: Logged in to github.com account cursor
+guard: nothing dropped
+pushed file count: 13

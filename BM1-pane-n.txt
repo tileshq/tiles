@@ -1,0 +1,2 @@
+tiles pane: cannot open x: No such file or directory (os error 2)
+n pane x exit 1

@@ -1,0 +1,2 @@
+/Users/lume/b53/bin/413s/tiles: no source path and no readable form, design-tkn or colour.
+s plain exit 0
