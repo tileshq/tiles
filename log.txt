@@ -1,0 +1,12 @@
+13:23:48Z screen 1280x800, visible frame 1280x699 at 0,30
+13:23:48Z whole-screen still BM2-start
+13:23:51Z fits BM2: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+13:23:51Z S3 card 6c3b08 after 1 s
+13:23:51Z still BM2-1-card (window 122)
+13:23:53Z still BM2-2-split (window 122)
+13:23:53Z whole-screen still BM2-2w-front
+13:24:10Z still BM2-2b-pagedown (window 122)
+13:24:19Z still BM2-3-hover (window 122)
+13:24:20Z still BM2-4-click (window 122)
+13:24:22Z still BM2-5-after-q (window 122)
+13:24:26Z stopped pid 8795

@@ -1,0 +1,110 @@
+VM-A
+BM2 #413 B-M2 pane_open splits Ghostty
+413 release build, nightly
+at bb49a50b, PR head now bb49a50b
+Grok weekly % start: 23% (not readable live)
+Grok weekly % after BM2: 23% (not readable live)
+
+Step 0:
+  VM-A, sw_vers ProductVersion 26.6.2 BuildVersion 25G83
+  git ls-remote:
+    5af1eb4b3ca3e40a32f10bde718f925807bb3599 refs/heads/main
+    bb49a50b23942a426a9aa747604bac55009f4093 refs/pull/413/head
+  pinned head matches the PR head
+  gh release view v0.4.0: v0.4.0, isPrerelease false, published 2026-12-28T22:50:08Z
+  assets include install.sh, SHA256SUMS, SHA256SUMS.sig, tiles-v0.4.0-aarch64-apple-darwin.tar.gz
+  vis: screen 1280x800, visible frame 1280x699 at 0,30
+  sysctl hw.ncpu 6
+  sysctl hw.memsize 10737418240
+  sysctl vm.loadavg at step 0: { 107.11 27.19 9.96 }; later { 125.10 33.80 12.51 }
+  gh auth status: Logged in to github.com account cursor
+  auth-check branch pushed through guard, then deleted
+  leftover processes logged and not stopped: Warp pid 431 and child pid 457; Device Hub pid 441
+  BM2-start still shows leftover Warp, Device Hub, and a Tips banner. Tips was not clicked.
+
+Build:
+  rev-parse bb49a50b23942a426a9aa747604bac55009f4093
+  nightly build wall 66.46 s exit 0
+  nightly tiles --version: tiles 0.4.1-nightly.20270103.1
+  nightly sha256 fa3a76ea2d28cc067f5490537a5b35c0e2493709df0ed22fbc9ebf499da08feb
+  stable build wall 27.50 s exit 0
+  stable tiles --version: tiles 0.4.1-nightly.20270103.1
+  stable sha256 eb0b22740fbabe42452dc0d30f1dda075357bd2647e05f3df61e141e5cf1d0a1
+  the two sha256 values differ
+  this job ran /Users/lume/b53/bin/413n/tiles
+  tiles run codex used the s3.py stand-in copied to the work bin as codex
+
+Rig sha256 (not staged):
+  guard.sh 24f9b4d445e2136b2e71f0745733f5e81c14031cd3a5345d90993a770469b07e
+  rc1.sh d25f68cbe4de98b5b9de9195d5c8bf66765a09759e28f218b87e99b132303606
+  b51.sh a14f5d7e0a03aa29572239a19cf988dc8c963db7a745f73d3c5c30458fdddf18
+  iterm.json d1ac7e05ddfc6dee95d4dbfa9b8388e47668bf6d93345b71d5c558427601bb72
+  s3.py ab5a9643a5897701a7d3a757fbd83c5cfd2a806b8780401c67001b52f5586941
+
+Ghostty 1.4.0, already installed
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+
+prompts_now BM2-start: dialogs none. No click.
+prompts_now BM2-before-open: dialogs none. No click.
+No password prompt. No Automation prompt. No Gatekeeper prompt.
+
+BM2 at 150x39
+  asked 150x39
+  size.txt: 150 cols, 39 rows
+  fits BM2: window 1204x699 at 0,30, inside the visible frame 1280x699 at 0,30
+  geometry 0, 30, 1204, 699
+  ps row: 8795 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  frontpid 8795
+  tty /dev/ttys013
+  env: TERM_PROGRAM=ghostty TERM=xterm-ghostty TILES_SCALE=1 T=/Users/lume/b53/bin/413n/tiles
+  S3 card 6c3b08 after 1 s
+  chart elapsed_s=0.434
+  trace start line: tiles session 18d7cf44a7091ee0 on the kitty-placeholders route, 39 rows by 150 columns
+
+  ps rows at the card:
+    8819 8798 ttys013 /Users/lume/b53/bin/413n/tiles
+    8821 8819 ttys014 /Users/lume/b53/bin/413n/tiles
+    8824 8821 ttys014 Python
+    8828 8824 ttys014 /Users/lume/b53/bin/413n/tiles
+    8825 8819 ?? /Users/lume/b53/bin/413n/tiles
+
+  step 1 PASS: BM2-1-card shows the dashboard card and the line after the block (card 6c3b08): o = pane_open, s = pane_state, q = quit.
+
+  step 2 PASS: typed o. Second answer after 1 s. pane_open elapsed_s=0.329.
+  answer: The pane is open on card 6c3b08, in a split to the right in Ghostty.
+  BM2-2-split shows the S3 side on the left and the pane on the right, with Payments, Q2 2026 and the cards. Right status line: click a value; ↓ 5 more cards; ?  keys   q  close.
+  BM2-2w-front shows our Ghostty window in front. frontpid 8795. Tips banner left unclicked.
+  new pane tiles row: 8901 8900 ttys016 /Users/lume/b53/bin/413n/tiles
+
+  BM2-2-split did not show the bar chart in the right split. Clicked the right split at still 900,200, screen 900,230, then Page Down. BM2-2b-pagedown shows Germany leads revenue by region.
+  bar point: still pixel 915,371; window 0,30; screen 915,401.
+
+  step 3 PASS: BM2-3-hover shows tooltip Germany, revenue 2.29M, click to highlight Germany.
+  step 3 PASS: BM2-4-click shows the Germany bar outlined and the status line 1 value highlighted, 4 cards. Tooltip reads click again to clear.
+  step 4 PASS: BM2-5-after-q shows S3's side alone at the full width. The split is gone. No dead split.
+  ps after pane q: pane row 8901 is gone. Remaining tiles rows are the S3 wrapper and its mcp children.
+  step 5: second q. status.txt reads tiles run exit 0.
+  stopped pid 8795
+
+BM2 PASS
+
+Timings:
+  nightly build wall 66.46 s
+  stable build wall 27.50 s
+  S3 card after 1 s
+  chart elapsed_s 0.434
+  pane_open elapsed_s 0.329
+  second answer after 1 s
+  BM2 start 2026-12-29T13:23:48Z
+  BM2 end 2026-12-29T13:24:36Z
+  BM2 job wall 48.07 s
+
+gh auth status before BM2 push: Logged in to github.com account cursor
+guard dropped:
+dropped: ps-BM2-after-o.txt (P7)
+dropped: ps-BM2-after-q.txt (P7)
+dropped: ps-BM2-after.txt (P7)
+dropped: ps-BM2-before.txt (P7)
+dropped: ps-BM2-s3.txt (P7)
+The ps rows used are logged above. The stills and traces stay.
+pushed file count: 24
